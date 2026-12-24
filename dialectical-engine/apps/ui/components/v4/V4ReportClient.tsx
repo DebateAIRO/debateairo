@@ -21,6 +21,7 @@ import { CitedText } from "@/components/v4/V4CitedText";
 import { V4OtherPages, V4SearchNote, V4SourceList, V4WebNoteLine } from "@/components/v4/V4Sources";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { contractClient, isNotFound } from "@/lib/contractClient";
+import { pageFetch } from "@/lib/pageAccount";
 import { focusIsLost } from "@/lib/focusGuard";
 import { isLocale } from "@/lib/i18n/locales";
 import { questionLocale } from "@/lib/i18n/questionLocale";
@@ -702,7 +703,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
     setPdfCheck("CHECKING");
     if (current === null || pdfHref === null) return;
     let active = true;
-    Promise.resolve().then(() => fetch(pdfHref, { method: "HEAD", credentials: "same-origin" })).then(
+    Promise.resolve().then(() => pageFetch(pdfHref, { method: "HEAD", credentials: "same-origin" })).then(
       (response) => { if (active) setPdfCheck(response.status === 404 ? "REFUSED" : "OFFERED"); },
       () => { if (active) setPdfCheck("OFFERED"); }
     );

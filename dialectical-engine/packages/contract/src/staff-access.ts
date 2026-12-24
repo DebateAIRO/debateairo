@@ -5,6 +5,8 @@ import { FailedTaskEndRequestSchema, FailedTaskEndResponseSchema, FailedTaskReop
     FailedTaskReopenParamsSchema, FailedTaskReopenRequestSchema, FailedTaskReopenResponseSchema, FailedTasksPageSchema, FailedTasksQuerySchema } from "./failed-tasks.js";
 import { FailedTaskContentParamsSchema, FailedTaskContentSchema, FailedTaskOpenParamsSchema, FailedTaskOpenRequestSchema, FailedTaskOpenedSchema,
     TeamAlarmsPageSchema, TeamAlarmsQuerySchema } from "./failed-task-door.js";
+import { GATE_NAMES } from "./gate-names.js";
+import { RightNowPageSchema } from "./right-now.js";
 export const StaffCapabilitySchema = z.enum([
     "TEAM_READ", "TEAM_INVITE", "TEAM_GRANT", "TEAM_DISABLE", "AUDIT_READ", "EMERGENCY_DISABLE", "ALLOWANCE_WRITE", "PUBLICATION_REVIEW", "THREAT_REPORT"
 ]) satisfies z.ZodType<StaffCapability>;
@@ -163,11 +165,7 @@ const PreviewBuyerRemoveShape = { buyer_ref: z.uuid(), expected_revision: Revisi
  */
 const RecoveryPermitRevisionSchema = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const RecoveryPermitDecisionShape = { request_ref: z.uuid(), expected_revision: RecoveryPermitRevisionSchema, operation_id: z.uuid() };
-/**
- * The spending gates the site can have a socket for, in the order the Owner's "Gates" tab lists them. Each gate is a small
- * service on the server that caps what one AI vendor (or the web search) may be paid.
- */
-export const GATE_NAMES = Object.freeze(["deepinfra", "anthropic", "perplexity", "nanogpt", "openai"] as const);
+export { GATE_NAMES };
 export const GateNameSchema = z.enum(GATE_NAMES);
 export type GateName = z.infer<typeof GateNameSchema>;
 /** A moment as the gate writes it (ISO 8601 with its offset), passed on byte for byte: a re-open names the halt by it. */
@@ -960,7 +958,7 @@ export const staffContractInventory = Object.freeze({
         "GET /v1/admin/failed-tasks", "POST /v1/admin/failed-tasks/{run}/reopen", "POST /v1/admin/failed-tasks/reopen-code",
         "POST /v1/admin/failed-tasks/{run}/end",
         "GET /v1/admin/tools-unlock", "POST /v1/admin/tools-unlock",
-        "GET /v1/admin/failed-task-content/{run}", "POST /v1/admin/failed-task-content/{run}/{kind}/{item}/open", "GET /v1/admin/team-alarms"
+        "GET /v1/admin/failed-task-content/{run}", "POST /v1/admin/failed-task-content/{run}/{kind}/{item}/open", "GET /v1/admin/team-alarms", "GET /v1/admin/right-now"
     ]),
     resources: Object.freeze({
         StaffCapabilitySchema, DelegatedStaffCapabilitiesSchema, ActiveStaffCapabilitiesSchema, StaffActionSchema,
@@ -992,7 +990,7 @@ export const staffContractInventory = Object.freeze({
         FailedTaskReopenCodeRequestSchema, FailedTaskReopenCodeResponseSchema, FailedTaskEndRequestSchema, FailedTaskEndResponseSchema,
         ToolsUnlockStateSchema, ToolsUnlockRequestSchema, ToolsUnlockRefusalSchema,
         FailedTaskContentParamsSchema, FailedTaskContentSchema, FailedTaskOpenParamsSchema, FailedTaskOpenRequestSchema, FailedTaskOpenedSchema,
-        TeamAlarmsQuerySchema, TeamAlarmsPageSchema
+        TeamAlarmsQuerySchema, TeamAlarmsPageSchema, RightNowPageSchema
     })
 });
 

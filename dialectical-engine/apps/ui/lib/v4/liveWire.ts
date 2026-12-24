@@ -1,4 +1,5 @@
 import { API_BASE, forgetEndedSession, heldSessionCookie } from "../contractClient.js";
+import { throughPageDoor } from "../pageAccount.js";
 
 /*
  * The live line's wire form, and nothing else: which address is opened, what a frame looks like, what each refusal means. The API's
@@ -113,7 +114,7 @@ export function createLiveWire(fetchImplementation?: typeof fetch): LiveWire {
     const heldBefore = heldSessionCookie();
     const headers: Record<string, string> = { accept: once ? "application/json" : "text/event-stream" };
     if (token !== null) headers["last-event-id"] = token;
-    const response = await (fetchImplementation ?? fetch)(`${API_BASE}${path}${once ? `${path.includes("?") ? "&" : "?"}once=1` : ""}`,
+    const response = await throughPageDoor(fetchImplementation ?? fetch)(`${API_BASE}${path}${once ? `${path.includes("?") ? "&" : "?"}once=1` : ""}`,
       { headers, cache: "no-store", credentials: "same-origin", signal });
     if (address.signedIn) await forgetEndedSession(path, response, heldBefore);
     return response;
