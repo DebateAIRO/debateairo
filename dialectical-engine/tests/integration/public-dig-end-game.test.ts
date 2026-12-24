@@ -742,6 +742,7 @@ describe("a private dig from an open point of one's own published debate runs to
   it.fails("and nothing a public dig found is joined to it", () => {
     expect(next).not.toContain(RUM);
   });
+});
 
 /* ----------------------------------------------------------------- the items of a path */
 
