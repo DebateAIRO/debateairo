@@ -492,7 +492,7 @@ export function digsOfGoneDebate(publicRef: string, lines: DigStopLines): void {
     update(entry.id, { debateGone: true, ...(waiting(entry) ? {} : unnamed(entry.dig)),
       ...(entry.result?.kind === "REFUSED" ? { result: withoutTheDebate(entry.result) } : {}) });
   }
-  stop((slot) => ofIt.includes(slot) && (slot.entry.phase === "COUNTING" || heldForNotice(slot.entry)), lines);
+  stop((slot) => ofIt.includes(slot) && ((waiting(slot.entry) && !slot.out) || heldForNotice(slot.entry)), lines);
 }
 
 /** The debate is on its page, for the first time or again. */

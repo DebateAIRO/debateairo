@@ -1680,6 +1680,25 @@ describe("a version our team corrected, while the page missed the review", () =>
     expect(onScreen()).not.toContain(OLD);
   });
 
+  it("several cards in one press: while the first is on its way, the next in line is not sent any more", async () => {
+    signIn("a", "ana");
+    await mount(undefined, saying(OLD));
+    await click(host.querySelector("[data-several-box='o:1']"));
+    await click(host.querySelector("[data-several-box='o:0']"));
+    const first = Promise.withResolvers<unknown>();
+    lane.submit.mockImplementation(() => first.promise);
+    await click(host.querySelector("[data-several-start]"));
+    await pass(DIG_UNDO_MS + 1);
+    expect(lane.submit).toHaveBeenCalledTimes(1);
+    await changed(corrected());
+    expect(onScreen()).not.toContain(OLD);
+    first.resolve({ kind: "STARTED", runId: "r-9" });
+    await flush();
+    await pass(DIG_UNDO_MS);
+    expect(lane.submit).toHaveBeenCalledTimes(1);
+    expect(onScreen()).not.toContain(OLD);
+  });
+
   it("a press the server refuses because of the correction: the page is the corrected one, the reason is said, and the typed words are there to copy", async () => {
     signIn("a", "ana");
     await mount(undefined, saying(OLD));
