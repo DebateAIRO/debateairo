@@ -7,9 +7,16 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SavedQuestionDoc, StartListsEvent } from "@debateai/contract";
-import { PreviewGateUnsent } from "@debateai/providers";
+import {
+  PREVIEW_GLM_DEADLINE_MS, PREVIEW_REVIEWED_PROVIDER_REFS, PreviewGateUnsent, parseProviderDiscoveryTargets, previewModelRow, previewProbeControls,
+  previewTargetJsonRow
+} from "@debateai/providers";
+import { createProviderDiscoveryResolver, type ProviderDiscoveryProbeStore } from "../../apps/api/src/provider-discovery.js";
+import { createContentCheckGateCall } from "../../apps/api/src/publication-check/gate-transport.js";
 import type { SavedQuestionFinished } from "../../apps/api/src/saved-questions/service.js";
 import { newStartTryRef } from "../../apps/api/src/start-step/signing.js";
+import { supportDraftAnswerInstruction } from "../../apps/api/src/support/answer.js";
+import { buildSupportDraftAnswerPrompt } from "../../apps/api/src/support/prompt.js";
 import { beforeStartServer, type BeforeStartServer } from "../support/before-start-server.js";
 import { realGates, type RealGate, type RealGates } from "../support/real-gates.js";
 import { SAVED_ACTIVE, savedDocOf, savedScopeOf, savedSigner } from "../support/saved-questions.js";
@@ -333,6 +340,84 @@ describe("a person's own presses with a vendor out of reach", () => {
       }, 120_000);
     }
   }
+
+  /** The gates' fetch with these vendors out of reach, and how many calls it was given. */
+  const vendorFetch = (out: Vendors): typeof fetch => (async (_url: unknown, init: RequestInit) => {
+    const { model } = JSON.parse(String(init.body)) as { model: string };
+    const gate = previewModelRow(model)!.provider as RealGate;
+    await gates.sent(gate, model, !out.includes(gate));
+    most[gate] = Math.max(most[gate], (await gates.figures(gate)).count);
+    if (out.includes(gate)) throw new PreviewGateUnsent();
+    return new Response(JSON.stringify(gate === "anthropic"
+      ? { id: "msg_1", type: "message", role: "assistant", model, stop_reason: "end_turn", content: [{ type: "text", text: "OK" }], usage: { input_tokens: 9, output_tokens: 1 } }
+      : { id: "c_1", object: "chat.completion", model, choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "OK" } }],
+        usage: { prompt_tokens: 9, completion_tokens: 1, total_tokens: 10, estimated_cost: 0 } }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const LINE_UP = ["claude-haiku-5-5", "zai-org/GLM-5.3-Flash", "Qwen/Qwen3.8-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro"];
+  /** Start's own look at which AIs answer: the site's discovery, over this fetch. How many of the five answered. */
+  function lookOver(fetchImplementation: typeof fetch): () => Promise<number> {
+    const refs = PREVIEW_REVIEWED_PROVIDER_REFS.filter((ref) => LINE_UP.includes(String(previewTargetJsonRow(ref).model)));
+    const configuredProviders = refs.map((providerRef) => {
+      const row = previewModelRow(previewTargetJsonRow(providerRef).model)!;
+      return { providerRef, maker: row.maker, adapterKind: row.adapterKind };
+    });
+    const kept = new Map<string, Parameters<ProviderDiscoveryProbeStore["record"]>[0]>();
+    const look = createProviderDiscoveryResolver({ configuredProviders, targets: parseProviderDiscoveryTargets(JSON.stringify(refs.map(previewTargetJsonRow)), configuredProviders),
+      probes: { readLatest: async () => [...kept.values()], record: async (one) => { kept.set(one.providerRef, one); } }, probeFreshnessMs: 10 * MINUTE,
+      probeTimeoutMs: PREVIEW_GLM_DEADLINE_MS, probeControlsFor: previewProbeControls, fetchImplementation, previewRound: true });
+    return async () => new Set((await look(LINE_UP)).map((member) => member.model_id)).size;
+  }
+  const START_JOURNEYS: readonly (readonly [string, readonly (readonly ["next" | "start", number])[], number])[] = [
+    ["one Next, Start three minutes later, then Start again on the notice", [["next", 0], ["start", 3], ["start", 3.3]], 3],
+    ["five Starts, one a minute, and no Next", [0, 1, 2, 3, 4].map((at) => ["start", at] as const), 3],
+    ["fifty Nexts, one a minute, then Start and Start again", [...Array.from({ length: 50 }, (_, at) => ["next", at] as const), ["start", 51], ["start", 51.3]], 4]
+  ];
+  for (const [name, journey, atMost] of START_JOURNEYS) for (const out of [["deepinfra"], ["anthropic"], both] as const) {
+    it(`${out.join(" and ")} out of reach, ${name}: no gate counts more than ${String(atMost)}, and Start still learns which AIs answer`, async () => {
+      for (const vendor of out) server.outOfReach.add(vendor);
+      const look = lookOver(server.personGates.behind(vendorFetch(out)));
+      const began = Date.now();
+      for (const [what, minute] of journey) {
+        vi.setSystemTime(Math.max(Date.now(), began + minute * MINUTE));
+        if (what === "next") await press(minute, out);
+        else expect(await look()).toBe(out.length === 2 ? 0 : out[0] === "deepinfra" ? 1 : 4);
+      }
+      for (const gate of both) {
+        expect(await gates.figures(gate)).toEqual({ ...ACTIVE, count: most[gate] });
+        expect(most[gate]).toBeLessThanOrEqual(atMost);
+      }
+    }, 120_000);
+  }
+
+  it("the same five Starts without the guard stop the gate: what they are measured against", async () => {
+    const look = lookOver(vendorFetch(["deepinfra"]));
+    for (let at = 0; at < 5; at += 1) { await look(); vi.setSystemTime(Date.now() + MINUTE); }
+    expect(await gates.figures("deepinfra")).toMatchObject({ state: "halted", count: 5 });
+  }, 60_000);
+
+  it("Start's look with every vendor up finds all five, also when one gate counted a stray failure or two", async () => {
+    for (const count of [0, 1, 2]) {
+      const look = lookOver(server.personGates.behind(vendorFetch([])));
+      for (const gate of both) for (let call = 0; call < count; call += 1) await gates.ordinary(gate, false);
+      vi.setSystemTime(Date.now() + 5 * MINUTE);
+      expect(await look()).toBe(5);
+      for (const gate of both) expect(await gates.figures(gate)).toEqual({ ...ACTIVE, count: 0 });
+    }
+  }, 60_000);
+
+  it("a check made every minute for five hours beside a press every ten (an owner's Publish, a sweep, the chat): the gate never stops", async () => {
+    const send = createContentCheckGateCall({ fetch: server.personGates.behind(vendorFetch(["anthropic"])) });
+    const { packet } = buildSupportDraftAnswerPrompt({ instruction: supportDraftAnswerInstruction("[S1] Open the new debate page.", "en"), visitorMessage: "How do I start?" });
+    server.outOfReach.add("anthropic");
+    const ends = new Set<string>();
+    for (let at = 0; at < 5 * 60; at += 1) {
+      vi.setSystemTime(Date.now() + MINUTE);
+      await send({ packet, signal: new AbortController().signal }).then(() => ends.add("answered"), (error: { kind: string; billed: boolean }) => ends.add(`${error.kind} ${String(error.billed)}`));
+      if (at % 10 === 0) await press(at, ["anthropic"]);
+    }
+    expect([...ends]).toEqual(["REFUSED false"]);
+    expect(await gates.figures("anthropic")).toEqual({ ...ACTIVE, count: 4 });
+  }, 120_000);
 
   it("twenty-five minutes with every vendor out, a press each minute, and nobody else on the site: no gate comes to four, and the presses themselves find the vendors back", async () => {
     for (const vendor of both) server.outOfReach.add(vendor);

@@ -135,7 +135,7 @@ describe("the content checks' route, as main.ts composes it", () => {
 
 describe("main.ts wires the route, the times, the calls at once and the sweeps' turn", () => {
   it("takes the route from the env's preview gate part, with the guarded fetch whose gate ports half-close on an abort", () => {
-    expect(main).toContain('const contentCheckRoute = contentCheckRouteFor(previewGate === undefined ? null\n  : { fetch: previewLanguageCheckFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic") });');
+    expect(main).toContain('const contentCheckRoute = contentCheckRouteFor(previewGate === undefined ? null\n  : { fetch: pressLanguageCheckFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic") });');
     expect(main).toContain("const previewGateFetches = previewGate === undefined ? undefined : createPreviewGateFetches(previewGate);");
     expect(main).toContain("const previewLanguageCheckFetch = previewGateFetches?.halfCloseFetch;");
     expect(fetches).toContain('halfCloseFetch: createPreviewGuardedFetch(createPreviewBudgetRpcPorts(gate, { onAbort: "HALF_CLOSE" }))');

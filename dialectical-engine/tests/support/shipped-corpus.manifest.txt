@@ -280,6 +280,7 @@ apps/api/src/start-step/charge.ts
 apps/api/src/start-step/gates.ts
 apps/api/src/start-step/keeping.ts
 apps/api/src/start-step/person-gates.ts
+apps/api/src/start-step/gate-count-log.ts
 apps/api/src/start-step/resume.ts
 apps/api/src/start-step/seats.ts
 apps/api/src/start-step/signing.ts

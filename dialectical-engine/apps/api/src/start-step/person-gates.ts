@@ -5,7 +5,8 @@ import {
 import { GATE_READING } from "./gates.js";
 
 /**
- * The spending gates before every call of a person's press before Start. A gate counts the calls that never reached its vendor, and five
+ * The spending gates before every call the website's server makes to an AI: those of a person's press before Start, Start's own look at
+ * which AIs answer, the content checks and the support chat. A gate counts the calls that never reached its vendor, and five
  * with no answer in between stop it, for everybody, until the Owner opens it by hand. One press asks several AIs, and each of them once
  * more a minute later, so with a vendor out of reach a press or two could stop its gate. So each call asks its gate for its own count first:
  *
@@ -15,11 +16,12 @@ import { GATE_READING } from "./gates.js";
  *    not answered, none of them does. Only an answered call sets a count back, so a gate must get a try, and it has only four: at one the
  *    try goes at once, at two and at three only some time after the last failure (`tryAfterMs`), so that the presses of a whole outage
  *    of half an hour do not use them up and leave the gate at four with its vendor back. The debates' own checks keep the same count in
- *    another process, so the last try goes only while no call of anybody's is out;
+ *    another process, so the last try goes only while no call of anybody's is out, and only from the one server that `mayTryLast` names:
+ *    a gate does not say when its last call failed, so two servers would each find their half an hour over in the same second;
  *  - at none all of them go, but never so many beside each other that all of them failing could bring the count to more than three: one press
  *    at the start of an outage then leaves the gate its last try.
  *
- * A call that is not let through ends as one to a gate that is shut does (PreviewGateUnavailable): nothing sent, nothing paid, not sent again.
+ * A call that is not let through ends as one to a gate that is shut does (PersonGateHeld): nothing sent, nothing paid, not sent again.
  * One book for all the presses of this process; the count is the gate's own, so it holds across restarts.
  */
 export interface PersonGates {
@@ -28,6 +30,9 @@ export interface PersonGates {
   /** `fetch` for the calls of a press: each of its calls to a model goes through `send`. */
   behind(send: typeof fetch): typeof fetch;
 }
+
+/** A call the guard did not let through. Every reader takes it for a gate that is shut; unlike that one, it surely reserved nothing. */
+export class PersonGateHeld extends PreviewGateUnavailable {}
 
 /** What the guard asks a gate: its state, and how many calls it takes beside each other before the next ones wait in its queue. */
 export type PersonGatePort = Readonly<{ state: PreviewGateStatePort["state"]; places(): Promise<number> }>;
@@ -44,13 +49,19 @@ export const PERSON_GATE = Object.freeze({
   reachedAfterMs: 16_000,
   /** The longest a call waits in the gate's own queue for a place. */
   queuedAtMostMs: 60_000,
-  /** The longest a call waits here for how a try ends. */
+  /** The longest a call waits here for a try to reach its vendor. Once one has, the vendor is there, and the call waits on for its answer. */
   tryWaitMs: 20_000,
   /** The longest a call waits here in all: what it could have waited in the gate's queue, and for the vendor to be reached. */
   waitMs: 80_000,
   /** Between two looks at a gate a call waits for. */
   lookAgainMs: 250
 });
+
+/** What the guard is told of the server it runs in. */
+export type PersonGateServer = Readonly<{
+  /** Whether this is the one server of the site that may send a gate's last try. */
+  mayTryLast?(): boolean;
+}>;
 
 /**
  * One call of ours that is out. Calls the gate holds beside each other when the first of them fails count once together; one still in its
@@ -69,38 +80,41 @@ interface Book {
 
 const WAIT = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) => Promise<void> = WAIT, now: () => number = () => Date.now()): PersonGates {
+export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) => Promise<void> = WAIT, now: () => number = () => Date.now(),
+  server: PersonGateServer = {}): PersonGates {
   const books = new Map<PreviewGateName, Book>();
   const bookOf = (gate: PreviewGateName): Book => {
     const kept = books.get(gate) ?? { out: new Set(), unsent: 0, unsentAt: null, answeredAt: null, counted: null, readAt: 0 };
     books.set(gate, kept);
     return kept;
   };
+  /** One reading that fails is made again once the gate looks anew (it keeps a reading for a second, also one that failed). */
   const stateOf = async (gate: PreviewGateName): Promise<PreviewGateState> => {
-    let state: PreviewGateState | undefined;
-    try {
-      state = await ports[gate]?.state();
-    } catch {
-      throw new PreviewGateUnavailable();
-    }
-    if (state === undefined || state.provider !== gate || state.state !== "active" || !state.windowOpen) throw new PreviewGateUnavailable();
+    const port = ports[gate];
+    if (port === undefined) throw new PersonGateHeld();
+    const state = await port.state().catch(async () => {
+      await pause(GATE_READING.settlesMs);
+      return port.state();
+    }).catch(() => { throw new PersonGateHeld(); });
+    if (state.provider !== gate || state.state !== "active" || !state.windowOpen) throw new PersonGateHeld();
     return state;
   };
   /**
    * Whether it is too soon after the last failure for a try. A failure of ours has its own time. A count seen to grow by others' calls grew
-   * just now; of one found there the first time nobody knows the age, and it is taken as old enough for the second try and not for the third.
+   * just now; of one found there the first time, or after nobody looked for so long, nobody knows the age, and it is taken as old enough for
+   * the second try and not for the third.
    */
   const tooSoon = (book: Book, count: number, asked: number): boolean => {
     const ours = book.unsentAt !== null && book.unsentAt >= book.readAt ? book.unsentAt : null;
+    const unread = book.counted === null || asked - book.readAt >= PERSON_GATE.tryAfterMs[1];
     book.readAt = asked;
     if (count === 0) {
       book.counted = Object.freeze({ count, since: now() });
       return false;
     }
     if (ours !== null) book.counted = Object.freeze({ count, since: ours });
-    else if (book.counted === null) book.counted = Object.freeze({ count, since: now() - PERSON_GATE.tryAfterMs[1] });
-    else if (book.counted.count !== count) book.counted = Object.freeze({ count, since: now() });
-    return now() - book.counted.since < PERSON_GATE.tryAfterMs[count - 1]!;
+    else if (book.counted?.count !== count) book.counted = Object.freeze({ count, since: unread ? now() - PERSON_GATE.tryAfterMs[1] : now() });
+    return now() - book.counted!.since < PERSON_GATE.tryAfterMs[count - 1]!;
   };
   /** Whether a reading made now may still be from before `at`. */
   const unsettled = (at: number | null): boolean => at !== null && now() - at < GATE_READING.settlesMs;
@@ -123,12 +137,12 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
       const unsent = book.unsent;
       const asked = now();
       const { counts: { unsent_streak: count, in_flight: inFlight } } = await stateOf(gate);
-      if (count > PERSON_GATE.lastTryAt) throw new PreviewGateUnavailable();
+      if (count > PERSON_GATE.lastTryAt) throw new PersonGateHeld();
       await markHeld(gate, book, asked, inFlight);
       signal?.throwIfAborted();
       // One of ours failed during the reading: it may not be in it.
       if (book.unsent !== unsent) continue;
-      const early = tooSoon(book, count, asked);
+      const early = tooSoon(book, count, asked) || (count === PERSON_GATE.lastTryAt && server.mayTryLast?.() === false);
       for (const one of book.out) if (one.gone && reached(one)) book.out.delete(one);
       // All of ours that are held together count once, also those whose vendor answers with a refusal later on; every other one by itself.
       const open = [...book.out].filter((one) => !reached(one)).length;
@@ -137,14 +151,14 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
       if (count === 0) {
         if (worst <= PERSON_GATE.lastAtNone) break;
       } else if (!unsettled(book.answeredAt)) {
-        if (found !== null && count > found.count) throw new PreviewGateUnavailable();
+        if (found !== null && count > found.count) throw new PersonGateHeld();
         found ??= Object.freeze({ count, at: now() });
-        if (early && book.out.size === 0) throw new PreviewGateUnavailable();
+        if (early && book.out.size === 0) throw new PersonGateHeld();
         // The last try waits for the calls of others that are out: one of them may be a try too, and both failing would be the fifth.
         if (!early && open === 0 && worst <= PERSON_GATE.lastTryAt && (count < PERSON_GATE.lastTryAt || inFlight === 0)) break;
-        if (now() - found.at >= PERSON_GATE.tryWaitMs) throw new PreviewGateUnavailable();
+        if (now() - found.at >= PERSON_GATE.tryWaitMs && ![...book.out].some(reached)) throw new PersonGateHeld();
       }
-      if (now() - began >= PERSON_GATE.waitMs) throw new PreviewGateUnavailable();
+      if (now() - began >= PERSON_GATE.waitMs) throw new PersonGateHeld();
       await pause(PERSON_GATE.lookAgainMs);
     }
     // Nothing is awaited between the look above and here, so no other call can have gone in between.

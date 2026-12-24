@@ -67,6 +67,7 @@ import { RunRepository as ReportRunRepository, withOwnerAskAdmissionLease as wit
 import { createStartGates } from "./start-step/gates.js";
 import { createStartTransport } from "./start-step/transport.js";
 import { createPersonGates, personGatePortsOf } from "./start-step/person-gates.js";
+import { createGateCountLog } from "./start-step/gate-count-log.js";
 import { continuedRunWake, runHandoverOf } from "./month-pause.js";
 // V4 start step, Task 57f: Continue on a failed debate, and the room for the rest.
 import { continueRoomOf, failedRunContinueStoreOf } from "./run-continue.js";
@@ -689,12 +690,14 @@ const previewFetch = previewGateFetches?.fetch;
 // gate's 1,200 s; its ports half-close on that abort, so a check the gate already sent is delivered and dropped,
 // never a lost paid reply that halts the team's gate. The content checks (publication-check/gate-transport.ts) take
 // it for the same reason: their limits too are far inside the gate's, and one still in the gate's queue is cancelled
-// before it is sent. Probes and every other caller keep `previewFetch`.
+// before it is sent. Probes and every other caller take the first one.
 const previewLanguageCheckFetch = previewGateFetches?.halfCloseFetch;
-// The AIs one press of a person's asks before Start (the language check, the question check, the clarifying questions, the dig's brief and the
-// start step) go through one guard, which asks each gate for its count first: with a vendor out of reach, no press may be what stops its gate
-// for everybody. A debate's own calls and the background checks are not a press and keep the fetches above.
-const personGates = previewGate === undefined ? undefined : createPersonGates(personGatePortsOf(previewGate));
+// Every call of this server to an AI goes through one guard, which asks the call's gate for its count first: with a vendor out of reach, no
+// press and no check made again and again may be what stops its gate for everybody. So the two fetches above are handed to the guard alone.
+// A debate's own calls are the runner's, another process. A gate's last try is the current release's: during a switch two servers run.
+const gateCountLog = createGateCountLog((line) => { console.error(JSON.stringify(line)); });
+const personGates = previewGate === undefined ? undefined : createPersonGates(gateCountLog.over(personGatePortsOf(previewGate)), undefined, undefined,
+  { mayTryLast: () => releaseWatcher.ownIsCurrent() });
 const pressFetch = personGates === undefined || previewFetch === undefined ? undefined : personGates.behind(previewFetch);
 const pressLanguageCheckFetch = personGates === undefined || previewLanguageCheckFetch === undefined ? undefined
   : personGates.behind(previewLanguageCheckFetch);
@@ -950,7 +953,7 @@ const resolveProviderPanel = createProviderDiscoveryResolver({
   probeTimeoutMs: previewGate === undefined ? environment.PROVIDER_PROBE_TIMEOUT_MS : PREVIEW_GLM_DEADLINE_MS,
   // Spec 2026-10-11 busy model §1-§3 and §3a: on the preview, one probe per model and no resend at ask
   // time; the round's busy models (an unbilled refusal) may sit out an ask (evaluateAskAdmission).
-  ...(previewGate === undefined ? {} : { probeControlsFor: previewProbeControls, fetchImplementation: previewFetch!, previewRound: true })
+  ...(previewGate === undefined ? {} : { probeControlsFor: previewProbeControls, fetchImplementation: pressFetch!, previewRound: true })
 });
 // B6b: THE ROOM, over the readiness answer above and the site version's estimator (each version's own estimator is
 // its cap: `estimatorFor`).
@@ -1959,7 +1962,7 @@ supportCredentialReads.clear();
 // of them ahead of the debates' own calls and the question check, which share the gate's slots.
 const publicationCheckPolicy = await boot.run("publication-check-policy", () => readPublicationCheckPolicy(pool, environment.REGISTER_VERSION));
 const contentCheckRoute = contentCheckRouteFor(previewGate === undefined ? null
-  : { fetch: previewLanguageCheckFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic") });
+  : { fetch: pressLanguageCheckFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic") });
 const backgroundCheckDeadlineMs = contentCheckBackgroundDeadlineMs(contentCheckRoute, publicationCheckPolicy.deadlineMs);
 // The support chat on the gate (support/gate-model.ts): with the preview gate the support target stays absent, so the
 // chat answers through the same Anthropic gate as the content checks, under the gate's ref, which the support
@@ -2544,7 +2547,7 @@ const api = buildApi({
   savedQuestions,
   // Read outside any request, for a kept question whose page has gone (startResumeTick below), so on the API's system login.
   activeAccountOf: (ownerRef) => readActiveAccountOf(pool, ownerRef),
-  ...(previewGate === undefined ? {} : { startGates: createStartGates(gateStatePortsOf(previewGate)) }),
+  ...(previewGate === undefined ? {} : { startGates: createStartGates(gateCountLog.over(gateStatePortsOf(previewGate))) }),
   startPassesOneAtATime: (pass) => onePassAtATime(pool, "debateai.start-step.resume", pass),
   // V4 start step, Task 56 ("Let the AIs carry on to the report"): the carry-on marks on the same chosen paths store, and the one room
   // (the same object as `askRoom` below) for the look before each dig; the tick below drives them.
