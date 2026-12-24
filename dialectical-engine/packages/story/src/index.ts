@@ -203,3 +203,9 @@ export * from "./plain-words.js";
 export * from "./path-final.js";
 // V4 start step, Task 49: each path's answer so far, its writer and checker (drafts, sealed at Task 92).
 export * from "./path-outcome.js";
+// Intent first, part 2, Task 4: a result debate's answer so far also says what the path settles (wording H), and the contracts' pick.
+export * from "./path-outcome-result.js";
+// The end game, stage 1: the answer as its writer gives it, and the kinds of gap code finds in it.
+export * from "./end-game.js";
+// The end game, stage 1: its approved words, their twelve contracts, and what code writes for the AIs.
+export * from "./end-game-prompts.js";

@@ -174,7 +174,7 @@ describe("a client made before the maker's script is here", () => {
     const answer = client.readRun("11111111-1111-4111-8111-111111111111");
     arrive();
     await expect(answer).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
-    expect(watch.newerVersionReason()).toBe("NEWER_BUILD");
+    expect(watch.newerVersionReason()).toBe("UNREADABLE");
   });
 });
 

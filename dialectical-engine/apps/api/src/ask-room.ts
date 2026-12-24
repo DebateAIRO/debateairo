@@ -40,7 +40,7 @@ import type { WaitingHandoverPlan } from "./waiting-handover.js";
 /** 0279's two answers, as the waiting line's own reads give them (the database package's index is pinned, so it names no new type). */
 type WaitingDigPlace = NonNullable<Awaited<ReturnType<RunWaitRepository["readWaitingDig"]>>>;
 type WaitingStartInRelease = Awaited<ReturnType<RunWaitRepository["startInRelease"]>>;
-/** 0281's two reasons to wait for AIs: too few companies' could be reached, or the person chose to wait for the others. */
+/** 0283's two reasons to wait for AIs: too few companies' could be reached, or the person chose to wait for the others. */
 export type AisWait = NonNullable<WaitingRun["waitsForAis"]>;
 
 /**
@@ -90,7 +90,7 @@ export class AskWaitingLimitError extends TypedDomainError {
 
 /**
  * How long a run that waits for AIs tells the line its own person's wait lasts (0083's PERSON reason with its next look). It is written
- * again long before it passes, and the line of this release never reads it. A release from before 0281 does, when an upload is undone: once
+ * again long before it passes, and the line of this release never reads it. A release from before 0283 does, when an upload is undone: once
  * it has passed, that release holds everybody's new debates back until the run starts. So it is a whole day. (An hour after the reason was
  * last written that release also looks at the run each minute, whatever the time says, and asks the AIs to do it.)
  */
@@ -117,7 +117,7 @@ export type RoomQuestion = Readonly<{
   access: RunOwnershipAccess; settingsClass: RunSettingsClass; fundingBasis?: FundingBasis; registerVersion?: number;
   settingsUnavailable?: true;
   /**
-   * The AIs this question needs cannot be reached: the locked decision never starts it. It waits for them (0281), unless a window or the
+   * The AIs this question needs cannot be reached: the locked decision never starts it. It waits for them (0283), unless a window or the
    * site's day is full, when it waits for that as any question does.
    */
   waitsForAis?: AisWait;
@@ -130,18 +130,26 @@ export type RoomQuestion = Readonly<{
    * at (null: no web part, as on Free or with no search gate). The answer then also carries the dig's share for each path count.
    */
   dig?: Readonly<{ parentRunId: string; mode: DigLinkMode; picks: number | null; level?: number;
-    paths?: Readonly<{ maxPaths: number; web: "QUICK" | "THOROUGH" | null }> }>;
+    paths?: Readonly<{ maxPaths: number; web: "QUICK" | "THOROUGH" | null }>;
+    /** The end game, stage 1: the first debate the dig may change has an end game (true only), so the dig may write its answer again. */
+    rootResult?: true }>;
   /**
    * V4 start step, Task 38 (spec 2026-11-03 §2.6): a room read for a new question whose start step runs (GET /v1/asks/room,
    * `startStepWidthsFor`): How wide's widest choice, and the web depth each chosen path would search at (null: no web
    * part, as on Free or with no search gate). The answer then carries the share of today for each path count up to it.
+   * `result` (true only; the end game, stage 1): the page says the person asked for a thing (`wants_thing=1`), on a version that writes
+   * end games, so the figure plans the calls that give it, as the ask itself will.
    */
-  start?: Readonly<{ maxPaths: number; web: "QUICK" | "THOROUGH" | null }>;
+  start?: Readonly<{ maxPaths: number; web: "QUICK" | "THOROUGH" | null; result?: true }>;
   /**
    * The ask's own choices for its expected figure (`expectedQuestionOf`), set by the ask, where the room read derives them from
    * `start` or `dig`: a debate's start or a dig, the web depth its receipt reads at (null: none), and where its paths come from.
    */
-  expected?: Readonly<{ origin: "START" | "DIG"; web: "QUICK" | "THOROUGH" | null; pathsSource: ExpectedPathsSource; digLevel: number }>;
+  expected?: Readonly<{ origin: "START" | "DIG"; web: "QUICK" | "THOROUGH" | null; pathsSource: ExpectedPathsSource; digLevel: number;
+    /** The ask asked for a thing (its start shape's `result`), so its figure plans the end game's calls. */
+    result?: true;
+    /** Intent first, part 3a (Task 8 review, fix 1): a dig of a debate that has a result (true only), so its figure plans the rebuild. */
+    rootResult?: true }>;
 }>;
 
 /** Where a path debate's paths come from: the person's menu, the run's own list, or a dig's picks. */
@@ -159,6 +167,16 @@ export type ExpectedQuestion = Readonly<{
   pathsSource: ExpectedPathsSource;
   /** A dig's level (1 for a dig of the first debate; 1 for a start): the paths above it its climb rewrites. */
   digLevel: number;
+  /**
+   * A debate's start that asks for a thing (true only): from the ask's own `expected`, or from what the page said of it on a room read
+   * (`RoomQuestion.start.result`), so the word before Start and the hold at Start plan the same end game.
+   */
+  result?: true;
+  /**
+   * A dig (never a start) of a debate whose answer is an end game (true only): after the dig the update writes the whole answer again
+   * (`PlannedDebate.endGameUpdate`).
+   */
+  rootResult?: true;
 }>;
 
 /** A settings version's expected figure (apps/api/src/expected-room.ts); null when it cannot plan the question (no path debate). */
@@ -188,11 +206,13 @@ export function expectedQuestionOf(question: RoomQuestion, paths: number): Expec
   const carried: CarriedPaths = origin === "START" ? Object.freeze({ source: "MENU" as const, count: paths })
     : paths === ownPathsOf(question) ? carriedPicksOf(Math.max(dig?.picks ?? 0, 0)) : Object.freeze({ source: "DIG_PICKS" as const, count: paths });
   const run = asked !== undefined ? { paths, pathsSource: asked.pathsSource } : startShapeOfCarried(carried, origin === "DIG", paths);
+  const result = asked !== undefined ? asked.result : origin === "START" ? question.start?.result : undefined;
   // A level below a dig of the first debate (a public tree's first level reads as 0 there) climbs nothing either.
   const digLevel = Math.max(1, asked?.digLevel ?? dig?.level ?? 1);
   return Object.freeze({
     settingsClass: Object.freeze({ ...question.settingsClass, shape: Object.freeze({ ...shape, paths: run.paths }) }),
-    paths: run.paths, web, origin, pathsSource: run.pathsSource, digLevel
+    paths: run.paths, web, origin, pathsSource: run.pathsSource, digLevel, ...(result === true ? { result: true as const } : {}),
+    ...(origin === "DIG" && (asked?.rootResult ?? dig?.rootResult) === true ? { rootResult: true as const } : {})
   });
 }
 
@@ -219,7 +239,7 @@ export type RoomDecisionContext = Readonly<{
   now: Date;
   /** The decision's own transaction: write the hold or the wait row on it. */
   tx: PoolClient;
-  /** The question waits for AIs (0281), and for nothing else. */
+  /** The question waits for AIs (0283), and for nothing else. */
   waitsForAis?: AisWait;
 }>;
 
@@ -306,9 +326,9 @@ export interface AskRoomLine {
   }>): Promise<WaitingStartInRelease>;
   /** 0279: what became of a waiting dig's place, null for a run that is no dig. Absent: no run is known to be a dig. */
   readWaitingDig?(client: PoolClient, runId: string): Promise<WaitingDigPlace | null>;
-  /** 0281: the run waits for AIs, or no more. Absent: no run of this line ever waits for AIs. */
+  /** 0283: the run waits for AIs, or no more. Absent: no run of this line ever waits for AIs. */
   recordAisWait?(client: PoolClient, runId: string, waitsFor: AisWait | "REACHED", at: Date): Promise<boolean>;
-  /** 0281: one page of the runs that wait for AIs, oldest first, after the cursor. */
+  /** 0283: one page of the runs that wait for AIs, oldest first, after the cursor. */
   aisCandidates?(input: Readonly<{ after: WaitingRunCursor | null; limit: number }>): Promise<ReadonlyArray<WaitingRun>>;
 }
 
@@ -455,7 +475,7 @@ export interface AskRoomPort {
 
 /** A waiting run's expected start and the limit it waits for; `waitsFor` only when no reset is what it waits for. */
 export type ExpectedStart = Readonly<{ waitsUntil: Date; scope: SpendScope; waitsFor?: WaitsFor;
-  /** It waits for AIs (0281), so no start can be told: `waitsUntil` is only the waker's next look. */
+  /** It waits for AIs (0283), so no start can be told: `waitsUntil` is only the waker's next look. */
   waitsForAis?: AisWait }>;
 
 /**
@@ -584,7 +604,7 @@ export interface AskWaitingLinePort {
   startWaiting<T>(
     run: WaitingRun, enqueue: (tx: PoolClient, runId: string) => Promise<T>, readmission?: Readmission, ais?: AisStanding
   ): Promise<WaitingStart<T>>;
-  /** 0281: one page (a hundred at most) of the runs that wait for AIs, oldest first, after the cursor. */
+  /** 0283: one page (a hundred at most) of the runs that wait for AIs, oldest first, after the cursor. */
   aisCandidates?(input: Readonly<{ after: WaitingRunCursor | null }>): Promise<ReadonlyArray<WaitingRun>>;
 }
 
@@ -1288,7 +1308,7 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     });
   }
 
-  /** 0281: one page of the runs that wait for AIs, oldest first, after the cursor; none where the line keeps no such wait. */
+  /** 0283: one page of the runs that wait for AIs, oldest first, after the cursor; none where the line keeps no such wait. */
   async aisCandidates(input: Readonly<{ after: WaitingRunCursor | null }>): Promise<ReadonlyArray<WaitingRun>> {
     const pageSize = 100;
     return await this.#options.line.aisCandidates?.({ after: input.after, limit: pageSize }) ?? Object.freeze([]);
@@ -1354,11 +1374,11 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
    * no longer passes that version, it can never start here: at the START it would have had, it answers ASK_AGAIN.
    * Without a gate (every room before C8, and every test that builds none) no release is compared: today's start.
    *
-   * 0281, `ais`: whether its AIs can be reached, as the waker found it before it asked. A run the windows and the site's day would start,
+   * 0283, `ais`: whether its AIs can be reached, as the waker found it before it asked. A run the windows and the site's day would start,
    * and whose AIs are BUSY, waits for them (WAITS_FOR_AIS), whichever reason it waited for until now and whichever release admitted it, so
    * nothing about it is asked of any AI. When they are GONE from this release a debate is re-admitted as one another release admitted (step
    * 2), and a dig is closed (ASK_AGAIN). A run that waited for AIs and is held back by anything else from here on waits for that, and no
-   * longer for AIs. Absent (nobody looked): the run is treated as before 0281.
+   * longer for AIs. Absent (nobody looked): the run is treated as before 0283.
    */
   async startWaiting<T>(
     run: WaitingRun, enqueue: (tx: PoolClient, runId: string) => Promise<T>, readmission?: Readmission, ais?: AisStanding
@@ -1911,7 +1931,7 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     const estimateMicros = expected !== null ? expected.highMicros
       : await (await this.#estimatorFor(question.registerVersion)).estimateMicros(question.settingsClass);
     const { rooms, personUses, waitReason, moneyRule, quotaLimits } = await this.#measure(question.access, estimateMicros, now);
-    // What waits for AIs (0281) holds nobody back and is no person's one waiting question.
+    // What waits for AIs (0283) holds nobody back and is no person's one waiting question.
     const allWaiting = await this.#waitingOf(question.access);
     const waiting = allWaiting.filter((run) => run.waitsForAis === undefined);
     const nextTickAt = nextWholeMinute(now);

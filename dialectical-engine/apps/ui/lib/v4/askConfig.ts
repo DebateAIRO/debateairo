@@ -59,8 +59,11 @@ function shapeChoices(mode: DigMode, level: ReadingLevel, settings: V4AskSetting
   return settings.lengthSettings ? { answerLength } : {};
 }
 
-/** The room read for the ask these choices would send (/new's roomQuery, Contract deviation 9). */
-export function v4RoomQuery(mode: DigMode, level: ReadingLevel, settings: V4AskSettings): AskRoomQuery {
+/**
+ * The room read for the ask these choices would send (/new's roomQuery, Contract deviation 9). `wantsThing`: that ask's purpose lines ask
+ * for a thing (`purposeLinesAskForResult`), so its share counts the calls that give it; never true for a dig.
+ */
+export function v4RoomQuery(mode: DigMode, level: ReadingLevel, settings: V4AskSettings, wantsThing = false): AskRoomQuery {
   const sent = effectiveDigMode(mode, settings.planTier);
   const choices = shapeChoices(sent, level, settings);
   return {
@@ -69,7 +72,8 @@ export function v4RoomQuery(mode: DigMode, level: ReadingLevel, settings: V4AskS
     depth: DEPTH_BY_MODE[sent],
     ...(choices.depthMode === undefined ? {} : { depth_mode: choices.depthMode }),
     ...(choices.scrutiny === undefined ? {} : { scrutiny: choices.scrutiny }),
-    ...(choices.answerLength === undefined ? {} : { answer_length: choices.answerLength })
+    ...(choices.answerLength === undefined ? {} : { answer_length: choices.answerLength }),
+    ...(wantsThing ? { wants_thing: "1" as const } : {})
   };
 }
 

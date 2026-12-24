@@ -14,7 +14,7 @@ import { crossAccount } from "./account-context.js";
 export type WaitingRunRef = Readonly<{ runId: string; waitingSince: Date; waitsForAis?: AisWait }>;
 
 /**
- * Migration 0281: a waiting run that waits for AIs. BUSY: too few companies' AIs could be reached, or their gates had no room left for it.
+ * Migration 0283: a waiting run that waits for AIs. BUSY: too few companies' AIs could be reached, or their gates had no room left for it.
  * ONE_COMPANY: one company's could, and the person chose to wait for the others. Beside it the run keeps a PERSON reason of 0083's whose
  * next look is ahead, so it holds nobody back, whichever release reads the line.
  */
@@ -71,7 +71,7 @@ export type WaitingRun = Readonly<{
   waitsFor: WaitReason["waitsFor"] | null;
   personRecheckAt: Date | null;
   reasonAt: Date | null;
-  /** Migration 0281: it waits for AIs; absent for every other wait. */
+  /** Migration 0283: it waits for AIs; absent for every other wait. */
   waitsForAis?: AisWait;
   /**
    * Debate shape (spec 2026-10-12 §3.6): the run's stored shape settings and receipt plan, raw — present only for a
@@ -199,7 +199,7 @@ export class RunWaitRepository {
   }
 
   /**
-   * Migration 0281: the run waits for AIs from `at` on, or (REACHED) is found to wait for them no more and waits for what `recordReason` last
+   * Migration 0283: the run waits for AIs from `at` on, or (REACHED) is found to wait for them no more and waits for what `recordReason` last
    * said. False, and nothing written, when it says so already or the run waits no more.
    */
   async recordAisWait(client: Pick<PoolClient, "query">, runId: string, waitsFor: AisWait | "REACHED", at: Date): Promise<boolean> {
@@ -290,7 +290,7 @@ export class RunWaitRepository {
    * the site (or has no reason yet: the careful side), and for a run recorded as
    * waiting for its own person whose block may have lifted, until the waker
    * measures it again. A run whose own person is still full holds nobody back, and
-   * neither does one that waits for AIs (0281), whatever its next look.
+   * neither does one that waits for AIs (0283), whatever its next look.
    */
   async siteLineBlocking(now: Date): Promise<boolean> {
     return crossAccount("X22", async () => {
@@ -317,7 +317,7 @@ export class RunWaitRepository {
    * no event marks, such as a paid plan lapsing past its paid-through instant —
    * or while the process has not yet swept the whole line once (`everyPerson`:
    * a new register version arrives as a restart). A run whose own person is still
-   * full is never read, however many wait. A run that waits for AIs (0281) is
+   * full is never read, however many wait. A run that waits for AIs (0283) is
    * `aisCandidates`' to read.
    */
   async wakeCandidates(input: Readonly<{
@@ -344,7 +344,7 @@ export class RunWaitRepository {
     return Object.freeze(result.rows.map(waitingRun));
   }
 
-  /** Migration 0281: one page of the runs that wait for AIs, oldest first, after `after`. */
+  /** Migration 0283: one page of the runs that wait for AIs, oldest first, after `after`. */
   async aisCandidates(input: Readonly<{ after: WaitingRunCursor | null; limit: number }>): Promise<ReadonlyArray<WaitingRun>> {
     if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 1_000) throw new TypeError("RUN_WAIT_LIMIT_INVALID");
     const result = await this.pool.query<WaitingRow>(
@@ -358,7 +358,7 @@ export class RunWaitRepository {
     return Object.freeze(result.rows.map(waitingRun));
   }
 
-  /** Migration 0281: how many wait for AIs at `at`, for the team's counts. */
+  /** Migration 0283: how many wait for AIs at `at`, for the team's counts. */
   async countWaitingForAis(at: Date): Promise<AisWaitCounts> {
     const row = (await this.pool.query<{ debates: number; digs: number; people: number; oldest_seconds: number | null }>(
       "SELECT debates, digs, people, oldest_seconds FROM core.count_ais_wait($1)", [at])).rows[0];

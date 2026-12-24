@@ -1,7 +1,7 @@
 /**
- * When the AIs a waiting debate or dig needs count as reachable again (apps/api/src/waiting-for-ais.ts, migration 0281), found without asking
+ * When the AIs a waiting debate or dig needs count as reachable again (apps/api/src/waiting-for-ais.ts, migration 0283), found without asking
  * any AI: what each gate has counted, what the last checks said, how long an AI has been away, and how many waiting runs may start at once.
- * The start itself is proven on a real database in tests/integration/waiting-for-ais-0281.test.ts. Made-up gates and checks.
+ * The start itself is proven on a real database in tests/integration/waiting-for-ais-0283.test.ts. Made-up gates and checks.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DiscoveredPanelMember, ProviderProbeRecord } from "@debateai/db";

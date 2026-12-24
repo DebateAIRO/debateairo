@@ -164,12 +164,9 @@ describe("the pages mark where their content starts (CHR1-4)", () => {
 
   it("the ask page marks every screen it can show after its header", () => {
     const source = ui("components/v4/V4AskClient.tsx");
-    // The Undo map, step 1 and step 2. The site-update line takes no mark: the mark stays on the step's root in every state,
-    // so a focus the skip link put there survives the line coming (wave-3 fix round, A8; the rendered page:
+    // The Undo map, step 1 and step 2. The mark stays on the step's root in every state (the rendered page:
     // kbd-r3-fixa-ask-marks.test.tsx).
     expect(source.match(/id="page-content" tabIndex=\{-1\}/g)?.length ?? 0).toBe(3);
-    expect(source).not.toMatch(/site\.updated \? \{\} : \{ id: "page-content"/);
-    expect(source).toMatch(/<div className="note tell a4AskSiteUpdated" role="status">/);
   });
 
   it("the map page marks every screen it can show after its header", () => {

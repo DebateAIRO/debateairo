@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   InvestigationReportsSchema, type InvestigationReports, type RunProjection, type WebSource
 } from "../../packages/contract/src/index.js";
+import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { CATALOG, harness, mountMap, page, resetHarness, seededAnswer, settle, unmountMap, type MapWidth } from "./v4-debate-harness.js";
 
 const one = vi.hoisted(() => ({ company: false, reports: null as unknown }));
@@ -257,5 +258,31 @@ describe("on the owner's pages", () => {
     expect(fact).toContain(A);
     expect(fact).not.toContain(CATALOG["v4.web.fewerReaders"]);
     void flags;
+  });
+
+  /*
+   * Intent first × one company (integration, fourth joining): a one-company debate that asked for a thing has that thing as its answer
+   * (the end game's card, in the answer card's place), and the sentences above stand beside it.
+   */
+  it("beside the thing asked for: its card has the same lines with the fact, and the panel's quote says (a)", async () => {
+    const runId = crypto.randomUUID();
+    const seeded = seededAnswer(runId);
+    const endGame = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame;
+    harness.answer = { ...seeded, end_game: endGame, nodes: seeded.nodes.map((node) => ({ ...node, sources: [source("S1-1", { fewer_readers: true })] })) } as typeof seeded;
+    const lines = (): string[] => {
+      expect(page().querySelectorAll("section[data-end-game]")).toHaveLength(1);
+      expect(page().querySelector(".mp-ans")).toBeNull();
+      return [...page().querySelectorAll("[data-end-game-row]")].map((line) => line.textContent ?? "");
+    };
+    await mountMap(1600, runId, "n-nuclear");
+    const plain = lines();
+    await unmountMap();
+    one.company = true;
+    await mountMap(1600, runId, "n-nuclear");
+    expect(plain[0]).toContain(endGame.parts[0]!.heading);
+    expect(lines()).toEqual(plain);
+    const panel = page().querySelector(".m4DebPanelCol")?.textContent ?? "";
+    expect(panel).toContain(A);
+    expect(panel).not.toContain(CATALOG["v4.web.fewerReaders"]);
   });
 });

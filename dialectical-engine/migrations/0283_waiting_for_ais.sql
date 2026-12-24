@@ -1,4 +1,4 @@
--- 0281 · A debate or dig that waits for AIs (migrations/lineage/README.md "A debate or dig that waits for AIs (0281)").
+-- 0283 · A debate or dig that waits for AIs (migrations/lineage/README.md "A debate or dig that waits for AIs (0283)").
 --
 -- Plain words. Ana presses Start while only one company's AIs answer. Until this step she was told to try again later. From this step her
 -- debate is made and waits in line, and it starts on its own when the AIs of two companies answer again. The waiting line already keeps why
@@ -139,20 +139,20 @@ BEGIN
       OR NOT pg_catalog.has_table_privilege(v_owner, 'core.run_waiting_v', 'SELECT')
       OR NOT pg_catalog.has_function_privilege(v_owner, 'identity.run_is_dig(uuid)', 'EXECUTE')
       OR NOT pg_catalog.has_function_privilege(v_owner, 'identity.request_owner_matches(uuid)', 'EXECUTE') THEN
-      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0281_DRIFT';
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0283_DRIFT';
     END IF;
     FOREACH v_role IN ARRAY ARRAY['public', 'debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
       'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
       IF pg_catalog.has_function_privilege(v_role, v_name, 'EXECUTE')
         <> (v_role = CASE WHEN v_name = 'core.run_waits_for_ais(uuid)' THEN 'debateai_billing_runtime' ELSE 'debateai_rls_all_accounts' END) THEN
-        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0281_DRIFT';
+        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0283_DRIFT';
       END IF;
     END LOOP;
   END LOOP;
   FOREACH v_role IN ARRAY ARRAY['public', 'debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
     'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
     IF pg_catalog.has_table_privilege(v_role, 'core.run_ais_wait', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') THEN
-      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0281_DRIFT';
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0283_DRIFT';
     END IF;
   END LOOP;
 END

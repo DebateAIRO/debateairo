@@ -6,7 +6,7 @@
  */
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AnswerHonestyDrawer } from "../../apps/ui/components/AnswerHonestyDrawer.js";
 import { DebateMap } from "../../apps/ui/components/DebateMap.js";
 import { DebateSplit } from "../../apps/ui/components/DebateSplit.js";
@@ -20,6 +20,20 @@ import debateChromeEnglish from "../../apps/ui/messages/en/debateChrome.json" wi
 import miscEnglish from "../../apps/ui/messages/en/misc.json" with { type: "json" };
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import { mount, unmount } from "./task11-harness.js";
+import { AnswerSchema, RunProjectionSchema } from "../../packages/contract/src/index.js";
+import * as storyFixtures from "../../apps/ui/lib/v3/storyFixture.js";
+import { createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerOf, endGameFailedRunOf } from "../../tools/v4-mock-api/seed.js";
+import { click, harness, mountMap, page, resetHarness, seededStory, unmountMap } from "./v4-debate-harness.js";
+
+// The V4 debate page's own reads, as its click tests stand them in (tests/render/v4-debate-harness.tsx).
+vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
+vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
+vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
+vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
+vi.mock("@/lib/v4/load", async (original) => (await import("./v4-debate-harness.js")).loadMock(await original()));
+vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harness.js")).digIndexMock(await original()));
+vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
+vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 
 function Claim() {
   const textLang = useDebateTextLang();
@@ -164,5 +178,95 @@ describe("debate text the first pass missed", () => {
     const said = (text: string) => [...answerDrawer.querySelectorAll('[data-ai-generated="true"]')].find((e) => e.textContent === text);
     expect(said(answer.residual_objections[0]!)?.getAttribute("lang")).toBe("ro");
     expect(said(answer.reversal_point!)?.getAttribute("lang")).toBe("ro");
+  });
+});
+
+/*
+ * The end game (design 2026-12-22): on the V4 debate page the text of the answer that is the thing asked for (its title, headings, lines,
+ * what is open, why, what was set aside) is tagged with the language the debate was argued in and reads in that language's direction;
+ * its labels are the site's, in the interface's language and direction, untagged.
+ */
+describe("the end game on the debate page", () => {
+  afterEach(async () => {
+    await unmountMap();
+    vi.useRealTimers();
+  });
+
+  it("tags the AI's text with the debate's language (Hebrew, right to left) and leaves the site's labels alone", async () => {
+    vi.useFakeTimers();
+    resetHarness();
+    const runId = crypto.randomUUID();
+    const scene = END_GAME_SCENES.find((one) => one.key === "HEBREW")!;
+    const answer = AnswerSchema.parse({ ...endGameAnswerOf(createSeed(storyFixtures), scene), run_ref: runId });
+    harness.answer = answer;
+    // The run read says the question was argued in Hebrew; the interface is English.
+    await mountMap(1600, runId, null, "background", { kind: "SERVED", runId, answer, story: seededStory(), language: "he" });
+    const parts = [...page().querySelectorAll<HTMLElement>("[data-end-game], [data-end-game-details]")];
+    expect(parts).toHaveLength(2);
+    const ai = parts.flatMap((part) => [...part.querySelectorAll<HTMLElement>("[data-ai-generated]")]);
+    // The title, the folded lines and headings, their other options, and every text of the sections under them.
+    const count = (within: Element | undefined): number => within?.querySelectorAll("[data-ai-generated]").length ?? -1;
+    // The title; three headings; twelve lines, seven of them a name and an amount apart (19); one other option.
+    expect(count(parts[0])).toBe(24);
+    // Two open points; three reasons, one choice with its why, what checking changed; two things set aside, one with a reason of the AIs'.
+    expect([...parts[1]!.querySelectorAll("section")].map(count)).toEqual([2, 6, 3]);
+    expect(ai).toHaveLength(35);
+    for (const element of ai) {
+      expect(element.getAttribute("lang"), element.textContent!).toBe("he");
+      expect(element.closest("[dir]")!.getAttribute("dir"), element.textContent!).toMatch(/^(?:rtl|ltr)$/u);
+      if (!element.matches("bdi")) expect(element.closest("[dir]")!.getAttribute("dir"), element.textContent!).toBe("rtl");
+    }
+    // No Hebrew word stands outside the AI's text.
+    const site = parts.map((part) => part.cloneNode(true) as HTMLElement);
+    for (const part of site) for (const element of part.querySelectorAll("[data-ai-generated]")) element.remove();
+    expect(site.map((part) => part.textContent).join(" ")).not.toMatch(/\p{Script=Hebrew}/u);
+    const labels = parts.flatMap((part) => [...part.querySelectorAll<HTMLElement>("[data-end-game-mark], [data-end-game-note], h2, h3, button")])
+      .filter((label) => !label.matches("[data-ai-generated]") && label.querySelector("[data-ai-generated]") === null && label.closest("[data-end-game-row]") !== label);
+    expect(labels.map((label) => label.textContent)).toEqual(expect.arrayContaining(["What could still change it", "Why this version", "Set aside, and why", "Show all"]));
+    for (const label of labels) {
+      expect(label.closest("[lang]")?.getAttribute("lang") ?? null, label.textContent!).not.toBe("he");
+      expect(label.closest("[dir]")?.getAttribute("dir") ?? "ltr", label.textContent!).toBe("ltr");
+    }
+  });
+
+  const hebrew = END_GAME_SCENES.find((one) => one.key === "HEBREW")!;
+  /** The texts of what a path decides and what it settled, each with its language and direction. */
+  const pathTexts = (within: ParentNode) => [...within.querySelectorAll<HTMLElement>("[data-path-decides] [data-ai-generated], .m4PathSettledList li")]
+    .map((element) => [element.textContent, element.getAttribute("lang"), element.getAttribute("dir")]);
+  const expected = (paths: typeof hebrew.paths) => paths.flatMap((path) => [path.question, ...(path.settled ?? "").split("\n")])
+    .map((text) => [text, "he", "auto"]);
+
+  it("tags what each path decides and what it settled, on its card and in its panel", async () => {
+    vi.useFakeTimers();
+    resetHarness();
+    const runId = crypto.randomUUID();
+    const answer = AnswerSchema.parse({ ...endGameAnswerOf(createSeed(storyFixtures), hebrew), run_ref: runId });
+    harness.answer = answer;
+    await mountMap(1600, runId, null, "background", { kind: "SERVED", runId, answer, story: seededStory(), language: "he" });
+    expect(pathTexts(page())).toEqual(expected(hebrew.paths));
+    await click(page().querySelector<HTMLButtonElement>("[data-path-card='b1'] .m4PathCardMain")!);
+    const panel = page().querySelector<HTMLElement>(".m4Panel-path")!;
+    expect(pathTexts(panel)).toEqual(expected(hebrew.paths.slice(0, 1)).slice(1));
+    const question = [...panel.querySelectorAll("p")].find((element) => element.textContent === hebrew.paths[0]!.question)!;
+    expect([question.getAttribute("lang"), question.getAttribute("dir")]).toEqual(["he", "auto"]);
+  });
+
+  it("tags the paths of a debate whose writing failed, their titles and lines too", async () => {
+    vi.useFakeTimers();
+    resetHarness();
+    const { branches } = endGameAnswerOf(createSeed(storyFixtures), hebrew);
+    harness.run = RunProjectionSchema.parse({ ...endGameFailedRunOf(), branches, argument_language: { tag: "he", name: "Hebrew" } });
+    await mountMap(1600, END_GAME_FAILED.runRef);
+    const paths = page().querySelector<HTMLElement>("[data-failed-paths]")!;
+    expect(pathTexts(paths)).toEqual(expected(hebrew.paths));
+    const ai = [...paths.querySelectorAll<HTMLElement>("[data-ai-generated]")];
+    // Two titles, two questions, three settled items, two lines.
+    expect(ai).toHaveLength(9);
+    for (const element of ai) expect(element.getAttribute("lang"), element.textContent!).toBe("he");
+    // A debate whose language nobody could tell is tagged with none.
+    await unmountMap();
+    harness.run = RunProjectionSchema.parse({ ...endGameFailedRunOf(), branches, argument_language: { tag: "und", name: "Unknown" } });
+    await mountMap(1600, END_GAME_FAILED.runRef);
+    expect(page().querySelectorAll("[data-failed-paths] [lang]")).toHaveLength(0);
   });
 });

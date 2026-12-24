@@ -1,4 +1,4 @@
-// Migration 0281 on real PostgreSQL, on the product's own logins: a debate or dig whose AIs cannot be reached waits for them in the line, and
+// Migration 0283 on real PostgreSQL, on the product's own logins: a debate or dig whose AIs cannot be reached waits for them in the line, and
 // the waker starts it when they can, without asking any AI. The AIs are made up: `world` says who answers, and every check of an AI is
 // written down with the gate's count, so "the waker asked nobody" is counted, not assumed. Proven here: the wait at Start and the start
 // after; a waiting run holds nobody else's debate back; five waits a person; what changed meanwhile (the month, the public debate); an
@@ -219,7 +219,7 @@ beforeEach(async () => {
   await pickup();
 });
 
-describe("0281: a debate whose AIs cannot be reached waits for them and starts on its own", () => {
+describe("0283: a debate whose AIs cannot be reached waits for them and starts on its own", () => {
   it("waits instead of being refused, uses nothing, is told to its person, and starts once two companies answer again", async () => {
     const ana = await account();
     world.down.add(DEEPSEEK).add(GLM);
@@ -295,7 +295,7 @@ describe("0281: a debate whose AIs cannot be reached waits for them and starts o
   });
 });
 
-describe("0281: what the waker may do at a gate", () => {
+describe("0283: what the waker may do at a gate", () => {
   it("a spell that opens, closes and returns: it starts nothing at a gate that is shut or has counted, and the gate is never shut by it", async () => {
     const people = await Promise.all([account(), account(), account(), account(), account(), account()]);
     world.down.add(DEEPSEEK).add(GLM);
@@ -338,7 +338,7 @@ describe("0281: what the waker may do at a gate", () => {
   });
 });
 
-describe("0281: what changed while it waited", () => {
+describe("0283: what changed while it waited", () => {
   it("the month filled: it waits for the month as any debate does, and for AIs no more; back in the month with the AIs away, for them again", async () => {
     const ana = await account();
     world.down.add(DEEPSEEK).add(GLM);
@@ -428,7 +428,7 @@ describe("0281: what changed while it waited", () => {
   });
 });
 
-describe("0281: the step itself", () => {
+describe("0283: the step itself", () => {
   it("counts who waits for AIs, since they began to; one more row only when the answer changes; and the rows never change", async () => {
     const ana = await account();
     const line = new RunWaitRepository(pools.runtime);

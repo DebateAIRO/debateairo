@@ -19,7 +19,8 @@ import { planReadmission } from "./readmission.js";
  */
 export type WaitingHandoverPlan =
   | Readonly<{ kind: "HAND_OVER"; planId: PlanId | null }>
-  | Readonly<{ kind: "ASK_AGAIN" }>
+  /** `code`: `planReadmission`'s, for the operator's log. */
+  | Readonly<{ kind: "ASK_AGAIN"; code?: string }>
   | Readonly<{ kind: "NOT_CARRIED" }>
   | Readonly<{ kind: "NOT_NOW"; code: string }>;
 
@@ -81,7 +82,7 @@ export async function planWaitingHandover(input: Omit<Parameters<typeof planRead
   const plan = await planReadmission({ ...choices, evaluate: evaluate(panel, receiptIsOneCompany(admission.receipt)) });
   switch (plan.kind) {
     case "READMIT": return Object.freeze({ kind: "HAND_OVER", planId: plan.planId });
-    case "ASK_AGAIN": return Object.freeze({ kind: "ASK_AGAIN" });
+    case "ASK_AGAIN": return Object.freeze({ kind: "ASK_AGAIN", ...(plan.code === undefined ? {} : { code: plan.code }) });
     case "NOT_NOW": return Object.freeze({ kind: "NOT_NOW", code: plan.code });
     default: return exhaustive(plan);
   }

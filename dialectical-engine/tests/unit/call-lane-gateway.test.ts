@@ -81,10 +81,10 @@ describe("laneGateway: the call's kind reaches the scheduler", () => {
     const lane = recordingLane();
     const provider: ProviderGateway = { call: async (req) => answer(req.callSiteKey) };
     const gateway = laneGateway({ lane, scheduler: recordingScheduler(), subject: SUBJECT, provider });
-    for (const key of ["JUDGE", "JUDGE:position:1", "PANEL:node-1", "JUDGE:review:node-2", "SYNTHESIZER:round:1", "STORY:teller"]) {
+    for (const key of ["JUDGE", "JUDGE:position:1", "PANEL:node-1", "JUDGE:review:node-2", "SYNTHESIZER:round:1", "STORY:teller", "ENDGAME:ATTACK:1"]) {
       await gateway.call(request(key));
     }
-    expect(lane.tickets.map((ticket) => ticket.priority)).toEqual(["AUTHOR", "AUTHOR", "PANEL", "REVIEW", "OTHER", "OTHER"]);
+    expect(lane.tickets.map((ticket) => ticket.priority)).toEqual(["AUTHOR", "AUTHOR", "PANEL", "REVIEW", "OTHER", "OTHER", "OTHER"]);
     for (const ticket of lane.tickets) expect({ model: ticket.model, vendor: ticket.vendor, gate: ticket.gate }).toEqual(SUBJECT);
   });
 

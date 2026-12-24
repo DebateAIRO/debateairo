@@ -12,8 +12,12 @@
 // claim), lapses the claim and lets a second copy finish it. Integration suites are skipped by the CI gate: run this
 // file by hand, alone.
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
-import { createPool, migrate, type Pool } from "@debateai/db";
+import { PostgresPathResultsRepository, createPool, migrate, type Pool } from "@debateai/db";
 import type { CallConcurrencyPolicy } from "@debateai/register";
+import { TypedDomainError } from "@debateai/kernel";
+import type { ProviderCallRequest } from "@debateai/providers";
+import { advanceTree } from "../../apps/runner/src/path-climb.js";
+import { digRunHarness } from "../support/dig-run-harness.js";
 import {
   OWNER_CALL_CONCURRENCY,
   PANEL_REFS,
@@ -26,6 +30,8 @@ import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js
 import { scriptedAnswers } from "../support/scripted-answers.js";
 import { scriptedShapeAnswers, shapeForTest } from "../support/debate-shape-harness.js";
 import { copyDatabase, dropDatabase } from "../support/saved-debate.js";
+import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
+import { materialOf } from "../support/paths-run-harness.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { MapChoiceRepository, mapPromptContractHash } from "@debateai/map";
 import type { DebateShapeCeilingInput } from "@debateai/register";
@@ -341,3 +347,56 @@ it("a member busy on the second copy changes the rest of the debate: what was re
   // The busy member changed the debate: it is not the uninterrupted one.
   expect(resumed.saved).not.toEqual(reference.saved);
 }, 900_000);
+
+// A dig's version of the whole answer (the end game, stage 1, Task 11) is written once the dig's own run is settled, so a copy that dies there
+// is resumed by the tree's sweep and not by a new claim. Each copy below is a runner composed anew over the same record; a dead one can make no
+// further call, whatever it asks.
+it("a dig's version of the answer: a copy dies after its writing, the next after its repair, a third stores it: every answered call is read back, none is bought twice", async () => {
+  const owner = await provisionStoryEncryptedOwner(database.pool);
+  try {
+    const harness = previewDebateHarness({ pool: () => database.pool, database: () => database, stubClosers });
+    const { answerAs, cardDigOf, parentOf, servedAnswer, updateCalls, versionOf } = digRunHarness({ harness, pool: () => database.pool, owner: () => owner });
+    const parentId = (await parentOf("reclaim-dig-parent")).debate.runId;
+    const [WRITE, CHECK, REPAIR, CHECK_AGAIN] = ["ANSWER_UPDATE:ANSWER:1", "ANSWER_UPDATE:ANSWER_CHECK:1", "ANSWER_UPDATE:ANSWER:2", "ANSWER_UPDATE:ANSWER_CHECK:2"] as const;
+    /** The copy that dies before it can ask `key`. */
+    const diesBefore = (key: string) => (request: ProviderCallRequest): ProviderCallRequest => {
+      if (request.callSiteKey.startsWith(key)) throw new TypedDomainError("RUNNER_CLAIM_LOST", "test: this copy is gone");
+      return request;
+    };
+    /** The first check finds one thing, the reading of the repaired answer nothing. */
+    const answers = (request: GateRequest): GateOverride | null => {
+      if (request.kind === "END_GAME_CHECK") {
+        const read = materialOf(request).fields.find((field) => field.name === "candidate_answer")!.content;
+        return { content: JSON.stringify({ gaps: read.includes("The plan, repaired") ? []
+          : [{ gap: "The order of the steps is missing.", entry: null, line: "L1", change: "Say which step comes first." }] }) };
+      }
+      return answerAs(request.kind === "END_GAME_REPAIR" ? "The plan, repaired" : "The plan")(request);
+    };
+    const dig = await cardDigOf(parentId, "reclaim-dig", answers, { reword: diesBefore(CHECK) });
+    const digId = dig.debate.runId;
+    const answered = async () => (await updateCalls(digId)).map((call) => `${call.call_site_key} ${call.outcome}`);
+    expect([await answered(), await versionOf(parentId, digId)]).toEqual([[`${WRITE} OK`], []]);
+    expect((await servedAnswer(parentId)).end_game?.title).toBe("The quay plan");
+
+    const nextCopy = async (reword?: (request: ProviderCallRequest) => ProviderCallRequest) => {
+      const gates = await harness.startGates({}, { unbilled: [] }, answers);
+      const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY, pathRewrite: true, ...(reword === undefined ? {} : { reword }) });
+      const ended = await advanceTree(composed.treeSweep!.tree, digId);
+      return [ended, gates.requests.map((request) => request.kind)];
+    };
+    expect(await nextCopy(diesBefore(CHECK_AGAIN))).toEqual(["LEFT", ["END_GAME_CHECK", "END_GAME_REPAIR"]]);
+    expect([await answered(), await versionOf(parentId, digId)]).toEqual([[WRITE, CHECK, REPAIR].map((key) => `${key} OK`), []]);
+    expect(await nextCopy()).toEqual(["ANSWER_UPDATED", ["END_GAME_CHECK"]]);
+    const calls = [WRITE, CHECK, REPAIR, CHECK_AGAIN].map((key) => `${key} OK`);
+    const [version, ...others] = await versionOf(parentId, digId);
+    expect([await answered(), version!.outcome, others]).toEqual([calls, "READY", []]);
+    const stored = await new PostgresPathResultsRepository(database.pool).readEndGame(parentId, version!.update_id);
+    expect(stored?.title).toBe("The plan, repaired");
+    expect((await servedAnswer(parentId)).end_game).toEqual(stored);
+    // One more copy finds the version: no call, no second row.
+    expect(await nextCopy()).toEqual(["ANSWER_UPDATED", []]);
+    expect([await answered(), (await versionOf(parentId, digId)).length]).toEqual([calls, 1]);
+  } finally {
+    await releaseStoryEncryptedOwner(owner);
+  }
+}, 2_400_000);
