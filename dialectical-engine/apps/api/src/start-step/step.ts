@@ -10,7 +10,7 @@ import {
   START_CALL_SITES, START_STEP_TIMING, mapCombineStart, mapFitOwnPath, mapMergeStartLists, mapPlanStartAngles, mapRunStartLists, startCodeMenu, type MapCaller,
   type MapAngle, type MapCallOutcome, type MapCallRequest, type MapSeat, type StartClock, type StartPlanned, type StartStepTiming
 } from "@debateai/map";
-import type { PreviewProviderTestConfig } from "@debateai/providers";
+import type { PersonGateGoes, PreviewProviderTestConfig } from "@debateai/providers";
 import { debateShapePlanKeyOf, debateShapeStartStepOf, policyWritesEndGame, type DebateShapePlanKey, type DebateShapePolicy } from "@debateai/register";
 import { decideRoomSettingsAndPlan, type AskBilling } from "../ask-billing.js";
 import { billOncePassed, type CheckBill, type CheckCharges } from "../check-charge.js";
@@ -22,7 +22,6 @@ import {
 } from "../question-language/decider.js";
 import { chargesOfOneAnswer, type AnswerCharges, type StartCharges } from "./charge.js";
 import type { StartPassGates } from "./gates.js";
-import type { PersonGateGoes } from "./person-gates.js";
 import { createStartBusyBook, startModelOfSeat, startSeatsFor, type StartBusyBook } from "./seats.js";
 import {
   newStartTryRef, signStartCheck, signStartCombine, signStartList, signStartMenu, startBoxHashOf, startBoxHashOfRef, startCanonicalJson,

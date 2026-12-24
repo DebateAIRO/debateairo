@@ -230,11 +230,11 @@ export async function createDebate(
  * What a started ask tells the page: its run, whether a public dig could not join the page, and for a dig kept private, that it is on the
  * person's private copy (`on_private_copy`) or, never public instead, that it could not join the copy and runs as their own debate.
  */
-export type AskStarted = { id: string; public_dig_not_joined?: boolean; quota_expected?: RunQuotaExpected; on_private_copy?: OwnPrivateCopy;
+export type AskStarted = { id: string; /** It waits for its turn; the question it was started from stays kept. */ waiting?: true; public_dig_not_joined?: boolean; quota_expected?: RunQuotaExpected; on_private_copy?: OwnPrivateCopy;
   private_copy_not_joined?: boolean };
 
 function askStartedOf(accepted: AskAccepted): AskStarted {
-  return { id: accepted.run_ref, ...(accepted.public_dig_not_joined === true ? { public_dig_not_joined: true } : {}),
+  return { id: accepted.run_ref, ...(accepted.status === "WAITING" ? { waiting: true as const } : {}), ...(accepted.public_dig_not_joined === true ? { public_dig_not_joined: true } : {}),
     ...(accepted.quota_expected === undefined ? {} : { quota_expected: accepted.quota_expected }),
     ...(accepted.on_private_copy === undefined ? {} : { on_private_copy: accepted.on_private_copy }),
     ...(accepted.private_copy_not_joined === true ? { private_copy_not_joined: true } : {}) };

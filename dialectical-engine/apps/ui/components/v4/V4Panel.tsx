@@ -1,5 +1,7 @@
 "use client";
 
+import { V4CancelWaiting } from "./V4CancelWaiting";
+import type { CancelWaitingOutcome } from "@/lib/v4/cancelWaiting";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cx, I, State, Tile, TrustWord as TrustChip, type Trust } from "@/components/ui/kit";
@@ -234,6 +236,8 @@ type PanelProps = Readonly<{
    * again", "This keeps failing…"). Absent: its panel says only that it did not finish, as before.
    */
   failedDigs?: V4FailedDigs;
+  /** Told what a press of Cancel on a waiting dig came to; absent: no Cancel. */
+  onDigCancelOutcome?: (childRunId: string, outcome: CancelWaitingOutcome) => void;
   /**
    * map-d1 (3 Nov): the answer stands in its own card above the map (V4AnswerCard), so the panel of "Your question" shows
    * the evidence, not a second copy of the answer. Absent or false: the panel shows the answer as before.
@@ -1623,6 +1627,10 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
             </span>
           </p>
         )}
+        {pause === null && dig.state === "WAITING" && panel.onDigCancelOutcome !== undefined
+          ? <V4CancelWaiting key={dig.link.childRunId} runId={dig.link.childRunId} catalog={panel.catalog}
+            onOutcome={(outcome) => panel.onDigCancelOutcome?.(dig.link.childRunId, outcome)} />
+          : null}
         {panel.failedDigs !== undefined
           ? <V4DigFailed dig={dig} failed={panel.failedDigs} digBusy={panel.digBusy} rest={panel.digRest ?? null} catalog={panel.catalog} />
           : null}

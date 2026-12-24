@@ -27,7 +27,7 @@ import { createSavedQuestionService } from "../../apps/api/src/saved-questions/s
 import type { BeforeStartLinks } from "../../apps/api/src/start-step/before-start.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
-import { createPersonGates, type PersonGatePorts } from "../../apps/api/src/start-step/person-gates.js";
+import { createPersonGates, type PersonGatePorts } from "@debateai/providers";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
 import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { createStartStep } from "../../apps/api/src/start-step/step.js";
@@ -109,6 +109,8 @@ export async function beforeStartServer(options: Readonly<{
   outcomeAssumed?: boolean;
   /** The clarifying calls one person may make (made up; ample when not given). */
   clarifyLimits?: Readonly<{ perHour: number; perDay: number }>;
+  /** Which kept questions are away because their debates wait (0293's rows). */
+  waiting?: Parameters<typeof createSavedQuestionService>[0]["waiting"];
   /** false: a server from before the kept copy was finished by itself. */
   finishesKept?: boolean;
   /** The server also takes a Start: the start step on for its settings version, the ask accepted (`started`), and the question check there. */
@@ -271,7 +273,7 @@ export async function beforeStartServer(options: Readonly<{
   /** The active accounts, by their owner_ref. */
   const owners = new Map(identities.map(({ authenticated }) => [authenticated.ownerRef, authenticated.userId]));
   const reports: string[] = [];
-  const service = createSavedQuestionService({ store, keys, key, report: (code: string) => { reports.push(code); } });
+  const service = createSavedQuestionService({ store, keys, key, ...(options.waiting === undefined ? {} : { waiting: options.waiting }), report: (code: string) => { reports.push(code); } });
   const { finish: _finish, keptReading: _kept, stopped: _stopped, takeUp: _takeUp, takenUp: _takenUp, ...before } = service;
   const savedQuestions = options.finishesKept === false ? before : service;
   const view: AdmissionView = Object.freeze({ registerVersion: SAVED_ACTIVE, modelScorecardInForce: false,
