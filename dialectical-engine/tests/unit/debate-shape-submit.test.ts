@@ -465,7 +465,7 @@ describe("the boot reads the optional row (note 8) and the practice runner resol
     return { pool, asked, shapeReads };
   }
   const compose = (pool: Pool) => composePracticeRunner({
-    pool, keepAlivePool: pool, budgetPorts: {} as never, remaining: {} as never,
+    pool, keepAlivePool: pool, budgetPorts: {} as never, remaining: {} as never, sockets: {} as never,
     environment: { DEPLOYMENT_MODE: "local", REGISTER_VERSION: 7, PROVIDER_DISCOVERY_TARGETS_JSON: JSON.stringify([
       { provider_ref: "practice-maker-a", base_url: "http://127.0.0.1:9100/v1", model: "practice-model-a" },
       { provider_ref: "practice-maker-b", base_url: "http://127.0.0.1:9101/v1", model: "practice-model-b" }

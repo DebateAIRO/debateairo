@@ -801,7 +801,9 @@ export function previewLengthRetryOf(request: Readonly<{ callSiteKey: string; la
  * PREVIEW_UNBILLED_RETRY_COOLDOWN_MS. Only those refusals (R4: the gate's own concurrency refusal too);
  * never a second retry; never on the storyteller or the story checker, whose two attempts already include
  * one after any failure. The start-of-debate estimate counts this retry. The runner's own cooldown and final retry
- * still follow a failure this wrapper passes up.
+ * still follow a failure this wrapper passes up. A call marked `singleSend` gets no such second send, the storyteller's and the story
+ * checker's included, waits for no busy model and is no model's probe: whoever made it asks somebody else at once. A call marked
+ * `undeliveredOnce` only loses the resend after a refusal the gate proved unsent.
  *
  * Parallel calls §3.3 (owner ruling O4): `options.busy`, one coordinator shared by every call of the runner, makes
  * exactly ONE call of a busy model (the first refused one) the probe: it waits (60 s, or the gate's longer cool-off)
@@ -994,6 +996,7 @@ export function withPreviewProviderCallPolicy(
       // its vendor is marked before the minute's wait, not after it.
       if (providerCallGateUnsent(refusal)) {
         try { options.onGateUnsent?.(reviewed.provider); } catch { /* the hook never changes the call */ }
+        if (request.undeliveredOnce === true) return null;
       }
       await sleep(PREVIEW_UNBILLED_RETRY_COOLDOWN_MS);
       return (outcome) => { if (outcome === null) busy.answered(reviewed.model); };
@@ -1002,7 +1005,8 @@ export function withPreviewProviderCallPolicy(
      * A routed call's follow-up (the short follow-up or the full re-ask after a refused reply) is resent INSIDE the call after
      * an unbilled refusal, with the same wait (`followUpResend`): resending the whole call would pay its first send twice.
      */
-    const routedFollowUps = formatRepair && request.structureRepairRouted === true;
+    const once = request.singleSend === true;
+    const routedFollowUps = formatRepair && !once && request.structureRepairRouted === true;
     const followUpResend = (refusal: unknown) => previewCallWasUnbilled(refusal) ? unbilledResendTurn(refusal) : Promise.resolve(null);
     const send = async () => {
       const tier = (await finalWriterCall()) ?? standard;
@@ -1010,18 +1014,18 @@ export function withPreviewProviderCallPolicy(
         ...(lengthRetry === undefined ? {} : { lengthRetry }),
         ...tier.caps,
         bound: tier.bound, maxAttemptsThisCall: storyRepair || formatRepair ? 2 : 1,
-        attemptScope: "actor", ...(formatRepair ? { retryOnlyAfterContentRejection: true } : {}),
+        attemptScope: "actor", ...(formatRepair || (once && storyRepair) ? { retryOnlyAfterContentRejection: true } : {}),
         ...(judgeReAsk ? { fullReAskAfterPatch: true } : {}),
         ...(routedFollowUps ? { followUpResend } : {}) });
     };
     /** The first send, after the coordinator admits it; an answer tells the coordinator. */
     const firstSend = async () => {
-      await busy.admit(reviewed.model);
+      if (!once) await busy.admit(reviewed.model);
       const result = await send();
       busy.answered(reviewed.model);
       return result;
     };
-    if (storyRepair) return firstSend();
+    if (storyRepair || once) return firstSend();
     return firstSend().catch(async (error: unknown) => {
       if (!previewCallWasUnbilled(error)) throw error;
       // A routed call that ends unbilled after more than one send is never sent whole again (that would send its first

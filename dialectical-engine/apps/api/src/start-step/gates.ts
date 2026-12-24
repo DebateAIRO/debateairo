@@ -1,4 +1,4 @@
-import { previewModelRow, type PreviewGateName, type PreviewGateState, type PreviewGateStatePort } from "@debateai/providers";
+import { GATE_COUNT, previewModelRow, type PreviewGateName, type PreviewGateState, type PreviewGateStatePort } from "@debateai/providers";
 
 /**
  * The spending gates before a call that the server makes by itself, with nobody pressing anything (resume.ts). A gate counts the calls that
@@ -59,7 +59,7 @@ export interface StartPassGates {
 }
 
 /** A gate answers its state from a reading up to a second old; this long after a call of ours has ended, the reading counts that call. */
-export const GATE_READING = Object.freeze({ settlesMs: 1_100 });
+export const GATE_READING = Object.freeze({ settlesMs: GATE_COUNT.settlesMs });
 /**
  * When a gate that has counted gets one call of ours as a try: `afterMs` by its count (the first for a count of one, and none for more than
  * there are), since our own last call through it, or since this process first found it counting. Answered, the count is gone and the pass
