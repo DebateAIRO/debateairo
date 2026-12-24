@@ -13,7 +13,8 @@
     "tests/integration/live-run-events.test.ts",
     "tests/integration/identity-database.test.ts",
     "tests/integration/session-database.test.ts",
-    "tests/integration/internal-allowance-database.test.ts"
+    "tests/integration/internal-allowance-database.test.ts",
+    "tests/integration/rls-boot-attestation.test.ts"
   ],
   "setAside": [
     {

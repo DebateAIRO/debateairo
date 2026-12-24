@@ -5,6 +5,7 @@
  *    not compile (the directives below fail the typecheck if one of them is made optional again);
  *  · the lists here, read from the source, of every place that says a `tryRef`, of every caller made for one, and of every use of the two
  *    writers: a new one, or one whose try comes from somewhere else, changes them and is looked at;
+ *  · the requests: every form of every request that asks for such a call carries the page's id, or the signed check that carries it on;
  *  · no place says null itself: only a page that named no question does, through the one function that keys the page's id.
  * Parsed with the TypeScript AST, so a comment or a string that names one does not count, and whatever a reader is called makes no difference.
  */
@@ -13,6 +14,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript-classic";
 import { expect, it } from "vitest";
+import * as contract from "@debateai/contract";
 import type { AskClarifyChargeEntry, PreStartChargeEntry } from "@debateai/budget";
 import type { AskClarifyPort } from "../../apps/api/src/ask-clarify.js";
 import type { DigBriefPort } from "../../apps/api/src/dig-brief.js";
@@ -39,8 +41,8 @@ const parsed = await Promise.all(files.map(async (path) => ({ file: relative(ROO
 const words = (node: ts.Node, source: ts.SourceFile): string => node.getText(source).replace(/\s+/gu, " ");
 const nameOf = (callee: ts.Expression): string => ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : "";
 type Said = Readonly<{ place: string; value: string }>;
-function said(): Readonly<{ named: Said[]; callers: Said[]; writers: Said[] }> {
-  const [named, callers, writers]: [Said[], Said[], Said[]] = [[], [], []];
+function said(): Readonly<{ named: Said[]; callers: Said[]; writers: Said[]; read: Said[] }> {
+  const [named, callers, writers, read]: [Said[], Said[], Said[], Said[]] = [[], [], [], []];
   for (const { file, source } of parsed) {
     /** The nearest function or method around a place, by its name. */
     const around = (node: ts.Node): string => {
@@ -52,6 +54,9 @@ function said(): Readonly<{ named: Said[]; callers: Said[]; writers: Said[] }> {
     const visit = (node: ts.Node): void => {
       if (ts.isShorthandPropertyAssignment(node) && node.name.text === "tryRef") named.push({ place: `${file} ${around(node)}`, value: "tryRef" });
       if (ts.isPropertyAssignment(node) && node.name.getText(source) === "tryRef") named.push({ place: `${file} ${around(node)}`, value: words(node.initializer, source) });
+      if (ts.isVariableDeclaration(node) && node.initializer !== undefined && ts.isIdentifier(node.name) && node.name.text === "tryRef" && file === "apps/api/src/start-step/step.ts") {
+        read.push({ place: `${file} ${around(node)}`, value: words(node.initializer, source) });
+      }
       if (ts.isCallExpression(node)) {
         const name = nameOf(node.expression);
         // The kept questions' callerOf is another function: whose request it is.
@@ -66,16 +71,18 @@ function said(): Readonly<{ named: Said[]; callers: Said[]; writers: Said[] }> {
     };
     visit(source);
   }
-  return { named, callers, writers };
+  return { named, callers, writers, read };
 }
 
 it("every place that says which question or dig box a call is for is one of these, and none says null", () => {
-  const { named, callers, writers } = said();
+  const { named, callers, writers, read } = said();
   const lines = (of: readonly Said[]): string[] => of.map(({ place, value }) => `${place}: ${value}`);
   expect(lines(named)).toEqual([
     // The two readers of the small AI: what the caller named goes into the charge.
     "apps/api/src/ask-clarify.ts charge: tryRef", "apps/api/src/ask-clarify.ts transport: tryRef",
     "apps/api/src/dig-brief.ts charge: tryRef", "apps/api/src/dig-brief.ts transport: tryRef",
+    // Who paid for a brief, kept beside it for the next box it is given to.
+    "apps/api/src/dig-brief.ts readOnce: tryRef",
     // The clarifying questions asked inside a Start ("Just answer it"); those of a page; a dig's brief.
     "apps/api/src/index.ts askAsOwnerHolding: askedHere",
     "apps/api/src/index.ts buildApi: tryRefOfId(asker.ownerRef, body.data.before_start_id)",
@@ -93,9 +100,37 @@ it("every place that says which question or dig box a call is for is one of thes
     "apps/api/src/start-step/step.ts listsFor: tryRef", "apps/api/src/start-step/step.ts combine: tryRef",
     "apps/api/src/start-step/step.ts fit: startTryRefOfCheck(deps.key, input.ownerScope, input.check_ref)"
   ]);
+  // Where the start step reads a try from: the signed check, or the id the request carries; a dig's combine whose page sent none, its parent's.
+  expect(lines(read)).toEqual([
+    "apps/api/src/start-step/step.ts firstMergeKeyOf: startTryRefOfCheck(deps.key, input.ownerScope, checkRef)",
+    "apps/api/src/start-step/step.ts preparedFor: input.before_start_id === undefined ? newStartTryRef() : startTryRefOfId(deps.key, { ownerScope: input.ownerScope, id: input.before_start_id })",
+    "apps/api/src/start-step/step.ts combine: asked.kind === \"MENU\" ? startTryRefOfCheck(deps.key, input.ownerScope, asked.check_ref)"
+      + " : asked.before_start_id !== undefined ? startTryRefOfId(deps.key, { ownerScope: input.ownerScope, id: asked.before_start_id })"
+      + " : startDigTryRefOf(deps.key, { ownerScope: input.ownerScope, parentRunId: asked.parent_run_id })"
+  ]);
   // The clarifying questions, a dig's brief, the path lists: each records the entry its reader made.
   expect(lines(writers)).toEqual(["apps/api/src/main.ts : entry", "apps/api/src/main.ts : entry", "apps/api/src/main.ts : entry"]);
   expect([...named, ...callers].filter(({ value }) => /^(?:null|undefined|NOTHING)$/u.test(value))).toEqual([]);
+});
+
+type Shape = Readonly<{ shape?: Readonly<Record<string, Shape>>; options?: readonly Shape[] }>;
+/** Every form of a request: a union's members, and those of a union inside it, each with the names of all the fields a page can send in it. */
+function formsOf(schema: Shape): ReadonlySet<string>[] {
+  if (schema.options !== undefined) return schema.options.flatMap(formsOf);
+  let forms: ReadonlySet<string>[] = [new Set()];
+  for (const [name, field] of Object.entries(schema.shape ?? {})) {
+    const inside = Array.isArray(field.options) && field.options.some((one) => typeof one === "object" && one.shape !== undefined) ? formsOf(field) : [new Set<string>()];
+    forms = forms.flatMap((form) => inside.map((more) => new Set([...form, name, ...more])));
+  }
+  return forms;
+}
+it("every form of every request that asks for a paid call before Start carries the page's id, or the signed check that carries it on", () => {
+  const requests = Object.entries(contract).filter(([name]) => /^(?:AskClarify|DigBrief|Start\w+)RequestSchema$/u.test(name)) as [string, Shape][];
+  expect(requests.map(([name]) => name).sort()).toEqual(["AskClarifyRequestSchema", "DigBriefRequestSchema", "StartCheckRequestSchema", "StartCombineRequestSchema",
+    "StartFitRequestSchema", "StartListsRequestSchema", "StartMergeRequestSchema"]);
+  const forms = requests.flatMap(([name, schema]) => formsOf(schema).map((form, at) => ({ name: `${name} ${String(at)}`, form })));
+  expect(forms.filter(({ name }) => name.startsWith("StartCombine")).length).toBeGreaterThan(1);
+  expect(forms.filter(({ form }) => !["before_start_id", "check_ref", "check"].some((name) => form.has(name))).map(({ name }) => name)).toEqual([]);
 });
 
 /** Never run: each line is refused by the typecheck today, so making `tryRef` optional anywhere fails it (an unused directive is an error). */

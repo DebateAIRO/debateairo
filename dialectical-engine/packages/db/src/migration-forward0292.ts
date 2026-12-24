@@ -13,7 +13,7 @@ const NAME = "0292_set_aside_finish.sql";
 const VERSION = "set-aside-finish-forward0292-v1";
 const MANIFEST_PATH = "lineage/set-aside-finish-forward0292.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0281_public_debate_result.sql";
+const PREVIOUS = "0282_right_now_counts.sql";
 const TABLES = ["ledger.set_aside_finish", "identity.before_start_frozen"] as const;
 /** The functions the step creates, digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS = [
