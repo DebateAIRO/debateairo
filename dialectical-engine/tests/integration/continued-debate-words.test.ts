@@ -18,6 +18,7 @@ import { DEEPSEEK, HAIKU, MIMO, QWEN, TARGETS, previewDebateHarness, rotationPic
 import { admittedPathsRun, composedPathsRunner, materialOf, type PathsDebateOptions } from "../support/paths-run-harness.js";
 import { stubJudgement, type GateOverride, type GateRequest } from "../support/preview-gate-stubs.js";
 import { scriptedAnswers } from "../support/scripted-answers.js";
+import { STAGE_ONE_BYTES, STAGE_ONE_COMMIT } from "../support/stage-one-bytes.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
@@ -204,14 +205,7 @@ describe("a debate that never stopped sends every call to the byte as before Tas
 
 /* ----------------------------------------------------------------- it stopped and goes on */
 
-/**
- * STAGE ONE'S OWN BYTES, measured and not assumed: the same two debates (question, run id, AIs, scripted answers) run in a worktree at stage 1's
- * commit STAGE_ONE_COMMIT, with this branch's two harness files (paths-run-harness.ts, preview-debate-harness.ts) and no mock of the words;
- * twice, both alike. The place and the fingerprint of every arguing call, sorted by place. If the repairs of stage 1 change what that commit
- * sends, measure again.
- */
-const STAGE_ONE_COMMIT = "af1c649a40";
-const STAGE_ONE_BYTES = Object.freeze({ stopped: "a60d062673704e8bffaf872c2eb86fcc74b994d4c57007e5387217789ebe3609", wayBack: "386fd396d69eef98fe3ab9accee753ac997975c2dbfaa767e4d090d61b80fca5" });
+/** Stage 1's own bytes, measured and not assumed (tests/integration/stage-one-bytes.test.ts): the same two debates, runs 20 and 21, never stopped. */
 const STAGE_ONE_KINDS = Object.freeze({ "judge.attack": 56, "judge.attack.result": 4, "judge.path-root.result": 2, "judge.support.result": 4 });
 const PAID_FIRST = WANTS_A_THING;
 const ON_A_PAGE = Object.freeze({ ...DIG_IN_ONE, askContract: { ...MARKED_DIG, dig_on_page: true } });
@@ -309,7 +303,7 @@ describe("a debate that stopped goes on in the words it began with", () => {
     expect.soft(sentAgain(done, before)).toEqual([]);
     expect.soft(checksOnThePerson(await chargesOf(debate.runId))).toEqual({ points: 66, reviews: 66 });
     expect(countedBy(legsIn(first, done).map(kindOf))).toEqual(STAGE_ONE_KINDS);
-    expect(bytesOf(legsIn(first, done)), `stage 1's own bytes at ${STAGE_ONE_COMMIT}`).toBe(STAGE_ONE_BYTES.stopped);
+    expect(bytesOf(legsIn(first, done)), `stage 1's own bytes at ${STAGE_ONE_COMMIT}`).toBe(STAGE_ONE_BYTES.stopped.legs);
     expect(done.filter((call) => judges(call.site)).length).toBeGreaterThan(0);
     expect(wantedIn(done)).toEqual([null]);
     expect(done.filter((call) => judges(call.site) && call.contractId.includes(".answer"))).toEqual([]);
@@ -401,7 +395,7 @@ describe("a debate that stopped goes on in the words it began with", () => {
     const third = await oneCopy(debate, options, { stageOne: true });
     expect(sentAgain(third, before)).toEqual([]);
     expect(legsIn(second).length).toBeGreaterThan(0);
-    expect(bytesOf(legsIn(first, second, third))).toBe(STAGE_ONE_BYTES.wayBack);
+    expect(bytesOf(legsIn(first, second, third))).toBe(STAGE_ONE_BYTES.wayBack.legs);
     await expectEveryPointCheckedOnce(debate.runId);
   }, 900_000);
 });
