@@ -822,16 +822,18 @@ describe("a stranger's dig on a public debate", () => {
     } } as unknown as Pool;
     const marked = await withMainAnswerCompanies(counted, debate.root, ownership, plain);
     expect(marked?.main_answer?.current).toMatchObject({ one_company: true });
-    // And one more for that dig's versions alone: whether another company's AI checked them (none did).
+    // And one more for that dig's versions alone: whether another company's AI checked them. This one's checker is of a company its panel
+    // does not name (the receipt alone is made one company's here), so the owner's read and the page's copy both say so.
     expect(statements).toHaveLength(3);
     expect((statements[2]!.values as string[][])[1]!.every((run) => run === dansDig)).toBe(true);
-    expect(statements[2]!.rows).toEqual([]);
-    expect(marked?.main_answer?.current).not.toHaveProperty("other_company_checked");
+    expect(statements[2]!.rows).toHaveLength((statements[2]!.values as string[][])[0]!.length);
+    expect(marked?.main_answer?.current).toMatchObject({ other_company_checked: true });
+    expect(marked?.main_answer?.history.slice(0, before).some((version) => "other_company_checked" in version)).toBe(false);
     expect(statements[1]!.values).toEqual([expect.arrayContaining([evesDig, dansDig])]);
     expect((statements[1]!.values as string[][])[0]).toHaveLength(2);
     expect(statements[1]!.rows).toEqual([{ run_id: dansDig }]);
     // The page says the same of its copy, and the public list's row says it of the answer the page shows now, from that same read.
-    expect((await page(debate.ref)).main_answer_update).toMatchObject({ one_company: true });
+    expect((await page(debate.ref)).main_answer_update).toMatchObject({ one_company: true, other_company_checked: true });
     const row = (await application().list(100, 0)).items.find((item) => item.public_ref === debate.ref);
     expect(row).toMatchObject({ main_answer_one_company: true });
     expect(row).not.toHaveProperty("one_company");

@@ -113,7 +113,7 @@ export async function readCompaniesShown(pool: Pick<Pool, "query">, runId: strin
  * under its own subject, the version's with a suffix.
  */
 const VERSIONS_CHECKED_ELSEWHERE_SQL = `SELECT version.update_id FROM unnest($1::text[], $2::uuid[]) AS version(update_id, run_id)
-  JOIN core.run AS run ON run.run_id = version.run_id
+  JOIN core.run AS run ON run.run_id = version.run_id AND run.run_id = ANY($2::uuid[])
   JOIN LATERAL (SELECT artifact.maker FROM ledger.ledger_entry AS entry
       JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = entry.raw_artifact_ref AND artifact.run_id = entry.run_id
      WHERE entry.run_id = version.run_id AND entry.outcome = 'OK' AND entry.call_site_key LIKE 'ANSWER_UPDATE:ANSWER_CHECK:%'
