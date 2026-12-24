@@ -4021,6 +4021,28 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(begins).toContain('"Before the first upload with results"');
   });
 
+  it('says what step 0284 is, that it goes first and stays on the way back, and that a server takes step numbers only upwards', async () => {
+    const begin = sideBySide.indexOf('**Step 0284, the state of an open point.**');
+    expect(begin).toBeGreaterThan(sideBySide.indexOf('**The database-ahead pieces (D5).**'));
+    const step = flat(sideBySide.slice(begin, sideBySide.indexOf('**The order, and the way back from each point.**')));
+    for (const sentence of ['`identity.read_public_point_state`', 'No table and no stored row changes.', 'It goes first, with the other migrations (SB8, or DR4 in a drained upload)',
+      'The way back: the step stays applied, and nothing is run to take it out.', 'asks step 0202\'s function, which stays',
+      'Once a server has run 0284, it refuses every later release that brings a step with a lower number (`MIGRATION_FORWARD_CHAIN_ORDER`)',
+      '0282 and 0283 belong to other work']) expect(step, sentence).toContain(sentence);
+    // True to the code: one function and no table; the refusal is the chain's own; 0202's function is not replaced.
+    const sql = read('migrations/0284_public_open_point_dig.sql');
+    expect(sql).toContain('CREATE OR REPLACE FUNCTION identity.read_public_point_state(');
+    expect(sql).not.toMatch(/^(?:CREATE TABLE|DROP|ALTER|INSERT|UPDATE|DELETE)\b/mu);
+    expect(sql).not.toContain('FUNCTION identity.read_public_card_state(');
+    const { appliedForwardSteps } = await import('../../packages/db/src/migration-forward-chain.js');
+    const { loadMigrationPlan } = await import('../../packages/db/src/migration-lineage.js');
+    const chain = (await loadMigrationPlan()).forwardChain;
+    const at = chain.findIndex(entry => entry.name === '0284_public_open_point_dig.sql');
+    const run = new Set(chain.slice(0, at + 1).map(entry => entry.name));
+    const arrived = { ...chain[at]!, name: '0283_arrives_later.sql' };
+    expect(() => appliedForwardSteps({ forwardChain: [...chain.slice(0, at), arrived, ...chain.slice(at)] }, run)).toThrow('MIGRATION_FORWARD_CHAIN_ORDER');
+  });
+
   it('names every point to finish before that yes, (a) to (h), each true to the code', () => {
     expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
     const points: Record<string, readonly string[]> = {

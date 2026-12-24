@@ -79,9 +79,9 @@ export class PostgresPublicTreeRepository {
     return Object.freeze({ outcome: row.outcome, digLevel: row.dig_level });
   }
 
-  /** 0202: whether a card under the debate's main question may be dug; null when the debate is not public now or the reference names no card. */
+  /** 0284 (0202's, with an open point of the answer beside the three kinds of card): whether it may be dug; null when the debate is not public now or the reference names none. */
   async readCardState(publicationRef: string, positionRef: string): Promise<PublicCardState | null> {
-    return (await this.pool.query<{ state: PublicCardState | null }>("SELECT identity.read_public_card_state($1,$2) AS state", [publicationRef, positionRef])).rows[0]?.state ?? null;
+    return (await this.pool.query<{ state: PublicCardState | null }>("SELECT identity.read_public_point_state($1,$2) AS state", [publicationRef, positionRef])).rows[0]?.state ?? null;
   }
 
   /**

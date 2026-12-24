@@ -29,6 +29,7 @@ import {
   createPool,
   PostgresAccountErasureRepository,
   PostgresPublicPageRepository,
+  PostgresPublicTreeRepository,
   PostgresSessionRepository,
   PostgresPublicationRepository,
   PostgresSupportShredRepository,
@@ -2823,6 +2824,9 @@ describe("DPD-S01 delete public debates at account erasure", () => {
     "SELECT piece,content_ciphertext FROM identity.public_debate_result WHERE publication_ref=$1 ORDER BY piece",[ref])).rows;
   const servedPieces=async (ref:string)=>(await new PostgresPublicPageRepository(database.pool).readResult(ref)).map((one)=>one.piece).sort();
 
+  /** 0284: what the page answers about an open point of it and about a card (nothing was dug on these pages). */
+  const openPointState=async (ref:string)=>Promise.all([`added:op:${"a".repeat(32)}`,"added:w"].map((place)=>new PostgresPublicTreeRepository(database.pool).readCardState(ref,place)));
+
   it("0281: an account erased with its public debates: no piece is served and no row of any of them opens, one it had unpublished before included",async ()=>{
     const fixture=await identityWithGrant("pieces-remove");
     const [current,earlier]=[await publish(fixture.identity,"pieces-1"),await publish(fixture.identity,"pieces-2")];
@@ -2833,6 +2837,8 @@ describe("DPD-S01 delete public debates at account erasure", () => {
       sessionId:fixture.identity.sessionId,grantTokenHash:hashToken("step-up-grant",token),occurredAt:unpublishedAt,source })).toBe(earlier.ref);
     expect(await servedPieces(current.ref)).toEqual(["advice","first"]);
     expect(await servedPieces(earlier.ref)).toEqual([]);
+    expect(await openPointState(current.ref)).toEqual(["FREE","FREE"]);
+    expect(await openPointState(earlier.ref)).toEqual([null,null]);
     // An unpublished page's key goes first: the erasure waits for its receipt.
     await publications().reconcileKeyCleanup();
     const before=new Map([[current.ref,await pieceRows(current.ref)],[earlier.ref,await pieceRows(earlier.ref)]]);
@@ -2850,6 +2856,8 @@ describe("DPD-S01 delete public debates at account erasure", () => {
     expect((await database.pool.query('SELECT 1 FROM identity."user" WHERE user_id=$1',[fixture.identity.userId])).rowCount).toBe(0);
     for (const one of [current,earlier]) {
       expect(await servedPieces(one.ref)).toEqual([]);
+      // 0284: nor does the page say whether an open point of it, or a card, is dug.
+      expect(await openPointState(one.ref)).toEqual([null,null]);
       expect((await publicRead(one.ref)).statusCode).toBe(404);
       expect(await publicationCipher.exists(one.ref)).toBe(false);
       for (const row of [...before.get(one.ref)!,...await pieceRows(one.ref)]) {
@@ -2867,6 +2875,7 @@ describe("DPD-S01 delete public debates at account erasure", () => {
     expect(await clean(scheduled.erasureId)).toBe("CLEANED");
     expect((await publicRead(one.ref)).statusCode).toBe(200);
     expect(await servedPieces(one.ref)).toEqual(["advice","first"]);
+    expect(await openPointState(one.ref)).toEqual(["FREE","FREE"]);
     const key=await publicationCipher.open(one.ref,one.runId);
     try { expect((await pieceRows(one.ref)).map((row)=>key.decrypt(row.content_ciphertext))[0]).toEqual(publicAdvicePieceOf(true)); } finally { key.close(); }
   });

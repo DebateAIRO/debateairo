@@ -53,6 +53,18 @@ const ledger = async (): Promise<string[]> =>
   (await db.pool.query<{ name: string }>("SELECT name FROM public.debateai_schema_migration ORDER BY name")).rows.map((row) => row.name);
 const receipts = async (): Promise<string[]> =>
   (await db.pool.query<{ source_name: string }>("SELECT source_name FROM public.debateai_schema_migration_step ORDER BY source_name")).rows.map((row) => row.source_name);
+/** Every table of the site with a row, by its row count and a digest of its rows; the migrations' own tables are left out. */
+async function rows(): Promise<Record<string, string>> {
+  const tables = (await db.pool.query<{ name: string }>(`SELECT format('%I.%I', n.nspname, c.relname) AS name FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE c.relkind='r' AND n.nspname NOT IN ('pg_catalog','information_schema') AND c.relname NOT LIKE 'debateai\\_schema%' ORDER BY 1`)).rows;
+  const found: Record<string, string> = {};
+  for (const { name } of tables) {
+    const row = (await db.pool.query<{ n: number; digest: string | null }>(
+      `SELECT count(*)::int AS n, md5(string_agg(md5(t::text), ',' ORDER BY md5(t::text))) AS digest FROM ${name} t`)).rows[0]!;
+    if (row.n > 0) found[name] = `${String(row.n)} ${String(row.digest)}`;
+  }
+  return found;
+}
 afterEach(() => { chain.shape = undefined; vi.restoreAllMocks(); });
 
 describe("Review Focus 1: a step that fails (or a kill) between steps", () => {
@@ -367,19 +379,6 @@ describe("0280 and 0281 apply over the rows a release at 0279 left", () => {
   }, 300_000);
   afterAll(async () => { await db?.stop(); });
 
-  /** Every table of the site with a row, by its row count and a digest of its rows; the migrations' own tables are left out. */
-  async function rows(): Promise<Record<string, string>> {
-    const tables = (await db.pool.query<{ name: string }>(`SELECT format('%I.%I', n.nspname, c.relname) AS name FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-      WHERE c.relkind='r' AND n.nspname NOT IN ('pg_catalog','information_schema') AND c.relname NOT LIKE 'debateai\\_schema%' ORDER BY 1`)).rows;
-    const found: Record<string, string> = {};
-    for (const { name } of tables) {
-      const row = (await db.pool.query<{ n: number; digest: string | null }>(
-        `SELECT count(*)::int AS n, md5(string_agg(md5(t::text), ',' ORDER BY md5(t::text))) AS digest FROM ${name} t`)).rows[0]!;
-      if (row.n > 0) found[name] = `${String(row.n)} ${String(row.digest)}`;
-    }
-    return found;
-  }
-
   it("no row that stood there moves, and a second run changes nothing", async () => {
     const userId = randomUUID();
     await db.pool.query(`INSERT INTO identity."user" (user_id,email_blind_index,email_ciphertext,recovery_email_ciphertext,password_hash,pseudonym,state,adult_affirmed_at)
@@ -411,6 +410,80 @@ describe("0280 and 0281 apply over the rows a release at 0279 left", () => {
     await migrate(db.pool);
     for (const step of stepsFrom(PATH_RESULT)) expect(await ledger(), step).toContain(step);
     expect(await rows()).toEqual(before);
+    await migrate(db.pool);
+    expect(await rows()).toEqual(before);
+  }, 300_000);
+});
+
+/**
+ * One dig per open point of a public page (0284) is one function: it meets a database the release before it used, with a published debate and its
+ * piece of 0281, a dig on a card that is being argued, one that is on the page and one the check kept private, and leaves every row as it was.
+ */
+describe("0284 applies over the rows the step before it left", () => {
+  const OPEN_POINT = "0284_public_open_point_dig.sql";
+  beforeAll(async () => {
+    db = await startTestDatabase();
+    chain.shape = (steps) => steps.slice(0, (steps as readonly ChainStep[]).findIndex((step) => step.name === OPEN_POINT));
+    try { await migrate(db.pool); } finally { chain.shape = undefined; }
+    expect(await ledger()).toContain("0281_public_debate_result.sql");
+    for (const later of stepsFrom(OPEN_POINT)) expect(await ledger(), later).not.toContain(later);
+  }, 300_000);
+  afterAll(async () => { await db?.stop(); });
+
+  it("no row that stood there moves, a second run changes nothing, and the page's cards answer the same from the function before and the new one", async () => {
+    const userId = randomUUID();
+    await db.pool.query(`INSERT INTO identity."user" (user_id,email_blind_index,email_ciphertext,recovery_email_ciphertext,password_hash,pseudonym,state,adult_affirmed_at)
+      VALUES ($1,$2,'{}','{}','fixture-password',$3,'active',now())`, [userId, createHash("sha256").update(userId).digest(), `rows-${userId}`]);
+    const owner = (await db.pool.query<{ owner_ref: string }>('SELECT owner_ref FROM identity."user" WHERE user_id=$1', [userId])).rows[0]!.owner_ref;
+    const [root, ref, argued, shown, kept, row] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const sealed = JSON.stringify({ v: "1", keyId: `publication-snapshot:${ref}:v1`, nonce: "bm9uY2U=", ct: "Y3Q=", tag: "dGFn" });
+    const client = await db.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = 'replica'");
+      for (const [index, runId] of [root, argued, shown, kept].entries()) {
+        await client.query(`INSERT INTO core.run
+          (run_id,question_line,asker_id,session_id,caller_scope,as_of,asker_risk_tier,risk_tier,tier_source,tier_provenance_ref,composition_budget_tier,
+           depth_params,agent_count,discovered_panel,stranger_sample_rate,envelope_basis,register_version,battery_version,ask_contract,created_at_seq,
+           question_blind_index_version,content_encryption_version)
+          VALUES ($1,'Fixture question',$2,$3,'ASKER',now(),'standard','standard','ASKER','fixture','low','{}'::jsonb,2,'[{},{}]'::jsonb,0,'{}'::jsonb,1,
+           'fixture','{}'::jsonb,$4,1,1)`, [runId, `owner:${owner}`, randomUUID(), 8_950_001 + index]);
+        await client.query("INSERT INTO core.run_ownership_event(run_id,owner_ref,at_seq) VALUES ($1,$2,$3)", [runId, owner, 8_950_001 + index]);
+      }
+      // The published debate: its first copy, its visibility and 0281's piece beside the copy.
+      await client.query("INSERT INTO serve.publication_snapshot (publication_ref,run_id,format_version,content_ciphertext,created_at) VALUES ($1,$2,1,$3::jsonb,now())", [ref, root, sealed]);
+      await client.query(`INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
+        VALUES ($1,$2,$3,'PUBLISHED',$4,2,'PUBLIC_INDEXED_V1',now(),8950009)`, [randomUUID(), root, ref, randomUUID()]);
+      await client.query("INSERT INTO identity.public_debate_result (publication_ref,piece,content_ciphertext) VALUES ($1,'first',$2::jsonb)", [ref, sealed]);
+      // Three digs on three cards: one being argued, one on the page (its own row and the page's copy of it), one the check kept private.
+      for (const [runId, card, outcome] of [[argued, "added:w", null], [shown, "added:o:0", "ALLOWED"], [kept, "added:more-kp07", "REFUSED"]] as const) {
+        await client.query(`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,checked_at)
+          VALUES ($1,$2,$3,$4,$4,$5,$6,CASE WHEN $6::text IS NULL THEN NULL ELSE now() END)`, [runId, owner, ref, root, card, outcome]);
+      }
+      await client.query(`INSERT INTO identity.path_update_turn (update_id,run_id,owner_ref,parent_run_id,position_ref,kind,climb_step,cause_kind,cause_id)
+        VALUES ($1,$2,$3,$4,'added:o:0','PUBLIC_DIG',0,'DIG_SETTLED',NULL)`, [row, shown, owner, root]);
+      await client.query(`INSERT INTO identity.path_update (update_id,run_id,owner_ref,parent_run_id,position_ref,outcome,changed,fate_before,fate_after,writer_lineage,checker_lineage,rounds,artifact_refs,content_ciphertext)
+        VALUES ($1,$2,$3,$4,'added:o:0','READY',true,'SET_ASIDE','HELD_UP','{}'::jsonb,'{}'::jsonb,1,'[]'::jsonb,'{}'::jsonb)`, [row, shown, owner, root]);
+      await client.query(`INSERT INTO identity.public_debate_update (publication_ref,update_seq,update_id,kind,position_ref,dig_run_id,content_ciphertext)
+        VALUES ($1,1,$2,'PATH','added:o:0',$3,$4::jsonb)`, [ref, row, shown, sealed]);
+      await client.query("COMMIT");
+    } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+    const cards = async (reader: "read_public_card_state" | "read_public_point_state") => (await db.pool.query<{ states: Array<string | null> }>(
+      `SELECT array_agg(identity.${reader}($1, card) ORDER BY at) AS states FROM unnest($2::text[]) WITH ORDINALITY AS asked(card, at)`,
+      [ref, ["added:w", "added:o:0", "added:more-kp07"]])).rows[0]!.states;
+    const before = await rows();
+    for (const [table, count] of [["core.run", 4], ["serve.publication_snapshot", 1], ["core.run_visibility_event", 1], ["identity.public_debate_result", 1],
+      ["identity.public_contribution", 3], ["identity.path_update_turn", 1], ["identity.path_update", 1], ["identity.public_debate_update", 1]] as const) {
+      expect(before[table]?.split(" ")[0], table).toBe(String(count));
+    }
+    const answered = await cards("read_public_card_state");
+    expect(answered).toEqual(["DIGGING", "DUG", "FREE"]);
+    await migrate(db.pool);
+    expect(await ledger()).toContain(OPEN_POINT);
+    expect(await rows()).toEqual(before);
+    // The release before keeps asking the function it knows, and it answers as it did.
+    expect(await cards("read_public_card_state")).toEqual(answered);
+    expect(await cards("read_public_point_state")).toEqual(answered);
     await migrate(db.pool);
     expect(await rows()).toEqual(before);
   }, 300_000);

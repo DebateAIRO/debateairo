@@ -2595,6 +2595,12 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0281_public_debate_result.sql",
   "grants": ["EXECUTE ON FUNCTION identity.record_public_debate_result_update(uuid,uuid,jsonb)", "EXECUTE ON FUNCTION identity.purge_public_debate_results(integer)"]
+},
+// 0284: one dig per open point of a public page. 0202's read of a card's state for one more kind of reference, the API's billing role's alone, as that one.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0284_public_open_point_dig.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_public_point_state(uuid,text)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4579,6 +4585,20 @@ it("discloses exactly 0281's grants and takes none back: the public page's resul
     "GRANT EXECUTE ON FUNCTION identity.read_public_debate_result(uuid) TO debateai_runtime;",
     "GRANT EXECUTE ON FUNCTION identity.record_public_debate_result(uuid,uuid,jsonb,jsonb) TO debateai_runtime;",
     "GRANT EXECUTE ON FUNCTION identity.record_public_debate_result_update(uuid,uuid,jsonb) TO debateai_rls_all_accounts;"]);
+  expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0284's grant and takes none back: the state of an open point of a public page, to the API's billing role alone", async () => {
+  const SOURCE = "migrations/0284_public_open_point_dig.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim());
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`));
+  expect(actual).toEqual(declared);
+  // One function, the billing role's alone, as 0202's: no runtime, no marker, no export worker, no erasure login, no table grant.
+  expect(actual).toEqual(["GRANT EXECUTE ON FUNCTION identity.read_public_point_state(uuid,text) TO debateai_billing_runtime;"]);
   expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
