@@ -444,3 +444,6 @@ tests/integration/unsaved-answer-run.test.ts
 # logins, the upload undone before and after the start, two processes at once, and a public debate hidden or taken back meanwhile.
 # No AI is asked anything (no network, no keys). About one minute alone on the Mac.
 tests/integration/waiting-run-handover-0279.test.ts
+# A debate deleted while Make public waits in its check: no further call leaves with its text, and nothing is recorded, kept waiting or
+# published. Real routes, logins, checks and deletion; the AIs are stand-ins that count. About one minute alone on the Mac.
+tests/integration/deleted-debate-stops-its-checks.test.ts
