@@ -80,6 +80,8 @@ export type V4ReadyInput = Readonly<{
    * is one SHORT_ANSWER moment.
    */
   shortAnswerLate: number;
+  /** The answer is the thing the person asked for (the end game): it has no short answer to wait for, so there is no such moment. */
+  answerIsTheThing: boolean;
   catalog: MessageCatalog;
   locale: string;
 }>;
@@ -138,9 +140,10 @@ export function useV4Ready(input: V4ReadyInput): V4Ready {
   useEffect(() => {
     if (input.shortAnswerLate <= lateSeen.current) return;
     lateSeen.current = input.shortAnswerLate;
+    if (input.answerIsTheThing) return;
     setMoment({ kind: "SHORT_ANSWER", id: next() });
     setReadyUnseen("ANSWER");
-  }, [input.shortAnswerLate]);
+  }, [input.shortAnswerLate, input.answerIsTheThing]);
   // Its [See it] takes focus to the answer card's heading, once that card is drawn open (only on the press).
   const [cardFocus, setCardFocus] = useState(0);
   useEffect(() => {
@@ -154,7 +157,7 @@ export function useV4Ready(input: V4ReadyInput): V4Ready {
     const targets: Element[] = [];
     const card = document.querySelector(".m4DebMapCol [aria-current='true']");
     const heading = document.querySelector(".m4PanelH2");
-    const main = flash.stop === "root" ? document.querySelector(".m4AnswerCard") : null;
+    const main = flash.stop === "root" ? document.querySelector(".m4AnswerCard, [data-end-game]") : null;
     for (const target of [main, card, heading]) {
       if (target === null) continue;
       targets.push(target);

@@ -9,6 +9,7 @@ import {
   type ContentClassification,
   type FramedPrompt,
   type ModelReplyFacts,
+  type PromptContract,
   type ProviderGateway
 } from "@debateai/providers";
 import {
@@ -487,13 +488,18 @@ export function webDigPlanCallSiteKey(pickNo: number, backup: boolean): string {
   return `${WEB_PLAN_CALL_SITE_KEY}:${String(pickNo)}${backup ? ":seat:runnerUp" : ""}`;
 }
 
-/** One pick's framed prompt: `web.plan-dig.v4`, its material, the run's language last. Same input, same bytes. */
+/**
+ * One pick's framed prompt: `web.plan-dig.v4` (or `contract`: a result debate's path planner, web.plan-dig.result.v1, in v4's form), its
+ * material, the run's language last. Same input, same bytes.
+ */
 export function webDigPlannerFramedPrompt(input: Readonly<{
   question: string; placeCountry: string | null; questionLanguage: QuestionLanguage | null; chosen: string; alreadyInvestigated: string;
+  contract?: PromptContract;
 }>): FramedPrompt {
   const material = webDigPlannerV2MaterialFields({ question: input.question, countryCode: input.placeCountry, chosen: input.chosen,
     alreadyInvestigated: input.alreadyInvestigated });
-  return buildFramedPrompt({ contract: WEB_DIG_PLANNER_V4_PROMPT_CONTRACT, material: withQuestionLanguageField(material, input.questionLanguage) });
+  return buildFramedPrompt({ contract: input.contract ?? WEB_DIG_PLANNER_V4_PROMPT_CONTRACT,
+    material: withQuestionLanguageField(material, input.questionLanguage) });
 }
 
 type DigPickContext = Readonly<{ givenCountryCode: string | null; questionLanguage: QuestionLanguage | null; asOf: Date; pickId: string }>;
@@ -540,10 +546,10 @@ function checkedDigPick(value: WebDigPlannerV2Reply, context: DigPickContext):
 
 type DigPickPlanned = Readonly<{ plan: WebDigPickPlan; planned: PlannedDigPick | null }>;
 
-/** One pick's planner, then its backup of another company. Throws only an error `abandon` names. */
-async function planOneDigPick(input: WebDigPlannerInput, pick: WebDigPlannerInputPick): Promise<DigPickPlanned> {
+/** One pick's planner (asked `contract`), then its backup of another company. Throws only an error `abandon` names. */
+async function planOneDigPick(input: WebDigPlannerInput, pick: WebDigPlannerInputPick, contract: PromptContract): Promise<DigPickPlanned> {
   const framed = webDigPlannerFramedPrompt({ question: input.question, placeCountry: input.placeCountry,
-    questionLanguage: input.questionLanguage, chosen: pick.text, alreadyInvestigated: input.alreadyInvestigated });
+    questionLanguage: input.questionLanguage, chosen: pick.text, alreadyInvestigated: input.alreadyInvestigated, contract });
   const pickId = String(pick.pickNo);
   const context: DigPickContext = Object.freeze({ givenCountryCode: input.placeCountry, questionLanguage: input.questionLanguage,
     asOf: input.asOf, pickId });
@@ -624,15 +630,18 @@ export async function planDigWebSearches(input: WebDigPlannerInput): Promise<Web
   if (input.placeCountry !== null && !oneCountry(input.placeCountry)) {
     throw new TypedDomainError("WEB_PLACE_COUNTRY_INVALID", "A place country must be one ISO 3166-1 country code");
   }
-  return everyPickPlanned(input, WEB_PLAN_SEARCH_CAP_BY_MODE[input.mode], (pickId) => digPickPathRef(Number(pickId)));
+  // A dig always asks today's planner (intent first, part 2, decision 1): a dig stores no wish of its own.
+  return everyPickPlanned(input, WEB_PLAN_SEARCH_CAP_BY_MODE[input.mode], (pickId) => digPickPathRef(Number(pickId)),
+    WEB_DIG_PLANNER_V4_PROMPT_CONTRACT);
 }
 
 /**
- * Every pick's planner at once, then code's freeze of all their searches together under `cap`, each pick kept under `pathIdOf`.
- * A dig's and a path debate's planners share it. FAILED only when every pick's planners failed.
+ * Every pick's planner at once, each asked `contract`, then code's freeze of all their searches together under `cap`, each pick kept
+ * under `pathIdOf`. A dig's and a path debate's planners share it. FAILED only when every pick's planners failed.
  */
-async function everyPickPlanned(input: WebDigPlannerInput, cap: number, pathIdOf: (pickId: string) => string): Promise<WebDigPlanOutcome> {
-  const settled = await Promise.allSettled(input.picks.map((pick) => planOneDigPick(input, pick)));
+async function everyPickPlanned(input: WebDigPlannerInput, cap: number, pathIdOf: (pickId: string) => string,
+  contract: PromptContract): Promise<WebDigPlanOutcome> {
+  const settled = await Promise.allSettled(input.picks.map((pick) => planOneDigPick(input, pick, contract)));
   const rejected = settled.find((entry): entry is PromiseRejectedResult => entry.status === "rejected");
   if (rejected !== undefined) throw rejected.reason;
   const done = settled.map((entry) => (entry as PromiseFulfilledResult<DigPickPlanned>).value);
@@ -678,14 +687,15 @@ export function pathChosenText(path: Readonly<{ question: string; viewpoints: re
  * freezes every path's searches together, each path under its own path_ref, under the caller's `cap` (4 a path on Quick look, twice
  * that on Thorough: the cap rises with the paths). Free and the off switch make no call. The country is the run's step-2 code when it
  * has one, else the one each planner read (salvage keeps it). `question` is the caller's (web-step.ts: the line with the stored lines
- * it does not already say).
+ * it does not already say). `plannerContract` is a result debate's (intent first, part 2: web.plan-dig.result.v1, wording F); absent,
+ * today's web.plan-dig.v4.
  */
 export async function planPathWebSearches(input: Omit<WebPlannerInput, "paths"> & Readonly<{
-  paths: readonly WebPathsPlannerPath[]; alreadyInvestigated: string; cap: number;
+  paths: readonly WebPathsPlannerPath[]; alreadyInvestigated: string; cap: number; plannerContract?: PromptContract;
 }>): Promise<WebDigPlanOutcome> {
   if (input.planId === "FREE") return Object.freeze({ kind: "NOT_ON_PLAN" });
   if (!input.webSwitchedOn) return Object.freeze({ kind: "SWITCHED_OFF" });
-  const { paths, cap, ...rest } = input;
+  const { paths, cap, plannerContract, ...rest } = input;
   const numbers = paths.map((path) => path.pathNo);
   const refs = paths.map((path) => path.pathRef);
   if (paths.length === 0 || paths.length > WEB_PLANNER_PATHS_MAX || new Set(numbers).size !== numbers.length || new Set(refs).size !== refs.length
@@ -699,7 +709,7 @@ export async function planPathWebSearches(input: Omit<WebPlannerInput, "paths"> 
   }
   const refOf = new Map(paths.map((path) => [String(path.pathNo), path.pathRef] as const));
   return everyPickPlanned({ ...rest, picks: paths.map((path) => Object.freeze({ pickNo: path.pathNo, text: path.chosen })) }, cap,
-    (pickId) => refOf.get(pickId)!);
+    (pickId) => refOf.get(pickId)!, plannerContract ?? WEB_DIG_PLANNER_V4_PROMPT_CONTRACT);
 }
 
 /* ----------------------------------------------------------------- per path, for the page and the web step */

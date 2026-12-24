@@ -133,12 +133,60 @@ export const ASK_CLARIFY_V4_PROMPT_CONTRACT: PromptContract = Object.freeze({
 });
 
 /**
+ * VERSION 5 (intent first, plan 2026-12-21, Task 2; spec section 7, wording A): version 4's words, then one question about what the
+ * answer should give the person: for each answer that asks for a thing to use as it stands, the one sentence saying what must be written
+ * out for it to be complete (none for a judgement), and the mark that acting on a wrong answer could harm the person's health, legal
+ * position or money. The form is version 3's with the outcome question and the harm mark before the restatement, which may use the
+ * outcome question's place too. SEALED: last on ASK_CLARIFY_SEALED_CONTRACTS and in the engine's seal. A rewording is a new contract id.
+ */
+export const ASK_CLARIFY_V5_CONTRACT_ID = "ask.clarify.v5" as const;
+// OWNER WORDING — approved; sealed (spec 2026-12-21-intent-first-result-delivery-design section 7, A).
+export const ASK_CLARIFY_V5_OUTCOME_INSTRUCTION = "Also write one question, \"What should the answer give you?\", in the question's language, "
+  + "with 2 to 4 short answers that fit this question: the different things a person asking it may want to hold in their hands at the end, "
+  + "such as a complete version of the thing they ask about, a choice between named options, or a judgement with its reasons. Make the "
+  + "answers concrete for this question; never offer a general kind of answer. One answer may have two halves, a judgement and then what "
+  + "to do if it comes out one way. For those answers, each sentence says, in the question's language, \"What I want to get is: \" and the "
+  + "answer. For each answer that would give the person a thing they can use as it stands, write one sentence saying what must be written "
+  + "out for it to be complete. For an answer that is a judgement, write none. Say whether acting on a wrong answer to this question could "
+  + "harm the person's health, legal position or money. Assume the answer closest to the question's own words; but where it could harm "
+  + "them, assume the answer that weighs the options, never one that hands over a plan.";
+
+// Code's text: version 3's form, with the outcome question and the harm mark before the restatement, and {outcome} among its places.
+export const ASK_CLARIFY_V5_ANSWER_FORM = [
+  "Return only one JSON object with exactly this schema and no additional keys:",
+  '{ "questions": [at most 3 objects, none when nothing else needs clarifying: { "text": "<one short question to the person>", "answers": ["<a short answer>", 1 to 3 more], '
+    + '"sentences": ["<the person\'s own short sentence for the first answer>", one for each answer, in the same order], '
+    + '"phrases": ["<the few words that stand for the first answer in this question\'s place in the restatement>", one for each answer, in the same order], '
+    + '"assumed": <the number of the answer you assume when the person gives none: 1 for the first>, '
+    + '"about_place": true (only on the one question that asks where; left out otherwise) }],',
+  '"purpose": { "text": "<the question about what the person wants the answer for>", "answers": ["<a short answer that fits this question>", 1 to 3 more], '
+    + '"sentences": [one for each answer, in the same order], "phrases": [one for each answer, in the same order], "assumed": <the number of the answer you assume> },',
+  '"cares": { "text": "<the question about what the person cares about most>", "answers": ["<a short answer>", 1 to 3 more], "sentences": [one for each answer], '
+    + '"phrases": [one for each answer], "assumed": <the number of the answer you assume> },',
+  '"outcome": { "text": "<the question about what the answer should give the person>", '
+    + '"answers": ["<a short answer that fits this question>", 1 to 3 more], "sentences": [one for each answer, in the same order], '
+    + '"briefs": [for each answer, in order: the one sentence saying what must be written out, or null for a judgement], '
+    + '"phrases": [one for each answer], "assumed": <number, left out when you assume none> },',
+  '"harm": true (only when acting on a wrong answer could harm health, legal position or money; left out otherwise),',
+  '"restatement": "<the question said back in one sentence, with {1}, {2} or {3} where the words for the answer to your first, second or third question go, '
+    + 'and {purpose}, {cares} or {outcome} where the words for the answer to one of those three questions go>" }',
+  'Each text, each sentence, each phrase and the restatement is one line. Leave "phrases" and "assumed" out of a question the restatement has no place for. '
+    + 'Do not offer an answer such as "other": the page adds that itself.'
+].join("\n");
+
+export const ASK_CLARIFY_V5_PROMPT_CONTRACT: PromptContract = Object.freeze({
+  contractId: ASK_CLARIFY_V5_CONTRACT_ID,
+  instruction: `${ASK_CLARIFY_V4_PROMPT_CONTRACT.instruction} ${ASK_CLARIFY_V5_OUTCOME_INSTRUCTION}`,
+  answerForm: ASK_CLARIFY_V5_ANSWER_FORM
+});
+
+/**
  * The call's sealed contracts, which engineSealedContracts() folds into the engine's seal in this order, and which the API's version
- * gate reads (apps/api/src/ask-clarify.ts asks with the latest version on this list). Versions 1 and 3 stay sealed, unused; version 4 is
- * the one asked.
+ * gate reads (apps/api/src/ask-clarify.ts asks with the latest version it reads on this list). Versions 1 and 3 stay sealed, unused;
+ * version 4 is the one asked until the API reads version 5's reply.
  */
 export const ASK_CLARIFY_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT,
-  ASK_CLARIFY_V4_PROMPT_CONTRACT]);
+  ASK_CLARIFY_V4_PROMPT_CONTRACT, ASK_CLARIFY_V5_PROMPT_CONTRACT]);
 
 /** NOT in engineSealedContracts(): version 2, which version 3 superseded before it was ever sealed. */
 export const ASK_CLARIFY_DRAFT_CONTRACTS: readonly PromptContract[] = Object.freeze([ASK_CLARIFY_V2_DRAFT_CONTRACT]);
@@ -156,14 +204,14 @@ export type AskClarifyEarlierMaterial = Readonly<{
 /**
  * The call's packet: the framed contract, with the question as its first material field. Task 76d: `contract` is the sealed one the
  * API asks with (the API passes version 3; with none passed, version 1); only under version 2, or version 3 (which holds version 2's
- * words), does `earlier` become the second field, so version 1's material stays byte for byte whatever is passed. The question stays
- * the one input every call needs.
+ * words), or versions 4 and 5 (which hold version 3's), does `earlier` become the second field, so version 1's material stays byte for
+ * byte whatever is passed. The question stays the one input every call needs.
  */
 export function framedAskClarify(questionLine: string,
   options: Readonly<{ contract?: PromptContract; earlier?: AskClarifyEarlierMaterial }> = {}): PromptPacket {
   const contract = options.contract ?? ASK_CLARIFY_PROMPT_CONTRACT;
   const earlier = contract.contractId === ASK_CLARIFY_V2_CONTRACT_ID || contract.contractId === ASK_CLARIFY_V3_CONTRACT_ID
-    || contract.contractId === ASK_CLARIFY_V4_CONTRACT_ID ? options.earlier : undefined;
+    || contract.contractId === ASK_CLARIFY_V4_CONTRACT_ID || contract.contractId === ASK_CLARIFY_V5_CONTRACT_ID ? options.earlier : undefined;
   return buildFramedPrompt({ contract, material: [{ name: "question", content: questionLine }, ...(earlier === undefined ? [] : [{
     name: "earlier",
     content: JSON.stringify({

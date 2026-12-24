@@ -11,7 +11,7 @@ import {
 } from "@debateai/db";
 import { ServeRepository } from "@debateai/serve";
 import {
-  BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, computeStructuralCeilingBasis, debateShapePolicyStartValues,
+  BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, END_GAME_ATTACKERS_START, billingPlansFromValue, computeStructuralCeilingBasis, debateShapePolicyStartValues,
   debateShapeStartStepStartValues, engineReceipt, engineVersionPolicyStartValues, isShapeReceiptV2, lengthGuidancePolicyStartValues,
   lengthGuidanceReceipt, parseDebateShapePolicy, parseRegisterVersionText, registerVersionToSafeLegacyNumber, type EngineSettings,
   type LengthGuidance
@@ -19,7 +19,9 @@ import {
 import { createActiveSettingsVersionReader, readActiveSettingsVersionOn } from "../../apps/api/src/active-settings-version.js";
 import type { AdmissionRunMembers } from "../../apps/api/src/admission-settings.js";
 import { AskRoom, type AskRoomOptions } from "../../apps/api/src/ask-room.js";
-import { postgresPurposeLines, readPurposeLinesOf } from "../../apps/api/src/purpose-lines.js";
+import { askShapesForPanel } from "../../apps/api/src/debate-shape-ask.js";
+import { openPurposeLinesOf, postgresPurposeLines, readPurposeLinesOf } from "../../apps/api/src/purpose-lines.js";
+import { readWaitingReceiptFacts } from "../../apps/api/src/readmission.js";
 import { PostgresAskAdmissionGate } from "../../apps/api/src/release-state.js";
 import { importHistoricalRegisterFixture, publishReplacementRegisterFixture, registerFixtureRow } from "../support/registerFixtures.js";
 import { startContentRunFixture, type ContentRunFixture } from "../support/contentRunFixture.js";
@@ -816,6 +818,92 @@ describe("V4 start step, Task 39: a waiting path debate keeps its chosen paths a
     // The purpose lines: the old run's, recorded for the new run.
     expect(await readPurposeLinesOf(pool, fixture.ownerRef, created)).toEqual(LINES);
     expect(await readPurposeLinesOf(pool, fixture.ownerRef, old)).toEqual(LINES);
+  });
+
+  // The end game, stage 1 (Task 5, fix 1): the count of attackers is read from the waiting run's own stored receipt
+  // (`readWaitingReceiptFacts`), so the new receipt has the same, though the version it wakes under gives its plan none by now.
+  it("a run whose stored receipt carries two attackers is re-admitted with two, whatever its plan's count now is", async () => {
+    now = new Date("2034-05-10T11:00:00.000Z");
+    const pool = fixture.database.pool;
+    const version = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
+    const thing: PurposeLines = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A poster for the fair",
+      result: true as const, brief: "A full poster text for the spring fair" })] });
+    const receipt = computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize: 3, depth: 1, backupSequencesProvisioned: 0,
+      shapeV2: askShapesForPanel({ ...version, endGameAttackers: { ...END_GAME_ATTACKERS_START, premium: 2 } }, { depth: 1 }, "premium", 3,
+        { paths: 2, pathsSource: "MENU", result: true }).shapeV2! });
+    expect(receipt).toMatchObject({ formula_version: "DR-185-shape-v2-end-game", serve_leg: { attack_sites: 2 }, shape: { end_game_attackers: 2 } });
+    const old = await storedWaiting({
+      questionLine: "What should the poster for the spring fair say?", planTier: "premium", envelopeBasis: receipt,
+      principal: { kind: "server", userId: fixture.userId, ownerRef: fixture.ownerRef }, sessionId: fixture.authSessionId
+    });
+    expect(await new PostgresStartPathsStore(pool).recordStartPaths(setOf(old))).toBe("RECORDED");
+    expect(await postgresPurposeLines(pool).record(fixture.ownerRef, old, thing)).toBe("RECORDED");
+    expect(await readWaitingReceiptFacts(pool, old)).toEqual({ oneCompanySigned: false, startedAttackers: 2 });
+
+    now = new Date("2034-05-10T11:01:00.000Z");
+    await expect(newApplication(roomOf({ releaseKey: NEW_RELEASE, ceiling: RAISED_DAY }), { extra: { ...pathVersion(),
+      debateShapePolicy: { ...version, endGameAttackers: { ...END_GAME_ATTACKERS_START, premium: 0 } } } })
+      .wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    const created = (await supersessionOf(old))[0]!.new_run_id;
+    const basis = (await pool.query<{ envelope_basis: Readonly<Record<string, unknown>> }>(
+      "SELECT envelope_basis FROM core.run WHERE run_id = $1", [created]
+    )).rows[0]!.envelope_basis;
+    expect(basis).toMatchObject({ formula_version: "DR-185-shape-v2-end-game", serve_leg: { attack_sites: 2 },
+      shape: { plan: "premium", paths: 2, paths_source: "MENU", end_game_attackers: 2 } });
+    expect(await readWaitingReceiptFacts(pool, created)).toEqual({ oneCompanySigned: false, startedAttackers: 2 });
+    expect(await readPurposeLinesOf(pool, fixture.ownerRef, created)).toEqual(thing);
+  });
+
+  // Fix 2: lines that cannot come back never hold the site's line. Damaged, and opening but not fitting the schema: both are "GONE".
+  it("lines gone for good: a debate with an end game closes CHOICE_UNAVAILABLE and leaves the line, one without starts without them", async () => {
+    const pool = fixture.database.pool;
+    const line = new RunWaitRepository(pool);
+    const version = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues(),
+      endGameAttackers: { ...END_GAME_ATTACKERS_START, premium: 2 } };
+    const receiptOf = (result: boolean) => computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize: 3, depth: 1, backupSequencesProvisioned: 0,
+      shapeV2: askShapesForPanel(version, { depth: 1 }, "premium", 3, { paths: 2, pathsSource: "MENU", ...(result ? { result: true } : {}) }).shapeV2! });
+    const damage = (runId: string) => inTransaction(async (client) => {
+      await client.query("SET LOCAL session_replication_role = 'replica'");
+      const changed = await client.query(
+        `UPDATE identity.run_purpose_lines SET content_ciphertext = jsonb_set(content_ciphertext, '{tag}', '"AAAAAAAAAAAAAAAAAAAAAA=="') WHERE run_id = $1`, [runId]);
+      expect(changed.rowCount).toBe(1);
+    });
+    let hour = 12;
+    for (const [endGame, how] of [[true, "damaged"], [true, "misfit"], [false, "damaged"]] as const) {
+      now = new Date(`2034-05-10T${String(hour)}:00:00.000Z`);
+      const old = await storedWaiting({
+        questionLine: `What should the poster say when its lines are ${how}?`, planTier: "premium", envelopeBasis: receiptOf(endGame),
+        principal: { kind: "server", userId: fixture.userId, ownerRef: fixture.ownerRef }, sessionId: fixture.authSessionId
+      });
+      expect(await new PostgresStartPathsStore(pool).recordStartPaths(setOf(old))).toBe("RECORDED");
+      const lines = how === "misfit" ? { no_such_member: "x" } as unknown as PurposeLines : LINES;
+      expect(await postgresPurposeLines(pool).record(fixture.ownerRef, old, lines)).toBe("RECORDED");
+      if (how === "damaged") await damage(old);
+      expect(await openPurposeLinesOf(pool, fixture.ownerRef, old), how).toBe("GONE");
+      expect(await waitingIds()).toContain(old);
+      expect(await line.siteLineBlocking(now)).toBe(true);
+
+      now = new Date(`2034-05-10T${String(hour)}:01:00.000Z`);
+      const runs = await runCount();
+      const probes = { count: 0 };
+      const dispatched: string[] = [];
+      const tick = await newApplication(roomOf({ releaseKey: NEW_RELEASE, ceiling: RAISED_DAY }), { dispatched, probes,
+        extra: { ...pathVersion(), debateShapePolicy: version } }).wakeWaitingRuns();
+      expect(await waitingIds()).not.toContain(old);
+      expect(await line.siteLineBlocking(now)).toBe(false);
+      if (endGame) {
+        expect(tick, how).toMatchObject({ started: 0, failed: 1 });
+        expect(await jobsOf(old)).toEqual([{ command_key: `S00:${old}:Q1`, state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:CHOICE_UNAVAILABLE" }]);
+        expect([await runCount(), await supersessionOf(old), await holdOf(old), probes.count, dispatched]).toEqual([runs, [], null, 0, []]);
+        expect(await count("SELECT count(*)::integer AS n FROM ledger.model_spend WHERE run_id = $1", [old])).toBe(0);
+      } else {
+        expect(tick, how).toMatchObject({ started: 1, failed: 0 });
+        const created = (await supersessionOf(old))[0]!.new_run_id;
+        expect(await readWaitingReceiptFacts(pool, created)).toEqual({ oneCompanySigned: false, startedAttackers: null });
+        expect(await openPurposeLinesOf(pool, fixture.ownerRef, created)).toBeNull();
+      }
+      hour += 1;
+    }
   });
 });
 
