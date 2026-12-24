@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LOCALES } from "../../apps/ui/lib/i18n/locales.js";
-import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine, whatTheCheckReads, WORD_FOR_WORD, type WordForWord } from "../support/legalText.js";
+import { approvedPlaces, cells, checkProviderWords, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine, whatTheCheckReads, WORD_FOR_WORD, type WordForWord } from "../support/legalText.js";
 
 /**
  * The Report button, a report's six months, and the sealed originals' six months, in the Terms and the Privacy Policy.
@@ -26,21 +26,34 @@ const placeOf = (locale: string, section: number, start: string): number => {
   return found - heading;
 };
 
-/** Where a text names Anthropic the last four times: in section 5's paragraph, once for each of its four checks. */
-const lastFourMentions = (text: string): number[] => [...text.matchAll(/Anthropic/gu)].map((match) => match.index).slice(-4);
-/** The approved words on what the question check reads stand once, in the question check's place: between the second and the third of those mentions. */
+/**
+ * Where section 5's paragraph says who runs a check, in the language's own words: of a question, of a public text before it
+ * goes public, of what is added to a public debate, and of a report made with the Report button, in this order.
+ */
+const checksOf = (section5: string, code: string): number[] => [...section5.matchAll(new RegExp(checkProviderWords(code), "gu"))].map((match) => match.index);
+/** The numbers in a stretch of text: the sections it points at. */
+const numbersIn = (text: string): number[] => (text.match(/\d+/gu) ?? []).map(Number);
+/** The approved words on what the question check reads stand once, in the question check's place: before the publication check. */
 const expectApprovedWordsAtTheQuestionCheck = (section5: string, code: WordForWord): void => {
   const approved = whatTheCheckReads(code);
   expect(section5.split(approved), `${code}: what the question check reads, once`).toHaveLength(2);
-  const mentions = lastFourMentions(section5);
-  expect(section5.indexOf(approved), `${code}: what the question check reads stands after the question check's mention`).toBeGreaterThan(mentions[1]!);
-  expect(section5.indexOf(approved), `${code}: what the question check reads stands before the publication check's mention`).toBeLessThan(mentions[2]!);
+  const checks = checksOf(section5, code);
+  expect(section5.indexOf(approved), `${code}: what the question check reads stands after the question check's mention`).toBeGreaterThan(checks[0]!);
+  expect(section5.indexOf(approved), `${code}: what the question check reads stands before the publication check's mention`).toBeLessThan(checks[1]!);
 };
-/** The publication check's stretch, which names the parts of the public text, is the longest between two of the mentions. */
-const expectPublicationCheckLongest = (section5: string, code: string): void => {
-  const measured = lastFourMentions(section5);
-  expect(measured[3]! - measured[2]!, `${code}: the publication check's sentences sit before the report's`)
-    .toBeGreaterThan(Math.max(measured[2]! - measured[1]!, measured[1]! - measured[0]!));
+/**
+ * The four checks in their order. The question check points at section 4 (whether a debate may start) and at section 2 (the
+ * note of what the answer must contain); none of the others points at a section. The publication check, which names the parts
+ * of the public text and what is added to it, is the longest stretch, and the report's sentence ends the paragraph.
+ */
+const expectChecksInOrder = (section5: string, code: string): void => {
+  const checks = checksOf(section5, code);
+  expect(checks, `${code}: section 5 says four times that one of our AI providers runs a check`).toHaveLength(4);
+  const [question, publication, additions, report] = checks as [number, number, number, number];
+  expect(numbersIn(section5.slice(question, publication)), `${code}: the question check points at sections 4 and 2`).toEqual([4, 2]);
+  expect(numbersIn(section5.slice(publication)), `${code}: the checks after it point at no section`).toEqual([]);
+  expect(report - publication, `${code}: the publication check's sentences sit before the report's`)
+    .toBeGreaterThan(Math.max(publication - question, section5.length - report, report - additions));
 };
 
 describe("the Report button and the six months in the legal texts", () => {
@@ -56,7 +69,7 @@ describe("the Report button and the six months in the legal texts", () => {
     const reportsRow = privacy("en").find((line) => line.startsWith("| **Reports you make** |"));
     expect(cells(reportsRow!)[1]).toContain("Only admins who review can see your name");
     expect(read("en", "privacy-policy.md")).not.toMatch(/two people/iu);
-    expect(sectionLine(privacy("en"), 5, 2)).toContain("If you use the Report button on a public debate, we send the words of your report and the public text of the debate to an AI model run by Anthropic, which checks the report; we add nothing that identifies you or your account.");
+    expect(sectionLine(privacy("en"), 5, 2)).toContain("If you use the Report button on a public debate, we send the words of your report and the public text of the debate to an AI model run by one of our AI providers, which checks the report; we add nothing that identifies you or your account.");
   });
 
   it("nothing in the English live text still calls it a control or a link", () => {
@@ -81,8 +94,10 @@ describe("the Report button and the six months in the legal texts", () => {
     expect(collected(1).startsWith("| **"), `${code}: the moderation notices row`).toBe(true);
     expect(collected(2).startsWith("| **"), `${code}: section 2 goes on after it`).toBe(true);
     for (const below of [0, 1, 2, 3, 4]) expect(cells(kept(below)), `${code}: section 7's row ${below} below the report's row`).toHaveLength(3);
-    for (const below of [0, 1, 2, 3]) expect(kept(below)).not.toContain("Anthropic");
-    expect(kept(4), `${code}: the new rows sit before the support chat's`).toContain("Anthropic");
+    // The saved help chats' row: 12 months, the help numbers of section 3, what the AI provider may keep in section 5, counts for 24 hours.
+    const helpChats = [12, 3, 5, 24];
+    for (const below of [0, 1, 2, 3]) expect(numbersIn(kept(below))).not.toEqual(helpChats);
+    expect(numbersIn(kept(4)), `${code}: the new rows sit before the support chat's`).toEqual(helpChats);
     expect(cells(kept(1)).join(" "), `${code}: decision 36's six months`).toContain("6");
     expect(cells(kept(2)).join(" "), `${code}: the notices' twelve months`).toContain("12");
     expect(sectionLine(policy, 4, placeOf(code, 4, "| Handling legal requests")), `${code}: section 4 points at section 5`).toMatch(/5/u);
@@ -90,16 +105,7 @@ describe("the Report button and the six months in the legal texts", () => {
     // The legal texts name no AI model (Terms 1.5, Privacy Policy 1.8): not in Latin letters, nor spelled in another script.
     expect(read(code, "privacy-policy.md"), `${code}: no model named`).not.toMatch(/Claude|Haiku|クロード|Клод|클로드|كلود|קלוד|क्लॉड/iu);
     expect(read(code, "terms-of-service.md"), `${code}: no model named`).not.toMatch(/Claude|Haiku|クロード|Клод|클로드|كلود|קלוד|क्लॉड/iu);
-    // The paragraph names the company that runs each of its four checks, after the support chat's sentences, in this order:
-    // the synthesis, the question, the public text before it goes public, and the report, whose sentence comes last; so the
-    // last four times it names Anthropic are those four.
-    const named = [...section5.matchAll(/Anthropic/gu)].map((match) => match.index);
-    expect(named.length, `${code}: section 5 names Anthropic for the support chat and for the four checks`).toBeGreaterThanOrEqual(5);
-    const mentions = named.slice(-4);
-    // The publication check's description, which names the parts of the public text, is the longest stretch between two mentions.
-    expectPublicationCheckLongest(section5, code);
-    // ...and the report sentence ends the paragraph: what follows its mention is shorter than the publication check's stretch.
-    expect(section5.length - mentions[3]!, `${code}: the report sentence comes last`).toBeLessThan(mentions[3]! - mentions[2]!);
+    expectChecksInOrder(section5, code);
     // Terms 1.0 is the first published text and carries no change log (owner's decision of 19 November 2026).
     expect(contract.join("\n"), `${code}: no Terms change log`).not.toMatch(/replaced (version )?2\.\d+|2\.12/u);
     expect(contract.filter((line) => line.includes("support@dezbatere.ro")).length).toBeGreaterThan(0);
@@ -112,22 +118,30 @@ describe("the Report button and the six months in the legal texts", () => {
     expectApprovedWordsAtTheQuestionCheck(sectionLine(privacy(code), 5, 2), code);
   });
 
+  it.each(WORD_FOR_WORD.map((code) => [code] as const))("%s: the dig that may go unchecked is named at the check of what is added to a public debate", (code) => {
+    const section5 = sectionLine(privacy(code), 5, 2);
+    const checks = checksOf(section5, code);
+    const at = section5.indexOf(approvedPlaces(code).digMayGoUnchecked);
+    expect(at).toBeGreaterThan(checks[2]!);
+    expect(at).toBeLessThan(checks[3]!);
+  });
+
   /** Section 5's paragraph with the question check and the publication check exchanged. */
-  const exchangedOf = (section5: string): string => {
-    const mentions = lastFourMentions(section5);
-    return section5.slice(0, mentions[1]) + section5.slice(mentions[2], mentions[3]) + section5.slice(mentions[1], mentions[2]) + section5.slice(mentions[3]);
+  const exchangedOf = (section5: string, code: string): string => {
+    const [question, publication, , report] = checksOf(section5, code) as [number, number, number, number];
+    return section5.slice(0, question) + section5.slice(publication, report) + section5.slice(question, publication) + section5.slice(report);
   };
 
   // The controls of the two checks above: they must still tell the question check and the publication check apart.
   it.each(LOCALES.map(({ code }) => [code]))("%s: a page with the question check and the publication check exchanged is refused by the measure", (code) => {
     const section5 = sectionLine(privacy(code), 5, 2);
-    const exchanged = exchangedOf(section5);
+    const exchanged = exchangedOf(section5, code);
     expect(exchanged).not.toBe(section5);
     expect(exchanged).toHaveLength(section5.length);
-    expect(() => expectPublicationCheckLongest(section5, code)).not.toThrow();
-    expect(() => expectPublicationCheckLongest(exchanged, code)).toThrow("the publication check's sentences sit before the report's");
+    expect(() => expectChecksInOrder(section5, code)).not.toThrow();
+    expect(() => expectChecksInOrder(exchanged, code)).toThrow("the question check points at sections 4 and 2");
   });
   it.each(WORD_FOR_WORD.map((code) => [code] as const))("%s: and by the place of the approved words", (code) => {
-    expect(() => expectApprovedWordsAtTheQuestionCheck(exchangedOf(sectionLine(privacy(code), 5, 2)), code)).toThrow("stands before the publication check's mention");
+    expect(() => expectApprovedWordsAtTheQuestionCheck(exchangedOf(sectionLine(privacy(code), 5, 2), code), code)).toThrow("stands before the publication check's mention");
   });
 });

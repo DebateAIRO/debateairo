@@ -268,21 +268,38 @@ describe("legal documents — generated data", () => {
       expect(keepsNothing).toEqual([]);
     });
 
-    // TEXT-SF-S03-p4 (V-118; S05-L4, S05-L15): the Policy names Anthropic's support retention as the Register states it.
-    // PROPERTY: every number of the Register's Anthropic retention text is in the Policy's §5 support sentence, the sentence
-    // says zero data retention is not active exactly when the Register's support row says "no", and we never call the
-    // support chat's messages unretained. Since the help chat saves its conversations again, the sentence says we save them.
-    it("names Anthropic's support retention as the Register states it, and says we save the conversation ourselves", async () => {
-      const { SUPPORT_PROVIDER } = await import("../../apps/ui/lib/legal/pages.js");
+    // TEXT-SF-S03-p4 (V-118; S05-L4, S05-L15): the Policy gives one ceiling for how long an AI provider keeps a text.
+    // PROPERTY: every period of every listed AI provider's retention text in the Register fits inside the ceiling the Policy
+    // states for its case (kept as a rule, flagged as misuse, the results of the safety checks), a provider with no period
+    // stores nothing, and the Policy says zero data retention is not active at every provider exactly when the Register's
+    // row of some listed provider says "no". Since the help chat saves its conversations again, it says we save them.
+    it("states a ceiling that every listed AI provider's retention in the Register fits inside, and says we save the conversation ourselves", async () => {
+      const { GOOGLE_PREVIEW_PROVIDER, PERPLEXITY_PROVIDER, providerRegister } = await import("../../apps/ui/lib/legal/pages.js");
       const legal = JSON.parse(readFileSync(resolve(process.cwd(), "apps/ui/messages/en/legal.json"), "utf8")) as Record<string, string>;
-      const register = legal[SUPPORT_PROVIDER.retentionKey] ?? "";
       const sent = allTexts(PRIVACY_POLICY).find((text) => text.startsWith("What is sent.")) ?? "";
-      const support = sent.slice(sent.indexOf("If you use the support chat"), sent.indexOf("A provider never receives"));
-      expect(support).toContain("goes to an external model provider, Anthropic, so that its AI model can answer you. We save the conversation ourselves (section 7). Anthropic may keep your messages for the period our Register states");
-      const numbers = register.match(/[0-9]+/g) ?? [];
-      expect(numbers.length).toBeGreaterThan(0);
-      for (const number of numbers) expect(support, `the Register's ${number}`).toMatch(new RegExp(`\\b${number}\\b`));
-      expect(support.includes("zero data retention is not active for the endpoint we use")).toBe(SUPPORT_PROVIDER.zeroRetention === "no");
+      const support = sent.slice(sent.indexOf("If you use the support chat"), sent.indexOf("We never send a provider"));
+      expect(support).toContain("goes to one of the AI providers in our Register, so that its AI model can answer you. We save the conversation ourselves (section 7). An AI provider may keep what we send it, from the support chat or from a debate, for the period our Register states for it: some keep nothing;");
+      const days = (text: string): number[] => [...text.matchAll(/(\d+) (day|month|year)s?\b/gu)]
+        .map(([, count, unit]) => Number(count) * (unit === "day" ? 1 : unit === "month" ? 30 : 365));
+      const ceiling = /keep it for (up to 30 days), (up to 2 years if their safety checks flag a request as misuse), and longer only when the law requires it, and may (keep the results of those safety checks up to 7 years)/u.exec(support);
+      expect(ceiling, "the ceiling's three cases").not.toBeNull();
+      const [asARule, misuse, results] = ceiling!.slice(1).map((words) => days(words)[0]!) as [number, number, number];
+      /** The sentences of a retention text whose period is longer than the Policy says for that case. */
+      const beyond = (retention: string): string[] => retention.split(/(?<=\.)\s+/u).filter((sentence) => {
+        const most = /results of those safety checks/iu.test(sentence) ? results : /flag/iu.test(sentence) ? misuse : asARule;
+        return days(sentence).some((period) => period > most);
+      });
+      const listed = providerRegister(null).filter((entry) => entry.key !== PERPLEXITY_PROVIDER.key);
+      expect(listed.length).toBeGreaterThanOrEqual(3);
+      for (const entry of listed) {
+        const retention = legal[entry.retentionKey] ?? "";
+        expect(beyond(retention), entry.key).toEqual([]);
+        if (days(retention).length === 0) expect(retention, `${entry.key}: no period, so nothing is stored`).toMatch(/^Not stored\./u);
+        else expect(entry.zeroRetention, `${entry.key}: a period, so not zero retention`).toBe("no");
+      }
+      // The control: a provider that keeps texts for longer, which the site does not use, would not fit.
+      expect(beyond(legal[GOOGLE_PREVIEW_PROVIDER.retentionKey]!)).not.toEqual([]);
+      expect(support.includes("because zero data retention is not active at every provider we use")).toBe(listed.some((entry) => entry.zeroRetention === "no"));
       for (const text of [...allTexts(PRIVACY_POLICY), ...allTexts(TERMS_OF_SERVICE)]) {
         if (/support (?:chat|assistant)/i.test(text)) expect(text, text.slice(0, 60)).not.toMatch(/unretained|not retained/i);
       }
@@ -340,9 +357,9 @@ describe("legal documents — generated data", () => {
       expect(content[2]!.startsWith("How your content reaches AI providers. To run a debate")).toBe(true);
       const support = content[3]!;
       expect(support.startsWith("What the support chat sends. The support assistant is also an AI model.")).toBe(true);
-      expect(support).toContain("we send your message to an external model provider, Anthropic, so that its AI model can answer");
-      // TEXT-SF-S03-p4 (V-118, S05-L12): no case summary any more. We save the conversation for 12 months, Anthropic may keep it.
-      expect(support).toContain("We save the conversation, encrypted, for 12 months so our team can read it if you need help (see our Privacy Policy), and Anthropic may keep what you write for the period stated in our AI Provider Register (below).");
+      expect(support).toContain("we send your message to one of the AI providers in our Provider Register, so that its AI model can answer");
+      // TEXT-SF-S03-p4 (V-118, S05-L12): no case summary any more. We save the conversation for 12 months, the AI provider may keep it.
+      expect(support).toContain("We save the conversation, encrypted, for 12 months so our team can read it if you need help (see our Privacy Policy), and that provider may keep what you write for the period stated in our AI Provider Register (below).");
       expect(support).not.toMatch(/summary|a case opens/i);
       expect(support).toContain("the model receives anything else you type in the chat");
     });
