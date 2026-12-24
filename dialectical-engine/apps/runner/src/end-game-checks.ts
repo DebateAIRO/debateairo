@@ -1,5 +1,5 @@
-import type { EndGame, Notebook, NotebookEntry, PathSettles } from "@debateai/contract";
-import type { EarlierItems, EndGameDraft, EndGameGapKind, PathSettlesDraft } from "@debateai/story";
+import { PATH_RESULT_LIMITS, settlesBytesOf, type EndGame, type Notebook, type NotebookEntry, type PathSettles } from "@debateai/contract";
+import { withEarlierItemsPutBack, type EarlierItems, type EndGameDraft, type EndGameGapKind, type PathSettlesDraft } from "@debateai/story";
 import { amountRunsOf } from "./result-amounts.js";
 
 /**
@@ -182,13 +182,68 @@ export function earlierItemsIn(earlier: readonly Readonly<{ item: string }>[], d
   return Object.freeze(places);
 }
 
+type PathItem = PathSettles["items"][number];
+/** What a version's `remove_texts` name that takes an item away, or the reason one went. */
+const ITEM_OR_REASON = /^(?:items\/\d+\/item|not_taken\/\d+\/(?:what|why))$/u;
+const draftOf = (settles: PathSettles): PathSettlesDraft => ({ ...settles, not_taken: settles.not_taken.map(({ path_id: path, ...one }) => ({ ...one, path })) });
+
 /**
- * For each place among a stored rewrite's items, the item of `earlier` that stands there now, changed or not (`earlierItemsIn`); null where the dig
- * made the item. `digPoints`: the ids of the dig's own points, as the stored items name them.
+ * A PATH'S ITEMS ONCE THE DIGGER'S VERSION TOOK A TEXT OUT: every item of `earlier` (the page's, from before the dig) still stands there. `row`: what
+ * the judged row settles; `removed`: the texts the version takes out; `refused`: whether an earlier item's own words are ones the check refused, which
+ * never come back; `digPoints`: the ids of the dig's own points, as the stored items name them.
+ *  - `before`: for the place of an item taken out, the earlier item that stood there, changed or not (`earlierItemsIn`); null where there is none.
+ *  - `whole`: the row's items with the version applied (`applyDigVersion`, given `before`), and each earlier item that stands nowhere in them put back
+ *    as it was, right after the one it followed: the digger's own words may have taken its place before, or its reason for going was refused. `back`: how
+ *    many; `left`: how many could not (refused, or no room); `gone`: the places taken out where nothing stands now; `placeOf`: where an item went.
+ * An item whose words the version itself changes stands where it stood. One changed so far in an earlier version that nothing tells it any more may
+ * stand twice, never go unnoticed.
  */
-export function earlierItemsByPlace<One extends Readonly<{ item: string }>>(earlier: readonly One[], settles: PathSettles, digPoints: ReadonlySet<string>): (at: number) => One | null {
-  const places = earlierItemsIn(earlier, { ...settles, not_taken: settles.not_taken.map(({ path_id: path, ...one }) => ({ ...one, path })) }, digPoints);
-  return (at) => earlier[places.indexOf(at)] ?? null;
+export function itemsOfAVersion({ earlier, row, removed, refused, digPoints }: Readonly<{ earlier: readonly PathItem[]; row: PathSettles; removed: readonly string[];
+  refused: (one: PathItem) => boolean; digPoints: ReadonlySet<string> }>) {
+  const out = new Set(removed.filter((pointer) => ITEM_OR_REASON.test(pointer)));
+  const isOut = (place: number): boolean => out.has(`items/${String(place)}/item`);
+  const places = earlierItemsIn(earlier, draftOf({ ...row, not_taken: row.not_taken.filter((_, at) => !out.has(`not_taken/${String(at)}/what`) && !out.has(`not_taken/${String(at)}/why`)) }), digPoints);
+  const stoodAt = (place: number): PathItem | null => earlier[places.indexOf(place)] ?? null;
+  const goesBack = (one: PathItem | null): one is PathItem => one !== null && !refused(one);
+  // With no item left a path says nothing in items any more, its reasons included: so the first that stands nowhere takes the first place.
+  const firstOut = row.items.every((_, place) => isOut(place) && !goesBack(stoodAt(place))) && row.items.length > 0
+    ? earlier.find((one, at) => places[at] === null && goesBack(one)) ?? null : null;
+  const before = (place: number): PathItem | null => {
+    const one = place === 0 && firstOut !== null ? firstOut : stoodAt(place);
+    return goesBack(one) ? one : null;
+  };
+  const whole = (after: PathSettles) => {
+    const now = new Map<number, number>();
+    let next = 0;
+    row.items.forEach((_, place) => {
+      if (!isOut(place) || (before(place) !== null && after.items[next] === before(place))) { now.set(place, next); next += 1; }
+    });
+    const standing = earlier.map((one, at): number | "NOT_TAKEN" | null => {
+      const place = places[at]!;
+      if (place === "NOT_TAKEN") return place;
+      const kept = place === null ? undefined : now.get(place);
+      if (kept !== undefined) return kept;
+      const same = after.items.findIndex((other) => itemForm(other.item) === itemForm(one.item));
+      return same === -1 ? null : same;
+    });
+    const stays = standing.map((place, at) => (place === null && !goesBack(earlier[at]!) ? "NOT_TAKEN" as const : place));
+    const { draft, putBack } = withEarlierItemsPutBack(draftOf(after), { path: "", items: earlier, placesIn: () => stays }, (id) => id);
+    const back = putBack.map((at) => earlier[at]!);
+    const items = draft.items.map((one) => (after.items.includes(one) ? one : { ...one, rests_on: back.find((other) => other.item === one.item)!.rests_on }));
+    const full: PathSettles = { ...after, items, nothing_settled: null };
+    const left = standing.filter((place) => place === null).length - back.length;
+    // An item taken out was the dig's own only when every earlier item is known to stand elsewhere, or to have gone for its reason.
+    const known = !places.includes(null);
+    const gone = row.items.flatMap((_, place) => {
+      if (!isOut(place) || now.has(place)) return [];
+      const was = stoodAt(place);
+      if (was === null) return known || left > 0 ? [{ place, madeByTheDig: known }] : [];
+      return standing[earlier.indexOf(was)] === null ? [{ place, madeByTheDig: false }] : [];
+    });
+    return Object.freeze({ settles: back.length === 0 ? after : settlesBytesOf(full) <= PATH_RESULT_LIMITS.settlesMaxBytes ? full : { ...full, items: draft.items },
+      back: back.length, left, gone, placeOf: (at: number) => draft.items.indexOf(after.items[at]!) });
+  };
+  return Object.freeze({ before, takesOut: out.size > 0, whole });
 }
 
 /** `runs` with each of `taken` left out once. */

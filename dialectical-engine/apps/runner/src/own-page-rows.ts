@@ -51,9 +51,10 @@ export function pageListsOf(pool: Pool, runId: string, log?: Log): PageLists {
 /**
  * When the page took a text a public dig wrote on a path (null: the page does not show it). The page names a text by its dig and its path's name,
  * and two debates' paths may share a name, so the row itself must also be none that still waits. The caller leaves out the rows the page refused.
+ * A level above a dig that came out unchanged is never on the page's list (0250 takes the changed ones alone): no check ever read it, so it is not shown.
  */
 export async function pathShownAt(lists: PageLists, entry: PathLineEntry, contribution: PublicContributionRead): Promise<string | null> {
-  if (entry.entry_id === null) return null;
+  if (entry.entry_id === null || (entry.kind === "CLIMB" && entry.changed === false)) return null;
   const waiting = await lists.waiting();
   if (!waiting.whole || waiting.ids.has(lower(entry.entry_id))) return null;
   return (await lists.shown(contribution.publication_ref))
