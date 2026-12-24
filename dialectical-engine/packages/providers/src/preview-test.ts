@@ -1305,7 +1305,7 @@ function carriesKeyHeader(headers: RequestInit["headers"]): boolean {
  * The Provider Register must list a company, confirmed, before it is asked: a call to any other (`previewRowMayBeAsked`) ends here,
  * whatever settings version its debate runs on. Its gate is not asked, so nothing is reserved, counted or sent. `mayBeAsked` is for the
  * whole-debate tests, whose made-up gates let a model that is kept from text stand for any other AI: no program passes it
- * (tests/unit/register-companies.test.ts).
+ * (tests/unit/register-at-the-call.test.ts).
  */
 export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudgetPorts,
   cacheMembers: PreviewCacheMemberFallback = PREVIEW_CACHE_MEMBER_FALLBACK, mayBeAsked: typeof previewRowMayBeAsked = previewRowMayBeAsked): typeof fetch {

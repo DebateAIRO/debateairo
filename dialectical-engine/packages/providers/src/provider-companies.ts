@@ -45,7 +45,7 @@ function reviewedCompanyAt(url: string): string | undefined {
 
 /**
  * Whether text for this model may go to this address: the address is a company's on the Register, and that company runs the model
- * itself. DeepInfra passes some models on to companies it does not name, so a model of its that nobody reviewed may not be asked.
+ * itself. DeepInfra passes some models on to companies it does not name, so one of its models that nobody reviewed may not be asked either.
  */
 export function textMayGoTo(url: string, model: unknown): boolean {
   const company = reviewedCompanyAt(url);
