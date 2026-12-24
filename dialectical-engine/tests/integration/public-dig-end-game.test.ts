@@ -35,6 +35,7 @@ import { PostgresPublicationApplication } from "../../apps/api/src/publications.
 import { canonicalPublicReviewBinding, groundFieldsOf } from "../../apps/api/src/staff/public-review.js";
 import { advanceHeldDig, openHeldMaterial } from "../../apps/runner/src/held-copy-dig.js";
 import { publicDigWish } from "../../apps/runner/src/public-dig-wish.js";
+import { answerRoleOfRun } from "../../apps/runner/src/result-debate.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
 import { openPublicMaterial } from "../../apps/runner/src/path-rewrite-sources.js";
 import { runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
@@ -683,6 +684,19 @@ describe("after any of staff's three actions nothing staff's page does not show 
     expect(shown).toMatchObject({ advice_line: true });
     expect(JSON.stringify(shown)).toContain("Much later");
   }, 600_000);
+
+  it("the author digs from their own map after a correction of the page: the run works for the page's question, not for the sentence its own lines still hold", async () => {
+    const debate = await published();
+    await correct(debate);
+    const { run } = await visitorStarts(debate, {}, debate.author);
+    const authors = { answers: [{ question: "What should it give you?", answer: "A recipe", result: true as const, brief: GAME.asked_for }] };
+    const role = (onPage: boolean) => answerRoleOfRun({ pathsSource: "RUN_BUILT", receiptResult: false, lines: authors,
+      readAskContract: async () => ({ dig_run: true, dig_end_game: { version: null, ref: null }, dig_on_page: onPage }), publicAskedFor: () => publicDigWish(runner, run),
+      wait: async () => { throw new Error("test: nothing to wait for"); }, startedAt: Date.now(), now: Date.now, log: (event) => { throw new Error(event); } });
+    expect(await role(true)).toEqual({ role: "DIG", wanted: QUESTION });
+    // The same lines on a debate that is on no page are the person's own, and count.
+    expect(await role(false)).toEqual({ role: "DIG", wanted: GAME.asked_for });
+  }, 300_000);
 
   it("a warning page corrected and cleaned six months later, never dug before: the dig starts from the corrected words and the whole answer is written, with the warning", async () => {
     const debate = await published({ game: HEALTH });

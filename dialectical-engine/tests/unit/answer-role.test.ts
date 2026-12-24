@@ -1,13 +1,14 @@
 // tests/unit/answer-role.test.ts
 // The end game, stage 2, Task 20: whether a run argues for the person's answer, and in which role. A first debate whose person asked for a thing
-// writes that answer (FIRST); a dig in a debate that has one works for it (DIG): its stored ask holds the API's mark, and what the person wants
-// is read from its own stored lines (a private dig holds its parent's) or from the public page it was started on. That page joins a moment after
-// the dig starts, so the run waits for it in place, for a while; a dig it does not reach runs as every dig did before, and never fails for it.
+// writes that answer (FIRST); a dig in a debate that has one works for it (DIG): its stored ask holds the API's mark, and beside it whether the
+// dig goes on a public page. One that does works for what the page was asked for, never for lines of its own; one that does not, for its own stored
+// lines' wish (its parent's, copied). A page joins a moment after the dig starts, so the run waits for it in place, for a while; a dig it does not
+// reach runs as every dig did before, and never fails for it.
 // Every question and page is made up.
 import { describe, expect, it } from "vitest";
 import type { PublicMaterial, PurposeLines } from "@debateai/contract";
 import {
-  DIG_END_GAME_ASK_CONTRACT_MEMBER, answerRoleOfRun, digEndGameOfAskContract, wishOf
+  DIG_END_GAME_ASK_CONTRACT_MEMBER, DIG_ON_PAGE_ASK_CONTRACT_MEMBER, answerRoleOfRun, digEndGameOfAskContract, digOnPageOfAskContract, wishOf
 } from "../../apps/runner/src/result-debate.js";
 import { HELD_COPY_SWEEP_DEFAULTS } from "../../apps/runner/src/held-copy-dig.js";
 import { correctedGame } from "../support/end-game-corrected.js";
@@ -19,7 +20,10 @@ const BRIEF = "Both doughs, every amount, the schedule.";
 const WISH = "a complete recipe";
 const LINES = { answers: [{ question: "What should it give you?", answer: "A recipe", result: true, brief: BRIEF }] } as unknown as PurposeLines;
 const ONE_PAUSE = 10_000;
+/** As stored between Task 20 and its first fix, without the word on its page. */
 const MARKED = { dig_run: true, dig_end_game: { version: null, ref: null } };
+const PRIVATE = { ...MARKED, dig_on_page: false };
+const ON_PAGE = { ...MARKED, dig_on_page: true };
 
 /** A run with a clock of its own: `wait` moves it, nothing sleeps. */
 function run(change: Partial<Input> = {}) {
@@ -37,7 +41,7 @@ function run(change: Partial<Input> = {}) {
   return { input, clock, waits, logs, asked, role: () => answerRoleOfRun(input), logged: (event: string) => logs.some((one) => one.event === event) };
 }
 const digOf = (askContract: unknown, change: Partial<Input> = {}) => run({ pathsSource: "RUN_BUILT", receiptResult: false, readAskContract: async () => askContract, ...change });
-const digOfPicks = (change: Partial<Input> = {}) => digOf(MARKED, { pathsSource: "DIG_PICKS", ...change });
+const digOfPicks = (change: Partial<Input> = {}) => digOf(ON_PAGE, { pathsSource: "DIG_PICKS", ...change });
 const publicDig = (publicAskedFor: Input["publicAskedFor"], change: Partial<Input> = {}) => digOfPicks({ lines: null, publicAskedFor, ...change });
 const joinedAt = (no: number, answer: PublicAnswer): Input["publicAskedFor"] => {
   let asked = 0;
@@ -70,12 +74,51 @@ describe("a first debate", () => {
 describe("a dig", () => {
   it("in a debate that has an answer works for it, whatever its paths come from: DIG, with its parent's brief from its own stored lines", async () => {
     for (const pathsSource of ["RUN_BUILT", "DIG_PICKS"] as const) {
-      const dig = digOf(MARKED, { pathsSource });
+      const dig = digOf(PRIVATE, { pathsSource });
       expect(await dig.role()).toEqual({ role: "DIG", wanted: BRIEF });
       expect([dig.asked.page, dig.waits]).toEqual([0, []]);
     }
     // Its receipt never decides: a dig's holds no end game, and one that did would still be a dig.
-    expect(await digOf(MARKED, { receiptResult: true }).role()).toMatchObject({ role: "DIG" });
+    expect(await digOf(PRIVATE, { receiptResult: true }).role()).toMatchObject({ role: "DIG" });
+  });
+
+  it("that goes on no page and holds no wish of its own has no role at once: no page is looked for, nothing is waited for", async () => {
+    for (const lines of [null, { place: "Cluj" } as unknown as PurposeLines]) {
+      const dig = digOf(PRIVATE, { lines });
+      expect(await dig.role()).toBeNull();
+      expect([dig.asked.page, dig.waits]).toEqual([0, []]);
+      expect(dig.logs).toEqual([{ event: "DIG_END_GAME_WITHOUT_WISH", detail: {} }]);
+    }
+  });
+
+  it("the author's, on their own published debate whose page staff corrected, works for what the page says now, never for the author's stored sentence", async () => {
+    // From their own map: its lines are the debate's, copied, and hold the sentence the correction took off the page.
+    const corrected = wishOf({ question: "How do I bake a panettone?", end_game_base: { end_game: correctedGame(false), notebook: {} } } as unknown as PublicMaterial);
+    for (const no of [1, 3]) {
+      const dig = digOf(ON_PAGE, { publicAskedFor: joinedAt(no, { wish: corrected }) });
+      expect(await dig.role()).toEqual({ role: "DIG", wanted: "How do I bake a panettone?" });
+      expect(dig.waits).toHaveLength(no - 1);
+    }
+  });
+
+  it("a visitor's, on somebody else's page, that sends lines of its own: the page's wish, and without one none; the sentence sent is never used", async () => {
+    expect(await digOf(ON_PAGE, { publicAskedFor: joinedAt(3, { wish: WISH }) }).role()).toEqual({ role: "DIG", wanted: WISH });
+    for (const publicAskedFor of [async () => ({ wish: null }), async () => "NOT_JOINED_YET" as const, throwing]) {
+      const dig = digOf(ON_PAGE, { publicAskedFor });
+      expect(await dig.role()).toBeNull();
+      expect(JSON.stringify(dig.logs)).not.toContain(BRIEF);
+    }
+  });
+
+  it("stored without the word on its page (before this rule) has no role, on every copy of it alike: neither its lines nor a page are used", async () => {
+    for (const askContract of [MARKED, { ...MARKED, dig_on_page: "yes" }]) {
+      for (const publicAskedFor of [async () => ({ wish: WISH }), async () => "NOT_JOINED_YET" as const]) {
+        const dig = digOf(askContract, { publicAskedFor });
+        expect(await dig.role()).toBeNull();
+        expect([dig.asked.page, dig.waits]).toEqual([0, []]);
+        expect(dig.logs).toEqual([{ event: "DIG_END_GAME_PAGE_UNSAID", detail: {} }]);
+      }
+    }
   });
 
   it("without the mark (its first debate has no end game, or the switch was off) has none, whatever its lines say", async () => {
@@ -164,6 +207,14 @@ describe("the mark in the stored ask", () => {
     for (const none of [null, undefined, "x", {}, { dig_run: true }, { dig_end_game: { version: null, ref: null } }, { dig_run: true, dig_end_game: true },
       { dig_run: true, dig_end_game: null }, { dig_run: true, dig_end_game: {} }, { dig_run: true, dig_end_game: { version: 1, ref: null } }]) {
       expect(digEndGameOfAskContract(none), JSON.stringify(none)).toBeNull();
+    }
+  });
+
+  it("says beside it whether the dig goes on a page: yes, no, or nothing said", () => {
+    expect(DIG_ON_PAGE_ASK_CONTRACT_MEMBER).toBe("dig_on_page");
+    expect([ON_PAGE, PRIVATE].map(digOnPageOfAskContract)).toEqual([true, false]);
+    for (const none of [null, undefined, "x", {}, MARKED, { dig_on_page: true }, { dig_run: true, dig_on_page: 1 }]) {
+      expect(digOnPageOfAskContract(none), JSON.stringify(none)).toBeNull();
     }
   });
 });

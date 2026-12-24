@@ -325,7 +325,8 @@ describe("the dig level at the asks route", () => {
       const ask = publicApiWith("JOINED", { has: [PUBLIC_ROOT] });
       const sent = await ask.api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload: publicAsk(under) });
       expect(sent.statusCode, sent.body).toBe(202);
-      expect(ask.tails[0]![1]).toEqual({ digLevel: level, rootResult: true });
+      // And that it goes on a page: its run works for what the page was asked for (stage 2, Task 20).
+      expect(ask.tails[0]![1]).toEqual({ digLevel: level, rootResult: true, onPage: true });
       expect(ask.rootsAsked).toEqual([PUBLIC_ROOT]);
       await ask.api.close();
       const read = publicApiWith("JOINED", { has: [PUBLIC_ROOT] });
@@ -355,7 +356,8 @@ describe("the dig level at the asks route", () => {
     const ask = publicApiWith("JOINED", { has: [PUBLIC_ROOT] });
     const sent = await ask.api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload: askOf(place) });
     expect(sent.statusCode, sent.body).toBe(202);
-    expect(ask.tails[0]![1]).toMatchObject({ rootResult: true });
+    // The author's own map names no page; the server found it, and says so.
+    expect(ask.tails[0]![1]).toMatchObject({ rootResult: true, onPage: true });
     expect(ask.rootsAsked).toEqual([PUBLIC_ROOT]);
     await ask.api.close();
     const read = publicApiWith("JOINED", { has: [PUBLIC_ROOT] });
