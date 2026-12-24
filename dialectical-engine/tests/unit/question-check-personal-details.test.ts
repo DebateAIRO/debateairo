@@ -512,6 +512,22 @@ describe("a dig started from its brief: the brief's lines the server signed, kep
     await h.api.close();
   });
 
+  it("an answer sent with the dig whose own brief says more than the answer does: that brief is judged, and a brief equal to its answer adds nothing", async () => {
+    const answered = (said: Partial<PurposeAnswer>): AskRequest => ({ ...briefDig(GOAL, [], ref()),
+      purpose_lines: { answers: [{ question: "What should it give you?", answer: "A timetable", result: true, ...said }] } });
+    const sentence = purposeAnswerSentence({ question: "What should it give you?", answer: "A timetable" });
+    const told = apiOver({ plan: "PLUS" });
+    await expectRefused(told, answered({ brief: `A timetable as ${FLAGGED} wrote it.` }), ["question"]);
+    expect(typedOf(told)).toEqual({ typed: [{ id: "question", text: `${sentence}\nA timetable as ${FLAGGED} wrote it.` }], context: [GOAL] });
+    await told.api.close();
+    for (const brief of [undefined, "A timetable"]) {
+      const h = apiOver({ plan: "PLUS" });
+      await expectStarted(h, answered(brief === undefined ? {} : { brief }));
+      expect(typedOf(h)?.typed).toEqual([{ id: "question", text: sentence }]);
+      await h.api.close();
+    }
+  });
+
   it("the brief's question edited: the person's, judged and named", async () => {
     const h = apiOver({ plan: "PLUS" });
     await expectRefused(h, briefDig(`${GOAL} Ask ${FLAGGED}.`, [], ref()), ["question"]);

@@ -1478,7 +1478,9 @@ function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[])
     publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
       readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), readPageMark: (ref) => new PostgresPublicReviewRepository(api).readPageMark(ref) } });
   const briefOf = async (asked: Readonly<Record<string, unknown>>) => {
-    const answered = DigBriefResponseSchema.parse((await http.inject({ method: "POST", url: "/v1/asks/dig-brief", headers: testSessionHeaders(identity, true), payload: { ...asked, reads_words_ref: true } })).json());
+    const sent = await http.inject({ method: "POST", url: "/v1/asks/dig-brief", headers: testSessionHeaders(identity, true), payload: { ...asked, reads_words_ref: true } });
+    expect(sent.statusCode, sent.body).toBe(200);
+    const answered = DigBriefResponseSchema.parse(sent.json());
     if (answered.source !== "AI" || answered.words_ref === undefined || answered.candidate_paths === undefined) throw new Error("a signed brief was expected");
     return { ref: answered.words_ref, paths: { source: "DIG_PICKS", width: answered.candidate_paths.length, chosen_by: "PERSON",
       paths: answered.candidate_paths.map((one, at) => ({ title: one.title, question: one.question, combine_ref: one.ref, members: [{ candidate_no: at + 1 }] })) } };
@@ -5517,16 +5519,16 @@ async function delegate(): Promise<Actor> {
     expect(PublicAdvicePieceSchema.parse(await pieceOf(one, "advice"))).toEqual(publicAdvicePieceOf(false));
   }, 90_000);
 
-  /** Another person's allowed dig on path b1, as the page holds it, written straight; its copy's id and the copy. */
-  async function digOnPath(one: EndGamePage, summary: string): Promise<Readonly<{ id: string; copy: Readonly<Record<string, unknown>> }>> {
+  /** Another person's allowed dig on path b1, or on a card that adds the path `added`, as the page holds it, written straight; its copy's id and the copy. */
+  async function digOnPath(one: EndGamePage, summary: string, added: string | null = null): Promise<Readonly<{ id: string; copy: Readonly<Record<string, unknown>> }>> {
     const dan = await account();
     const [id, run] = [randomUUID(), await createEncryptedStoryRun(database.pool, dan, "Does the dough need two days?")];
-    const copy = { v: 1, line: "Partly: two days, or one warm night.", summary, fate: "PARTLY_HELD", what_changed: ["It was checked."], own_rewrite: true, written_at: new Date().toISOString(), on_ref: null, dig_paths: [] };
+    const copy = { v: 1, line: "Partly: two days, or one warm night.", summary, fate: "PARTLY_HELD", what_changed: ["It was checked."], own_rewrite: true, written_at: new Date().toISOString(), on_ref: null, dig_paths: [], ...(added === null ? {} : { added_path: true }) };
     const content = await application().withReviewKey(one.ref, one.root, (cipher) => cipher.encrypt(copy));
     const seq = 1 + Math.max(0, ...(await updatesOf(one.ref)).map((row) => Number(row.update_seq)));
-    await seeded([[`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,checked_at) VALUES ($1,$2,$3,$4,$4,'b1','ALLOWED',now())`,
-      [run, dan.ownerRef, one.ref, one.root]],
-    ["INSERT INTO identity.public_debate_update (publication_ref,update_seq,update_id,kind,position_ref,dig_run_id,content_ciphertext) VALUES ($1,$2,$3,'PATH','b1',$4,$5::jsonb)", [one.ref, seq, id, run, JSON.stringify(content)]],
+    await seeded([[`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,checked_at) VALUES ($1,$2,$3,$4,$4,$5,'ALLOWED',now())`,
+      [run, dan.ownerRef, one.ref, one.root, added ?? "b1"]],
+    ["INSERT INTO identity.public_debate_update (publication_ref,update_seq,update_id,kind,position_ref,dig_run_id,content_ciphertext) VALUES ($1,$2,$3,'PATH',$6,$4,$5::jsonb)", [one.ref, seq, id, run, JSON.stringify(content), added ?? "b1"]],
     ["INSERT INTO identity.public_update_ref (update_id,public_ref) VALUES ($1,$2)", [id, randomUUID()]]]);
     return { id, copy };
   }
@@ -5543,6 +5545,62 @@ async function delegate(): Promise<Actor> {
     for (const holder of [shown, ...(shown.reports ?? [])]) expect(Object.keys(holder.end_game ?? {}).filter((key) => key !== "harm" && key !== "corrected"), what).toEqual([]);
     expect(shown.branches!.paths.every((path) => !("settled" in path)), what).toBe(true);
   };
+
+  it("0281: words of the composed answer, or of what a path settled, that a review took off the page are judged when a brief from before brings them back", async () => {
+    const [ROW, SETTLED] = ["Butter: 180 g", "The first dough rests overnight."];
+    const taken = [ROW, SETTLED, PUBLIC_SETTLED.b2];
+    const words = { goal_question: `Is it still right that ${SETTLED}`, candidates: [`${ROW} is right`, `${ROW} is too much`, "Nobody can say"], done_when: "When it is clear.",
+      already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh the candidates.", note_per_candidate: "Argue for your path's candidate." } satisfies DigBrief;
+    let judged: readonly Readonly<{ id: string; text: string }>[] = [];
+    const check = async (_line: unknown, asked?: unknown) => {
+      judged = (asked as Readonly<{ typed: Readonly<{ typed: typeof judged }> }>).typed.typed;
+      const found = judged.filter((one) => taken.some((text) => one.text.includes(text))).map((one) => ({ id: one.id }));
+      return found.length === 0 ? { outcome: "PASS" } : { outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false, found };
+    };
+    const marked = async (one: EndGamePage) => (await new PostgresPublicReviewRepository(api).readPageMark(one.ref))!;
+    // The answer itself corrected; and a path's title, which takes every settled line off with it.
+    const reviews: Readonly<Record<string, (one: EndGamePage) => Promise<void>>> = {
+      answer: (one) => correct(one, "/answer/summary_segments/0/text", "Two-day panettone\n\nButter: 190 g"),
+      path: (one) => correct(one, "/branches/paths/0/title", "Dough")
+    };
+    for (const [what, review] of Object.entries(reviews)) {
+      const [one, dan] = [await endGamePage(), await account()];
+      const site = askSite(dan, check, words);
+      // This debate has no story, so what a dig may land on is a path another dig added.
+      const added = publicAddedPathRefOf("w")!;
+      await digOnPath(one, "A neighbour checked it.", added);
+      const parent = { public_parent: { public_ref: one.ref, places: [`path:${added}`], mode: "quick" } } as const;
+      const pressed = async (line: string, brief?: Awaited<ReturnType<typeof site.briefOf>>) => {
+        judged = [];
+        const answered = await site.press(parent, { plan_tier: "premium", decision_scope: "personal", tier_provenance_ref: "machine:plan-tier-free", question_line: line,
+          ...(brief === undefined ? {} : { dig_brief_ref: brief.ref, start_paths: brief.paths }) });
+        return { status: answered.statusCode, judged: judged.map((text) => text.text) };
+      };
+      const line = `${words.goal_question}\n\n“${(await page(one.ref)).question}”\n${words.note_for_debaters}`;
+      const brief = () => site.briefOf({ public_ref: one.ref, place: `path:${added}` });
+      const [before, mark] = [await brief(), await marked(one)];
+      // While the page shows them, its own words are nobody's: with the brief, and alone as the question.
+      expect(await pressed(line, before), what).toEqual({ status: 202, judged: [] });
+      for (const text of taken) expect(await pressed(text), `${what}: ${text}`).toEqual({ status: 202, judged: [] });
+      await review(one);
+      servesNoHidden(await page(one.ref), what);
+      expect((await marked(one)).corrections, what).not.toBe(mark.corrections);
+      const again = await pressed(line, before);
+      expect(again.status, what).toBe(422);
+      expect(again.judged, what).toEqual(expect.arrayContaining([expect.stringContaining(SETTLED), expect.stringContaining(`${ROW} is right`)]));
+      for (const text of what === "answer" ? taken : [SETTLED, PUBLIC_SETTLED.b2]) expect(await pressed(text), `${what}: ${text}`).toEqual({ status: 422, judged: [text] });
+      // A brief of the page as it is now vouches; the answer's next version, written with its own end game, ends that.
+      const now = await brief();
+      expect(await pressed(line, now), what).toEqual({ status: 202, judged: [] });
+      const held = await marked(one);
+      await newerVersion(one, publicEndGame({ title: "Overnight panettone" }));
+      await pageSweep();
+      const written = (await marked(one)).pieces.filter((piece) => !held.pieces.includes(piece));
+      expect(written, what).toEqual([expect.stringMatching(/^UPDATE:/u), expect.stringMatching(/^ANSWER:/u)]);
+      expect((await pressed(line, now)).status, what).toBe(422);
+      await site.close();
+    }
+  }, 300_000);
 
   it("0281: the shown answer corrected is served as corrected, on the page and its report, and nothing hidden is; a newer version's piece is not served either, also one written later", async () => {
     const [one, other] = [await endGamePage(), await endGamePage()];
