@@ -83,6 +83,8 @@ describe("the bar's words", () => {
     const checking = dockWordsOf(run(done, { answer_step: "CHECKING" }), EN, "en", now);
     expect([checking.line, checking.meterLabel]).toEqual(["Other AIs are checking it",
       "2 of 3 paths ready · Other AIs are checking it. Every path is done"]);
+    // On one company's AIs the check may be the writer's own company's, or another's that came back: the bar names no other AIs there.
+    expect(dockWordsOf(run(done, { answer_step: "CHECKING", one_company: true }), EN, "en", now).line).toBe("Writing what you asked for");
     // While it waits for its turn, the state's own words stand.
     const waiting = run(done, { state: "WAITING", waits_for: "OWN_DEBATES", answer_step: "WRITING" } as Partial<RunProjection>);
     expect(dockWordsOf(waiting, EN, "en", now).line).not.toMatch(/Writing/u);
