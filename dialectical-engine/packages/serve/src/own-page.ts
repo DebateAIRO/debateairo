@@ -231,7 +231,7 @@ export function ownVersionsResting(versions: readonly OwnPageStoredVersion[], li
 /**
  * The rows of a path's line that the author's list holds, in order: those `listed`, each dig's newest attempt alone (0196, 0197: an attempt is a row of its own
  * at the end of the line). A finished row left out, a visitor's, may have made something else of the path, and the author's next text was written on that: the
- * list would then not follow on, so it starts after that row.
+ * list would then not follow on, so it starts after that row; when its dig is deleted the row is gone from the line, and it starts at that next text.
  */
 export function authorsListOf<T extends Readonly<{ run_id: string; position_ref: string }>>(line: readonly T[],
   row: Readonly<{ listed: (entry: T) => boolean; finished: (entry: T) => boolean; fatesOf: (entry: T) => Readonly<{ before: string | null; after: string | null }> }>): readonly T[] {
@@ -249,7 +249,7 @@ export function authorsListOf<T extends Readonly<{ run_id: string; position_ref:
     }
     if (row.finished(entry)) {
       const { before, after } = row.fatesOf(entry);
-      if (path.gap !== null && path.after !== null && before !== path.after) path.kept.splice(0, path.gap);
+      if (path.after !== null && before !== path.after) path.kept.splice(0, path.gap ?? path.kept.length);
       [path.after, path.gap] = [after, null];
     }
     path.kept.push(entry);
@@ -302,6 +302,8 @@ export function unshownReadOf(content: unknown): readonly string[] | null {
 export const unshownReadBy = (content: unknown): UnshownRead => (!isFromUnshown(content) && markOf(content).from_shown === true ? [] : unshownReadOf(content));
 /** Whether a row says that the page showed all it was written on. One that says nothing, of a release from before the signs, does not: nobody knows. */
 export const isFromShown = (content: unknown): boolean => unshownReadBy(content)?.length === 0;
+/** Whether a row tells nothing of what it was written on: neither sign, or a mark that names none. */
+export const saysNothing = (content: unknown): boolean => unshownReadBy(content) === null;
 /** The same content without either sign, for a person's own copy of it. */
 export function withoutUnshownMark(content: unknown): unknown {
   return isFromUnshown(content) || markOf(content).from_shown !== undefined

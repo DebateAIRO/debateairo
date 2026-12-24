@@ -218,9 +218,10 @@ export const ownPageLineOf = (pool: Pool, runId: string, entries: readonly PathL
   ownPageRowsOf(pool, runId, log).lineOf(runId, entries);
 
 /**
- * Whether a public dig's own text, marked as written on words the page did not show (`isFromUnshown`), still rests on some: false only when the page has
- * taken every row the mark names since (`read`, of the line of `lineRunId`, the debate it was dug on). One that is not on that line any more, deleted with
- * its dig, was never shown to have been taken; nor were those of a mark that names none (null), nor any on a page that cannot be read.
+ * Whether a public dig's own text that does not say the page showed all it was written on (`isFromShown`) still rests on words the page does not show: false
+ * only when the page has taken every row its mark names since (`read`, of the line of `lineRunId`, the debate it was dug on). One that is not on that line any
+ * more, deleted with its dig, was never shown to have been taken; nor were those of a text that names none (null: a mark without rows, or neither sign), nor
+ * any on a page that cannot be read.
  */
 export async function restsOnUnshown(pool: Pool, runId: string, lineRunId: string, read: readonly string[] | null, log?: Log): Promise<boolean> {
   if (read === null) return true;

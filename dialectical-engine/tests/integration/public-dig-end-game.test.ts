@@ -20,7 +20,7 @@ import {
 import {
   PostgresDigAttemptRunnerRepository, PostgresDigCheckRunnerRepository, PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresPathResultsRepository, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository,
   PostgresPublicFlagRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository, PostgresPublicationRepository, PostgresStartPathsStore, 
-  PUBLIC_DIG_INPUT_CARRIER, PostgresPublicTreeRunnerRepository, configureContentEncryption, contentCipherFor, createPool, encryptAttestedContentForRun, migrate, withRunContentLease, type Pool
+  PUBLIC_DIG_INPUT_CARRIER, PostgresPublicTreeRunnerRepository, PostgresTreeUpdateRunnerRepository, configureContentEncryption, contentCipherFor, createPool, encryptAttestedContentForRun, migrate, withRunContentLease, type Pool
 } from "@debateai/db";
 import type { PromptPacket } from "@debateai/providers";
 import { readPromptFrame } from "@debateai/providers";
@@ -246,11 +246,12 @@ const asBeforeTheRule = async <T>(work: () => Promise<T>): Promise<T> => {
  * The same for the two signs a public dig's text keeps of what it was written on (`withUnshownMark`, `withShownMark`): a release from before 24 December 2026
  * wrote neither. In this file alone; the product has no such switch.
  */
-const signs = vi.hoisted(() => ({ none: false }));
+const signs = vi.hoisted(() => ({ none: false, missingIsShown: false }));
 vi.mock("../../packages/serve/src/own-page.js", async (original) => {
   const real = await original<typeof import("../../packages/serve/src/own-page.js")>();
   return { ...real, withShownMark: <T extends object>(content: T): T => signs.none ? content : real.withShownMark(content),
-    withUnshownMark: <T extends object>(content: T, read: readonly string[]): T => signs.none ? content : real.withUnshownMark(content, read) };
+    withUnshownMark: <T extends object>(content: T, read: readonly string[]): T => signs.none ? content : real.withUnshownMark(content, read),
+    isFromShown: (content: unknown): boolean => signs.missingIsShown ? !real.isFromUnshown(content) : real.isFromShown(content) };
 });
 /** What is written meanwhile keeps neither sign, unless `signed`. */
 const signedOrNot = async <T>(signed: boolean, work: () => Promise<T>): Promise<T> => {
@@ -259,6 +260,15 @@ const signedOrNot = async <T>(signed: boolean, work: () => Promise<T>): Promise<
     return await work();
   } finally {
     signs.none = false;
+  }
+};
+/** What the release before did: it wrote neither sign, and took a dig with nothing new for one written on the page as it is. */
+const asTheReleaseBefore = async <T>(work: () => Promise<T>): Promise<T> => {
+  signs.missingIsShown = true;
+  try {
+    return await signedOrNot(false, work);
+  } finally {
+    signs.missingIsShown = false;
   }
 };
 /** A release with other AI instructions: what an AI answered under this one's stands for it, though it asks something else. */
@@ -1668,6 +1678,77 @@ describe("a dig with nothing new to check, written on words the page does not sh
     expect(await uncheckedOf(run)).toEqual([]);
   }, 300_000);
 
+  it("its own text the release before let through with no check: the page's check reads it before it is copied, once, at the site's cost", async () => {
+    const { debate, under } = await dugOnce(null);
+    await waitingAbove(debate, under);
+    const mine = await asTheReleaseBefore(() => dug(debate, { title: "Mine", line: ON_IT, ordinary: "The answer after mine." }, quiet()));
+    expect(JSON.stringify(mine.by.sent)).toContain(UNREAD);
+    expect(await verdicts(mine.run)).toEqual(["NOTHING_NEW"]);
+    const charged = () => rowsOf("SELECT spend_source, charge_micros FROM ledger.model_spend WHERE run_id=$1 ORDER BY spend_id", [mine.run]);
+    const before = await charged();
+    const asked = async () => (await swept()).filter((one) => one.runId === mine.run && one.text.includes(ON_IT)).length;
+    expect([await asked(), await asked()]).toEqual([1, 0]);
+    expect(await charged()).toEqual(before);
+    expect(await callsOf(mine.run, "CONTRIBUTION_CHECK")).toBe(0);
+    const shown = JSON.stringify(await page(debate));
+    for (const text of [UNREAD, ON_IT]) expect(shown).not.toContain(text);
+    expect(await uncheckedOf(mine.run)).toEqual([]);
+  }, 300_000);
+
+  it("the answer this release writes on such a text: it names it, and the page's check reads it before it is copied", async () => {
+    const { debate, under } = await dugOnce(null);
+    const theirs = await waitingAbove(debate, under);
+    const { run } = await visitorStarts(debate, quiet());
+    const old = world({ title: "Mine", line: "Partly: my own words over theirs about the cellar.", meanwhile: async (contract) => {
+      if (contract.startsWith("answer-update")) throw new Error("the release goes up here");
+    } });
+    await asTheReleaseBefore(async () => {
+      await settled(run, old, {});
+      await advancePublicDig(old.composed.publicTree, run);
+    });
+    expect(await verdicts(run)).toEqual(["NOTHING_NEW"]);
+    expect((await versionsOf(debate)).filter((row) => row.trigger_run_id === run)).toEqual([]);
+    // Of what waits, only the dig's own text is left to be read.
+    await refuse(debate, (await versionBy(debate, theirs.run)).update_id, "MAIN_ANSWER");
+    const by = world({ title: "Mine", ordinary: ON_IT });
+    await advancePublicDig(by.composed.publicTree, run);
+    expect(JSON.stringify(by.sent)).toContain("over theirs about the cellar");
+    expect((await versionBy(debate, run)).outcome).toBe("READY");
+    expect((await swept()).some((one) => one.runId === run && one.text.includes(ON_IT))).toBe(true);
+    expect(JSON.stringify(await page(debate))).not.toContain(ON_IT);
+    expect(await uncheckedOf(run)).toEqual([]);
+  }, 300_000);
+
+  it("a new dig with nothing new on a text of the release before that the page shows: no check of anything it writes, as the owner's sentence says", async () => {
+    const debate = await published({ game: null });
+    await asTheReleaseBefore(() => dug(debate, { title: "Theirs", line: "What their own dig found.", ordinary: "The answer after theirs." }));
+    await swept([]);
+    expect(JSON.stringify(await page(debate))).toContain("What their own dig found.");
+    const mine = await dug(debate, { title: "Mine", line: "A colder oven gives a thinner crust.", ordinary: "The answer after mine." }, quiet());
+    expect(JSON.stringify(mine.by.sent)).toContain("What their own dig found.");
+    expect(await verdicts(mine.run)).toEqual(["NOTHING_NEW"]);
+    expect([await callsOf(mine.run, "CONTRIBUTION_CHECK"), (await swept([])).filter((one) => one.runId === mine.run)]).toEqual([0, []]);
+    expect(await uncheckedOf(mine.run)).toEqual(["MAIN_ANSWER"]);
+    const shown = JSON.stringify(await page(debate));
+    for (const text of ["A colder oven gives a thinner crust.", "The answer after mine."]) expect(shown).toContain(text);
+  }, 300_000);
+
+  it("the answer after it of the release before, with nothing waiting: it says nothing, so the page's check reads it before it is copied", async () => {
+    const debate = await published({ game: null });
+    const { run } = await visitorStarts(debate, quiet());
+    const by = world({ title: "Mine", line: "A colder oven gives a thinner crust.", ordinary: ON_IT, meanwhile: async (contract) => { signs.none = contract.startsWith("answer-update"); } });
+    await signedOrNot(true, async () => {
+      await settled(run, by);
+      await advancePublicDig(by.composed.publicTree, run);
+    });
+    expect(await verdicts(run)).toEqual(["NOTHING_NEW"]);
+    expect((await swept()).filter((one) => one.runId === run).map((one) => one.text.includes(ON_IT))).toEqual([true]);
+    const shown = JSON.stringify(await page(debate));
+    expect(shown).toContain("A colder oven gives a thinner crust.");
+    expect(shown).not.toContain(ON_IT);
+    expect(await uncheckedOf(run)).toEqual([]);
+  }, 300_000);
+
   it("the answer after it, written on a waiting version: the page's check reads it before it is copied", async () => {
     const debate = await published({ game: null });
     await dug(debate, { title: "Theirs", line: "What their own dig found.", ordinary: UNREAD });
@@ -2415,6 +2496,22 @@ describe("a visitor's version the page's own check did not let through is not on
     expect(download.lists).toEqual([linesOf(answer)]);
     expect(download.text).not.toContain("theirs, for everybody");
     expect(await page(debate)).toEqual(before);
+  }, 600_000);
+
+  it.each(["a visitor's", "the author's own private"] as const)("%s dig between two of the author's made something else of the path, and is deleted: their list starts after it", async (whose) => {
+    const debate = await published();
+    await visitorDig(debate, world({ title: "Mine for all", line: "Yes: mine, for everybody.", fate: "HELD_UP" }), {}, debate.author);
+    const between = world({ title: "Between", line: "No more: what stood between.", fate: "FELL" });
+    const run = whose === "a visitor's" ? (await visitorDig(debate, between)).run : await ownDig(debate, between);
+    await ownDig(debate, world({ title: "Only for me", line: "Yes: only for me.", fate: "HELD_UP" }));
+    await digErased(run);
+    if (whose !== "a visitor's") for (const forget of ["dig_model", "investigation"]) await erasure.query(`SELECT identity.forget_erased_debate_${forget}($1)`, [run]);
+    expect((await new PostgresTreeUpdateRunnerRepository(runner).readLine(debate.root))!.filter((row) => row.run_id === run)).toEqual([]);
+    const answer = await ownPage(debate);
+    expect(linesOf(answer)).toEqual(["Yes: only for me."]);
+    expect(answer.path_rewrites!.paths[0]!.current?.line).toBe("Yes: only for me.");
+    expect(JSON.stringify(answer.path_rewrites)).not.toContain("what stood between");
+    expect((await exported(debate)).lists).toEqual([["Yes: only for me."]]);
   }, 600_000);
 
   it("the author's public dig whose own text failed and came out on a later attempt: their list holds it once, as it came out, and their private one after it", async () => {
