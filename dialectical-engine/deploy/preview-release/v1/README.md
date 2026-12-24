@@ -5241,9 +5241,10 @@ results off as well.
 The points, each to be done first but for the exceptions above:
 
 - **(a) Check that the commit's privacy page says when a question is sent.** `apps/ui/legal/en/privacy-policy.md` must say
-  "When you press Next, one AI reads your question …". The owner approved the new words on 24 December 2026; version 1.0
-  and its date stay. If the page still says "When you press Next, several AIs, …", which is untrue with this work, do not
-  upload that commit: ask.
+  "When you press Next, one AI reads your question …" and, on the check before a debate starts, "we send the question and
+  the text that goes with it …". The owner approved the new words on 24 December 2026; version 1.0 and its date stay. If the
+  page still says "When you press Next, several AIs, …" or "we send only the question and your answers …", which are untrue
+  with this work, do not upload that commit: ask.
 - **(b) Try the five questions of the design's section 10 with real AIs** (`2026-12-22-end-game-design.md`, kept outside this
   repository). The owner orders this trial, because it costs money. No real AI has answered any of the new instructions.
   The owner's answers of 24 December 2026 are "No trial" and "no trial before the upload": it is not ordered before the

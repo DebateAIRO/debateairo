@@ -4189,6 +4189,8 @@ describe('the end game in the guide: the way back, what people and the team see'
     // And what the check before a debate is sent stands there in the owner's last words alone.
     expect(page.split(whatTheCheckReads('en'))).toHaveLength(2);
     expect(page).not.toContain('we send only the question');
+    expect(whatTheCheckReads('en')).toMatch(/^we send the question and the text that goes with it /u);
+    for (const words of ['"we send the question and the text that goes with it …"', '"we send only the question and your answers …"']) expect(flat(stopPoint('a')), words).toContain(words);
     // (e) The release the way-back proof was made for.
     expect(read('tests/fixtures/way-back-78fcd1745/strict-shapes.ts')).toContain('WAY_BACK_RELEASE = "78fcd1745"');
     expect(stopPoint('e')).toContain('`tests/unit/way-back-end-game.test.ts`');
