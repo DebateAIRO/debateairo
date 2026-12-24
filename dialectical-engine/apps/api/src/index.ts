@@ -6067,6 +6067,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   api.post("/v1/asks/dig-brief", routePolicy("POST /v1/asks/dig-brief"), async (request, reply) => {
     const asker = request.authenticatedSession;
     if (asker === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+    // Whether the dig's window is still open when the brief comes: that decides who pays (dig-brief.ts, Money).
+    const briefPageGone = startClientGoneOf(reply);
     if (options.admission?.configured("startStepCalls") === true && !admitOrRefuse(reply, "startStepCalls", "POST /v1/asks/dig-brief", asker.ownerRef)) {
       return reply;
     }
@@ -6184,7 +6186,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    const read = await options.digBrief!.read(asker.ownerRef, material, pool.funding);
+    const read = await options.digBrief!.read(asker.ownerRef, material, pool.funding, { listening: () => !briefPageGone.aborted });
     // A brief written from the person's private copy is signed for that copy (its id, version, moment and text revision) and its page: it
     // never verifies for a public dig, nor after a review changed what the copy shows, and a brief of the page itself never for a dig on it.
     const copyOf = copyScope === null || publicationRef === null ? {} : { copy: copyScope };

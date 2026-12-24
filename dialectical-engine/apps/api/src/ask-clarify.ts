@@ -145,7 +145,7 @@ type AskClarifyHeard = "RECEIVED" | "KEPT" | "NOBODY";
 export type AskClarifyReportLine = Readonly<{ event: string; code: string; cause?: string; second?: string; ms?: number; tries?: number }>;
 
 /** An error's own typed code, or null. Never its message: that may hold anything, a word of the question too. */
-function typedCodeOf(failure: unknown): string | null {
+export function typedCodeOf(failure: unknown): string | null {
   const code = typeof failure === "object" && failure !== null && "code" in failure ? failure.code : null;
   return typeof code === "string" && /^[A-Z0-9_]{1,80}$/u.test(code) ? code : null;
 }

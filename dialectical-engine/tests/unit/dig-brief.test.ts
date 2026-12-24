@@ -3,20 +3,22 @@
 // what stands beside it inside the fence, a person's own words marked as views to be checked), its reply reader and slip order, its money and
 // limits as the clarifying call's, the server's material by the siblings rule, and the route: the dig's own admission first (a card being dug
 // gets no brief), then the clarifying call's refusals, each answered NONE. Made-up words and ids.
-import { describe, expect, it } from "vitest";
+import { request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DIG_RESULT_REPORT_SEALED_CONTRACTS, END_GAME_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, REPORT_GRAPHIC_SEALED_CONTRACTS, REPORT_STORY_V4_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS
 } from "@debateai/story";
 import { buildApi, type AskApplication } from "@debateai/api";
 import { z } from "zod";
 import { AnswerSchema, DigBriefCandidatePathSchema, DigBriefResponseSchema, DigBriefSchema, type Answer, type StoryBody } from "@debateai/contract";
-import type { AskClarifyChargeEntry } from "@debateai/budget";
+import type { AskClarifyChargeEntry, LanguageCheckSpendEntry } from "@debateai/budget";
 import {
   DIG_BRIEF_CONTRACT_ID, DIG_BRIEF_PER_CANDIDATE_SENTENCE, DIG_BRIEF_PROMPT_CONTRACT, DIG_BRIEF_V1_PROMPT_CONTRACT, PUBLIC_DIG_CHECK_SEALED_CONTRACTS, framedDigBrief, type DigBriefMaterial
 } from "@debateai/judgement";
 import { readPromptFrame, type PromptPacket } from "@debateai/providers";
-import { ASK_CLARIFY_SPEND_REF } from "../../apps/api/src/ask-clarify.js";
-import { createDigBrief, readDigBriefReply } from "../../apps/api/src/dig-brief.js";
+import { ASK_CLARIFY_SITE_SPEND_REF, ASK_CLARIFY_SPEND_REF, type AskClarifyReportLine } from "../../apps/api/src/ask-clarify.js";
+import { createDigBrief, digBriefTransportFor, readDigBriefReply, type DigBriefListener, type DigBriefPort } from "../../apps/api/src/dig-brief.js";
 import { briefSourceOfAnswer, briefSourceOfOwnersPublicDig, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, withoutNodeIds, type DigBriefSource } from "../../apps/api/src/dig-brief-material.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/api/src/ai-generated.js";
 import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
@@ -67,7 +69,7 @@ function gateway(...replies: readonly (string | Error)[]) {
       return next;
     },
     reserve: async (entry) => { reserved.push(entry.spendId); },
-    record: async (entry) => { recorded.push(entry); },
+    record: async (entry) => { recorded.push(entry); }, recordSite: async () => undefined,
     clock: () => new Date("2026-12-02T10:00:00.000Z"),
     report: (line) => reports.push(line.code)
   });
@@ -187,18 +189,177 @@ describe("the call", () => {
     const { port, packets, reports } = gateway(...Array.from({ length: 6 }, () => reply(BRIEF)));
     for (let at = 0; at < 4; at += 1) await port.read(OWNER, { ...MATERIAL, question: `${MATERIAL.question} ${String(at)}` }, null);
     expect(packets).toHaveLength(3);
-    expect(reports).toEqual(["RATE_LIMITED"]);
+    expect(reports).toEqual(["AI", "AI", "AI", "RATE_LIMITED"]);
   });
   it("a reservation the database refuses: NONE, and nothing is sent", async () => {
     const packets: PromptPacket[] = [];
     const port = createDigBrief({ limits: LIMITS, transportFor: () => async ({ packet }) => { packets.push(packet); return reply(BRIEF); },
-      reserve: async () => { throw new Error("REQUEST_OWNER_MISMATCH"); }, record: async () => undefined, clock: () => new Date(), report: () => undefined });
+      reserve: async () => { throw new Error("REQUEST_OWNER_MISMATCH"); }, record: async () => undefined, recordSite: async () => undefined, clock: () => new Date(), report: () => undefined });
     expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "NONE" });
     expect(packets).toEqual([]);
   });
   it("a deployment with no paid AI answers NONE", async () => {
-    const port = createDigBrief({ limits: LIMITS, transportFor: null, reserve: async () => undefined, record: async () => undefined, clock: () => new Date(), report: () => undefined });
+    const port = createDigBrief({ limits: LIMITS, transportFor: null, reserve: async () => undefined, record: async () => undefined, recordSite: async () => undefined, clock: () => new Date(), report: () => undefined });
     expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "NONE" });
+  });
+});
+
+/**
+ * Stage 1 repairs, Task 4c: the clarifying call's rule (tests/unit/ask-clarify.test.ts) for the brief before a dig. Nothing keeps a brief but ten
+ * minutes in memory, so it was received only when the dig's window was still open.
+ */
+describe("a brief that failed or that nobody got is the site's cost, and its reason is logged", () => {
+  const good = reply(BRIEF);
+  const GIVEN = { source: "AI", brief: BRIEF };
+  const THE_LIMIT = 20_000;
+  type Try = Readonly<{ after: number; text?: string; fails?: unknown; unnamed?: true }>;
+
+  /** The call over tries that take their time, as the paid transport tells their cost: a reply its real size (or, `unnamed`, the largest); a failed or a cut one the largest. */
+  function stage(script: readonly Try[], over: Readonly<{ siteFails?: unknown }> = {}) {
+    const left = [...script];
+    const events: string[] = [];
+    const persons: AskClarifyChargeEntry[] = [];
+    const sites: LanguageCheckSpendEntry[] = [];
+    const lines: AskClarifyReportLine[] = [];
+    let sends = 0;
+    let ids = 0;
+    const port = createDigBrief({ limits: { perHour: 9, perDay: 9 }, newId: () => `charge-${String(ids += 1)}`, clock: () => new Date(), report: (line) => { lines.push(line); },
+      transportFor: (onUsage) => async ({ signal }) => {
+        const next = left.shift()!;
+        const size = 100 * (sends += 1);
+        events.push("send");
+        const largest = { inputTokens: 9_000, outputTokens: 3_600, projected: true };
+        try {
+          await new Promise<void>((resolve, reject) => {
+            const wait = setTimeout(resolve, next.after);
+            signal.addEventListener("abort", () => { clearTimeout(wait); reject(new Error("aborted")); }, { once: true });
+          });
+          if (next.fails !== undefined) throw next.fails;
+        } catch (failure) {
+          await onUsage(largest);
+          throw failure;
+        }
+        await onUsage(next.unnamed === true ? largest : { inputTokens: size, outputTokens: size, projected: false });
+        return next.text!;
+      },
+      reserve: async (entry) => { events.push(`reserve ${entry.spendId}`); },
+      record: async (entry) => { events.push(`person ${entry.spendId}`); persons.push(entry); },
+      recordSite: async (entry) => { if (over.siteFails !== undefined) throw over.siteFails; events.push(`site ${entry.spendId}`); sites.push(entry); } });
+    return { port, persons, sites, lines, events, sends: (): number => sends };
+  }
+  /** The call runs, and `ms` pass. */
+  const after = async <T>(pending: Promise<T>, ms: number): Promise<T> => {
+    await vi.advanceTimersByTimeAsync(ms);
+    return pending;
+  };
+  const here: DigBriefListener = { listening: () => true };
+  const gone: DigBriefListener = { listening: () => false };
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("the window still open when the brief comes: the person pays for it once, at its real size", async () => {
+    const { port, persons, sites, lines } = stage([{ after: 15_000, text: good }]);
+    expect(await after(port.read(OWNER, MATERIAL, null, here), 15_000)).toEqual(GIVEN);
+    expect(persons).toEqual([expect.objectContaining({ ownerRef: OWNER, spendId: "charge-1", providerRef: ASK_CLARIFY_SPEND_REF, inputTokens: 100, outputTokens: 100 })]);
+    expect(sites).toEqual([]);
+    expect(lines).toEqual([{ event: "api.dig_brief.answered", code: "AI", cause: "RECEIVED", ms: 15_000, tries: 1 }]);
+  });
+
+  it("the window was closed before the brief came: the site's; opened again it is there, and nothing is charged", async () => {
+    const { port, persons, sites, lines, sends } = stage([{ after: 15_000, text: good }]);
+    await after(port.read(OWNER, MATERIAL, null, gone), 15_000);
+    expect(persons).toEqual([]);
+    expect(sites).toEqual([{ spendId: "charge-1", chargedOn: expect.any(String), chargeMicros: expect.any(Number), providerRef: ASK_CLARIFY_SITE_SPEND_REF, inputTokens: 100, outputTokens: 100 }]);
+    expect(lines).toEqual([{ event: "api.dig_brief.answered", code: "AI", cause: "NOBODY", ms: 15_000, tries: 1 }]);
+    expect(await after(port.read(OWNER, MATERIAL, null, here), 60_000)).toEqual(GIVEN);
+    expect([sends(), persons.length, sites.length]).toEqual([1, 0, 1]);
+  });
+
+  it("closed and opened again while the AI writes: one call, received, the person's", async () => {
+    const { port, persons, sites, sends } = stage([{ after: 15_000, text: good }]);
+    const first = port.read(OWNER, MATERIAL, null, gone);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const second = port.read(OWNER, MATERIAL, null, here);
+    expect(await after(Promise.all([first, second]), 10_000)).toEqual([GIVEN, GIVEN]);
+    expect([sends(), persons.length, sites.length]).toEqual([1, 1, 0]);
+  });
+
+  it.each([
+    ["the send fails", [{ after: 1_000, fails: new Error("down") }]],
+    ["the limit is passed", [{ after: 200_000, text: good }]],
+    ["both replies are unreadable", [{ after: 1_000, text: "nope" }, { after: 1_000, text: "still nope" }]],
+    ["the reply names no usage and cannot be read", [{ after: 1_000, text: "nope", unnamed: true }, { after: 1_000, text: "nope", unnamed: true }]]
+  ] as const)("%s: the person's quota is not touched and the site has the cost", async (_what, script) => {
+    const { port, persons, sites, sends } = stage(script);
+    expect(await after(port.read(OWNER, MATERIAL, null, here), THE_LIMIT)).toEqual({ source: "NONE" });
+    expect(persons).toEqual([]);
+    expect(sends()).toBe(script.length);
+    expect(sites.map((entry) => entry.spendId)).toEqual(script.map((_one, at) => `charge-${String(at + 1)}`));
+    for (const entry of sites) {
+      expect(entry).toMatchObject({ providerRef: ASK_CLARIFY_SITE_SPEND_REF });
+      expect(entry.chargeMicros).toBeGreaterThan(0);
+      expect(entry).not.toHaveProperty("ownerRef");
+    }
+  });
+
+  it("the first reply unreadable, the second good: the first is the site's, the second the person's, both recorded once before the brief is given", async () => {
+    const { port, events } = stage([{ after: 1_000, text: "nope" }, { after: 1_000, text: good }]);
+    expect(await after(port.read(OWNER, MATERIAL, null, here), 2_000)).toEqual(GIVEN);
+    expect(events).toEqual(["reserve charge-1", "send", "reserve charge-2", "send", "site charge-1", "person charge-2"]);
+  });
+
+  it("a cost told only after the limit has passed is the site's, once", async () => {
+    let tell: (() => Promise<void>) | undefined;
+    const persons: unknown[] = [];
+    const sites: LanguageCheckSpendEntry[] = [];
+    const port = createDigBrief({ limits: LIMITS, newId: () => "charge-1", clock: () => new Date(), report: () => undefined, reserve: async () => undefined,
+      transportFor: (onUsage) => async () => { tell = () => onUsage({ inputTokens: 100, outputTokens: 100, projected: false }); return new Promise<string>(() => undefined); },
+      record: async (entry) => { persons.push(entry); }, recordSite: async (entry) => { sites.push(entry); } });
+    expect(await after(port.read(OWNER, MATERIAL, null, here), THE_LIMIT)).toEqual({ source: "NONE" });
+    expect(sites).toEqual([]);
+    await tell!();
+    expect(sites.map((entry) => entry.spendId)).toEqual(["charge-1"]);
+    expect(persons).toEqual([]);
+  });
+
+  it("the log names the cause and the time, and never a word of the point", async () => {
+    const told = async (fails: unknown) => {
+      const { port, lines } = stage([{ after: 3_000, fails }]);
+      await after(port.read(OWNER, MATERIAL, null, here), 3_000);
+      return lines;
+    };
+    const line = (cause: string) => [{ event: "api.dig_brief.none", code: "TRANSPORT", cause, ms: 3_000, tries: 1 }];
+    // A message of one word in capitals is still a message.
+    expect(await told(new Error("DEFEAT"))).toEqual(line("UNKNOWN"));
+    expect(await told(Object.assign(new Error(MATERIAL.point.text), { code: "defeat" }))).toEqual(line("UNKNOWN"));
+    expect(await told(Object.assign(new Error(MATERIAL.point.text), { code: "MADE_UP_REFUSAL" }))).toEqual(line("MADE_UP_REFUSAL"));
+    const late = stage([{ after: 200_000, text: good }]);
+    await after(late.port.read(OWNER, MATERIAL, null, here), THE_LIMIT);
+    expect(late.lines).toEqual([{ event: "api.dig_brief.none", code: "DEADLINE", ms: THE_LIMIT, tries: 1 }]);
+    const unread = stage([{ after: 1_000, text: "nope" }, { after: 1_000, text: "nope" }]);
+    await after(unread.port.read(OWNER, MATERIAL, null, here), 2_000);
+    expect(unread.lines).toEqual([{ event: "api.dig_brief.none", code: "UNREADABLE", ms: 2_000, tries: 2 }]);
+    // On the preview the call goes through the guard: one it holds back was never sent, costs nobody, and shows the guard's own code.
+    const costs: unknown[] = [];
+    const lines: AskClarifyReportLine[] = [];
+    const heldBack = Object.assign(new Error("held back"), { code: "MADE_UP_HELD_BACK" });
+    const guarded = createDigBrief({ limits: LIMITS, transportFor: digBriefTransportFor({ kind: "PREVIEW", fetch: (async () => { throw heldBack; }) as typeof fetch }),
+      reserve: async () => undefined, record: async (entry) => { costs.push(entry); }, recordSite: async (entry) => { costs.push(entry); }, clock: () => new Date(),
+      report: (one) => { lines.push(one); } });
+    expect(await guarded.read(OWNER, MATERIAL, null, here)).toEqual({ source: "NONE" });
+    expect(lines).toEqual([expect.objectContaining({ code: "TRANSPORT", cause: "MADE_UP_HELD_BACK" })]);
+    expect(costs).toEqual([]);
+  });
+
+  it("a site record that fails trips the breaker as the person's does", async () => {
+    const fail = { after: 1_000, fails: new Error("down") };
+    const latched = stage([fail, fail], { siteFails: Object.assign(new Error("no right"), { code: "42501" }) });
+    for (const question of ["Question 1?", "Question 2?"]) expect(await after(latched.port.read(OWNER, { ...MATERIAL, question }, null, here), 1_000)).toEqual({ source: "NONE" });
+    expect(latched.sends()).toBe(1);
+    expect(latched.lines.map((line) => line.code)).toEqual(["RECORD_DOWN", "TRANSPORT", "RECORD_DOWN"]);
+    const down = stage([fail, fail, fail, fail], { siteFails: Object.assign(new Error("terminating connection"), { code: "57P01" }) });
+    for (const at of [1, 2, 3, 4]) await after(down.port.read(OWNER, { ...MATERIAL, question: `Question ${String(at)}?` }, null, here), 1_000);
+    expect(down.sends()).toBe(3);
   });
 });
 
@@ -325,7 +486,7 @@ describe("POST /v1/asks/dig-brief", () => {
   const PARENT = "33333333-3333-4333-8333-333333333333";
   /** `tree`: the public page the named debate is on (absent: it is private). `unreadPage`: the page is read for the admission, then not again. */
   function apiOver(options: Readonly<{ tree?: Readonly<{ publication_ref: string; dig_update_id: string | null }>; unreadPage?: "GONE" | "FAILS"; answer?: Answer | null; consent?: "given" | "required"; pool?: () => Promise<Readonly<{ empty: boolean; funding: null }>>;
-    cardState?: "FREE" | "DIGGING" | "DUG"; startStepKey?: StartStepKey; publicRun?: string; brief?: Omit<typeof BRIEF, "note_per_candidate"> }> = {}) {
+    cardState?: "FREE" | "DIGGING" | "DUG"; startStepKey?: StartStepKey; publicRun?: string; brief?: Omit<typeof BRIEF, "note_per_candidate">; read?: DigBriefPort["read"] }> = {}) {
     const seen: DigBriefMaterial[] = [];
     let ownReads = 0;
     let pageReads = 0;
@@ -338,7 +499,7 @@ describe("POST /v1/asks/dig-brief", () => {
     const sessions = { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => options.consent ?? "given" };
     const debate = publicReadsDebate();
     const api = buildApi({ application, sessions, allowedOrigin: TEST_APP_ORIGIN,
-      digBrief: { read: async (_ownerRef: string, material: DigBriefMaterial) => { seen.push(material); return { source: "AI" as const, brief: options.brief ?? BRIEF }; } },
+      digBrief: { read: options.read ?? (async (_ownerRef: string, material: DigBriefMaterial) => { seen.push(material); return { source: "AI" as const, brief: options.brief ?? BRIEF }; }) },
       publicTree: {
         readPublicDebate: async () => {
           pageReads += 1;
@@ -532,6 +693,39 @@ describe("POST /v1/asks/dig-brief", () => {
     expect(response.headers[AI_GENERATED_HEADER]).toBeUndefined();
     expect(seen).toEqual([]);
     await api.close();
+  });
+  it.each([["still open", true], ["closed while the AI wrote", false]] as const)("the call hears whether the dig's window is there when the brief comes: %s", async (_what, stays) => {
+    const heard: (boolean | undefined)[] = [];
+    let write: () => void = () => undefined;
+    let asked: () => void = () => undefined;
+    const sent = new Promise<void>((resolve) => { asked = resolve; });
+    let over: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => { over = resolve; });
+    const open = apiOver({ read: async (_ownerRef, _material, _funding, listener) => {
+      asked();
+      await new Promise<void>((resolve) => { write = resolve; });
+      heard.push(listener?.listening?.());
+      over();
+      return { source: "AI" as const, brief: BRIEF };
+    } }).api;
+    try {
+      await open.listen({ port: 0, host: "127.0.0.1" });
+      const { port } = open.server.address() as AddressInfo;
+      const body = JSON.stringify({ parent_run_id: PARENT, place: "w" });
+      const page = httpRequest({ host: "127.0.0.1", port, method: "POST", path: "/v1/asks/dig-brief",
+        headers: { ...headers, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) } });
+      page.on("error", () => undefined);
+      page.on("response", (response) => { response.resume(); });
+      page.end(body);
+      await sent;
+      if (!stays) page.destroy();
+      await new Promise((done) => setTimeout(done, 50));
+      write();
+      await answered;
+      expect(heard).toEqual([stays]);
+    } finally {
+      await open.close();
+    }
   });
   it("nobody signed in, or a body that is not one point: refused, nothing read", async () => {
     const { api, seen } = apiOver();
