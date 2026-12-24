@@ -20,6 +20,8 @@ import { signInDialogIsOpen } from "./signInMoment.js";
 
 export const REMINDS_FROM_MS = 72 * 60 * 60_000;
 export const LAST_DAY_MS = 24 * 60 * 60_000;
+/** Pressed late in the evening, "Later" lasts over midnight and the night. */
+export const LATER_LASTS_MS = 12 * 60 * 60_000;
 /** The person comes and goes between tabs: who is signed in is asked at most this often for it. */
 export const LOOK_AGAIN_MS = 60_000;
 /** A timer longer than this many milliseconds goes off at once in a browser. */
@@ -45,8 +47,8 @@ let hosting: Hosting | null = null;
 let path = "";
 let known: KnownSignIn | null = null;
 let reminder: SignInReminder | null = null;
-/** The person's day on which "Later" was pressed. */
-let putAwayOn: number | null = null;
+/** Until when "Later" keeps the reminder away. */
+let putAwayUntilMs = Number.NEGATIVE_INFINITY;
 let ended: SignInEnded | null = null;
 /** The parts of the page that send the person's words and say so when the sign-in is over. */
 let watchers = 0;
@@ -100,7 +102,7 @@ function due(): SignInReminder | null {
   const now = Date.now();
   // The same person's session was renewed by a security check, and its end is being read again: the reminder shown stays meanwhile.
   const held = knownSignIn() ?? (heldSessionCookie() === null ? null : reminder);
-  if (hosting === null || held === null || !REMINDS_ON.test(path) || putAwayOn === dayOf(now)) return null;
+  if (hosting === null || held === null || !REMINDS_ON.test(path) || now < putAwayUntilMs) return null;
   const left = held.endsAtMs - now;
   if (left <= 0 || left > REMINDS_FROM_MS) return null;
   // Without a passkey there is nothing the button could do on this page.
@@ -192,9 +194,9 @@ export function signInEndPageOpened(at: string): void {
   void readSignInEnd();
 }
 
-/** "Later": not again on this page, nor on the next ones, until the person's next day. */
+/** "Later": not again on this page, nor on the next ones, until the person's next day, and never sooner than after LATER_LASTS_MS. */
 export function putReminderAway(): void {
-  putAwayOn = dayOf(Date.now());
+  putAwayUntilMs = Math.max(dayAfter(Date.now(), 1), Date.now() + LATER_LASTS_MS);
   decide();
 }
 
@@ -245,7 +247,7 @@ export function hostSignInEnd(using: Hosting): () => void {
     hosting = null;
     known = null;
     reminder = null;
-    putAwayOn = null;
+    putAwayUntilMs = Number.NEGATIVE_INFINITY;
     ended = null;
     early = 0;
     lookedAtMs = Number.NEGATIVE_INFINITY;

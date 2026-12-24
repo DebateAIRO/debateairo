@@ -424,6 +424,27 @@ describe("Later", () => {
     expect(reminder()!.dataset.signInEnds).toBe("TOMORROW");
   });
 
+  it("on the next page too, with no full load", async () => {
+    visited(ENDS - HOUR);
+    const { move } = await open(ENDS - HOUR);
+    await press("[data-sign-in-later]");
+    await move("/debates");
+    expect(reminder()).toBeNull();
+  });
+
+  it("pressed five minutes before midnight, it lasts the night", async () => {
+    const at = new Date(2026, 11, 21, 23, 55).getTime();
+    visited(at);
+    await open(at);
+    await press("[data-sign-in-later]");
+    await cameBack(at + 10 * MINUTE);
+    expect(reminder()).toBeNull();
+    await cameBack(at + 12 * HOUR - MINUTE);
+    expect(reminder()).toBeNull();
+    await cameBack(at + 12 * HOUR);
+    expect(reminder()).not.toBeNull();
+  });
+
   it("does not hide that the sign-in is over", async () => {
     visited(ENDS - HOUR);
     const { send } = await showDig(ENDS - HOUR);
@@ -485,6 +506,20 @@ describe("Keep me signed in", () => {
     expect(sessions).toHaveLength(1);
   });
 
+  it("said to a screen reader once, not again at each change of the box", async () => {
+    visited(ENDS - HOUR);
+    await open(ENDS - HOUR);
+    await settle(100);
+    const announcer = document.getElementById("app-announcer")!;
+    expect(announcer.textContent).toBe("Your sign-in ends today at 18:40.");
+    announcer.textContent = "";
+    device.authenticate = vi.fn(async () => { throw new DOMException("x", "NotAllowedError"); });
+    await press("[data-sign-in-keep]");
+    await settle(100);
+    expect(reminder()!.querySelector("[role=alert]")!.textContent).not.toBe("");
+    expect(announcer.textContent).toBe("");
+  });
+
   it.each([["closed by the person", () => { device.authenticate = vi.fn(async () => { throw new DOMException("x", "NotAllowedError"); }); }],
     ["not reached", () => { down = "/v1/auth/passkeys/login/options"; }],
     ["refused by the server", () => { net.handle = async (method, path) => (path.endsWith("login/complete") ? refused(401, "AUTH_CREDENTIALS_INVALID") : server(method, path)); }]])(
@@ -536,6 +571,54 @@ describe("Keep me signed in", () => {
     await press("[data-sign-in-keep]");
     expect(sessions.map((one) => one.over)).toEqual([true, false]);
     expect(reminder()).toBeNull();
+  });
+
+  it("another account's passkey, and the answer was lost: nothing is ended or sent, every tab is told, and the page is not theirs", async () => {
+    visited(ENDS - HOUR);
+    await showDig(ENDS - HOUR);
+    window.sessionStorage.setItem(SUPPORT_CONVERSATION_STORAGE_KEY, "a conversation");
+    const told = vi.fn();
+    cleanups.push(onConversationReset(told));
+    passkeyOf = "BROTHER";
+    answerLost = true;
+    await press("[data-sign-in-keep]");
+    expect(dialog()!.dataset.signInAgain).toBe("OTHER_ACCOUNT");
+    expect(told).toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(SUPPORT_CONVERSATION_STORAGE_KEY)).toBeNull();
+    expect(asked(/^DELETE/u)).toEqual([]);
+    expect(sessions.map((one) => one.over)).toEqual([false, false]);
+    expect(sent).toEqual([]);
+  });
+
+  /** A security check in another tab: the same sign-in goes on with a new cookie. */
+  const checkedElsewhere = () => { sessions[0]!.cookie = 77; };
+  it("a security check in another tab while the device asks, then the check closed: the only sign-in is not ended, and it can be pressed again", async () => {
+    visited(ENDS - HOUR);
+    await open(ENDS - HOUR);
+    const real = device.authenticate;
+    device.authenticate = vi.fn(async () => { checkedElsewhere(); throw new DOMException("x", "NotAllowedError"); });
+    await press("[data-sign-in-keep]");
+    expect(asked(/^DELETE/u)).toEqual([]);
+    expect(sessions.map((one) => one.over)).toEqual([false]);
+    expect(dialog()).toBeNull();
+    expect(reminder()!.querySelector("[role=alert]")!.textContent).toBe("That did not work. Please try again.");
+    device.authenticate = real;
+    await press("[data-sign-in-keep]");
+    expect(sessions.map((one) => one.over)).toEqual([true, false]);
+    expect(reminder()).toBeNull();
+  });
+
+  it("the other tab's answer comes last and puts the sign-in from before back: that one is not ended either", async () => {
+    visited(ENDS - HOUR);
+    await open(ENDS - HOUR);
+    net.handle = async (method, path) => {
+      const answer = await server(method, path);
+      if (path.endsWith("login/complete")) { checkedElsewhere(); hold(sessions[0]!); }
+      return answer;
+    };
+    await press("[data-sign-in-keep]");
+    expect(asked(/^DELETE/u)).toEqual([]);
+    expect(good(held!)).toBe(true);
   });
 
   it("the old sign-in cannot be ended, or the new end not read: the person goes on all the same, and is not asked again", async () => {
@@ -704,6 +787,16 @@ describe("Sign in and send", () => {
     await press("[data-dig-check-send]");
     expect(sent).toHaveLength(1);
     expect(device.authenticate).not.toHaveBeenCalled();
+  });
+
+  it("signed in again in another tab, and this page has not heard: the press asks the device nothing and sends once", async () => {
+    const { send } = await showDig(ENDS - HOUR);
+    await settle(HOUR + 2_000);
+    hold(begin("ANA"));
+    expect(send().textContent).toBe("Sign in and send");
+    await press("[data-dig-check-send]");
+    expect(device.authenticate).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
   });
 
   it("another account signed in elsewhere: the ordinary button, and nothing goes under that account", async () => {
