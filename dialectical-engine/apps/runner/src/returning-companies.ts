@@ -28,7 +28,8 @@ import type { ModelCallCounter } from "./runner-retirement.js";
  * its gate's own state and is not made when the gate is not open, does not answer, or is near one of the counts it halts or emails
  * the owner for (`PROBE_NOT_FROM`). Then only what the site already knows can tell that the company is back.
  *
- * Nothing here is ever waited for: a look runs beside the debate, and `reachableNow` answers from what is known at that moment.
+ * No debate ever waits here: a look runs beside it, and `reachableNow` answers from what is known at that moment. Only a step done after
+ * its run ended waits, a bounded time, for its one look (`firstLook`, final-step-backups.ts).
  * There is no timer: a look starts only when a check asks and the wait since the last look is over.
  *
  * What one debate learns serves the others: when an AI last answered (`ReturnedAi.seenAt`) is one figure for the whole runner, moved by
