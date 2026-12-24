@@ -1936,9 +1936,9 @@ const unfinishedSignupExpiryTimer=gatedInterval(releaseWatcher,triggerUnfinished
 const triggerAskWake = createSingleFlightErasureReconciler(
   async () => {
     await application.wakeWaitingRuns();
-    // 0293: the kept questions of the debates that have started, by this release or the one before. A pass that fails never stops the waker.
-    await savedQuestions.removeStarted?.((ownerRef) => readActiveAccountOf(pool, ownerRef))
-      .catch(() => { console.error(JSON.stringify({ event: "api.saved_question.started_unread" })); });
+    // 0294: the kept questions of the debates that can go back in line no more. A pass that fails never stops the waker.
+    await savedQuestions.removeServed?.((ownerRef) => readActiveAccountOf(pool, ownerRef))
+      .catch(() => { console.error(JSON.stringify({ event: "api.saved_question.served_unread" })); });
   },
   () => console.error("[ASK_WAITING_LINE_WAKE_PENDING]")
 );
@@ -2460,7 +2460,7 @@ const accountMemory = accountMemoryStoreFrom((text, values) => pool.query(text, 
 // five functions on the same runtime pool (EXECUTE for debateai_billing_runtime only), each sealed and opened with its own key from the
 // one question-key store, and kept only for a reading the start step's key signed (Task 31's, the same the step signs with).
 const savedQuestionStore = savedQuestionStoreFrom((text, values) => pool.query(text, values));
-// 0293: the question of a debate that waits stays kept until the debate starts, on the line's own rows.
+// 0294: the question of a debate stays kept until an AI was asked for the debate, on the line's own rows.
 const waitingRuns = new RunWaitRepository(pool);
 const savedQuestions = createSavedQuestionService({
   store: savedQuestionStore,

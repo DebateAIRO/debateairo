@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0294_waiting_for_ais.sql",
-    "sha256": "ca9181d9d1b61dfce937992d57946dee279c547d951ad138bcc863b5cf40ef63"
+    "sha256": "c697f18f6005cd60b5426f77ea14665d023204e1610725003e15997d28cb2aa5"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

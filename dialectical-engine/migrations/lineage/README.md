@@ -5813,10 +5813,18 @@ which holds back nobody and which the release before knows how to pick up, and t
     the current release by 0279's rule. `core.runs_restarted_since(at)`, new, the system login's, counts the tries that are out.
   - It is never admitted again as another run (0123's guard refuses a started one): where this release cannot start it as it stands, it is
     closed and nothing is counted.
+- Its person may take back such a run too, and the question it was started from must be there. 0293 reads a run that started once as one that
+  goes on (STARTED), so its question would count as used and be removed. Beside 0293's functions, which only the new ones call now:
+  - `identity.take_back_waiting_run(owner, run)`, new, the API's login's: 0293's answer. A run that is not back in line is given to
+    `identity.cancel_waiting_run` under the same locks; one that is back is closed with the person's own code.
+  - `identity.hold_run_question(owner, question, run)`, new: 0293's row for a run that started at once as well, which may go back in line.
+  - `identity.run_question_state(run)`, new, nobody's: WAITING, STARTING (it asked no AI yet), SERVED or RETURNED, read of the run that took its
+    place (`core.run_last_successor(run)`, new, nobody's). `identity.read_away_questions(owner)` and `identity.read_served_questions(limit)`, new,
+    are 0293's two reads by it: a question has served only when its run can go back in line no more.
 - Its behaviour on real rows: `tests/integration/waiting-for-ais-0294.test.ts`.
 
-Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: three tables, one view and eight functions the release before never reads or calls. No
-earlier table, column, trigger, index, function or grant changes, so its `amendsPostconditionsOf` is empty. No billing relation or function,
+Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: three tables, one view and fourteen functions the release before never reads or calls. No
+earlier table, column, trigger, index, function or grant changes, so its `amendsPostconditionsOf` is empty. It writes 0293's table and one FAILED first job of the shape 0293's Cancel writes. No billing relation or function,
 so its manifest names 0130's verifier (`verify-effective-capabilities-130.sql`) as both `previous.verifierSha256` and its own. It has no
 `replayVerifierSql`: its check is its postcondition digest (the tables, the view and the functions whole), which every later `migrate()` compares,
 and its closing `DO` block (`WAITING_FOR_AIS_0294_DRIFT`) refuses to apply where their rights, path or grants are not as said.

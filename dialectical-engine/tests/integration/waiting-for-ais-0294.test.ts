@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PostgresAskApplication } from "@debateai/api";
-import { PostgresModelSpendStore, readRunQuotaUsed, type PersonWindow } from "@debateai/budget";
+import { costEnvelopeDay, PostgresModelSpendStore, readRunQuotaUsed, withSpendDecisionLock, type PersonWindow } from "@debateai/budget";
 import { PublicDebateSchema, type AskRequest, type Session } from "@debateai/contract";
 import { ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek } from "../../packages/crypto/src/index.js";
 import { configureContentEncryption, contentCipherFor, crossAccountPool, EntitlementRepository, migrate, PostgresPublicTreeRepository, ProviderProbeRepository,
@@ -693,6 +693,159 @@ describe("0294: a debate that started and found its AIs away goes back in line",
       await expect(pools.roomDecision.query(`SELECT * FROM ${table}`)).rejects.toMatchObject({ code: "42501" });
       await expect(database.pool.query(`DELETE FROM ${table}`)).rejects.toThrow();
     }
+  });
+});
+
+describe("0294: a person takes back a debate that is back in line", () => {
+  const CANCELLED = "RUN_SETUP_FAILED:CANCELLED_BY_PERSON";
+  /** A question the person keeps: its row alone, as sealed words nobody opens here. */
+  async function keptQuestion(who: StoryEncryptedOwner): Promise<string> {
+    const id = randomUUID();
+    const sealed = JSON.stringify({ v: 1, keyId: `saved-question:${id}:v1`, nonce: "bm9uY2U", ct: "Y3Q", tag: "dGFn" });
+    await seeded([["INSERT INTO identity.saved_question (saved_question_id,owner_ref,revision,title_ciphertext,content_ciphertext) VALUES ($1,$2,1,$3::jsonb,$3::jsonb)",
+      [id, who.ownerRef, sealed]]]);
+    return id;
+  }
+  const line = () => new RunWaitRepository(pools.runtime);
+  const cancelled = (who: StoryEncryptedOwner, run: string) => inside(who, () => line().cancel(who.ownerRef, run));
+  const hold = (who: StoryEncryptedOwner, question: string, run: string) => inside(who, () => line().holdQuestion(who.ownerRef, question, run));
+  const away = async (who: StoryEncryptedOwner) => [...await inside(who, () => line().questionsAway(who.ownerRef))];
+  const served = async (question: string) => (await new RunWaitRepository(pools.system).servedQuestions(100)).some((each) => each.savedQuestionId === question);
+  const askedAnAi = (run: string) => seeded([["INSERT INTO ledger.call_prompt (attempt_id, run_id, prompt_text) VALUES (gen_random_uuid(), $1, 'a prompt sent')", [run]]]);
+  /** A debate from a kept question that started at once, and found its AIs away before it asked any. */
+  async function backAgain(who: StoryEncryptedOwner): Promise<Readonly<{ run: string; question: string }>> {
+    const question = await keptQuestion(who);
+    const { run_ref: run, status } = await press(who);
+    expect(status).toBe("QUEUED");
+    expect(await hold(who, question, run)).toBe("HELD");
+    world.down.add(DEEPSEEK).add(GLM);
+    await foundThemAway(run);
+    return { run, question };
+  }
+  const lockWaits = (count: number) => vi.waitFor(async () => expect(await one<number>(
+    "SELECT count(*)::int AS value FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND state='active'")).toBeGreaterThanOrEqual(count),
+  { timeout: 60_000, interval: 20 });
+
+  it("it never starts, nothing is used or held, a second press says the same, and its question is back", async () => {
+    const ana = await account();
+    const { run, question } = await backAgain(ana);
+    expect([await away(ana), await served(question)]).toEqual([[question], false]);
+    expect(await cancelled(ana, run)).toEqual({ outcome: "CANCELLED", questionKept: true });
+    expect(await cancelled(ana, run)).toEqual({ outcome: "CANCELLED", questionKept: true });
+    expect([await away(ana), await served(question), await inLine(run)]).toEqual([[], false, false]);
+    await othersAreAnswered();
+    expect(await tick()).toEqual([]);
+    expect(await jobs(run)).toEqual([{ state: "FAILED", terminal_reason: CANCELLED }]);
+    expect(await readRunQuotaUsed(database.pool, { ownerRef: ana.ownerRef, runId: run })).toBe("NONE");
+    expect(await new PostgresModelSpendStore(pools.runtime).readOwnerLiveHoldsMicros(ana.ownerRef)).toBe(0);
+    // Started again from there, under another debate: the first one's Cancel says nothing of it any more.
+    const next = (await press(ana)).run_ref;
+    expect(await hold(ana, question, next)).toBe("HELD");
+    expect(await cancelled(ana, run)).toEqual({ outcome: "CANCELLED", questionKept: false });
+    expect(await away(ana)).toEqual([question]);
+  });
+
+  it("its question has served only once an AI was asked for the debate, or the debate failed; started and not yet asked, Cancel says so", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const { run, question } = await backAgain(ana);
+    await othersAreAnswered();
+    expect(await tick()).toEqual([run]);
+    expect([await away(ana), await served(question)]).toEqual([[question], false]);
+    expect(await cancelled(ana, run)).toEqual({ outcome: "STARTED", questionKept: false });
+    expect((await jobs(run)).map(({ state }) => state)).toEqual(["READY"]);
+    // Away again: the question is there still, and so is the way back to it.
+    world.down.add(DEEPSEEK).add(GLM);
+    await foundThemAway(run);
+    expect(await served(question)).toBe(false);
+    await othersAreAnswered();
+    expect(await tick()).toEqual([run]);
+    await askedAnAi(run);
+    expect([await away(ana), await served(question)]).toEqual([[question], true]);
+    const his = await keptQuestion(bo);
+    const failed = (await press(bo)).run_ref;
+    await hold(bo, his, failed);
+    expect(await served(his)).toBe(false);
+    await seeded([["UPDATE core.work_item SET state='FAILED', terminal_reason='RUN_SETUP_FAILED:TEST', failed_at=now() WHERE run_id=$1", [failed]]]);
+    expect(await served(his)).toBe(true);
+  });
+
+  it("closed by us while it was back in line: Cancel says closed, and the question is the person's again; deleted by its person: not found, and the question goes", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const [closed, deleted] = [await backAgain(ana), await (async () => { world.down.clear(); world.count = 0; later(1); await pickup(); return backAgain(bo); })()];
+    await seeded([[`INSERT INTO core.work_item (work_item_id,run_id,battery_row_id,command_key,state,terminal_reason,created_at_seq,node_set,failed_at)
+      VALUES ($1,$2,'Q1',$3,'FAILED','RUN_SETUP_FAILED:PLAN_CHANGED',ledger.allocate_sequence(),'[]'::jsonb,now())`, [randomUUID(), closed.run, `S00:${closed.run}:Q1`]]]);
+    expect(await cancelled(ana, closed.run)).toEqual({ outcome: "CLOSED", questionKept: false });
+    expect([await away(ana), await served(closed.question)]).toEqual([[], false]);
+    await seeded([["INSERT INTO serve.private_run_key_cleanup_intent (request_ref,user_id,run_id,requested_at,cleanup_publication_refs) VALUES ($1,$2,$3,clock_timestamp(),'{}')",
+      [randomUUID(), bo.userId, deleted.run]]]);
+    expect(await cancelled(bo, deleted.run)).toEqual({ outcome: "NOT_FOUND", questionKept: false });
+    expect([await jobs(deleted.run), await served(deleted.question)]).toEqual([[], true]);
+  });
+
+  it("admitted again under another address, and that one is back in line: Cancel on either address takes it back, with the question the first was started from", async () => {
+    const ana = await account();
+    const question = await keptQuestion(ana);
+    const again = (await press(ana)).run_ref;
+    const first = await createEncryptedStoryRun(database.pool, ana, "The same debate, before an upload?");
+    expect(await hold(ana, question, first)).toBe("HELD");
+    await seeded([["INSERT INTO core.run_wait (run_id, waiting_since) VALUES ($1,$2)", [first, now]], ["INSERT INTO core.run_supersession (old_run_id,new_run_id,reason) VALUES ($1,$2,'READMITTED')", [first, again]]]);
+    expect(await served(question)).toBe(false);
+    world.down.add(DEEPSEEK).add(GLM);
+    await foundThemAway(again);
+    expect(await cancelled(ana, first)).toEqual({ outcome: "CANCELLED", questionKept: true });
+    expect(await cancelled(ana, again)).toEqual({ outcome: "CANCELLED", questionKept: true });
+    expect([await jobs(first), (await jobs(again)).map((job) => job.terminal_reason), await away(ana)]).toEqual([[], [CANCELLED], []]);
+  });
+
+  it("the cancel and the next start at the same moment, in both orders: one of them happens, and the other is told", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const { run: first } = await backAgain(ana);
+    await othersAreAnswered();
+    later(1);
+    let cancel!: Promise<unknown>;
+    let start!: Promise<unknown>;
+    const dispatched: string[] = [];
+    await withSpendDecisionLock(pools.roomDecision, { day: costEnvelopeDay(now), ownerRef: ana.ownerRef }, async () => {
+      cancel = cancelled(ana, first);
+      await lockWaits(1);
+      start = api(OLD, { dispatched }).wakeWaitingRuns();
+      await lockWaits(2);
+    });
+    expect(await cancel).toEqual({ outcome: "CANCELLED", questionKept: true });
+    await expect(start).resolves.toMatchObject({ started: 0, failed: 0 });
+    expect([dispatched, (await jobs(first)).map((job) => job.terminal_reason)]).toEqual([[], [CANCELLED]]);
+    const { run: second } = await backAgain(bo);
+    await othersAreAnswered();
+    later(1);
+    const { WorkItemRepository } = await import("@debateai/battery");
+    const queue = WorkItemRepository.prototype.enqueueOn;
+    let late: Promise<unknown> | undefined;
+    vi.spyOn(WorkItemRepository.prototype, "enqueueOn").mockImplementation(async function (this: InstanceType<typeof WorkItemRepository>, ...args) {
+      late ??= cancelled(bo, second);
+      await lockWaits(1);
+      return queue.apply(this, args);
+    });
+    await expect(api(OLD).wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+    expect(await late).toEqual({ outcome: "STARTED", questionKept: false });
+    expect((await jobs(second)).map((job) => job.state)).toEqual(["READY"]);
+  }, 120_000);
+
+  it("nobody takes back, holds or reads another person's, and the pass over every account is the system login's alone", async () => {
+    const [ana, eve] = [await account(), await account()];
+    const { run, question } = await backAgain(ana);
+    const notFound = { outcome: "NOT_FOUND", questionKept: false };
+    expect(await cancelled(eve, run)).toEqual(notFound);
+    expect(await inside(eve, () => line().cancel(ana.ownerRef, run))).toEqual(notFound);
+    expect(await hold(eve, question, run)).toBe("GONE");
+    expect(await hold(eve, await keptQuestion(eve), run)).toBe("GONE");
+    expect(await inside(eve, () => line().holdQuestion(ana.ownerRef, question, run))).toBe("GONE");
+    expect([...await inside(eve, () => line().questionsAway(ana.ownerRef))]).toEqual([]);
+    expect(await inLine(run)).toBe(true);
+    await expect(inside(ana, () => line().servedQuestions(10))).rejects.toMatchObject({ code: "42501" });
+    for (const inner of ["identity.run_question_state($1)", "core.run_last_successor($1)"]) {
+      await expect(inside(ana, () => pools.runtime.query(`SELECT ${inner}`, [run]))).rejects.toMatchObject({ code: "42501" });
+    }
+    await expect(new RunWaitRepository(pools.system).servedQuestions(0)).rejects.toMatchObject({ code: "22023" });
   });
 });
 

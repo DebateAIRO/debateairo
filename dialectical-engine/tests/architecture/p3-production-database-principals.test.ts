@@ -2668,13 +2668,15 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0294_waiting_for_ais.sql",
   "grants": ["EXECUTE ON FUNCTION core.record_run_ais_wait(uuid,text,timestamptz)", "EXECUTE ON FUNCTION core.count_ais_wait(timestamptz)",
-    "EXECUTE ON FUNCTION core.return_run_to_line(uuid,uuid,text,timestamptz)", "EXECUTE ON FUNCTION core.runs_restarted_since(timestamptz)"]
+    "EXECUTE ON FUNCTION core.return_run_to_line(uuid,uuid,text,timestamptz)", "EXECUTE ON FUNCTION core.runs_restarted_since(timestamptz)",
+    "EXECUTE ON FUNCTION identity.read_served_questions(integer)"]
 },
 {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0294_waiting_for_ais.sql",
   "grants": ["EXECUTE ON FUNCTION core.run_waits_for_ais(uuid)", "SELECT ON core.run_in_line_v", "EXECUTE ON FUNCTION core.run_is_back_in_line(uuid)",
-    "EXECUTE ON FUNCTION core.start_returned_run(uuid,timestamptz,text,bigint)"]
+    "EXECUTE ON FUNCTION core.start_returned_run(uuid,timestamptz,text,bigint)",
+    "EXECUTE ON FUNCTION identity.hold_run_question(uuid,uuid,uuid)", "EXECUTE ON FUNCTION identity.read_away_questions(uuid)", "EXECUTE ON FUNCTION identity.take_back_waiting_run(uuid,uuid)"]
 },
 {
   "roleName": "debateai_runtime",
@@ -4737,6 +4739,10 @@ it("discloses exactly 0294's grants and takes none back: the writer, the count a
     "GRANT EXECUTE ON FUNCTION core.run_waits_for_ais(uuid) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION core.runs_restarted_since(timestamptz) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION core.start_returned_run(uuid,timestamptz,text,bigint) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.hold_run_question(uuid,uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_away_questions(uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_served_questions(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.take_back_waiting_run(uuid,uuid) TO debateai_billing_runtime;",
     "GRANT SELECT ON core.run_in_line_v TO debateai_billing_runtime;"
   ]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);

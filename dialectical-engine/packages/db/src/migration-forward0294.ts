@@ -7,7 +7,7 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
  * 0294, a debate or dig that waits for AIs (expand; migrations/lineage/README.md "A debate or dig that waits for AIs (0294)"): one table beside
  * 0083's waiting line that says whether a waiting run waits for AIs, its one writer, its read and its count, how long an AI has been away,
  * and the way back in line of a run that started and found its AIs away before it asked any: two tables, the line's view with those runs in
- * it, and the functions that put a run there and start it again. The tables are no role's. Nothing earlier changes, so it amends no step. It
+ * it, and the functions that put a run there and start it again; and its person's Cancel there, with the question it was started from. The tables are no role's. Nothing earlier changes, so it amends no step. It
  * keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
 const NAME = "0294_waiting_for_ais.sql";
@@ -26,7 +26,13 @@ const FUNCTIONS = [
   "core.run_is_back_in_line(uuid)",
   "core.return_run_to_line(uuid,uuid,text,timestamptz)",
   "core.start_returned_run(uuid,timestamptz,text,bigint)",
-  "core.runs_restarted_since(timestamptz)"
+  "core.runs_restarted_since(timestamptz)",
+  "core.run_last_successor(uuid)",
+  "identity.run_question_state(uuid)",
+  "identity.hold_run_question(uuid,uuid,uuid)",
+  "identity.read_away_questions(uuid)",
+  "identity.read_served_questions(integer)",
+  "identity.take_back_waiting_run(uuid,uuid)"
 ] as const;
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0294_${detail}`); };

@@ -108,7 +108,7 @@ describe("the ask", () => {
 
   it("taken to wait says why to the page", async () => {
     const submitAsk = async () => ({ run_ref: RUN, status: "WAITING", waits_until: "2026-12-24T09:01:00.000Z", waiting_scope: "PERSON_DAY", waits_for_ais: "BUSY" });
-    expect(await ask({ submitAsk } as unknown as ContractClient)).toEqual({ id: RUN, waiting: true, waits_for_ais: "BUSY" });
+    expect(await ask({ submitAsk } as unknown as ContractClient)).toEqual({ id: RUN, waits_for_ais: "BUSY" });
   });
 });
 

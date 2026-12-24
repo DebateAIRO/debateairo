@@ -468,7 +468,7 @@ describe("the questions of debates that wait (0293)", () => {
     const away = new Set<string>();
     let due: Array<Readonly<{ ownerRef: string; savedQuestionId: string }>> = [];
     const service = createSavedQuestionService({ store: w.store, keys: w.keys, key: KEY,
-      waiting: { holdQuestion: async (_owner, id) => { away.add(id); return "HELD"; }, questionsAway: async () => away, startedQuestions: async (limit) => due.slice(0, limit) },
+      waiting: { holdQuestion: async (_owner, id) => { away.add(id); return "HELD"; }, questionsAway: async () => away, servedQuestions: async (limit) => due.slice(0, limit) },
       report: (code: string, id?: string) => { w.reported.push(id === undefined ? code : `${code} ${id}`); } });
     return { ...w, service, away, started: (rows: typeof due) => { due = rows; } };
   }
@@ -502,12 +502,12 @@ describe("the questions of debates that wait (0293)", () => {
     w.started([{ ownerRef: ANA.ownerRef, savedQuestionId: first.id }, { ownerRef: BEN.ownerRef, savedQuestionId: third.id }, { ownerRef: ANA.ownerRef, savedQuestionId: second.id }]);
     vi.spyOn(w.keys, "destroy").mockRejectedValueOnce(new Error("DISK"));
     const userOf = async (ownerRef: string) => ownerRef === ANA.ownerRef ? ANA.userId : null;
-    expect(await w.service.removeStarted!(userOf)).toBe(1);
+    expect(await w.service.removeServed!(userOf)).toBe(1);
     expect([...w.store.rows.keys()].sort()).toEqual([first.id, third.id].sort());
     expect(await w.keys.exists(second.id)).toBe(false);
     expect(w.reported).toEqual([`api.saved_question.remove_failed ${first.id}`]);
     w.started([{ ownerRef: ANA.ownerRef, savedQuestionId: first.id }]);
-    expect(await w.service.removeStarted!(userOf)).toBe(1);
+    expect(await w.service.removeServed!(userOf)).toBe(1);
     expect([...w.store.rows.keys()]).toEqual([third.id]);
   });
 });

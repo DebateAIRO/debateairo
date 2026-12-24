@@ -5822,13 +5822,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (owner !== null) await options.beforeStart?.started({ ownerRef: owner.ownerRef, tryRefs: startTries, runId: accepted.run_ref });
     // V4 start step
     // Task 39e (saved questions spec 2026-11-04 §3.7; owner answer S4 A): the debate is accepted and now holds the question, so the
-    // question not started yet it came from goes, exactly as Delete removes it (the caller's own only, its key destroyed first). A
-    // refusal above removed nothing; a failure here never changes the 202, and its line names no word (the page deletes it too).
-    // 0293: a debate that waits has not started, so its question stays kept, away from the list, until it does; its person may take the
-    // debate back, and then the question is theirs again. One that could not be put away stays in the list: seen twice, never lost.
+    // question not started yet it came from goes from the list. 0294: it stays kept, away from the list, until an AI was asked for the
+    // debate, one that started at once too: a debate that waits, or goes back in line, can be taken back by its person, and then the question is
+    // theirs again. The waker's pass then removes it as Delete does (the caller's own only, its key destroyed first). A refusal above put
+    // nothing away; a failure here never changes the 202, and its line names no word: the question stays in the list, seen twice, never lost.
     if (savedQuestionId !== undefined && owner !== null && options.savedQuestions !== undefined) {
       const caller = Object.freeze({ ownerRef: owner.ownerRef, userId: owner.userId });
-      const holds = accepted.status === "WAITING" && options.savedQuestions.hold !== undefined;
+      const holds = options.savedQuestions.hold !== undefined;
       try {
         if (holds) await options.savedQuestions.hold!(caller, savedQuestionId, accepted.run_ref);
         else await options.savedQuestions.remove(caller, savedQuestionId);

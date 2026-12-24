@@ -29,11 +29,21 @@
 --   core.return_run_to_line    the runner's: one statement gives the job back, takes it out, and puts the run in its place, waiting for AIs.
 --   core.start_returned_run    the line's: such a run starts again, in the release that admitted it or, as 0279 does, in the current one.
 --   core.runs_restarted_since  the runs that started again since a moment.
+--
+-- While her debate is back in line Ana may take it back, and the question she started it from must still be there. 0293 reads a run that
+-- started once as one that goes on: its Cancel answers "started", and its question has served and is removed. Beside it:
+--   identity.take_back_waiting_run     the person's Cancel, for a run that waits for the first time (0293's own) or is back in line.
+--   identity.hold_run_question         0293's row for the question of any run just accepted, one that started at once too: that one may go back
+--                                      in line as well, and then its question would be gone.
+--   identity.run_question_state        where the question of one run stands: it has served only when its run can go back in line no more.
+--   identity.read_away_questions       the person's own kept questions that are away.
+--   identity.read_served_questions     the kept questions that have served, for the API's pass that removes them.
+--   core.run_last_successor            the run that took a run's place (0123), and the one after it; the run itself when none did.
 -- Codes, counts and moments only: nothing a person or a model wrote. A row leaves only with its run's own place in line, which is never deleted.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          three new tables, one new view and eight new functions, which the release before never reads or calls; no earlier table,
+--   expand          three new tables, one new view and fourteen new functions, which the release before never reads or calls; no earlier table,
 --                   column, index, trigger, function, view or grant changes. To that release such a run is an ordinary one that waits for its own person
 --                   (0083's PERSON with its next look), which it starts, or re-admits, at that look.
 -- n1: keeps-verifier
@@ -312,10 +322,148 @@ AS $$
   WHERE again.started_at > p_since
 $$;
 
--- 9. Grants --------------------------------------------------------------------------------------------------------------------------
+-- 9. Taken back by its person, and its kept question -----------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION core.run_last_successor(p_run_id uuid) RETURNS uuid
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path=pg_catalog
+AS $$
+  WITH RECURSIVE chain (run_id, depth) AS (
+    SELECT p_run_id, 0
+    UNION ALL
+    SELECT edge.new_run_id, chain.depth + 1 FROM chain JOIN core.run_supersession AS edge ON edge.old_run_id = chain.run_id WHERE chain.depth < 100)
+  SELECT chain.run_id FROM chain ORDER BY chain.depth DESC LIMIT 1
+$$;
+
+-- WAITING: the run waits, for the first time or back in line. STARTING: it started and asked no AI yet, so it may go back in line. SERVED: an AI
+-- was asked for it, or its job ended, or its person deleted it. RETURNED: it was taken back, or closed, while it waited, so the question is the
+-- person's to start again. Read of the run that took its place, where one did.
+CREATE OR REPLACE FUNCTION identity.run_question_state(p_run_id uuid) RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path=pg_catalog
+AS $$
+  SELECT CASE
+    WHEN core.run_uses_content_encryption(now_run.run_id) AND NOT core.run_private_content_is_live(now_run.run_id) THEN 'SERVED'
+    WHEN (EXISTS (SELECT 1 FROM core.run_wait AS wait WHERE wait.run_id = now_run.run_id)
+        AND NOT EXISTS (SELECT 1 FROM core.run_wait_start AS started WHERE started.run_id = now_run.run_id))
+      OR EXISTS (SELECT 1 FROM core.run_line_return AS back WHERE back.run_id = now_run.run_id
+        AND NOT EXISTS (SELECT 1 FROM core.run_line_restart AS again WHERE again.return_no = back.return_no))
+      THEN CASE WHEN EXISTS (SELECT 1 FROM core.work_item AS item WHERE item.run_id = now_run.run_id AND item.state = 'FAILED') THEN 'RETURNED'
+        ELSE 'WAITING' END
+    WHEN EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry WHERE entry.run_id = now_run.run_id AND entry.action_kind = 'MODEL_CALL')
+      OR EXISTS (SELECT 1 FROM ledger.call_prompt AS prompt WHERE prompt.run_id = now_run.run_id)
+      OR EXISTS (SELECT 1 FROM core.work_item AS item WHERE item.run_id = now_run.run_id AND item.state IN ('DONE','FAILED')) THEN 'SERVED'
+    ELSE 'STARTING' END
+  FROM (SELECT core.run_last_successor(p_run_id) AS run_id) AS now_run
+$$;
+
+-- HELD (also when it was held before), or GONE: the question is no longer kept, or the run is not the person's.
+CREATE OR REPLACE FUNCTION identity.hold_run_question(p_owner uuid, p_saved_question_id uuid, p_run_id uuid) RETURNS text
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path=pg_catalog
+AS $$
+BEGIN
+  IF p_owner IS NULL OR p_saved_question_id IS NULL OR p_run_id IS NULL OR NOT identity.request_owner_matches(p_owner) THEN RETURN 'GONE'; END IF;
+  PERFORM 1 FROM identity.saved_question AS question WHERE question.saved_question_id = p_saved_question_id AND question.owner_ref = p_owner
+  FOR KEY SHARE;
+  IF NOT FOUND
+    OR (SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = p_run_id ORDER BY event.at_seq DESC LIMIT 1)
+      IS DISTINCT FROM p_owner THEN
+    RETURN 'GONE';
+  END IF;
+  INSERT INTO identity.waiting_question (run_id, saved_question_id, owner_ref) VALUES (p_run_id, p_saved_question_id, p_owner)
+  ON CONFLICT (run_id) DO NOTHING;
+  RETURN 'HELD';
+END;
+$$;
+
+-- A JSON array of ids, as 0293's read of them.
+CREATE OR REPLACE FUNCTION identity.read_away_questions(p_owner uuid) RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path=pg_catalog
+AS $$
+  SELECT COALESCE(jsonb_agg(newest.saved_question_id ORDER BY newest.saved_question_id), '[]'::jsonb)
+  FROM (SELECT DISTINCT ON (held.saved_question_id) held.saved_question_id, held.run_id FROM identity.waiting_question AS held
+    WHERE held.owner_ref = p_owner AND identity.request_owner_matches(p_owner) ORDER BY held.saved_question_id, held.hold_no DESC) AS newest
+  WHERE identity.run_question_state(newest.run_id) <> 'RETURNED'
+$$;
+
+-- [{owner_ref, saved_question_id}], oldest first, at most p_limit (1 to 100), of active accounts only, as 0293's read of them.
+CREATE OR REPLACE FUNCTION identity.read_served_questions(p_limit integer) RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path=pg_catalog
+AS $$
+BEGIN
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 THEN
+    RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='RUN_QUESTION_LIMIT_INVALID';
+  END IF;
+  RETURN COALESCE((SELECT jsonb_agg(jsonb_build_object('owner_ref', due.owner_ref, 'saved_question_id', due.saved_question_id) ORDER BY due.hold_no)
+    FROM (SELECT newest.owner_ref, newest.saved_question_id, newest.hold_no
+      FROM (SELECT DISTINCT ON (held.saved_question_id) held.saved_question_id, held.run_id, held.owner_ref, held.hold_no
+        FROM identity.waiting_question AS held ORDER BY held.saved_question_id, held.hold_no DESC) AS newest
+      JOIN identity."user" AS account ON account.owner_ref = newest.owner_ref AND account.state = 'active'
+      WHERE identity.run_question_state(newest.run_id) = 'SERVED'
+      ORDER BY newest.hold_no LIMIT p_limit) AS due), '[]'::jsonb);
+END;
+$$;
+
+-- 0293's answer, {outcome, question_kept}. A run that is not back in line is 0293's to answer, under the same two locks. One that is back in
+-- line is closed here with the person's own code: CANCELLED (a second press says the same), CLOSED when our own closing came first, NOT_FOUND
+-- when its person deleted it. Every start of it waits for the person's lock and then finds it gone from the line; the way back into the line
+-- locks the run's own row there, so a run about to go back is read either before (STARTED) or after (taken back).
+CREATE OR REPLACE FUNCTION identity.take_back_waiting_run(p_owner uuid, p_run_id uuid) RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path=pg_catalog
+AS $$
+DECLARE
+  v_run uuid;
+  v_reason text;
+BEGIN
+  IF p_owner IS NULL OR p_run_id IS NULL OR NOT identity.request_owner_matches(p_owner)
+    OR (SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = p_run_id ORDER BY event.at_seq DESC LIMIT 1)
+      IS DISTINCT FROM p_owner THEN
+    RETURN jsonb_build_object('outcome', 'NOT_FOUND', 'question_kept', false);
+  END IF;
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('debateai.cost_envelope.person:' || p_owner::text, 0));
+  -- The one that took its place, when it was admitted again: that is the one that is back in line.
+  v_run := core.run_last_successor(p_run_id);
+  PERFORM 1 FROM core.run_wait AS wait WHERE wait.run_id = v_run FOR UPDATE;
+  IF NOT core.run_is_back_in_line(v_run) THEN RETURN identity.cancel_waiting_run(p_owner, p_run_id); END IF;
+  IF core.run_uses_content_encryption(v_run) AND NOT core.run_private_content_is_live(v_run) THEN
+    RETURN jsonb_build_object('outcome', 'NOT_FOUND', 'question_kept', false);
+  END IF;
+  INSERT INTO core.work_item (run_id, battery_row_id, node_set, command_key, state, terminal_reason, created_at_seq, failed_at)
+  VALUES (v_run, 'Q1', '[]'::jsonb, 'S00:' || v_run::text || ':Q1', 'FAILED', 'RUN_SETUP_FAILED:CANCELLED_BY_PERSON',
+    ledger.allocate_sequence(), pg_catalog.clock_timestamp())
+  ON CONFLICT (command_key) DO NOTHING;
+  SELECT item.terminal_reason INTO v_reason FROM core.work_item AS item WHERE item.run_id = v_run AND item.state = 'FAILED'
+  ORDER BY item.created_at_seq DESC LIMIT 1;
+  IF v_reason IS DISTINCT FROM 'RUN_SETUP_FAILED:CANCELLED_BY_PERSON' THEN
+    RETURN jsonb_build_object('outcome', 'CLOSED', 'question_kept', false);
+  END IF;
+  RETURN jsonb_build_object('outcome', 'CANCELLED', 'question_kept', EXISTS (
+    SELECT 1 FROM identity.waiting_question AS held WHERE held.owner_ref = p_owner AND core.run_last_successor(held.run_id) = v_run
+      AND NOT EXISTS (SELECT 1 FROM identity.waiting_question AS later
+        WHERE later.saved_question_id = held.saved_question_id AND later.hold_no > held.hold_no)));
+END;
+$$;
+
+-- 10. Grants -------------------------------------------------------------------------------------------------------------------------
 -- The tables are nobody's: the functions, which keep the migration's owner, are their only doors. The writer, the count, the way back in line
 -- and the restarts are the system logins' alone (0130's cross-account marker, the runner's too); the reads and the view are the API's, and
--- answer a request only about its own person's run, as does the start (0279's rule). How long an AI has been away names no person, and is read
+-- answer a request only about its own person's run, as do the start (0279's rule), the Cancel and the kept questions; the questions that have
+-- served, of every account, are the marker's alone. How long an AI has been away names no person, and is read
 -- by who may read its last check (0040).
 REVOKE ALL ON core.run_ais_wait, core.run_line_return, core.run_line_restart, core.run_in_line_v
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
@@ -335,6 +483,18 @@ REVOKE ALL ON FUNCTION core.start_returned_run(uuid,timestamptz,text,bigint)
   FROM PUBLIC,debateai_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
 REVOKE ALL ON FUNCTION core.runs_restarted_since(timestamptz)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
+REVOKE ALL ON FUNCTION identity.take_back_waiting_run(uuid,uuid)
+  FROM PUBLIC,debateai_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
+REVOKE ALL ON FUNCTION identity.hold_run_question(uuid,uuid,uuid)
+  FROM PUBLIC,debateai_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
+REVOKE ALL ON FUNCTION identity.read_away_questions(uuid)
+  FROM PUBLIC,debateai_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
+REVOKE ALL ON FUNCTION core.run_last_successor(uuid)
+  FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
+REVOKE ALL ON FUNCTION identity.run_question_state(uuid)
+  FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
+REVOKE ALL ON FUNCTION identity.read_served_questions(integer)
+  FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
 GRANT EXECUTE ON FUNCTION core.record_run_ais_wait(uuid,text,timestamptz) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION core.run_waits_for_ais(uuid) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION core.count_ais_wait(timestamptz) TO debateai_rls_all_accounts;
@@ -344,8 +504,12 @@ GRANT EXECUTE ON FUNCTION core.run_is_back_in_line(uuid) TO debateai_billing_run
 GRANT EXECUTE ON FUNCTION core.return_run_to_line(uuid,uuid,text,timestamptz) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION core.start_returned_run(uuid,timestamptz,text,bigint) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION core.runs_restarted_since(timestamptz) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION identity.take_back_waiting_run(uuid,uuid) TO debateai_billing_runtime;
+GRANT EXECUTE ON FUNCTION identity.hold_run_question(uuid,uuid,uuid) TO debateai_billing_runtime;
+GRANT EXECUTE ON FUNCTION identity.read_away_questions(uuid) TO debateai_billing_runtime;
+GRANT EXECUTE ON FUNCTION identity.read_served_questions(integer) TO debateai_rls_all_accounts;
 
--- 10. What this step promises, checked when it applies: definers with a pinned path, whose owner may read the line and write the rows; no role
+-- 11. What this step promises, checked when it applies: definers with a pinned path, whose owner may read the line and write the rows; no role
 -- reads or writes the tables themselves; each function for the marker alone or the API's login alone, how long an AI has been away for the
 -- shared runtime role and the logins that hold it; the view read with the reader's own rights, by the API's login alone.
 DO $waiting_for_ais$
@@ -357,7 +521,9 @@ DECLARE
 BEGIN
   FOREACH v_name IN ARRAY ARRAY['core.record_run_ais_wait(uuid,text,timestamptz)', 'core.run_waits_for_ais(uuid)', 'core.count_ais_wait(timestamptz)',
     'core.run_is_back_in_line(uuid)', 'core.return_run_to_line(uuid,uuid,text,timestamptz)', 'core.start_returned_run(uuid,timestamptz,text,bigint)',
-    'core.runs_restarted_since(timestamptz)'] LOOP
+    'core.runs_restarted_since(timestamptz)', 'core.run_last_successor(uuid)', 'identity.run_question_state(uuid)',
+    'identity.hold_run_question(uuid,uuid,uuid)', 'identity.read_away_questions(uuid)', 'identity.read_served_questions(integer)',
+    'identity.take_back_waiting_run(uuid,uuid)'] LOOP
     SELECT p.proowner INTO v_owner FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name)
       AND p.prosecdef AND p.proconfig = ARRAY['search_path=pg_catalog'];
     IF NOT FOUND
@@ -367,7 +533,10 @@ BEGIN
       OR NOT pg_catalog.has_table_privilege(v_owner, 'core.run_wait', 'INSERT,UPDATE')
       OR NOT pg_catalog.has_table_privilege(v_owner, 'core.run_wait_start', 'INSERT')
       OR NOT pg_catalog.has_table_privilege(v_owner, 'core.run_wait_reason', 'INSERT')
-      OR NOT pg_catalog.has_table_privilege(v_owner, 'core.work_item', 'DELETE')
+      OR NOT pg_catalog.has_table_privilege(v_owner, 'core.work_item', 'SELECT,INSERT,DELETE')
+      OR NOT pg_catalog.has_table_privilege(v_owner, 'core.run_supersession', 'SELECT')
+      OR NOT pg_catalog.has_table_privilege(v_owner, 'identity.waiting_question', 'SELECT,INSERT')
+      OR NOT pg_catalog.has_function_privilege(v_owner, 'identity.cancel_waiting_run(uuid,uuid)', 'EXECUTE')
       OR NOT pg_catalog.has_table_privilege(v_owner, 'core.run_in_line_v', 'SELECT')
       OR NOT pg_catalog.has_function_privilege(v_owner, 'identity.record_run_handover(uuid,text,bigint)', 'EXECUTE')
       OR NOT pg_catalog.has_function_privilege(v_owner, 'identity.run_is_dig(uuid)', 'EXECUTE')
@@ -378,7 +547,9 @@ BEGIN
       'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
       IF pg_catalog.has_function_privilege(v_role, v_name, 'EXECUTE')
         <> (v_role = CASE WHEN v_name IN ('core.run_waits_for_ais(uuid)', 'core.run_is_back_in_line(uuid)',
-          'core.start_returned_run(uuid,timestamptz,text,bigint)') THEN 'debateai_billing_runtime' ELSE 'debateai_rls_all_accounts' END) THEN
+          'core.start_returned_run(uuid,timestamptz,text,bigint)', 'identity.hold_run_question(uuid,uuid,uuid)',
+          'identity.read_away_questions(uuid)', 'identity.take_back_waiting_run(uuid,uuid)') THEN 'debateai_billing_runtime'
+          WHEN v_name IN ('core.run_last_successor(uuid)', 'identity.run_question_state(uuid)') THEN '' ELSE 'debateai_rls_all_accounts' END) THEN
         RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0294_DRIFT';
       END IF;
     END LOOP;

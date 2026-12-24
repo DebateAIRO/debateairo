@@ -1412,19 +1412,8 @@ function V4AskForm({
     paths: ReturnType<typeof pendingPathsOf>): boolean {
     switch (outcome.kind) {
       case "STARTED": {
-        // Task 76f (spec §3.7): the page removes the saved copy too, in case the server's removal failed; it never holds the
-        // debate up, and a refused or stopped Start deletes nothing. A debate that waits has not started: its question stays kept by
-        // the server until it does, and comes back if the person takes the debate back.
-        const startedFrom = outcome.waiting === true ? undefined : handOver?.savedQuestionId;
-        if (startedFrom !== undefined) {
-          void (async () => {
-            try {
-              await contractClient.deleteSavedQuestion(startedFrom);
-            } catch {
-              // The server's own removal at Start stands; a copy left behind shows in the list and can be deleted there.
-            }
-          })();
-        }
+        // Task 76f (spec §3.7): the server puts the saved copy away from the list at Start, and removes it once the debate can go back in
+        // line no more: until then the person may take the debate back, and the question is theirs again. So the page deletes nothing.
         // Task 76i (wait-f14): the question and the paths the map shows now go to the map page in this tab's memory only, so
         // they stay on screen while it checks the session and reads the debate for the first time.
         handOffStart({ runId: outcome.runId, questionLine: sending.line, paths, level, at: Date.now(),
