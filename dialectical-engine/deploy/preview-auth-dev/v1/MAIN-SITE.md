@@ -40,8 +40,8 @@ setting stops that service, and the journal names the setting with a short code.
   editing the service file itself.
 - *The release guide* is `deploy/preview-release/v1/README.md`.
 - *The upload folder* is the folder on your Mac at exactly the commit you upload (REV), made in the preparation (1.8).
-- *M1, M2, M8* are mails to the buyer: M1 is the confirmation (with the Terms the account accepted, as a file, when they
-  are the launch texts: 7.8), M2 the receipt, M8 the mail that confirms a withdrawal's refund. *O2_REFUND_DUE*, *O2*,
+- *M1, M2, M8* are mails to the buyer: M1 is the confirmation (with the Terms the account accepted, as a file, when the
+  archive holds that very text: 7.8), M2 the receipt, M8 the mail that confirms a withdrawal's refund. *O2_REFUND_DUE*, *O2*,
   *O2_WITHDRAWAL* and *O3* are mails to you. The site sends each refund to NETOPIA by itself; O2_REFUND_DUE comes only
   when it could not reach NETOPIA for about 15 hours, and asks you to make that refund in NETOPIA's admin. O2 is a
   refund that NETOPIA refused or whose outcome stayed unknown; O2_WITHDRAWAL is a withdrawal whose refund you must
@@ -3641,7 +3641,8 @@ exit 0
 ```
 
 Expect the diff (one `< basic_auth {` line and the window's lines), the two handler lines, and a line that says nothing
-is linked from `/terms/versions` (its one entry, version 1.0, is `/terms` itself). Then three information lines:
+is linked from `/terms/versions` (its one entry, version 1.0, is `/terms` itself). That is right, although the earlier texts
+numbered 1.0 are no longer kept (the release guide's "Changed texts that stay version 1.0"). Then three information lines:
 NETOPIA's logo `1 time(s) for the light theme, 1 for the dark`; the test-mode note `1` or more `time(s)` while payments
 are on NETOPIA's sandbox (0 once real payments are on, 7.6); what is open now. Then `REVIEW_OPEN_DONE`. A 0 for either
 logo, or for the note while payments are on the sandbox: ask before 5.8b. A `LOOK:` line changes nothing: read it, and
@@ -3664,7 +3665,8 @@ on mobile data.
 1. Open https://dezbatere.ro. You must see no password box: not while the page loads, not while you scroll, and not
    in the next minute.
 2. Open every page link in the footer, and the Privacy Policy's versions page (`/privacy/versions`) with its one entry,
-   version 1.0 (its Read link; no earlier version exists yet, and the page says so). Each opens with no password box,
+   version 1.0 (its Read link; the page says that no earlier version has been published, although an earlier text, also
+   numbered 1.0, was online: the release guide's "Changed texts that stay version 1.0"). Each opens with no password box,
    except Settings (Setări), which shows the password box as Log in does. The phone and
    e-mail links open your phone and mail apps; the NETOPIA, ANPC and DB-IP links open those sites. **Report a problem**
    (Raportați o problemă) is no page: it opens your mail program with a draft to the company's address, as does the
@@ -5331,11 +5333,15 @@ names the three files (`$RF`, `$A`, `$UF`) and the three programs (`$RUN`, `$API
 beside it, then add one line at its end, the setting's name, an equals sign and `true`. Then the SAME check above, and
 only when it prints no `BAD` line, the restart:
 
-1. **The runner's file, then the runner.** Its restart must cut no AI call: a cut call halts a spending gate for everybody.
-   So choose a moment when no debate is running or queued (`open work now`, as ASKS_CLOSE counts it, is 0, or only paused debates are left in it) and no gate has a
-   call in flight: `gs "$GD" "$PD" | jq .in_flight` prints 0, and the same for `"$GAN" "$PAN"`, `"$GPX" "$PPX"`, and for
-   `"$GNG" "$PNG"` and `"$GOA" "$POA"` where that gate is installed. If that moment does not come, ask. Then
-   `systemctl restart "$RUN"`, and look for `PREVIEW_RUNNER_STARTED` in `journalctl -u "$RUN" -n 30 -o cat`.
+1. **The runner's file, then the runner.** Its restart must cut no AI call: the gate charges a cut call all the same,
+   counts it and mails the owner, and five in a row, with no answer handed over in between, halt that gate. So choose a
+   moment when no debate is running or queued. This line only reads, and prints one line for each piece of open work,
+   the debate's id and `paused` or `running or queued`:
+   `psqlq "SELECT w.run_id, CASE WHEN identity.run_work_is_parked(w.run_id, w.state, w.claim_deadline) THEN 'paused' ELSE 'running or queued' END FROM core.work_item AS w WHERE w.state IN ('READY','CLAIMED') ORDER BY 2, 1"`.
+   Nothing printed, or only `paused` lines: go on. And no gate has a call in flight: `gs "$GD" "$PD" | jq .in_flight`
+   prints 0, and the same for `"$GAN" "$PAN"`, `"$GPX" "$PPX"`, and for `"$GNG" "$PNG"` and `"$GOA" "$POA"` where that
+   gate is installed. If that moment does not come, ask. Then `systemctl restart "$RUN"`, and look for
+   `PREVIEW_RUNNER_STARTED` in `journalctl -u "$RUN" -n 30 -o cat`.
 2. **The API's file, then the API:** `apiup`. It waits for the API and for the website behind it, and says what failed.
 3. **The website's file, then the website:** `webup`.
 
@@ -5352,8 +5358,9 @@ still. Not built yet: nobody is told when the public debate changes, and a copy 
 public. When a paid plan ends, the copies stay and can be read.
 
 **Going back.** Before a way back to a release from before private copies, switch it off as above and take the three lines out,
-not to `false`: such a release refuses the name itself. Any other way back leaves them as they are; first look for private
-digs that going back would end (the release guide's "The way back, side by side", step 3).
+not to `false`: such a release refuses the name itself. Any other way back leaves them as they are. While
+a release whose files do not hold the lines serves, nobody can open their private copy; the copies are kept. First look for
+private digs that going back would end (the release guide's "The way back, side by side", step 3).
 
 
 ---
@@ -6672,8 +6679,9 @@ total on the checkout before you press **Abonați-vă și plătiți**. On NETOPI
 Secure.
 
 Expect: back on the site the plan is active; M1; NETOPIA's own e-mail; then M2 with SmartBill's PDF. M1 carries the
-Terms as a file only for an account that accepted the launch Terms (version 1.0): every account made after this upload.
-For an account made before it (yours, and the team's), M1 says where the current Terms are online and carries no file,
+Terms as a file only for an account that accepted the very text of the Terms that is online now: every account made after
+this upload, until an upload changes that text, also when it stays version 1.0 (the release guide's "Changed texts that stay
+version 1.0"). For an account made before it (yours, and the team's), M1 says where the current Terms are online and carries no file,
 and the API's journal shows `billing.mail.attachment_missing` with `MAIL_TERMS_NOT_ARCHIVED`: that is expected, not a
 fault. Every team account on this server was made before this upload, and this document adds none to the team (7.2), so
 this first real payment's M1 comes without the file. That is expected too.

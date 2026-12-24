@@ -1252,11 +1252,11 @@ allow-listed: open the pricing page, choose Plus, pick the United States as the 
 "Do you live in …" question with yes, give a state, press **Subscribe and pay**, and on NETOPIA's
 sandbox page pay with the test card 9900 0048 1022 5098 (any future expiry, CVV 111). Expect: back on
 the site, the plan active within seconds; the confirmation (M1) and the receipt (M2) at that
-allow-listed inbox. M1 attaches the Terms the account accepted when the archive holds that text: an
-account that accepted Terms 1.0 (every account made since the launch texts went live) gets the file;
-an account made before them gets M1 without a file, saying where the current Terms are online, and the
+allow-listed inbox. M1 attaches the Terms the account accepted when the archive holds that very text: an
+account made since the Terms text now online went live gets the file; an account that accepted an earlier
+text, also one numbered 1.0, gets M1 without a file, saying where the current Terms are online, and the
 API's journal shows `billing.mail.attachment_missing` with `MAIL_TERMS_NOT_ARCHIVED` (expected, not a
-fault); Settings shows the saved card; the invoice in Quaderno's
+fault: "Changed texts that stay version 1.0", in "Side-by-side release"); Settings shows the saved card; the invoice in Quaderno's
 sandbox. Then, on a second allow-listed account (the first already has Plus), the 3-D Secure test card
 9900 0091 8421 4768: write down how the bank's check looked. A Romanian buyer's purchase goes to the
 dummy SmartBill and fails harmlessly: do not pay as one here. Renewals need the moved billing clock,
@@ -5193,10 +5193,15 @@ with results off too, and until the last of them ends the release before refuses
 
 ### Before the first upload with results
 
-**The stop below stands.** On 24 December 2026 the owner answered three questions, and none of the answers is the yes that
-it asks for: the shared branch may be uploaded before that yes; this work may go live without its second stage, once it is
-repaired; no trial with real AIs, point (b), is ordered. The first answer and the stop meet when an upload from the shared
-branch holds this work: ask the owner before that upload.
+**The stop below stands.** What the owner answered on 24 December 2026. May the shared branch go up before the owner's
+yes: "Yes, as it is". May this work go live without its second stage: "Yes, alone, once repaired". Is the trial with
+real AIs ordered: "No trial"; and, asked whether that means no trial at all or none before the upload: "no trial before
+the upload". Does the first answer also cover switching the new results on at the next upload: "Yes, switch on". That is
+for the next upload, and for no later one. None of it replaces the yes that is asked before each upload as always (SB6,
+or the one before DR2), and the stop below is the careful reading of the first answer. Every point (a) to (i) stands and
+is the operator's to do, except (b) before the upload: only the owner orders that trial, and has not ordered it before
+the upload, so the yes before the upload says by name that results go up without a trial before it. What is done after
+the upload is in the stop's own exceptions.
 
 **The first upload that carries this work (the end game: database steps 0280 and 0281) does NOT begin without the owner's
 written yes for that upload, given after every point below is done, with no exception but those named here.** An upload of
@@ -5241,8 +5246,9 @@ The points, each to be done first but for the exceptions above:
   upload that commit: ask.
 - **(b) Try the five questions of the design's section 10 with real AIs** (`2026-12-22-end-game-design.md`, kept outside this
   repository). The owner orders this trial, because it costs money. No real AI has answered any of the new instructions.
-  The owner's answer of 24 December 2026 is "No trial": it is not ordered. So this point stays open, and results stay off
-  (`ENDGAME=''`) until the owner's written yes.
+  The owner's answers of 24 December 2026 are "No trial" and "no trial before the upload": it is not ordered before the
+  upload. Results come on only when the operator types `ENDGAME='on'` at SB3 and the owner's yes is asked at SB6 as
+  always; that question says by name that results go up without a trial before the upload.
 - **(c) Look at the new pages, the report and the PDF in a browser,** on a phone too, and in one right-to-left language
   (Hebrew or Arabic).
 - **(d) Rehearse this upload and the way back once** on a copy of the site's database, with the real release before,
@@ -5272,7 +5278,10 @@ The points, each to be done first but for the exceptions above:
   - what happened to a question or its paths on the ask page: `v4.ask.changedWhileChecking`, `v4.read.pathsAgainNone`,
     `v4.read.ownPathsSame`, `v4.read.answersFull`;
   - what a failed debate took of the quota: `v4.debate.failedSomeTaken`;
-  - single lines: `v4.web.oneReader`, `v4.wordsKept`.
+  - single lines: `v4.web.oneReader`, `v4.wordsKept`;
+  - the privacy page (`apps/ui/legal/<language>/privacy-policy.md`), five places: in section 2 the row on questions not started
+    yet (who reads them), the row on AI calls (which calls before a debate count), and in the paragraph on Next its first two
+    sentences and its ten minutes in memory; in section 5, what the check before a debate is sent.
 
   Translated, but older than their English: these lines still say "at the top" in the other 33 languages, and what they point
   at stands below the answer now (English and Romanian say so): `v4.paidBand.marks`, `v4.rail.goodTimeHint`.
@@ -5285,11 +5294,11 @@ The points, each to be done first but for the exceptions above:
     the pause, by pressing Continue, which works from the start of their next month or once their month has room again. A new
     month alone does not end it, and neither does the forced stop of a release that retires. WBCOUNT prints these debates
     apart. What to do then is the owner's decision: ask before going back. "First: can people
-    use the site?", in "The way back, side by side", says what the owner answered so far.
-  - *A failed debate of the new kind, or of one company's AIs, must NOT be continued while the release before serves,* not by
-    its person and not by the team. That release may open it again, cannot read its cost record, and fails it again; until
-    then it refuses every new question on the site. Two such failures end its chance to continue for good, also after the
-    new release is back. WBCOUNT lists these debates: read its list before going back, and tell the team.
+    use the site?", in "The way back, side by side", says what the owner answered.
+  - *A failed or paused debate of the new kind, or of one company's AIs, must NOT be continued while the release before
+    serves,* not by its person and not by the team. That release may open it again, cannot read its cost record, and fails
+    it; until then it refuses every new question on the site. Two such failures end its chance to continue for good, also
+    after the new release is back. WBCOUNT lists these debates: read its list before going back, and tell the team.
 
   Not built yet: the Team page does not show every text of a public answer that visitors read (what a path settled, for
   example), so the team may not find a line that somebody reports; and a dig that stored no path at all, or whose paths
@@ -5363,7 +5372,7 @@ The first two are under "Failed steps" on the Team page, and the third may be. T
 | `END_GAME_PARTS_NOT_KEPT` | An answer or a report was not written, because its result could not be stored with it. Nothing half stands. | Ask, with the line, unless it says `RUN_ERASED` (the debate was deleted). |
 | `END_GAME_PART_TOO_LARGE` | A result, or its notes, is larger than its place in the database, so that answer was not written. | Ask, with the line. |
 | `api.publication.end_game_not_published` | A debate was made public without its result, because the result could not be read or is not the text of the answer. The page shows the answer as plain text. | Ask, with the line. |
-| `api.publication.result_not_recorded` | A debate was made public, but its result could not be stored beside the page. A write that failed is tried a second time by itself. The page shows the answer as plain text. | One line for a page: nothing. Two, or one with an outcome: ask. |
+| `api.publication.result_not_recorded` | A debate was made public, but its result could not be stored beside the page. A write that failed is tried a second time by itself. One line can also mean that the result was never stored: it could not be made ready for storing, or was larger than its place. Then the page shows the answer as plain text. | Open the page. It shows the result: nothing. It shows plain text: ask, with the line. |
 | `api.publication.result_unread` | A public page's result could not be read, so the page showed the answer as plain text this time. | Nothing for one line. When it stays: ask. |
 | `PUBLIC_PAGE_END_GAME_UNREAD` | A dig's new answer waits to go on its public page, because its result cannot be read. It is tried again by itself; in the end the answer goes on the page as plain text. | Nothing for one line. When it stays: ask, with the line. |
 | `PUBLIC_RESULT_NOT_PURGED` | The team took a text off a public page, and the result stored beside it could not be deleted yet. The page does not show it meanwhile, and the next pass tries again. | Nothing for one line. When it stays: ask. |
@@ -6714,6 +6723,23 @@ the day it has in that commit; any other text must carry today (Bucharest). A te
 `legal-date`. The main-site runbook (`deploy/preview-auth-dev/v1/MAIN-SITE.md`) follows the same rule in both places it
 checks the day: 1.8 step 3, in the preparation, and 2.1 step 1, on the upload day before the downtime.
 
+**Changed texts that stay version 1.0.** The words of the Terms and of the Privacy Policy changed after the upload of 16
+December 2026, and both kept version 1.0 and their date. The owner decided so on 24 December 2026. For the Terms: "Terms
+should stay version 1.0, since nobody is on the website besides us for now." For the Privacy Policy: "Keep 1.0,
+knowingly". What follows from it:
+- The archive holds one 1.0 text for each language, the newest. The earlier ones are no longer in it.
+- A person who accepted an earlier 1.0 text and buys a plan afterwards gets the purchase mail (M1) without the file. It says
+  only where the current Terms are online, and the API's journal shows `MAIL_TERMS_NOT_ARCHIVED`. This is expected.
+- That person is not asked to accept again: the site asks only below version 1.0.
+- `/terms/versions/<hash of an earlier 1.0 text>` answers "not found", and so does the same address of the Privacy Policy.
+- Knowingly not met: section 14 of both texts (a new version with a summary of what changed; the earlier versions stay
+  available), and section 3 of the Terms (we email the version the person accepted). The date is not met either: the
+  texts say "Effective 16 December 2026" and changed later, while section 14 of the Terms says that no change is made
+  retroactive, and section 14 of the Privacy Policy promises a new effective date.
+- The pages that list the versions say "No earlier version has been published", which is not true of these two texts.
+
+Before the next change of either text, ask the owner whether it takes a new version number.
+
 ### SB1. Names, the archive `$S` and the copies the way back needs
 
 The old release is the release table's CURRENT one, read through `release-check.mjs status`, never typed; the new
@@ -7975,11 +8001,17 @@ reasons, instead of after the whole 30 seconds.
 It arms the old release's backstop (switch + 27,000 s, an absolute UTC time) and points the boot target at the new pair.
 The old runner is never stopped: it finishes its debates and retires by itself.
 
-**A stopped API may be ended by force, and that is harmless.** While a clarifying answer or a dig's brief whose page has left
-is still being written, a stopped API lives on, up to the call limit (120 seconds; 180 at the highest setting). The VPS
-unit in this repository allows a stop 30 seconds (`TimeoutStopSec=30`) and then ends the program. The unit then counts as
-failed, and on the preview the owner gets the failure email for the API that was just stopped. A person loses only that
-answer or brief. The same can come at any restart of the API.
+**A stopped API may end with an error, or by force.** It happens while a clarifying answer or a dig's brief is still
+being written, in one of two ways:
+- *Its page is still waiting:* the API ends itself after 20 seconds (`API_SHUTDOWN_DEADLINE_EXCEEDED`, exit 1).
+- *Its page has left:* the API lives on, up to the call limit (120 seconds; 180 at the highest setting), unless its unit
+  ends it first. The VPS unit in this repository does so after 30 seconds (`TimeoutStopSec=30`). The preview's own unit
+  is not in the repository, so its stop time is not known here.
+
+The unit then counts as failed, and where failed units are mailed to the owner (the preview), that email comes. A person
+loses only that answer or brief. But the AI's call is cut: the gate charges it all the same, counts it and mails the
+owner, and five in a row, with no answer handed over in between, halt that gate (`ipc_or_delivery_failure`, in
+`deploy/preview-gate/v3/README.md`). The same can come at any restart of the API, so do not restart it again and again.
 
 **The settings step (side-by-side spec §13).** The same database write passes the settings pointer the tool saw and
 activates `--activate <v>` in the same transaction. A new release has passed only its own site version (until a
@@ -8623,21 +8655,42 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
 | SB13 said `SWITCH_OUTCOME_UNKNOWN`, or `bad` names `BACKSTOP` or `TARGET` | WB4 (finish) |
 | SB13 said `SWITCH_REVERT_FAILED` or `SWITCH_REVERT_UNCONFIRMED` | stop and ask: read `release-check.mjs status` first |
 
-**First: can people use the site?** The owner decided this on 24 December 2026.
+**First: can people use the site?** Two answers of the owner of 24 December 2026 decide.
 
-- **They cannot:** pages do not open, nobody can sign in, or no question starts. Go back at once: PWON, ASKS_CLOSE, then WB2,
-  without the wait of step 3 (WBCOUNT's "do not go back while one is running" is for the other case). Run WBCOUNT and the
-  look of step 3 once all the same, to know what it costs: while a debate that it counts is unfinished, the old release
-  refuses every new question, the team's too. Its `WBCOUNT_NOT_DONE` is expected then and does not stop you, unless a paused
-  debate is among them: then read on first.
-- **They can:** the wait of step 3 stays. Do not go back while a debate that WBCOUNT counts is running.
+- "May the operator go back at once?": "Only if the site is unusable". That means: "The operator goes back at once when
+  people cannot use the site; in every other case the wait stays." The owner's example: "After the upload no page
+  opens." The same card says: "A debate paused for weeks is question A6."
+- Question A6, "Going back while a debate is paused": "Repair, end it only if needed". That means: "The operator repairs
+  the new version; a paused debate is ended, with its quota given back and its person told, only when no repair is
+  possible."
 
-*When a paused debate is among them.* A debate paused at its person's month limit is counted too, and no waiting of ours
-ends it: a paused debate can wait for weeks, until that person presses Continue. No running debate takes longer than seven
-hours, and WBCOUNT prints the paused ones apart.
-Do not go back then without asking the owner. The owner's answer of 24 December 2026, to ask against, is "Repair, end it
-only if needed": repair the new version first, so that the debate goes on there. No step of this guide ends a paused debate:
-ask. (The Team page's "End: cannot be continued" is for a debate that failed.)
+If you are not sure that people cannot use the site, ask; until the owner answers, treat the site as usable.
+
+**Look before you decide.** Load this upload's names file in a root shell (`. /root/preview-archive/rNN-names.sh`) and
+run, once each: WBCOUNT; the `psqlq` line of MAIN-SITE.md 5.12 that marks open work as `paused`; the look for private
+digs of step 3. Write down what they print. All three only read. WBCOUNT prints numbers, and the ids of the paused and
+the failed debates, and ends in `WBCOUNT_NOT_DONE` while it counts a debate: that is expected here. The line of 5.12
+prints ids too; some of its paused debates may be ones that the old release can read.
+
+- **A paused debate is named, whether people can use the site or not:** do not go back on your own. Ask the owner, and
+  start to repair the new version meanwhile, so that the debate goes on there. No step of this guide ends a paused
+  debate: ask. (The Team page's "End: cannot be continued" is for a debate that failed.)
+- **They cannot, and no paused debate is named:** go back at once, without asking first: PWON, ASKS_CLOSE, then WB2,
+  without the wait of step 3 (WBCOUNT's "do not go back while one is running" is for the other case). Before WB2, list
+  the failed debates of point (g) and tell the team, and run the line of 5.12 once more: a paused debate now, ask. End
+  no debate. A private dig that the look names does not stop you (the owner has not ruled on this case; told straight
+  after): tell the owner straight after WB2, by its id, of every such dig, and that it can be lost. Until the debates
+  that WBCOUNT counts have ended, the old release refuses every new question, the team's too.
+- **They can, and no paused debate is named:** the wait of step 3 stays. Do not go back while a debate that WBCOUNT
+  counts is running, and ask the owner before going back when the look names a private dig.
+
+*What a paused debate means for going back.* A debate paused at its person's month limit is counted too, and no waiting
+of ours ends it: a paused debate can wait for weeks, until that person presses Continue. No running debate takes longer
+than seven hours, and WBCOUNT prints the paused ones apart. If the owner decides to go back all the same: a paused debate
+is kept as long as nobody presses Continue on it while the old release serves. That release takes it over, cannot read
+its cost record, and fails it (point (g)). WBCOUNT's line about paused debates ends in "nothing is lost": that is true
+only as long as nobody presses Continue there. And while such a debate is unfinished, the old release refuses every new
+question.
 
 **After SB13, in this order.** PWON, ASKS_CLOSE, ASKS_OPEN, PWOFF1 and PWOFF2 are steps of
 `deploy/preview-auth-dev/v1/MAIN-SITE.md` (parts 8.4, 6.3, 6.1 and 8); the others are below.
@@ -8659,17 +8712,25 @@ ask. (The Team page's "End: cannot be continued" is for a debate that failed.)
    cannot start debates, nothing in the line starts at all. What can happen: a question in line starts by itself, whatever
    the password, and it can be one for a thing. If one that the old release cannot read starts while WB2 runs, that
    release refuses every new question until the debate ends. A debate that keeps running ends within seven hours; one that
-   stops at its person's month limit ends only after that person presses Continue. That debate itself is not lost. So run WBCOUNT again
-   just before step 4: then only the minutes WB2 takes are left.
+   stops at its person's month limit waits, and is kept as long as nobody presses Continue on it while the old release
+   serves (above). So run WBCOUNT again just before step 4: then only the minutes WB2 takes are left.
    **When WBCOUNT stops because of a paused debate, waiting does not help.** Ask the owner, who decides: put the fault
    right on the new release instead, wait for that person to continue, or go back knowing that the site refuses every new
    question until then. And read WBCOUNT's list of failed debates: nobody presses Continue on one of them while the old
    release serves.
-   **Look for private digs too,** because going back can end them for good ("What going back loses", below). In a root shell,
-   with this upload's names file; the line only reads:
-   `. /root/preview-archive/rNN-names.sh; psqlq "SELECT count(*) FROM held_copy.dig AS d JOIN held_copy.copy AS c ON c.copy_id = d.copy_id WHERE c.deleted_at IS NULL AND (held_copy.read_round(d.dig_run_id)->>'open')::boolean AND (core.run_has_end_game(c.root_run_id) OR EXISTS (SELECT 1 FROM identity.public_debate_result AS r WHERE r.publication_ref = c.publication_ref))"`.
-   It prints how many digs on somebody's private copy, of a debate with a result, wait, run, or stopped and may still go on.
-   0: go on. Any other number: ask the owner before WB2. An error: ask, and take it that there are some.
+   **Look for private digs too:** going back can end them for good, but only when two things are true of the old
+   release: its own runner file switches private copies on, and its commit has no `0280_path_result.sql` ("What going
+   back loses", below). In a root shell, with this upload's names file:
+   `. /root/preview-archive/rNN-names.sh; grep '^PRIVATE_COPY_OFFERED' "$E/runner-$OLABEL.env"`.
+   It prints nothing, or a line that ends in `false`: the old release ends no private dig; go on. It prints a line that
+   ends in `true`: run
+   `. /root/preview-archive/rNN-names.sh; ls "$OCAPI/dialectical-engine/migrations/0280_path_result.sql"`.
+   It prints the file's name: the old release can read what such a dig starts from, and nothing is lost; go on. It says
+   that there is no such file: run this too, which only reads:
+   `. /root/preview-archive/rNN-names.sh; psqlq "SELECT count(*)||' '||coalesce(string_agg(d.dig_run_id::text, ',' ORDER BY d.dig_run_id), '-') FROM held_copy.dig AS d JOIN held_copy.copy AS c ON c.copy_id = d.copy_id WHERE c.deleted_at IS NULL AND (held_copy.read_round(d.dig_run_id)->>'open')::boolean AND (core.run_has_end_game(c.root_run_id) OR EXISTS (SELECT 1 FROM identity.public_debate_result AS r WHERE r.publication_ref = c.publication_ref))"`.
+   It prints how many digs on somebody's private copy, of a debate with a result, wait, run, or stopped and may still go
+   on, and their ids. `0 -`: go on. Any other number: while people can use the site, ask the owner before WB2; when they
+   cannot, go on, and tell the owner straight after. An error: take it that there are some.
 4. **WB2: the old release serves again.** A gate that is switched off stays off: do not run its `activate` for this. WB2 asks
    the old release whether it needs that gate, and refuses, with nothing changed, when it does ("A gate with a switch of its
    own" says what each reason means). Right after `WB2_DONE`, someone of the team asks one question, to see that the site
@@ -8720,17 +8781,29 @@ ask. (The Team page's "End: cannot be continued" is for a debate that failed.)
   not among the questions shown there. It is there again when the new release serves again, unless the person changed the
   question on that release meanwhile.
 
-**What going back loses.** Two things do not come back by themselves when the new release serves again:
+**What going back loses.** What happens to private copies ("Keep this dig private") depends on the old release's runner
+file, `runner-<old label>.env`, and on whether it holds the line that switches them on (MAIN-SITE.md 5.12):
 
-- *A dig on somebody's private copy of a public debate with a result,* when it waits or runs at the moment of going back:
-  the release before cannot read what such a dig starts from, and ends it as `HELD_COPY_MATERIAL_MALFORMED`. Nothing is
-  written, and it cannot be tried again. Step 3 looks for them. A dig on the public page itself only waits, and the new
-  release finishes it.
+- *It does not hold the line.* So it is on the first way back after the switch-on, because 5.12 writes the lines only
+  into the files of the release that serves then. The old release reads no private copy at all. While it serves, nobody
+  can open or delete their private copy, or keep a new dig private. A dig on a copy is not ended there, and nothing is
+  written onto the copy: it waits. The copies are kept, and can be read again when the new release serves again.
+- *It holds the line, with `true`, and its commit has no `0280_path_result.sql`.* That is so only when somebody switched
+  copies on in a release from before results. The copies can be read. But a dig on a private copy of a public debate
+  with a result, when it waits or runs at the moment of going back, can be lost: the release before cannot read what
+  such a dig starts from, and ends it as `HELD_COPY_MATERIAL_MALFORMED`. Nothing is written, and it cannot be tried
+  again. Step 3 looks for them.
+- *It holds the line, with `true`, and its commit has that file.* So it is on every way back to a release that served
+  when 5.12 was done. That release reads such a dig: nothing is lost, and there is nothing to ask.
+
+A dig on the public page itself only waits, and the new release finishes it. One more thing does not come back by itself
+when the new release serves again:
+
 - *A debate made public while the release before serves:* its page is plain text until a later dig on that page writes the
   answer again, also when the new release is back.
 
-A failed debate that is continued there can lose its last tries: point (g) of "Before the first upload with results". The
-rest is back when the new release serves again: nothing else that is stored is lost.
+A failed or paused debate that is continued there can lose its last tries: point (g) of "Before the first upload with
+results". The rest is back when the new release serves again: nothing else that is stored is lost.
 
 **From a later stage.** A way back from the second stage of this work goes only to a release that holds both of these: an
 answer recorded before never stands for other points, and what is asked anew is charged once (point (i) there).
@@ -9210,10 +9283,10 @@ missing one reads as a restore. `database-roles` on a database 0178 has not reac
 evidence would refuse: stop and ask either way. `legal-date` means a text with a new version
 does not carry the upload day, or a text the live release already carries does not keep its day there: stop, a new
 day needs a new commit ("The legal texts' day", before SB1). The `legal day:` lines say how each text was read.
-The Privacy Policy whose words changed on 24 December 2026 kept version 1.0 and its date, so it stops here with `legal-date`
-when the live release holds the older words: a changed text reads as new. Side by side nothing asks it. Here, ask the owner. The way through is
-`pnpm run legal:redate --date <upload day>`, by a pull request: the number stays 1.0, and the day moves on every text that
-the live release does not hold word for word, the Terms too if they are among them.
+The Terms and the Privacy Policy changed and kept version 1.0 and their date ("Changed texts that stay version 1.0", in the
+same place), so they stop here with `legal-date` when the live release holds the older words: a changed text reads as new.
+Side by side nothing asks it. Here, ask the owner. The way through is `pnpm run legal:redate --date <upload day>`, by a pull
+request: the number stays 1.0, and the day moves on every text that the live release does not hold word for word.
 `open-transactions` names the program that holds the transaction: close it, then PRECHECK again. `release-lock`: run SB4
 again (with the lock full it stops before the release check and names the retired release to archive), then SB15 with
 that label on the owner's yes, then PRECHECK again. Every other subject: stop and ask; it is a reviewed step before any
