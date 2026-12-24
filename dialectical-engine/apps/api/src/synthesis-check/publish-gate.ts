@@ -105,6 +105,8 @@ export function createSynthesisPublishGate(input: Readonly<{
             synthesisText: texts.get(target.answer.answer_version) ?? null,
             deadlineAt
           });
+          // Deleted while it was checked: nothing is written about it and nothing waits for it.
+          if (checked.debateGone === true) return "REMOVED";
           await input.repository.insertResult({
             attemptId: attempt.attemptId, runId: target.runId, answerId: target.answer.answer_id,
             answerVersion: target.answer.answer_version, synthesisOriginVersion,
