@@ -438,6 +438,8 @@ describe("the plan (ask-f2, read-f3)", () => {
     expect(host!.querySelector(".a4StartCard")).not.toBeNull();
     const start = host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
     expect(start.disabled).toBe(true);
+    // The way forward is there: the paths can be asked for, or left to the AIs.
+    expect(host!.querySelector<HTMLButtonElement>(".a4StartBarJust")!.disabled).toBe(false);
     await forceClick(start);
     await sent();
     expect(server.createDebate).not.toHaveBeenCalled();

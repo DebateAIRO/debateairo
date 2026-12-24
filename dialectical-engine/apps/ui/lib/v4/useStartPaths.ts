@@ -233,6 +233,8 @@ export type V4StartPathsInput = Readonly<{
   readingLevel: ReadingLevel;
   box: Readonly<{ line: string; answers: readonly PurposeAnswer[] }>;
   room: StartStepRoom | null;
+  /** The site answered that it has no start step (a `room` that is null may also only be unread). Absent: not known. */
+  noStartStep?: boolean;
   /** The start step whose shares are said, when it is not `room`'s (null: none may be said yet); absent: `room`. */
   shareRoom?: StartStepRoom | null;
   freePlan: boolean;
@@ -761,6 +763,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
   const latest = useRef(input);
   latest.current = input;
   const roomRead = room !== null;
+  const noStartStep = input.noStartStep === true;
   const listsOn = room !== null && room.lists === "ON";
 
   const [reading, setReading] = useState<Reading | null>(null);
@@ -1555,6 +1558,11 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
         runRef.current.goOn = null;
         endNone(runRef.current, "OFF", noneLineOf("OFF"));
       }
+      // Its paths were refused at Start: Back, then Next leaves them, and Start sends the question, as on any site with no start step.
+      if (noStartStep && back && readingRef.current?.phase === "STALE") {
+        stop();
+        setReading(null);
+      }
       return;
     }
     if (back && (readingRef.current?.phase === "STALE" || (readingRef.current?.phase === "NONE" && readingRef.current.noneLine === "BUSY"))) stop();
@@ -1565,7 +1573,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     }
     if (readingRef.current !== null) return;
     begin(questionLine);
-  }, [active, questionLine, listsOn, roomRead, kept, begin, endNone, goOn, stop]);
+  }, [active, questionLine, listsOn, roomRead, noStartStep, kept, begin, endNone, goOn, stop]);
 
   // `online` follows the browser; back online the offline line goes (the list is still missing) and nothing is asked again.
   useEffect(() => {

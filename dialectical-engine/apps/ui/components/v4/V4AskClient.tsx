@@ -1017,6 +1017,7 @@ function V4AskForm({
     // answer, the sentence's assumptions; never `harm`, which the lists and the merge have no place for), read at the press.
     box: { line: boxWords, answers: startPurposeLines()?.answers ?? NO_ANSWERS },
     room: startRoom,
+    noStartStep: ask.room !== null && startRoom === null,
     shareRoom: sharesStep,
     freePlan,
     // Intent first (Task 8): while a Start is pressed (its Undo window, its send), a list written again waits, so the debate starts
@@ -1355,13 +1356,13 @@ function V4AskForm({
   }
 
   /**
-   * Task 76b, rule 2b (read-f3, 4 Nov night): while the plan is unknown (FAILED), a press first reads the room once more, with
-   * "Checking your plan…" on what was pressed and nothing waiting. A read that answers names the plan the press goes on with;
-   * one that fails says "We couldn't check your plan. Try again." and nothing is sent (the coordinator's ruling: a wrong shape
-   * cannot be undone after the send), so null. The next press tries again.
+   * Task 76b, rule 2b (read-f3, 4 Nov night): while the plan is unknown (FAILED, or not read yet on a page loaded on step 2),
+   * a press first reads the room once more, with "Checking your plan…" on what was pressed and nothing waiting. A read that
+   * answers names the plan the press goes on with; one that fails says "We couldn't check your plan. Try again." and nothing is
+   * sent (the coordinator's ruling: a wrong shape cannot be undone after the send), so null. The next press tries again.
    */
   async function planAtPress(press: StartPress): Promise<Readonly<{ free: boolean; room: AskRoom | null; readNow: boolean }> | null> {
-    if (ask.planState !== "FAILED") return { free: freePlan, room: ask.room, readNow: false };
+    if (ask.planState === "KNOWN") return { free: freePlan, room: ask.room, readNow: false };
     setCheckingPlan(press);
     const fresh = await ask.refreshRoom().catch(() => null);
     setCheckingPlan(null);
@@ -1945,13 +1946,15 @@ function V4AskForm({
       if (known.readNow && free && chosenBy === "PERSON" && (plan?.paths.length ?? 0) > PATH_PLAN_LIMITS.freePathsMax) return;
       const menu = start.menu;
       beginPending({
-        press, chosenBy, mode, carryOn: carryOnOffered && carryOn, line, basis: boxWords,
+        press, chosenBy, mode, carryOn: (carryOnOffered || plan !== null) && carryOn, line, basis: boxWords,
         // Design Document v2 (16b; owner answer of 17 Nov 2026): while the sentence is on screen, each assumption left unchanged goes
         // with the answers, marked as assumed; with the person's own words in its place (boxStands), none does.
         // Intent first (plan 2026-12-21, Task 4): the outcome question's own assumed answer always goes while it is unanswered,
         // first among the assumptions, and the reply's `harm` mark rides the lines (never lines of its own).
         purposeLines: startPurposeLines(),
-        handsOver: startRoom !== null,
+        // The paths the page holds go with Start, also before the room was read, or after its reads failed: a site that offers none any more
+        // refuses them (START_PATHS_STALE), and the person is told; they are never left out in silence.
+        handsOver: startRoom !== null || plan !== null,
         topPaths: chosenBy === "AIS" && start.phase === "READY" && menu !== null ? pathPlanFromMenu(menu.menu, start.width, free) : null,
         share: startPathsShareLine(start.sharePercent, free)
       }, stepTwo.current?.querySelector(".a4AskCard") ?? null);
@@ -2528,7 +2531,7 @@ function V4AskForm({
   // a refusal at Start, one line each: not while sentence D says it (read-f17), not while the card says a stale reading or the
   // site's new widest (answer Q8), whose way forward the bar says: how many to untick or link.
   const cardSaysQuota = startRoom !== null && start.phase === "NONE" && start.noneLine === "QUOTA";
-  const stepTwoRefusal = refusal === null || (refusalWaits && waitingShown) || refusalStart === "STALE"
+  const stepTwoRefusal = refusal === null || (refusalWaits && waitingShown) || (refusalStart === "STALE" && startRoom !== null)
     || (refusalStart === "NARROWED" && start.narrowedTo !== null) ? null : <p className="err a4AskRefusal" role="alert"><I.warn /><span>{refusal}</span></p>;
   // Task 76b: a press's own lines, one at a time: the plan still unknown after its read at the press (read-f3; step 1: under
   // the buttons), a declined consent at Start (ask-f8: Task 70b's line, "Show it again" pressing the same button again), and

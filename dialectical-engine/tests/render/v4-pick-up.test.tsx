@@ -606,6 +606,40 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     noAiCall();
   });
 
+  /** Start is refused because one question already waits, and every read of the room from then on fails. */
+  async function refusedForWaiting(): Promise<void> {
+    server.roomAnswer = () => Promise.reject(new Error("SERVER_FAILURE"));
+    server.createDebate.mockRejectedValueOnce(new ContractHttpError("UNPROCESSABLE", 422, "ASK_ALREADY_WAITING", "ASK_ALREADY_WAITING", null,
+      { runRef: "r1", waitsUntil: "2099-01-01T08:00:00.000Z" }));
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    // The page says that one question waits, and holds Start.
+    expect(host!.querySelector("[data-room='ALREADY_WAITING']")).not.toBeNull();
+    expect(startButton().disabled).toBe(true);
+  }
+  /** The page reads the room again when its window gets focus. */
+  async function focusRead(): Promise<void> {
+    const reads = server.roomReads;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await settle();
+    expect(server.roomReads).toBeGreaterThan(reads);
+  }
+
+  it("Start refused because one question already waits, and the room cannot be read after it: the next Start sends the chosen paths and the saved id", async () => {
+    const { paths } = await fourTicked();
+    await refusedForWaiting();
+    // That read fails too, and nothing says any more that a question waits.
+    await focusRead();
+    expect(startButton().disabled).toBe(false);
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    const sent = lane();
+    expect((sent?.startPaths as { paths: unknown[] } | undefined)?.paths).toEqual(paths);
+    expect(sent!.savedQuestionId).toBe(PICKED);
+    expect(sent!.carryOnToReport).toBe(true);
+    noAiCall();
+  });
+
   it("nobody signed in: no room is kept, no start card", async () => {
     gate.session = "OUT";
     gate.refused = true;
@@ -845,6 +879,74 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     expect(window.location.search).toBe("?step=2");
     expect(textCount(RELOAD_LINE)).toBe(0);
     noAiCall();
+  });
+
+  /** The page is loaded again on step 2 of the question the account keeps, with its five paths ticked, whatever the room read does. */
+  async function reloaded(): Promise<unknown[]> {
+    const kept = keptOf();
+    keep(kept);
+    window.history.replaceState({ __NA: true, v4ask: { step: "read", words: Q, savedId: PICKED } }, "", "/debates?step=2");
+    await mount();
+    expect(onStepTwo()).toBe(true);
+    expect(host!.querySelector(".a4StartCard")).toBeNull();
+    expect(startButton().disabled).toBe(false);
+    return [...pathPlanToStartPaths(kept.plan)];
+  }
+  /** One Start, with everything the person chose: the paths (their own among them), the saved id, the depth and the box for the report. */
+  function sentAsChosen(paths: unknown[]): void {
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    const sent = lane();
+    expect((sent?.startPaths as { paths: unknown[] } | undefined)?.paths).toEqual(paths);
+    expect(JSON.stringify(sent)).toContain("Fish in the Danube");
+    expect(sent!.savedQuestionId).toBe(PICKED);
+    expect(sent!.carryOnToReport).toBe(true);
+    expect(server.createDebate.mock.calls[0]![1]).toMatchObject({ depth: 2 });
+    noAiCall();
+  }
+
+  it("Start pressed before the room was read once waits for the plan, then sends the chosen paths at the chosen depth", async () => {
+    const answers: Array<(value: unknown) => void> = [];
+    server.roomAnswer = () => new Promise((answer) => { answers.push(answer); });
+    const paths = await reloaded();
+    await press(startButton());
+    // Whose plan it is was not read yet: sent now, a paid person's thorough debate would go as a free quick look.
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(startButton().textContent).toBe(CATALOG["v4.ask.checkingPlan"]);
+    await act(async () => { for (const answer of answers) answer(room()); });
+    await settle();
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    await settle();
+    sentAsChosen(paths);
+  });
+
+  it("Start pressed after the room could not be read twice, and read at the press, sends the chosen paths", async () => {
+    server.roomAnswer = () => Promise.reject(new Error("SERVER_FAILURE"));
+    const paths = await reloaded();
+    const reads = server.roomReads;
+    expect(reads).toBeGreaterThan(1);
+    server.roomAnswer = () => Promise.resolve(room());
+    await press(startButton());
+    expect(server.roomReads).toBeGreaterThan(reads);
+    sentAsChosen(paths);
+  });
+
+  it("the site offers no paths any more: the server refuses the chosen ones, and the page says what to do", async () => {
+    server.roomAnswer = () => Promise.resolve(room({ start_step: undefined }));
+    server.createDebate.mockRejectedValueOnce(new ContractHttpError("SERVER_FAILURE", 409, "START_PATHS_STALE", "START_PATHS_STALE"));
+    const paths = await reloaded();
+    await press(startButton());
+    sentAsChosen(paths);
+    expect(onStepTwo()).toBe(true);
+    expect([...host!.querySelectorAll("[role='alert']")].map((line) => line.textContent)).toEqual([CATALOG["v4.start.readAgainNeeded"]]);
+    expect(router.push).not.toHaveBeenCalled();
+    // Back, then Next, as it says: this site reads no paths, and Start sends the question.
+    await browserBack();
+    await click(host!.querySelector(".a4AskActions .a4StartBarNext")!);
+    expect(onStepTwo()).toBe(true);
+    expect(startButton().disabled).toBe(false);
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    expect(lane()?.startPaths).toBeUndefined();
   });
 
   it("GONE: step 1 with the entry's words, as Task 76c says", async () => {
