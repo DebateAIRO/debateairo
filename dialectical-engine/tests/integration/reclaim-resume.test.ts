@@ -439,7 +439,7 @@ it("three copies over two uploads: of one call bought three times, the first two
     })(pool);
     const lapse = () => pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`, [debate.workItemId]);
     const releases = ["the release before last", "the release before"].map((seal) => (request: ProviderCallRequest): ProviderCallRequest => ({ ...olderReleaseWording(request),
-      contractHash: seal, packet: { ...request.packet, messages: request.packet.messages.map((message, at) => at === 0 ? { ...message, content: `${seal}\n${message.content}` } : message) } }));
+      contractHash: seal, packet: Object.assign({}, request.packet, { messages: request.packet.messages.map((message, at) => at === 0 ? { ...message, content: `${seal}\n${message.content}` } : message) }) }));
     for (const reword of releases) {
       const copy = await composedPathsRunner(harness, debate, { ...options, pathResults: losing, reword });
       await expect(copy.composed.runner.executeWorkItem(debate.workItemId)).rejects.toMatchObject({ code: "RUNNER_CLAIM_LOST" });
