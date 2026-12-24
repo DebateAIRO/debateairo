@@ -12,6 +12,7 @@ export * from "./failed-tasks.js";
 import { FinishedMailRequestSchema, FinishedMailResponseSchema } from "./failed-tasks.js";
 // The door to a failed task's content and the team alarms (0258), on the Team page.
 export * from "./failed-task-door.js";
+export * from "./right-now.js";
 import { z } from "zod";
 import { QuestionLanguageChoiceSchema, QuestionLanguageOfferSchema, SiteLanguageSchema, type QuestionLanguageOffer } from "./question-language.js";
 export * from "./question-language.js";

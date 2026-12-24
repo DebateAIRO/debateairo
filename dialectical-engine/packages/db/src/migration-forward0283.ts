@@ -14,7 +14,7 @@ const NAME = "0283_waiting_for_ais.sql";
 const VERSION = "waiting-for-ais-forward0283-v1";
 const MANIFEST_PATH = "lineage/waiting-for-ais-forward0283.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0281_public_debate_result.sql";
+const PREVIOUS = "0282_right_now_counts.sql";
 const TABLES = ["core.run_ais_wait", "core.run_line_return", "core.run_line_restart"] as const;
 const VIEWS = ["core.run_in_line_v"] as const;
 /** The functions the step creates, digested whole (owner, definer, settings, volatility, body and ACL). */

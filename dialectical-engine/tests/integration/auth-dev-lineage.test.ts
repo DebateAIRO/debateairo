@@ -6,7 +6,7 @@ import { createPool,migrate,type MigrateReport } from '@debateai/db';
 import { loadMigrationPlan } from '../../packages/db/src/migration-lineage.js';
 import type {PoolClient} from 'pg';
 import { startTestDatabase, type TestDatabase } from '../support/testDatabase.js';
-import { wholeChainLimit } from '../support/whole-chain-limit.js';
+import { stopAfterATimeout,wholeChainLimit } from '../support/whole-chain-limit.js';
 
 const installedNames = JSON.parse(await readFile(new URL('../fixtures/auth106-ledger-names.json',import.meta.url),'utf8')) as string[];
 const devNames = JSON.parse(await readFile(new URL('../fixtures/dev95-ledger-names.json',import.meta.url),'utf8')) as string[];
@@ -18,6 +18,7 @@ const hashes:Readonly<Record<string,string>>={
 };
 let db:TestDatabase|undefined;
 afterAll(async()=>db?.stop());
+stopAfterATimeout();
 async function seedInstalled106(target:TestDatabase):Promise<void>{
  expect(installedNames).toHaveLength(106);
  await target.pool.query('CREATE TABLE public.debateai_schema_migration(name text PRIMARY KEY, applied_at timestamptz NOT NULL)');

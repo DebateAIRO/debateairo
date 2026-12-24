@@ -5600,16 +5600,70 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
-  it("chains a debate or dig that waits for AIs 0283 after 0281 as an expand step of three tables, one view and eight functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains the counts of each minute 0282 after 0281 as an expand step of new objects only, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0282_right_now_counts.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0281_public_debate_result.sql", "0282_right_now_counts.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/right-now-counts-forward0282.json")).toString("utf8"))).toEqual({
+      version: "right-now-counts-forward0282-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0281_public_debate_result.sql", manifestSha256: sha256(await bytesOf("lineage/public-debate-result-forward0281.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0282_right_now_counts.sql", sha256: sha256(await bytesOf("0282_right_now_counts.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/right-now-counts-forward0282.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Five tables and seven functions, every one new in this step; nothing dropped, no earlier object changed, no trigger on one.
+    const TABLES = ["core.right_now_minute", "core.right_now_waiting", "core.right_now_gate", "core.right_now_calls", "core.right_now_mail"];
+    const FUNCTIONS = ["core.right_now_measure", "core.right_now_usual", "core.right_now_record", "core.right_now_mail_step", "core.right_now_retire",
+      "core.right_now_read_internal", "staff.read_right_now"];
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect([...statements.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) /gmu)].map((match) => match[1])).toEqual(TABLES);
+    expect([...statements.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1])).toEqual(FUNCTIONS);
+    expect(statements).not.toMatch(/\bCREATE (?:OR REPLACE )?(?:TRIGGER|POLICY|VIEW|SCHEMA|ROLE)\b|\bDROP\b|\bALTER TABLE\b|\bbilling\.|\bEXECUTE format\b/u);
+    for (const [, on] of statements.matchAll(/^CREATE (?:UNIQUE )?INDEX IF NOT EXISTS \w+\s+ON ([a-z_.]+)/gmu)) expect(TABLES).toContain(on);
+    for (const [, into] of statements.matchAll(/\b(?:INSERT INTO|DELETE FROM|UPDATE) ([a-z_]+\.[a-z_]+)/gu)) expect(TABLES, into).toContain(into);
+    for (const earlier of plan.forwardChain.slice(0, at)) for (const name of [...TABLES, ...FUNCTIONS]) expect(earlier.sql.includes(name), `${earlier.name} ${name}`).toBe(false);
+    const loader = await readFile(new URL("migration-forward0282.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0281_public_debate_result.sql";');
+    for (const name of [...TABLES, ...FUNCTIONS]) expect(loader, name).toContain(name);
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const section = readme.slice(readme.indexOf("## The counts of each minute (0282)"));
+    expect(section.startsWith("## The counts of each minute (0282)")).toBe(true);
+    for (const needle of ["0281", "public-debate-result-forward0281.json", "0282_right_now_counts.sql", "right-now-counts-forward0282.json", "packages/db/src/migration-forward0282.ts",
+      "MIGRATION_FORWARD0282_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256",
+      "migration.sha256", "renumber", "amendsPostconditionsOf", ...TABLES, ...FUNCTIONS, "RIGHT_NOW_OWNER_UNABLE", "RIGHT_NOW_CONTRACT", "debateai_rls_all_accounts",
+      "debateai_billing_runtime", "30 days", "tests/architecture/right-now-counts-content-free.test.ts", "tests/integration/right-now-counts-0282.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and the counts of each minute \(0282, below\) the one hundred and seventieth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0282_right_now_counts.sql") {
+      expect(flat).toContain("(0282, below) the one hundred and seventieth. A step is added");
+      for (const needle of ["(after 0282: 0282, `right-now-counts-forward0282.json`, and", "0131 to 0282 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
+  it("chains a debate or dig that waits for AIs 0283 after 0282 as an expand step of three tables, one view and eight functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     const at = names.indexOf("0283_waiting_for_ais.sql");
-    expect(names.slice(at - 1, at + 1)).toEqual(["0281_public_debate_result.sql", "0283_waiting_for_ais.sql"]);
+    expect(names.slice(at - 1, at + 1)).toEqual(["0282_right_now_counts.sql", "0283_waiting_for_ais.sql"]);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
     expect(JSON.parse((await bytesOf("lineage/waiting-for-ais-forward0283.json")).toString("utf8"))).toEqual({
       version: "waiting-for-ais-forward0283-v1",
       baseRecipeSha256: plan.recipeSha256,
-      previous: { name: "0281_public_debate_result.sql", manifestSha256: sha256(await bytesOf("lineage/public-debate-result-forward0281.json")),
+      previous: { name: "0282_right_now_counts.sql", manifestSha256: sha256(await bytesOf("lineage/right-now-counts-forward0282.json")),
         verifierSha256: previous.verifierSha256 },
       migration: { name: "0283_waiting_for_ais.sql", sha256: sha256(await bytesOf("0283_waiting_for_ais.sql")) },
       verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
@@ -5640,24 +5694,25 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
       .toBe(viewOf((await bytesOf("0123_side_by_side_releases.sql")).toString("utf8"), "core.run_waiting_v"));
     for (const name of names.slice(0, at)) {
       const earlier = (await bytesOf(name)).toString("utf8");
-      for (const object of added) expect(earlier, `${name} ${object}`).not.toContain(object);
+      // 0282 looks up core.run_waits_for_ais by name before this step brings it; no earlier step makes any of them.
+      for (const object of added) if (!(name === "0282_right_now_counts.sql" && object === "core.run_waits_for_ais")) expect(earlier, `${name} ${object}`).not.toContain(object);
     }
     const loader = await readFile(new URL("migration-forward0283.ts", DB_SOURCE), "utf8");
-    expect(loader).toContain('const PREVIOUS = "0281_public_debate_result.sql";');
+    expect(loader).toContain('const PREVIOUS = "0282_right_now_counts.sql";');
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
     const heading = "## A debate or dig that waits for AIs (0283)";
     const section = readme.slice(readme.indexOf(heading));
     expect(section.startsWith(heading)).toBe(true);
-    for (const needle of ["0281", "public-debate-result-forward0281.json", "0283_waiting_for_ais.sql", "waiting-for-ais-forward0283.json",
+    for (const needle of ["0282", "right-now-counts-forward0282.json", "0283_waiting_for_ais.sql", "waiting-for-ais-forward0283.json",
       "packages/db/src/migration-forward0283.ts", "MIGRATION_FORWARD0283_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
       "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf",
       ...added, "WAITING_FOR_AIS_0283_DRIFT", "tests/integration/waiting-for-ais-0283.test.ts"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/and a debate or dig that waits for AIs \(0283, below\) the one hundred and seventieth[.,]/u);
+    expect(flat).toMatch(/and a debate or dig that waits for AIs \(0283, below\) the one hundred and seventy-first[.,]/u);
     // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
     if (names.at(-1) === "0283_waiting_for_ais.sql") {
-      expect(flat).toContain("(0283, below) the one hundred and seventieth. A step is added");
+      expect(flat).toContain("(0283, below) the one hundred and seventy-first. A step is added");
       for (const needle of ["(after 0283: 0283, `waiting-for-ais-forward0283.json`, and", "0131 to 0283 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
