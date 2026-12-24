@@ -204,7 +204,9 @@ function timedClient(client: ContractClient) {
   const started = performance.now();
   const marks: { cutMs: number | null; cardMs: number | null } = { cutMs: null, cardMs: null };
   const since = (): number => performance.now() - started;
-  const timed: Pick<ContractClient, "startPathLists" | "startPathMerge"> = {
+  const timed: Pick<ContractClient, "startPathCheck" | "startPathLists" | "startPathMerge"> = {
+    // Intent first (Task 6): the check at Next, its own call, before the lists.
+    startPathCheck: (request, onEvent, signal) => client.startPathCheck(request, onEvent, signal),
     startPathLists: (request, onEvent, signal) => client.startPathLists(request, (event: StartListsEvent) => {
       if (event.event === "cut") marks.cutMs ??= since();
       onEvent(event);

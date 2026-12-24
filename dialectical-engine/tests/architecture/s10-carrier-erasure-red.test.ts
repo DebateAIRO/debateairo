@@ -225,6 +225,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // ROOT run key inside withRunContentLease.
       // W4-3 (0141): a set of suggestions sealed under the run that paid, inside withRunContentLease.
       "apps/runner/src/dig-suggestions-step.ts",
+      // The end game: a page the answer builds on is named by its address, its sealed web row opened under the debate's own key inside
+      // withRunContentLease (pageLinkReaderOf).
+      "apps/runner/src/end-game.ts",
       // 0256: a dig kept on a person's private copy: its own paths, its line's rows and the copy's main-answer versions sealed under the
       // dig's key, and the copy's rows and what Start sealed for it opened under the key of the dig that wrote each, inside withRunContentLease.
       "apps/runner/src/held-copy-dig.ts",
@@ -330,6 +333,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // Every check of the runner, held to its gate's count: sent, sent once more, or refused before anything is sent. It opens no lease and
       // reads no content.
       "apps/runner/src/checks-spare-gates.ts",
+      // The end game: its writer, checker and attackers are called through the gateway the paths' serve step hands it (the run's leased
+      // gateway, replaying the main answer's own record), on the served lane, naming the run; the pages it builds on are opened above.
+      "apps/runner/src/end-game.ts",
       "apps/runner/src/index.ts",
       // W5-1: the closing sends each answer, story and check call through the configured member's gateway (or the replay
       // book over it), naming the investigation's root run. It reads no content itself; its sources and its seal open and

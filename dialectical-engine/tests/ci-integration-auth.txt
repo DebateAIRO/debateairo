@@ -394,6 +394,29 @@ tests/integration/live-line-http.test.ts
 tests/integration/before-start-link-0277.test.ts
 # Deletes by debate (0278): the index is there, valid and on its table, and 0277's question of when a debate was deleted searches it.
 tests/integration/private-erasure-audit-binding-run-0278.test.ts
+# The end game kept beside a debate's answer (0280): its sealed parts written once under the debate's key and bound to their names, read by
+# the runner alone, gone with the debate's key; the debate's own count of its tries.
+tests/integration/path-results-repository.test.ts
+# The end game as the owner reads it (0280): always the structure of exactly the version whose text is served, the advice line where there
+# is none, nothing to a stranger or after an erasure, and whether the answer is being written or checked.
+tests/integration/end-game-serve-database.test.ts
+# The end game on a public page (0281): the pieces kept beside the page's copies, who may write, read and delete them; and, with the
+# publication's own rules, what an account's erasure does to them.
+tests/integration/public-debate-result-0281.test.ts
+tests/integration/s8-publication-database.test.ts
+# A visitor's dig on a public page, and a dig on a person's private copy of one, writing the debate's whole answer again: who may read
+# what, a page staff changed, a second try. On real migrations behind stand-in vendors (no network, no keys).
+tests/integration/public-dig-end-game.test.ts
+# The end game of whole debates, on real migrations behind stand-in gates (no network, no keys): written, checked, attacked and repaired,
+# stopped and tried again, its last try, who pays; through the ask's own door; within one company; and stopped because one company was
+# left, then continued; and the digs that move it on. About 95, 50, 16, 20 and 40 s alone on the Mac.
+tests/integration/v2-paths-run.test.ts
+tests/integration/v2-paths-dig-run.test.ts
+tests/integration/one-company-result-door.test.ts
+tests/integration/one-company-run.test.ts
+tests/integration/one-company-later-continue.test.ts
+# Reports and main-answer updates of a path debate, behind the same stand-ins. About 20 s alone on the Mac.
+tests/integration/v2-paths-report.test.ts
 # A copy of a debate that ended while its work was still finishing: a graph write between its inserts and its last check fails
 # that check at once and rolls back, so the next writer gets the run's lock; work that ends or starts later uses a lease of its own.
 tests/integration/aborted-copy-graph-write.test.ts

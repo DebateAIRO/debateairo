@@ -8,9 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
-import { AnswerSchema, ModerationStatementsSchema, PublicDebateSchema, StoryBodySchema, publicAddedPathRefOf, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate, type DigPick } from "@debateai/contract";
+import { AnswerSchema, NotebookSchema, PublicAdvicePieceSchema, PublicEndGamePieceSchema, publicAdvicePieceOf, ModerationStatementsSchema, endGamePlainTexts, PublicDebateSchema, StoryBodySchema, publicAddedPathRefOf, type Answer, type ModerationGround, type ModerationSource, type PathId, type PublicDebate, type DigPick } from "@debateai/contract";
 import {
-  ContentCipher, encrypt, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, generateVerificationToken, hashToken, loadKek, type RunContentKeyStore
+  ContentCipher, encrypt, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, generateVerificationToken, hashToken, loadKek, type CryptoEnvelope, type RunContentKeyStore
 } from "../../packages/crypto/src/index.js";
 import {
   MAIN_ANSWER_UPDATE_CARRIER, PATH_REWRITE_CARRIER, PUBLIC_MATERIAL_CARRIER, PUBLIC_REPORT_CARRIER, RUN_PURPOSE_LINES_CARRIER, PostgresTreeUpdateRunnerRepository, encryptAttestedContentForRun, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository,
@@ -36,17 +36,19 @@ import type { PublicationContentCheck } from "../../apps/api/src/publication-che
 import { createPublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
 import { createPartJudgeStub } from "../support/hs-s02-judge-stub.js";
 import { contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, createPreviewPublicationJudgeTransport } from "../../apps/api/src/publication-check/gate-transport.js";
-import { PostgresPublicationApplication, type FreeEndCheck } from "../../apps/api/src/publications.js";
+import { PostgresPublicationApplication, type FreeEndCheck, type PublicPageReader } from "../../apps/api/src/publications.js";
+import { withPublicReports } from "../../apps/api/src/investigation-report.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { readAlreadyInvestigated } from "../../apps/runner/src/investigation-digest.js";
 import { readRunReceiptOneCompany } from "../../apps/api/src/web-researched.js";
-import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicMaterialOf, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
+import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, publicPageSweepMemory, textPiecesOf, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicMaterialOf, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
 import { pageSuggestionsByIdOf, publicDigStartDecision } from "../../apps/api/src/question-check/typed-texts.js";
 import { digPathsForStore } from "../../apps/runner/src/path-rewrite-sources.js";
 import { GraphRepository } from "@debateai/graph";
 import { LedgerRepository } from "@debateai/ledger";
-import { PostgresPathResultsRepository } from "@debateai/db";
+import { PATH_RESULT_CARRIERS, PostgresPathResultsRepository, endGamePartOf, notebookPartOf } from "@debateai/db";
 import { outcomeFixture } from "../support/branchesFixture.js";
+import { PUBLIC_SETTLED, endGameAnswer, endGameReply, publicEndGame, textsOfEndGame } from "../support/public-end-game-fixture.js";
 import { judgeCallValue } from "../../apps/api/src/publication-check/verdict.js";
 import { createSynthesisPublishGate } from "../../apps/api/src/synthesis-check/publish-gate.js";
 import { createSynthesisAnswerAccess } from "../../apps/api/src/synthesis-check/hold.js";
@@ -285,6 +287,9 @@ function vendors(script: Script = {}) {
         : isChecker(packet) && script.rewriteCheckUnusable?.() === true ? "not json"
         : isChecker(packet) && script.rewriteCheckObjects?.() === true ? OBJECTION
         : /^(?:report\.answer-check|answer-update-check)/u.test(contract) && script.answerCheckUnusable?.() === true ? "not json"
+        : contract === "end-game.check.v1" ? JSON.stringify({ gaps: [] })
+        // A dig on a page with an end game has the whole answer written again.
+        : contract === "end-game.write.after-dig.v1" ? endGameReply(fieldsOf(packet).get("notebook")!, `Version ${String(++texts)}`)
         : contract.includes("check") || isChecker(packet) ? SATISFIED
         : contract.startsWith("report.") ? JSON.stringify({ segments: [{ text: `The whole debate now points to version ${String(++texts)}.`, rests_on: [] }] })
         // The main-answer update's own writer: the answer, and what moved in it.
@@ -348,7 +353,7 @@ function asTheGateTakesIt(executed: readonly PreviewBudgetExecution[]): void {
 const PIECE_VERSION = 7;
 const versionsOf = async (sql: string, params: readonly unknown[]): Promise<number[]> =>
   (await database.pool.query<{ settings_version: string | null }>(sql, [...params])).rows.map((row) => Number(row.settings_version));
-function application(over: Partial<NonNullable<ConstructorParameters<typeof PostgresPublicationApplication>[7]>> = {}): PostgresPublicationApplication {
+function application(over: Partial<PublicPageReader> = {}): PostgresPublicationApplication {
   const hasher = { hash: () => "sha256:0" } as never;
   // The published run's one-company fact, read as main.ts wires it (the API's receipt read; this login stands for it here).
   const releases = { ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null, readRunOneCompany: (runId: string) => readRunReceiptOneCompany(api, runId) };
@@ -358,9 +363,31 @@ function application(over: Partial<NonNullable<ConstructorParameters<typeof Post
     readReportOutcomes: (ref) => new PostgresPublicPageRepository(api).readReportOutcomes(ref),
     readOverlay: (ref) => new PostgresPublicReviewRepository(api).readOverlay(ref),
     isHeld: (ref) => new PostgresPublicReviewRepository(api).isHeld(ref),
+    // Migration 0281, as main.ts wires it: the pieces beside the page's copies, and whether its first debate had an end game.
+    readResult: (ref) => new PostgresPublicPageRepository(api).readResult(ref),
+    recordResult: (ref, ownerRef, first, advice) => new PostgresPublicPageRepository(api).recordResult(ref, ownerRef, first, advice),
+    runHasEndGame: (runId) => new PostgresPublicPageRepository(api).runHasEndGame(runId),
     ...over
-  });
+  }, undefined, { readEndGame: (runId, version) => new PostgresPathResultsRepository(api).readEndGame(runId, version),
+    runHasEndGame: (runId) => new PostgresPublicPageRepository(api).runHasEndGame(runId) });
 }
+/** 0281: the pieces written beside a published debate's first copy, as the publish writes them (the API's system login holds the marker). */
+async function recordPagePieces(debate: Readonly<{ ref: string; root: string }>, ownerRef: string): Promise<void> {
+  const [first, advice] = await application().withReviewKey(debate.ref, debate.root, (cipher) => [cipher.encrypt({ v: 1, end_game: publicEndGame(), settled: {},
+    notebook: { v: 1, entries: [], rests_on: [], written: null } }), cipher.encrypt(publicAdvicePieceOf(false))] as const);
+  expect(await new PostgresPublicPageRepository(api).recordResult(debate.ref, ownerRef, first, advice)).toBe("RECORDED");
+}
+/** Each stored piece of a page, by its name in the clear. */
+const storedPiecesOf = async (ref: string): Promise<ReadonlyMap<string, CryptoEnvelope>> => new Map((await database.pool.query<{ piece: string; content_ciphertext: CryptoEnvelope }>(
+  "SELECT piece,content_ciphertext FROM identity.public_debate_result WHERE publication_ref=$1 ORDER BY piece", [ref])).rows.map((row) => [row.piece, row.content_ciphertext]));
+/** The page's sweep's end-game reads and writer, as main.ts wires them. */
+const sweepEndGames = () => ({
+  readEndGame: (runId: string, version: string) => new PostgresPathResultsRepository(api).readEndGame(runId, version),
+  readNotebook: (runId: string, version: string) => new PostgresPathResultsRepository(api).readNotebook(runId, version),
+  recordPiece: (ref: string, updateId: string, content: CryptoEnvelope) => new PostgresPublicPageRepository(api).recordUpdateResult(ref, updateId, content),
+  changedByReview: async (ref: string) => (await new PostgresPublicReviewRepository(api).readOverlay(ref))?.changed === true,
+  nodeIdsOf: async (ref: string) => (await application().readPublicDebate(ref, { withOneCompany: false }))?.answer.nodes?.map((node) => node.node_id) ?? null
+});
 /** Each page copy's counts, as main.ts reads them: the published debate and the copy's dig, on the sweep's own login. */
 const pageCounts = async ({ publicationRef, digRunId }: Readonly<{ publicationRef: string; digRunId: string }>) => {
   const publication = await application().readPublicationRun(publicationRef);
@@ -368,7 +395,7 @@ const pageCounts = async ({ publicationRef, digRunId }: Readonly<{ publicationRe
 };
 async function pageSweep(check: PublicationContentCheck = allowEverything, extra: Partial<Parameters<typeof sweepPublicPage>[0]> = {}) {
   return sweepPublicPage({ pool: api, page: new PostgresPublicPageRepository(api), contributions: new PostgresPublicDebateRunnerRepository(api), tree: new PostgresPublicTreeRepository(api), contentCheck: check, reportContentCheck: check,
-    pageCounts, ...extra, withPublicationKey: (ref, use) => application().withPublicationKey(ref, use) });
+    pageCounts, endGames: sweepEndGames(), ...extra, withPublicationKey: (ref, use) => application().withPublicationKey(ref, use) });
 }
 /** Every look these tests take at a public page is held against the mark an open page is told by (0276). */
 const liveMarks = watchLiveMarks({ pool: () => api, read: (ref) => application().readPublicDebate(ref), held: (ref) => new PostgresPublicReviewRepository(api).isHeld(ref) });
@@ -485,7 +512,7 @@ async function dig(digger: StoryEncryptedOwner, target: Readonly<{ ref: string; 
   const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: target.position, parentRunId: parent, publicationRef: target.ref, places: [`path:${target.position}`], mode: "quick",
     picks: picks.map((text) => ({ kind: "OWN_VIEW" as const, suggestion_id: null, place: `path:${target.position}`, text })) };
   const joined = await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api),
-    readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined, ...(startDecision === undefined ? {} : { startDecision }) });
+    readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), log: () => undefined, ...(startDecision === undefined ? {} : { startDecision }) });
   expect(joined).toBe("JOINED");
   const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
   expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
@@ -513,7 +540,7 @@ async function cardDigOf(digger: StoryEncryptedOwner, debate: Readonly<{ ref: st
   const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: publicAddedPathRefOf(place)!, parentRunId: parent, publicationRef: debate.ref,
     places: [place], mode: "quick", picks: [], card: { place, text } };
   expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
-    contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined })).toBe("JOINED");
+    contributions: new PostgresPublicDebateRepository(api), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), log: () => undefined })).toBe("JOINED");
   const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
   expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
   return run;
@@ -736,6 +763,8 @@ describe("a stranger's dig on a public debate", () => {
     expect(main.history.slice(0, before).every((version) => version.one_company === undefined)).toBe(true);
     expect(main.history.slice(before).every((version) => version.one_company === true)).toBe(true);
     expect(main.current).toMatchObject({ one_company: true });
+    // Whose dig wrote each version (the real query): the owner's own.
+    expect([main.current, ...main.history].map((version) => version!.dug_by)).toEqual(Array(main.history.length + 1).fill("OWNER"));
   });
 
   // A visitor's dig on the owner's public page writes versions of the owner's main answer too, though the owner's request cannot see the
@@ -762,6 +791,9 @@ describe("a stranger's dig on a public debate", () => {
       expect(main.current, String(outside)).toMatchObject({ one_company: true });
       expect(JSON.stringify(read)).not.toContain(dansDig);
       expect(JSON.stringify(read)).not.toContain(evesDig);
+      // Whose dig wrote each version: two visitors', and neither is named.
+      expect([main.current, ...main.history].map((version) => version!.dug_by), String(outside)).toEqual(Array(main.history.length + 1).fill("VISITOR"));
+      for (const visitor of [dan, eve]) expect(JSON.stringify(read)).not.toContain(visitor.ownerRef);
     }
     // Outside a request (the report mail's path) the reader's login sees every run, so the first read's owner key is what sends the
     // visitors' runs to the second read: one more statement, naming exactly the versions' runs that are not Ana's, and answering only
@@ -789,6 +821,19 @@ describe("a stranger's dig on a public debate", () => {
     const row = (await application().list(100, 0)).items.find((item) => item.public_ref === debate.ref);
     expect(row).toMatchObject({ main_answer_one_company: true });
     expect(row).not.toHaveProperty("one_company");
+    // The owner digs too, and then Dan's account goes: each version says whose it was, and Dan's says nothing.
+    await ownDig(ana, debate.root, debate.position, vendors());
+    const seqs = (await database.pool.query<{ answer_seq: number; trigger_run_id: string }>("SELECT answer_seq, trigger_run_id FROM identity.main_answer_update WHERE run_id=$1", [debate.root])).rows;
+    const wroteOf = (seq: number) => seqs.find((row) => row.answer_seq === seq)!.trigger_run_id;
+    const saysOf = (gone: boolean) => (run: string) => (run === evesDig ? "VISITOR" : run === dansDig ? gone ? undefined : "VISITOR" : "OWNER");
+    const said = async (outside: boolean) => (await ownersAnswer(ana, debate.root, outside)).main_answer!.history.map((version) => [version.version, version.dug_by]);
+    const expected = (gone: boolean) => [...seqs].map((row) => row.answer_seq).sort((a, b) => a - b).map((seq) => [seq, saysOf(gone)(wroteOf(seq))]);
+    for (const outside of [false, true]) expect(await said(outside), String(outside)).toEqual(expected(false));
+    expect(expected(false).map(([, who]) => who)).toEqual(expect.arrayContaining(["OWNER", "VISITOR"]));
+    await seeded([["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)", [dansDig]]]);
+    for (const forget of ["forget_erased_debate_public", "forget_erased_debate_tree_updates", "forget_erased_debate_public_tree"]) await erasure.query(`SELECT identity.${forget}($1)`, [dansDig]);
+    await database.pool.query('DELETE FROM identity."user" WHERE user_id=$1', [dan.userId]);
+    for (const outside of [false, true]) expect(await said(outside), `gone ${String(outside)}`).toEqual(expected(true));
   });
 
   it("0260: a dig's own rewrite whose checker could never be asked is served marked; the one check still reads it, and the page shows it with the line", async () => {
@@ -1123,7 +1168,7 @@ describe("a Thorough dig on a public debate searches as Thorough", () => {
       places: [`path:${debate.position}`], mode: "thorough",
       picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: `path:${debate.position}`, text: "Tourists keep the ferries full all year." }] };
     expect(await joinPublicDigAtStart({ ownerRef: dan.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
-      contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined })).toBe("JOINED");
+      contributions: new PostgresPublicDebateRepository(api), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), log: () => undefined })).toBe("JOINED");
     const read = await postgresWebStepRunReaders(runner).dig(run);
     expect(read?.picks.map((pick) => pick.text)).toEqual(["Tourists keep the ferries full all year."]);
     // No member row holds a public dig's mode: the reader says so, and never guesses Quick for a Thorough dig.
@@ -1183,7 +1228,7 @@ describe("a dig on a card under the main question adds one path to the public de
     const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: publicAddedPathRefOf(place)!, parentRunId: parent, publicationRef: debate.ref,
       places: [place], mode: "quick", picks, ...(card === undefined ? {} : { card: { place, text: card } }) };
     expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
-      contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined })).toBe("JOINED");
+      contributions: new PostgresPublicDebateRepository(api), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), log: () => undefined })).toBe("JOINED");
     await settledDig(run, world);
     return run;
   }
@@ -1298,7 +1343,7 @@ describe("a dig on a card under the main question adds one path to the public de
     world.digResult.still_open = NEWER;
     const run = await createEncryptedStoryRun(database.pool, eve, "Does the summer peak last past the season?");
     expect(await joinPublicDigAtStart({ ownerRef: eve.ownerRef, childRunId: run, admission: admitted as Extract<PublicDigAdmission, { kind: "ADMIT" }>, now: new Date(),
-      pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
+      pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref),
       log: () => undefined })).toBe("JOINED");
     await settledDig(run, world);
     await settleAll(world);
@@ -1398,6 +1443,7 @@ function routeFor(people: readonly StoryEncryptedOwner[], debate: Readonly<{ roo
   const route = buildApi({ application: app, sessions: testSessionApplication([...identities.values()]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never,
     questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
     publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref, read) => pages.readPublicDebate(ref, read),
+      readPublicPageForDig: (ref, read) => pages.readPublicPageForDig(ref, undefined, read),
       readPageMark: marks } });
   const ask = (who: StoryEncryptedOwner, parent: Parameters<typeof askWith>[0]) => route.inject({ method: "POST", url: "/v1/asks",
     headers: testSessionHeaders(identities.get(who.ownerRef)!, true), payload: askWith(parent) });
@@ -1523,10 +1569,10 @@ describe("a dig on a card under the main question, through the asks route", () =
       const debate = await publishedDebate(ana, { objections: [OBJECTION] });
       let accepted = false;
       const pages = application();
-      const readPage = pages.readPublicDebate.bind(pages);
-      pages.readPublicDebate = async (...asked) => {
+      const readPage = pages.readPublicPageForDig.bind(pages);
+      pages.readPublicPageForDig = async (...asked) => {
         const read = await readPage(...asked);
-        return accepted && read !== null ? { ...read, answer: { ...read.answer, residual_objections: [] } } : read;
+        return accepted && read !== null ? { ...read, debate: { ...read.debate, answer: { ...read.debate.answer, residual_objections: [] } } } : read;
       };
       const { route, ask } = routeFor([ana, eve], debate, ana, async () => { accepted = true; }, pages);
       const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -1992,6 +2038,7 @@ describe("a public debate whose owner leaves stays open to everyone's digs and r
     const http = buildApi({ application: app, sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never,
       questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
       publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
+        readPublicPageForDig: (ref) => application().readPublicPageForDig(ref),
         ...(ownReportCarrier === undefined ? {} : { ownReportCarrier }) } });
     return { http, identity };
   }
@@ -3250,6 +3297,41 @@ describe("a debate already public when the end-of-debate check asks for its dele
     expect(await checks().removalNoticeExists(author.ownerRef)).toBe(true);
   });
 
+  it("0281: its pieces go with it, the advice flag too: never shown once it comes down, and no row's envelope opens once the erasure destroyed the publication's key", async () => {
+    const author = await account();
+    const { root, ref } = await publishedDebate(author);
+    await recordPagePieces({ ref, root }, author.ownerRef);
+    const stored = await storedPiecesOf(ref);
+    expect([...stored.keys()]).toEqual(["advice", "first"]);
+    // Each row is sealed under this publication's own key, the key the erasure's cleanup destroys.
+    for (const envelope of stored.values()) expect(envelope.keyId).toBe(`publication-snapshot:${ref}:v1`);
+    expect(await verdict(root, 1, DELETE)).toBe("INSERTED");
+    const lines: string[] = [];
+    expect(await outcomesFor(lines, root)).toEqual([{ runId: root, outcome: "TAKEN_DOWN" }]);
+    expect(await new PostgresPublicPageRepository(api).readResult(ref)).toEqual([]);
+    expect(await outcomesFor(lines, root)).toEqual([{ runId: root, outcome: "CONTENDED" }]);
+    expect(await keyCleanup()).toBeGreaterThanOrEqual(1);
+    // The erasure itself: its cleanup (the publications its prepare names, from the run's snapshots) destroys this publication's key too.
+    const destroyed: string[] = [];
+    const watched = { destroy: async (publicationRef: string) => { destroyed.push(publicationRef); return publicationCipher.destroy(publicationRef); },
+      exists: (publicationRef: string) => publicationCipher.exists(publicationRef) };
+    const erased = await new SynthesisCheckErasureCoordinator(new PostgresSynthesisCheckErasureRepository(erasure), runKeys, watched as never,
+      (line) => lines.push(line), new PostgresCheckDeletedPublicPageRepository(api)).reconcile(100);
+    expect(erased.filter((outcome) => outcome.runId === root)).toEqual([{ runId: root, outcome: "CLEANED" }]);
+    expect(destroyed).toContain(ref);
+    expect((await database.pool.query("SELECT 1 FROM serve.private_run_erasure_tombstone WHERE run_id=$1", [root])).rowCount).toBe(1);
+    // Never shown, and what is left of the rows cannot be opened: the key is gone.
+    expect(await new PostgresPublicPageRepository(api).readResult(ref)).toEqual([]);
+    expect(await application().readPublicDebate(ref)).toBeNull();
+    expect(await publicationCipher.exists(ref)).toBe(false);
+    for (const [piece, envelope] of stored) {
+      await expect((async () => {
+        const opened = await publicationCipher.open(ref, root);
+        try { return opened.decrypt((await storedPiecesOf(ref)).get(piece) ?? envelope); } finally { opened.close(); }
+      })(), piece).rejects.toBeDefined();
+    }
+  });
+
   it("only a final deletion verdict takes a page down: never a flag that needs a staff approval, an unavailable answer or one that came too late", async () => {
     const author = await account();
     const [flagged, unavailable, late] = [await publishedDebate(author), await publishedDebate(author), await publishedDebate(author)];
@@ -3446,7 +3528,8 @@ describe("over HTTP", () => {
       session: { ...base.authenticated.session, session_id: ana.sessionId, asker_id: `owner:${ana.ownerRef}` } } };
     const app = { submit, withContentLease: <T>(_id: string, use: () => Promise<T>) => use() } as unknown as ApiOptions["application"];
     const api2 = buildApi({ application: app, sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
-      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref) },
+      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
+        readPublicPageForDig: (ref) => application().readPublicPageForDig(ref) },
       ...(askRoom === undefined ? {} : { askRoom }) });
     return { api2, identity };
   }
@@ -3645,7 +3728,8 @@ describe("what the independent review found", () => {
     const http = buildApi({ application: { submit: async () => ({ run_ref: run, status: "QUEUED" }) } as unknown as ApiOptions["application"], sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never,
       questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
       publicTree: { pool: api, tree: { readDigParent: (a: string, b: string | null) => real.readDigParent(a, b), readTreeOfRun: (a: string) => real.readTreeOfRun(a), join: async () => { throw new Error("STORE_DOWN"); } } as never,
-        contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref) } });
+        contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
+        readPublicPageForDig: (ref) => application().readPublicPageForDig(ref) } });
     const answer = await http.inject({ method: "POST", url: "/v1/asks", headers: testSessionHeaders(identity, true), payload: { question_line: "Would winter ridership fill it?", risk_tier: "standard", tier_source: "MACHINE_DEFAULT",
       tier_provenance_ref: "machine:deployment-floor", composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "test-layer scope", as_of: "2026-08-07T00:00:00.000Z", steering_presets: [], plan_tier: "free", steering_annotations: [],
       public_parent: { public_ref: debate.ref, places: [`path:${debate.position}`], mode: "quick", picks: [{ kind: "OWN_VIEW", suggestion_id: null, place: `path:${debate.position}`, text: "My view." }] } } });
@@ -3731,7 +3815,8 @@ describe("what a stranger can press is limited, and Free's notice counts only on
     let refuse = false;
     const admission = { configured: () => true, decide: (scope: string) => { decided.push(scope); return refuse ? { allowed: false, retryAfterMs: 60_000, windowMs: 60_000, reason: "FIXTURE" } : { allowed: true }; } } as unknown as ApiOptions["admission"];
     const options = { application: app, sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, admission,
-      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref: string) => application().readPublicDebate(ref) } } as ApiOptions;
+      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref: string) => application().readPublicDebate(ref),
+        readPublicPageForDig: (ref: string) => application().readPublicPageForDig(ref) } } as ApiOptions;
     const http = buildApi(options);
     const ask = (planTier: "free" | "premium") => http.inject({ method: "POST", url: "/v1/asks", headers: testSessionHeaders(identity, true), payload: { question_line: "A question of mine?", risk_tier: "standard", tier_source: "MACHINE_DEFAULT",
       tier_provenance_ref: "machine:deployment-floor", composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "test-layer scope", as_of: "2026-08-07T00:00:00.000Z", steering_presets: [], plan_tier: planTier, steering_annotations: [], free_public_notice: true } });
@@ -3854,7 +3939,8 @@ async function delegate(): Promise<Actor> {
     const submit = async (ask: unknown) => { started.push(ask); throw new Error("a refused dig never starts"); };
     const http = buildApi({ application: { submit, withContentLease: <T>(_id: string, use: () => Promise<T>) => use(), readRunAnswer: async () => null } as unknown as ApiOptions["application"],
       sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
-      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref) } });
+      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
+        readPublicPageForDig: (ref) => application().readPublicPageForDig(ref) } });
     const refusal = async (parent: Readonly<Record<string, unknown>>) => {
       const answered = await http.inject({ method: "POST", url: "/v1/asks", headers: testSessionHeaders(identity, true), payload: { question_line: "Would winter ridership fill it?", risk_tier: "standard",
         tier_source: "MACHINE_DEFAULT", tier_provenance_ref: "machine:deployment-floor", composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "test-layer scope",
@@ -4177,7 +4263,7 @@ async function delegate(): Promise<Actor> {
       const codes: unknown[] = [];
       expect(await joinPublicDigAtStart({ ownerRef: eve.ownerRef, childRunId: run, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api),
         admission: { kind: "ADMIT", positionRef: debate.position, parentRunId: debate.root, publicationRef: debate.ref, places: [`path:${debate.position}`], mode: "quick", picks: [] },
-        readPublicDebate: async () => { asked += 1; now += took; throw new Error("too slow"); }, pageAtAdmission: { page: shown, mark }, readPageMark: (ref) => marks.readPageMark(ref),
+        readPublicPageForDig: async () => { asked += 1; now += took; throw new Error("too slow"); }, pageAtAdmission: { page: shown, mark }, readPageMark: (ref) => marks.readPageMark(ref),
         pause: async (ms) => { now += ms; }, clock: () => now, log: (line) => { codes.push((JSON.parse(line) as { code: string }).code); } })).toBe("JOINED");
       expect([asked, codes]).toEqual([reads, ["PUBLIC_DIG_PAGE_AS_ADMITTED"]]);
     });
@@ -4190,7 +4276,7 @@ async function delegate(): Promise<Actor> {
       const shown = await page(debate.ref);
       expect(await joinPublicDigAtStart({ ownerRef: eve.ownerRef, childRunId: run, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api),
         admission: { kind: "ADMIT", positionRef: debate.position, parentRunId: debate.root, publicationRef: debate.ref, places: [`path:${debate.position}`], mode: "quick", picks: [] },
-        readPublicDebate: async () => { throw new Error("not read"); }, pageAtAdmission: { page: shown, mark: { corrections: "same", pieces: ["UPDATE:one"] } },
+        readPublicPageForDig: async () => { throw new Error("not read"); }, pageAtAdmission: { page: shown, mark: { corrections: "same", pieces: ["UPDATE:one"] } },
         readPageMark: async () => ({ corrections: "same", pieces: after }), pause: async () => undefined, log: () => undefined })).toBe(outcome);
     });
   });
@@ -5110,10 +5196,18 @@ async function delegate(): Promise<Actor> {
   it("six months: an original and a report's words go, the digest stays, the page keeps reading; a day sooner nothing goes, however it is asked; the export of a debate's author holds no closed row", async () => {
     const [ana, xena, rea] = [await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
+    // 0281: the end game beside the first copy is read until that copy's purge.
+    await recordPagePieces(debate, ana.ownerRef);
+    const namesOf = async () => (await new PostgresPublicPageRepository(api).readResult(debate.ref)).map((one) => one.piece).sort();
+    expect(await namesOf()).toEqual(["advice", "first"]);
     const REMOVED = "PURGED-DIG-TEXT";
     const world = vendors({ writeWith: REMOVED });
     const xRun = await dig(xena, debate, world);
     await settleAll(world);
+    // The dig wrote the whole answer again: its version's end game is a piece of the page too.
+    const versionOf = (await q().query<{ update_id: string }>("SELECT update_id FROM identity.main_answer_update WHERE trigger_run_id=$1", [xRun])).rows.map((row) => row.update_id);
+    expect(versionOf).toHaveLength(1);
+    expect([...(await storedPiecesOf(debate.ref)).keys()].sort()).toEqual([versionOf[0]!, "advice", "first"].sort());
     // The author's export holds the main answer this stranger's dig caused, until the review closes it (the export's real run).
     const exportId = randomUUID(), workerId = randomUUID();
     await q().query(`INSERT INTO identity.data_export(export_id,user_id,session_id,locale,status,requested_at,attempts,lease_owner,lease_until) VALUES ($1,$2,$3,'en','PREPARING',clock_timestamp(),1,$4,clock_timestamp()+interval '1 minute')`, [exportId, ana.userId, randomUUID(), workerId]);
@@ -5146,6 +5240,10 @@ async function delegate(): Promise<Actor> {
     await q().query("ALTER TABLE identity.public_material ENABLE TRIGGER guard_public_tree_record");
     const pass = await sweep();
     expect(pass.purged).toBeGreaterThan(0);
+    // 0281: the same pass took the end games beside the purged first copy and the emptied version; the page's flag alone is left.
+    expect(pass.results).toBe(2);
+    expect([...(await storedPiecesOf(debate.ref)).keys()]).toEqual(["advice"]);
+    expect(await namesOf()).toEqual(["advice"]);
     // The snapshot now holds what the page shows; the original is gone, its digest kept. The dig's copies are empty.
     const stored = (await new PostgresPublicReviewRepository(api).read(owner.context as never, hash(owner.sessionId), debate.ref))!;
     const first = await application().withReviewKey(debate.ref, debate.root, (cipher) => cipher.decrypt(stored.snapshot.content)) as PublicDebate;
@@ -5166,6 +5264,7 @@ async function delegate(): Promise<Actor> {
     const shown = await page(debate.ref);
     expect(shown.story_short?.paths[0]?.line).toBe("Second words.");
     expect(JSON.stringify(shown)).not.toContain(REMOVED);
+    expect(shown).not.toHaveProperty("end_game");
     // A report's words: six months after it closed, and an open one keeps them.
     expect(await press(rea, debate.ref, undefined, null)).toBe("WITH_A_PERSON");
     const openFlag = (await flagsOf(debate.ref))[0]!;
@@ -5179,6 +5278,501 @@ async function delegate(): Promise<Actor> {
     expect((await sweep()).words).toBeGreaterThanOrEqual(1);
     expect((await flagsOf(debate.ref))[0]).toMatchObject({ content_ciphertext: null, publication_ref: debate.ref });
   }, 240_000);
+
+  /* ------------------------------------------------ Stage 1, Task 13: the end game on a public page (0281) */
+
+  /** Words of the debate's private notebook, and of a private dig of its owner's: neither may be in anything a page holds. */
+  const PRIVATE_POINT = "PRIVATE-POINT: my own oven runs cold";
+  const PRIVATE_DIG_FIND = "PRIVATE-DIG: the malt trick";
+  const PRIVATE_NODE = "d1000000-0000-4000-8000-00000000000d";
+  const PRIVATE_NOTEBOOK = NotebookSchema.parse({ v: 1, entries: [{ ref: "N1", kind: "ATTACK", status: "OPEN", path_id: "b1", path: "Path 1", text: PRIVATE_POINT, attack: "DISPUTED", page: null, reason: null,
+    node_ids: [PRIVATE_NODE] }], rests_on: [{ part: 0, line: 0, refs: ["N1"] }], written: null });
+  const RECIPE = publicEndGame();
+  const HEALTH = publicEndGame({ harm: true });
+  const results = () => new PostgresPathResultsRepository(runner);
+  const paragraphs = (text: string) => text.split("\n\n");
+  type EndGamePage = Readonly<{ root: string; ref: string; ana: StoryEncryptedOwner }>;
+  /** A finished Free debate that asked for a thing, published by the sweep's own publish: its first text is `game`'s two plain texts, its first part `first` (null: none was stored). */
+  async function endGamePage(input: Readonly<{ game?: ReturnType<typeof publicEndGame>; first?: ReturnType<typeof publicEndGame> | "UNREADABLE" | null; inForce?: ReturnType<typeof publicEndGame> | null; adviceLine?: boolean;
+    check?: PublicationContentCheck; page?: Partial<PublicPageReader> }> = {}): Promise<EndGamePage> {
+    const ana = await account();
+    const game = input.game ?? RECIPE;
+    const root = await createEncryptedStoryRun(database.pool, ana, QUESTION);
+    await persistTerminalRun({ pool: database.pool, runId: root, fixtureKey: randomUUID(), factBundle: FACTS });
+    expect(await new PostgresPublicDebateRepository(api).recordFreeNotice(ana.ownerRef, root)).toBe("RECORDED");
+    const first = input.first === undefined ? game : input.first;
+    if (first !== null) expect(await results().recordEndGame({ runId: root, version: "first", endGame: first === "UNREADABLE" ? { parts: "not an end game" } as never : first, notebook: PRIVATE_NOTEBOOK })).toBe("RECORDED");
+    const inForce = input.inForce === undefined ? game : input.inForce;
+    const answer = endGameAnswer({ runId: root, text: game, ...(inForce === null ? {} : { inForce }), adviceLine: input.adviceLine === true });
+    const contributions = new PostgresPublicDebateRunnerRepository(runner);
+    expect(await application(input.page).publishFreeDebate({ runId: root, answer, owner: { userId: ana.userId, ownerRef: ana.ownerRef }, purposeLines: null, source: { ip: "", userAgent: "", requestId: "test" },
+      contentCheck: input.check ?? allowEverything, endCheck: { stateOf: async () => "SHOW", decide: async () => "PROCEED" }, lease: { run: (use) => use(), readAnswer: async () => answer },
+      store: { prepare: (runId, ref) => contributions.prepareFreePublication(runId, ref), publish: (given) => contributions.publishFree(given), refuse: (runId) => contributions.refuseFree(runId) } })).toBe("PUBLISHED");
+    const ref = (await q().query<{ publication_ref: string }>("SELECT publication_ref FROM identity.free_public_ask WHERE run_id=$1", [root])).rows[0]!.publication_ref;
+    return { root, ref, ana };
+  }
+  /** A stored piece of the page, opened under its key; undefined when it has none. */
+  const pieceOf = async (one: EndGamePage, piece: string): Promise<unknown> => {
+    const envelope = (await storedPiecesOf(one.ref)).get(piece);
+    return envelope === undefined ? undefined : application().withReviewKey(one.ref, one.root, (cipher) => cipher.decrypt(envelope));
+  };
+  /** What the two accounts do to correct one text: the page off, the text, the page back. */
+  async function correct(one: EndGamePage, pointer: string, text: string, piece: Piece = { kind: "SNAPSHOT", id: one.ref }): Promise<void> {
+    await act(owner, one, "HIDE");
+    await act(owner, one, "CORRECT", { ...piece, pointer, text });
+    await act(owner, one, "REPUBLISH");
+  }
+  /** A report on the page, as its writer's copy stands there, written straight. */
+  async function reportOn(one: EndGamePage): Promise<void> {
+    const reportId = randomUUID();
+    const content = await application().withReviewKey(one.ref, one.root, (cipher) => cipher.encrypt({ answer: { segments: ["A report over the page."] }, story: null, sources: [], shortened: false }));
+    await seeded([["INSERT INTO identity.public_report (report_id,publication_ref,report_version,writer_ref,carrier_run_id,free) VALUES ($1,$2,1,$3,$4,false)", [reportId, one.ref, one.ana.ownerRef, one.root]],
+      ["INSERT INTO identity.public_debate_report (publication_ref,report_version,report_id,content_ciphertext) VALUES ($1,1,$2,$3::jsonb)", [one.ref, reportId, JSON.stringify(content)]]]);
+  }
+  /** The answer's next version, written after a dig of `dan`'s with its two parts (`game` null: without, as the release before writes it); its contribution has the outcome given. */
+  async function newerVersion(one: EndGamePage, game: ReturnType<typeof publicEndGame> | null, outcome: "ALLOWED" | "REFUSED" | null = "ALLOWED"): Promise<string> {
+    const dan = await account();
+    const [updateId, digRun] = [randomUUID(), await createEncryptedStoryRun(database.pool, dan, "Would a longer rise help?")];
+    await persistTerminalRun({ pool: database.pool, runId: digRun, fixtureKey: randomUUID(), factBundle: FACTS });
+    const lineage = { maker: "maker-a", model_id: "model-a", transport: "openai-compatible-http", provider_ref: "provider:a" };
+    const sealed = (carrier: Parameters<typeof encryptAttestedContentForRun>[2], id: string, value: unknown) => withRunContentLease(database.pool, [one.root], async () => (await encryptAttestedContentForRun(database.pool, one.root, carrier, id, value))!);
+    const base = (await new PostgresTreeUpdateRunnerRepository(runner).readMainAnswers(one.root))?.at(-1)?.update_id ?? null;
+    expect(await new PostgresTreeUpdateRunnerRepository(runner).recordMainAnswer({ updateId, rootRunId: one.root, basedOnUpdateId: base, triggerKind: "PATH_UPDATE", triggerId: randomUUID(), triggerRunId: digRun,
+      paidByOwnerRef: dan.ownerRef, outcome: "READY", failureCode: null, writerLineage: lineage, checkerLineage: lineage, rounds: 1, artifactRefs: [], spentMicros: 1, settingsVersion: 4,
+      content: await sealed(MAIN_ANSWER_UPDATE_CARRIER, updateId, { v: 1, segments: game === null ? ["A plain newer answer."] : [...endGamePlainTexts(game)], position_ref: "b1", trigger: "PATH_REWRITE" }),
+      ...(game === null ? {} : { endGameParts: { endGame: await sealed(PATH_RESULT_CARRIERS.part, endGamePartOf(updateId), game), notebook: await sealed(PATH_RESULT_CARRIERS.part, notebookPartOf(updateId),
+        { ...PRIVATE_NOTEBOOK, written: null, entries: PRIVATE_NOTEBOOK.entries.map((entry) => ({ ...entry, text: "What the version was written from." })) }) } }) })).toMatchObject({ outcome: "RECORDED" });
+    if (outcome !== null) await seeded([[`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,checked_at) VALUES ($1,$2,$3,$4,$4,'b1',$5,now())`,
+      [digRun, dan.ownerRef, one.ref, one.root, outcome]]]);
+    return updateId;
+  }
+  /** Six months pass over the review's log and corrections of these pages, and the clean-up runs. */
+  async function sixMonths(...pages: readonly EndGamePage[]): Promise<void> {
+    for (const table of ["identity.public_review_event", "identity.public_review_correction"]) {
+      await q().query(`ALTER TABLE ${table} DISABLE TRIGGER reject_mutation`);
+      for (const one of pages) await q().query(`UPDATE ${table} SET recorded_at = recorded_at - interval '7 months' WHERE publication_ref=$1`, [one.ref]);
+      await q().query(`ALTER TABLE ${table} ENABLE TRIGGER reject_mutation`);
+    }
+    await sweepPublicReviewPurge({ repository: new PostgresPublicFlagRepository(api), withKey: ((ref: string, run: string, use: never) => application().withReviewKey(ref, run, use)) as never });
+  }
+
+  it("0281: published, the first text has the first structure beside it, never the one in force; the private notebook and a private dig are nowhere, and the stored first copy is today's", async () => {
+    // Review Focus 6: the owner digs privately, then publishes; the version in force is the private dig's.
+    const seen: string[] = [];
+    const reading: PublicationContentCheck = { check: async ({ snapshot }) => { seen.push(...extractCheckedText(snapshot).map((leaf) => leaf.text)); return { outcome: "ALLOW" }; } };
+    const one = await endGamePage({ inForce: publicEndGame({ title: PRIVATE_DIG_FIND }), check: reading });
+    const piece = PublicEndGamePieceSchema.parse(await pieceOf(one, "first"));
+    expect(piece.end_game).toEqual(await results().readEndGame(one.root, "first"));
+    expect(piece.settled).toEqual(PUBLIC_SETTLED);
+    const shown = await page(one.ref);
+    expect(shown.end_game).toEqual(piece.end_game);
+    expect(shown.branches!.paths.map((path) => path.settled)).toEqual([PUBLIC_SETTLED.b1, PUBLIC_SETTLED.b2]);
+    const material = (await new PostgresPublicReviewRepository(api).read(owner.context as never, hash(owner.sessionId), one.ref))!;
+    const stored = await application().withReviewKey(one.ref, one.root, (cipher) => cipher.decrypt(material.snapshot.content)) as PublicDebate;
+    for (const held of [piece, shown, stored, seen]) for (const text of [PRIVATE_POINT, PRIVATE_DIG_FIND, PRIVATE_NODE]) expect(JSON.stringify(held)).not.toContain(text);
+    for (const key of ["end_game", "advice_line", "result"]) expect(stored).not.toHaveProperty(key);
+    expect(JSON.stringify(stored)).not.toContain(PUBLIC_SETTLED.b2);
+    expect(stored.answer.summary_segments[0]!.text).toContain("Butter: 180 g");
+    expect(piece.notebook.written).toBeNull();
+    const publicNodes = new Set(shown.answer.nodes!.map((entry) => entry.node_id));
+    for (const id of piece.notebook.entries.flatMap((entry) => entry.node_ids)) expect(publicNodes.has(id), id).toBe(true);
+    // Every text of the structure and every settled line was read by the check before it went public, and so was every text of the notebook's.
+    for (const text of [...textsOfEndGame(RECIPE), ...Object.values(PUBLIC_SETTLED)]) expect(seen, text).toContain(text);
+    for (const entry of piece.notebook.entries) expect(seen.some((text) => text.includes(entry.text)), entry.text).toBe(true);
+    expect(PublicAdvicePieceSchema.parse(await pieceOf(one, "advice"))).toEqual(publicAdvicePieceOf(false));
+  }, 90_000);
+
+  /** Another person's allowed dig on path b1, as the page holds it, written straight; its copy's id and the copy. */
+  async function digOnPath(one: EndGamePage, summary: string): Promise<Readonly<{ id: string; copy: Readonly<Record<string, unknown>> }>> {
+    const dan = await account();
+    const [id, run] = [randomUUID(), await createEncryptedStoryRun(database.pool, dan, "Does the dough need two days?")];
+    const copy = { v: 1, line: "Partly: two days, or one warm night.", summary, fate: "PARTLY_HELD", what_changed: ["It was checked."], own_rewrite: true, written_at: new Date().toISOString(), on_ref: null, dig_paths: [] };
+    const content = await application().withReviewKey(one.ref, one.root, (cipher) => cipher.encrypt(copy));
+    const seq = 1 + Math.max(0, ...(await updatesOf(one.ref)).map((row) => Number(row.update_seq)));
+    await seeded([[`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,checked_at) VALUES ($1,$2,$3,$4,$4,'b1','ALLOWED',now())`,
+      [run, dan.ownerRef, one.ref, one.root]],
+    ["INSERT INTO identity.public_debate_update (publication_ref,update_seq,update_id,kind,position_ref,dig_run_id,content_ciphertext) VALUES ($1,$2,$3,'PATH','b1',$4,$5::jsonb)", [one.ref, seq, id, run, JSON.stringify(content)]],
+    ["INSERT INTO identity.public_update_ref (update_id,public_ref) VALUES ($1,$2)", [id, randomUUID()]]]);
+    return { id, copy };
+  }
+  /** The pointer staff's page lists for a text of a stored copy. */
+  const pointerTo = (copy: unknown, text: string): string => {
+    const found = textPiecesOf(copy).find((piece) => piece.text === text);
+    if (found === undefined) throw new Error("staff's page shows no such text");
+    return found.pointer;
+  };
+  /** Every text of the recipe's structure staff's page does not show, and every settled line. */
+  const HIDDEN = [...textsOfEndGame(RECIPE).filter((text) => !endGamePlainTexts(RECIPE).some((plain) => plain.includes(text))), ...Object.values(PUBLIC_SETTLED)];
+  const servesNoHidden = (shown: PublicDebate, what: string): void => {
+    for (const text of HIDDEN) expect(JSON.stringify(shown), `${what}: ${text}`).not.toContain(JSON.stringify(text).slice(1, -1));
+    for (const holder of [shown, ...(shown.reports ?? [])]) expect(Object.keys(holder.end_game ?? {}).filter((key) => key !== "harm" && key !== "corrected"), what).toEqual([]);
+    expect(shown.branches!.paths.every((path) => !("settled" in path)), what).toBe(true);
+  };
+
+  it("0281: the shown answer corrected is served as corrected, on the page and its report, and nothing hidden is; a newer version's piece is not served either, also one written later", async () => {
+    const [one, other] = [await endGamePage(), await endGamePage()];
+    await reportOn(one);
+    // Written, as the runner records it: the database then says the report is on the page to those who may ask.
+    await seeded([["UPDATE identity.public_report AS report SET outcome='READY',recorded_at=clock_timestamp(),content_ciphertext=copy.content_ciphertext FROM identity.public_debate_report AS copy WHERE copy.report_id=report.report_id AND report.publication_ref=$1", [one.ref]]]);
+    await correct(one, "/answer/summary_segments/0/text", "Two-day panettone\n\nButter: 190 g");
+    const corrected = await page(one.ref);
+    const expected = { harm: false, corrected: { answer: ["Two-day panettone", "Butter: 190 g"], details: paragraphs(endGamePlainTexts(RECIPE)[1]) } };
+    expect(corrected.end_game).toEqual(expected);
+    expect(corrected.reports![0]!.end_game).toEqual(expected);
+    expect(JSON.stringify(corrected)).not.toContain("Butter: 180 g");
+    servesNoHidden(corrected, "the answer");
+    // The owner's own read of that report, made from the page's and the database's word on where it stands: the corrected words, and no other.
+    const states = (await new PostgresPublicTreeRepository(api).readReportStates(one.ana.ownerRef, one.ref))!;
+    expect(states.map((entry) => [entry.state, entry.own])).toEqual([["ON_PAGE", true]]);
+    const owners = withPublicReports({ investigation_id: null, root_run_id: one.root, state: "OPEN", digs: 0, versions: [], current: null },
+      { publicationRef: one.ref, states, reports: corrected.reports! });
+    expect(owners.versions.at(-1)).toMatchObject({ state: "READY", end_game: expected });
+    expect(owners.versions.at(-1)).not.toHaveProperty("advice_line");
+    for (const text of [...HIDDEN, "Butter: 180 g"]) expect(JSON.stringify(owners), text).not.toContain(JSON.stringify(text).slice(1, -1));
+    await correct(other, "/answer/summary_segments/1/text", "Shorter reasons.");
+    expect((await page(other.ref)).end_game).toEqual({ harm: false, corrected: { answer: paragraphs(endGamePlainTexts(RECIPE)[0]), details: ["Shorter reasons."] } });
+    // The answer moves on after the correction: no page would show the newer version's structure, so none is kept, and the page serves its plain text alone.
+    const later = publicEndGame({ title: "Overnight panettone" });
+    const updateId = await newerVersion(one, later);
+    await pageSweep();
+    expect((await storedPiecesOf(one.ref)).has(updateId)).toBe(false);
+    const moved = await page(one.ref);
+    servesNoHidden(moved, "a newer version");
+    expect(moved).not.toHaveProperty("end_game");
+    expect(moved.main_answer_update!.segments.map((segment) => segment.text)).toEqual(endGamePlainTexts(later));
+    // Six months on the first copy is cleaned and its piece gone: the flag alone is left.
+    await sixMonths(one);
+    expect([...(await storedPiecesOf(one.ref)).keys()]).toEqual(["advice"]);
+    const cleaned = await page(one.ref);
+    servesNoHidden(cleaned, "a newer version, cleaned");
+    expect(cleaned).not.toHaveProperty("end_game");
+    // The newer version corrected in its turn, by its own id: its corrected words.
+    await correct(one, "/segments/0", "Overnight panettone\n\nButter: 170 g", { kind: "UPDATE", id: updateId });
+    const fixed = await page(one.ref);
+    expect(fixed).not.toHaveProperty("end_game");
+    expect(fixed.main_answer_update!.segments.map((segment) => segment.text)).toEqual(["Overnight panettone\n\nButter: 170 g", endGamePlainTexts(later)[1]]);
+    servesNoHidden(fixed, "the newer version corrected");
+  }, 240_000);
+
+  it("0281: a correction anywhere on the page, the question, a path's line, a dig or a report, takes the structure and every settled line, and six months later they are still not served", async () => {
+    const [asked, path, dug, reported, untouched] = [await endGamePage({ game: HEALTH }), await endGamePage(), await endGamePage(), await endGamePage(), await endGamePage()];
+    const firstCopyOf = async (one: EndGamePage): Promise<unknown> => {
+      const material = (await new PostgresPublicReviewRepository(api).read(owner.context as never, hash(owner.sessionId), one.ref))!;
+      return application().withReviewKey(one.ref, one.root, (cipher) => cipher.decrypt(material.snapshot.content));
+    };
+    const { question } = await page(asked.ref);
+    await correct(asked, pointerTo(await firstCopyOf(asked), question), "Which bread should I bake?");
+    await correct(path, "/branches/paths/0/title", "Dough");
+    const dig = await digOnPath(dug, "Ada Lovelace of Mill Lane checked it.");
+    await digOnPath(untouched, "A neighbour checked it.");
+    for (const one of [reported, untouched]) await reportOn(one);
+    expect(await page(dug.ref)).toMatchObject({ end_game: RECIPE, contributions: [{ summary: "Ada Lovelace of Mill Lane checked it." }] });
+    await correct(dug, pointerTo(dig.copy, "Ada Lovelace of Mill Lane checked it."), "It was checked.", { kind: "UPDATE", id: dig.id });
+    const reportId = (await q().query<{ report_id: string }>("SELECT report_id FROM identity.public_debate_report WHERE publication_ref=$1", [reported.ref])).rows[0]!.report_id;
+    await correct(reported, "/answer/segments/0", "A corrected report.", { kind: "REPORT", id: reportId });
+    const pages = { question: asked, path, dig: dug, report: reported };
+    for (const cleaned of [false, true]) {
+      if (cleaned) await sixMonths(...Object.values(pages), untouched);
+      for (const [what, one] of Object.entries(pages)) {
+        const shown = await page(one.ref);
+        servesNoHidden(shown, `${what}${cleaned ? ", cleaned" : ""}`);
+        expect(shown, what).not.toHaveProperty("end_game");
+        expect(shown, what).toMatchObject({ changed_after_review: true });
+        // The advice line stands where it belongs, and only there.
+        expect("advice_line" in shown, what).toBe(what === "question");
+      }
+      expect(JSON.stringify(await page(dug.ref))).not.toContain("Ada Lovelace");
+      // The page nobody corrected: whole, with the settled line of the path no contribution rewrote.
+      const whole = await page(untouched.ref);
+      expect(whole.end_game).toEqual(RECIPE);
+      expect(whole.reports![0]!.end_game).toEqual(RECIPE);
+      expect(whole.branches!.paths.map((one) => one.settled)).toEqual([undefined, PUBLIC_SETTLED.b2]);
+    }
+    // The clean-up took no structure where the first copy was not the text corrected: its row is there, sealed, and never served.
+    for (const one of [dug, reported]) expect([...(await storedPiecesOf(one.ref)).keys()].sort()).toEqual(["advice", "first"]);
+    // The dig's stored copy now holds the corrected words: nothing on the page could still be compared.
+    const { rows } = await q().query<{ content_ciphertext: CryptoEnvelope }>("SELECT content_ciphertext FROM identity.public_debate_update WHERE update_id=$1", [dig.id]);
+    expect(await application().withReviewKey(dug.ref, dug.root, (cipher) => cipher.decrypt(rows[0]!.content_ciphertext))).toMatchObject({ summary: "It was checked." });
+  }, 300_000);
+
+  it("0281: a dig erased alone: the answer's version it caused, allowed before, is the page's and stays, its piece always with it, never one without the other; staff taking the dig out takes both, and the version before is served", async () => {
+    const [before, after] = [await endGamePage(), await endGamePage()];
+    const later = publicEndGame({ title: "Overnight panettone" });
+    /** The digger's run erased as its own erasure does it: its tombstone, then each forgetting. */
+    const eraseDig = async (updateId: string): Promise<void> => {
+      const run = (await q().query<{ trigger_run_id: string }>("SELECT trigger_run_id FROM identity.main_answer_update WHERE update_id=$1", [updateId])).rows[0]!.trigger_run_id;
+      await runKeys.destroy(run).catch(() => undefined);
+      await seeded([[`INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)`, [run]]]);
+      for (const forget of ["forget_erased_debate_public", "forget_erased_debate_tree_updates", "forget_erased_debate_public_tree"]) await erasure.query(`SELECT identity.${forget}($1)`, [run]);
+    };
+    // Not on the page yet: the version is the page's own debate's (sealed under its key, 0147), so the digger's erasure does not stop it.
+    const early = await newerVersion(before, later);
+    await eraseDig(early);
+    await pageSweep();
+    expect([...(await storedPiecesOf(before.ref)).keys()].sort()).toEqual(["advice", "first", early].sort());
+    expect(await page(before.ref)).toMatchObject({ end_game: later, main_answer_update: { segments: endGamePlainTexts(later).map((text) => ({ text })) } });
+    // Already public: the text a dig put on the page stays when its digger goes (decision 22), and its structure with it, under the page's key.
+    const kept = await newerVersion(after, later);
+    await pageSweep();
+    const dig = (await updatesOf(after.ref)).find((row) => row.update_id === kept)!.dig_run_id;
+    await eraseDig(kept);
+    expect(await page(after.ref)).toMatchObject({ end_game: later, main_answer_update: { segments: endGamePlainTexts(later).map((text) => ({ text })) } });
+    // Taken out by staff: the version and its piece go together, and the version before is served.
+    await act(owner, after, "HIDE");
+    await act(owner, after, "REMOVE_DIG", { kind: "DIG", id: dig });
+    await act(owner, after, "REPUBLISH");
+    const without = await page(after.ref);
+    expect(without).not.toHaveProperty("main_answer_update");
+    expect(without.end_game).toEqual(RECIPE);
+    expect((await new PostgresPublicPageRepository(api).readResult(after.ref)).map((entry) => entry.piece).sort()).toEqual(["advice", "first"]);
+  }, 240_000);
+
+  it("0281: a later answer put back after staff took a dig out is its plain texts alone, also six months later: what it was written from held the dig's words, and staff's page never showed its hidden texts", async () => {
+    const NAME = "Ada Lovelace of Mill Lane";
+    const one = await endGamePage({ game: HEALTH });
+    const first = await newerVersion(one, publicEndGame({ harm: true, title: `The panettone of ${NAME}` }));
+    await pageSweep();
+    // The second dig starts from the page as the first left it: its answer's plain texts are clean, a line's reason is not.
+    const second = publicEndGame({ harm: true, title: "Overnight panettone", parts: [{ heading: null, lines: [{ text: "Butter: 180 g", state: "STILL_OPEN", other: null, why: `It is how ${NAME} makes hers.`, unargued_amount: false }] }] });
+    const later = await newerVersion(one, second);
+    await pageSweep();
+    await reportOn(one);
+    expect(await page(one.ref)).toMatchObject({ end_game: second });
+    await act(owner, one, "HIDE");
+    await act(owner, one, "REMOVE_DIG", { kind: "DIG", id: (await updatesOf(one.ref)).find((row) => row.update_id === first)!.dig_run_id });
+    // Both answers are off now. What staff read of the second before they put it back: no sign of the name.
+    const row = (await new PostgresPublicReviewRepository(api).read(owner.context as never, hash(owner.sessionId), one.ref))!.updates.find((update) => update.update_id === later)!;
+    expect(row.off).toBe(true);
+    const copy = (await q().query<{ content_ciphertext: CryptoEnvelope }>("SELECT content_ciphertext FROM identity.public_debate_update WHERE update_id=$1", [later])).rows[0]!.content_ciphertext;
+    const read = textPiecesOf(await application().withReviewKey(one.ref, one.root, (cipher) => cipher.decrypt(copy))).map((piece) => piece.text);
+    expect(read).toEqual(expect.arrayContaining([...endGamePlainTexts(second)]));
+    expect(read.join("\n")).not.toContain(NAME);
+    await act(owner, one, "PUT_BACK", { kind: "UPDATE", id: later });
+    await act(owner, one, "REPUBLISH");
+    for (const what of ["put back", "six months later"]) {
+      if (what !== "put back") await sixMonths(one);
+      expect((await storedPiecesOf(one.ref)).has(later), what).toBe(true);
+      const shown = await page(one.ref);
+      expect(JSON.stringify(shown), what).not.toContain(NAME);
+      expect(shown, what).not.toHaveProperty("end_game");
+      expect(shown.main_answer_update!.segments.map((segment) => segment.text), what).toEqual(endGamePlainTexts(second));
+      expect(shown, what).toMatchObject({ advice_line: true, changed_after_review: true });
+    }
+  }, 240_000);
+
+  it("0281: the owner's own Unpublish: at once nothing is served, a later sweep writes nothing again, and once the key is gone no row opens", async () => {
+    const one = await endGamePage();
+    const versionId = await newerVersion(one, publicEndGame({ title: "Overnight panettone" }));
+    await pageSweep();
+    const waiting = await newerVersion(one, publicEndGame({ title: "Three-day panettone" }));
+    expect([...(await storedPiecesOf(one.ref)).keys()].sort()).toEqual(["advice", "first", versionId].sort());
+    // Their one-time confirmation, then the repository's own unpublish over the database's transition. No route and no application method
+    // offers it today: this is the step itself, not a request of the page.
+    const token = randomUUID();
+    await q().query(`INSERT INTO identity.step_up_grant (step_up_grant_id,token_hash,session_id,user_id,action,target_run_id,issued_at,expires_at,consumed_at)
+      VALUES ($1,$2,$3,$4,'UNPUBLISH',$5,clock_timestamp()-interval '1 second',clock_timestamp()+interval '1 minute',NULL)`, [randomUUID(), hashToken("step-up-grant", token), one.ana.sessionId, one.ana.userId, one.root]);
+    const hasher = { hash: () => "sha256:0", hashSourceIp: async () => "11".repeat(32), hashUserAgent: async () => "22".repeat(32) } as never;
+    expect(await new PostgresPublicationRepository(database.pool, hasher).unpublish({ runId: one.root, userId: one.ana.userId, ownerRef: one.ana.ownerRef, sessionId: one.ana.sessionId,
+      grantTokenHash: hashToken("step-up-grant", token), occurredAt: new Date(), source: { ip: "192.0.2.8", userAgent: "test", requestId: "request:unpublish" } as never })).toBe(one.ref);
+    const nothing = async (): Promise<void> => {
+      expect(await new PostgresPublicPageRepository(api).readResult(one.ref)).toEqual([]);
+      expect(await application().readPublicDebate(one.ref)).toBeNull();
+      expect((await application().list(100, 0)).items.map((item) => item.public_ref)).not.toContain(one.ref);
+    };
+    await nothing();
+    const stored = await storedPiecesOf(one.ref);
+    // Neither the page's sweep nor a late write of the publish puts anything back, and the version that was waiting never gets its piece.
+    await pageSweep();
+    const page1 = new PostgresPublicPageRepository(api);
+    expect(await page1.recordResult(one.ref, one.ana.ownerRef, stored.get("first")!, stored.get("advice")!)).toBe("NOT_FOUND");
+    expect(await page1.recordUpdateResult(one.ref, waiting, stored.get(versionId)!)).toBe("NOT_FOUND");
+    expect(await storedPiecesOf(one.ref)).toEqual(stored);
+    await nothing();
+    // The key's cleanup, as the API runs it: what is left of the rows cannot be opened.
+    const cleanup = createPool(logins!.url("PUBLICATION_CLEANUP_DATABASE_URL"));
+    try {
+      expect(await new PostgresPublicationApplication(new PostgresPublicationRepository(api, hasher), publicationCipher, undefined, new PostgresPublicationRepository(cleanup, hasher)).reconcileKeyCleanup()).toBeGreaterThanOrEqual(1);
+    } finally { await cleanup.end(); }
+    expect(await publicationCipher.exists(one.ref)).toBe(false);
+    await expect(publicationCipher.open(one.ref, one.root)).rejects.toBeDefined();
+    await pageSweep();
+    expect([...(await storedPiecesOf(one.ref)).keys()]).toEqual([...stored.keys()]);
+    await nothing();
+  }, 240_000);
+
+  it("0281: the sweep writes a version's piece before the version; one that fails holds the version back until the next pass; a refused and a private version have none", async () => {
+    const one = await endGamePage();
+    const later = publicEndGame({ title: "Overnight panettone" });
+    const updateId = await newerVersion(one, later);
+    const failing = { ...sweepEndGames(), recordPiece: async (): Promise<never> => { throw new Error("connection reset"); } };
+    await pageSweep(allowEverything, { endGames: failing });
+    expect(await page(one.ref)).not.toHaveProperty("main_answer_update");
+    expect((await storedPiecesOf(one.ref)).has(updateId)).toBe(false);
+    const seen: string[] = [];
+    await pageSweep({ check: async ({ snapshot }) => { seen.push(...extractCheckedText(snapshot).map((leaf) => leaf.text)); return { outcome: "ALLOW" }; } });
+    const shown = await page(one.ref);
+    expect(shown.end_game).toEqual(later);
+    // Every text of the version's structure and of the notebook it was written from was read by the check first; the piece names no node the page does not list.
+    for (const text of [...textsOfEndGame(later), "What the version was written from."]) expect(seen, text).toContain(text);
+    const piece = PublicEndGamePieceSchema.parse(await pieceOf(one, updateId));
+    expect(piece).toMatchObject({ settled: {}, notebook: { written: null } });
+    expect(JSON.stringify(piece)).not.toContain(PRIVATE_NODE);
+    // Named to a reader by its public reference alone.
+    const names = (await new PostgresPublicPageRepository(api).readResult(one.ref)).map((entry) => entry.piece);
+    expect(names).toHaveLength(3);
+    expect(names).not.toContain(updateId);
+    const envelope = (await storedPiecesOf(one.ref)).get(updateId)!;
+    for (const outcome of ["REFUSED", null] as const) {
+      expect(await new PostgresPublicPageRepository(api).recordUpdateResult(one.ref, await newerVersion(one, later, outcome), envelope), String(outcome)).toBe("NOT_FOUND");
+    }
+    await pageSweep();
+    expect((await page(one.ref)).end_game).toEqual(later);
+  }, 180_000);
+
+  it("0281: the page not readable for its points: the version waits, never written without its points' names; a piece that cannot be written does not buy the check again", async () => {
+    const [unlisted, failing] = [await endGamePage(), await endGamePage()];
+    const later = publicEndGame({ title: "Overnight panettone" });
+    const first = await newerVersion(unlisted, later);
+    const unread = { ...sweepEndGames(), nodeIdsOf: async () => null };
+    await pageSweep(allowEverything, { endGames: unread });
+    expect((await storedPiecesOf(unlisted.ref)).has(first)).toBe(false);
+    expect(await page(unlisted.ref)).not.toHaveProperty("main_answer_update");
+    await pageSweep(allowEverything, { endGames: unread, giveUpMs: 0 });
+    expect((await page(unlisted.ref)).main_answer_update!.segments[0]!.text).toContain("Overnight panettone");
+    expect((await storedPiecesOf(unlisted.ref)).has(first)).toBe(false);
+    // The write fails three passes long: one check in all, and the piece goes in with its result.
+    const second = await newerVersion(failing, later);
+    const memory = publicPageSweepMemory();
+    let asked = 0;
+    const counting: PublicationContentCheck = { check: async () => { asked += 1; return { outcome: "ALLOW" }; } };
+    const broken = { ...sweepEndGames(), recordPiece: async (): Promise<never> => { throw new Error("connection reset"); } };
+    for (let pass = 0; pass < 3; pass += 1) await pageSweep(counting, { endGames: broken, memory });
+    expect(asked).toBe(1);
+    expect(await page(failing.ref)).not.toHaveProperty("main_answer_update");
+    await pageSweep(counting, { memory });
+    expect(asked).toBe(1);
+    expect((await page(failing.ref)).end_game).toEqual(later);
+    expect((await storedPiecesOf(failing.ref)).has(second)).toBe(true);
+    // Recorded: nothing is remembered of it.
+    expect(memory.allowed.size + memory.plain.size).toBe(0);
+  }, 180_000);
+
+  it("0281: a version whose check ran out of time with its structure is asked next as its plain text, and goes on the page without a piece; one not asked keeps it", async () => {
+    const [slow, resting] = [await endGamePage({ game: HEALTH }), await endGamePage()];
+    const later = publicEndGame({ title: "Overnight panettone", harm: true });
+    const withStructure: boolean[] = [];
+    const answering = (outcome: Awaited<ReturnType<PublicationContentCheck["check"]>>): PublicationContentCheck => ({ check: async ({ snapshot }) => { withStructure.push("end_game" in snapshot); return outcome; } });
+    const memory = publicPageSweepMemory();
+    const updateId = await newerVersion(slow, later);
+    await pageSweep(answering({ outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" }), { memory });
+    await pageSweep(answering({ outcome: "ALLOW" }), { memory });
+    expect(withStructure).toEqual([true, false]);
+    const shown = await page(slow.ref);
+    expect(shown.main_answer_update!.segments.map((segment) => segment.text)).toEqual(endGamePlainTexts(later));
+    expect(shown).not.toHaveProperty("end_game");
+    expect(shown).toMatchObject({ advice_line: true });
+    expect((await storedPiecesOf(slow.ref)).has(updateId)).toBe(false);
+    withStructure.length = 0;
+    await newerVersion(resting, later);
+    await pageSweep(answering({ outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE", not_asked: true }), { memory });
+    await pageSweep(answering({ outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED" }), { memory });
+    await pageSweep(answering({ outcome: "ALLOW" }), { memory });
+    expect(withStructure).toEqual([true, true, true]);
+    expect((await page(resting.ref)).end_game).toEqual(later);
+    expect(memory.allowed.size + memory.plain.size).toBe(0);
+  }, 180_000);
+
+  it("0281: parts that cannot be read wait for the next pass and, past the give-up, the version goes without a piece; a version with parts is always checked, a dig with nothing new included", async () => {
+    const [waits, checked] = [await endGamePage({ game: HEALTH }), await endGamePage()];
+    const later = publicEndGame({ title: "Overnight panettone", harm: true });
+    const unread = { ...sweepEndGames(), readNotebook: async (): Promise<never> => { throw new Error("connection reset"); } };
+    const updateId = await newerVersion(waits, later);
+    await pageSweep(allowEverything, { endGames: unread });
+    expect(await page(waits.ref)).not.toHaveProperty("main_answer_update");
+    await pageSweep(allowEverything, { endGames: unread, giveUpMs: 0 });
+    const shown = await page(waits.ref);
+    expect(shown.main_answer_update!.segments[0]!.text).toContain("Overnight panettone");
+    expect(shown).not.toHaveProperty("end_game");
+    expect(shown).toMatchObject({ advice_line: true });
+    expect((await storedPiecesOf(waits.ref)).has(updateId)).toBe(false);
+    // The same for a piece the database keeps refusing.
+    const refusedId = await newerVersion(waits, later);
+    const refusing = { ...sweepEndGames(), recordPiece: async () => "NOT_FOUND" as const };
+    await pageSweep(allowEverything, { endGames: refusing });
+    expect((await updatesOf(waits.ref)).map((row) => row.update_id)).not.toContain(refusedId);
+    await pageSweep(allowEverything, { endGames: refusing, giveUpMs: 0 });
+    expect((await updatesOf(waits.ref)).map((row) => row.update_id)).toContain(refusedId);
+    // Nothing new in the dig (0250): the version's plain texts would go unchecked, its structure and notebook never do.
+    const fresh = await newerVersion(checked, later);
+    let asked = 0;
+    const unchecked: string[] = [];
+    const digChecks = { readNothingNew: async (runs: readonly string[]) => new Set(runs.map((run) => run.toLowerCase())),
+      recordPageUnchecked: async (sourceId: string) => { unchecked.push(sourceId); return "RECORDED" as const; } };
+    await pageSweep({ check: async () => { asked += 1; return { outcome: "ALLOW" }; } }, { digChecks: digChecks as never });
+    expect(asked).toBeGreaterThan(0);
+    expect(unchecked).not.toContain(fresh);
+    expect((await page(checked.ref)).end_game).toEqual(later);
+  }, 180_000);
+
+  it("0281, Ruling 37: after six months the corrected page's end game is gone and its flag stays: the advice line on the health page and its report, never on the recipe page", async () => {
+    const [health, recipe] = [await endGamePage({ game: HEALTH }), await endGamePage()];
+    for (const one of [health, recipe]) {
+      await reportOn(one);
+      await correct(one, "/answer/summary_segments/0/text", "Corrected words");
+    }
+    expect((await page(health.ref)).end_game).toMatchObject({ harm: true, corrected: { answer: ["Corrected words"] } });
+    expect((await page(recipe.ref)).end_game).toMatchObject({ corrected: { answer: ["Corrected words"] } });
+    await sixMonths(health, recipe);
+    // The one change of a page its mark (0276) does not tell: the end game leaves with the purge, and that mark knows nothing of 0281's
+    // rows. A page that stood open through the clean-up keeps what it shows until its next read. Known, and nothing else differs.
+    await expect(page(health.ref)).rejects.toThrow("LIVE_MARK_STOOD_STILL: the page reads differently (advice_line, end_game, reports)");
+    await expect(page(recipe.ref)).rejects.toThrow("LIVE_MARK_STOOD_STILL: the page reads differently (end_game, reports)");
+    // So both are read here without the watcher (`page` compares the mark; this read does not).
+    const read = async (ref: string): Promise<PublicDebate> => (await application().readPublicDebate(ref))!;
+    for (const one of [health, recipe]) {
+      expect([...(await storedPiecesOf(one.ref)).keys()]).toEqual(["advice"]);
+      const shown = await read(one.ref);
+      expect(shown).not.toHaveProperty("end_game");
+      expect(shown.answer.summary_segments[0]!.text).toBe("Corrected words");
+      expect(await new PostgresPublicPageRepository(api).runHasEndGame(one.root)).toBe(true);
+    }
+    expect(await read(health.ref)).toMatchObject({ advice_line: true, reports: [{ advice_line: true }] });
+    const plain = await read(recipe.ref);
+    expect(plain).not.toHaveProperty("advice_line");
+    expect(plain.reports![0]).not.toHaveProperty("advice_line");
+    // The table's own guard: the flag is never deleted, whoever asks.
+    await expect(q().query("DELETE FROM identity.public_debate_result WHERE publication_ref=$1 AND piece='advice'", [health.ref])).rejects.toMatchObject({ code: "55000" });
+  }, 180_000);
+
+  it("0281, Ruling 37: the line also where the newest version has no parts, where nothing was written at the publish, and where the first part does not read; a judgement debate's page is today's", async () => {
+    // A version the release before wrote: no parts, so no piece, and the page shows its plain text.
+    const older = await endGamePage({ game: HEALTH });
+    await newerVersion(older, null);
+    await pageSweep();
+    const plain = await page(older.ref);
+    expect(plain.main_answer_update!.segments).toEqual([{ text: "A plain newer answer." }]);
+    expect(plain).not.toHaveProperty("end_game");
+    expect(plain).toMatchObject({ advice_line: true });
+    // Neither row was written: the page asks its first debate.
+    const unwritten = await endGamePage({ game: HEALTH, page: { recordResult: async () => { throw new Error("connection reset"); } } });
+    expect((await storedPiecesOf(unwritten.ref)).size).toBe(0);
+    expect(await page(unwritten.ref)).toMatchObject({ advice_line: true });
+    // The first part does not read: the flag from the version in force, or from the answer's own line.
+    for (const given of [{ inForce: HEALTH }, { inForce: null, adviceLine: true }] as const) {
+      const unread = await endGamePage({ game: HEALTH, first: "UNREADABLE", ...given });
+      expect([...(await storedPiecesOf(unread.ref)).keys()]).toEqual(["advice"]);
+      const shown = await page(unread.ref);
+      expect(shown).not.toHaveProperty("end_game");
+      expect(shown).toMatchObject({ advice_line: true });
+    }
+    // A debate that never asked for a thing: no row, and the same page as a release without 0281 shows.
+    const judgement = await endGamePage({ first: null, inForce: null });
+    expect((await storedPiecesOf(judgement.ref)).size).toBe(0);
+    const { ...today } = await page(judgement.ref);
+    for (const key of ["end_game", "advice_line", "result"]) expect(today).not.toHaveProperty(key);
+    expect(today).toEqual(await application({ readResult: async () => [], runHasEndGame: async () => false }).readPublicDebate(judgement.ref));
+    expect(JSON.stringify(today)).not.toContain("\"settled\"");
+  }, 180_000);
 
   it("over HTTP: signed out hides nothing; a bound claim; the one answer shape", async () => {
     const [ana] = [await account()];
@@ -5246,7 +5840,7 @@ describe("a paid dig's result is never lost to a failure on our side", () => {
     const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: target.position, parentRunId: parent, publicationRef: target.ref,
       places: [`path:${target.position}`], mode: "quick", picks: [{ kind: "OWN_VIEW" as const, suggestion_id: null, place: `path:${target.position}`, text: "My own view: tourists keep it full." }] };
     expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
-      contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined })).toBe("JOINED");
+      contributions: new PostgresPublicDebateRepository(api), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), log: () => undefined })).toBe("JOINED");
     await beforeSettle?.(run);
     const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
     return { run, workItemId };
@@ -5499,7 +6093,7 @@ describe("another attempt at a dig's last step (0196)", () => {
     const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: target.position, parentRunId: parent, publicationRef: target.ref,
       places: [`path:${target.position}`], mode: "quick", picks: [{ kind: "OWN_VIEW" as const, suggestion_id: null, place: `path:${target.position}`, text: "My own view: tourists keep it full." }] };
     expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
-      contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined })).toBe("JOINED");
+      contributions: new PostgresPublicDebateRepository(api), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), log: () => undefined })).toBe("JOINED");
     await beforeSettle?.(run);
     const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
     return { run, workItemId, parent };
@@ -6163,7 +6757,7 @@ describe("the one check proposes a version, and its owner's version is checked a
       const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: debate.position, parentRunId: debate.root, publicationRef: debate.ref,
         places: [`path:${debate.position}`], mode: "quick", picks: [...picks] };
       expect(await joinPublicDigAtStart({ ownerRef: digger.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api),
-        contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref), log: () => undefined, startDecision })).toBe("JOINED");
+        contributions: new PostgresPublicDebateRepository(api), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), log: () => undefined, startDecision })).toBe("JOINED");
       await before?.(run, digger);
       const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
       expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);

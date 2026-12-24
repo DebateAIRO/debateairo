@@ -68,13 +68,14 @@ it("which calls are checks: everything that grades, checks or rescues words, fir
   const story = (callSiteKey: string) => isCheckingCall({ callSiteKey, lane: "story" });
   const plain = (callSiteKey: string) => isCheckingCall({ callSiteKey });
   for (const key of ["JUDGE:review:n1", "JUDGE:review:n1:seat:runnerUp", "PANEL:n1:m1", "MAP:check", "VERDICT:judge:1", "VERDICT:investigate:1", "PATH_OUTCOME:CHECKER:1:1", "POST_COMPOSE_R9:EVALUATOR:1",
+    "ENDGAME:ATTACK:1", "ENDGAME:ATTACK:9",
     `${STRUCTURE_REPAIR_CALL_SITE_PREFIX}JUDGE`]) expect(plain(key), key).toBe(true);
   for (const key of ["STORY:CHECKER:1", "PATH_REWRITE:CHECKER:1", "PATH_CLIMB:CHECKER:1", "INVESTIGATION_REPORT:ANSWER_CHECK:1", "INVESTIGATION_REPORT:STORY_CHECK:1",
-    "ANSWER_UPDATE:ANSWER_CHECK:1", "PUBLIC_REPORT:ANSWER_CHECK:1", "PUBLIC_REPORT:STORY_CHECK:2", "CONTRIBUTION_CHECK:CHECKER:1"]) expect(story(key), key).toBe(true);
-  for (const key of ["JUDGE", "JUDGE:0", "MAP:angles", "MAP:choose", "PATH_OUTCOME:WRITER:1:1", "POST_COMPOSE_R9:SYNTHESIZER:1", "WEB:plan", "WEB:read1:0:0", "START:fit"]) {
+    "ANSWER_UPDATE:ANSWER_CHECK:1", "ANSWER_UPDATE:STORY_CHECK:1", "PUBLIC_REPORT:ANSWER_CHECK:1", "PUBLIC_REPORT:STORY_CHECK:2", "CONTRIBUTION_CHECK:CHECKER:1"]) expect(story(key), key).toBe(true);
+  for (const key of ["JUDGE", "JUDGE:0", "MAP:angles", "MAP:choose", "PATH_OUTCOME:WRITER:1:1", "POST_COMPOSE_R9:SYNTHESIZER:1", "COMPOSER:SYNTHESIZER:INITIAL:1", "COMPOSER:SYNTHESIZER:RETRY:2", "WEB:plan", "WEB:read1:0:0", "START:fit"]) {
     expect(plain(key), key).toBe(false);
   }
-  for (const key of ["STORY:STORYTELLER:1", "PATH_REWRITE:WRITER:1", "PATH_REWRITE:SUGGEST:1", "PUBLIC_REPORT:ANSWER:1", "PUBLIC_REPORT:STORY:1", "STORY:CHARTS:1", "INVESTIGATION_REPORT:STORY:1", "INVESTIGATION_REPORT:ANSWER:1",
+  for (const key of ["STORY:STORYTELLER:1", "PATH_REWRITE:WRITER:1", "PATH_REWRITE:SUGGEST:1", "PUBLIC_REPORT:ANSWER:1", "PUBLIC_REPORT:STORY:1", "ANSWER_UPDATE:ANSWER:1", "ANSWER_UPDATE:STORY:1", "STORY:CHARTS:1", "INVESTIGATION_REPORT:STORY:1", "INVESTIGATION_REPORT:ANSWER:1",
     "INVESTIGATION_REPORT:GRAPHIC:1"]) expect(story(key), key).toBe(false);
 });
 

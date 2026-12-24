@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
+import { createHash } from "node:crypto";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PublicDebateSchema, type PublicDebate, type PublicReportVersion, type RunTotals } from "../../packages/contract/src/index.js";
+import { PublicDebateSchema, type CorrectedEndGame, type EndGame, type PublicDebate, type PublicReportVersion, type RunTotals } from "../../packages/contract/src/index.js";
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
+import { ADVICE, correctedGame, reasonsCorrectedGame } from "../support/end-game-corrected.js";
+import { skipsALevel } from "../support/heading-order.js";
 
 /*
  * The full report of a public debate, for everyone: the newest report in full (the owner's report document: its answer, what would change
@@ -166,6 +170,92 @@ describe("the newest report, in full, for everyone", () => {
     host?.remove();
     node = await page(twoReports());
     expect(node.querySelector("[data-public-report-older]")).toBeNull();
+  });
+});
+
+describe("a report whose answer is the thing the person asked for", () => {
+  const RECIPE = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame;
+  type Holds = Readonly<{ end_game?: EndGame | CorrectedEndGame; advice_line?: true }>;
+  const holding = (holds: Holds): PublicDebate => {
+    const debate = twoReports();
+    return PublicDebateSchema.parse({ ...debate, reports: [debate.reports![0]!, { ...debate.reports![1]!, ...holds }] });
+  };
+  const again = async (holds: Holds, version: number | null = null) => {
+    await act(async () => root?.unmount());
+    host?.remove();
+    return page(holding(holds), version);
+  };
+  const rows = (node: ParentNode) => [...node.querySelectorAll("[data-end-game-row]")].map(flat);
+
+  it("opens with it, whole, as the owner's report does: no \"Show all\", nothing about a dig of the reader's", async () => {
+    const node = await again({ end_game: RECIPE });
+    expect(rows(node)).toHaveLength(31);
+    expect([...node.querySelectorAll("button")].map(flat)).not.toContain("Show all");
+    expect(flat(node.querySelector("[data-end-game-asked]"))).toContain(RECIPE.asked_for);
+    expect([...node.querySelectorAll("[data-end-game-details] h2")].map(flat)).toEqual(["What could still change it", "Why this version", "Set aside, and why"]);
+    expect(flat(node)).not.toContain(V4["v4.endGame.updatedAfterDig"]);
+    expect(node.querySelector("section[data-end-game]")!.closest(".rp-cov")).not.toBeNull();
+    // The version before it is its own: an ordinary report.
+    expect((await again({ end_game: RECIPE }, 1)).querySelector("[data-end-game]")).toBeNull();
+  });
+
+  for (const harm of [true, false]) {
+    it(`corrected by the team: their plain lines and the line that says so, nothing of the structure (harm ${String(harm)})`, async () => {
+      const node = await again({ end_game: correctedGame(harm) });
+      expect(rows(node)).toEqual(["Panettone for a home oven", "Butter: 160 g", "Bake it at 165 °C"]);
+      expect(flat(node)).toContain("Corrected by our team");
+      expect(flat(node)).toContain("The lower heat is safer for the middle.");
+      expect(flat(node).includes(ADVICE)).toBe(harm);
+      // The report has its own part "What is still open"; the thing's card and what stands under it say nothing of the kind.
+      expect([...node.querySelectorAll("[data-end-game], .rp-endGame")].map(flat).join(" ")).not.toContain("still open");
+      expect(node.querySelector("[data-end-game-asked], [data-end-game-mark], [data-end-game-open]")).toBeNull();
+      // The report's own heading stands over the card, which has none: no second one, and nothing says "as it stands now" of a kept version.
+      expect(node.querySelector("section[data-end-game]")!.querySelector("h1, h2, h3, h4, h5, h6")).toBeNull();
+      expect(flat(node)).not.toContain(V4["v4.mainAnswer.title"]);
+      // The report skips no heading level (the list of earlier reports stands beside it, before its h1, on every public report that has one).
+      expect(skipsALevel(node.querySelector("article[data-public-report-page]")!)).toBe(false);
+    });
+  }
+
+  it("only its reasons corrected: the thing as it was written, the shorter reasons", async () => {
+    const node = await again({ end_game: reasonsCorrectedGame() });
+    expect(rows(node)).toContain("Butter: 180 g");
+    expect(flat(node)).toContain("Shorter reasons.");
+  });
+
+  it("the warning alone, over an ordinary answer; a report with neither says nothing", async () => {
+    const node = await again({ advice_line: true });
+    expect(flat(node.querySelector(".rp-cov [data-advice-line]"))).toBe(ADVICE);
+    expect(node.querySelector("[data-end-game]")).toBeNull();
+    expect(flat(await again({}))).not.toContain(ADVICE);
+  });
+
+  // The page may be handed the debate again, read later: its report is drawn from that read, never from the first one.
+  it("the same page handed a later read follows it: the thing, the ordinary answer with its warning, the team's lines", async () => {
+    const node = await again({ end_game: RECIPE });
+    const { V4PublicReportPage } = await import("../../apps/ui/components/v4/V4PublicReportPage.js");
+    const read = (holds: Holds) => act(async () => root!.render(
+      <V4PublicReportPage debate={holding(holds)} version={null} pdfOffered catalog={V4} publicCatalog={PUBLIC} storyLocale="en" locale="en" />
+    ));
+    expect(rows(node)).toHaveLength(31);
+    await read({ advice_line: true });
+    expect(node.querySelector("[data-end-game], [data-end-game-row], [data-end-game-details]")).toBeNull();
+    expect(flat(node.querySelector(".rp-cov [data-advice-line]"))).toBe(ADVICE);
+    await read({ end_game: RECIPE });
+    expect(rows(node)).toHaveLength(31);
+    expect(node.querySelector("[data-advice-line]")).toBeNull();
+    await read({ end_game: correctedGame(false) });
+    expect(rows(node)).toEqual(["Panettone for a home oven", "Butter: 160 g", "Bake it at 165 °C"]);
+    expect(flat(node)).toContain("Corrected by our team");
+    expect(flat(node)).not.toContain(RECIPE.title);
+  });
+
+  it("a report with neither is today's, mark for mark", async () => {
+    const { V4PublicReportPage } = await import("../../apps/ui/components/v4/V4PublicReportPage.js");
+    const markup = renderToStaticMarkup(<V4PublicReportPage debate={seeded()} version={null} pdfOffered catalog={V4} publicCatalog={PUBLIC} storyLocale="en" locale="en" />)
+      .replace(/«[^»]*»|:R[0-9a-zA-Z_]*:|:r[0-9a-zA-Z_]*:|_R_[0-9a-zA-Z_]*_/gu, "ID");
+    // TODAY: this page's digest from the code before the thing asked for was drawn on it.
+    expect(createHash("sha256").update(markup, "utf8").digest("hex")).toBe("e1a79ebf4073e3e8961150312e68c2a357d436adb8b4ea4dabfa751c195b3df2");
   });
 });
 

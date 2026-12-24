@@ -4,11 +4,12 @@
 // already counts four; one that cannot be read. Beside each, who checked every point.
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question and figure is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { migrate } from "@debateai/db";
+import type { PurposeLines } from "@debateai/contract";
+import { PostgresPathResultsRepository, migrate } from "@debateai/db";
 import { firstCheckerKeyOfBackup } from "@debateai/kernel";
 import { isCheckingCall } from "../../apps/runner/src/checks-spare-gates.js";
 import { runPathsDebate, type PathsDebateOptions } from "../support/paths-run-harness.js";
-import { checksSpareGatesOf, realGates, type RealGate } from "../support/other-company-gates.js";
+import { checksSpareGatesOf, gateStateFor, realGates, type RealGate } from "../support/other-company-gates.js";
 import { framedField, readFramedMaterial, wirePacket } from "../support/framed-packet.js";
 import { HAIKU, MIMO, previewDebateHarness } from "../support/preview-debate-harness.js";
 import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js";
@@ -39,7 +40,7 @@ const HAIKU_REF = "preview:claude-haiku-5-5";
 const MIMO_REF = "preview:mimo-v2-6-pro";
 const DEEPSEEK_REF = "preview:deepseek-v4-1-flash-1017";
 const THREE = [DEEPSEEK_REF, MIMO_REF, HAIKU_REF];
-const CHECKS = /REVIEW|PANEL|CHECK|EVALUATOR/u;
+const CHECKS = /REVIEW|PANEL|CHECK|EVALUATOR|ATTACK/u;
 type Down = (request: GateRequest) => boolean;
 const checksOf = (...models: string[]): Down => (request) => models.includes(request.model) && CHECKS.test(request.kind);
 
@@ -109,12 +110,49 @@ it("the rule for which calls are checks agrees with what the scripted vendors we
   const checks = run.calls.filter((call) => isCheckingCall({ callSiteKey: call.call_site_key, ...(/^STORY:/u.test(call.call_site_key) ? { lane: "story" } : {}) })).length;
   expect(checks).toBeGreaterThan(10);
   expect(seen.asked.filter((call) => CHECKS.test(call.kind)).length).toBe(checks);
+  // Its receipt has no answer that is attacked before it is shown: none of those calls is made.
+  expect([seen.asked.filter((call) => call.kind.startsWith("END_GAME")), run.calls.filter((call) => call.call_site_key.startsWith("ENDGAME:"))]).toEqual([[], []]);
   gates.close();
   // With every company there the rule changes nothing: the same calls by the same AIs as without it.
   const without = await debateOf("kinds", { before: counting(() => false).before });
   const calls = (one: Run) => one.calls.map((call) => `${call.call_site_key.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gu, "id")} ${String(call.actor_ref)} ${call.outcome}`).sort();
   expect(calls(run)).toEqual(calls(without));
 }, 900_000);
+
+describe("an answer that is checked and attacked before it is shown", () => {
+  const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
+    result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
+  const ASKED = { endGameAttackers: 3, purposeLines: RESULT_LINES };
+  const attacksOf = (run: Run) => run.calls.filter((call) => call.call_site_key.startsWith("ENDGAME:ATTACK:"));
+  const written = async (run: Run) => await new PostgresPathResultsRepository(database.pool).readEndGame(run.debate.runId, "first") !== null;
+
+  it("its check and its attacks are checks to the rule; the calls that write it are not", async () => {
+    const seen = counting(() => false);
+    const run = await debateOf("asked-for", { ...ASKED, before: seen.before, checksSpareGates: checksSpareGatesOf(gates.readNow) });
+    expect([await written(run), attacksOf(run).map((call) => call.outcome)]).toEqual([true, ["OK", "OK", "OK"]]);
+    const checks = run.calls.filter((call) => isCheckingCall({ callSiteKey: call.call_site_key, ...(/^STORY:/u.test(call.call_site_key) ? { lane: "story" } : {}) })).length;
+    expect(seen.asked.filter((call) => CHECKS.test(call.kind)).length).toBe(checks);
+  }, 900_000);
+
+  it("the gates count two when it is written: neither its check nor an attack is sent, and it is served all the same", async () => {
+    let counted = 0;
+    const seen = counting(() => false);
+    const run = await debateOf("asked-for-at-two", { ...ASKED, checksSpareGates: checksSpareGatesOf(async (gate) => gateStateFor(gate, { unsent: counted })),
+      before: (request, chat) => { if (request.kind === "END_GAME_WRITE") counted = 2; return seen.before(request, chat); } });
+    expect(seen.asked.filter((call) => /^END_GAME_(?:CHECK|ATTACK)$/u.test(call.kind))).toEqual([]);
+    expect([counted, await written(run), (await checkedBy(run)).served]).toEqual([2, true, ["SERVED"]]);
+  }, 900_000);
+
+  it("the companies go away for checks once it is written: its gates never count four and stay open, and it is served", async () => {
+    let away = false;
+    const seen = counting((request) => { away ||= request.kind === "END_GAME_WRITE"; return away && CHECKS.test(request.kind); });
+    const run = await debateOf("asked-for-outage", { ...ASKED, before: seen.before, checksSpareGates: checksSpareGatesOf(gates.readNow) });
+    const told = await figures("asked-for-outage", seen, [run]);
+    expect([told.closed, told.most.anthropic! <= 3, told.most.deepinfra! <= 3]).toEqual([[], true, true]);
+    expect(told.lost.anthropic + told.lost.deepinfra).toBeGreaterThan(0);
+    expect([await written(run), told.by[0]!.served]).toEqual([true, ["SERVED"]]);
+  }, 900_000);
+});
 
 describe("checks that cannot reach their company", () => {
   it("one AI, two AIs, a company with a gate of its own: the gate never counts four, stays open, and every point is checked", async () => {

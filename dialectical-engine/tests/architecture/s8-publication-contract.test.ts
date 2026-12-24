@@ -181,8 +181,15 @@ describe("Accounts S8 publication architecture", () => {
     // now (texts the page already shows, a place, a path reference). Their own strict schemas in dig-result.ts, pinned below.
     expect(schema).toContain("dug_cards: DugCardsSchema.optional()");
     expect(schema).toContain("open_now: OpenNowSchema.optional()");
+    // Stage 1 "one answer": the thing the person asked for, as the answer, optional (old snapshots parse), its own strict schema in
+    // end-game.ts: the texts the AIs wrote, the person's chosen answer, the pages it builds on, fixed codes and the harm mark. No run,
+    // account, model or amount of money.
+    // Once staff corrected its text, the corrected shape instead: the two texts as corrected and none of the structure.
+    expect(schema).toContain("end_game: z.union([EndGameSchema, CorrectedEndGameSchema]).optional()");
+    // The advice line of a page that serves no end game now: a fixed yes, worked out at each read, never sealed in the snapshot.
+    expect(schema).toContain("advice_line: z.literal(true).optional()");
     expect([...schema.matchAll(/^  ([a-z_]+):/gmu)].map((match) => match[1]))
-      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "answer", "story_short", "language", "floor", "map_view", "contributions", "main_answer_update", "author_name_gone", "changed_after_review", "reports", "branches", "reading_level", "calls", "one_company", "report_older", "vote_count", "dug_cards", "open_now"]);
+      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "answer", "story_short", "language", "floor", "map_view", "contributions", "main_answer_update", "author_name_gone", "changed_after_review", "reports", "branches", "reading_level", "calls", "one_company", "report_older", "vote_count", "dug_cards", "open_now", "end_game", "advice_line"]);
     // Their schemas: every level strict, their keys pinned, nothing owner-only, no run, account, model or amount.
     const digResult = await read("packages/contract/src/dig-result.ts");
     const slice = (from: string, to: string) => digResult.slice(digResult.indexOf(from), digResult.indexOf(to));

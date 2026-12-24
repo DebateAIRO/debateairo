@@ -9,7 +9,7 @@ import { installFocusFixup } from "./kbd-focus-fixup";
 import { FOCUS_GUARD_SETTLE_MS } from "../../apps/ui/lib/focusGuard";
 import { pressByKeyboard, startFocusGuard } from "./kbd-guard-harness";
 import {
-  ContractHttpError, warmCrisisCheck, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse,
+  ContractHttpError, warmCrisisCheck, type StartCheckEvent, type StartCheckRequest, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse,
   type StartListsEvent, type StartListsRequest, type StartMenu, type StartMergeRequest, type StartMergeResponse
 } from "@debateai/contract";
 
@@ -18,6 +18,7 @@ import {
  * hooks, the list and the shared Undo note are the real ones, with the fixtures and stand-ins of v4-saved-questions.test.tsx
  * (copied, so that file stays as it is). Every figure and text is made up.
  */
+type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void };
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void };
 type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void };
 type CombineCall = { input: StartCombineRequest; answer: (response: StartCombineResponse) => void };
@@ -29,6 +30,7 @@ const server = vi.hoisted(() => ({
   roomReads: 0,
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
   clarified: [] as string[],
+  checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
   combines: [] as CombineCall[],
@@ -110,6 +112,10 @@ vi.mock("@/lib/api", async () => {
         server.clarified.push(input.question_line);
         return server.clarifyAnswer(input.question_line);
       },
+      startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+        abortable(signal, reject);
+        server.checks.push({ input, onEvent });
+      }),
       startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
         abortable(signal, reject);
         server.lists.push({ input, onEvent });
@@ -166,7 +172,8 @@ const room = (over: Record<string, unknown> = {}) => ({
   room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS", start_step: START_STEP, settings_version: 31, ...over
 });
 
-const CHECK: StartListsEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const CHECK: StartCheckEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const DONE: StartCheckEvent = { event: "end", data: { reason: "DONE" } };
 const list = (n: number): StartListsEvent => ({ event: "list", data: { list: signedList(n) } });
 const cut = (listsIn: number): StartListsEvent => ({ event: "cut", data: { lists_in: listsIn } });
 
@@ -193,6 +200,7 @@ beforeEach(() => {
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
   server.clarified = [];
+  server.checks = [];
   server.lists = [];
   server.merges = [];
   server.combines = [];
@@ -328,17 +336,23 @@ async function emit(...events: StartListsEvent[]): Promise<void> {
   await settle();
 }
 
+async function emitCheck(...events: StartCheckEvent[]): Promise<void> {
+  await act(async () => { for (const event of events) server.checks.at(-1)!.onEvent(event); });
+  await settle();
+}
+
 async function answerMerge(menu: StartMenu = NUCLEAR_MENU): Promise<void> {
   await act(async () => { server.merges.at(-1)!.answer({ source: "AI", menu: signedMenu(menu) }); });
   await settle();
 }
 
-/** Next, the check (the first save), then the list (its save at once). */
+/** Next, the check (the first save), "Show me the paths" (Task 7), then the list (its save at once). */
 async function toSaved(): Promise<void> {
   await mount();
   await click(nextButton());
   expect(onStepTwo()).toBe(true);
-  await emit(CHECK);
+  await emitCheck(CHECK, DONE);
+  await click(buttonNamed(CATALOG["v4.read.showPaths"]!, host!)!);
   await emit(list(1), list(2), cut(2));
   await answerMerge();
   expect(writes("POST")).toHaveLength(1);
@@ -449,7 +463,8 @@ describe("V4A-1 (the orchestrator's question): the check refuses the question re
     await mount();
     await keyPress(nextButton());
     expect(onStepTwo()).toBe(true);
-    await emit({ event: "refused", data: { status: 422, body: {
+    // Task 7: the refusal comes on the check Next posts.
+    await emitCheck({ event: "refused", data: { status: 422, body: {
       error: "QUESTION_NOT_STARTED", message: "QUESTION_NOT_STARTED", kind: "DRUGS", screen: "REFUSE", emergency_number: false
     } } });
     const dialog = document.querySelector('[data-dialog="question-refusal"]');

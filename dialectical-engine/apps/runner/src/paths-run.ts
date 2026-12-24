@@ -57,7 +57,9 @@ export function runBuiltMenuId(runId: string): string {
  */
 export async function runBuiltMenu(input: Readonly<{ runId: string; questionLine: string; languageName: string; languageTag: string;
   readingLevel: ReadingLevel | null; clarifyLines: readonly string[]; seats: readonly MapSeat[]; haiku: MapSeat | null; caller: MapCaller;
-  signal?: AbortSignal; abandoned?: () => Readonly<{ error: unknown }> | null }>): Promise<StartMenu | null> {
+  signal?: AbortSignal; abandoned?: () => Readonly<{ error: unknown }> | null;
+  /** true: a result debate, so the list writers are asked with the result wording (start.list.result.v1); absent or false, today's. */
+  result?: boolean }>): Promise<StartMenu | null> {
   const planner = input.seats[0];
   if (planner === undefined) return null;
   const signal = input.signal ?? new AbortController().signal;
@@ -66,7 +68,7 @@ export async function runBuiltMenu(input: Readonly<{ runId: string; questionLine
     if (stop !== null) throw stop.error;
   };
   const run = { questionLine: input.questionLine, languageName: input.languageName, languageTag: input.languageTag, readingLevel: input.readingLevel };
-  const listed = await mapRunStartLists({ ...run, seats: input.seats, planner, caller: input.caller, signal, cut: "WAIT_ALL",
+  const listed = await mapRunStartLists({ ...run, result: input.result === true, seats: input.seats, planner, caller: input.caller, signal, cut: "WAIT_ALL",
     onSeatDone: () => undefined, onList: () => undefined, onCut: () => undefined });
   leaveIfAbandoned();
   const lists = [...listed.lists, ...listed.late];
