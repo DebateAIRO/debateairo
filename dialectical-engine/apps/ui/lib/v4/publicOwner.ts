@@ -63,7 +63,7 @@ const UNFINISHED: ReadonlySet<RunProjection["state"]> = new Set(["QUEUED", "WAIT
 /** While the page is open, the owner's digs are read again this often (a dig started elsewhere, one that finishes). */
 export const OWNER_DIGS_REREAD_MS = 20_000;
 
-export type OwnerDigCounts = Readonly<{ running: number; paused: number }>;
+export type OwnerDigCounts = Readonly<{ running: number; paused: number; waiting: number }>;
 
 /** Where a dig's change of a path stands against this public page: on it, or one of a dig's standings that leave the page as it was. */
 export type OwnerDigStanding = AnswerContribution["state"] | "NOT_ON_PAGE";
@@ -113,12 +113,14 @@ async function readDigRuns(runId: string, client: NotesClient): Promise<readonly
 function countsOf(runs: readonly Readonly<{ run: RunProjection | null }>[]): OwnerDigCounts {
   let running = 0;
   let paused = 0;
+  let waiting = 0;
   for (const { run } of runs) {
     if (run === null || !UNFINISHED.has(run.state)) continue;
     if (run.month_pause !== undefined) paused += 1;
+    else if (run.waits_for_ais !== undefined) waiting += 1;
     else running += 1;
   }
-  return { running, paused };
+  return { running, paused, waiting };
 }
 
 /**
@@ -209,7 +211,7 @@ export function useOwnerPublicNotes(runId: string | null, debate: PublicDebate, 
       void readOwnerPublicNotes(runId, debate, client).then((next) => {
         if (!active) return;
         setNotes({ runId, notes: next });
-        if (next.counts.running + next.counts.paused > 0) timer = setTimeout(read, OWNER_DIGS_REREAD_MS);
+        if (next.counts.running + next.counts.paused + next.counts.waiting > 0) timer = setTimeout(read, OWNER_DIGS_REREAD_MS);
       }, () => undefined);
     };
     read();

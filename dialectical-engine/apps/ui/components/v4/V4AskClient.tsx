@@ -1427,19 +1427,8 @@ function V4AskForm({
     paths: ReturnType<typeof pendingPathsOf>): boolean {
     switch (outcome.kind) {
       case "STARTED": {
-        // Task 76f (spec §3.7): the page removes the saved copy too, in case the server's removal failed; it never holds the
-        // debate up, and a refused or stopped Start deletes nothing. A debate that waits has not started: its question stays kept by
-        // the server until it does, and comes back if the person takes the debate back.
-        const startedFrom = outcome.waiting === true ? undefined : handOver?.savedQuestionId;
-        if (startedFrom !== undefined) {
-          void (async () => {
-            try {
-              await contractClient.deleteSavedQuestion(startedFrom);
-            } catch {
-              // The server's own removal at Start stands; a copy left behind shows in the list and can be deleted there.
-            }
-          })();
-        }
+        // Task 76f (spec §3.7): the server puts the saved copy away from the list at Start, and removes it once the debate can go back in
+        // line no more: until then the person may take the debate back, and the question is theirs again. So the page deletes nothing.
         // Task 76i (wait-f14): the question and the paths the map shows now go to the map page in this tab's memory only, so
         // they stay on screen while it checks the session and reads the debate for the first time.
         handOffStart({ runId: outcome.runId, questionLine: sending.line, paths, level, at: Date.now(),
@@ -1538,17 +1527,17 @@ function V4AskForm({
 
   /**
    * "Start with one company": the Start the server held for the one-company notice goes again at once, as it was sent, with the notice's
-   * sign (its Undo window was already waited out); what comes back is settled as any send's. "Try again later": the notice goes, and the
-   * step stays as it was before Start, with the question and every pick kept; focus goes back to the button that was pressed.
+   * sign (its Undo window was already waited out); what comes back is settled as any send's. "Wait for the others" (`waitForOthers`): the
+   * same, to wait until another company's AIs can be reached.
    */
-  async function startWithOneCompany(): Promise<void> {
+  async function sendHeldAsk(waitForOthers: boolean): Promise<void> {
     const held = oneCompany;
     if (held === null || oneCompanyBusy || startFlight.current || pendingRef.current !== null) return;
     startFlight.current = true;
     setOneCompanyBusy(true);
     try {
       const outcome = await ask.submit(held.handOver?.questionLine ?? held.sending.line, held.sending.mode, "ask", null, held.sending.purposeLines,
-        undefined, held.handOver, { oneCompany: held.ask });
+        undefined, held.handOver, { oneCompany: held.ask, ...(waitForOthers ? { waitForOthers: true as const } : {}) });
       setOneCompany(null);
       // Not started (refused again, or a screen took over): focus goes back to the button that was pressed, as after any refused Start.
       if (!settleOutcome(outcome, held.sending, held.handOver, held.paths)) focusPressedSoon(held.sending.press);
@@ -1574,12 +1563,6 @@ function V4AskForm({
   /** The same, once the notice that held focus is gone and the button is pressable again. */
   function focusPressedSoon(press: StartPress): void {
     window.setTimeout(() => { if (alive.current) focusPressed(press); }, 0);
-  }
-  function dropOneCompany(): void {
-    const held = oneCompany;
-    if (held === null || oneCompanyBusy) return;
-    setOneCompany(null);
-    focusPressed(held.sending.press);
   }
 
   // Task 76b, rules 3 and 6: the press is sent at its time, by the page as it is then; leaving the page (unmounting) before it
@@ -2544,7 +2527,7 @@ function V4AskForm({
     // was counted, so the notice says nothing about the quota. An ask with no reading keeps the body that names it.
     <V4OneCompanyNotice kind="ask" busy={oneCompanyBusy}
       afterReading={oneCompany.handOver?.readingRan === true}
-      onStart={() => void startWithOneCompany()} onLater={dropOneCompany} catalog={catalog} />
+      onStart={() => void sendHeldAsk(false)} onWait={() => void sendHeldAsk(true)} catalog={catalog} />
   );
   const oneCompanyAtStepOne = oneCompany?.sending.press === "quick" ? oneCompanyNotice : null;
   const oneCompanyAtStepTwo = oneCompany !== null && oneCompany.sending.press !== "quick" ? oneCompanyNotice : null;

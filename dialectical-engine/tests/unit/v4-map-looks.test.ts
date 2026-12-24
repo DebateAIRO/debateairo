@@ -245,6 +245,7 @@ describe("journey-f2 and dig-f20", () => {
     expect(digGround(dig("c", "WAITING", ["w"]))).toBe("LOOKING");
     expect(digGround(dig("c", "DONE", ["w"], { rewrite: { rewrite_id: "w", dig_run_id: "c", dig_level: 1, dig_finished_at: FINISHED, state: "WRITING" } }))).toBe("LOOKING");
     expect(digGround(dig("c", "RUNNING", ["w"], { pausedUntil: "2026-12-01T00:00:00.000Z" }))).toBe("SETTLED");
+    expect(digGround(dig("c", "WAITING", ["w"], { waitsForAis: "BUSY" }))).toBe("SETTLED");
     expect(digGround(dig("c", "DONE", ["w"]))).toBe("SETTLED");
   });
 

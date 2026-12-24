@@ -3,7 +3,7 @@
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
     "name": "0297_linked_public_cards.sql",
-    "manifestSha256": "7c9b6dcee6e79782d59a9f520b33928a5fe9c1354c68c63e87351b5645123e39",
+    "manifestSha256": "6a58bd31ac1970e7e6b20b266a478f9b955612c2621007e7837ad13441d3aa03",
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {

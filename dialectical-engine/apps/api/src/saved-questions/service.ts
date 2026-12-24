@@ -105,15 +105,15 @@ export interface SavedQuestionService {
    */
   takenUp(reading: StoppedReading, how: "AGAIN" | "HELD" | "OVER", now: Date): Promise<void>;
   /**
-   * 0293: a debate started from this question waits for its turn. The question stays kept with its key, away from `list`, and comes back when
+   * 0294: a debate was accepted from this question. The question stays kept with its key, away from `list`, and comes back when
    * the person takes the debate back; an unfinished reading of it is not taken up meanwhile. Absent: no question is ever put away.
    */
   hold?(caller: SavedQuestionCaller, id: string, runId: string): Promise<void>;
   /**
-   * 0293: the questions put away whose debate has started since, whoever started it, removed as Start removes one. `userOf`: the active
+   * 0294: the questions put away whose debate can go back in line no more, whoever started it, removed as Delete removes one. `userOf`: the active
    * account behind an owner. One that cannot be removed now is tried again at the next pass. How many went.
    */
-  removeStarted?(userOf: (ownerRef: string) => Promise<string | null>): Promise<number>;
+  removeServed?(userOf: (ownerRef: string) => Promise<string | null>): Promise<number>;
   /**
    * The person's Delete: kept now, carried out by the site a few seconds later (`remove`), so it happens also when the page is closed. From
    * now on the question is in no list and is read by nobody. Without a place to keep the Delete the question is removed at once.
@@ -161,14 +161,14 @@ export type SavedQuestionDeletions = Readonly<{
 /** How long a pressed Delete can be taken back: the page's own Undo runs as long, and this leaves its request time to arrive. */
 export const SAVED_QUESTION_DELETE_DEFAULTS = Object.freeze({ undoMs: 7_000 });
 
-/** 0293's rows (packages/db RunWaitRepository): which kept question a waiting run was started from. */
+/** 0293's rows, as 0294 reads them (packages/db RunWaitRepository): which kept question a run was started from. */
 export type WaitingQuestionPort = Readonly<{
   holdQuestion(ownerRef: string, savedQuestionId: string, runId: string): Promise<"HELD" | "GONE">;
   questionsAway(ownerRef: string): Promise<ReadonlySet<string>>;
-  startedQuestions(limit: number): Promise<ReadonlyArray<Readonly<{ ownerRef: string; savedQuestionId: string }>>>;
+  servedQuestions(limit: number): Promise<ReadonlyArray<Readonly<{ ownerRef: string; savedQuestionId: string }>>>;
 }>;
 /** The most questions one pass removes; the rest wait for the next minute's. */
-const STARTED_REMOVED_AT_ONCE = 100;
+const SERVED_REMOVED_AT_ONCE = 100;
 
 export type SavedQuestionServiceDeps = Readonly<{
   store: SavedQuestionStore;
@@ -604,9 +604,9 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
           if (await keys.unfinished(id) !== null) await mark(id, null);
         }).catch(() => { markFailed(id); });
       },
-      async removeStarted(userOf: (ownerRef: string) => Promise<string | null>): Promise<number> {
+      async removeServed(userOf: (ownerRef: string) => Promise<string | null>): Promise<number> {
         let removed = 0;
-        for (const { ownerRef, savedQuestionId } of await waiting.startedQuestions(STARTED_REMOVED_AT_ONCE)) {
+        for (const { ownerRef, savedQuestionId } of await waiting.servedQuestions(SERVED_REMOVED_AT_ONCE)) {
           try {
             const userId = await userOf(ownerRef);
             if (userId === null) continue;

@@ -106,6 +106,7 @@ import {
 } from "../../apps/runner/src/run-settings.js";
 import type { OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
 import type { ChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
+import type { BackInLine } from "../../apps/runner/src/back-in-line.js";
 import { createOwnCompanyChecks, type OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
 import {
   startPreviewGateStubs,
@@ -427,6 +428,8 @@ export function previewDebateHarness(input: Readonly<{
       oneCompanyOwnChecks?: OwnCompanyChecks;
       /** The runner's rule that no check closes a gate, as main.ts wires it on the preview; absent, checks are made as any other call. */
       checksSpareGates?: ChecksSpareGates;
+      /** The way back in line, as main.ts wires it on the preview; absent, too few companies at the first pickup stop the debate. */
+      backInLine?: BackInLine;
       /** Runs before each AI is asked at the pickup whether it answers. */
       atPickup?: (providerRef: string) => Promise<void>;
       /**
@@ -666,6 +669,7 @@ export function previewDebateHarness(input: Readonly<{
       oneCompanyOwnChecks: options.oneCompanyOwnChecks ?? createOwnCompanyChecks({ subjects: previewCallSubjects(PREVIEW),
         readGate: async () => { throw new Error("test: no gate state is given"); }, sleep: async (milliseconds) => { callSleeps.push(milliseconds); } }),
       ...(options.checksSpareGates === undefined ? {} : { checksSpareTheirGates: true as const }),
+      ...(options.backInLine === undefined ? {} : { backInLine: options.backInLine }),
       ...(options.oneCompanyOtherCheckers === undefined ? {} : { oneCompanyOtherCheckers: options.oneCompanyOtherCheckers }),
       // Side-by-side spec §13 (Task S19), as main.ts's literal: the site version's debate members, then every debate on its
       // own stamped version through the cache and the run → version map; hosted, the targets' prices and the band's fallback.

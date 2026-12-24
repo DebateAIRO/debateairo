@@ -258,6 +258,7 @@ import { startLateWorkRoom } from "./late-work-room.js";
 import { startThreatReportErasure } from "./staff/threat-report-closure.js";
 import { accountEmailReader } from "./staff/account-email.js";
 import { gateStatePortsOf } from "./staff/gates.js";
+import { createWaitingAis } from "./waiting-for-ais.js";
 import { createToolsUnlockSocketPoke } from "./staff/tools-unlock.js";
 import { openedReplyOf } from "./staff/ai-work-read.js";
 import type { FailedTaskSealedValue } from "./staff/failed-task-door.js";
@@ -1589,6 +1590,11 @@ const application = new PostgresAskApplication(pool, dispatcher, {
   // V-28(2) / B6b: the room when it is composed, INSTEAD of the daily guard (the mapping hands the guard only without
   // the room: the site context gives the guard no store then); neither locally.
   ...(askRoom === undefined ? {} : { room: askRoom, waitingLine: askRoom }),
+  // Migration 0294: a debate waits for AIs in that line, and the waker looks at the gates' own counts and the last health checks for them.
+  ...(askRoom === undefined || previewGate === undefined ? {} : { waitingAis: createWaitingAis({
+    addresses: declaredProviderTargets, gates: gateStatePortsOf(previewGate, { details: true }),
+    readLatest: (providerRefs) => probeReader.readLatest(providerRefs), readAbsentSince: (providerRef) => new RunWaitRepository(pool).absentSince(providerRef)
+  }) }),
   ...(askBilling === undefined ? {} : { billing: askBilling }),
   resolveDiscoveredPanel: resolveProviderPanel,
   // Side-by-side spec §13 API points 1-2: the active version (the pointer, or the site version while it is empty) and
@@ -1958,9 +1964,9 @@ const unfinishedSignupExpiryTimer=gatedInterval(releaseWatcher,triggerUnfinished
 const triggerAskWake = createSingleFlightErasureReconciler(
   async () => {
     await application.wakeWaitingRuns();
-    // 0293: the kept questions of the debates that have started, by this release or the one before. A pass that fails never stops the waker.
-    await savedQuestions.removeStarted?.((ownerRef) => readActiveAccountOf(pool, ownerRef))
-      .catch(() => { console.error(JSON.stringify({ event: "api.saved_question.started_unread" })); });
+    // 0294: the kept questions of the debates that can go back in line no more. A pass that fails never stops the waker.
+    await savedQuestions.removeServed?.((ownerRef) => readActiveAccountOf(pool, ownerRef))
+      .catch(() => { console.error(JSON.stringify({ event: "api.saved_question.served_unread" })); });
   },
   () => console.error("[ASK_WAITING_LINE_WAKE_PENDING]")
 );
@@ -2483,7 +2489,7 @@ const accountMemory = accountMemoryStoreFrom((text, values) => pool.query(text, 
 // five functions on the same runtime pool (EXECUTE for debateai_billing_runtime only), each sealed and opened with its own key from the
 // one question-key store, and kept only for a reading the start step's key signed (Task 31's, the same the step signs with).
 const savedQuestionStore = savedQuestionStoreFrom((text, values) => pool.query(text, values));
-// 0293: the question of a debate that waits stays kept until the debate starts, on the line's own rows.
+// 0294: the question of a debate stays kept until an AI was asked for the debate, on the line's own rows.
 const waitingRuns = new RunWaitRepository(pool);
 const savedQuestions = createSavedQuestionService({
   store: savedQuestionStore,
@@ -2883,6 +2889,11 @@ api.addHook("onClose", async () => clearInterval(failedTaskSweepTimer));
 const rightNowWriter = rightNowGates === undefined || rightNowLineUp === undefined ? undefined : new RightNowWriter({
   repository: new PostgresRightNowRepository(pool), gates: rightNowGates, gateOfRef: gateOfEveryRef(), releaseKey: environment.RELEASE_KEY,
   places: SITE_CONCURRENT_DEBATES, lineUp: rightNowLineUp, diagnosticOf: apiOperationalErrorDiagnostic,
+  // The line's own view (0123) does not show a debate that is back in line, which waits for AIs too: 0294 counts them all.
+  waitingForAis: async (minute) => {
+    const { debates, digs, people, oldestSeconds } = await new RunWaitRepository(pool).countWaitingForAis(minute);
+    return { debates, digs, people, oldest_seconds: oldestSeconds };
+  },
   ...(environment.LATE_WORK_NOTICE_TO === undefined ? {} : { mail: { channel: failedTaskMail, to: environment.LATE_WORK_NOTICE_TO, publicAppUrl: environment.PUBLIC_APP_URL } })
 });
 const triggerRightNow = createSingleFlightErasureReconciler(async () => { await rightNowWriter?.pass(); }, () => console.error("[RIGHT_NOW_COUNTS_PENDING]"));

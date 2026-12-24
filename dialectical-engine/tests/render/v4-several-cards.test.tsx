@@ -498,8 +498,8 @@ describe("what could not start", () => {
       expect(note.textContent).not.toContain(v4["v4.oneCompany.dig.body"]!);
       // None was refused and none started: the notice alone says it.
       expect(note.querySelector("[data-several-started]")).toBeNull();
-      // "Try again later" leaves them all ticked; the notice may come again.
-      await click(note.querySelector<HTMLElement>("[data-one-company-later]"));
+      // Closed, it leaves them all ticked; the notice may come again.
+      await click([...note.querySelectorAll<HTMLElement>("button")].at(-1)!);
       expect(notes()).toHaveLength(0);
       expect(ticked()).toHaveLength(count);
       await click(startButton());
@@ -512,6 +512,26 @@ describe("what could not start", () => {
       expect(host!.querySelectorAll("[data-several-card] [data-public-dig-card]")).toHaveLength(count);
     });
   }
+
+  it("digs that wait for their AIs are never counted as started: each is named with why it waits", async () => {
+    const waits = (n: number, why: string) => ({ ...started(n), waitsForAis: why });
+    answers({ "o:0": waits(1, "BUSY"), "o:1": waits(2, "BUSY") });
+    await mount();
+    await press("o:0", "o:1");
+    expect(notes()[0]!.querySelector("[data-several-started]")).toBeNull();
+    const lines = [...notes()[0]!.querySelectorAll("[data-several-waits]")];
+    expect(lines).toHaveLength(2);
+    for (const line of lines) expect(line.textContent).toContain(V4["v4.wait.ais.dig.busy"]);
+    expect(lines[1]!.querySelector("[data-ai-generated]")!.textContent).toContain("Drivers were not asked.");
+  });
+
+  it("one started and one waits: one of two is said to have started, and the other why it waits", async () => {
+    answers({ "o:1": { ...started(2), waitsForAis: "ONE_COMPANY" } });
+    await mount();
+    await press("o:0", "o:1");
+    expect(notes()[0]!.querySelector("[data-several-started]")!.textContent).toBe("1 of 2 digs started.");
+    expect(notes()[0]!.querySelector("[data-several-waits]")!.textContent).toContain(V4["v4.wait.ais.dig.oneCompany"]);
+  });
 
   it("a mix of all: how many started, each reason with its cards, then the notice", async () => {
     answers({ "o:1": { kind: "REFUSED", message: "Your quota does not cover this dig." }, "o:2": { kind: "STOPPED", oneCompany: { args: ["x"] } } });

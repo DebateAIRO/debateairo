@@ -572,6 +572,7 @@ describe("W4-6: dig cards and rewritten paths", () => {
   it("a dig's card says what became of it, in every state", () => {
     const cases: ReadonlyArray<[DigView, string]> = [
       [dig("c-wait", "WAITING", ["p:x1"]), "v4.rewrite.digCard.WAITING"],
+      [{ ...dig("c-wait", "WAITING", ["p:x1"]), waitsForAis: "BUSY" }, "v4.rewrite.digCard.waitingForAis"],
       [dig("c-run", "RUNNING", ["p:x1"]), "v4.rewrite.digCard.RUNNING"],
       [{ ...dig("c-run", "RUNNING", ["p:x1"]), pausedUntil: "2026-11-01T00:00:00.000Z" }, "v4.rewrite.digCard.PAUSED"],
       [dig("c-fail", "FAILED", ["p:x1"]), "v4.rewrite.digCard.FAILED"],
@@ -592,7 +593,9 @@ describe("W4-6: dig cards and rewritten paths", () => {
       expect(root.querySelector(".m4MapDig")!.textContent, key).toContain(t(catalog, "v4.seed.yourDig"));
       expect(root.querySelector(".m4MapDig .m4MapNote")?.textContent, key).toBe(said.length > 0 ? said.join(" ") : t(catalog, key));
     }
-    // A paused dig does not pulse; a dig rewriting its path does.
+    // A paused dig does not pulse, nor one that waits for its AIs; a dig rewriting its path does.
+    expect(tree(buildMap(), "root", { digs: [{ ...dig("c-wait", "WAITING", ["p:x1"]), waitsForAis: "BUSY" }] })
+      .querySelector(".m4MapDig .m4MapPulse")).toBeNull();
     expect(tree(buildMap(), "root", { digs: [{ ...dig("c-run", "RUNNING", ["p:x1"]), pausedUntil: "2026-11-01T00:00:00.000Z" }] })
       .querySelector(".m4MapDig .m4MapPulse")).toBeNull();
     expect(tree(buildMap(), "root", { digs: [{ ...dig("c-done", "DONE", ["p:x1"]), rewrite: writing }] })

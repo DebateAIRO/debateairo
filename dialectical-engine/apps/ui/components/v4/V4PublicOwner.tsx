@@ -108,7 +108,7 @@ export function V4PublicOwnerNotes({ runId, debate, catalog, locale }: Readonly<
   const stops = stopsOfChanges(notes.map, shown).filter((stop) => stop !== "root");
   // One place opens with "See it"; several have their tour on the owner's own page, so here they are only named.
   const only = stops.length === 1 && shown.length > 0 ? selectionForChange(notes.map, shown[0]!) : null;
-  const busy = notes.counts.running + notes.counts.paused > 0;
+  const busy = notes.counts.running + notes.counts.paused + notes.counts.waiting > 0;
   if (shown.length === 0 && elsewhere.length === 0 && notes.results.length === 0 && !busy) return null;
   return (
     <div ref={root} className="stack g16" data-owner-notes="">
@@ -134,7 +134,7 @@ export function V4PublicOwnerNotes({ runId, debate, catalog, locale }: Readonly<
           ))}
         </ul>
       )}
-      <V4DigProgress running={notes.counts.running} paused={notes.counts.paused} catalog={catalog} locale={locale} />
+      <V4DigProgress running={notes.counts.running} paused={notes.counts.paused} waiting={notes.counts.waiting} catalog={catalog} locale={locale} />
     </div>
   );
 }

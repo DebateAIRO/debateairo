@@ -41,6 +41,8 @@ export function V4RunRoot(props: Readonly<{
   map: V4Map | null;
   /** The debate's run read; null once the answer is served. */
   run: RunProjection | null;
+  /** It is a dig's own page. */
+  dig?: boolean;
   startedAt: string | null;
   reconnecting: boolean;
   /** The part of a carry-on debate the server says is running (`carry_on_part`); null: none. */
@@ -64,7 +66,8 @@ export function V4RunRoot(props: Readonly<{
   const carryOn = !showsCarryOn ? null : <V4MapCarryOnLine map={map} part={props.carryOn} free={props.free} catalog={catalog} />;
   if (run === null) return carryOn === null ? null : <div className="stack g8 mp-sRunRoot m4RunRoot" data-run-root="">{carryOn}</div>;
   const pause = pauseOfRun(run);
-  const pending = map?.pending === true;
+  // One that waits for its turn has no AI choosing anything yet.
+  const pending = map?.pending === true && run.state !== "WAITING";
   const running = runIsRunning(run);
   const paths = props.layout === "phone" && map !== null ? map.paths : [];
   return (
@@ -93,6 +96,7 @@ export function V4RunRoot(props: Readonly<{
       ) : (
         <V4WaitCard
           state={waitStateOfRun(run)}
+          dig={props.dig === true}
           word={answerStepWords(run, catalog)}
           variant="card"
           startedAt={props.startedAt}

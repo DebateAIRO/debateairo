@@ -223,9 +223,10 @@ describe("a company that cannot be reached", () => {
     expect([await ask(RESCUE), sent.length]).toEqual(["NOT_SENT", 4]);
   }, 30_000);
 
-  it("a gate that counts four is brought back by an answered call that writes: checks leave again", async () => {
+  it("a gate that counts three is brought back by an answered call that writes: checks leave again", async () => {
     const { ask, sent } = world();
-    await gates.alreadyAt("deepinfra", MODEL, 4);
+    // At four the gate lets only its own call go.
+    await gates.alreadyAt("deepinfra", MODEL, 3);
     expect([await ask(), sent.length]).toEqual(["NOT_SENT", 0]);
     expect(await ask(WRITING)).toBe("ANSWERED");
     await settled();

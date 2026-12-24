@@ -1,4 +1,4 @@
-import { TRUST_WORDS, type OpenNow, type TrustMark, type TrustWord } from "@debateai/contract";
+import { TRUST_WORDS, type OpenNow, type TrustMark, type TrustWord, type WaitsForAis } from "@debateai/contract";
 import type { V4CardResult, V4DigResultView } from "./digResult.js";
 import type { PublicAddedFrom } from "./publicPage.js";
 import type { OneCompanyAsk } from "./oneCompany.js";
@@ -153,6 +153,8 @@ export type V4Branch = Readonly<{
   trust: TrustWord | null;
   /** LOOKING on the run read only; null otherwise. */
   progress: V4PathProgress | null;
+  /** Its debate has not started: it waits for its turn, so no AI looks into this path yet. */
+  waits?: true;
   /**
    * Only in a debate whose answer is the thing the person asked for (the end game): what this path decides, its question, and what it
    * settled, one item to a line (none on a path a dig has rewritten: what it settled was the first answer's). Absent on every other debate.
@@ -485,6 +487,8 @@ export type DigView = Readonly<{
   rewrite?: PathRewrite | null;
   /** W4-6: DONE, a new-model dig: its own points, each with its trust word and sources ("See the dig's points and sources"). */
   points?: readonly V4Point[];
+  /** WAITING: it waits for its AIs, and why. Absent: it waits for something else. */
+  waitsForAis?: WaitsForAis;
   /** W4-6 (the money rule): the dig's own run is paused at the month wall until this time (ISO); absent when it is not. */
   pausedUntil?: string;
   /**
@@ -602,4 +606,6 @@ export type PendingDig = Readonly<{ target: DigTarget; mode: DigMode; sendsAt: n
   /** The box "Keep this dig private" ticked on the author's map of their public debate: the dig goes on their private copy. */
   keepPrivate?: true;
   /** The dig the server held because only one company's AIs can be reached, which the person chose to start anyway: sent again as it was. */
-  oneCompany?: OneCompanyAsk }>;
+  oneCompany?: OneCompanyAsk;
+  /** With `oneCompany`: the person chose to wait for the other companies' AIs instead. */
+  waitForOthers?: true }>;

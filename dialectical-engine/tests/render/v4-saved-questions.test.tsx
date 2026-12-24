@@ -605,18 +605,8 @@ describe("when saving stops (spec §3.3)", () => {
   });
 });
 
-describe("Start names the saved question and removes it (spec §3.7)", () => {
-  it("the ask carries the saved question's id, and one DELETE follows STARTED", async () => {
-    await toSaved();
-    await press(startButton());
-    expect(server.createDebate).toHaveBeenCalledTimes(1);
-    expect(lane()!.savedQuestionId).toBe(ID);
-    expect(deletes()).toHaveLength(1);
-    expect(deletes()[0]!.path).toBe(`${SAVED}/${ID}`);
-  });
-
-  it("a debate that waits for its turn keeps the question: the server puts it away until the debate starts, so nothing is deleted from here", async () => {
-    server.createDebate.mockResolvedValue({ id: "run-1", waiting: true });
+describe("Start names the saved question (spec §3.7)", () => {
+  it("the ask carries the saved question's id, and nothing is deleted from here: the server puts it away, and removes it once the debate can go back in line no more", async () => {
     await toSaved();
     await press(startButton());
     expect(server.createDebate).toHaveBeenCalledTimes(1);
@@ -635,7 +625,7 @@ describe("Start names the saved question and removes it (spec §3.7)", () => {
 
   // Review (wave 16; spec §3.7: '"Just answer it" starts a debate too, so it removes the saved copy the same way'): after Back,
   // step 1's "Just answer it" for the same words starts the question the account keeps; with other words it starts another one.
-  it("step 1's 'Just answer it' after Back with the same words names the saved question, and one DELETE follows STARTED", async () => {
+  it("step 1's 'Just answer it' after Back with the same words names the saved question, and nothing is deleted from here", async () => {
     await toSaved();
     await browserBack();
     expect(onStepTwo()).toBe(false);
@@ -643,8 +633,7 @@ describe("Start names the saved question and removes it (spec §3.7)", () => {
     await press(host!.querySelector(".a4AskActions .a4AskJust")!);
     expect(server.createDebate).toHaveBeenCalledTimes(1);
     expect(lane()?.savedQuestionId).toBe(ID);
-    expect(deletes()).toHaveLength(1);
-    expect(deletes()[0]!.path).toBe(`${SAVED}/${ID}`);
+    expect(deletes()).toEqual([]);
   });
 
   it("step 1's 'Just answer it' after Back with other words names no saved question and deletes nothing", async () => {

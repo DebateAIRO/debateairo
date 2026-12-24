@@ -41,7 +41,7 @@
  */
 import type { Pool } from "pg";
 import {
-  PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository
+  PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository, RunWaitRepository
 } from "@debateai/db";
 import { createTerminalActivationEvaluator, WorkItemRepository } from "@debateai/battery";
 import { TypedDomainError } from "@debateai/kernel";
@@ -97,14 +97,15 @@ import {
 } from "@debateai/runner";
 import { assertRunnerPrimaryProviderConfiguration, createRunnerProviderTopology } from "../../apps/runner/src/provider-topology.js";
 import { createCallScheduler, type CallSubject } from "../../apps/runner/src/call-scheduler.js";
+import { createGateBook } from "../../apps/runner/src/gate-book.js";
+import { createPickupChecks } from "../../apps/runner/src/pickup-checks.js";
+import { createChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
+import { createBackInLine } from "../../apps/runner/src/back-in-line.js";
 import { applyPreviewGateCapacities, previewCallSubjects, previewGateNames, previewGateStateReader, structureRepairThroughLane } from "../../apps/runner/src/call-lane-gateway.js";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "../../apps/runner/src/structure-repair-choice.js";
 import { MonthPause, monthPaused } from "../../apps/runner/src/month-pause.js";
-import { createChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
 import { mayStillBeAsked } from "../../apps/runner/src/leaving-stop.js";
-import { createClaimProbes } from "../../apps/runner/src/claim-probes.js";
-import { createGateBook } from "../../apps/runner/src/gate-book.js";
 import { createOwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "../../apps/runner/src/path-rewrite-composition.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
@@ -358,7 +359,6 @@ export async function composePracticeRunner(input: Readonly<{
   const checksSpareGates = createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook,
     stays: (runId) => mayStillBeAsked(pool, runId),
     ...(input.sleep === undefined ? {} : { sleep: input.sleep }) });
-  const claimProbes = createClaimProbes({ book: gateBook, gates: personGatePortsOf(forwarded) });
   const targetGateways = new Map(providerTargets.map((target) =>
     [target.providerRef, checksSpareGates.gateway(target.providerRef, targetGateway(target))] as const));
   // As main.ts: a run admitted with no structure repair (its receipt says so) never reaches the route.
@@ -410,18 +410,20 @@ export async function composePracticeRunner(input: Readonly<{
     members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
     priceOf: (providerRef) => closingPrices.get(providerRef) ?? null,
     settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog });
-  function observeClaimTarget(target: (typeof providerTargets)[number], stays: () => Promise<boolean>) {
-    const gate = previewModelRowForRef(target.providerRef)?.provider ?? null;
-    return claimProbes.shared(target.providerRef, stays, (wanted) => observeClaimTimeTarget({
-      preview: true,
+  function observeClaimTarget(target: (typeof providerTargets)[number], through?: typeof fetch) {
+    return observeClaimTimeTarget({
+      preview: through === undefined,
       ...(input.sleep === undefined ? {} : { sleep: input.sleep }),
       target,
       timeoutMs: PREVIEW_GLM_DEADLINE_MS,
       ...previewProbeControls(target),
-      fetchImplementation: gate === null ? previewFetch : claimProbes.fetchAt(gate, previewFetch, wanted),
+      fetchImplementation: through ?? previewFetch,
       clock: () => new Date()
-    }));
+    });
   }
+  const pickupChecks = createPickupChecks({ subjects: previewCallSubjects(previewGate), book: gateBook, fetch: previewFetch, gates: personGatePortsOf(forwarded),
+    observe: (providerRef, through) => observeClaimTarget(providerTargets.find((candidate) => candidate.providerRef === providerRef)!, through),
+    ...(input.sleep === undefined ? {} : { sleep: input.sleep }) });
   const wait = input.wait ?? ((cooldownMs: number) => new Promise<void>((resolve) => setTimeout(resolve, cooldownMs)));
   // V4 start step, Tasks 53 and 56, as main.ts: the one chosen paths store, read by a path debate and marking a ticked first debate DUE.
   const startPaths = new PostgresStartPathsStore(pool);
@@ -452,18 +454,20 @@ export async function composePracticeRunner(input: Readonly<{
     propagationNumberKind: environment.PROPAGATION_NUMBER_KIND,
     propagationProducer: environment.PROPAGATION_PRODUCER,
     resolveTerminalActivations: createTerminalActivationEvaluator(pool),
-    claimTimeProbe: async (member, stays) => {
+    claimTimeProbe: async (member) => {
       const target = providerTargets.find((candidate) => candidate.providerRef === member.provider_ref);
       if (target === undefined) {
         return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
       }
-      const observation = await observeClaimTarget(target, stays);
+      const observation = await observeClaimTarget(target);
       return {
         state: observation.state,
         modelId: observation.modelId,
         failureCode: observation.failureCode
       };
     },
+    pickupChecks,
+    backInLine: createBackInLine({ gates: previewGateNames(previewGate), readGate: previewGateStateReader(forwarded), line: new RunWaitRepository(pool) }),
     story: storyWriter,
     // Dig-model revision W3-7: a dig's path rewrite in its story's place (above).
     ...(pathRewrite === undefined ? {} : { pathRewrite: pathRewrite.settings }),
@@ -479,8 +483,7 @@ export async function composePracticeRunner(input: Readonly<{
       if (target === undefined) {
         return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
       }
-      const observation = await observeClaimTarget(target, stays);
-      return { state: observation.state, modelId: observation.modelId, failureCode: observation.failureCode };
+      return pickupChecks.one(providerRef, stays);
     },
     // Run resilience (spec docs/superpowers/specs/2026-10-12-preview-run-resilience-design.md; ruling R-c), as main.ts
     // composes it on the preview: each maker's own attempt allowance, a busy member or a halted gate sitting out the

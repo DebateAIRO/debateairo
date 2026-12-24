@@ -358,7 +358,12 @@ export const AskRequestSchema = z.object({
   reads_typed_texts: z.literal(true).optional(),
   // The question's or the dig box's own id, the same its small calls before Start were sent with, so they are given to this debate. Read
   // only by that hand-over: never stored with the run.
-  before_start_id: BeforeStartIdSchema.optional()
+  before_start_id: BeforeStartIdSchema.optional(),
+  // The page can show a debate or dig that waits for AIs (`waits_for_ais`), last: when too few companies' AIs can be reached at Start, it
+  // waits in line and starts on its own. Absent (an older page): the ask is refused, as before. Never stored with the run.
+  may_wait: z.literal(true).optional(),
+  // The answer to the one-company notice that waits for the other companies' AIs instead of starting (`one_company_notice`).
+  wait_for_others: z.literal(true).optional()
   // V4 start step, Task 57f (the owner's 7 Nov answers): Task 57e's `again_of` (a new debate on what a failed question kept) is gone; the
   // same failed debate continues instead (POST /v1/runs/{id}/continue), and changed words are a new question, charged as new.
 }).strict();
@@ -383,6 +388,18 @@ export const SpendScopeSchema = z.enum(["SITE_DAY", "PERSON_DAY", "PERSON_WEEK",
  * tests/unit/b6a-waiting-projection.test.ts reads both.
  */
 export const WaitsForSchema = z.enum(["OWN_DEBATES"]);
+/**
+ * A waiting debate or dig waits for AIs: too few companies' could be reached (BUSY), or one company's could and its person chose to wait
+ * for the others (ONE_COMPANY). No moment can be told for its start: `waits_until` is then only the next look at the line, never shown.
+ */
+export const WaitsForAisSchema = z.enum(["BUSY", "ONE_COMPANY"]);
+export type WaitsForAis = z.infer<typeof WaitsForAisSchema>;
+
+/**
+ * On a debate's own read (`?reads_ais_wait=1`): the page reads `waits_for_ais`. A page from before that member reads the answer strictly and
+ * could not show the debate at all, so without it the member is left out.
+ */
+export const READS_AIS_WAIT_QUERY = "reads_ais_wait" as const;
 const PERSON_SCOPES: ReadonlySet<string> = new Set(["PERSON_DAY", "PERSON_WEEK", "PERSON_MONTH", "PERSON_GRANT"]);
 
 /**
@@ -432,7 +449,9 @@ export const AskAcceptedSchema = z.object({
   // 0243: what the debate is expected to take of the person's month, as stored with its hold or its place in line (the shares as shown
   // before Start, RunQuotaExpectedSchema). A room read before it may have measured the kind otherwise; from Start on the page shows this
   // stored figure (and GET /v1/runs/:id `quota_expected`, the same row). Absent where none was stored or none is shown.
-  quota_expected: RunQuotaExpectedSchema.optional()
+  quota_expected: RunQuotaExpectedSchema.optional(),
+  // Only on a WAITING answer to an ask that said it can show it (`may_wait`, `wait_for_others`), last.
+  waits_for_ais: WaitsForAisSchema.optional()
 }).strict().superRefine((accepted, context) => {
   const waiting = accepted.status === "WAITING";
   if (waiting !== (accepted.waits_until !== undefined) || waiting !== (accepted.waiting_scope !== undefined)) {
@@ -443,6 +462,9 @@ export const AskAcceptedSchema = z.object({
   }
   if (accepted.waits_for !== undefined && (!waiting || !PERSON_SCOPES.has(accepted.waiting_scope ?? ""))) {
     context.addIssue({ code: "custom", message: "waits_for names a WAITING answer's person scope only" });
+  }
+  if (accepted.waits_for_ais !== undefined && (!waiting || accepted.waits_for !== undefined)) {
+    context.addIssue({ code: "custom", path: ["waits_for_ais"], message: "only a WAITING answer that waits for nothing else waits for AIs" });
   }
   // A dig is public or kept private, never both: nothing of a private one reads as a public dig.
   if ([accepted.on_private_copy !== undefined, accepted.private_copy_not_joined === true, accepted.public_dig_not_joined === true].filter(Boolean).length > 1) {
@@ -1245,7 +1267,9 @@ export const RunProjectionSchema = z.object({
   // UX review finding 24 (design C at the foot of every page, 14 Dec 2026), while it runs, read by its owner, last: when it is usually
   // ready, a clock time: its first AI call plus the high minutes of how long five or more finished debates of its kind took (0270, 0274).
   // Measured, never guessed: absent before its first call, while too few of its kind finished, once it ended, and to anyone else.
-  ready_by: z.iso.datetime().optional()
+  ready_by: z.iso.datetime().optional(),
+  // A WAITING debate or dig that waits for AIs, last; absent for every other wait, so an older reader still parses.
+  waits_for_ais: WaitsForAisSchema.optional()
 }).strict().superRefine((run, context) => {
   if (run.answer_step !== undefined && (run.state === "SETTLED" || run.state === "FAILED"
     || run.branches === undefined || run.branches.paths.some((path) => path.state === "LOOKING"))) {
@@ -1290,6 +1314,9 @@ export const RunProjectionSchema = z.object({
   }
   if (run.waits_for !== undefined && run.waits_for !== null && run.state !== "WAITING") {
     context.addIssue({ code: "custom", message: "only a WAITING run waits for anything" });
+  }
+  if (run.waits_for_ais !== undefined && (run.state !== "WAITING" || (run.waits_for !== undefined && run.waits_for !== null))) {
+    context.addIssue({ code: "custom", path: ["waits_for_ais"], message: "only a WAITING run that waits for nothing else waits for AIs" });
   }
   if ((run.state === "FAILED") !== (run.terminal_reason !== null)) {
     context.addIssue({

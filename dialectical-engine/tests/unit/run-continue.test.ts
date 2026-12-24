@@ -911,9 +911,9 @@ describe("the contract", () => {
   it("`continuable` (renamed from 57e's `reusable`) rides a FAILED run only, last and optional", () => {
     // Task 57m: `keeps_failing` follows it, and (0257) the email tick beside it; then a finished run's share of the month, and (0243) what
     // the debate was expected to take and what a running one used so far. 0261: `ended`, which stands in their place once the team ended it.
-    // Finding 24: when a running one is usually ready (`ready_by`) is last.
-    expect(Object.keys(RunProjectionSchema.shape).slice(-10)).toEqual(["quota_used", "continuable", "keeps_failing", "finished_mail", "ended",
-      "quota_share_basis_points", "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points", "ready_by"]);
+    // Finding 24: when a running one is usually ready (`ready_by`) follows, and what a waiting one waits for (`waits_for_ais`) is last.
+    expect(Object.keys(RunProjectionSchema.shape).slice(-11)).toEqual(["quota_used", "continuable", "keeps_failing", "finished_mail", "ended",
+      "quota_share_basis_points", "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points", "ready_by", "waits_for_ais"]);
     expect(RunProjectionSchema.safeParse({ ...FAILED, continuable: true }).success).toBe(true);
     expect(RunProjectionSchema.safeParse(FAILED).success).toBe(true);
     expect(RunProjectionSchema.safeParse({ ...FAILED, continuable: false }).success).toBe(false);
@@ -947,7 +947,7 @@ describe("the contract", () => {
 
   it("57e's `again_of` is gone from the ask: an ask that sends it is refused like any unknown member", () => {
     expect(Object.keys(AskRequestSchema.shape)).not.toContain("again_of");
-    expect(Object.keys(AskRequestSchema.shape).slice(-4)).toEqual(["saved_question_id", "dig_brief_ref", "reads_typed_texts", "before_start_id"]);
+    expect(Object.keys(AskRequestSchema.shape).slice(-6)).toEqual(["saved_question_id", "dig_brief_ref", "reads_typed_texts", "before_start_id", "may_wait", "wait_for_others"]);
   });
 
   it("the typed client's continueRun answers both refusals as data; anything else stays an error", async () => {

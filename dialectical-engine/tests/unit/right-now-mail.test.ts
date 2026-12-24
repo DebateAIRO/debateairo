@@ -47,7 +47,7 @@ describe("the ten-minute email, 14:08", () => {
       "3 debates and 2 digs are waiting, from 4 people. The oldest has waited 10 minutes, and the line is growing.",
       "Only one company answers, OpenAI. A new debate waits for the others, unless its person chooses to start with one company.",
       "What you can do",
-      "Raise DeepInfra's limit for today. Then the line starts by itself within a minute or two. Or wait for Anthropic: the site keeps checking it.",
+      "Raise DeepInfra's limit for today. Then the line starts by itself. Or wait for Anthropic: the site keeps checking it.",
       LINK,
       "How many were waiting",
       "13:35: 0\n13:40: 0\n13:45: 0\n13:50: 0\n13:55: 0\n14:00: 1\n14:05: 4\n14:08: 5",
@@ -205,7 +205,7 @@ describe("the other emails, and other causes", () => {
       expect(body(mail.text).split("\n\n").slice(0, 5)).toEqual([HEADLINE,
         "3 debates and 2 digs are waiting, from 4 people. The oldest has waited 10 minutes, and the line is growing.",
         "Now Anthropic answers, but new debates on the Free plan have no company that answers. New debates on the paid plans have only one: each waits for the others, unless its person chooses to start with one company.",
-        "What you can do", "Raise DeepInfra's limit for today. Then the line starts by itself within a minute or two."]);
+        "What you can do", "Raise DeepInfra's limit for today. Then the line starts by itself."]);
     });
     it("the one-hour email and the all clear hold it too", () => {
       expect(JSON.stringify(oneHourMail(facts("14:58", { [SLOW]: "ANSWERING" }), APP).blocks)).toContain("Debates that wait start when two companies answer.");

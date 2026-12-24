@@ -7,7 +7,7 @@ import { basisKey, type V4OpenQuestion, type V4Point } from "./types.js";
  *  - At the ask: when only one company's AIs can be reached, the API answers an ask that does not carry the person's sign that they saw
  *    the notice with 409 ASK_ONE_COMPANY_NOTICE_REQUIRED. Nothing has started and nothing was used. The page shows the notice; "Start with
  *    one company" sends the very same ask again, with `one_company_notice: true` as its only difference (OneCompanyAsk holds what was
- *    sent); "Try again later" leaves the page as it was before Start.
+ *    sent); "Wait for the others" sends it with `wait_for_others: true`, and it starts by itself once another company's can be reached.
  *  - At the first pickup: a debate admitted with several companies that finds only one left is stopped before any AI call, its quota
  *    given back, as the set-aside RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP. Its page says so in its own sentence, never the update's one, and
  *    offers no Continue: the person asks again.
@@ -121,10 +121,15 @@ export function isOneCompanyAtPickup(reason: string | null | undefined): boolean
  */
 export type OneCompanyAsk = Readonly<{ args: Parameters<typeof createDebate> }>;
 
-/** The same ask with the notice's sign: `oneCompanyNotice` added to its lane, every other argument as it was sent. */
-export function withOneCompanyNotice(args: Parameters<typeof createDebate>): Parameters<typeof createDebate> {
+/** What the person chose on the notice, as the ask's lane carries it: start with one company, or wait for the others. */
+export function oneCompanyChoice(waitForOthers: boolean): Readonly<{ oneCompanyNotice: true } | { waitForOthers: true }> {
+  return waitForOthers ? { waitForOthers: true } : { oneCompanyNotice: true };
+}
+
+/** The same ask with that choice added to its lane, every other argument as it was sent. */
+export function withOneCompanyChoice(args: Parameters<typeof createDebate>, waitForOthers: boolean): Parameters<typeof createDebate> {
   const [line, config, token, client, language, parent, purposeLines, lane, startLane] = args;
-  const noticed = { ...(lane ?? {}), oneCompanyNotice: true as const };
+  const noticed = { ...(lane ?? {}), ...oneCompanyChoice(waitForOthers) };
   return startLane === undefined
     ? [line, config, token, client, language, parent, purposeLines, noticed]
     : [line, config, token, client, language, parent, purposeLines, noticed, startLane];

@@ -203,7 +203,7 @@ export async function loadDigView(link: DigLink, client: DigClient = contractCli
   switch (run.state) {
     case "WAITING":
       // Only a real wait for a free spot says so (RULES-4).
-      return digView(link, "WAITING");
+      return { ...digView(link, "WAITING"), ...(run.waits_for_ais === undefined ? {} : { waitsForAis: run.waits_for_ais }) };
     case "QUEUED":
     case "CLAIMED":
     case "RUNNING":

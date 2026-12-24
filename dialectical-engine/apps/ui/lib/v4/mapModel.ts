@@ -742,7 +742,7 @@ function runPaths(run: RunProjection): V4Path[] {
     const entry = byPath.get(branch.path_id) ?? null;
     const points = branch.state === "ARGUED" && entry !== null ? pointsOfFindings(entry.findings, entry.same_company_agreed) : [];
     const text = branch.outcome?.text ?? null;
-    const shown = v4BranchOf(branch, entry);
+    const shown = run.state === "WAITING" && branch.state === "LOOKING" ? { ...v4BranchOf(branch, null), waits: true as const } : v4BranchOf(branch, entry);
     return {
       id: branch.path_id, positionRef: branch.path_id, fate: text?.fate ?? null, line: text?.line ?? branch.title,
       points, ...countTrust(points), unchecked: 0, open: [], trust: shown.trust, branch: shown

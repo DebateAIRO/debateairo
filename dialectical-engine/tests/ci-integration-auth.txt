@@ -477,6 +477,9 @@ tests/integration/right-now-counts-0282.test.ts
 # 0282 beside 0279: a debate and a dig in line meet an upload and start in the new release on the same runs. Every minute's counts and the
 # alarm email read them as the waits they were, with their own beginning. No AI is asked anything (no network, no keys). Under a minute.
 tests/integration/right-now-waiting-handover-0282.test.ts
+# A debate or dig that waits for AIs, on one real database: its step and its rights, two people at once, and the line's start of it.
+# No AI is asked anything (no network, no keys).
+tests/integration/waiting-for-ais-0294.test.ts
 # A debate deleted while Make public waits in its check: no further call leaves with its text, and nothing is recorded, kept waiting or
 # published. Real routes, logins, checks and deletion; the AIs are stand-ins that count. About one minute alone on the Mac.
 tests/integration/deleted-debate-stops-its-checks.test.ts

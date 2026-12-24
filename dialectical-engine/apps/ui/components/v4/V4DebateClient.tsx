@@ -2425,6 +2425,7 @@ function V4Debate({
       <V4RunRoot
         map={null}
         run={load.run}
+        dig={isDigPage || recordParent !== null}
         startedAt={startedAt}
         reconnecting={loadProblem === "UNREACHABLE"}
         carryOn={null}
@@ -2526,9 +2527,10 @@ function V4Debate({
     );
   }
 
-  // Owner review 3 Nov (wait-f2): a dig paused at the month wall is counted as paused, not as running.
+  // Owner review 3 Nov (wait-f2): a dig paused at the month wall is counted as paused, not as running; one that waits for its AIs, as waiting.
   const dugCounts: V4DigCounts = {
-    running: digs.filter((dig) => isRunning(dig) && pauseOfDig(dig) === null).length,
+    running: digs.filter((dig) => isRunning(dig) && pauseOfDig(dig) === null && dig.waitsForAis === undefined).length,
+    waiting: digs.filter((dig) => dig.waitsForAis !== undefined).length,
     paused: pausedDigCount(digs),
     done: digs.filter((dig) => dig.state === "DONE").length,
     failed: digs.filter((dig) => dig.state === "FAILED").length
@@ -2656,6 +2658,7 @@ function V4Debate({
     <V4RunRoot
       map={view}
       run={runPhase ? runRead : null}
+      dig={isDigPage || recordParent !== null}
       startedAt={startedAt}
       reconnecting={loadProblem === "UNREACHABLE"}
       carryOn={carryPart}
@@ -3048,7 +3051,7 @@ function V4Debate({
               // Item 21 (this side's follow-up, 9 Nov): named from the same read as the server's count, with the counted version's
               // asked-for time as a floor, never cut at a report's written time.
               changedPaths={pathsChangedSinceReport(map, report.versions)}
-              digRunning={dugCounts.running > 0}
+              digRunning={dugCounts.running + (dugCounts.waiting ?? 0) > 0}
               // Task 76l (the owner's fourth round, 6 Nov): hidden while a new report version waits or is written.
               reportStage={report.stage}
               // Held, with nothing drawn, until the first report check answers (as the report button's place is).

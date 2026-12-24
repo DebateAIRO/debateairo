@@ -1233,7 +1233,7 @@ describe("what the account's copy holds is never lost to the page's own saves", 
 
   it("its debate waited and was taken back: under \"Not started yet\" again, and Pick up opens it with its answers and paths, nothing asked again", async () => {
     const away = new Set<string>();
-    await open(true, true, undefined, { holdQuestion: async (_owner, id) => { away.add(id); return "HELD"; }, questionsAway: async () => away, startedQuestions: async () => [] });
+    await open(true, true, undefined, { holdQuestion: async (_owner, id) => { away.add(id); return "HELD"; }, questionsAway: async () => away, servedQuestions: async () => [] });
     await mount();
     await read(A);
     await until("the questions", () => says(CLARIFY_OUTCOME) && says("Up to 2050"));

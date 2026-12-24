@@ -1322,7 +1322,7 @@ function ReportDigItem({ dig, catalog, language }: Readonly<{
   const ai = aiProps(language);
   const state = view === undefined
     ? t(catalog, "v4.common.loading")
-    : view === null ? t(catalog, "v4.report.digUnknown") : t(catalog, `v4.report.digState.${view.state}`);
+    : view === null ? t(catalog, "v4.report.digUnknown") : view.waitsForAis !== undefined ? t(catalog, "v4.state.WAITING.noTime") : t(catalog, `v4.report.digState.${view.state}`);
   const kind = view === undefined || view === null ? "wait" : view.state === "DONE" ? "done" : view.state === "FAILED" ? "bad" : view.state === "RUNNING" ? "run" : "wait";
   const done = view?.state === "DONE";
   const href = `/debates/${encodeURIComponent(dig.link.childRunId)}`;

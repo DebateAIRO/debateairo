@@ -278,7 +278,7 @@ function whatYouCanDo(facts: AlarmFacts): NoticeBlock[] {
   const first = enough === undefined ? ours : [enough];
   const words: (string | { bold: string })[] = [];
   if (first.length > 0) words.push({ bold: first.map((company) => act(company)).join(" ") });
-  if (enough !== undefined) words.push(" Then the line starts by itself within a minute or two.");
+  if (enough !== undefined) words.push(" Then the line starts by itself.");
   if (theirs.length > 0) words.push(`${words.length === 0 ? "Wait" : " Or wait"} for ${names(theirs, "or")}: the site keeps checking ${theirs.length === 1 ? "it" : "them"}.`);
   // The gate may be what holds these back; the counts cannot tell it from the company's own trouble, so it is said as a chance.
   const near = theirs.filter((company) => company.limit.nearly);
