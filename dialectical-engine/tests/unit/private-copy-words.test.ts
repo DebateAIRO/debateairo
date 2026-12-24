@@ -12,13 +12,16 @@ const catalogue = (language: string): Record<string, string> =>
 const english = catalogue("en");
 const romanian = catalogue("ro");
 
-const KEYS = Object.keys(english).filter((key) => key.startsWith("v4.privateCopy.") || key === "v4.home.onlyCopyDigs");
+/** Lines a person meets on the private copy whose keys stand outside `v4.privateCopy.`. */
+const ELSEWHERE = ["v4.home.onlyCopyDigs", "v4.digBrief.preparedAgain"];
+const KEYS = Object.keys(english).filter((key) => key.startsWith("v4.privateCopy.") || ELSEWHERE.includes(key));
 /** Every placeholder and tag of a line, each as often as it stands there. */
 const marks = (line: string): string[] => (line.match(/\{[^{}]*\}|<[^<>]*>/gu) ?? []).sort();
 
 describe("the private copy's words", () => {
   it("no line of the private copy is still English in Romanian, and each keeps its placeholders", () => {
-    expect(KEYS.length).toBeGreaterThanOrEqual(82);
+    expect(KEYS.length).toBeGreaterThanOrEqual(83);
+    expect(KEYS).toEqual(expect.arrayContaining(ELSEWHERE));
     expect(KEYS.filter((key) => !romanian[key]?.trim() || romanian[key] === english[key])).toEqual([]);
     for (const key of KEYS) expect(marks(romanian[key]!), key).toEqual(marks(english[key]!));
   });

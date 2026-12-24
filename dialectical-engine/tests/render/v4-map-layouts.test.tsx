@@ -38,7 +38,7 @@ describe("map-d3: the map at each width", () => {
     expect(page().querySelector(".m4DebLayout-laptop")).not.toBeNull();
     // A finished debate has no steps line: its report is the head's one button. The rounds and the one count are the line above the map.
     expect(page().querySelector(".a4Steps")).toBeNull();
-    expect(page().querySelector("[data-debate-head] [data-debate-report]")).not.toBeNull();
+    expect(page().querySelector("[data-debate-under-answer] [data-debate-report]")).not.toBeNull();
     const mapCol = page().querySelector(".m4DebMapCol")!;
     expect(mapCol.querySelector(".m4DebRail-column .m4DebRailOpen")).not.toBeNull();
     expect(mapCol.querySelector(".m4Map.m4MapFold")).not.toBeNull();

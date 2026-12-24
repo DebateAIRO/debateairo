@@ -185,19 +185,32 @@ function reportControls(slot: Element): string[] {
 }
 
 /**
- * The head's markup, for a comparison. Two parts are each address's own by design and are compared apart: the report's place (each address
+ * The markup of the head and of the block under the answer, for a comparison. Two parts are each address's own by design and are compared apart: the report's place (each address
  * presses its own report and leads to its own report page), given as its controls; and the owner's "See its page", which the public page
  * leaves out because it is that page.
  */
 function drawnHead(root: ParentNode): string {
   const head = root.querySelector<HTMLElement>("[data-debate-head]");
-  if (head === null) throw new Error("no head");
-  const copy = head.cloneNode(true) as HTMLElement;
+  const under = root.querySelector<HTMLElement>("[data-debate-under-answer]");
+  if (head === null || under === null) throw new Error("no head, or no block under the answer");
+  const copy = document.createElement("div");
+  copy.append(head.cloneNode(true), under.cloneNode(true));
   const report = copy.querySelector<HTMLElement>("[data-debate-report]");
   if (report !== null) report.replaceChildren("[the report]");
   copy.querySelector(`[data-public-stage] a[href="/public/debate/${REF}"]`)?.remove();
   // React's own ids (a dialog's aria-controls) count the components drawn before, so they differ from page to page.
-  return copy.outerHTML.replace(/>\s+</gu, "><").replace(/_r_[0-9a-z]+_/gu, "_r_id_");
+  return copy.innerHTML.replace(/>\s+</gu, "><").replace(/_r_[0-9a-z]+_/gu, "_r_id_");
+}
+
+/** The page's parts the owner's card orders (C2, 24 Dec 2026), by the names the test gives them, as the document holds them. */
+const PARTS = {
+  "[data-debate-title]": "question", "[data-public-byline]": "who and when", "[data-public-votes]": "votes", "[data-public-changed]": "review note",
+  "[data-one-company]": "one company", ".aiNotice": "AI notice", ".m4AnswerCard": "answer", "[data-public-stage]": "owner's line", "[data-v4-totals]": "totals",
+  "[data-debate-report]": "report", "[data-public-copy-link]": "Copy link", "[data-public-report]": "Report a problem", ".mp-map": "map"
+} as const;
+function partsInOrder(root: ParentNode): string[] {
+  return [...root.querySelectorAll(Object.keys(PARTS).join(", "))]
+    .map((element) => Object.entries(PARTS).find(([selector]) => element.matches(selector))![1]);
 }
 
 const TERMS = `text: ${CATALOG["v4.public.report.terms"]}`;
@@ -243,20 +256,49 @@ describe("one head for both addresses", () => {
     });
   }
 
-  it("draws the design's order, with Copy link and Report a problem at the end side, and the debate's own answer under it", async () => {
+  // The owner's card (C2, 24 Dec 2026): "The answer stands right under the question and the AI notice, and the buttons come after it." The
+  // order is the document's own, so a screen reader hears it too.
+  const ORDER = ["question", "who and when", "votes", "review note", "one company", "AI notice", "answer", "owner's line", "totals", "report", "Copy link",
+    "Report a problem", "map"];
+
+  for (const width of [375, 1600] as const) {
+    it(`draws the answer right under the question and the AI notice, and one block with the buttons after it, at the owner's address (${width} px)`, async () => {
+      harness.investigation = ownReports("CLOSED", [finished]);
+      scene.debate = debateWith({ reports: [REPORT_COPY], changed_after_review: true });
+      await mountMap(width, RUN);
+      await settle();
+      // The seeded debate had AIs from several companies; a phone lists the paths in place of the map.
+      expect(partsInOrder(page())).toEqual(ORDER.filter((part) => part !== "one company" && (part !== "map" || width === 1600)));
+    });
+  }
+
+  it("draws the same order at the public address: for its owner, and for a visitor without the owner's line", async () => {
+    const shown = debateWith({ reports: [REPORT_COPY], changed_after_review: true, one_company: true });
+    const owners = await mountPublic(shown);
+    expect(partsInOrder(owners).slice(0, ORDER.length)).toEqual(ORDER);
+    await act(async () => publicRoot!.unmount());
+    publicHost?.remove();
+    scene.session = "OUT";
+    const visitors = ORDER.filter((part) => part !== "owner's line");
+    expect(partsInOrder(await mountPublic(shown)).slice(0, visitors.length)).toEqual(visitors);
+  });
+
+  it("the block under the answer holds the owner's line, the totals, the report, Copy link and Report a problem; the head holds none of them", async () => {
     harness.investigation = ownReports("CLOSED", [finished]);
     await mountMap(1600, RUN);
     await settle();
     const head = page().querySelector<HTMLElement>("[data-debate-head]")!;
-    const parts = [...head.querySelectorAll("[data-debate-title], [data-public-byline], [data-public-votes], [data-public-stage], [data-v4-totals], [data-debate-report], [data-public-acts]")]
-      .map((part) => [...part.attributes].map((attribute) => attribute.name).find((name) => name.startsWith("data-")));
-    expect(parts).toEqual(["data-debate-title", "data-public-byline", "data-public-votes", "data-public-stage", "data-v4-totals", "data-debate-report", "data-public-acts"]);
+    const under = page().querySelector<HTMLElement>("[data-debate-under-answer]")!;
+    expect(page().querySelectorAll("[data-debate-under-answer]")).toHaveLength(1);
+    // Right after the answer: nothing stands between the two.
+    expect(under.previousElementSibling).toBe(page().querySelector(".m4AnswerCard"));
+    expect(head.querySelector("[data-debate-owner], [data-public-stage], [data-v4-totals], [data-debate-report], [data-public-acts], button[data-public-copy-link]")).toBeNull();
     expect(head.querySelector("h1")!.textContent).toBe(QUESTION);
-    expect(flat(head.querySelector("[data-public-acts] [data-public-copy-link]"))).toBe(CATALOG["v4.publicMark.copyLink"]);
-    // The owner's mark says the state and leads to the public page; the head's one "Copy link" is at its end side.
-    expect(head.querySelectorAll("[data-public-copy-link]")).toHaveLength(1);
-    expect(head.querySelector(`[data-public-stage='PUBLIC'] a[href="/public/debate/${REF}"]`)).not.toBeNull();
-    expect(head.querySelector("[data-public-acts] [data-public-report]")).not.toBeNull();
+    expect(flat(under.querySelector("[data-public-acts] [data-public-copy-link]"))).toBe(CATALOG["v4.publicMark.copyLink"]);
+    // The owner's mark says the state and leads to the public page; the page's one "Copy link" is at the block's end side.
+    expect(page().querySelectorAll("[data-public-copy-link]")).toHaveLength(1);
+    expect(under.querySelector(`[data-public-stage='PUBLIC'] a[href="/public/debate/${REF}"]`)).not.toBeNull();
+    expect(under.querySelector("[data-public-acts] [data-public-report]")).not.toBeNull();
     // A finished debate has no steps line at either address: its report is the head's button.
     expect(page().querySelector(".a4Steps")).toBeNull();
     expect(page().querySelector(".m4AnswerCard")!.textContent).not.toContain("The report's answer.");
@@ -273,20 +315,20 @@ describe("the owner's address before and after its reads", () => {
     const head = page().querySelector<HTMLElement>("[data-debate-head]")!;
     expect(flat(head.querySelector("[data-public-byline]"))).toBe(
       CATALOG["v4.head.askedByYou"]!.replace("{date}", formatDate("en", "2026-10-27T15:40:00.000Z", { dateStyle: "long" })));
-    expect(head.querySelector("[data-public-votes], [data-public-acts], [data-public-stage]:not([data-public-stage='PRIVATE']), [data-debate-byline-held]")).toBeNull();
+    expect(page().querySelector("[data-public-votes], [data-public-acts], [data-public-stage]:not([data-public-stage='PRIVATE']), [data-debate-byline-held]")).toBeNull();
     expect(scene.publicReads).toBe(0);
     // One page heading: the head's title.
     expect([...page().querySelectorAll("h1")].map((heading) => heading.textContent)).toEqual([QUESTION]);
   });
 
-  it("while the visibility read has not answered: nothing is said private or public, and the byline's and the end side's places are kept", async () => {
+  it("while the visibility read has not answered: nothing is said private or public, and the byline's and the public buttons' places are kept", async () => {
     scene.stage = "PENDING";
     await mountMap(1600, RUN);
     await settle();
     const head = page().querySelector<HTMLElement>("[data-debate-head]")!;
     expect(head.querySelector("[data-debate-byline-held]")?.getAttribute("aria-hidden")).toBe("true");
-    expect(head.querySelector("[data-public-acts] [data-public-acts-held]")?.getAttribute("aria-hidden")).toBe("true");
-    expect(head.querySelector("[data-public-byline], [data-public-stage]")).toBeNull();
+    expect(page().querySelector("[data-debate-under-answer] [data-public-acts] [data-public-acts-held]")?.getAttribute("aria-hidden")).toBe("true");
+    expect(page().querySelector("[data-public-byline], [data-public-stage]")).toBeNull();
     expect(flat(head)).not.toContain(asked());
     expect(scene.publicReads).toBe(0);
   });
@@ -297,7 +339,7 @@ describe("the owner's address before and after its reads", () => {
     await settle();
     const head = page().querySelector<HTMLElement>("[data-debate-head]")!;
     expect(head.querySelector("[data-debate-byline-held]")).not.toBeNull();
-    expect(head.querySelector("[data-public-acts] [data-public-copy-link]")).not.toBeNull();
+    expect(page().querySelector("[data-debate-under-answer] [data-public-acts] [data-public-copy-link]")).not.toBeNull();
     expect(flat(head)).not.toContain(asked());
   });
 
@@ -307,9 +349,9 @@ describe("the owner's address before and after its reads", () => {
     await settle();
     const head = page().querySelector<HTMLElement>("[data-debate-head]")!;
     expect(flat(head.querySelector("[data-public-byline]"))).toBe(CATALOG["v4.head.publicByYou"]);
-    expect(head.querySelector("[data-public-stage='PUBLIC']")).not.toBeNull();
-    expect(head.querySelector("[data-public-acts] [data-public-copy-link]")).not.toBeNull();
-    expect(head.querySelector("[data-public-votes]")).toBeNull();
+    expect(page().querySelector("[data-debate-under-answer] [data-public-stage='PUBLIC']")).not.toBeNull();
+    expect(page().querySelector("[data-debate-under-answer] [data-public-acts] [data-public-copy-link]")).not.toBeNull();
+    expect(page().querySelector("[data-public-votes]")).toBeNull();
     expect(flat(head)).not.toContain(asked());
   });
 });
@@ -330,6 +372,16 @@ function runningRead(runId: string): RunProjection {
 }
 
 describe("the same head while the debate runs", () => {
+  it("a running debate keeps its buttons where they were: the owner's line in the head, and no block under an answer there is not yet", async () => {
+    scene.stage = "WILL_BE_PUBLIC";
+    const runId = crypto.randomUUID();
+    harness.run = runningRead(runId);
+    await mountMap(1600, runId);
+    await settle();
+    expect(page().querySelector("[data-debate-head] [data-debate-owner] [data-public-stage='WILL_BE_PUBLIC']")).not.toBeNull();
+    expect(page().querySelector("[data-debate-under-answer], .m4AnswerCard")).toBeNull();
+  });
+
   it("draws the four steps, the question as it was sent, and the line that says the question will be public", async () => {
     scene.stage = "WILL_BE_PUBLIC";
     const runId = crypto.randomUUID();
@@ -381,17 +433,17 @@ describe("the owner's controls on the public address", () => {
     harness.lastVisit = { at: "2026-10-28T00:00:00.000Z", items };
   }
 
-  it("the owner sees the mark, one Copy link (the head's), and a dig at work", async () => {
+  it("the owner sees the mark, one Copy link, and a dig at work", async () => {
     visitWithout([]);
     const running = "d8000000-0000-4000-8000-000000000008";
     harness.records = { parent: null, children: [{ parent_run_id: RUN, child_run_id: running, places: ["path:n-smr"], mode: "quick", created_at: "2026-12-03T08:00:00.000Z" }] };
     scene.running = [running];
     const main = await mountPublic();
     expect(scene.ownReads).toEqual([REF]);
-    const owner = main.querySelector<HTMLElement>("[data-debate-head] [data-debate-owner]")!;
+    const owner = main.querySelector<HTMLElement>("[data-debate-under-answer] [data-debate-owner]")!;
     expect(owner.querySelector("[data-public-stage='PUBLIC']")).not.toBeNull();
-    expect(main.querySelectorAll("[data-debate-head] [data-public-copy-link]")).toHaveLength(1);
-    expect(main.querySelector("[data-debate-head] [data-public-acts] [data-public-copy-link]")).not.toBeNull();
+    expect(main.querySelectorAll("[data-public-copy-link]")).toHaveLength(1);
+    expect(main.querySelector("[data-debate-under-answer] [data-public-acts] [data-public-copy-link]")).not.toBeNull();
     // "See its page" would lead to this very page.
     expect(owner.querySelector(`a[href="/public/debate/${REF}"]`)).toBeNull();
     const notes = main.querySelector<HTMLElement>("[data-owner-notes]")!;
@@ -464,7 +516,7 @@ describe("the owner's controls on the public address", () => {
     visitWithout([]);
     const main = await mountPublic();
     expect(main.querySelector("[data-owner-notes]")).toBeNull();
-    expect(main.querySelector("[data-debate-head] [data-debate-owner]")).not.toBeNull();
+    expect(main.querySelector("[data-debate-under-answer] [data-debate-owner]")).not.toBeNull();
   });
 
   it("reads the owner's digs again every 20 s only while one of them waits or runs", async () => {
@@ -526,8 +578,8 @@ describe("the owner's controls on the public address", () => {
       expect(scene.ownReads).toEqual(who === "OUT" ? [] : [REF]);
       expect(main.querySelector("[data-debate-owner], [data-public-stage], [data-owner-notes], .m4DigsDid, [data-dig-progress], [data-live-share]")).toBeNull();
       expect(main.querySelector("[data-debate-head] [data-public-votes]")).not.toBeNull();
-      expect(main.querySelector("[data-debate-head] [data-public-acts] [data-public-copy-link]")).not.toBeNull();
-      expect(main.querySelector("[data-debate-head] [data-public-acts] [data-public-report]")).not.toBeNull();
+      expect(main.querySelector("[data-debate-under-answer] [data-public-acts] [data-public-copy-link]")).not.toBeNull();
+      expect(main.querySelector("[data-debate-under-answer] [data-public-acts] [data-public-report]")).not.toBeNull();
     });
   }
 

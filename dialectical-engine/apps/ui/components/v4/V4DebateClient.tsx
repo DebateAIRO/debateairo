@@ -47,7 +47,7 @@ import { V4PendingMap } from "@/components/v4/V4PendingMap";
 import { useLiveShare, V4LiveShareLine } from "@/components/v4/V4LiveShare";
 import { AiNotice } from "@/components/AiNotice";
 import { V4PublicMark } from "@/components/v4/V4PublicMark";
-import { V4DebateHead, V4OneCompanyLine, V4PublicHeadActs, type V4HeadByline } from "@/components/v4/V4DebateHead";
+import { V4DebateHead, V4DebateUnderAnswer, V4OneCompanyLine, V4PublicHeadActs, type V4HeadByline } from "@/components/v4/V4DebateHead";
 import { V4TitleHead } from "@/components/v4/V4TitleFade";
 import { V4OwnerHeadLines } from "@/components/v4/V4PublicOwner";
 import { usePublicCopy } from "@/lib/v4/publicOwner";
@@ -2295,7 +2295,7 @@ function V4Debate({
   }, [runWaits]);
   // The head's title: when the debate finishes, its steps go from the head; focus that was on them goes to the title, which stays.
   const headTitleRef = useRef<HTMLHeadingElement | null>(null);
-  /** The owner's mark's place in the head, which keeps focus when the mark changes (a debate just made public). */
+  /** The owner's mark's place, which keeps focus when the mark changes (a debate just made public). */
   const markPlaceRef = useRef<HTMLDivElement | null>(null);
   // A debate just made public here: focus that was in the mark's place, or that the press left nowhere, goes to the new Public mark's link
   // (the mark itself is no control); what happened is said by the page's own region, which was there before the mark changed.
@@ -2815,9 +2815,9 @@ function V4Debate({
   const pageClass = `mp-stage m4DebPage m4DebLayout-${layout}${hasTray ? " m4DebHasTray" : ""}${sheetOpen ? " m4DebSheetOpen" : ""}`
     + `${panelShown ? "" : " mp-noPanel m4DebNoPanel"}`;
   // The debate's head (V4DebateHead, the same head its public page draws): while the debate runs, the four steps, the question as it was
-  // sent and its public stage; once it stands, the question, who asked it and when, the owner's public mark and share, the totals line and
-  // the one report button (or the strip that asks for it); then the answer on the dark slab, then the map (the rounds line, the tree, what
-  // the marks mean) with the opened item beside it.
+  // sent and its public stage; once it stands, the question and who asked it and when; then the answer on the dark slab; then, in one block
+  // (V4DebateUnderAnswer), the owner's public mark, the totals line and the one report button (or the strip that asks for it); then the map
+  // (the rounds line, the tree, what the marks mean) with the opened item beside it.
   const headerExtras = header;
   // Who asked it and when: nothing is said private or public before the visibility read answers, and a public debate whose public copy
   // could not be read says it is public with what the page knows. Until then the line's room is kept, so nothing under the head moves.
@@ -2856,6 +2856,41 @@ function V4Debate({
       onCheckMoved={() => { void loadAnswer(servedRunId).then((next) => { if (next !== null) setFreshAnswer(next); }); }} />
   ) : null;
   const apartShown = apartHead !== null;
+  // The owner's lines (the mark, Make public, Delete): in the head while the debate runs, right after the answer once it stands.
+  const ownerLines = (
+    <V4OwnerHeadLines stage={publicStage} placeRef={markPlaceRef} catalog={catalog}
+      makePublic={canMakePublic && servedRunId !== null ? (
+        <V4MakePublic runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} placeRef={markPlaceRef}
+          holdRoom={served === null || !ranOnFree(served.answer)}
+          onPublished={(visibility, because) => {
+            if (visibility.state === "PUBLISHED" && visibility.public_ref !== null) {
+              setMadePublic((was) => ({ runId: servedRunId, publicRef: visibility.public_ref!, round: (was?.round ?? 0) + 1, because }));
+            }
+          }}
+          // As the older page: the notice is taken once (it says the reasons and where to find help), and the debate goes.
+          onRemoved={() => {
+            void Promise.resolve().then(() => contractClient.takeRemovalNotice()).then(
+              (taken) => setRemovedByCheck(taken.notice ? "NOTICE" : "PLAIN"), () => setRemovedByCheck("PLAIN"));
+          }} />
+      ) : null}
+      deletePrivate={canDeletePrivate && servedRunId !== null ? (
+        <V4DeletePrivate runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} digWorking={digWorking}
+          // Only the digs the server has a record of: a dig found by its text alone is one the delete cannot find.
+          withDigs={(digRecords?.children.length ?? 0) > 0} onDeleted={setDeletedHere} />
+      ) : null} />
+  );
+  // What comes right after the answer (V4DebateUnderAnswer, the same block as on its public page); a dig that keeps a page of its own has none.
+  const underAnswer = runPhase || apartShown ? null : (
+    <V4DebateUnderAnswer
+      owner={ownerLines}
+      totals={<V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals"
+        first={startedServed !== null && servedRunId === startedServed.runId ? initialTotals : null} />}
+      // The report older than the debate says so before its button, as on the public page; a report ready since the page
+      // opened marks the button.
+      report={<>{report.olderLine}{headerExtras}{ready.reportDot ? <NewDot catalog={catalog} /> : null}</>}
+      acts={acts}
+    />
+  );
   // A dig on a public page about to be moved there: the loading look, never the dig's own head first.
   if (publicMovePending) return <V4LoadingPage catalog={catalog} />;
   if (removedByCheck !== null) {
@@ -2909,32 +2944,8 @@ function V4Debate({
               {...(publicCopy?.vote_count === undefined ? {} : { votes: publicCopy.vote_count })}
               changedAfterReview={publicCopy?.changed_after_review === true}
               {...(oneCompany ? { oneCompany: runPhase ? "RUNNING" as const : "DONE" as const } : {})}
-              owner={<V4OwnerHeadLines stage={publicStage} placeRef={markPlaceRef} catalog={catalog}
-                makePublic={canMakePublic && servedRunId !== null ? (
-                  <V4MakePublic runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} placeRef={markPlaceRef}
-                    holdRoom={served === null || !ranOnFree(served.answer)}
-                    onPublished={(visibility, because) => {
-                      if (visibility.state === "PUBLISHED" && visibility.public_ref !== null) {
-                        setMadePublic((was) => ({ runId: servedRunId, publicRef: visibility.public_ref!, round: (was?.round ?? 0) + 1, because }));
-                      }
-                    }}
-                    // As the older page: the notice is taken once (it says the reasons and where to find help), and the debate goes.
-                    onRemoved={() => {
-                      void Promise.resolve().then(() => contractClient.takeRemovalNotice()).then(
-                        (taken) => setRemovedByCheck(taken.notice ? "NOTICE" : "PLAIN"), () => setRemovedByCheck("PLAIN"));
-                    }} />
-                ) : null}
-                deletePrivate={canDeletePrivate && servedRunId !== null ? (
-                  <V4DeletePrivate runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} digWorking={digWorking}
-                    // Only the digs the server has a record of: a dig found by its text alone is one the delete cannot find.
-                    withDigs={(digRecords?.children.length ?? 0) > 0} onDeleted={setDeletedHere} />
-                ) : null} />}
-              totals={runPhase ? null : <V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals"
-                first={startedServed !== null && servedRunId === startedServed.runId ? initialTotals : null} />}
-              // The report older than the debate says so before its button, as on the public page; a report ready since the page
-              // opened marks the button.
-              report={runPhase ? null : <>{report.olderLine}{headerExtras}{ready.reportDot ? <NewDot catalog={catalog} /> : null}</>}
-              acts={acts}
+              // While the debate runs there is no answer to stand above them: the owner's lines stay in the head.
+              owner={runPhase ? ownerLines : null}
               catalog={catalog}
               publicCatalog={publicCatalog}
               homeCatalog={homeCatalog}
@@ -2986,6 +2997,7 @@ function V4Debate({
           {/* Task 62: the answer card waits for the answer (during the run the map's first card is the question). Where the answer is the
               thing the person asked for, that thing stands here in its place. */}
           {runPhase ? null : answerCard}
+          {underAnswer}
           {/* report-d2: the report waiting for digs, being written or not written, in the shared waiting card. */}
           {runPhase || storyWait || apartShown ? null : report.waitCard}
           {/* dig-f19 / map-f17: once a report exists and the map moved on, the paths it does not have yet, named (that the report is

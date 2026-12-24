@@ -46,7 +46,7 @@ export function PublicDebateOverview({
   lane?: V4PublicLaneConfig;
   /** The plans page's address while paid plans are sold (the live public page only): see V4PublicAnswerFirst. */
   plansHref?: string;
-  /** The owner's own notes above the map, when the page's owner reads it (the live public page only). */
+  /** What stands right after the answer: the page's block with its buttons, then the owner's own notes (see V4PublicAnswerFirst). */
   beforeMap?: ReactNode;
   /** A publication review's "Details" (no lane only; public-f1: a stranger's page has no Details drawer). */
   onDetails: () => void;

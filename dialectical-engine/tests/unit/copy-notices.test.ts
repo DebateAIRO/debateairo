@@ -115,6 +115,20 @@ describe("the notices to people who keep a private copy", () => {
   });
 });
 
+describe("these mails in Romanian", () => {
+  it("no line of the private copy's mails, of the mails that a debate or a dig finished or cannot go on, or of the report mail's one-company fact is left in English, and each holds its English placeholders", () => {
+    // The words are the owner's: this pins none of them.
+    const catalogue = (language: string) => JSON.parse(readFileSync(`packages/mail-templates/messages/${language}/mail.json`, "utf8")) as Record<string, string>;
+    const english = catalogue("en");
+    const romanian = catalogue("ro");
+    const keys = Object.keys(english).filter((key) => /^mail\.(?:copyNotice|runFinished|runEnded)\./u.test(key) || key === "mail.reportReady.oneCompany");
+    const placeholders = (line: string): string[] => (line.match(/\{[^{}]*\}/gu) ?? []).sort();
+    expect(keys).toHaveLength(21);
+    expect(keys.filter((key) => !romanian[key]?.trim() || romanian[key] === english[key])).toEqual([]);
+    for (const key of keys) expect(placeholders(romanian[key]!), key).toEqual(placeholders(english[key]!));
+  });
+});
+
 describe("a dig of a private copy that a review hid", () => {
   const RUN = "22222222-2222-4222-8222-222222222222";
   const depsOf = (hidden: boolean, offered = true) => ({

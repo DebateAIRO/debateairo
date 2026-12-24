@@ -481,8 +481,8 @@ describe("the report's ready moment (journey-f17)", () => {
     // Task 76l (owner, 5 Nov: no level from the address on V4 pages): the report page reads the debate's level itself.
     expect(link.getAttribute("href")).toBe(`/debates/${runId}/report`);
     expect(tabPrefix()).toBe(CATALOG["v4.ready.tab.ready"]);
-    // The head's report button carries the dot (a finished debate has no steps line).
-    expect(page().querySelector("[data-debate-head] [data-debate-report] .m4MapNew")).not.toBeNull();
+    // The report button under the answer carries the dot (a finished debate has no steps line).
+    expect(page().querySelector("[data-debate-under-answer] [data-debate-report] .m4MapNew")).not.toBeNull();
     // The answer above the map stays the debate's own: a report is read from its button, never in the answer's place.
     expect(card().textContent).not.toContain("The report's answer.");
   });

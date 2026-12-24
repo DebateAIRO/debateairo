@@ -29,13 +29,14 @@ import { digFromWords, useDigMakers } from "./V4PublicLane";
 
 /*
  * A public debate's page body, the same for every reader (the owner's design of 2 December: one debate page for everyone). Under the page's
- * head (V4DebateHead: the question, the byline, the totals line, the report button and Report a problem):
+ * head (V4DebateHead: the question and the byline):
  *   - the answer now, in the owner's own answer card (V4AnswerCard): the short answer in large type, "Read the whole answer", how sure, what
  *     would change it now and the earlier versions; this page's reads fill it (its changed main answer, the floor answer, the debate's own
  *     word and the storyteller's sentence for how sure);
  *     When the person asked for a thing (a recipe, a plan), that thing stands there instead (V4EndGame.tsx), never folded, with what could
  *     still change it, why this version and what was set aside, and the debate's story after the map; one the team corrected shows their
  *     plain lines and says so. An ordinary answer to a question that could harm carries the line that it is no professional advice;
+ *   - what the page hands it (`beforeMap`): the totals line, the report button, Copy link and Report a problem, in one block (V4DebateUnderAnswer);
  *   - the map, the body: the owner's map drawing (V4MapTree on a computer, V4Outline on a phone and a tablet) fed from the public read, with a
  *     side panel (V4PublicPanel) that reads a path, an open point or a path a dig found, and digs it: every open point and path offers its dig
  *     with its brief to a signed-in reader, and "To dig into this: Create a free account · Log in" to a visitor, which comes back to the same
@@ -95,7 +96,10 @@ type V4PublicPageProps = Readonly<{
   reviewDoors?: Readonly<{ onDetails: () => void; onRead: (nodeId: string) => void }>;
   /** The plans page's address while paid plans are sold: a debate that looked nothing up on the web then says what a paid plan adds. */
   plansHref?: string;
-  /** The owner's own notes, between the answer and the map (what their digs did, a dig at work): drawn only when the page's owner reads it. */
+  /**
+   * What stands between the answer and the map: the page's block with its buttons, right after the answer (V4DebateUnderAnswer), then the
+   * owner's own notes (what their digs did, a dig at work), only when the page's owner reads it. None on a publication review.
+   */
   beforeMap?: ReactNode;
 }>;
 
@@ -475,7 +479,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   );
   return (
     <div className="pd-wrap" data-public-answer-first>
-      {/* The reader's page has the totals line in its head; a publication review, which has no such head, keeps it here. */}
+      {/* The reader's page has the totals line in its block under the answer; a publication review, which has no such block, keeps it here. */}
       {props.reviewDoors === undefined ? null : <V4Totals totals={debate.calls?.totals} catalog={catalog} locale={locale} className="pd-totals" />}
       <div data-public-answer {...(endGame === null ? {} : { className: "stack g24" })}>
       {endGame !== null ? (
