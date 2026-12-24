@@ -235,6 +235,11 @@ export type TreeUpdateSettings = Readonly<{
   /** Decision 28: Anthropic's free token count for the writer's calls; absent: the byte guard alone. */
   tokenCount?: TokenCounter;
   wait?: Readonly<{ pollMs: number; maxWaitMs: number; sleep?: (ms: number) => Promise<void> }>;
+  /**
+   * Asked once when a turn waits behind others: ends those on that path that a page hidden by staff left open for good (public-contribution.ts
+   * `endTurnsLeftOpen`). It never rejects. Absent: the turn waits, as before.
+   */
+  endTurnsLeftOpen?: (parentRunId: string, positionRef: string) => Promise<void>;
   /** Shared with the rewrite and both sweeps, so nothing runs a second copy beside a live one (paid twice). */
   inFlight?: PathRewriteInFlight;
   /**
@@ -686,6 +691,7 @@ async function frontOf(settings: TreeUpdateSettings, updateId: string, digRunId:
   const wait = settings.wait ?? DEFAULT_WAIT;
   const sleep = settings.wait?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const started = Date.now();
+  let asked = false;
   for (let waited = 0; ; waited += wait.pollMs) {
     const turn = await settings.ports.tree.readTurn(updateId);
     if (turn === null) {
@@ -693,6 +699,11 @@ async function frontOf(settings: TreeUpdateSettings, updateId: string, digRunId:
       return null;
     }
     if (turn.state !== "WAITING") return turn;
+    if (!asked && settings.endTurnsLeftOpen !== undefined) {
+      asked = true;
+      await settings.endTurnsLeftOpen(turn.parent_run_id, turn.position_ref);
+      continue;
+    }
     if (waited >= wait.maxWaitMs || Date.now() - started >= wait.maxWaitMs) {
       log("PATH_CLIMB_LEFT_TO_SWEEP", { runId: digRunId, updateId, waitingFor: turn.waiting_for });
       return null;

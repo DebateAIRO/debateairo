@@ -42,7 +42,7 @@ import { postgresInvestigationCloseSources } from "../../apps/runner/src/investi
 import { sweepPathRewrites } from "../../apps/runner/src/path-rewrite-sweep.js";
 import { runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
 import { mainAnswerUpdateIdOf } from "../../apps/runner/src/path-climb.js";
-import { advanceClimbAttempts, advancePublicDig, sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
+import { advanceClimbAttempts, advancePublicDig, publicDigOnSettle, sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
 import { publicTreePortsOf } from "../../apps/runner/src/public-tree-sources.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
 import { DIG_NODES, SATISFIED, digSnapshot, fieldsOf, fittingRewrite, isChecker } from "../support/path-rewrite-world.js";
@@ -1513,6 +1513,79 @@ describe("a dig under another dig, after staff changed the page", () => {
     expect([await versionsOf(debate), await callsOf(run, "ANSWER_UPDATE")]).toEqual([versions, answers]);
     expect(await attemptsOf(run)).toEqual([[2, "CLIMB", "FAILED"]]);
   }, 600_000);
+});
+
+describe("a page hidden while a dig's change waits above it (stage 1's repairs, Task 23)", () => {
+  const levelsOf = (run: string) => rowsOf<{ outcome: string | null; failure_code: string | null }>(
+    `SELECT path_update.outcome, path_update.failure_code FROM identity.path_update_turn AS turn LEFT JOIN identity.path_update AS path_update ON path_update.update_id = turn.update_id
+      WHERE turn.run_id=$1 AND turn.climb_step > 0 ORDER BY turn.taken_at`, [run]);
+  const [OPEN_TURN, WRITTEN, ENDED] = [{ outcome: null, failure_code: null }, { outcome: "READY", failure_code: null }, { outcome: "FAILED", failure_code: PAGE_REVIEWED }];
+  const wait = { pollMs: 1, maxWaitMs: 3 };
+  /** A public dig as the runner settles it, except that a turn behind another is given up on at once and left to the sweep, not after ten minutes. */
+  const digBehind = async (debate: Debate, by: World, under: Place): Promise<string> => {
+    const { run } = await visitorStarts(debate, under);
+    const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    const publicDig = publicDigOnSettle({ ...by.composed.publicTree, wait }, () => by.composed.settings);
+    expect(await runDigPathRewrite({ ...by.composed.settings, publicDig, wait }, settledSnapshot(run, by, workItemId))).toBe(true);
+    await swept(by);
+    return run;
+  };
+  const swept = async (by: World, hours = 0): Promise<void> => {
+    await pageSweep();
+    await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0, wait, now: () => new Date(Date.now() + hours * 60 * 60_000) });
+    await pageSweep();
+  };
+  /** A dig under another visitor's dig, on the page, whose change waits on the debate's path: nobody could check it yet. */
+  async function changeWaits(): Promise<Readonly<{ debate: Debate; run: string; script: Script; by: World; under: Place }>> {
+    const debate = await published();
+    const above = await visitorDig(debate, world({ title: "The dig above" }));
+    const under = { under: { run: above.run, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref } };
+    const script: Script = { title: "From under a dig", checkLevel: false };
+    const by = world(script);
+    const { run } = await visitorDig(debate, by, under);
+    expect(await levelsOf(run)).toEqual([OPEN_TURN]);
+    return { debate, run, script, by, under };
+  }
+
+  it("a dig that is still writing above is waited for, not ended", async () => {
+    const { debate, run, script, by, under } = await changeWaits();
+    // No level can be checked meanwhile, whoever's sweep comes to it.
+    const theirs: Script = { title: "The dig after", checkLevel: false };
+    const after = world(theirs);
+    const next = await digBehind(debate, after, under);
+    expect([await levelsOf(run), await levelsOf(next)]).toEqual([[OPEN_TURN], [OPEN_TURN]]);
+    [script.checkLevel, theirs.checkLevel] = [true, true];
+    // An hour on, so the wait after a failed check is over.
+    await swept(by, 1);
+    await swept(after, 1);
+    expect([await levelsOf(run), await levelsOf(next)]).toEqual([[WRITTEN], [WRITTEN]]);
+  }, 300_000);
+
+  it("hidden while one dig's change waits above, then shown again: the next dig under the same path writes its change", async () => {
+    const { debate, run, by, under } = await changeWaits();
+    await act(debate, "HIDE");
+    await swept(by);
+    // While the page is hidden nothing is done.
+    expect(await levelsOf(run)).toEqual([OPEN_TURN]);
+    await act(debate, "REPUBLISH");
+    const [bought, sent] = [await callsOf(run, "PATH_CLIMB"), by.sent.length];
+    const next = await digBehind(debate, world({ title: "The dig after" }), under);
+    expect(await levelsOf(next)).toEqual([WRITTEN]);
+    expect((await versionBy(debate, next)).outcome).toBe("READY");
+    // The turn left open ended with no text, and nothing was bought for it.
+    expect(await levelsOf(run)).toEqual([ENDED]);
+    expect([await callsOf(run, "PATH_CLIMB"), by.sent.length]).toEqual([bought, sent]);
+  }, 300_000);
+
+  it("the same for a private dig of the author's on that path", async () => {
+    const { debate, run } = await changeWaits();
+    await act(debate, "HIDE");
+    await act(debate, "REPUBLISH");
+    const by = world({ title: "Mine", line: PRIVATE_FIND });
+    const mine = await ownDig(debate, { ...by, composed: { ...by.composed, settings: { ...by.composed.settings, wait } } });
+    expect(await rowsOf("SELECT outcome FROM identity.path_rewrite WHERE run_id=$1", [mine])).toEqual([{ outcome: "READY" }]);
+    expect(await levelsOf(run)).toEqual([ENDED]);
+  }, 300_000);
 });
 
 describe("a dig whose own rewrite failed on our side before staff changed the page", () => {

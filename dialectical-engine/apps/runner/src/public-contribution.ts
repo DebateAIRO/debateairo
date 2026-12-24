@@ -207,7 +207,7 @@ function treeSettingsOf(settings: PublicTreeRunnerSettings, digRunId: string): T
     ...(settings.delays === undefined ? {} : { delays: settings.delays }), ...(settings.giveUpMs === undefined ? {} : { giveUpMs: settings.giveUpMs }),
     ...(settings.now === undefined ? {} : { now: settings.now }),
     // The public lane's writer keeps the mark of a dig's own rewrite served not checked (0260).
-    ownRewriteNotChecked: true });
+    ownRewriteNotChecked: true, endTurnsLeftOpen: (parentRunId, positionRef) => endTurnsLeftOpen(settings, parentRunId, positionRef) });
 }
 
 /** The check's id for a round: the first round keeps the id the check always had, so a dig checked before keeps its reference. */
@@ -682,6 +682,34 @@ async function endOpenLevels(settings: PublicTreeRunnerSettings, digRunId: strin
     at = next.parent_run_id;
   }
   return true;
+}
+
+/**
+ * The turns on one path that a page hidden by staff left open: hiding marks a dig's waiting change as done and closes the dig's own row (0150),
+ * so no pass comes back to it, and every later dig on the path would wait behind it for good. Such a turn ends FAILED, with no text and no
+ * call. Only of a dig that was allowed, whose change is marked done, whose own row is closed, and that is not at work in this process: a dig
+ * still writing is waited for. While the page is hidden its line reads as nothing, so nothing is done. Never rejects.
+ */
+export async function endTurnsLeftOpen(settings: PublicTreeRunnerSettings, parentRunId: string, positionRef: string): Promise<void> {
+  const publicTree = new PostgresPublicTreeRunnerRepository(settings.pool);
+  const contributions = new PostgresPublicDebateRunnerRepository(settings.pool);
+  try {
+    const open = ((await publicTree.readLine(parentRunId)) ?? []).filter((entry) => entry.source === "PATH_UPDATE" && entry.kind === "CLIMB"
+      && entry.state === "WRITING" && entry.position_ref === positionRef);
+    for (const digRunId of new Set(open.map((entry) => entry.run_id))) {
+      if (settings.inFlight?.has(digRunId) === true) continue;
+      const contribution = await contributions.readContribution(digRunId);
+      if (contribution?.outcome !== "ALLOWED") continue;
+      // 0153: for an allowed dig of a public debate, its change is marked done.
+      const done = (await settings.pool.query<{ done: boolean }>("SELECT identity.dig_is_settled($1) AS done", [digRunId])).rows[0]?.done === true;
+      const own = done ? ownTurnOf((await publicTree.readLine(contribution.parent_run_id)) ?? [], digRunId) : null;
+      if (own === null || own.changed === null || own.content !== null) continue;
+      const ended = await endOpenLevels(settings, digRunId, contribution);
+      settings.log("PUBLIC_CLIMB_LEFT_OPEN_ENDED", { runId: digRunId, ended });
+    }
+  } catch (error) {
+    settings.log("PUBLIC_CLIMB_LEFT_OPEN_UNREAD", { parentRunId, code: codeOf(error) });
+  }
 }
 
 /** The climb of an allowed contribution from its own (newest) row; LEFT when it stopped for the sweep. */

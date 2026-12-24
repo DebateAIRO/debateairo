@@ -271,6 +271,8 @@ export type PathRewriteRunnerSettings = Readonly<{
   ownPageLineOf?: (runId: string, entries: readonly PathLineEntry[]) => Promise<readonly PathLineEntry[]>;
   /** The listed-as-hidden rows the store still counts before a turn (own-page-rows.ts `closedRowsOf`). Absent: none. */
   closedRowsOf?: (entries: readonly PathLineEntry[]) => Promise<ReadonlySet<string>>;
+  /** Asked once when the dig's turn waits behind others (path-climb.ts `TreeUpdateSettings.endTurnsLeftOpen`). Absent: it waits, as before. */
+  endTurnsLeftOpen?: (parentRunId: string, positionRef: string) => Promise<void>;
   /** How a turn behind another waits for the front (W3-7: 5 seconds, at most 10 minutes; then the sweep's). */
   wait?: Readonly<{ pollMs: number; maxWaitMs: number; sleep?: (ms: number) => Promise<void> }>;
   /** W3-7: shared with the sweep; absent: none kept (a test, or a runner without the sweep). */
@@ -482,6 +484,7 @@ async function frontTurn(settings: PathRewriteRunnerSettings, digRunId: string, 
   const wait = settings.wait ?? DEFAULT_WAIT;
   const sleep = settings.wait?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const started = Date.now();
+  let asked = false;
   for (let waited = 0; ; waited += wait.pollMs) {
     const turn = await settings.turns.readRewriteTurn(digRunId);
     if (turn === null) {
@@ -500,6 +503,11 @@ async function frontTurn(settings: PathRewriteRunnerSettings, digRunId: string, 
       const read = line === undefined || line === null ? null
         : pathLineFrontOf(await settings.ownPageLineOf?.(turn.parent_run_id, line) ?? line, turn.position_ref, (entry) => entry === own);
       return Object.freeze({ turn, lineBase: front === null ? undefined : front.base, textBase: (read ?? front)?.base });
+    }
+    if (!asked && settings.endTurnsLeftOpen !== undefined) {
+      asked = true;
+      await settings.endTurnsLeftOpen(turn.parent_run_id, turn.position_ref);
+      continue;
     }
     if (waited >= wait.maxWaitMs || Date.now() - started >= wait.maxWaitMs) {
       // W3-7: the turn stays taken; the sweep writes it once it reaches the front (path-rewrite-sweep.ts).
