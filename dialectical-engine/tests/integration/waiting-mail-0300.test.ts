@@ -176,13 +176,14 @@ describe("0300: the one email", () => {
     await item(run, "FAILED", "RUN_SETUP_FAILED:PLAN_CHANGED");
     const client = await database.pool.connect();
     const claimed = async () => (await client.query("SELECT wish_id FROM identity.claim_unstarted_mails(100)")).rowCount;
-    const leaving = (value: boolean) => client.query(`CREATE OR REPLACE FUNCTION debate_deletion.is_leaving(p_run_id uuid) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT ${String(value)}'`);
     try {
       await client.query("BEGIN");
-      await client.query("CREATE SCHEMA IF NOT EXISTS debate_deletion");
-      await leaving(true);
+      // The person's Delete as 0295 keeps it; without it the same tick is claimed.
+      await client.query("INSERT INTO debate_deletion.request (run_id,owner_ref,user_id,session_id,grant_id,asked_at,next_try_at) "
+        + "SELECT $1,event.owner_ref,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),now(),now() FROM core.run_ownership_event AS event WHERE event.run_id=$1 ORDER BY event.at_seq DESC LIMIT 1", [run]);
+      await client.query("INSERT INTO debate_deletion.member (run_id,request_run_id,own) VALUES ($1,$1,true)", [run]);
       expect(await claimed()).toBe(0);
-      await leaving(false);
+      await client.query("DELETE FROM debate_deletion.request WHERE run_id=$1", [run]);
       expect(await claimed()).toBe(1);
     } finally {
       await client.query("ROLLBACK");
