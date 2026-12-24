@@ -44,6 +44,8 @@ export type EngineCitedExtract = Readonly<{
   id: string; quote: string; title: string | null; site: string; date: string | null;
   /** Decision 8: reader 1's note on the page; absent when it wrote none. */
   note?: string;
+  /** The end game, stage 2: the quote is a complete example, whole; code's own mark, so that the story can cut it short. Written into no prompt. */
+  example?: true;
 }>;
 
 export type EngineMaterialPoint = Readonly<{

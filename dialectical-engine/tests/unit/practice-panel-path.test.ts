@@ -14,6 +14,7 @@ const grouped = JSON.stringify({ assessments: [{ node: "n1", ...assessment }, { 
 describe("a grouped panel reply in the practice", () => {
   it("passes the re-check on its shape; a single panel reply is still read as one assessment", () => {
     expect(recheckReply("PANEL:path:b1:r1:m1", grouped)).toEqual({ family: "PANEL", issues: [] });
+    expect(recheckReply("PANEL:path:b1:r1:m1:part2", grouped)).toEqual({ family: "PANEL", issues: [] });
     expect(recheckReply("PANEL:path:b1:r1:m1", "{\"nothing\":1}").issues).not.toEqual([]);
     expect(recheckReply("PANEL:root:m1", JSON.stringify(assessment))).toEqual({ family: "PANEL", issues: [] });
     expect(recheckReply("PANEL:root:m1", grouped).issues).not.toEqual([]);

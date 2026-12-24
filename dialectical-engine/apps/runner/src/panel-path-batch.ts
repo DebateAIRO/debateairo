@@ -1,4 +1,4 @@
-import { panelPathWithFallback, type JudgeAssessment, type PanelPathNode } from "@debateai/judgement";
+import { panelPathNodesBytes, panelPathWithFallback, type JudgeAssessment, type PanelPathNode } from "@debateai/judgement";
 
 /**
  * GROUPED PANEL SCORING, THE RUNNER'S SIDE (register row panelScoringPolicy = PER_PATH): a path's arguments of one round are
@@ -31,8 +31,11 @@ export type PanelPathAnswer =
   | Readonly<{ kind: "ASSESSED"; assessment: JudgeAssessment; judgementRef: string }>
   | Readonly<{ kind: "STOPPED"; error: unknown }>;
 
-/** One grading model's grouped call over some arguments of one group: the scored ones by key, with the call's artifact. */
-export type PanelPathGroupCall<M> = (input: Readonly<{ groupKey: string; providerRef: string; member: M; nodes: readonly PanelPathNode[] }>) =>
+/**
+ * One grading model's grouped call over some arguments of one group: the scored ones by key, with the call's artifact. `part`: its number, from
+ * 1, when the group is too much for one call; absent when it is asked whole.
+ */
+export type PanelPathGroupCall<M> = (input: Readonly<{ groupKey: string; providerRef: string; member: M; nodes: readonly PanelPathNode[]; part?: number }>) =>
   Promise<Readonly<{ judgementRef: string; assessed: ReadonlyMap<string, JudgeAssessment>; missing: readonly string[] }>>;
 
 export interface PanelPathBatcher<M> {
@@ -76,11 +79,13 @@ export function createPanelPathBatcher<M>(input: Readonly<{
     await Promise.all([...byModel].filter(([, entry]) => entry.nodes.length >= 2).map(async ([providerRef, entry]) => {
       try {
         // Split at the most one call scores; nothing is asked singly here (a missing argument is its own panel's to ask).
+        const nodesOf = (keys: readonly string[]) => entry.nodes.filter((node) => keys.includes(node.key));
         await panelPathWithFallback({
           keys: entry.nodes.map((node) => node.key),
-          askGroup: async (keys) => {
-            const answered = await input.askGroup({ groupKey: group.key, providerRef, member: entry.member,
-              nodes: entry.nodes.filter((node) => keys.includes(node.key)) });
+          bytesOf: (keys) => panelPathNodesBytes(nodesOf(keys)),
+          askGroup: async (keys, part) => {
+            const answered = await input.askGroup({ groupKey: group.key, providerRef, member: entry.member, nodes: nodesOf(keys),
+              ...(part === undefined ? {} : { part }) });
             for (const [key, assessment] of answered.assessed) {
               answers.get(key)?.set(providerRef, Object.freeze({ kind: "ASSESSED", assessment, judgementRef: answered.judgementRef }));
             }

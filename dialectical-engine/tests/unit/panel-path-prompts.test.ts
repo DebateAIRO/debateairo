@@ -7,7 +7,7 @@ import { DIG_RESULT_REPORT_SEALED_CONTRACTS, END_GAME_SEALED_CONTRACTS, PATH_REW
 import {
   JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, PANEL_ANSWER_FORM, PANEL_INSTRUCTIONS, PANEL_PATH_ANSWER_FORM, PANEL_PATH_CONTRACT_IDS,
   PANEL_PATH_SEALED_CONTRACTS, PANEL_PATH_INSTRUCTIONS, PANEL_PATH_LENGTH_SENTENCE, PANEL_PATH_LIMITS, PanelPathJudge, WEB_PANEL_EXTRACT_SENTENCE,
-  classifyPanelPathReply, framePanelPathCall, panelPathNodesText, panelPathOrder, panelPathWithFallback, readPanelPathAssessments,
+  classifyPanelPathReply, framePanelPathCall, panelPathNodesBytes, panelPathNodesText, panelPathOrder, panelPathWithFallback, readPanelPathAssessments,
   readPanelPathReply, type JudgeAssessment
 } from "@debateai/judgement";
 import { LENGTH_GUIDANCE_START, TypedDomainError, questionLanguageSentence } from "@debateai/kernel";
@@ -188,6 +188,26 @@ describe("the fallback: today's single call for exactly what the grouped call di
       askOne: async () => 0 });
     expect(asked).toEqual([PANEL_PATH_LIMITS.nodesPerCall, 2]);
     expect(result.groupCalls).toBe(2);
+  });
+
+  it("Task 28c: splits where the points would be too much for one request, in their order, one alone always asked; a part is told its number, a whole group is not", async () => {
+    expect(PANEL_PATH_LIMITS).toEqual({ nodesPerCall: 12, nodesBytesPerCall: 160_000 });
+    const partsOf = async (nodes: readonly { key: string; statement: string; citedExtract?: string }[]) => {
+      const asked: (readonly [readonly string[], ...unknown[]])[] = [];
+      const some = (keys: readonly string[]) => nodes.filter((node) => keys.includes(node.key));
+      await panelPathWithFallback<number>({ keys: nodes.map((node) => node.key), bytesOf: (keys) => panelPathNodesBytes(some(keys)),
+        askGroup: async (...input) => { asked.push(input); return { assessed: new Map(input[0].map((key) => [key, 1] as const)), missing: [] }; }, askOne: async () => 0 });
+      for (const [keys] of asked) if (keys.length > 1) expect(panelPathNodesBytes(some(keys))).toBeLessThanOrEqual(160_000);
+      expect(asked.flatMap(([keys]) => keys)).toEqual(nodes.map((node) => node.key));
+      return asked.map(([keys, ...part]) => [keys.length, ...part]);
+    };
+    const twelve = (citedExtract?: string) => Array.from({ length: 12 }, (_unused, at) => ({ key: `k${String(at)}`, statement: "Rest the dough.", ...(citedExtract === undefined ? {} : { citedExtract }) }));
+    expect(await partsOf(twelve())).toEqual([[12]]);
+    expect(await partsOf(twelve(JSON.stringify({ id: "S1-1", quote: "r".repeat(16_000) })))).toEqual([[9, 1], [3, 2]]);
+    // A text of quote marks grows each time it is quoted: it is counted as it is sent.
+    const marks = await partsOf(twelve(JSON.stringify({ id: "S1-1", quote: "\"".repeat(4_000) })));
+    expect(marks.length).toBeGreaterThan(1);
+    expect(await partsOf([{ key: "long", statement: "s".repeat(200_000) }, { key: "short", statement: "s" }])).toEqual([[1, 1], [1, 2]]);
   });
 });
 

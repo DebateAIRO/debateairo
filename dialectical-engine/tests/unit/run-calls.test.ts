@@ -41,6 +41,8 @@ describe("each call site's kind and path", () => {
     ["PANEL:JUDGE:critic:root4:r1:p23:preview:mimo-v2-6-pro", "SCORING", 4],
     ["PANEL:path:b3:r1:preview:claude-haiku-5-5", "SCORING", 2],
     ["PANEL:path:root1:r2:preview:claude-haiku-5-5", "SCORING", 1],
+    // A part of a group too much for one call (stage 2, Task 28c).
+    ["PANEL:path:b3:r1:preview:claude-haiku-5-5:part2", "SCORING", 2],
     ["PATH_OUTCOME:WRITER:2:1", "SUMMING", 1],
     ["PATH_OUTCOME:CHECKER:5:1:BACKUP", "SUMMING", 4],
     ["REPAIR:STRUCTURE:PATH_OUTCOME:CHECKER:5:1", "SUMMING", 4],

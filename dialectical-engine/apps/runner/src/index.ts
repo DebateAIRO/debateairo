@@ -369,7 +369,7 @@ import { engineContractHash } from "./engine-contracts.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
-  callWaiverAlarm, EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveRedoneCalls,
+  callWaiverAlarm, EMPTY_REPLAY_BOOK, panelPathCallSiteKey, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveRedoneCalls,
   waiveOlderEndGame, waiveTurnCalls,
   type ReplayBook
 } from "./run-replay.js";
@@ -10810,14 +10810,14 @@ export class WalkingSkeletonRunner {
           isStop: (error) => [error, (error as { cause?: unknown } | null)?.cause].some((one) =>
             isRunLevelSpendStop(one) || callHeldBack(one) || keepAliveStop(one)
             || (one instanceof TypedDomainError && one.code === CALL_LANE_STOPPED)),
-          askGroup: async ({ groupKey, providerRef, member, nodes }) => {
+          askGroup: async ({ groupKey, providerRef, member, nodes, part }) => {
             const group = PANEL_PATH_GROUP_KEY.exec(groupKey);
             const rootIndex = Number(group?.[1] ?? 0);
             const round = Number(group?.[2] ?? 1);
             const pathRef = `${pathsRunPaths[rootIndex]?.pathId ?? `root${String(rootIndex)}`}:r${String(round)}`;
             const single = guidedCallBound(settings.judgeBound, "judge_panel", lengthGuidance);
             const answered = await new PanelPathJudge(member.provider).assessPath({
-              runId: run.runId, subjectItemId: claimed.workItemId, callSiteKey: `PANEL:path:${pathRef}:${providerRef}`,
+              runId: run.runId, subjectItemId: claimed.workItemId, callSiteKey: panelPathCallSiteKey(pathRef, providerRef, part),
               questionLine: run.questionLine, ...judgesWanted, argumentLanguageName: run.argumentLanguageName, ...shapeLanguageInput,
               ...lengthGuideOf("judge_panel"), pathRef, providerRef, contractHash: engineSeal, nodes,
               // One assessment's room per argument, within the most a grouped call asks.

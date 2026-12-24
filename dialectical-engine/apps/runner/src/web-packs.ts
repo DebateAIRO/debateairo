@@ -300,7 +300,7 @@ export function debateWebPacks(packs: readonly WebPack[], shared: readonly WebPa
     for (const extract of pack.extracts) {
       const page = pageOf.get(extract.pageId)!;
       extracts.set(extract.label, Object.freeze({ id: extract.label, quote: extract.quote, title: page.title, site: page.site, date: page.date,
-        ...(page.note === undefined ? {} : { note: page.note }) }));
+        ...(page.note === undefined ? {} : { note: page.note }), ...(extract.example === true ? { example: true as const } : {}) }));
       if (runId !== undefined) passages.set(webExtractTextRef(webStepRowId(runId, "extract", extract.label)), extract.quote);
     }
   }

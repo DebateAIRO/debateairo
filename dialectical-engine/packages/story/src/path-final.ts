@@ -1,5 +1,5 @@
 import {
-  STORY_BODY_LIMITS, StoryFateSchema, TRUST_WORDS, type PathOutcome, type StartPathAuthor, type StoryBody, type TrustWord
+  STORY_BODY_LIMITS, StoryFateSchema, TRUST_WORDS, cutQuoteAtWordEdge, type PathOutcome, type StartPathAuthor, type StoryBody, type TrustWord
 } from "@debateai/contract";
 import {
   START_PATH_AUTHORS, TypedDomainError, withQuestionLanguageField, withReaderField, type EngineCitedExtract, type PathId, type QuestionLanguage,
@@ -35,7 +35,7 @@ import { STORY_PATHS_CHECK_CRITERIA, type StoryMaterialIndex } from "./validate.
  *    path, the main answer and the gap points stand whole on every step. The runner checks the real count near the line
  *    (`fitStoryPathsToTokenLine`) and hands its step to the writer (`pathsFromStep`), which never starts again at step 1.
  * Task 54c (owner, 4 Nov, "Keep all three"): a looked-up point carries the extract it rests on (v4's entry, W1-5), whole with its
- * point on every step; the charts and tables call reads the story's points as v4's reads its material (`storyPathsBlocksView`,
+ * point on every step, but an example, which is cut (stage 2, Task 28c: `storyPathsExtractOf`); the charts and tables call reads the story's points as v4's reads its material (`storyPathsBlocksView`,
  * `storyPathsChartsFields`).
  * Without paths nothing here is read: today's story, byte for byte.
  */
@@ -368,9 +368,13 @@ export function storyCheckerWatch(): Readonly<{
   });
 }
 
-/** Task 54c: a cited extract as v4's material writes it (`storyExtractOf`, material.ts), member for member: none is added or dropped. */
+/**
+ * Task 54c: a cited extract as v4's material writes it (`storyExtractOf`, material.ts), member for member: none is added or dropped. The end
+ * game, stage 2, Task 28c: a complete example is cut to the short quote people are shown, or a recipe five points name would be counted five
+ * times and push points out of the story; every other extract stays whole.
+ */
 function storyPathsExtractOf(cited: EngineCitedExtract): EngineCitedExtract {
-  return Object.freeze({ id: cited.id, quote: cited.quote, title: cited.title, site: cited.site, date: cited.date,
+  return Object.freeze({ id: cited.id, quote: cited.example === true ? cutQuoteAtWordEdge(cited.quote) : cited.quote, title: cited.title, site: cited.site, date: cited.date,
     ...(cited.note === undefined ? {} : { note: cited.note }) });
 }
 

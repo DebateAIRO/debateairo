@@ -79,6 +79,25 @@ describe("the batcher", () => {
     expect(second.get("broke")).toEqual({ kind: "STOPPED", error: stop });
   });
 
+  it("Task 28c: points that name one long example go in parts, each told its number, every point scored; the short ones go whole, with no number", async () => {
+    const calls: { keys: number; part: unknown }[] = [];
+    const askGroup: PanelPathGroupCall<string> = async (input) => {
+      calls.push({ keys: input.nodes.length, part: "part" in input ? input.part : "whole" });
+      return { judgementRef: "artifact", assessed: new Map(input.nodes.map((node) => [node.key, assessment(0.5)] as const)), missing: [] };
+    };
+    const scored = async (group: string, first: number, citedExtract?: string) => {
+      const batch = createPanelPathBatcher<string>({ askGroup, isStop: () => false });
+      const places = Array.from({ length: 12 }, (_unused, at) => first + at);
+      batch.open(group, places);
+      const answers = await Promise.all(places.map((place) => { const asked = request(`k${String(place)}`, ["m1"]);
+        return batch.arrive(place, citedExtract === undefined ? asked : { ...asked, node: { ...asked.node, citedExtract } }); }));
+      expect(answers.map((answer) => answer.get("m1")?.kind)).toEqual(places.map(() => "ASSESSED"));
+      return calls.splice(0);
+    };
+    expect(await scored("root0:r1", 0)).toEqual([{ keys: 12, part: "whole" }]);
+    expect(await scored("root0:r1", 0, JSON.stringify({ id: "S1-1", quote: "r".repeat(16_000) }))).toEqual([{ keys: 9, part: 1 }, { keys: 3, part: 2 }]);
+  });
+
   it("a group whose every position is given up asks nothing; a position is in one group only", async () => {
     let asked = 0;
     const batch = createPanelPathBatcher<string>({ askGroup: async () => { asked += 1; throw new Error("never"); }, isStop: () => false });

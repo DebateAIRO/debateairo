@@ -471,6 +471,19 @@ export interface ReplayBook {
 }
 
 /**
+ * A path's grouped scoring call by its name (stage 2, Task 28c): asked whole, today's name; a part of a group too much for one call, that name
+ * and the part's number, the first one too, so that no part reads the scores another call gave.
+ */
+export function panelPathCallSiteKey(pathRef: string, providerRef: string, part?: number): string {
+  return `PANEL:path:${pathRef}:${providerRef}${part === undefined ? "" : `:part${String(part)}`}`;
+}
+
+/** The whole group's name for a part's; null for every other call. */
+function panelGroupOfPart(callSiteKey: string): string | null {
+  return /^(PANEL:path:.+):part\d+$/u.exec(callSiteKey)?.[1] ?? null;
+}
+
+/**
  * The family a call belongs to for reading a path again: reader 1's batches of one path (`WEB:read1:<path>:<batch>`) are one family,
  * `WEB:read1:<path>`, since how many batches a reading takes follows from its pages; every other call is its own (its seat base).
  */
@@ -661,6 +674,12 @@ export function createReplayBook(input: Readonly<{
         if (index < 0) index = credits.findIndex(atSite);
       }
       const taken = index < 0 ? [] : [...credits.splice(index, 1)[0]!.attemptIds];
+      // Task 28c: a group cut into other parts now than on record: a part takes over the whole call's charge, and the whole call every part's.
+      const group = panelGroupOfPart(request.callSiteKey);
+      for (let at = credits.length - 1; at >= 0; at -= 1) {
+        const name = credits[at]!.callSiteKey;
+        if (group === null ? panelGroupOfPart(name) === request.callSiteKey : name === group) taken.unshift(...credits.splice(at, 1)[0]!.attemptIds);
+      }
       // Independent review (wave 16): the call is answered now, so what earlier copies were charged at it and never got answered is the
       // site's too when another member or the seat's runner-up answers it (a member out on the stopped copies, out again now): the same call
       // at any seat (`seatBaseCallSiteKey`), by any member. An earlier copy's ANSWERED call of another member is never taken here.

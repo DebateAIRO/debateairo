@@ -899,6 +899,23 @@ describe("Task 54c: a path story keeps the web quotes, the backup storyteller an
     expect(fieldIn(none.fields, "points")).toBe("[]");
   });
 
+  it("stage 2, Task 28c: a point that names a complete example carries at most 120 characters of it; every other extract stays whole; the mark is written nowhere", () => {
+    const recipe = `Strong flour 500 g and ${"butter 180 g and ".repeat(900)}salt.`;
+    const naming = (example: boolean) => NODES.map((node) => ({ ...node, wayOfKnowing: "LOOKED_UP" as const,
+      citedExtract: { ...EXTRACT, quote: recipe, ...(example ? { example: true as const } : {}) } }));
+    const { points } = storyPathsPointsOf(naming(true), new Set());
+    for (const point of points) {
+      expect([...point.extract!.quote].length).toBeLessThanOrEqual(120);
+      expect(recipe.startsWith(point.extract!.quote.replace(/\u2026$/u, "").trimEnd())).toBe(true);
+      expect(Object.keys(point.extract!)).toEqual(["id", "quote", "title", "site", "date", "note"]);
+    }
+    expect(storyPathsPointsOf(naming(false), new Set()).points[0]!.extract!.quote).toBe(recipe);
+    const fields = storyPathsMaterial({ ...materialOf(PATH_RUN, new Set()), points }).fields;
+    // Every point stays in the story, and none of the texts carries the mark.
+    expect(JSON.parse(fieldIn(fields, "points")!) as unknown[]).toHaveLength(NODES.length);
+    expect(JSON.stringify(fields)).not.toContain("example\\\":");
+  });
+
   it("Free and no-search path runs: no extract and no source sentences; the storyteller's request is today's, byte for byte", async () => {
     const today = scripted(answering([]));
     await harness(today.provider).writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED) });
