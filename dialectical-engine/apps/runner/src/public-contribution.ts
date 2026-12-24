@@ -12,7 +12,7 @@ import {
 } from "@debateai/judgement";
 import { isPublicAddedPathRef } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
-import { isFromUnshown, unshownReadOf } from "@debateai/serve";
+import { isFromShown, unshownReadOf } from "@debateai/serve";
 import {
   appendFramedRejection, buildFramedRepairPrompt, previewModelRowForRef, rememberingAcceptedReply, schemaFailureLocator, type AttemptProjection, type ContentClassification, type ModelReplyFacts,
   type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type RejectedProviderContent, type TokenCounter, type PromptPacket
@@ -691,8 +691,9 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
     const nothingTypedAtStart = await checks.readNothingTyped(digRunId).catch(() => false);
     // 0260: a rewrite served with no check, as its sealed text says, is read by the one check whatever was typed.
     const rewriteNotChecked = isRecord(own.content) && own.content.not_checked === true;
-    // Written on a text that waited for the page's check: that is not the page as it is, unless the page has taken that text since.
-    const fromUnshown = isFromUnshown(own.content) && await restsOnUnshown(settings.pool, digRunId, contribution.parent_run_id, unshownReadOf(own.content), settings.log);
+    // Written on a text that waited for the page's check: that is not the page as it is, unless the page has taken that text since. Nor is one that does
+    // not say what it was written on (a release from before the signs wrote it) known to be.
+    const fromUnshown = !isFromShown(own.content) && await restsOnUnshown(settings.pool, digRunId, contribution.parent_run_id, unshownReadOf(own.content), settings.log);
     // The end game, stage 2: nor is a rewrite in items nothing new. The page shows its items, and only ones a check has read.
     const rewriteInItems = isRecord(own.content) && own.content.settles !== undefined;
     if (!rewriteInItems && nothingNewCameIn({ picks: dig.picks, picksRead: dig.picksRead !== false, nothingTypedAtStart, web, rewriteNotChecked, fromUnshown })) {

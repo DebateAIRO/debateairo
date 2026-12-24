@@ -127,7 +127,8 @@ export * from "./path-rewrites.js";
 export * from "./own-page.js";
 export * from "./own-page-reader.js";
 import {
-  isOnOwnPage, isPaidByAuthor, isUncheckedLevel, isVersionOnOwnPage, pathTextsRestingOnUnshown, readsUnshownText, versionsRestingOnUnshown, type OwnPageReadText
+  authorsListOf, isOnOwnPage, isPaidByAuthor, isUncheckedLevel, isVersionOnOwnPage, mayHoldUnshown, ownVersionsResting, pathTextsRestingOnUnshown, unshownReadBy, type OwnPageReadText,
+  type UnshownRead
 } from "./own-page.js";
 import { PostgresOwnPageReader, climbedTextKey, type OwnPageRead } from "./own-page-reader.js";
 // How many AI calls a debate's paths made, and what for (counts only).
@@ -2127,7 +2128,7 @@ type AnswerListRow = Pick<Answer, "answer_id" | "answer_version" | "run_ref" | "
 /** The dig that wrote a row, and who paid for it where the row says so. */
 type DigOfRow = Readonly<{ run: string; paidBy?: string | null }>;
 /** What a stored version of the answer is judged by. */
-type VersionOfPage = Pick<MainAnswerUpdateRead, "update_id" | "based_on_update_id" | "trigger_run_id" | "paid_by_owner_ref" | "recorded_at">;
+type VersionOfPage = Pick<MainAnswerUpdateRead, "update_id" | "based_on_update_id" | "trigger_run_id" | "paid_by_owner_ref" | "recorded_at" | "content">;
 /** One answer read's view of the author's own page (`#ownPageOf`). */
 type OwnPageOfRead = Readonly<{
   read: () => Promise<OwnPageRead | null>;
@@ -2140,6 +2141,38 @@ type OwnPageOfRead = Readonly<{
   /** Which of these versions of the answer, all the debate has, are on the page (`isVersionOnOwnPage`). `everCut` false: as if the page never stood still. */
   versions: (rows: readonly VersionOfPage[], everCut?: false) => Promise<(row: VersionOfPage) => boolean>;
 }>;
+
+/**
+ * What rows a public dig of the author's wrote say they were written on (`unshownReadBy`), by id in lower case: the site and the runner open them here alike, all
+ * under the key of `runId`. One that does not open, its run's key gone too, says nothing (null), and is judged as a row from before the signs.
+ */
+export async function readUnshownReads(pool: Pool, runId: string, carrier: typeof MAIN_ANSWER_UPDATE_CARRIER | typeof PATH_UPDATE_CARRIER,
+  rows: readonly Readonly<{ id: string; content: unknown }>[]): Promise<ReadonlyMap<string, UnshownRead>> {
+  const sealed = rows.filter((row) => row.content !== null && row.content !== undefined);
+  if (sealed.length === 0) return new Map();
+  const run = runId.toLowerCase();
+  try {
+    return await withRunContentLease(pool, [run], async () => {
+      const cipher = await prepareLeasedContentEncryptionForRun(pool, run);
+      try {
+        const read = new Map(sealed.map(({ id, content }) => {
+          try {
+            return [id.toLowerCase(), unshownReadBy(decryptLeasedContentForRun<unknown>(cipher, carrier, id, content as CryptoEnvelope, null))] as const;
+          } catch {
+            return [id.toLowerCase(), null] as const;
+          }
+        }));
+        await cipher.assertLive();
+        return read;
+      } finally {
+        await cipher.close();
+      }
+    });
+  } catch (error) {
+    if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return new Map();
+    throw error;
+  }
+}
 
 export class ServeRepository {
   readonly #liveness: LivenessRepository;
@@ -4067,10 +4100,17 @@ export class ServeRepository {
       const onPublicSide = await publicOf(lines.flat().map((entry) => ({ run: entry.run_id })));
       const authors = onPublicSide.size === 0 ? undefined : (await once())?.publicDigs;
       const isPublic = (entry: PathLineEntry): boolean => onPublicSide.has(entry.run_id.toLowerCase());
+      // What the author's own climbed rows say they were written on.
+      const reads = new Map<string, UnshownRead>();
+      for (const entry of lines.flat()) {
+        if (entry.entry_id === null || !climbed(entry) || !isPublic(entry) || authors?.has(entry.run_id.toLowerCase()) !== true) continue;
+        for (const [id, one] of await readUnshownReads(this.pool, entry.run_id, PATH_UPDATE_CARRIER, [{ id: entry.entry_id, content: entry.content }])) reads.set(id, one);
+      }
       const textsWhen = (shown: (entry: PathLineEntry) => boolean): readonly (readonly OwnPageReadText[])[] => lines.map((line) => line
         .filter((entry) => (entry.state === "READY" || entry.state === "READY_WITH_RESERVATION") && entry.entry_id !== null && (climbed(entry) || !(entry.held || entry.hidden)))
         .map((entry) => ({ id: entry.entry_id!, positionRef: entry.position_ref, publicSide: isPublic(entry), byAuthor: authors?.has(entry.run_id.toLowerCase()) === true || paid.has(entry.run_id.toLowerCase()),
-          climbed: climbed(entry), shown: climbed(entry) && shown(entry), writtenAt: entry.recorded_at, unchecked: isUncheckedLevel(entry) })));
+          climbed: climbed(entry), shown: climbed(entry) && shown(entry), writtenAt: entry.recorded_at, unchecked: isUncheckedLevel(entry),
+          read: reads.get(entry.entry_id!.toLowerCase()) ?? null })));
       const took = !needed(textsWhen(() => false)) ? new Map<string, string>()
         : await reader.climbedShown([...new Set(lines.flat().filter((entry) => isPublic(entry) && climbed(entry)).map((entry) => entry.run_id.toLowerCase()))]).catch(noneLetThrough);
       // A climbed text that came out unchanged: the page's text of that name is another row's.
@@ -4099,18 +4139,18 @@ export class ServeRepository {
       },
       versions: async (rows, everCut) => {
         const onPublicSide = await publicOf(rows.map((row) => ({ run: row.trigger_run_id, paidBy: row.paid_by_owner_ref })));
-        // A version a public dig of the author's wrote may have read a visitor's text of a path: the debate's paths are read for those alone.
+        // A version a public dig of the author's wrote may have read a visitor's text of a path: those alone are opened, and the debate's paths read for them.
         const authorsPublic = rows.filter((row) => isPaidByAuthor(row.paid_by_owner_ref, ownerRef) && onPublicSide.has(row.trigger_run_id.toLowerCase()));
-        const readUnshownIn = (texts: readonly (readonly OwnPageReadText[])[]): ReadonlySet<string> =>
-          new Set(authorsPublic.filter((row) => texts.some((line) => readsUnshownText(line, row.recorded_at))).map((row) => row.update_id));
-        const readUnshown = authorsPublic.length === 0 ? new Set<string>() : readUnshownIn((await textsOf(
-          [(await new PostgresTreeUpdateRunnerRepository(this.pool).readLine(runId)) ?? []], (texts) => readUnshownIn(texts).size > 0,
-          new Set(authorsPublic.map((row) => row.trigger_run_id.toLowerCase())))).texts);
+        const reads = await readUnshownReads(this.pool, runId, MAIN_ANSWER_UPDATE_CARRIER, authorsPublic.map((row) => ({ id: row.update_id, content: row.content })));
+        const readOf = (row: VersionOfPage): UnshownRead => reads.get(row.update_id.toLowerCase()) ?? null;
+        const mayRest = (line: readonly OwnPageReadText[]): boolean => authorsPublic.some((row) => mayHoldUnshown(readOf(row), line, row.recorded_at));
+        const line = authorsPublic.length === 0 ? [] : (await textsOf([(await new PostgresTreeUpdateRunnerRepository(this.pool).readLine(runId)) ?? []],
+          (texts) => texts.some(mayRest), new Set(authorsPublic.map((row) => row.trigger_run_id.toLowerCase())))).texts[0]!;
         const isVisitors = (row: VersionOfPage): boolean => !isPaidByAuthor(row.paid_by_owner_ref, ownerRef) && onPublicSide.has(row.trigger_run_id.toLowerCase());
-        const pageTook = await reader.letThrough(readUnshown.size > 0 || rows.some(isVisitors) ? [...onPublicSide] : []).catch(noneLetThrough);
+        const pageTook = await reader.letThrough(mayRest(line) || rows.some(isVisitors) ? [...onPublicSide] : []).catch(noneLetThrough);
         const since = everCut === false ? null : await sinceOf(onPublicSide);
-        const resting = versionsRestingOnUnshown(rows.map((row) => ({ id: row.update_id, basedOn: row.based_on_update_id, visitors: isVisitors(row),
-          shown: pageTook.has(row.trigger_run_id.toLowerCase()), readUnshown: readUnshown.has(row.update_id) })));
+        const resting = ownVersionsResting(rows.map((row) => ({ id: row.update_id, basedOn: row.based_on_update_id, visitors: isVisitors(row),
+          shown: pageTook.has(row.trigger_run_id.toLowerCase()), authorsPublic: authorsPublic.includes(row), writtenAt: row.recorded_at, read: readOf(row) })), line);
         return (row) => isVersionOnOwnPage({ publicSide: onPublicSide.has(row.trigger_run_id.toLowerCase()), paidByAuthor: isPaidByAuthor(row.paid_by_owner_ref, ownerRef),
           restsOnUnshown: resting.has(row.update_id.toLowerCase()), writtenAt: row.recorded_at, pageTookAt: pageTook.get(row.trigger_run_id.toLowerCase()) ?? null }, since);
       }
@@ -4173,7 +4213,7 @@ export class ServeRepository {
     // W5-1: each written version's newest covered rewrite (0136), the "changed since" count's cut-off.
     const coveredByVersion = new Map<number, string | null>(investigation === null ? [] : ((await new PostgresInvestigationReportRunnerRepository(this.pool)
       .readOfRun(runId).catch(() => null))?.reports ?? []).map((entry) => [entry.report_version, entry.covered_rewrite_recorded_at] as const));
-    const levels = digLevelsOf(members);
+    const levels = new Map(digLevelsOf(members));
     const levelOf = (digRunId: string): number | null => levels.get(digRunId.toLowerCase()) ?? null;
     const own = read.own;
     const parentTurns = own === null ? [] : ((await store.readPathRewrites(own.parent_run_id))?.paths ?? [])
@@ -4204,7 +4244,33 @@ export class ServeRepository {
       .filter((id) => !known.has(id)));
     // Nor is a row a public dig wrote since the author's own page stands still, their own public dig's too.
     const onPage = await ownPage.pathTexts([ownLine ?? [], parentLine ?? []]);
-    ({ onLine, onParentLine } = turnsOf((line) => line?.filter((entry) => !closed.has(entry.run_id.toLowerCase()) && onPage(entry)) ?? null));
+    // A public dig is no member of the investigation (0263), and a row without a level leaves its whole path out. One of the author's own is told by where its
+    // row stands: one below the debate whose path it was dug on, and one more for each level the row climbed. Another person's row is never listed here, also
+    // for a reader whose login sees that person's run (the data download's): its words may be ones the page does not show.
+    const outside = [...(ownLine ?? []), ...(parentLine ?? [])].filter((entry) => !known.has(entry.run_id.toLowerCase()));
+    const authors = outside.length === 0 ? null : await ownPage.read();
+    const isAuthors = (id: string): boolean => authors!.publicDigs.has(id) || authors!.privateDigs.has(id);
+    const anothers = new Set(authors === null ? [] : outside.map((entry) => entry.run_id.toLowerCase()).filter((id) => !isAuthors(id)));
+    const digsOwn = new Set<string>();
+    if (authors !== null) {
+      for (const [debate, line] of [[runId, ownLine], [own?.parent_run_id ?? runId, parentLine]] as const) {
+        const above = levelOf(debate) ?? 0;
+        for (const { run_id: dug, entry_id: entryId, climb_step: step } of (line ?? []).filter((entry) => outside.includes(entry) && isAuthors(entry.run_id.toLowerCase()))) {
+          levels.set(dug.toLowerCase(), above + 1 + (step ?? 0));
+          if (step === 0 && entryId !== null) digsOwn.add(entryId.toLowerCase());
+        }
+      }
+    }
+    // A private dig's own rewrite has its fates in 0134's reader, not on the line.
+    const rewriteFates = new Map([...read.paths, ...parentTurns].map((entry) => [entry.run_id.toLowerCase(), entry] as const));
+    ({ onLine, onParentLine } = turnsOf((line) => line === null ? null : authorsListOf(line, {
+      listed: (entry) => !entry.held && !entry.hidden && !closed.has(entry.run_id.toLowerCase()) && !anothers.has(entry.run_id.toLowerCase()) && onPage(entry),
+      finished: (entry) => entry.state === "READY" || entry.state === "READY_WITH_RESERVATION",
+      fatesOf: (entry) => {
+        const { fate_before: before, fate_after: after } = entry.source === "PATH_REWRITE" ? rewriteFates.get(entry.run_id.toLowerCase()) ?? entry : entry;
+        return { before, after };
+      }
+    })));
     const scope = [...new Set([runId, ...onLine.map((turn) => turn.entry.run_id), ...(own === null ? [] : [own.parent_run_id]),
       ...onParentLine.map((turn) => turn.entry.run_id)].map((id) => id.toLowerCase()))];
     try {
@@ -4218,7 +4284,8 @@ export class ServeRepository {
             return pickStore.read(digRunId).catch((error: unknown) => { if (error instanceof TypeError) return null; throw error; });
           };
           const turnOf = async ({ entry, climbed, changed }: (typeof onLine)[number]): Promise<RewriteTurn> => {
-            const marked = climbed ? { climbed: { changed } } : {};
+            // A public dig's own rewrite stands among the climbed rows, but it is the dig's: nothing below it changed the path.
+            const marked = climbed && (entry.rewrite_id === null || !digsOwn.has(entry.rewrite_id.toLowerCase())) ? { climbed: { changed } } : {};
             if ((entry.state !== "READY" && entry.state !== "READY_WITH_RESERVATION") || entry.rewrite_id === null) {
               return { entry, opened: null, ownWords: null, ...marked };
             }
