@@ -1075,6 +1075,19 @@ export async function assertPrivateContentLive(
   }
 }
 
+/**
+ * Whether a debate or a dig still has its private content, asked before its text is sent to an AI: false once its person deleted it, the
+ * end-of-debate check removed it or its account is not active any more. A debate from before encryption has nothing that could be destroyed.
+ */
+export async function privateContentStays(pool: Pick<Pool, "query">, runId: string): Promise<boolean> {
+  const result = await pool.query<{ stays: boolean }>(
+    `SELECT core.run_private_content_is_live($1)
+       OR EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id = $1 AND run.content_encryption_version IS DISTINCT FROM 1) AS stays`,
+    [runId]
+  );
+  return result.rows[0]?.stays === true;
+}
+
 export function encryptLeasedContentForRun(
   leased: LeasedPreparedRunContentCipher,
   carrier: ContentCarrier,

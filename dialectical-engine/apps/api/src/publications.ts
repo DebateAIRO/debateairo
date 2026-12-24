@@ -951,6 +951,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
       logCheckFailed(input.source.requestId, storyReadDiagnostic(error));
       return "CHECK_UNAVAILABLE";
     }
+    // Deleted while it was checked.
+    if (checked.outcome === "UNAVAILABLE" && checked.debate_gone === true) return "NOT_WAITING";
     this.#afterCheck(input.runId, staged, checked, "TRY");
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") {
       await input.store.refuse(input.runId);
@@ -1060,6 +1062,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
       logCheckFailed(input.source.requestId, storyReadDiagnostic(error));
       return unavailable;
     }
+    // Deleted while it was checked.
+    if (checked.outcome === "UNAVAILABLE" && checked.debate_gone === true) return ended;
     this.#afterCheck(input.runId, staged, checked, "WAIT");
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") return Object.freeze({ kind: "REFUSED" as const, statement: checked.statement });
     if (checked.outcome !== "ALLOW") return unavailable;
@@ -1393,6 +1397,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
       logCheckFailed(input.source.requestId, storyReadDiagnostic(error));
       return unavailable();
     }
+    // Deleted while it was checked.
+    if (checked.outcome === "UNAVAILABLE" && checked.debate_gone === true) return null;
     this.#afterCheck(input.runId, staged, checked, "TRY");
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") {
       return Object.freeze({ state: "REFUSED" as const, statement: checked.statement });

@@ -1217,6 +1217,8 @@ export function backedOffContentCheck(check: PublicationContentCheck, input: Rea
       failed();
       throw error;
     }
+    // A debate deleted while it was checked says nothing about the judge: the wait neither starts nor ends, and the others' checks go on.
+    if (result.outcome === "UNAVAILABLE" && result.debate_gone === true) return result;
     if (result.outcome === "UNAVAILABLE") failed();
     else { wait = 0; until = 0; }
     return result;

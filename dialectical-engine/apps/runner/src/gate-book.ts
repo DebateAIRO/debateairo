@@ -69,9 +69,10 @@ export interface GateBook {
    * A place for one more check of a one-company debate, or null when it is not to be sent. A check of the writer's own model must not be
    * the call that closes the gate; one of another model's words is sent only to an open gate that counts nothing. The one that got a place
    * gives it back when it ended. `goAlone`: it is one of those that only leave a while apart, as long as nothing is lost; once something is,
-   * it goes alone as every other, and this waits for its turn. Null: it has its turn.
+   * it goes alone as every other, and this waits for its turn. Null: it has its turn. `stillThere` comes first, before every look at the
+   * gate: it throws once the check's debate was deleted.
    */
-  placeAt(gate: string, goAlone: (() => Promise<void>) | null, turnMs: number, ownWords?: boolean): Promise<(() => void) | null>;
+  placeAt(gate: string, goAlone: (() => Promise<void>) | null, turnMs: number, ownWords: boolean, stillThere: () => Promise<void>): Promise<(() => void) | null>;
   /** The gate's own answer; null when it cannot be read. */
   stateOf(gate: string): Promise<PreviewGateState | null>;
 }
@@ -152,10 +153,11 @@ export function createGateBook(input: Readonly<{
     apart.unref();
     return over;
   };
-  const placeAt = async (gate: string, goAlone: (() => Promise<void>) | null, turnMs: number, ownWords = true): Promise<(() => void) | null> => {
+  const placeAt = async (gate: string, goAlone: (() => Promise<void>) | null, turnMs: number, ownWords: boolean, stillThere: () => Promise<void>): Promise<(() => void) | null> => {
     let turnTaken = goAlone === null;
     const room = ownWords ? GATE_COUNT.leaveAtMost : OTHERS_WORDS_AT_ONCE;
     for (;;) {
+      await stillThere();
       const next = await look(gate, (seen): Readonly<{ place: (() => void) | null }> | Readonly<{ after: Promise<void> }> | "ALONE" => {
         if (seen.state !== null && !ownWords && !gateTakesCalls(gate, seen.state)) return { place: null };
         if (!turnTaken) {
