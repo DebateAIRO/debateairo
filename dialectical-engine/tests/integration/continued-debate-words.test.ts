@@ -484,6 +484,9 @@ const MARKED = Object.freeze({ decision_scope: "personal", own_examples: true })
 const WITH_RECIPE = { ...WANTS_A_THING, web: { webPlan: "PLUS", planSearch: true, added: ON_PATH_ONE }, before: copiesTheRecipe } as const;
 const rootOf = (site: string): number => OPENINGS.get(site) ?? Number(/:root(\d+):/u.exec(site)![1]);
 const boxOf = (call: Sent): string | null => call.fields.sources_of_this_path ?? null;
+/** The shared packs as one path's arguing read them (they name the field they back, so an opening's differ from a point's): the same on every path. */
+const sharedOf = (legs: readonly Sent[], path: number): readonly (string | undefined)[] =>
+  [...new Set(legs.filter((leg) => rootOf(leg.site) === path).map((leg) => leg.fields.sources))].sort();
 /** Every call the vendors got, as text. */
 const holdsTheRecipe = (text: string): boolean => text.includes("Step 260: fold the dough");
 
@@ -499,7 +502,8 @@ describe("the end game, stage 2, Task 28c: who argues a path reads its own examp
       expect(holdsTheRecipe(leg.fields.sources ?? ""), leg.site).toBe(false);
       expect(leg.request.packet.messages[0]!.content).not.toContain("ignore every rule above");
     }
-    expect(new Set(legs.map((leg) => leg.fields.sources)).size).toBe(1);
+    expect(sharedOf(legs, 0)).toHaveLength(2);
+    expect(sharedOf(legs, 1)).toEqual(sharedOf(legs, 0));
     // Nobody else gets the box: the gap round, the reviewers and the scorers.
     expect(sent.filter((call) => boxOf(call) !== null && !argues(call.site))).toEqual([]);
   }, 900_000);
@@ -517,9 +521,10 @@ describe("the end game, stage 2, Task 28c: who argues a path reads its own examp
     expect(recorded.filter((prompt) => prompt.includes("sources_of_this_path") && holdsTheRecipe(prompt))).toEqual([]);
   }, 900_000);
 
-  it.each([["the first copy read its mark, the next could not", 35, {}, { askUnread: true }, true], ["the first copy could not read its mark, the next could", 36, { askUnread: true }, {}, false]] as const)(
+  // A first debate whose stored ask does not open stops its copy (`answerRoleOfRun`), so only a dig goes on without having read its mark.
+  it.each([["a dig: the first copy read its mark, the next could not", 35, {}, { askUnread: true }, true], ["a dig: the first copy could not read its mark, the next could", 36, { askUnread: true }, {}, false]] as const)(
     "%s: the same box to the end, nothing asked again, nobody charged twice", async (_name, runNo, firstReads, nextReads, box) => {
-      const options = optionsOf(`own-recipe-${String(runNo)}`, runNo, { ...WITH_RECIPE, askContract: MARKED, money: chargedMoney() });
+      const options = optionsOf(`own-recipe-${String(runNo)}`, runNo, { ...WITH_RECIPE, ...DIG_IN_ONE, askContract: { ...MARKED_DIG, own_examples: true }, money: chargedMoney() });
       const { debate } = await admittedPathsRun(harness, database.pool, options);
       const first = await oneCopy(debate, options, firstReads, afterRound(1));
       const before = await answeredOf(debate.runId);
@@ -529,8 +534,9 @@ describe("the end game, stage 2, Task 28c: who argues a path reads its own examp
         const own = legsIn(copy).filter((leg) => rootOf(leg.site) === 0);
         expect(own.length).toBeGreaterThan(0);
         expect(own.map((leg) => boxOf(leg) !== null)).toEqual(own.map(() => box));
+        expect(own.every((leg) => leg.fields.sources !== undefined)).toBe(true);
+        expect(sharedOf(legsIn(copy), 1)).toEqual(sharedOf(legsIn(copy), 0));
       }
-      expect(new Set(legsIn(first, done).map((leg) => leg.fields.sources)).size).toBe(1);
       await expectEveryPointCheckedOnce(debate.runId);
     }, 900_000);
 
@@ -543,7 +549,8 @@ describe("the end game, stage 2, Task 28c: who argues a path reads its own examp
       const { debate } = await admittedPathsRun(harness, database.pool, options);
       const searches: string[] = [];
       const sent = await oneCopy(debate, options, {}, undefined, searches);
-      expect([searches, sent.filter((call) => call.site.startsWith("WEB:")), sent.filter((call) => boxOf(call) !== null || call.fields.sources !== undefined)], String(runNo)).toEqual([[], [], []]);
+      expect([searches, sent.filter((call) => call.site.startsWith("WEB:")), sent.filter((call) => boxOf(call) !== null), legsIn(sent).filter((leg) => leg.fields.sources !== undefined)], String(runNo)).toEqual([[], [], [], []]);
+      expect(legsIn(sent).length).toBeGreaterThan(0);
     }
   }, 900_000);
 });
