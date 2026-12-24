@@ -173,6 +173,7 @@
   "public.report.investigation.shortened": "这次调查规模很大，因此报告是根据其缩略版本撰写的。",
   "public.report.investigation.notOnWeb": "未在网络上核查。",
   "public.report.investigation.oneCompany": "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.",
+  "public.report.investigation.otherCompanyChecked": "AIs from one company wrote this debate, and AIs from another company joined in to check it. Points checked only by the same company's AI are marked.",
   "public.report.investigation.oneCompanyUnchecked": "Only AIs from one company took part in this debate.",
   "public.report.investigation.oneCompanyAnswer": "Only the same company's AI checked this whole answer.",
   "public.report.investigation.oneCompanyLeftOut": "Agreed in the debate, not in the answer",

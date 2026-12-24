@@ -20,6 +20,9 @@ import { createChecksSpareGates } from "./checks-spare-gates.js";
 import { createClaimProbes } from "./claim-probes.js";
 import { createGateBook } from "./gate-book.js";
 import { createOwnCompanyChecks } from "./own-company-checks.js";
+import { createOtherCompanyCheckers } from "./other-company-checkers.js";
+import { withOneMoreTry } from "./other-company-once-more.js";
+import { composeReturningCompanies } from "./returning-companies.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { composeInvestigationClose } from "./investigation-close-sources.js";
 import { runSeatedModelsOf } from "./final-step-backups.js";
@@ -465,10 +468,28 @@ const writerTokenCount = (() => {
   const haiku = providerTargets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL);
   return haiku === undefined ? undefined : targetTokenCounter(haiku, previewGate === undefined ? undefined : previewFetch, storyLog);
 })();
+/**
+ * Whether a company that was missing at the Start of a one-company debate can be reached again (returning-companies.ts). The
+ * preview's alone: only there does a settings version name a plan's line-up, and nobody outside it is ever asked. A look is a model
+ * call through the gate too: counted among the calls, and none starts once this release stops claiming (it ends right after).
+ */
+const returningCompanies = previewGate === undefined ? undefined : composeReturningCompanies({
+  pool, targets: providerTargets, previewGate, seatedModelsOf: runSeatedModels, scheduler: runnerCallScheduler, fetch: previewFetch,
+  modelCalls, mayAsk: () => !retirementSignal.claimsStopped()
+});
+/**
+ * How the AIs of a returned company are asked, by every debate and every later step: one book, so no step piles calls on their gate. The
+ * steps done after a debate or a dig ended (its rewrite, what follows it, its report) look for them too (final-step-backups.ts).
+ */
+const oneCompanyOtherCheckers = previewGate === undefined || returningCompanies === undefined ? undefined
+  : withOneMoreTry(createOtherCompanyCheckers({ back: returningCompanies, subjects: previewCallSubjects(previewGate), readGate: previewGateStateReader(previewGate) }),
+    { back: returningCompanies, stays: (runId) => privateContentStays(pool, runId) });
+const returnedForLater = returningCompanies === undefined || oneCompanyOtherCheckers === undefined ? {}
+  : { returned: Object.freeze({ companies: returningCompanies, checkers: oneCompanyOtherCheckers }) };
 // A person's private copy of a public debate (0256): PRIVATE_COPY_OFFERED, off by default, and then no copy is read anywhere.
 const pathRewrite = composePathRewrite({ pool, targets: providerTargets, ...(writerTokenCount === undefined ? {} : { tokenCount: writerTokenCount }),
   members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
-  settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog, releaseKey: environment.RELEASE_KEY,
+  settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, ...returnedForLater, log: storyLog, releaseKey: environment.RELEASE_KEY,
   privateCopyOffered: environment.PRIVATE_COPY_OFFERED === "true" });
 /**
  * W5-1: "WRITE MY REPORT", switched on: the closing (apps/runner/src/investigation-close.ts) on the runner's own pool,
@@ -506,7 +527,7 @@ const investigationCloseComposed = composeInvestigationClose({ pool, targets: pr
   // R22 decision 7: a written report takes its investigation's page texts and passages with it. A FAILED one may be written
   // again; the sweep takes them once nothing runs either way.
   onReportSettled: (settled) => settled.outcome === "FAILED" ? undefined : wipeInvestigationPassages(pool, settled.rootRunId),
-  settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, roomFor: () => lateWorkRoomFor(), log: storyLog });
+  settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, ...returnedForLater, roomFor: () => lateWorkRoomFor(), log: storyLog });
 // Task 57l: the sweep's and the poke's closings map their root first.
 const investigationClose = investigationCloseComposed === undefined ? undefined : Object.freeze({ ...investigationCloseComposed, ...mapRunOf });
 /**
@@ -671,6 +692,8 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
     checksSpareTheirGates: true as const,
     oneCompanyOwnChecks: createOwnCompanyChecks({ subjects: previewCallSubjects(previewGate), book: gateBook })
   }),
+  // Preview only: the AIs of a company that can be reached again take over a one-company debate's checks still to come.
+  ...(returningCompanies === undefined || oneCompanyOtherCheckers === undefined ? {} : { returningCompanies, oneCompanyOtherCheckers }),
   // The targets whose calls have the vendor's own count (Anthropic's wire): a path story's checker the 100K line kept from its draft asks
   // a backup checker among these before the draft is served not checked.
   countedProviderRefs: Object.freeze(providerTargets.filter(targetCountsTokens).map((target) => target.providerRef)),
@@ -775,7 +798,7 @@ const treeSweep = pathRewrite === undefined || retireRequestStanding ? null
 // Decision 13: a contribution to a public debate that stopped goes on, an allowed one climbs, and a report on a public debate is written. None while retiring.
 const publicReports = composePublicReport({ pool, targets: providerTargets, reserveMicros: closingReserves, ...(writerTokenCount === undefined ? {} : { tokenCount: writerTokenCount }),
   members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
-  priceOf: (providerRef) => closingPrices.get(providerRef) ?? null, log: storyLog, settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels,
+  priceOf: (providerRef) => closingPrices.get(providerRef) ?? null, log: storyLog, settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, ...returnedForLater,
   roomFor: () => lateWorkRoomFor(),
   // Task 56h: a report's carrier is charged to its own run's version's guard, as a claimed run is (S6); Task 57l: the one mapper above.
   ...(runVersionMap === undefined ? {} : { mapCarrier: runVersionMap }) });

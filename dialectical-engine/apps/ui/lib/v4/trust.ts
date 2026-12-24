@@ -1,7 +1,8 @@
 import {
   checkedBySameCompany, oneCompanyTrustWord, trustOfPoint,
-  type Answer, type AnswerStory, type InvestigationReportPath, type PathRewrite, type PublicTrustCounts, type TrustMark
+  type Answer, type AnswerStory, type InvestigationReportPath, type OtherCompanyChecked, type PathRewrite, type PublicTrustCounts, type TrustMark
 } from "@debateai/contract";
+import type { AnswerCompanies } from "./oneCompany.js";
 import { TRUST_WORDS, type TrustCounts, type TrustWord, type V4Map, type V4Path, type V4Point } from "./types.js";
 import { ranOnFree, sourcesOf } from "./web.js";
 
@@ -178,9 +179,12 @@ export function oneCompanyLabel<T extends string | null>(label: T): T | "CONTEST
 
 /**
  * Only the same company's AIs checked the answer a map stands for: the debate's (`oneCompany`), or a dig's that rewrote it (`answerOneCompany`).
- * Not one no AI could check: that is said of it instead.
+ * Not one no AI could check: that is said of it instead. Nor once an AI of another company checked anything in the debate (`otherChecked`)
+ * or the version of the answer that stands (`version`, one a dig wrote).
  */
-export function sameCompanyAnswer(map: Readonly<Pick<V4Map, "answerOneCompany" | "answerUnchecked">>, oneCompany: boolean): boolean {
+export function sameCompanyAnswer(map: Readonly<Pick<V4Map, "answerOneCompany" | "answerUnchecked">>, oneCompany: boolean,
+  otherChecked: OtherCompanyChecked | undefined, version: AnswerCompanies | null | undefined): boolean {
+  if (otherChecked !== undefined || version?.other_company_checked === true) return false;
   return oneCompany || (map.answerOneCompany === true && map.answerUnchecked !== true);
 }
 

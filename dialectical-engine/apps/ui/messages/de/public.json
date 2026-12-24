@@ -173,6 +173,7 @@
   "public.report.investigation.shortened": "Die Untersuchung war sehr umfangreich, daher wurde der Bericht aus einer gekürzten Fassung erstellt.",
   "public.report.investigation.notOnWeb": "Nicht im Web geprüft.",
   "public.report.investigation.oneCompany": "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.",
+  "public.report.investigation.otherCompanyChecked": "AIs from one company wrote this debate, and AIs from another company joined in to check it. Points checked only by the same company's AI are marked.",
   "public.report.investigation.oneCompanyUnchecked": "Only AIs from one company took part in this debate.",
   "public.report.investigation.oneCompanyAnswer": "Only the same company's AI checked this whole answer.",
   "public.report.investigation.oneCompanyLeftOut": "Agreed in the debate, not in the answer",

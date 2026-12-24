@@ -107,6 +107,7 @@ import {
 import type { OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
 import type { ChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
 import { createOwnCompanyChecks, type OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
+import type { ReturningCompanies } from "../../apps/runner/src/returning-companies.js";
 import {
   startPreviewGateStubs,
   type GateDebateScripts,
@@ -423,6 +424,8 @@ export function previewDebateHarness(input: Readonly<{
       retirement?: Pick<RunnerRetirementSignal, "claimsStopped" | "callsStopped">;
       /** The AIs of other companies that head a one-company debate's list of checkers (`otherCompanyCheckersOf`); absent, none. */
       oneCompanyOtherCheckers?: OtherCompanyCheckers;
+      /** What notices that a missing company is back (returning-companies.ts), told of each pickup; absent, nobody is looked for. */
+      returningCompanies?: Pick<ReturningCompanies, "pickup">;
       /** One runner's own-company checks between several runners; absent, each runner its own, over gates that are always open. */
       oneCompanyOwnChecks?: OwnCompanyChecks;
       /** The runner's rule that no check closes a gate, as main.ts wires it on the preview; absent, checks are made as any other call. */
@@ -629,7 +632,10 @@ export function previewDebateHarness(input: Readonly<{
     const fixture = fixtureSettings();
     // V4 start step, Task 55, as main.ts: the path rewrite over the configured members, on the runner's own pool.
     const pathRewrite = options.pathRewrite !== true ? undefined : composePathRewrite({ pool: own, targets: TARGETS,
-      members: [topology.primary, ...(topology.critique === undefined ? [] : [topology.critique]), ...topology.additionalMakers], log: options.treeLog ?? (() => undefined) });
+      members: [topology.primary, ...(topology.critique === undefined ? [] : [topology.critique]), ...topology.additionalMakers], log: options.treeLog ?? (() => undefined),
+      // As main.ts: the steps after a one-company dig look for the companies missing at its Start too.
+      ...(options.oneCompanyOtherCheckers === undefined || options.returningCompanies === undefined ? {}
+        : { returned: { companies: options.returningCompanies, checkers: options.oneCompanyOtherCheckers } }) });
     if (options.pathRewrite === true && pathRewrite === undefined) throw new Error("test: the targets hold no Haiku or no GLM for the path rewrite");
     const runner = new WalkingSkeletonRunner(own, topology.primary.provider, {
       ...fixture,
@@ -667,6 +673,7 @@ export function previewDebateHarness(input: Readonly<{
         readGate: async () => { throw new Error("test: no gate state is given"); }, sleep: async (milliseconds) => { callSleeps.push(milliseconds); } }),
       ...(options.checksSpareGates === undefined ? {} : { checksSpareTheirGates: true as const }),
       ...(options.oneCompanyOtherCheckers === undefined ? {} : { oneCompanyOtherCheckers: options.oneCompanyOtherCheckers }),
+      ...(options.returningCompanies === undefined ? {} : { returningCompanies: options.returningCompanies }),
       // Side-by-side spec §13 (Task S19), as main.ts's literal: the site version's debate members, then every debate on its
       // own stamped version through the cache and the run → version map; hosted, the targets' prices and the band's fallback.
       ...(perVersion === undefined ? {} : {

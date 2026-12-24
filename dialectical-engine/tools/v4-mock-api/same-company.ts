@@ -6,7 +6,8 @@ import {
  * `samecompany=`: one-company debates whose points were checked by an AI of the same company (README "The same company's AI checks the
  * points"). Every reply is rewritten just before it is sent, so every seeded debate, public page, private copy and report shows it:
  *  - ONE_MODEL: one model wrote every point and checked it; TWO_MODELS: a second model of the same company checked it.
- *  - MIXED: as TWO_MODELS, but every third checked point was checked by an AI of another company, which had come back.
+ *  - MIXED: as TWO_MODELS, but every third checked point was checked by an AI of another company, which had come back, and the debate's
+ *    reads say so (`other_company_checked`).
  * A point agreed with by the same company carries the grey mark in place of its word, as the real reads serve it; the word of a path and of
  * the answer is withheld where it would be a sure one.
  */
@@ -38,6 +39,10 @@ export function sameCompanyBody(mode: SameCompanyMode, body: unknown, pageOf: (r
     if (Array.isArray(value)) return value.map(walk);
     if (!isLoose(value)) return value;
     const out: Loose = Object.fromEntries(Object.entries(value).map(([key, inside]) => [key, walk(inside)]));
+    // A debate's own read, or its public page.
+    if (mode === "MIXED" && out.one_company === true && (typeof out.run_ref === "string" || (typeof out.public_ref === "string" && "answer" in out))) {
+      out.other_company_checked = "SOME";
+    }
     // A point of an answer or of a public page.
     if (typeof out.node_id === "string" && "maker_lineage" in out && "review" in out) {
       out.maker_lineage = lineage(out.maker_lineage, WRITER);

@@ -293,6 +293,15 @@ describe("the thing the person asked for, on a public page", () => {
     expect(corrected.querySelector("[data-same-company-answer]")).toBeNull();
     await act(async () => root?.unmount());
     corrected.remove();
+    // Another company's AI checked something in the debate, its answer or not: neither the line nor the word "agreed".
+    for (const checked of ["SOME", "ANSWER"] as const) {
+      const joined = await mount(PublicDebateSchema.parse({ ...debate, one_company: true, other_company_checked: checked }));
+      expect(joined.querySelector("[data-same-company-answer]"), checked).toBeNull();
+      expect(marks(), checked).not.toContain("Agreed in the debate, not in the answer");
+      expect(joined.querySelectorAll("[data-one-company-trust]"), checked).toHaveLength(1);
+      await act(async () => root?.unmount());
+      joined.remove();
+    }
     expect((await mount(debate)).querySelector("[data-same-company-answer]")).toBeNull();
   });
 

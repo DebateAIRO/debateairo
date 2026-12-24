@@ -156,9 +156,13 @@ describe("the sentences and the rules behind them", () => {
 
   it("what \"Still argued\" means follows who checked the points shown", () => {
     const argued = (sameCompany: boolean) => ({ trust: "STILL_ARGUED" as const, ...(sameCompany ? { sameCompany: true as const } : {}) });
-    const [OWN, ANY] = ["v4.report.word.sameCompany.STILL_ARGUED", "v4.report.word.STILL_ARGUED"];
+    const [OWN, ANY, EITHER] = ["v4.report.word.sameCompany.STILL_ARGUED", "v4.report.word.STILL_ARGUED", "v4.report.word.joined.STILL_ARGUED"];
     expect(stillArguedMeaningKey([argued(true), argued(true)], true)).toBe(OWN);
-    expect(stillArguedMeaningKey([argued(true), argued(false)], true)).toBe(ANY);
+    expect(stillArguedMeaningKey([argued(true), argued(false)], true)).toBe(EITHER);
+    expect(stillArguedMeaningKey([argued(true), argued(false)], false)).toBe(ANY);
+    // Another company joined in, and no point says who doubted it.
+    expect(stillArguedMeaningKey([], true, "SOME")).toBe(EITHER);
+    expect(stillArguedMeaningKey([argued(true)], true, "SOME")).toBe(OWN);
     expect(stillArguedMeaningKey([argued(false)], true)).toBe(ANY);
     expect(stillArguedMeaningKey([], true)).toBe(OWN);
     expect(stillArguedMeaningKey([], false)).toBe(ANY);
@@ -418,8 +422,8 @@ describe("the report", () => {
     expect(rows.filter((row) => row.getAttribute("data-report-point")!.startsWith("SURE"))).toHaveLength(1);
     // Each path's bar has its grey part.
     expect(host.querySelector("[data-report-path] .mix .sh-same")).not.toBeNull();
-    // "Still argued" is explained by who doubted these points: one of them was another company's, so the words of every debate.
-    expect(flat(host.querySelector("[data-report-word='STILL_ARGUED'] dd"))).toBe(CATALOG["v4.report.word.STILL_ARGUED"]);
+    // "Still argued" is explained by who doubted these points: one of them was another company's, the others its own.
+    expect(flat(host.querySelector("[data-report-word='STILL_ARGUED'] dd"))).toBe("The AI that checked it disagreed or could not tell, so it is still open.");
     await close();
     vi.useRealTimers();
     one.company = false;

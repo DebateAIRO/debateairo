@@ -262,6 +262,10 @@ describe("only AIs from one company took part (the public read's one_company)", 
     await handlePublicReportRequest(input({ cache, render }));
     await handlePublicReportRequest(input({ cache, render }, twoReports({ one_company: true })));
     expect(render).toHaveBeenCalledTimes(2);
+    // Another company's AIs joined in to check it since: its own document, never the one that says nobody else did.
+    expect((await handlePublicReportRequest(input({ cache, render }, twoReports({ one_company: true, other_company_checked: "SOME" })))).status).toBe(200);
+    expect(render).toHaveBeenCalledTimes(3);
+    expect(made[2]).toMatchObject({ oneCompany: true, otherChecked: "SOME" });
   });
 });
 
