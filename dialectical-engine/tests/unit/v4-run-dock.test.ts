@@ -90,18 +90,17 @@ describe("the bar's words", () => {
     expect(answerStepWords(run(done), EN)).toBeNull();
   });
 
-  it("only one company's AIs take part: it says that they check it, or, with a single model, that it is checked once more", () => {
+  it("only one company's AIs take part: it says that the answer is checked once more, never whose AI checks it", () => {
     const done: ReadonlyArray<readonly [Branch, Step]> = [["ARGUED", null], ["ARGUED", null]];
     const line = (more: Partial<RunProjection>) => dockWordsOf(run(done, { one_company: true, ...more }), EN, "en", now).line;
     expect(line({ answer_step: "WRITING" })).toBe("Writing what you asked for");
-    expect(line({ answer_step: "CHECKING" })).toBe("The same company's AIs are checking it");
-    expect(line({ answer_step: "CHECKING", single_model: true })).toBe("It is being checked once more");
+    expect(line({ answer_step: "CHECKING" })).toBe("It is being checked once more");
   });
 
   it("the bar's words travel with every page: the layout hands it every line", () => {
     const layout = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/layout.tsx"), "utf8");
     const keys = new RegExp(/const DOCK_KEYS = \/(.+)\/u;/u.exec(layout)![1]!, "u");
-    for (const key of ["v4.paths.writingAnswer", "v4.paths.writingEndGame", "v4.paths.checkingEndGame", "v4.oneCompany.checking.same", "v4.oneCompany.checking.onceMore"]) expect(keys.test(key), key).toBe(true);
+    for (const key of ["v4.paths.writingAnswer", "v4.paths.writingEndGame", "v4.paths.checkingEndGame", "v4.oneCompany.checking.onceMore"]) expect(keys.test(key), key).toBe(true);
     for (const key of ["v4.paths.decides", "v4.oneCompany.trust"]) expect(keys.test(key), key).toBe(false);
   });
 

@@ -115,9 +115,9 @@ describe("the run read's progress and paths", () => {
     // "Email me when it has finished" tick (`finished_mail`) rides beside `keeps_failing`, so it follows it. 0261: `ended`, which replaces
     // both once the team ended the debate, follows them.
     // Finding 24: when a running one is usually ready (`ready_by`) is last. Whether only AIs from one company take part (`one_company`)
-    // follows the paths' members, the end game's `answer_step` the last of them; that it takes part with a single model follows it.
-    expect(Object.keys(RunProjectionSchema.shape).slice(-16))
-      .toEqual(["branches", "path_progress", "carry_on_part", "answer_step", "one_company", "single_model", "quota_used", "continuable", "keeps_failing", "finished_mail", "ended",
+    // follows the paths' members, the end game's `answer_step` the last of them.
+    expect(Object.keys(RunProjectionSchema.shape).slice(-15))
+      .toEqual(["branches", "path_progress", "carry_on_part", "answer_step", "one_company", "quota_used", "continuable", "keeps_failing", "finished_mail", "ended",
         "quota_share_basis_points", "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points", "ready_by"]);
   });
 });
@@ -159,16 +159,6 @@ describe("the end game's members (stage 1)", () => {
     expect(messagesOf(RunProjectionSchema, { ...RUN, state: "FAILED", terminal_reason: "X", branches: DONE, path_progress: DONE_PROGRESS, answer_step: "CHECKING" }))
       .toEqual(refused);
     expect(RunProjectionSchema.safeParse({ ...RUN, branches: DONE, path_progress: DONE_PROGRESS, answer_step: null }).success).toBe(false);
-  });
-
-  it("a single model is named only by a one-company debate whose answer is being checked", () => {
-    const checking = { ...RUN, branches: DONE, path_progress: DONE_PROGRESS, answer_step: "CHECKING", one_company: true, single_model: true };
-    expect(messagesOf(RunProjectionSchema, checking)).toEqual(["accepted"]);
-    const refused = ["only a one-company debate whose answer is being checked says that one model takes part"];
-    const { one_company: _company, ...several } = checking;
-    expect(messagesOf(RunProjectionSchema, several)).toEqual(refused);
-    expect(messagesOf(RunProjectionSchema, { ...checking, answer_step: "WRITING" })).toEqual(refused);
-    expect(RunProjectionSchema.safeParse({ ...checking, single_model: false }).success).toBe(false);
   });
 
   it("the advice line is said or absent, never false or null", () => {

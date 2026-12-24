@@ -44,12 +44,6 @@ export async function readRunReceiptOneCompany(pool: Pick<Pool, "query">, runId:
     "SELECT envelope_basis AS basis FROM core.run WHERE run_id = $1", [runId])).rows[0]?.basis);
 }
 
-/** Whether one model alone sits on the run's own panel (core.run.discovered_panel), however many seats it holds; false for no such run. */
-export async function readRunSingleModel(pool: Pick<Pool, "query">, runId: string): Promise<boolean> {
-  return (await pool.query<{ single: boolean }>(`SELECT count(DISTINCT seat->>'model_id') = 1 AS single
-    FROM core.run AS run, jsonb_array_elements(run.discovered_panel) AS seat WHERE run.run_id = $1`, [runId])).rows[0]?.single === true;
-}
-
 export type WebResearchedAnswer =
   | Readonly<{ kind: "ADDED"; body: ResearchedAdded }>
   | Readonly<{ kind: "REFUSED"; body: ResearchedRefused }>

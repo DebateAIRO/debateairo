@@ -79,7 +79,7 @@ function still(cell: DockCell): DockCell {
 
 /**
  * Where the writing of the thing the person asked for stands, in words ("Writing what you asked for", then "Other AIs are checking it", or
- * who checks it in a debate of one company: lib/v4/oneCompany.ts checkingAnswerKey), as the server says it (`answer_step`); null while the debate waits, and for every debate whose read names no step.
+ * "It is being checked once more" in a debate of one company: lib/v4/oneCompany.ts checkingAnswerKey), as the server says it (`answer_step`); null while the debate waits, and for every debate whose read names no step.
  */
 export function answerStepWords(run: RunProjection, catalog: MessageCatalog): string | null {
   if (run.answer_step === undefined || !isWorking(waitStateOfRun(run))) return null;

@@ -10,7 +10,7 @@ import {
   type DigJoinPort, type DigPathIndex,
   type DigPicksPort, type DigSuggestionTextReader
 } from "./dig-admission.js";
-import { addToResearched, readRunReceiptOneCompany, readRunSingleModel } from "./web-researched.js";
+import { addToResearched, readRunReceiptOneCompany } from "./web-researched.js";
 import { readOneCompanyShown, withMainAnswerCompanies } from "./one-company-tree.js";
 import { continuePausedRun, monthPauseOf, type ContinuedRunWake, type MonthPausePort, type MonthRoomReader, type RunHandoverPort } from "./month-pause.js";
 // V4 start step, Task 57f: Continue also continues the person's own failed debate where it stopped.
@@ -10537,11 +10537,6 @@ export class PostgresAskApplication implements AskApplication {
       // Final review Part 1b, Important 1: the person's own running debates are all it waits for.
       waitsFor = expected?.waitsFor ?? null;
     }
-    // A path debate's paths, each path's progress and the part a carry-on debate is running (V4 start step, Task 58); none on R22.
-    const paths = await this.#runPaths(runId, run.state, ownership);
-    // Only AIs from one company take part, as the page shows it (the owner's rule for later digs, `readOneCompanyShown`): a first
-    // debate's from its receipt and its digs that served, a dig's from its own receipt; read at each read, never stored.
-    const oneCompany = read?.withOneCompany !== false && await readOneCompanyShown(this.pool, runId);
     return RunProjectionSchema.parse({
       run_ref: run.runRef,
       question_line: run.questionLine,
@@ -10551,13 +10546,14 @@ export class PostgresAskApplication implements AskApplication {
       argument_language: runArgumentLanguage(run.argumentLanguage),
       ...(waitsUntil === null ? {} : { waits_until: waitsUntil.toISOString() }),
       ...(waitsFor === null ? {} : { waits_for: waitsFor }),
-      ...paths,
+      // V4 start step, Task 58: a path debate's paths, each path's progress and the part a carry-on debate is running; none on R22.
+      ...await this.#runPaths(runId, run.state, ownership),
       // V4 start step, Task 75c (owner answer Q15, 5 Nov): the level the debate was asked at, which its map page shows; none when it
       // was asked without one (the page reads the default, as today).
       ...await this.#readingLevelOf(runId),
-      ...(oneCompany ? { one_company: true as const } : {}),
-      // Asked only while that company checks the answer: whether the model that wrote it is the only one there to check it.
-      ...(oneCompany && paths.answer_step === "CHECKING" && await readRunSingleModel(this.pool, runId) ? { single_model: true as const } : {})
+      // Only AIs from one company take part, as the page shows it (the owner's rule for later digs, `readOneCompanyShown`): a first
+      // debate's from its receipt and its digs that served, a dig's from its own receipt; read at each read, never stored.
+      ...(read?.withOneCompany !== false && await readOneCompanyShown(this.pool, runId) ? { one_company: true as const } : {})
     });
   }
 

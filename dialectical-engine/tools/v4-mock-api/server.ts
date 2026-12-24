@@ -989,8 +989,6 @@ function runProjection(run: MockRun, now = Date.now()) {
     // Only AIs from one company take part (the API reads it from the run's receipt and the tree): a run started after the notice, every run
     // with `onecompany=ALL`, and the scenes of `mixed=`.
     ...(runOneCompanyNow(run, now) ? { one_company: true } : {}),
-    // With `samecompany=ONE_MODEL`, the only model there checks its own answer once more.
-    ...(runOneCompanyNow(run, now) && sameCompanyMode === "ONE_MODEL" && answerStepOf(run, state, now).answer_step === "CHECKING" ? { single_model: true } : {}),
     // Owner review 3 Nov; V4 start step, Task 57c (the contract's RunProjectionSchema.quota_used, last): what a failed run took from the quota.
     ...(state === "FAILED" && run.quotaUsed !== undefined ? { quota_used: run.quotaUsed } : {}),
     // V4 start step, Task 57g (the contract's RunProjectionSchema.continuable, last; Task 57e's `reusable`): Continue would continue it.

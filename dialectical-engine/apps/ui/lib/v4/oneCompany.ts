@@ -27,10 +27,10 @@ export function companyStateOf(oneCompany: boolean | undefined): CompanyState {
 /**
  * Where such a line stands: the top of a running or a finished debate, over a report's words, the report's PDF, beside the answer's word,
  * over the thing the person asked for (whose settled lines carry no mark of their own) and the mark of a point that thing leaves out, on the
- * pages and in the PDF, and the line on a running debate whose answer is being checked.
+ * pages and in the PDF.
  */
 export type CompanyLinePlace = "HEAD_RUNNING" | "HEAD_DONE" | "REPORT_WORDS" | "PDF" | "ANSWER" | "WHOLE_ANSWER" | "LEFT_OUT" | "PDF_WHOLE_ANSWER"
-  | "PDF_LEFT_OUT" | "CHECKING";
+  | "PDF_LEFT_OUT";
 
 const COMPANY_LINES: Readonly<Record<Exclude<CompanyState, "SEVERAL">, Readonly<Record<CompanyLinePlace, string>>>> = {
   ONE: {
@@ -42,8 +42,7 @@ const COMPANY_LINES: Readonly<Record<Exclude<CompanyState, "SEVERAL">, Readonly<
     WHOLE_ANSWER: "v4.oneCompany.answerOnlyChecked",
     LEFT_OUT: "v4.oneCompany.agreedLeftOut",
     PDF_WHOLE_ANSWER: "public.report.investigation.oneCompanyAnswer",
-    PDF_LEFT_OUT: "public.report.investigation.oneCompanyLeftOut",
-    CHECKING: "v4.oneCompany.checking.same"
+    PDF_LEFT_OUT: "public.report.investigation.oneCompanyLeftOut"
   }
 };
 
@@ -53,12 +52,11 @@ export function companyLineKey(state: CompanyState, place: CompanyLinePlace): st
 }
 
 /**
- * What a running debate says while its answer is being checked: other AIs, the same company's, or, where that company has a single model, that
- * it is checked once more. The same company's words stand only while the read says that no other company's AI takes part.
+ * What a running debate says while its answer is being checked: other AIs check it, or, in a debate of one company, only that it is checked
+ * once more. Who checks there is not said: no read knows it while the check runs, since another company's AI may be back, or gone again.
  */
-export function checkingAnswerKey(run: Readonly<{ one_company?: true | undefined; single_model?: true | undefined }>): string {
-  const state = companyStateOf(run.one_company);
-  return state === "ONE" && run.single_model === true ? "v4.oneCompany.checking.onceMore" : companyLineKey(state, "CHECKING") ?? "v4.paths.checkingEndGame";
+export function checkingAnswerKey(run: Readonly<{ one_company?: true | undefined }>): string {
+  return run.one_company === true ? "v4.oneCompany.checking.onceMore" : "v4.paths.checkingEndGame";
 }
 
 /** The grey mark's words, on every surface that shows a point. */
