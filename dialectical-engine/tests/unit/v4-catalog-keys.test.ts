@@ -1029,8 +1029,9 @@ describe("V4 catalogue keys", () => {
       ...DIG_MODES.map((mode) => `v4.digMode.${mode}`),
       // V4 start step, Task 55e: the main answer's line and the answer card's line for every trigger, PATH_ADDED's included.
       ...MAIN_ANSWER_TRIGGERS.flatMap((trigger) => [`v4.mainAnswer.trigger.${trigger}`, `v4.answerCard.updated.${trigger}`]),
-      // A path a dig added on a public page says who added it, from each kind of card under the main question, with a name or without.
-      ...PUBLIC_ADDED_FROM.flatMap((from) => [`v4.public.addedPath.${from}`, `v4.public.addedPathGone.${from}`])
+      // A path a dig added on a public page says who added it, from each kind of place it can be dug from, with a name or without; on a
+      // person's private copy, that their own private dig did.
+      ...PUBLIC_ADDED_FROM.flatMap((from) => [`v4.public.addedPath.${from}`, `v4.public.addedPathGone.${from}`, `v4.privateCopy.addedPath.${from}`])
     ];
     expect(built.filter((key) => !(key in catalog))).toEqual([]);
     // Every key built at run time from a literal stem ("v4.x.${…}") has at least one catalogue key under that stem, and a
@@ -1045,6 +1046,24 @@ describe("V4 catalogue keys", () => {
         expect(absent, `${path}: ${stem}<kind>`).toEqual([]);
       }
     }
+  });
+
+  it("a path that came from an open point is credited in the owner's words of 24 December, English and Romanian; every other language has the lines", () => {
+    const words = (locale: string) => JSON.parse(readFileSync(join(ui, "messages", locale, "v4.json"), "utf8")) as Record<string, string>;
+    const APPROVED = {
+      en: { "v4.public.addedPath.openPoint": "{name} added this path on {date}, by digging into a point the answer left open",
+        "v4.public.addedPathGone.openPoint": "A contributor added this path on {date}, by digging into a point the answer left open",
+        "v4.privateCopy.addedPath.openPoint": "Your private dig added this path on {date}, by digging into a point the answer left open" },
+      ro: { "v4.public.addedPath.openPoint": "{name} a adăugat această cale pe {date}, aprofundând un punct lăsat nelămurit de răspuns",
+        "v4.public.addedPathGone.openPoint": "Un contribuitor a adăugat această cale pe {date}, aprofundând un punct lăsat nelămurit de răspuns",
+        "v4.privateCopy.addedPath.openPoint": "Aprofundarea dumneavoastră privată a adăugat această cale pe {date}, pornind de la un punct lăsat nelămurit de răspuns" }
+    } as const;
+    const keys = Object.keys(APPROVED.en);
+    for (const locale of ["en", "ro"] as const) expect(Object.fromEntries(keys.map((key) => [key, words(locale)[key]])), locale).toEqual(APPROVED[locale]);
+    const marks = (line: string | undefined) => (line?.match(/\{[^{}]*\}/gu) ?? []).sort();
+    const locales = readdirSync(join(ui, "messages")).filter((entry) => statSync(join(ui, "messages", entry)).isDirectory());
+    expect(locales).toHaveLength(35);
+    for (const locale of locales) for (const [key, line] of Object.entries(APPROVED.en)) expect(marks(words(locale)[key]), `${locale}:${key}`).toEqual(marks(line));
   });
 
   it("the owner-approved web and dig lines are in the catalogue word for word", () => {

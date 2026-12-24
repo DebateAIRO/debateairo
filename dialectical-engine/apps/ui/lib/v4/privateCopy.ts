@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import {
-  ContractHttpError, PRIVATE_COPY_START_REFUSALS, publicAddedPathPlaceOf, publicAddedPathRefOf, type AskParent, type ContractClient, type PrivateCopyDebate,
+  ContractHttpError, PRIVATE_COPY_START_REFUSALS, PUBLIC_OPEN_POINT_PLACE, publicAddedPathPlaceOf, publicAddedPathRefOf, type AskParent, type ContractClient, type PrivateCopyDebate,
   type PrivateCopyDeleteAnswer, type PrivateCopyDigState, type PrivateCopyList, type PrivateCopyPage, type PrivateCopyRetryAnswer, type PublicDebate, type PublicDigParent
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
@@ -189,7 +189,7 @@ export function digIsAt(dig: PrivateCopyDigState, place: CopyPlace): boolean {
  * Where a dig's state is drawn on the copy's view. EXACT: in the dig box of the place it was dug on (`digIsAt`), which the view draws.
  * PATH: its place cannot be matched to a drawn box (no `under_ref`, a dig above it the view does not draw, or a card whose path the view
  * draws without a box), so it shows in the box of the debate's own path its place hangs under. ROOT: not even that, so at the question's
- * panel.
+ * panel; a dig on an open point that belongs to no path too, since the view draws no card for such a point.
  */
 export type CopyDigHome = Readonly<{ kind: "EXACT" }> | Readonly<{ kind: "PATH"; ref: string }> | Readonly<{ kind: "ROOT" }>;
 
@@ -214,7 +214,8 @@ export function copyDigHomes(digs: readonly PrivateCopyDigState[], debate: Publi
   const homes = new Map<string, CopyDigHome>();
   for (const dig of digs) {
     const place = dig.position_ref;
-    const card = place === undefined ? null : publicAddedPathPlaceOf(place);
+    const from = place === undefined ? null : publicAddedPathPlaceOf(place);
+    const card = from === null || PUBLIC_OPEN_POINT_PLACE.test(from) ? null : from;
     const drawn = place !== undefined && dig.under_ref !== undefined && (dig.under_ref === null
       // A card's dig shows at the card while the path it adds is not on the view (then the card leads to that path, which has no box).
       ? (card !== null ? !top.has(place) : own.has(place))

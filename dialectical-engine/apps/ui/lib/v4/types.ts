@@ -196,10 +196,11 @@ export type V4Path = Readonly<{
   /** V4 start step, Task 60: the path the person chose before Start; absent on every R22 debate's path. */
   branch?: V4Branch;
   /**
-   * On the owner's map of a public debate: this path a dig added from a card under the main question, as the page shows it: the card's
-   * place ("w", "o:<n>", "more-<id>"), the day it was added, who added it (null: the name went) and the page's summary of it, said under
-   * its line on the card. Absent on every other path. On a public page's map also the adding row's reference and the card kind it was dug
-   * from, so the person's private copy can say a path their own private dig added is theirs.
+   * On the owner's map of a public debate: this path a dig added from a card under the main question or from an open point of the answer,
+   * as the page shows it: the place dug ("w", "o:<n>", "more-<id>", "op:<32 signs>"), the day it was added, who added it (null: the name
+   * went) and the page's summary of it, said under its line on the card. Absent on every other path. On a public page's map also the
+   * adding row's reference and the kind of place it was dug from, so the person's private copy can say a path their own private
+   * dig added is theirs.
    */
   added?: Readonly<{ place: string; on: string; by: string | null; summary: string; ref?: string; from?: PublicAddedFrom }>;
   /**

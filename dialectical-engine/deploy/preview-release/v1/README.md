@@ -5197,7 +5197,7 @@ The points, each to be done first:
 - **(f) Translate the lines still in English, and have the owner read the Romanian lines.** The end game's own lines
   (the result, its notes, and the same in the report, the PDF and on the public page) are in all 35 languages of the site.
   The lines below came with other work, and still stand in English in the other languages (Romanian has about half of
-  them, and none of the private copy's):
+  them, and of the private copy's only the one named with the end game below):
   - when one company's AIs are all there is: `v4.oneCompany.*`, `v4.trust.uncheckedOneCompany`,
     `v4.report.checkedOneCompany`, `public.report.investigation.oneCompany`, `v4.paths.dotsNoteOneCompany`,
     `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
@@ -5211,7 +5211,9 @@ The points, each to be done first:
   - a debate or a dig that waits or stopped: `v4.askError.aisBusyAtStart`, `v4.askError.aisBusyDig`,
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
-  - single lines: `v4.web.oneReader`, `v4.wordsKept`.
+  - single lines: `v4.web.oneReader`, `v4.wordsKept`;
+  - the end game, stage 2, who added a path that came from an open point: `v4.public.addedPath.openPoint`,
+    `v4.public.addedPathGone.openPoint`, `v4.privateCopy.addedPath.openPoint` (all three are in Romanian).
 - **(g) Close the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
   Two of them concern the operator on the day:

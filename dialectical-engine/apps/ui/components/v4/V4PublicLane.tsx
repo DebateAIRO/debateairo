@@ -278,7 +278,7 @@ function Addition({ addition, catalog, locale }: Readonly<{ addition: PublicAddi
   }
   return (
     <p className="sm mut" data-public-added-by {...(addition.from === undefined ? {} : { "data-public-added-path": addition.from })}>
-      {/* The addition that added the path itself says so, and from which kind of card under the main question it was dug. */}
+      {/* The addition that added the path itself says so, and from which kind of place it was dug. */}
       {addition.from !== undefined
         ? (addition.contributor === null
           ? t(catalog, `v4.public.addedPathGone.${addition.from}`, { date })

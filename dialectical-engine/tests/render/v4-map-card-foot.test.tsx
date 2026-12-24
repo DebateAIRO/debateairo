@@ -117,6 +117,14 @@ describe("the dig on a card the public page turned into a path", () => {
     state: "DONE", headline: "It added a path.", counts: none
   };
 
+  it("a dig on an open point hangs under the path it got, by its second place; until that path is there, under the main question", () => {
+    const place = `op:${"0a".repeat(16)}`;
+    const added = path(`added:${place}`, { line: ADDED_LINE, added: { place, on: "2026-12-24", by: null, summary: "In short." } });
+    const pointDig: DigView = { ...dig, link: { ...dig.link, openQuestionIds: ["eg:first:1", place], questions: ["The dough — Butter: 180 g / The baking — Butter: 200 g"] } };
+    expect(digHome(buildMap([path("a"), added]), pointDig).path?.line).toBe(ADDED_LINE);
+    expect(digHome(buildMap([path("a")]), pointDig).path).toBeNull();
+  });
+
   it("hangs under the added path, not under the main question", () => {
     const added = path("added:w", { line: ADDED_LINE, added: { place: "w", on: "2026-12-02", by: null, summary: "In short." } });
     const map = buildMap([path("a"), added]);

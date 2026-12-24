@@ -1,6 +1,6 @@
 import {
   type PublicDigCalls,
-  ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, PublicDigParentSchema, publicAddedPathPlaceOf, publicAddedPathRefOf, publicDigCheckedPoints,
+  ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, PUBLIC_OPEN_POINT_PLACE, PublicDigParentSchema, publicAddedPathPlaceOf, publicAddedPathRefOf, publicDigCheckedPoints,
   type ContractClient, type DigSuggestion, type PublicContribution, type PublicDigCheckedPoint, type PublicDigSource, type PublicDebate, type PublicDigParent, type PublicReportVersion, type StartPaths, type StoryFate
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
@@ -21,20 +21,24 @@ import type { AskRoom } from "../billing/room.js";
  * apps/api/src/public-tree.ts publicMaterialOf reads them for the runner, so the page and the AIs read the same text). Nothing here carries a run id.
  */
 
-/** The kinds of card under the main question a path can be added from: what would change the answer, an objection, a path left out before Start. */
-export const PUBLIC_ADDED_FROM = ["wouldChange", "objection", "leftOut"] as const;
+/**
+ * The kinds of place a path can be added from: the cards under the main question (what would change the answer, an objection, a path left out
+ * before Start), and an open point of the answer that belongs to no path.
+ */
+export const PUBLIC_ADDED_FROM = ["wouldChange", "objection", "leftOut", "openPoint"] as const;
 export type PublicAddedFrom = typeof PUBLIC_ADDED_FROM[number];
 
-/** The kind of card an added path's reference names (the contract's place, "w", "o:<n>" or "more-<id>"); null for any other reference. */
+/** The kind of place an added path's reference names (the contract's "w", "o:<n>", "more-<id>" or "op:<32 signs>"); null for any other reference. */
 export function publicAddedFromOf(ref: string): PublicAddedFrom | null {
   const place = publicAddedPathPlaceOf(ref);
   if (place === null) return null;
+  if (PUBLIC_OPEN_POINT_PLACE.test(place)) return "openPoint";
   return place === "w" ? "wouldChange" : place.startsWith("o:") ? "objection" : "leftOut";
 }
 
 /**
  * Who added to a path and when; `contributor` null once the name went: the page says "a contributor". `from`: this addition added the path
- * itself, dug from that kind of card under the main question; absent on every other addition.
+ * itself, dug from that kind of place; absent on every other addition.
  */
 export type PublicAddition = Readonly<{ contributor: string | null; on: string; whatChanged: readonly string[]; from?: PublicAddedFrom;
   /** The contribution's reference (`update_ref`), when it has one: a person's private copy names its own rows by it. */

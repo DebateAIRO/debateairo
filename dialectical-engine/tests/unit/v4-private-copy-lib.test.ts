@@ -6,7 +6,7 @@ import {
   copyDigHomes, copyDigParent, deletePrivateCopy, digIsAt, digShowsAt, keptPrivate, privateCopyEndReasonKey, privateCopyHref, privateCopyRefusalKey,
   readPrivateCopyList, readPrivateCopyOffer, readPrivateCopyPage, retryPrivateCopyDig, runOfDigRefIn, calendarDay } from "../../apps/ui/lib/v4/privateCopy.js";
 import { PRIVATE_COPY_SETTING, privateCopyOnInWebsite } from "../../apps/ui/lib/v4/privateCopySwitch.js";
-import { PUBLIC_REF as SEED_REF, PUBLIC_UPDATE_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { PUBLIC_POINT_PATH_REF, PUBLIC_REF as SEED_REF, PUBLIC_UPDATE_REF, seedOpenPointPage, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { PublicDebateSchema } from "../../packages/contract/src/index.js";
 
 /*
@@ -139,6 +139,15 @@ describe("where a dig's state is drawn when its place cannot be matched", () => 
     expect(homeOf(dig({ position_ref: "p-fares", under_ref: null }))).toEqual({ kind: "EXACT" });
     expect(homeOf(dig({ position_ref: "p-towns", under_ref: PUBLIC_UPDATE_REF }))).toEqual({ kind: "EXACT" });
     expect(homeOf(dig({ position_ref: "added:w", under_ref: null }))).toEqual({ kind: "EXACT" });
+  });
+  it("a dig on an open point that belongs to no path: the copy draws no card for it, so it shows at the question until its path is there, never nowhere", () => {
+    const point = dig({ state: "RUNNING", position_ref: `added:op:${"0a".repeat(16)}`, under_ref: null });
+    expect(homeOf(point)).toEqual({ kind: "ROOT" });
+    // The three kinds of card stay at their card.
+    for (const place of ["added:w", "added:o:1", "added:more-kp07"]) expect(homeOf(dig({ state: "RUNNING", position_ref: place, under_ref: null })), place).toEqual({ kind: "EXACT" });
+    // Its path on the copy, dug again: at the question, as a dig on a path any card added.
+    const later = PublicDebateSchema.parse(seedOpenPointPage());
+    expect(copyDigHomes([dig({ position_ref: PUBLIC_POINT_PATH_REF, under_ref: null })], later).get(RUN)).toEqual({ kind: "ROOT" });
   });
   it("no dig above it named, or one the view does not draw: the debate's own path its place hangs under", () => {
     expect(homeOf(dig({ position_ref: "p-towns" }))).toEqual({ kind: "PATH", ref: "p-fares" });
