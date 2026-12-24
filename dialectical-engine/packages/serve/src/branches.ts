@@ -216,15 +216,22 @@ export function postgresEndGameReadPorts(pool: Pool): EndGameReadPorts {
  * Whether the answer of a debate that still runs is being written or checked (`RunProjection.answer_step`), read once every path is done.
  * Null unless the debate's receipt holds an end game (`end_game_attackers`, Free's 0 included). WRITING until a reply of the answer's writer
  * is recorded, at any key it or its backup is asked (apps/runner end-game.ts), a reply its structure repair answered included; then CHECKING,
- * which people read as "other AIs are checking it": only where the debate's own AIs are at least two models. With one it stays WRITING.
- * A debate too wide for its end game reads the same: its ordinary answer is asked at those keys. The ledger is asked only for such a debate.
+ * which people read as "other AIs are checking it": only where at least two different models of the debate's AIs are there, an AI being there
+ * when its newest call in this debate was answered. One never answered, or whose last call failed, is not counted; in doubt it stays WRITING.
+ * Knowingly left: an AI behind a closed gate whose own last call was answered still counts, since a call refused before it is sent leaves no row
+ * here (only the runner could record it). A debate too wide for its end game reads the same: its ordinary answer is asked at those keys. The
+ * ledger is asked only for such a debate.
  *
  * NO OWNER CHECK OF ITS OWN: callers outside this package must use `ServeRepository.readRunAnswerStep`, which has it.
  */
 export async function readAnswerStep(pool: Pool, runId: string): Promise<RunAnswerStep | null> {
   const row = (await pool.query<{ envelope_basis: unknown; others_check: boolean; replied: boolean }>(
     `SELECT run.envelope_basis,
-         (SELECT count(DISTINCT panel.member->>'model_id') FROM jsonb_array_elements(run.discovered_panel) AS panel(member)) >= 2 AS others_check,
+         CASE WHEN run.envelope_basis->'shape'->'end_game_attackers' IS NULL THEN false
+         ELSE (SELECT count(DISTINCT panel.member->>'model_id') FROM jsonb_array_elements(run.discovered_panel) AS panel(member)
+           JOIN (SELECT DISTINCT ON (entry.actor_ref) entry.actor_ref, entry.outcome FROM ledger.ledger_entry AS entry
+             WHERE entry.run_id = run.run_id AND entry.action_kind = 'MODEL_CALL' ORDER BY entry.actor_ref, entry.sequence DESC) AS newest
+             ON newest.actor_ref = panel.member->>'provider_ref' AND newest.outcome = 'OK') >= 2 END AS others_check,
          CASE WHEN run.envelope_basis->'shape'->'end_game_attackers' IS NULL THEN false
          ELSE EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry
            WHERE entry.run_id = run.run_id AND entry.action_kind = 'MODEL_CALL' AND entry.call_site_key LIKE 'COMPOSER:SYNTHESIZER:%'

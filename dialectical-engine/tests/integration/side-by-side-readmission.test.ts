@@ -45,7 +45,8 @@ function mintedReceipt(ceiling: ReturnType<typeof fixtureStructuralCeiling>, len
  * a run another release admitted. Plan C task C11: the START that re-admits — the current release's waker starts a
  * debate another release admitted as a NEW run, superseding the old one (core.run_supersession), or tells the person to
  * ask again, or leaves it waiting. Over embedded Postgres and migration 0123, with the content cipher configured
- * (tests/support/contentRunFixture.ts). CI skips this directory; run it alone.
+ * (tests/support/contentRunFixture.ts). CI runs this file on every change (tests/ci-integration-auth.txt); it needs
+ * nothing outside the repository.
  */
 let fixture: ContentRunFixture;
 

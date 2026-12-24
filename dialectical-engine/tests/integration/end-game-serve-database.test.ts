@@ -5,8 +5,8 @@
 // the newest update), never an older one's under newer text; without one the advice line stays when the debate's own lines say harm, or when
 // they are missing or cannot be read, also inside a caller's lease, and never for a debate that had no end game, for a dig's own answer or
 // where the end game says it; a stranger reads none of it; the data export's own read carries the structure and never the notebook; an erased
-// debate gives nothing; and the run read says WRITING until the writer's reply is recorded, then CHECKING where the debate has another AI
-// (with one AI alone it stays WRITING), only once every path is done and only for a debate whose receipt holds an end game. Data is made up.
+// debate gives nothing; and the run read says WRITING until the writer's reply is recorded, then CHECKING where another AI is there, its newest
+// call answered (with one AI alone, or the other away, it stays WRITING), only once every path is done and only for a debate whose receipt holds an end game. Data is made up.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PostgresAskApplication, type Dispatcher, type RunCreationSettings } from "@debateai/api";
@@ -327,15 +327,17 @@ describe("the run read says whether the answer is being written or checked", () 
     RunProjectionSchema.parse(run);
     return run!;
   }
-  /** One call at `callSiteKey` as the runner's ledger keeps it. */
-  const call = async (runId: string, callSiteKey: string, outcome: "OK" | "FAILED"): Promise<void> => {
+  /** The debate's two AIs, as its own list names them. */
+  const [WRITER, OTHER] = fixtureDiscoveredPanel(2).map((member) => member.provider_ref) as [string, string];
+  /** One call at `callSiteKey` as the runner's ledger keeps it, made by the debate's first AI unless another is named. */
+  const call = async (runId: string, callSiteKey: string, outcome: "OK" | "FAILED", actorRef = WRITER): Promise<void> => {
     const rawArtifactRef = randomUUID();
     const attemptId = randomUUID();
     const ledger = new LedgerRepository(database.pool);
-    await ledger.appendRawArtifact({ artifactId: rawArtifactRef, attemptId, runId, providerRef: "provider:house-a", provider: "test-layer", model: "model:house-a", maker: "house-a",
+    await ledger.appendRawArtifact({ artifactId: rawArtifactRef, attemptId, runId, providerRef: actorRef, provider: "test-layer", model: "model:house-a", maker: "house-a",
       modelVersion: "model:house-a", rawText: "{}", metadata: {}, parseStatus: outcome === "OK" ? "PARSED" : "SCHEMA_FAILED", inputHash: "a".repeat(64), contractHash: "b".repeat(64),
       contentHash: "c".repeat(64) });
-    await ledger.append({ runId, attemptId, actionKind: "MODEL_CALL", callSiteKey, subjectItemId: `${runId}:main-answer`, stanceAtAction: "UNASSIGNED", outcome, actorRef: "provider:house-a",
+    await ledger.append({ runId, attemptId, actionKind: "MODEL_CALL", callSiteKey, subjectItemId: `${runId}:main-answer`, stanceAtAction: "UNASSIGNED", outcome, actorRef,
       inputHash: "a".repeat(64), contractHash: "b".repeat(64), rawArtifactRef, startedAt: new Date(), finishedAt: new Date() });
   };
 
@@ -347,7 +349,7 @@ describe("the run read says whether the answer is being written or checked", () 
     expect((await runRead(runId)).answer_step).toBe("WRITING");
     // A try that gave no usable reply is not the writer's reply, nor is another step's call.
     await call(runId, "COMPOSER:SYNTHESIZER:INITIAL:1", "FAILED");
-    await call(runId, "JUDGE:OTHER:1", "OK");
+    await call(runId, "JUDGE:OTHER:1", "OK", OTHER);
     expect((await runRead(runId)).answer_step).toBe("WRITING");
     // A backup writer's reply is one.
     await call(runId, "COMPOSER:SYNTHESIZER:RETRY:3", "OK");
@@ -359,6 +361,7 @@ describe("the run read says whether the answer is being written or checked", () 
   it("a reply its structure repair answered is the writer's reply", async () => {
     const runId = await debate({ receipt: true });
     await pathsDone(runId);
+    await call(runId, "JUDGE:OTHER:1", "OK", OTHER);
     await call(runId, "COMPOSER:SYNTHESIZER:INITIAL:1", "FAILED");
     await call(runId, "REPAIR:STRUCTURE:COMPOSER:SYNTHESIZER:INITIAL:1", "OK");
     expect((await runRead(runId)).answer_step).toBe("CHECKING");
@@ -374,10 +377,29 @@ describe("the run read says whether the answer is being written or checked", () 
     expect(await runRead(runId)).not.toHaveProperty("answer_step");
   });
 
+  it("a second AI that never answered in this debate is not said to check: WRITING", async () => {
+    const runId = await debate({ receipt: true });
+    await pathsDone(runId);
+    await call(runId, "COMPOSER:SYNTHESIZER:INITIAL:1", "OK");
+    expect((await runRead(runId)).answer_step).toBe("WRITING");
+  });
+
+  it("a second AI whose last call failed is not said to check, though it answered before: WRITING, and CHECKING once it answers again", async () => {
+    const runId = await debate({ receipt: true });
+    await pathsDone(runId);
+    await call(runId, "JUDGE:OTHER:1", "OK", OTHER);
+    await call(runId, "JUDGE:OTHER:2", "FAILED", OTHER);
+    await call(runId, "COMPOSER:SYNTHESIZER:INITIAL:1", "OK");
+    expect((await runRead(runId)).answer_step).toBe("WRITING");
+    await call(runId, "POST_COMPOSE_R9:EVALUATOR:1", "OK", OTHER);
+    expect((await runRead(runId)).answer_step).toBe("CHECKING");
+  });
+
   it("one AI model listed twice is one AI: WRITING, never that others check", async () => {
     const runId = await debate({ receipt: true });
     await seeded([["UPDATE core.run SET discovered_panel = jsonb_set(discovered_panel, '{1,model_id}', discovered_panel->0->'model_id') WHERE run_id = $1", [runId]]]);
     await pathsDone(runId);
+    await call(runId, "JUDGE:OTHER:1", "OK", OTHER);
     await call(runId, "COMPOSER:SYNTHESIZER:INITIAL:1", "OK");
     expect((await runRead(runId)).answer_step).toBe("WRITING");
   });
