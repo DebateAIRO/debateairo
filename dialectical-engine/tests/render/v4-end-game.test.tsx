@@ -82,6 +82,9 @@ describe("(a) a debate whose answer is the thing asked for", () => {
         expect(text().split(UNCHECKED)).toHaveLength(2);
         expect(follows(line, card().querySelector("h2")!)).toBe(true);
         expect(rows().length).toBeGreaterThan(0);
+        // The recipe was changed after an objection: that is not said to be a check.
+        expect(text()).not.toContain("What checking changed");
+        expect(text()).not.toContain(RECIPE.checking_changed!);
         // The answer's card: no bar, no word, no key, and no line that says its writers checked it.
         expect(card().querySelector(".m4Bar, .howSure, .key, [data-one-company-trust], [data-same-company-answer]")).toBeNull();
         expect(text()).not.toContain(CATALOG["v4.oneCompany.trust"]);

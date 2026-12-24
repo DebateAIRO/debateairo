@@ -236,6 +236,8 @@ describe("v4EndGameOf", () => {
     expect(viewOf(game()).choices).toEqual([{ choice: "The slow rise", why: "It keeps longer." }]);
     expect(viewOf(game()).checkingChanged).toBeNull();
     expect(viewOf(game({ checking_changed: "The butter was lowered." })).checkingChanged).toBe("The butter was lowered.");
+    // No AI could check it: an objection may have changed it, and nothing says that checking did.
+    expect(viewOf(game({ checking_changed: "The butter was lowered.", unchecked: true })).checkingChanged).toBeNull();
   });
 
   it("what is open keeps its mark; an example not read in full says so in the site's words", () => {

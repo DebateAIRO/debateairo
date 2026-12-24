@@ -597,6 +597,8 @@ describe("the thing the person asked for prints first", () => {
       expect(pages.indexOf(LINE)).toBeLessThan(pages.findIndex((words) => words === "Two-day panettone" || words === "Panettone for a home oven"));
       const checked = modelOf({ end_game: game });
       expect(checked.endGame).not.toHaveProperty("unchecked");
+      expect(pages).not.toContain("What checking changed");
+      expect(pages).not.toContain("The butter was lowered after an objection.");
       expect(printed(checked)).not.toContain(LINE);
     }
   });
