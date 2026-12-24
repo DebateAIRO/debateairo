@@ -270,8 +270,11 @@ describe("the question stays its person's own: neither a reload nor Back and For
     await moves(-1);
     await shows("home");
     await moves(1);
+    const writesHere = vi.spyOn(window.history, "replaceState");
     await shows({ asked: "" }, written);
     expect(box().value).toBe(Q);
+    // An entry that still has its part is left alone.
+    expect(writesHere).toHaveBeenCalledTimes(written === null ? 0 : 1);
     await reloads();
     expect(box().value).toBe(Q);
   });
@@ -299,6 +302,39 @@ describe("the question stays its person's own: neither a reload nor Back and For
     await moves(-1);
     await reloads();
     expect(box().value).toBe(Q);
+  });
+
+  it("a reload at step 2, then Back: step 1's page comes from the server, and a reload has the question", async () => {
+    await arrives();
+    await shows({ asked: "" }, "/debates");
+    await next();
+    await reloads();
+    await moves(-1);
+    await shows({ asked: "" }, "/debates");
+    expect(window.history.state).toMatchObject({ v4ask: { step: "ask" } });
+    await reloads();
+    expect(box().value).toBe(Q);
+  });
+
+  it("step 2 opened again before the server's answer to Back: it keeps its address and its place", async () => {
+    await arrives();
+    await shows({ asked: "" }, "/debates");
+    await next();
+    await moves(-1);
+    await next();
+    await shows({ asked: "" }, "/debates");
+    expect(window.location.search).toBe("?step=2");
+    expect(window.history.state).toMatchObject({ v4ask: { step: "read" } });
+  });
+
+  it("the page goes on to another address of its own, by a link: that place is not written over", async () => {
+    await arrives();
+    await shows({ asked: "" }, "/debates");
+    await next();
+    await moves(-1);
+    window.history.pushState({ __NA: true }, "", "/debates?level=plain");
+    await shows({ asked: "" }, "/debates?level=plain");
+    expect(window.location.search).toBe("?level=plain");
   });
 
   it("another person signs in before Forward: the place is put back and shows them nothing of it", async () => {
