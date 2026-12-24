@@ -12,9 +12,9 @@ import type { StartKeeper } from "./step.js";
 export type StartKeeping = Readonly<{
   /**
    * `binding`: whose reading it is, as the call itself was bound; null for the clarifying call, which has none of its own. `id`: the one kept
-   * question it is for, where that is known; no other of the account's is then opened.
+   * question it is for, where that is known; no other of the account's is then opened. Says whether a kept question took it; a failure took nothing.
    */
-  finish(caller: SavedQuestionCaller, binding: SavedQuestionBinding | null, finished: SavedQuestionFinished, id?: string): Promise<void>;
+  finish(caller: SavedQuestionCaller, binding: SavedQuestionBinding | null, finished: SavedQuestionFinished, id?: string): Promise<"KEPT" | "NOTHING">;
   keeperFor(caller: SavedQuestionCaller, binding: SavedQuestionBinding, line: Readonly<{ readLine: string; readingLevel: string }>, id?: string): StartKeeper;
 }>;
 
@@ -25,21 +25,25 @@ export function createStartKeeping(deps: Readonly<{
   readPersonPool: ((ownerRef: string, now: Date) => Promise<Readonly<{ empty: boolean; funding: FundingBasis | null }>>) | undefined;
   bindingOf(ownerRef: string): Promise<SavedQuestionBinding | null>;
 }>): StartKeeping {
-  const running = new Map<string, Promise<void>>();
-  const keepNow = async (caller: SavedQuestionCaller, binding: SavedQuestionBinding | null, finished: SavedQuestionFinished, id?: string): Promise<void> => {
+  const running = new Map<string, Promise<unknown>>();
+  const keepNow = async (caller: SavedQuestionCaller, binding: SavedQuestionBinding | null, finished: SavedQuestionFinished, id?: string): Promise<"KEPT" | "NOTHING"> => {
     const kept = deps.savedQuestions;
-    if (kept?.finish === undefined) return;
+    if (kept?.finish === undefined) return "NOTHING";
     try {
       const bound = binding ?? await deps.bindingOf(caller.ownerRef);
-      if (bound !== null) await kept.finish(caller, bound, finished, id);
+      return bound === null ? "NOTHING" : await kept.finish(caller, bound, finished, id);
     } catch {
       console.error(JSON.stringify(Object.freeze({ event: "api.saved_question.finish_failed" })));
+      return "NOTHING";
     }
   };
   const finish: StartKeeping["finish"] = (caller, binding, finished, id) => outsideRequestScope(() => {
     const mine = (running.get(caller.ownerRef) ?? Promise.resolve()).then(() => keepNow(caller, binding, finished, id));
     running.set(caller.ownerRef, mine);
-    return mine.then(() => { if (running.get(caller.ownerRef) === mine) running.delete(caller.ownerRef); });
+    return mine.then((outcome) => {
+      if (running.get(caller.ownerRef) === mine) running.delete(caller.ownerRef);
+      return outcome;
+    });
   });
   return Object.freeze({
     finish,

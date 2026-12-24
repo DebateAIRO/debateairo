@@ -393,7 +393,7 @@ describe('publish kit v2: the optional callConcurrencyPolicy row (absent by defa
     const absent = await build(), given = await build(policy);
     expect(absent.map(row => row.rowKey)).not.toContain(CALL_CONCURRENCY_POLICY_ROW_KEY);
     expect(await build(null)).toEqual(absent);
-    expect(PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2).toEqual([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY, 'panelScoringPolicy']);
+    expect(PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2).toEqual([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY, 'panelScoringPolicy', 'askClarifyPolicy']);
     expect(PREVIEW_SOURCE_ROW_KEYS_V2).not.toContain(CALL_CONCURRENCY_POLICY_ROW_KEY);
     expect(given.filter(row => row.rowKey !== CALL_CONCURRENCY_POLICY_ROW_KEY)).toEqual(absent);
     expect(JSON.parse(given.find(row => row.rowKey === CALL_CONCURRENCY_POLICY_ROW_KEY)!.valueJsonText)).toEqual({ kind: 'CALL_CONCURRENCY_POLICY', ...policy });
@@ -472,7 +472,7 @@ describe('publish kit v2: the optional debateShapePolicy row (absent by default,
     const absent = await build(), given = await build(policy);
     expect(absent.map(row => row.rowKey)).not.toContain(DEBATE_SHAPE_POLICY_ROW_KEY);
     expect(await build(null)).toEqual(absent);
-    expect(PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2).toEqual([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY, 'panelScoringPolicy']);
+    expect(PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2).toEqual([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY, 'panelScoringPolicy', 'askClarifyPolicy']);
     expect(PREVIEW_SOURCE_ROW_KEYS_V2).not.toContain(DEBATE_SHAPE_POLICY_ROW_KEY);
     expect(given.filter(row => row.rowKey !== DEBATE_SHAPE_POLICY_ROW_KEY)).toEqual(absent);
     // Final review B-I1 (completion round): a policy the operator gives is published with the result policy.
@@ -557,6 +557,35 @@ describe('publish kit v2: the optional debateShapePolicy row (absent by default,
     bad.plans.free.mapAIs = 10;
     expect(operator.validateNativePlan({ ...plan, debateShape: bad })).toBeTruthy(); // shape only (pre-flight PF-B20)
     await expect(build(bad)).rejects.toThrow('DEBATE_SHAPE_POLICY_INVALID:plans.free.mapAIs');
+  });
+});
+
+describe('publish kit v2: the optional askClarifyPolicy row (absent by default, stage 1 repairs 2026-12-24)', () => {
+  const KEY = 'askClarifyPolicy';
+  const policy = { kind: 'ASK_CLARIFY_POLICY', version: 1, call_limit_ms: 120_000 };
+  /** The thirteenth argument. */
+  const build = async (askClarify?: unknown) => [...await (buildPreviewSourceRowsV2 as (...args: unknown[]) => Promise<readonly Row[]>)(await loadBootstrapRegister(), runtime, undefined, undefined,
+    null, null, null, null, null, null, null, null, askClarify)] as Row[];
+  const rowOf = (rows: readonly Row[]) => rows.find(row => row.rowKey === KEY);
+
+  it('adds exactly one row when supplied and nothing by default; it is optional, never in the reviewed closure; a value the parser refuses builds none', async () => {
+    const absent = await build(), given = await build(policy);
+    expect(rowOf(absent)).toBeUndefined();
+    expect(await build(null)).toEqual(absent);
+    expect(PREVIEW_SOURCE_ROW_KEYS_V2).not.toContain(KEY);
+    expect(given.filter(row => row.rowKey !== KEY)).toEqual(absent);
+    expect(JSON.parse(rowOf(given)!.valueJsonText)).toEqual(policy);
+    await expect(build({ ...policy, call_limit_ms: 180_001 })).rejects.toThrow('ASK_CLARIFY_POLICY_INVALID:$.call_limit_ms');
+  });
+  it('R19: a plan without a value keeps the base version\'s row unchanged, a new value replaces it; a broken base row is refused, never carried', async () => {
+    const f = await fixture();
+    const base = [...compose(await build(policy), f.v9).rows] as Row[];
+    const kept = compose(f.source, base, '10');
+    expect(rowOf([...kept.rows] as Row[])).toEqual(rowOf(base));
+    expect(kept.delta).toEqual([]);
+    expect(compose(await build({ ...policy, call_limit_ms: 60_000 }), base, '10').changedKeys).toEqual([KEY]);
+    const broken = base.map(row => row.rowKey === KEY ? { ...row, valueJsonText: row.valueJsonText.replace('"ASK_CLARIFY_POLICY"', '"X"') } : row);
+    expect(() => compose(f.source, broken, '10')).toThrow('ASK_CLARIFY_POLICY_INVALID:$.kind');
   });
 });
 

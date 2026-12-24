@@ -36,7 +36,7 @@ describe("S04 review pass 1 contracts", () => {
       const route = await import("../../apps/ui/app/api/[...path]/route.js");
       await route.POST(new Request("https://app.test/api/v1/asks", { method: "POST", body: "{}" }),
         { params: Promise.resolve({ path: ["v1", "asks"] }) });
-      expect(armed).toEqual([55_000]);
+      expect(armed).toEqual([70_000]);
       armed.length = 0;
       await route.GET(new Request("https://app.test/api/v1/session"),
         { params: Promise.resolve({ path: ["v1", "session"] }) });

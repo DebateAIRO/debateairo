@@ -19,13 +19,14 @@ import {
   PUBLIC_REPORT_CARRIER_MARK, PostgresPublicationCheckRecordRepository, RunRepository, withOwnerAskAdmissionLease,
   PostgresCheckDeletedPublicPageRepository, PostgresSynthesisCheckErasureRepository, SynthesisCheckErasureCoordinator, outsideRequestScope, PostgresDigCheckRunnerRepository, DIG_CHECK_VERDICT_CARRIER, digCheckSealIdOf
 } from "@debateai/db";
-import { ServeRepository, SynthesisCheckRepository, makerKeysOf, readRowsOfRuns, readRunCallRows, runCallCountsByKind, runCallsOf, runTotalsOf, synthesisCheckWindowMs } from "@debateai/serve";
+import { PostgresOwnPageReader, ServeRepository, SynthesisCheckRepository, makerKeysOf, readRowsOfRuns, readRunCallRows, runCallCountsByKind, runCallsOf, runTotalsOf, synthesisCheckWindowMs } from "@debateai/serve";
 import { renderMail } from "@debateai/mail-templates";
 import { MemoryTemplatedMailSender } from "../../apps/api/src/mail-channel.js";
 import { ModerationStatementReconciler, PublicFlagAnswerReconciler } from "../../apps/api/src/moderation-statements.js";
 import { createPostgresProviderGateway } from "@debateai/runner";
 import { createPreviewGuardedFetch, previewModelRow, readPromptFrame, type PreviewBudgetExecution, type PromptPacket, type ProviderGateway } from "@debateai/providers";
 import { TypedDomainError } from "@debateai/kernel";
+import { framedDigBrief, type DigBriefMaterial } from "@debateai/judgement";
 import { StoryRepository, type StoryWriteInput } from "@debateai/story";
 import { PostgresAskApplication, buildApi, contributionStateOf, type ApiOptions } from "../../apps/api/src/index.js";
 import { testReleaseKey } from "../support/releaseKey.js";
@@ -563,7 +564,9 @@ function publicChangesRoute(people: readonly StoryEncryptedOwner[]) {
       session: { ...base.authenticated.session, session_id: person.sessionId, asker_id: `owner:${person.ownerRef}` } } }] as const;
   }));
   const route = buildApi({ application: { withContentLease: <T>(_id: string, use: () => Promise<T>) => use() } as unknown as ApiOptions["application"],
-    sessions: testSessionApplication([...identities.values()]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never });
+    sessions: testSessionApplication([...identities.values()]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never,
+    publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), ownPage: new PostgresOwnPageReader(api),
+      readPublicDebate: (ref) => application().readPublicDebate(ref), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref) } });
   const read = (who: StoryEncryptedOwner, runId: string) => route.inject({ method: "GET", url: `/v1/runs/${runId}/public-changes`, headers: testSessionHeaders(identities.get(who.ownerRef)!) });
   return { read, close: () => route.close() };
 }
@@ -1457,8 +1460,12 @@ function routeFor(people: readonly StoryEncryptedOwner[], debate: Readonly<{ roo
  * The asks route for one signed-in person, over this file's database: their own answer read as the site reads it, their story, and both
  * kinds of dig joined and kept by the product's own code. Only the run a press starts is the fixture's, and the check before Start is `check`.
  */
-/** `brief`: the site also writes briefs, always this one, and takes one path per candidate at Start. */
-function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[]) => Promise<unknown> = async () => ({ outcome: "PASS" }), brief?: DigBrief) {
+/**
+ * `brief`: the site also writes briefs, always this one, and takes one path per candidate at Start; `reads` is told what the AI would read for it.
+ * `holdsPrivateDig`: what the site answers for "does this debate hold a private dig of its author?", in place of reading it.
+ */
+function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[]) => Promise<unknown> = async () => ({ outcome: "PASS" }), brief?: DigBrief, reads: (material: DigBriefMaterial) => void = () => undefined,
+  holdsPrivateDig?: () => Promise<boolean>) {
   const base = testHttpIdentity(randomUUID());
   const identity = { ...base, authenticated: { ...base.authenticated, userId: who.userId, ownerRef: who.ownerRef,
     session: { ...base.authenticated.session, session_id: who.sessionId, asker_id: `owner:${who.ownerRef}` } } };
@@ -1470,12 +1477,13 @@ function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[])
       ownership.ownerRef === who.ownerRef ? outsideRequestScope(() => ownersAnswer(who, runId)) : Promise.resolve(null)
   } as unknown as ApiOptions["application"],
     sessions: { ...testSessionApplication([identity]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN, publications: application() as never, startStepKey: key,
-    ...(brief === undefined ? {} : { digBrief: { read: async () => ({ source: "AI" as const, brief }) }, admissionView: async () => ({ registerVersion: 31, modelScorecardInForce: false,
+    ...(brief === undefined ? {} : { digBrief: { read: async (_owner: string, material: DigBriefMaterial) => { reads(material); return { source: "AI" as const, brief }; } }, admissionView: async () => ({ registerVersion: 31, modelScorecardInForce: false,
       debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() } }) as never }),
     questionCheck: { check } as never, stories: new RepositoryAnswerStoryApplication(new StoryRepository(api)),
     digModel: { readDigLevel: (ownerRef: string, runId: string) => new PostgresDigModelRepository(api).readDigLevel(ownerRef, runId), readPause: async () => null, resume: async () => "NOT_OWNED" } as never,
     investigations: new PostgresInvestigationRepository(api), digPicks: new PostgresDigPicksRepository(api),
     publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
+      ownPage: holdsPrivateDig === undefined ? new PostgresOwnPageReader(api) : { holdsPrivateDig, standsSince: async () => null },
       readPublicPageForDig: (ref) => application().readPublicPageForDig(ref), readPageMark: (ref) => new PostgresPublicReviewRepository(api).readPageMark(ref) } });
   const briefOf = async (asked: Readonly<Record<string, unknown>>) => {
     const sent = await http.inject({ method: "POST", url: "/v1/asks/dig-brief", headers: testSessionHeaders(identity, true), payload: { ...asked, reads_words_ref: true } });
@@ -1801,6 +1809,30 @@ describe("the debate's owner, on their own map of the public debate (GET /v1/run
     await route.close();
   });
 
+  it("the owner's map takes only the paths added before the page stood still", async () => {
+    const OBJECTION = "Winter storms close the harbour for weeks.";
+    const [ana, dan, eve] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana, { objections: [OBJECTION] });
+    const route = publicChangesRoute([ana]);
+    await cardDigOf(dan, debate, "w", CHANGE_TEXT, vendors({ writeWith: "FIRST" }));
+    await settleAll(vendors());
+    const read = async () => (await route.read(ana, debate.root)).json() as Readonly<{ added_paths: readonly Readonly<{ position_ref: string; line: string }>[] }>;
+    const before = await read();
+    expect(before.added_paths.map((path) => path.position_ref)).toEqual([publicAddedPathRefOf("w")]);
+    await ownDig(ana, debate.root, debate.position, vendors({ writeWith: "OWN-PRIVATE" }));
+    // After that, the added path is dug again and another card adds its own.
+    const later = vendors({ writeWith: "LATER" });
+    await dig(eve, { ref: debate.ref, position: publicAddedPathRefOf("w")! }, later);
+    await cardDigOf(eve, debate, "o:0", OBJECTION, later);
+    await settleAll(later);
+    const shown = (await page(debate.ref)).contributions!;
+    expect(shown.filter((entry) => entry.added_path === true).map((entry) => entry.position_ref)).toEqual([publicAddedPathRefOf("w"), publicAddedPathRefOf("o:0")]);
+    expect(shown.filter((entry) => entry.position_ref === publicAddedPathRefOf("w")).at(-1)!.line).not.toBe(before.added_paths[0]!.line);
+    // Neither the later text, nor the later path, nor what is open on the page now.
+    expect(await read()).toEqual({ public_ref: debate.ref, added_paths: before.added_paths });
+    await route.close();
+  }, 120_000);
+
   it("a card dig the check refused adds nothing; a private debate is no public debate here", async () => {
     const [ana, dan] = [await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -1818,6 +1850,67 @@ describe("the debate's owner, on their own map of the public debate (GET /v1/run
     expect(unpublished.json()).toEqual({ error: "DEBATE_NOT_FOUND" });
     await route.close();
   });
+});
+
+describe("a dig from the author's own page that holds a private dig (repair OWN-PAGE)", () => {
+  const contributionOf = async (run: string) => new PostgresPublicDebateRunnerRepository(runner).readContribution(run);
+  const parentInOwnInvestigation = async (run: string): Promise<string | null> => (await database.pool.query<{ parent: string }>(
+    "SELECT parent_run_id::text AS parent FROM identity.investigation_member WHERE run_id=$1", [run])).rows[0]?.parent ?? null;
+
+  it("a dig on a path and one on a card, from the owner's own page that holds a private dig, join no public page, also on the Free plan and under one of their own public digs; the same digs from the public page do", async () => {
+    const ana = await account();
+    const debate = await publishedDebate(ana, { whilePrivate: async (root, position) => { await ownDig(ana, root, position, vendors({ writeWith: "OWN-PRIVATE" })); } });
+    const world = vendors();
+    const inPublic = await dig(ana, debate, world);
+    await settleAll(world);
+    expect(await contributionOf(inPublic)).toMatchObject({ outcome: "ALLOWED" });
+    const { press, ask, close } = askSite(ana);
+    const pathPlace = `path:${debate.position}`;
+    for (const plan of ["premium", "free"] as const) {
+      for (const place of [pathPlace, "w"]) {
+        const run = await ask({ parent: { parent_run_id: debate.root, places: [place], mode: "quick", stays_private: true } }, { plan_tier: plan });
+        expect([await contributionOf(run), await parentInOwnInvestigation(run)], `${plan} ${place}`).toEqual([null, debate.root]);
+      }
+      const under = await ask({ parent: { parent_run_id: inPublic, places: [], mode: "quick" } }, { plan_tier: plan });
+      expect([await contributionOf(under), await parentInOwnInvestigation(under)], `${plan} under their own public dig`).toEqual([null, inPublic]);
+    }
+    // A page that offered the box before the private dig is told so, as anywhere the box does not belong.
+    expect((await press({ parent: { parent_run_id: debate.root, places: [pathPlace], mode: "quick", keep_private: true } })).json()).toMatchObject({ error: "KEEP_PRIVATE_PLACE_INVALID" });
+    // A private dig under their own public dig ends, and nothing of it reaches the page.
+    const deep = await ownDig(ana, inPublic, nodesOf(inPublic).no, vendors({ writeWith: "DEEP-PRIVATE" }));
+    expect((await database.pool.query("SELECT outcome FROM identity.path_rewrite WHERE run_id=$1", [deep])).rows).toHaveLength(1);
+    expect(await contributionOf(deep)).toBeNull();
+    await settleAll(vendors());
+    expect(JSON.stringify(await page(debate.ref))).not.toMatch(/OWN-PRIVATE|DEEP-PRIVATE/u);
+    // On the public debate itself the author digs publicly, as anyone.
+    const from = async (place: string) => contributionOf(await ask({ public_parent: { public_ref: debate.ref, places: [place], mode: "quick" } }));
+    expect(await from(pathPlace)).toMatchObject({ parent_run_id: debate.root, position_ref: debate.position });
+    expect(await from("w")).toMatchObject({ parent_run_id: debate.root, position_ref: "added:w" });
+    await close();
+  }, 120_000);
+
+  it("a page that said private never starts a public dig", async () => {
+    const ana = await account();
+    const debate = await publishedDebate(ana);
+    const runs = async () => Number((await database.pool.query<{ n: string }>("SELECT count(*)::text AS n FROM core.run_ownership_event WHERE owner_ref=$1", [ana.ownerRef])).rows[0]!.n);
+    const [before, parent] = [await runs(), { parent_run_id: debate.root, places: [`path:${debate.position}`], mode: "quick" }];
+    const site = askSite(ana);
+    const said = await site.press({ parent: { ...parent, stays_private: true } });
+    expect([said.statusCode, said.json().error]).toEqual([400, "KEEP_PRIVATE_PLACE_INVALID"]);
+    await site.close();
+    // Whether the debate holds a private dig cannot be read: nothing starts, said or not.
+    const unread = askSite(ana, undefined, undefined, undefined, async () => { throw new Error("not read"); });
+    for (const more of [{ stays_private: true }, {}]) {
+      const answered = await unread.press({ parent: { ...parent, ...more } });
+      expect([answered.statusCode, answered.json().error]).toEqual([503, "PRIVATE_COPY_UNAVAILABLE"]);
+    }
+    await unread.close();
+    expect(await runs()).toBe(before);
+    // A page that said nothing, on a debate without a private dig: the dig joins the public page, as today.
+    const today = askSite(ana);
+    expect(await contributionOf(await today.ask({ parent }))).toMatchObject({ parent_run_id: debate.root });
+    await today.close();
+  }, 60_000);
 });
 
 describe("contributors and erasure", () => {
@@ -4055,6 +4148,47 @@ async function delegate(): Promise<Actor> {
     const asked = await own.press({ parent: { parent_run_id: debate.root, places: [`path:${debate.position}`], mode: "quick" } },
       { question_line: `${goal}\n\n“${QUESTION}”\n${words.note_for_debaters}`, dig_brief_ref: briefed });
     expect([asked.statusCode, asked.json().error, judged.length], asked.body).toEqual([422, "QUESTION_NOT_STARTED", 1]);
+    await own.close();
+  }, 60_000);
+
+  it("the owner's dig from a published debate is prepared from the public page: no word of a private dig, of a private version of the answer or of a text the team took out reaches the AI", async () => {
+    const words = { goal_question: "Is it so?", candidates: ["Yes", "No"], done_when: "When it is clear.", already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh both.",
+      note_per_candidate: "Argue for your path's candidate." } satisfies DigBrief;
+    const [ana, dan] = [await account(), await account()];
+    const TAKEN_OUT = "PRIVATE-TAKEN-OUT: Ileana Popescu of 5 Quay Street could change it.";
+    const debate = await publishedDebate(ana, { change: TAKEN_OUT, ownObjections: ["PRIVATE-OBJECTION: my own boat is slow."], objections: ["Winter storms close the harbour."],
+      whilePrivate: async (root, position) => {
+        await ownDig(ana, root, position, vendors({ writeWith: "PRIVATE-REWRITE", digResult: { settled: "PRIVATE-SETTLED: the recipe uses 180 g.",
+          still_open: { text: "PRIVATE-OPEN-POINT: which flour?", would_settle: "PRIVATE-WOULD-SETTLE: ask her." } } }));
+      } });
+    const PUBLIC_OPEN = { text: "Whether the summer peak lasts into September.", would_settle: "September counts." };
+    const world = vendors({ digResult: { line: "The pier cuts the queues in summer.", settled: "Winter crossings fall by half.", still_open: PUBLIC_OPEN } });
+    await dig(dan, debate, world);
+    await settleAll(world);
+    await act(owner, debate, "HIDE");
+    await act(owner, debate, "CORRECT", { kind: "SNAPSHOT", id: debate.ref, pointer: "/story_short/change/text", text: "A count could change it." });
+    await act(owner, debate, "REPUBLISH");
+    // Her own answer holds what her private dig found.
+    const mine = JSON.stringify(await ownersAnswer(ana, debate.root));
+    for (const mark of ["PRIVATE-REWRITE", "PRIVATE-OBJECTION"]) expect(mine).toContain(mark);
+
+    const read: DigBriefMaterial[] = [];
+    // Her page holds a private dig, so a dig from it stays private and is prepared from her own answer (repair OWN-PAGE).
+    const stays = askSite(ana, undefined, words, (material) => { read.push(material); });
+    await stays.briefOf({ parent_run_id: debate.root, place: `path:${debate.position}` });
+    expect(JSON.stringify(framedDigBrief(read[0]!).messages)).toContain("PRIVATE-REWRITE");
+    await stays.close();
+    // Should the server ever take the dig for a public one with those words still on her page, none of them reaches the AI all the same.
+    const own = askSite(ana, undefined, words, (material) => { read.push(material); }, async () => false);
+    for (const [place, says] of [[`path:${debate.position}`, "The pier cuts the queues in summer."], ["w", "A count could change it."], ["o:0", "Winter storms close the harbour."],
+      [`open:${debate.position}`, PUBLIC_OPEN.text]] as const) {
+      read.length = 0;
+      await own.briefOf({ parent_run_id: debate.root, place });
+      expect(read, place).toHaveLength(1);
+      const packet = JSON.stringify(framedDigBrief(read[0]!).messages);
+      expect(packet, place).not.toContain("PRIVATE-");
+      expect(packet, place).toContain(says);
+    }
     await own.close();
   }, 60_000);
 

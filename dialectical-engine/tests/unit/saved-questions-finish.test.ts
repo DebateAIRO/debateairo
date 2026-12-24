@@ -2,8 +2,13 @@
  * What the AIs give goes into the copy the account keeps of that question (SavedQuestionService.finish):
  * the right person's, the right reading's, the reading's half only; never a new copy. Every question and path is made up.
  */
-import { describe, expect, it } from "vitest";
-import { personHalfOf, savedClarifyOf, savedQuestionFromStore, type AskClarifyResponse, type SavedQuestionDoc } from "@debateai/contract";
+import { request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
+import { describe, expect, it, vi } from "vitest";
+import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
+import type { AskClarifyChargeEntry, LanguageCheckSpendEntry } from "@debateai/budget";
+import { personHalfOf, savedClarifyOf, savedQuestionFromStore, type AskClarifyResponse, type AskRequest, type SavedQuestionDoc } from "@debateai/contract";
+import { createAskClarify } from "../../apps/api/src/ask-clarify.js";
 import { MemorySavedQuestionKeyStore, decrypt, encrypt, generateDek } from "../../packages/crypto/src/index.js";
 import { STOPPED_READING, SavedQuestionUnwritableError, createSavedQuestionService, savedQuestionAad, savedQuestionOpener, type SavedQuestionBinding, type SavedQuestionFinished } from "../../apps/api/src/saved-questions/service.js";
 import { newStartTryRef, signStartList, signStartMenu, startBoxHashOf } from "../../apps/api/src/start-step/signing.js";
@@ -15,6 +20,7 @@ import {
   SavedQuestionDocSchema as PreviousDocSchema, exportedQuestion as previousExport
 } from "../fixtures/way-back-835a6d892/saved-questions.js";
 import { NUCLEAR_MENU } from "../support/v4-start-menu.js";
+import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
 const KEY = newStartStepKey();
 const TRY = newStartTryRef();
@@ -724,4 +730,108 @@ describe("the answers the paths are asked for", () => {
     expect(readingOf(await ana.read(made.id)).asked_for).toBeUndefined();
     expect(w.reported).toEqual([]);
   });
+});
+
+/**
+ * Stage 1 repairs, Task 4a: through POST /v1/asks/clarify over a real connection, which the page closes while the AI still writes. The reply is
+ * let out by hand after what the person did meanwhile, so no 40 seconds pass here (ask-clarify.test.ts measures the times).
+ */
+describe("a clarifying answer that comes after the page has gone", () => {
+  const ANA = testHttpIdentity("saved-questions-finish-ana");
+  const BASE = "/v1/account/saved-questions";
+  const REPLY = { questions: [{ text: "Until when?", answers: ["Until 2030", "Until 2050"] }], purpose: { text: "What do you want the answer for?", answers: ["To vote on it", "To write about it"] } };
+
+  async function site() {
+    const who: SavedPerson = { ownerRef: ANA.authenticated.ownerRef, userId: ANA.authenticated.userId };
+    const signs = savedSigner(KEY, who);
+    const users = new MemoryUserDekStore();
+    await users.store(who.userId, generateDek());
+    const service = createSavedQuestionService({ store: new FakeSavedQuestionStore(() => new Date()), keys: new MemorySavedQuestionKeyStore(users), key: KEY, report: () => undefined });
+    const persons: AskClarifyChargeEntry[] = [];
+    const sites: LanguageCheckSpendEntry[] = [];
+    let answer!: () => void;
+    const written = new Promise<void>((done) => { answer = done; });
+    let reached!: () => void;
+    const sent = new Promise<void>((done) => { reached = done; });
+    const askClarify = createAskClarify({ limits: { perHour: 11, perDay: 22 }, clock: () => new Date(), report: () => undefined, reserve: async () => undefined,
+      transportFor: (onUsage) => async () => {
+        reached();
+        await written;
+        await onUsage({ inputTokens: 700, outputTokens: 90, projected: false });
+        return JSON.stringify(REPLY);
+      },
+      record: async (entry) => { persons.push(entry); }, recordSite: async (entry) => { sites.push(entry); } });
+    const view: AdmissionView = Object.freeze({ registerVersion: SAVED_ACTIVE, modelScorecardInForce: false });
+    const api = buildApi({
+      application: { submit: async () => ({ run_ref: "11111111-1111-4111-8111-111111111111", status: "QUEUED" as const }), readRunAnswer: async () => null } as unknown as AskApplication,
+      sessions: { ...testSessionApplication([ANA]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN,
+      questionCheck: { check: async () => ({ outcome: "PASS" as const }) }, startStepKey: KEY, admissionView: async () => view, savedQuestions: service, askClarify
+    } as never);
+    await api.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = api.server.address() as AddressInfo;
+    const send = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: unknown) => api.inject({ method, url,
+      headers: testSessionHeaders(ANA, method !== "GET"), ...(payload === undefined ? {} : { payload: payload as never }) });
+    const kept = savedDocOf(signs, { menu: null, late: [] });
+    const made = await send("POST", BASE, { doc: { ...kept, reading: { ...kept.reading, end: "LEFT_EARLY" } } });
+    expect(made.statusCode, made.body).toBe(201);
+    const id = made.json<{ id: string }>().id;
+    /** The page asks, and closes its connection while the AI writes. */
+    const askAndLeave = async (): Promise<void> => {
+      const body = JSON.stringify({ question_line: SAVED_Q });
+      const page = httpRequest({ host: "127.0.0.1", port, method: "POST", path: "/v1/asks/clarify",
+        headers: { ...testSessionHeaders(ANA, true), "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) } });
+      page.on("error", () => undefined);
+      page.end(body);
+      await sent;
+      page.destroy();
+      await new Promise((done) => setTimeout(done, 50));
+    };
+    return { api, send, id, signs, askAndLeave, answer, persons, sites };
+  }
+
+  it("the kept question is still there: it takes the answer, and the person pays for it once", async () => {
+    const s = await site();
+    try {
+      await s.askAndLeave();
+      s.answer();
+      await vi.waitFor(() => { expect(s.persons).toHaveLength(1); });
+      expect(s.sites).toEqual([]);
+      expect(s.persons[0]).toMatchObject({ ownerRef: ANA.authenticated.ownerRef, inputTokens: 700, outputTokens: 90 });
+      const read = (await s.send("GET", `${BASE}/${s.id}`)).json<{ doc: SavedQuestionDoc }>();
+      expect(read.doc.reading.clarify).toMatchObject({ source: "AI", purpose: REPLY.purpose });
+    } finally {
+      await s.api.close();
+    }
+  });
+
+  it.each(["the debate was started at 20 seconds", "the words were changed", "the question was deleted"])(
+    "%s and the answer comes at 40: the person's quota at 0, the site's record at 1", async (what) => {
+      const s = await site();
+      try {
+        await s.askAndLeave();
+        if (what === "the debate was started at 20 seconds") {
+          const ask: AskRequest = { question_line: SAVED_Q, risk_tier: "casual", tier_source: "ASKER", tier_provenance_ref: "asker:start", composition_budget_tier: "low",
+            depth_params: { depth: 1 }, decision_scope: "start from a saved question", as_of: "2026-12-24T00:00:00.000Z", steering_presets: [], plan_tier: "premium",
+            steering_annotations: [], purpose_lines: { answers: [{ question: "Until when?", answer: "Until 2050" }] } };
+          const started = await s.send("POST", "/v1/asks", { ...ask, saved_question_id: s.id });
+          expect(started.statusCode, started.body).toBe(202);
+        } else if (what === "the words were changed") {
+          const other = savedDocOf(s.signs, { readLine: SAVED_OTHER_Q, check: { questionLine: SAVED_OTHER_Q }, menu: null, late: [] });
+          const saved = await s.send("PUT", `${BASE}/${s.id}`, { revision: 1, doc: { ...other, reading: { ...other.reading, end: "LEFT_EARLY" } } });
+          expect(saved.statusCode, saved.body).toBe(200);
+        } else {
+          const gone = await s.send("DELETE", `${BASE}/${s.id}`);
+          expect(gone.statusCode, gone.body).toBeLessThan(300);
+        }
+        s.answer();
+        await vi.waitFor(() => { expect(s.persons.length + s.sites.length).toBe(1); });
+        expect(s.persons).toEqual([]);
+        expect(s.sites).toEqual([expect.objectContaining({ providerRef: "language-check:anthropic:claude-haiku-5-5", inputTokens: 700, outputTokens: 90 })]);
+        if (what === "the words were changed") {
+          expect((await s.send("GET", `${BASE}/${s.id}`)).json<{ doc: SavedQuestionDoc }>().doc.reading.clarify).toBeNull();
+        }
+      } finally {
+        await s.api.close();
+      }
+    });
 });

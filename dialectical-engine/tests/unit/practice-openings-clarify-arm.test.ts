@@ -342,9 +342,9 @@ describe("practice openings, arm Q: the summary, the proposal and the verdict (m
   });
 
   it("the proposal: the usual top (p90 up to the next 500 ms), the server's bound (up to the next 5 s) and the page's wait (2 s past it)", () => {
-    expect(clarifyWaitProposal({ p90Ms: 4_200, maxMs: 9_800 })).toEqual({ usualTopMs: 4_500, serverBoundMs: 10_000, pageWaitMs: 12_000 });
-    expect(clarifyWaitProposal({ p90Ms: 7_600, maxMs: 7_900 })).toEqual({ usualTopMs: 8_000, serverBoundMs: 15_000, pageWaitMs: 17_000 });
-    expect(clarifyWaitProposal({ p90Ms: 1_000, maxMs: 2_000 })).toEqual({ usualTopMs: 1_000, serverBoundMs: 10_000, pageWaitMs: 12_000 });
+    expect(clarifyWaitProposal({ p90Ms: 4_200, maxMs: 9_800 })).toEqual({ usualTopMs: 4_500, serverBoundMs: 120_000, pageWaitMs: 122_000 });
+    expect(clarifyWaitProposal({ p90Ms: 7_600, maxMs: 7_900 })).toEqual({ usualTopMs: 8_000, serverBoundMs: 120_000, pageWaitMs: 122_000 });
+    expect(clarifyWaitProposal({ p90Ms: 1_000, maxMs: 2_000 })).toEqual({ usualTopMs: 1_000, serverBoundMs: 120_000, pageWaitMs: 122_000 });
     for (const bad of [{ p90Ms: Number.NaN, maxMs: 1_000 }, { p90Ms: 1_000, maxMs: -1 }]) {
       expect(() => clarifyWaitProposal(bad)).toThrow("PRACTICE_CLARIFY_TIMES_INVALID");
     }

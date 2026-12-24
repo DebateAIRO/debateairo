@@ -22,7 +22,7 @@ function heldGateway() {
   const waiting: ((text: string) => void)[] = [];
   const charges: AskClarifyChargeEntry[] = [];
   let ids = 0;
-  const port = createAskClarify({ limits: ASK_LIMITS,
+  const port = createAskClarify({ recordSite: async () => undefined, limits: ASK_LIMITS,
     transportFor: (onUsage) => async ({ packet }) => {
       packets.push(packet);
       const text = await new Promise<string>((resolve) => { waiting.push(resolve); });
