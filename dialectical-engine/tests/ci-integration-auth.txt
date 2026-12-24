@@ -412,7 +412,7 @@ tests/integration/public-dig-end-game.test.ts
 # left, then continued; and the digs that move it on. About 95, 50, 16, 20 and 40 s alone on the Mac.
 tests/integration/v2-paths-run.test.ts
 tests/integration/v2-paths-dig-run.test.ts
-# What each arguing AI of such a debate is asked, round by round, on the same stand-ins: about 40 s alone on the Mac.
+# What each arguing AI of such a debate is asked, round by round, and each judge, on the same stand-ins: about 50 s alone on the Mac.
 tests/integration/answer-legs-run.test.ts
 tests/integration/one-company-result-door.test.ts
 tests/integration/one-company-run.test.ts
