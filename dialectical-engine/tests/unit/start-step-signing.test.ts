@@ -273,7 +273,7 @@ describe("the start step's signed references (spec 2026-11-03 §4.1)", () => {
       const moved = picks.map((pick) => ({ ...pick, pick_no: pick.pick_no - 1 }));
       expect(startPickTextsHash([...moved].reverse())).toBe(startPickTextsHash(picks));
       expect(startPickTextsHash([picks[0]!, { ...picks[1]!, question: "Something else?" }])).not.toBe(startPickTextsHash(picks));
-      for (const none of [members, [picks[0]!], [picks[0]!, members[1]]]) expect(startPickTextsHash(none)).toBeNull();
+      for (const none of [members, [picks[0]!], [picks[0]!, members[1]], [picks[0]!, { ...picks[1]!, title: "A title of its own" }]]) expect(startPickTextsHash(none)).toBeNull();
       const dig = { ownerScope: BINDING.ownerScope, context: { kind: "DIG", parentRunId: "4c7b1a64-8f2e-4d55-9a3b-0e6f2d1c9b77" } as const, ...words };
       const ref = signStartCombine(key, { ...dig, membersHash: startMembersHash(picks), pickTextsHash: startPickTextsHash(picks) });
       expect(payloadOf(ref)).toMatchObject({ k: startPickTextsHash(picks) });

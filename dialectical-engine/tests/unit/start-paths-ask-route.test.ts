@@ -25,7 +25,7 @@ import {
   signBriefCandidatePaths, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, wholeQuestionCheckText, type AskStartHandOver
 } from "../../apps/api/src/start-paths-at-ask.js";
 import {
-  newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startTryRefOfCheck
+  newStartStepKey, signStartCheck, signStartCombine, signStartList, signStartMenu, startDigTryRefOf, startMembersHash, startPickTextsHash, startPublicDigContextOf, startTryRefOfCheck
 } from "../../apps/api/src/start-step/signing.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
@@ -653,6 +653,25 @@ describe("Task 36b: a public dig's picks become its paths where the step runs, a
     expect((await mixed.post(joined([PICKS[1]!, second]))).statusCode).toBe(202);
     expect(handOverOf(mixed).verified!.paths[0]!.author).toBe("PERSON_EDITED");
     await mixed.api.close();
+  });
+
+  it("(a4) joined words the AI wrote for two offered picks are the AIs'; written from a request that gave a card a title of its own, they are the person's, and judged", async () => {
+    const second = { kind: "NEEDS_MORE_WEB" as const, suggestion_id: "sg-2", place: "path:pos-1", text: "Can the grid carry the power?" };
+    const picks = [PICKS[1]!, second];
+    const words = { title: "Who is to blame", question: "Is Dan Popescu of 5 Oak Street to blame for the late years?" };
+    const press = async (title: string | null) => {
+      const h = apiOver({ dig: true, publicTree: true, offered: { ...SUGGESTED, "sg-2": second.text } });
+      const members = picks.map((pick, at) => ({ viewpoint_id: null, pick_no: at + 2, title: at === 0 ? title : null, question: pick.text }));
+      const combine_ref = signStartCombine(KEY, { ownerScope: SCOPE, context: startPublicDigContextOf(KEY, { ownerScope: SCOPE, parentRunId: PUBLIC_PARENT_RUN_ID }), ...words,
+        membersHash: startMembersHash(members), pickTextsHash: startPickTextsHash(members) });
+      expect((await h.post({ ...publicAsk(picks), start_paths: { source: "DIG_PICKS", width: 1, chosen_by: "PERSON",
+        paths: [{ ...words, members: [{ pick_no: 1 }, { pick_no: 2 }], combine_ref }] } })).statusCode).toBe(202);
+      const judged = (h.typed[0] as Readonly<{ typed: readonly Readonly<{ text: string }>[] }>).typed.some((one) => one.text.includes(words.question));
+      await h.api.close();
+      return [handOverOf(h).verified!.paths[0]!.author, judged];
+    };
+    expect(await press(null)).toEqual(["AI_COMBINED", false]);
+    expect(await press("Dan Popescu of 5 Oak Street is to blame")).toEqual(["PERSON_EDITED", true]);
   });
 
   it("(b) on a version without the switch: 202 and no hand-over (today's public dig; its level fifth)", async () => {
