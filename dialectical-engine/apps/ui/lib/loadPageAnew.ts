@@ -1,6 +1,6 @@
 import { clearPhoneCompletionDraft } from "./phoneCompletionDraftClear.js";
 import { pageIsForSigningIn } from "./pageAccount.js";
-import { askHistoryOf, stepOneAddress, withoutAskHistory } from "./v4/askHistory.js";
+import type { ASK_HISTORY_KEY, ASK_STEP_PARAM } from "./v4/askHistory.js";
 
 /** Loads this page again for whoever is signed in now, without the "Leave site?" that would speak of the other person's words. */
 export function loadPageAnew(): void {
@@ -13,13 +13,19 @@ type Places = Readonly<{ entries: () => readonly Readonly<{ sameDocument: boolea
 /** A move to another place of the same page is heard within this long, or the page is loaded with what was emptied so far. */
 const MOVE_LIMIT_MS = 500;
 
+/** The ask page's own names, held to its file's by their types: this file goes with every page, and that one's own code need not. */
+const ASK_ENTRY: typeof ASK_HISTORY_KEY = "v4ask";
+const ASK_STEP: typeof ASK_STEP_PARAM = "step";
+
 /** Empties the place this tab is at of a question's words and of the debate it became; the router's own part of it stays. */
 function emptyThisPlace(): void {
-  const { state } = window.history;
-  const held = askHistoryOf(state);
-  const address = held?.step === "read" ? stepOneAddress(window.location.pathname, window.location.search) : null;
+  const state: unknown = window.history.state;
+  if (typeof state !== "object" || state === null || !(ASK_ENTRY in state)) return;
+  const { [ASK_ENTRY]: _theirs, ...rest } = state;
+  const address = new URL(window.location.href);
+  address.searchParams.delete(ASK_STEP);
   // The browser's own function: the page's is stopped, and the router's would draw the page again.
-  History.prototype.replaceState.call(window.history, withoutAskHistory(state), "", address);
+  History.prototype.replaceState.call(window.history, rest, "", address);
 }
 
 /**
@@ -50,14 +56,16 @@ export async function loadPageForAnotherPerson(load: () => void = loadPageAnew):
   const here = places?.currentEntry?.index;
   if (places !== undefined && here !== undefined) {
     const listed = places.entries();
-    for (const way of [-1, 1]) {
+    const walk = async (way: number): Promise<void> => {
       let at: number = here;
       while (listed[at + way]?.sameDocument === true && await moveBy(way)) {
         at += way;
         emptyThisPlace();
       }
       if (at !== here) await moveBy(here - at);
-    }
+    };
+    await walk(-1);
+    await walk(1);
   }
   load();
 }
