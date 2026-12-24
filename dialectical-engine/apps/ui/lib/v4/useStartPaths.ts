@@ -526,15 +526,11 @@ function writingWith(plan: PathPlan, key: string, members: string): boolean {
   return path !== undefined && combineMembersKey(pathPlanCombineMembers(path)) === members;
 }
 
-/**
- * The server's reason as the card's one line: not offered here, the quota used up, too slow, the AIs that check the question busy (Start asks
- * the same check, so the line may not promise that Start works), or a passing fault.
- */
+/** The server's reason as the card's one line: not offered here, the quota used up, too slow, or a passing fault. */
 function noneLineOf(reason: StartStepNoneReason): StartNoneLine {
   if (reason === "OFF" || reason === "NOT_ASKED") return "NOT_OFFERED";
   if (reason === "POOL_EMPTY") return "QUOTA";
   if (reason === "DEADLINE") return "TOO_SLOW";
-  if (reason === "CHECK_UNAVAILABLE") return "BUSY";
   return "PASSING";
 }
 
@@ -1046,7 +1042,9 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       } else if (event.event === "none") {
         const current = readingRef.current;
         if (current === null || !WAITING.has(current.phase) || current.merging) return;
-        endNone(run, event.data.reason, noneLineOf(event.data.reason));
+        // At Next the question itself was not checked, and Start asks the same check: the AIs are busy, and the line may not promise that
+        // Start works. Once the paths were asked for, that check has passed, and the line is that of any passing fault.
+        endNone(run, event.data.reason, event.data.reason === "CHECK_UNAVAILABLE" && !current.listsAsked ? "BUSY" : noneLineOf(event.data.reason));
       } else if (event.event === "end") {
         if (event.data.reason === "LANGUAGE_CHOICE" || event.data.reason === "REFUSED") return;
         settleEnd(run, event.data.reason === "DRAINING" ? "DRAINING" : "NO_LISTS");
@@ -1449,8 +1447,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       }
       return;
     }
-    if (back && (readingRef.current?.phase === "STALE" || (readingRef.current?.phase === "NONE" && readingRef.current.noneLine === "BUSY"
-      && !readingRef.current.listsAsked))) stop();
+    if (back && (readingRef.current?.phase === "STALE" || (readingRef.current?.phase === "NONE" && readingRef.current.noneLine === "BUSY"))) stop();
     const going = runRef.current?.goOn ?? null;
     if (going !== null) {
       goOn(runRef.current!, going);

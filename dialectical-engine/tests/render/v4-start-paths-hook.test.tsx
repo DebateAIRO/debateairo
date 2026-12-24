@@ -414,10 +414,10 @@ describe("the check at Next, the lists at the press, the cut and the one merge",
   it("the question passed and its check with the answers could not be asked: Back then Next keeps the passed check, and \"Show me the paths\" asks again with it", async () => {
     await toReading();
     await emit(none("CHECK_UNAVAILABLE") as StartListsEvent, end("NONE") as StartListsEvent);
-    expect([card!.phase, card!.noneReason, card!.noneLine]).toEqual(["NONE", "CHECK_UNAVAILABLE", "BUSY"]);
+    expect([card!.phase, card!.noneReason, card!.noneLine]).toEqual(["NONE", "CHECK_UNAVAILABLE", "PASSING"]);
     await rerender({ active: false });
     await rerender({ active: true });
-    expect([server.checks.length, server.lists.length, card!.phase, card!.noneLine]).toEqual([1, 1, "NONE", "BUSY"]);
+    expect([server.checks.length, server.lists.length, card!.phase, card!.noneLine]).toEqual([1, 1, "NONE", "PASSING"]);
     await requestLists();
     expect([server.checks.length, server.lists.length, card!.phase]).toEqual([1, 2, "READING"]);
     expect(lastLists().input).toEqual(LISTS_INPUT);
