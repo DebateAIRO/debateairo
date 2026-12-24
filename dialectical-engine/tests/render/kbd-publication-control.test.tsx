@@ -8,6 +8,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PublicationControl } from "../../apps/ui/components/PublicationControl.js";
 import pub from "../../apps/ui/messages/en/public.json" with { type: "json" };
+import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
+import { deleteEndingsOf } from "../../apps/ui/lib/v4/deleteEndings.js";
 
 const runId = "11111111-1111-4111-8111-111111111111";
 const methods = { methods: [], recovery_codes_remaining: 0, available_step_up_methods: ["password_totp"], step_up_providers: [] };
@@ -17,6 +19,7 @@ const client = (overrides: Record<string, unknown> = {}) => ({
   readPublicationReview: vi.fn(async () => ({ flagged: false, state: "NONE", categories: [], asks_used: 0, may_ask: false, refusal: null })),
   publishRun: vi.fn(async () => ({ state: "PUBLISHED" as const, public_ref: "22222222-2222-4222-8222-222222222222" })),
   deletePrivateDebate: vi.fn(async () => ({ status: "CLEANED" as const })),
+  readDebateDeletion: vi.fn(async () => ({ state: "MARKED" as const, asked_at: "2026-12-24T09:00:00.000Z" })),
   authMethods: vi.fn(async () => methods),
   stepUp: vi.fn(async (_password: string, _code: string, authorization: Record<string, string>) => ({
     status: "step_up_complete", csrf_token: "c".repeat(43),
@@ -126,12 +129,13 @@ describe("publishing", () => {
 
 describe("deleting a private debate", () => {
   it.each([
-    ["DIG_NOT_DELETABLE", "notDeletable"],
-    ["DELETE_NOT_CHECKED", "notChecked"]
-  ] as const)("a delete the server refuses with %s ends with the page's plain sentence: nothing was deleted (migration 0248)", async (code, ending) => {
+    ["DIG_NOT_DELETABLE", 409, "notOffered"],
+    ["DEBATE_MUST_BE_PRIVATE", 409, "wentPublic"],
+    ["ACCOUNT_ERASURE_UNAVAILABLE", 503, "switchedOff"]
+  ] as const)("a delete the server refuses with %s ends with the debate page's plain sentence", async (code, status, ending) => {
     const { ContractHttpError } = await import("@debateai/contract");
-    const endings = { notDeletable: "This debate cannot be deleted here. Nothing was deleted.", notChecked: "We could not check the debate just now, so nothing was deleted. Try again in a moment." };
-    const api = client({ deletePrivateDebate: vi.fn(async () => { throw new ContractHttpError("HTTP_ERROR" as never, 409, "x", code); }) });
+    const endings = deleteEndingsOf(v4);
+    const api = client({ deletePrivateDebate: vi.fn(async () => { throw new ContractHttpError("HTTP_ERROR" as never, status, "x", code); }) });
     const host = document.createElement("div"); document.body.append(host); root = createRoot(host);
     await act(async () => { root!.render(<PublicationControl runId={runId} client={api as never} catalog={pub} deleteEndings={endings}/>); }); await settle();
     await press(button(pub["public.publication.deletePrivateEllipsis"]));

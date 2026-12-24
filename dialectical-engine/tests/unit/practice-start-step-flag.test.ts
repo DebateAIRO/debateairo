@@ -366,7 +366,8 @@ describe("Task 91b: the practice composes the step before Start as main.ts does 
 
   it("the same createStartStep and createStartCharges members, a per-process key, and the step and its key handed out", () => {
     // `making` gives a call that ends after its Start to a person's debate; the practice's debate is nobody's month.
-    for (const [anchor, siteOnly] of [["const startStep = createStartStep({", []], ["charges: createStartCharges({", ["making"]]] as const) {
+    for (const [anchor, siteOnly] of [["const startStep = createStartStep({", []], ["charges: createStartCharges({", ["making"]],
+      ["createCheckCharges({", ["making"]]] as const) {
       expect([...objectAfter(PRACTICE_ASK, anchor), ...siteOnly].sort(), anchor).toEqual([...objectAfter(API_MAIN, anchor)].sort());
     }
     expect(flat(API_MAIN)).toContain("const startStepRoute = startStepRouteOf({ previewGate, writerPresent: preStartWriter });");
@@ -377,6 +378,7 @@ describe("Task 91b: the practice composes the step before Start as main.ts does 
       expect(flat(source)).toContain("record: (entry) => recordPreStartCharge(pool, entry),");
       expect(flat(source)).toContain("previewTargetChargePrice(previewGate !== undefined, target, providerTargetPrice(target))");
     }
+    expect(flat(PRACTICE_ASK)).toContain("record: (entry) => recordAskClarifyCharge(pool, entry),");
     // The server's own goes through the guard on a person's calls; the practice, one operator's run, straight through the guarded fetch.
     expect(flat(API_MAIN)).toContain("createStartTransport({ fetch: pressFetch, targets: declaredProviderTargets })");
     expect(flat(PRACTICE_ASK)).toContain("createStartTransport({ fetch: previewFetch, targets: declaredProviderTargets })");

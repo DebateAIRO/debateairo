@@ -3,7 +3,7 @@
 // counts one; none from two on, which leaves the last tries to a person's press; one more send at most; and what happens when the gate cannot
 // be read or is closed.
 import { readFile } from "node:fs/promises";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { STRUCTURE_REPAIR_CALL_SITE_PREFIX } from "@debateai/kernel";
 import {
   GATE_COUNT, PreviewGateUnsent, ProviderCallFailedError, previewModelRowForRef, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway
@@ -25,11 +25,27 @@ const RESULT = { content: "{}" } as unknown as ProviderCallResult;
 const CHECK = { callSiteKey: "JUDGE:review:n1" } as unknown as ProviderCallRequest;
 const RESCUE = { callSiteKey: `${STRUCTURE_REPAIR_CALL_SITE_PREFIX}JUDGE` } as unknown as ProviderCallRequest;
 const WRITING = { callSiteKey: "JUDGE" } as unknown as ProviderCallRequest;
+/**
+ * The test's own clock, which `passes` moves; the real gate keeps the same time. Between two steps everything the gate was asked is answered:
+ * it answers one question after another, and a call asks no more of it in a row than is waited for here. So nothing depends on how fast the machine is.
+ */
+const ownClock = (): { passes(milliseconds: number): Promise<void> } => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  return { passes: async (milliseconds) => {
+    for (let at = 0; at <= milliseconds; at += 10) {
+      if (at > 0) await vi.advanceTimersByTimeAsync(10);
+      for (let one = 0; one < 6; one += 1) {
+        await gates.figures("deepinfra");
+        await new Promise((resolve) => { setImmediate(resolve); });
+      }
+    }
+  } };
+};
 const settled = () => new Promise((resolve) => { setTimeout(resolve, 1_150); });
 type ReadGate = (gate: string) => Promise<ReturnType<typeof gateStateFor>>;
 
 let gates: ReturnType<typeof realGates>;
-afterEach(() => { gates?.close(); });
+afterEach(() => { vi.useRealTimers(); gates?.close(); });
 
 /** `faster`: how many of the rule's seconds pass in one of ours; the settling second is always a real one, so under 50 the rule's minute outlasts it. `newsAfter`: how long the runner hears later of what its gate counted. */
 function world(over: { down?: boolean; faster?: number; readGate?: ReadGate; newsAfter?: number; sleep?: (ms: number) => Promise<void>; stays?: (runId: string) => Promise<boolean>; now?: () => number } = {}) {
@@ -87,14 +103,15 @@ describe("a gate that counts nothing", () => {
     expect([sent.length, sent.filter((request) => request.undeliveredOnce === true).length, sent.at(-1) === WRITING, waits]).toEqual([13, 12, true, []]);
   });
 
-  it("its company goes away under twelve checks at once, the news of it late: one is lost, and the others wait for its try", async () => {
-    const { ask, most, sent } = world({ down: true, newsAfter: 200, faster: 0.001 });
+  // The next check leaves a quarter of a second after the one before: news that takes longer finds it gone too, and no third one follows.
+  it.each([[200, 1], [240, 1], [260, 2], [400, 2]])("its company goes away under twelve checks at once, the news of it %i ms late: %i lost, and the others wait for a try", async (newsAfter, lostThen) => {
+    const { passes } = ownClock();
+    const { ask, most, sent } = world({ down: true, newsAfter, faster: 0.001 });
     const ends = Promise.all(Array.from({ length: 12 }, () => ask()));
-    await settled();
-    await settled();
-    expect([sent.length, most()]).toEqual([1, 1]);
+    await passes(2_500);
+    expect([sent.length, most()]).toEqual([lostThen, lostThen]);
     void ends;
-  });
+  }, 60_000);
 });
 
 describe("a debate its person deleted", () => {
@@ -223,9 +240,10 @@ describe("a company that cannot be reached", () => {
     expect([await ask(RESCUE), sent.length]).toEqual(["NOT_SENT", 4]);
   }, 30_000);
 
-  it("a gate that counts four is brought back by an answered call that writes: checks leave again", async () => {
+  it("a gate that counts three is brought back by an answered call that writes: checks leave again", async () => {
     const { ask, sent } = world();
-    await gates.alreadyAt("deepinfra", MODEL, 4);
+    // At four the gate lets only its own call go.
+    await gates.alreadyAt("deepinfra", MODEL, 3);
     expect([await ask(), sent.length]).toEqual(["NOT_SENT", 0]);
     expect(await ask(WRITING)).toBe("ANSWERED");
     await settled();

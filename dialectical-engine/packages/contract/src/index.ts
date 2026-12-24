@@ -68,7 +68,8 @@ import { PrivateCopyStartRefusedSchema, OwnPrivateCopySchema, PrivateCopyDeleteR
   WEB_CONTRACT_LIMITS, AnswerDigSchema, AnswerPathRewritesSchema, DigTooDeepSchema, DigPicksOnePathSchema, DigFreePicksMaxSchema, MonthPauseSchema, PathRewriteSchema,
   PathRewritesSchema, PointOfViewVerdictSchema, RoomNewStartsSchema, RunContinueRefusedSchema, RunContinueRequestSchema,
   RunCancelRequestSchema, RunCancelledSchema, RunContinuedSchema, RunNotCancelledSchema, RunNotContinuedSchema, UsageBorrowSchema, UsageBorrowsSchema,
-  OwnPublicVotesSchema, OwnPublicDebateSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema, OwnerPublicChangesSchema } from "./web.js";
+  OtherCompanyCheckedSchema, OwnPublicVotesSchema, OwnPublicDebateSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema, OwnerPublicChangesSchema,
+  PublicCardsFields } from "./web.js";
 export * from "./web.js";
 // What a dig gave back: its result word (decided by code), what it settled and what it left open, and what would change the answer now.
 import { DugCardsSchema, OpenNowSchema } from "./dig-result.js";
@@ -358,7 +359,12 @@ export const AskRequestSchema = z.object({
   reads_typed_texts: z.literal(true).optional(),
   // The question's or the dig box's own id, the same its small calls before Start were sent with, so they are given to this debate. Read
   // only by that hand-over: never stored with the run.
-  before_start_id: BeforeStartIdSchema.optional()
+  before_start_id: BeforeStartIdSchema.optional(),
+  // The page can show a debate or dig that waits for AIs (`waits_for_ais`), last: when too few companies' AIs can be reached at Start, it
+  // waits in line and starts on its own. Absent (an older page): the ask is refused, as before. Never stored with the run.
+  may_wait: z.literal(true).optional(),
+  // The answer to the one-company notice that waits for the other companies' AIs instead of starting (`one_company_notice`).
+  wait_for_others: z.literal(true).optional()
   // V4 start step, Task 57f (the owner's 7 Nov answers): Task 57e's `again_of` (a new debate on what a failed question kept) is gone; the
   // same failed debate continues instead (POST /v1/runs/{id}/continue), and changed words are a new question, charged as new.
 }).strict();
@@ -383,6 +389,18 @@ export const SpendScopeSchema = z.enum(["SITE_DAY", "PERSON_DAY", "PERSON_WEEK",
  * tests/unit/b6a-waiting-projection.test.ts reads both.
  */
 export const WaitsForSchema = z.enum(["OWN_DEBATES"]);
+/**
+ * A waiting debate or dig waits for AIs: too few companies' could be reached (BUSY), or one company's could and its person chose to wait
+ * for the others (ONE_COMPANY). No moment can be told for its start: `waits_until` is then only the next look at the line, never shown.
+ */
+export const WaitsForAisSchema = z.enum(["BUSY", "ONE_COMPANY"]);
+export type WaitsForAis = z.infer<typeof WaitsForAisSchema>;
+
+/**
+ * On a debate's own read (`?reads_ais_wait=1`): the page reads `waits_for_ais`. A page from before that member reads the answer strictly and
+ * could not show the debate at all, so without it the member is left out.
+ */
+export const READS_AIS_WAIT_QUERY = "reads_ais_wait" as const;
 const PERSON_SCOPES: ReadonlySet<string> = new Set(["PERSON_DAY", "PERSON_WEEK", "PERSON_MONTH", "PERSON_GRANT"]);
 
 /**
@@ -432,7 +450,9 @@ export const AskAcceptedSchema = z.object({
   // 0243: what the debate is expected to take of the person's month, as stored with its hold or its place in line (the shares as shown
   // before Start, RunQuotaExpectedSchema). A room read before it may have measured the kind otherwise; from Start on the page shows this
   // stored figure (and GET /v1/runs/:id `quota_expected`, the same row). Absent where none was stored or none is shown.
-  quota_expected: RunQuotaExpectedSchema.optional()
+  quota_expected: RunQuotaExpectedSchema.optional(),
+  // Only on a WAITING answer to an ask that said it can show it (`may_wait`, `wait_for_others`), last.
+  waits_for_ais: WaitsForAisSchema.optional()
 }).strict().superRefine((accepted, context) => {
   const waiting = accepted.status === "WAITING";
   if (waiting !== (accepted.waits_until !== undefined) || waiting !== (accepted.waiting_scope !== undefined)) {
@@ -443,6 +463,9 @@ export const AskAcceptedSchema = z.object({
   }
   if (accepted.waits_for !== undefined && (!waiting || !PERSON_SCOPES.has(accepted.waiting_scope ?? ""))) {
     context.addIssue({ code: "custom", message: "waits_for names a WAITING answer's person scope only" });
+  }
+  if (accepted.waits_for_ais !== undefined && (!waiting || accepted.waits_for !== undefined)) {
+    context.addIssue({ code: "custom", path: ["waits_for_ais"], message: "only a WAITING answer that waits for nothing else waits for AIs" });
   }
   // A dig is public or kept private, never both: nothing of a private one reads as a public dig.
   if ([accepted.on_private_copy !== undefined, accepted.private_copy_not_joined === true, accepted.public_dig_not_joined === true].filter(Boolean).length > 1) {
@@ -1208,6 +1231,8 @@ export const RunProjectionSchema = z.object({
   // the run's receipt at each read, never stored with the read. Absent: AIs from several companies, as on every debate so far, so
   // an older reader still parses.
   one_company: z.literal(true).optional(),
+  // Only beside `one_company`: an AI of another company has checked something in it (./web.ts). Absent: none has.
+  other_company_checked: OtherCompanyCheckedSchema.optional(),
   // V4 start step, Task 57c (the owner's 5 Nov answer Q20 A and its follow-up), last: whether a FAILED debate used any of the person's
   // quota. NONE: nothing was taken (its path-list charge was given back, 0165, and nothing else ran); SOME: some was. Absent on every
   // other run, and where the server cannot say, so an older reader still parses.
@@ -1223,7 +1248,8 @@ export const RunProjectionSchema = z.object({
   // continuable but two continues of it already failed again, so Continue is no longer offered and the page says it keeps failing. Never
   // beside `continuable`; absent for any other reason it cannot continue.
   keeps_failing: z.literal(true).optional(),
-  // Migration 0257, last: with `keeps_failing` only, true when its person ticked "Email me when it has finished" and the email waits.
+  // Migration 0257, last: with `keeps_failing`, or while it waits for AIs (0300), true when its person ticked "Email me when it has finished"
+  // and the email waits.
   finished_mail: z.literal(true).optional(),
   // Migration 0261, last: true when the team ended this FAILED debate or dig (or it ended by itself): it can never go on, and the site took
   // over its AI calls. Never beside `continuable`, `keeps_failing` or `finished_mail`.
@@ -1245,7 +1271,9 @@ export const RunProjectionSchema = z.object({
   // UX review finding 24 (design C at the foot of every page, 14 Dec 2026), while it runs, read by its owner, last: when it is usually
   // ready, a clock time: its first AI call plus the high minutes of how long five or more finished debates of its kind took (0270, 0274).
   // Measured, never guessed: absent before its first call, while too few of its kind finished, once it ended, and to anyone else.
-  ready_by: z.iso.datetime().optional()
+  ready_by: z.iso.datetime().optional(),
+  // A WAITING debate or dig that waits for AIs, last; absent for every other wait, so an older reader still parses.
+  waits_for_ais: WaitsForAisSchema.optional()
 }).strict().superRefine((run, context) => {
   if (run.answer_step !== undefined && (run.state === "SETTLED" || run.state === "FAILED"
     || run.branches === undefined || run.branches.paths.some((path) => path.state === "LOOKING"))) {
@@ -1275,8 +1303,8 @@ export const RunProjectionSchema = z.object({
   if (run.continuable !== undefined && run.state !== "FAILED") {
     context.addIssue({ code: "custom", path: ["continuable"], message: "only a failed debate continues where it stopped" });
   }
-  if (run.finished_mail !== undefined && run.keeps_failing === undefined) {
-    context.addIssue({ code: "custom", path: ["finished_mail"], message: "only a debate that keeps failing has the email tick" });
+  if (run.finished_mail !== undefined && run.keeps_failing === undefined && run.waits_for_ais === undefined) {
+    context.addIssue({ code: "custom", path: ["finished_mail"], message: "only a debate that keeps failing or waits for AIs has the email tick" });
   }
   if (run.ended !== undefined && (run.state !== "FAILED" || run.continuable !== undefined || run.keeps_failing !== undefined
     || run.finished_mail !== undefined)) {
@@ -1290,6 +1318,9 @@ export const RunProjectionSchema = z.object({
   }
   if (run.waits_for !== undefined && run.waits_for !== null && run.state !== "WAITING") {
     context.addIssue({ code: "custom", message: "only a WAITING run waits for anything" });
+  }
+  if (run.waits_for_ais !== undefined && (run.state !== "WAITING" || (run.waits_for !== undefined && run.waits_for !== null))) {
+    context.addIssue({ code: "custom", path: ["waits_for_ais"], message: "only a WAITING run that waits for nothing else waits for AIs" });
   }
   if ((run.state === "FAILED") !== (run.terminal_reason !== null)) {
     context.addIssue({
@@ -1792,6 +1823,16 @@ export const PrivateDebateErasureRequestSchema = z.object({
 export const PrivateDebateErasureStatusSchema = z.object({
   status:z.enum(["CLEANED","PENDING"])
 }).strict();
+/**
+ * GET /v1/debates/{id}/deletion: how far a debate's own deletion is, for its owner. MARKING: part of it is still in use. MARKED: nobody can
+ * read any of it, and its keys are being destroyed. DONE: it is gone. WENT_PUBLIC: it was public by the time of its turn, so nothing was
+ * deleted. A debate nobody asked to delete, or somebody else's: 404.
+ */
+export const DebateDeletionSchema = z.object({
+  state: z.enum(["MARKING", "MARKED", "DONE", "WENT_PUBLIC"]),
+  asked_at: z.iso.datetime()
+}).strict();
+export type DebateDeletion = z.infer<typeof DebateDeletionSchema>;
 export const LegacyRunClaimRequestSchema = z.object({
   legacy_token:z.string().min(1).max(1024)
 }).strict();
@@ -1968,7 +2009,10 @@ export const PublicDebateSummarySchema = z.object({
   // The debate itself ran on the AIs of one company (the page's own `PublicDebate.one_company`, from the same receipt), whoever wrote the
   // answer shown now: the row then says no "sure" made from the count of its points. Last and optional: absent otherwise, and from an
   // earlier API.
-  one_company: z.literal(true).optional()
+  one_company: z.literal(true).optional(),
+  // No AI could check the answer the page shows now (the page's own `PublicDebate.answer_unchecked`): the row's label is capped and nothing
+  // on it says how sure the answer is. Last and optional: absent otherwise, and from an earlier API.
+  answer_unchecked: z.literal(true).optional()
 }).strict();
 export type PublicDebateSummary = z.infer<typeof PublicDebateSummarySchema>;
 
@@ -2392,6 +2436,10 @@ export const PublicDebateSchema = z.object({
   // each read from the debate's first run's receipt, never sealed in the snapshot, so every snapshot keeps its bytes. Absent: AIs
   // from several companies, as on every debate published so far.
   one_company: z.literal(true).optional(),
+  // Only beside `one_company`, and read as it is: an AI of another company has checked something in the debate (./web.ts).
+  other_company_checked: OtherCompanyCheckedSchema.optional(),
+  // Only on GET /v1/public/debates/{id}, for a page that says it reads them (./web.ts, "Cards under the main question").
+  ...PublicCardsFields,
   // The newest report was asked for before a change that reached the page since: the report no longer covers the whole debate. Worked
   // out by the API at each read from the times of the page's copies, never sealed in the snapshot. Absent: no report, or none older.
   report_older: z.literal(true).optional(),
@@ -2412,7 +2460,10 @@ export const PublicDebateSchema = z.object({
   end_game: z.union([EndGameSchema, CorrectedEndGameSchema]).optional(),
   // Right after it: the page has no end game to say it, and still says that the answer is no professional advice. Worked out at each read,
   // never stored in a copy, and never beside `end_game`, whose own `harm` says it.
-  advice_line: z.literal(true).optional()
+  advice_line: z.literal(true).optional(),
+  // No AI could check the answer the page shows now (the `unchecked` mark of that version's end game), whether or not the page may still
+  // serve that end game: the page says so, and never how sure the answer is. Worked out at each read, never stored in a copy.
+  answer_unchecked: z.literal(true).optional()
 }).strict();
 export type PublicDebate = z.infer<typeof PublicDebateSchema>;
 
@@ -2759,6 +2810,8 @@ export const contractInventory = Object.freeze({
     "PUT /v1/account/saved-questions/{id}",
     "GET /v1/account/saved-questions/{id}",
     "DELETE /v1/account/saved-questions/{id}",
+    // Undo of that Delete, while its few seconds run.
+    "POST /v1/account/saved-questions/{id}/keep",
     "GET /v1/account/legal-status",
     // 0157 (DSA Art 17; D1): the person's own statements of reasons.
     "GET /v1/account/moderation-statements",
@@ -2777,6 +2830,7 @@ export const contractInventory = Object.freeze({
     "POST /v1/account/email/change/confirm",
     "POST /v1/account/email/change/cancel",
     "DELETE /v1/debates/{id}",
+    "GET /v1/debates/{id}/deletion",
     "GET /v1/public/debates",
     "GET /v1/public/debates/{id}",
     // Addition D24: the companies the declared provider targets reach, for the "AI providers" page.
@@ -2913,7 +2967,7 @@ export const contractInventory = Object.freeze({
     PublishDebateRequestSchema,
     AccountErasureScheduleRequestSchema,AccountErasureStatusSchema,
     AccountErasureCancelRequestSchema,AccountErasureCancelledSchema,PrivateDebateErasureRequestSchema,
-    PrivateDebateErasureStatusSchema,LegacyRunClaimRequestSchema,LegacyRunClaimResultSchema,
+    PrivateDebateErasureStatusSchema,DebateDeletionSchema,LegacyRunClaimRequestSchema,LegacyRunClaimResultSchema,
     AccountPhoneProfileSchema,PhoneProfileRevealRequestSchema,PhoneProfileRevealSchema,PhoneProfileUpdateRequestSchema,
     RecoveryEmailSettingsSchema,RecoveryEmailRequestSchema,RecoveryEmailRemoveRequestSchema,
     AccountEmailSchema,EmailChangeRequestSchema,EmailChangePendingSchema,EmailChangeLinkRequestSchema,

@@ -193,6 +193,14 @@ describe("submit with the question-language step (question-language spec 2026-10
     expect(Object.keys(started[0]!.askContract!)).toEqual(TODAYS_ASK_CONTRACT_KEYS);
   });
 
+  it("the bill Start hands over goes to the decider, so its call counts on the person's quota; none when Next decided already", async () => {
+    const decide = vi.fn(async () => LOCK);
+    const { application } = arrangeWith({ policy: true, port: { decide } });
+    const languageBill = { count: async () => undefined };
+    await application.submit(ask({ site_language: "ro" }), serverSession, serverPrincipal, undefined, { languageBill });
+    expect(decide).toHaveBeenCalledWith(expect.objectContaining({ bill: languageBill }));
+  });
+
   it("the row present: the lock's code and name are the run's, and the record joins the ask contract", async () => {
     const decide = vi.fn(async () => LOCK);
     const { application, started } = arrangeWith({ policy: true, port: { decide } });

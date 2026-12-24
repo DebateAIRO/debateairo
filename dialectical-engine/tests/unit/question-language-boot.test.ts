@@ -10,6 +10,7 @@
  *   local mode                       → NO transport, reason LOCAL_MODE;
  *   the row's fastCheck: null        → NO transport, reason POLICY_OFF.
  */
+import type { CheckSend } from "../../apps/api/src/check-charge.js";
 import { readFile } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ANTHROPIC_MESSAGES_BASE_URL, ANTHROPIC_MESSAGES_PATH, PREVIEW_ANTHROPIC_MESSAGES_URL } from "@debateai/providers";
@@ -324,6 +325,27 @@ describe("the question-language boot (question-language spec 2026-10-13)", () =>
     expect(headerNames).not.toContain("x-api-key");
     expect(headerNames).not.toContain("authorization");
     expect(global).not.toHaveBeenCalled();
+  });
+
+  it("with a person's bill: the vendor's own counts, once, at the price the site records; a gate that failed counts for nobody", async () => {
+    const answer = async () => new Response(JSON.stringify({ id: "msg_1", type: "message", role: "assistant", model: "claude-haiku-5-5",
+      content: [{ type: "text", text: '{"main_language":"ro"}' }], stop_reason: "end_turn", usage: { input_tokens: 1300, output_tokens: 20 } }), { status: 200 });
+    const counted: CheckSend[] = [];
+    const bill = { count: async (send: CheckSend) => { counted.push(send); } };
+    const ask = { ask: askOf(MIX_Q, "ro"), ownerScope: "owner:a", fastCheckAllowed: true, bill };
+    const said = { provider: "anthropic", model: "claude-haiku-5-5", inputTokens: 1300, outputTokens: 20, chargeMicros: Math.ceil((1300 * 125_000 + 20 * 500_000) / 1_000_000) };
+    await (await compose(null, { kind: "PREVIEW", fetch: answer as unknown as typeof fetch })).decide(ask);
+    expect(counted).toEqual([said]);
+    await (await compose(null, { kind: "PREVIEW", fetch: recordingFetch().fetch })).decide(ask);
+    expect(counted).toHaveLength(1);
+    // Hosted: the person's row, and none of the site's beside it; the site's when the bill hands it back.
+    vi.stubGlobal("fetch", answer);
+    const deps = hostedDeps({});
+    const decider = await compose(null, await hostedQuestionLanguageRoute(deps.input));
+    await decider.decide(ask);
+    expect([counted, deps.records]).toEqual([[said, said], []]);
+    await decider.decide({ ...ask, bill: { count: async (_send: CheckSend, site: () => Promise<void>) => site() } });
+    expect(deps.records).toHaveLength(1);
   });
 
   it("the preview route: a failing gate is the fallback, never a refusal of the ask", async () => {

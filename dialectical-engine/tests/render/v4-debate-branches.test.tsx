@@ -71,7 +71,8 @@ const cardButton = (id: string): HTMLButtonElement =>
 /** The main question's "Where to dig from here", in the panel. */
 const whereToDig = (): HTMLElement => [...panel().querySelectorAll<HTMLElement>(".m4PanelSection")]
   .find((section) => flat(section.querySelector(".m4PanelH3")) === CATALOG["v4.panel.whereToDig"])!;
-const rowTitles = (section: HTMLElement): string[] => [...section.querySelectorAll(".m4PanelRowTitle")].map((title) => flat(title).replace(/^★ /u, ""));
+/** What the main question's list says above each card's words: a left-out path's title, or what the card is. */
+const cardTags = (section: HTMLElement): string[] => [...section.querySelectorAll("[data-pick-row] .pk-kind")].map((tag) => flat(tag));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -168,8 +169,8 @@ describe("the main question offers the left-out paths first (spec §2.5)", () =>
     await mountMap(1600, runId);
     expect(panel().classList.contains("m4Panel-root")).toBe(true);
     const section = whereToDig();
-    expect(rowTitles(section).slice(0, MORE_TITLES.length)).toEqual(MORE_TITLES);
-    const box = section.querySelector<HTMLInputElement>(".m4MorePick input[type=checkbox]")!;
+    expect(cardTags(section).slice(0, MORE_TITLES.length)).toEqual(MORE_TITLES);
+    const box = section.querySelector<HTMLInputElement>("[data-pick-box]")!;
     await click(box);
     expect(box.checked).toBe(true);
     await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
@@ -188,6 +189,8 @@ describe("the main question offers the left-out paths first (spec §2.5)", () =>
     await mountMap(1600, runId);
     const section = whereToDig();
     expect(section.querySelector(".m4MorePick")).toBeNull();
-    expect(rowTitles(section).some((title) => MORE_TITLES.includes(title))).toBe(false);
+    const titles = [...section.querySelectorAll(".m4PanelRowTitle")].map((title) => flat(title).replace(/^★ /u, ""));
+    expect(titles.length).toBeGreaterThan(0);
+    expect([...titles, ...cardTags(section)].filter((title) => MORE_TITLES.includes(title))).toEqual([]);
   });
 });

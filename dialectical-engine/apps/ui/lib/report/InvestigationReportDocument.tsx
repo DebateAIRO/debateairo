@@ -312,13 +312,15 @@ function Rows({ look, rows }: { look: Look; rows: readonly EndGameRow[] }): JSX.
   );
 }
 
-/** What was asked for, the warning, the title and what it builds on, the rows, then the site's lines on it; the corrected reasons last. */
+/** What was asked for, the warning, the line on one no AI could check, the title and what it builds on, the rows, then the site's lines on it; the corrected reasons last. */
 function EndGame({ look, game }: { look: Look; game: InvestigationReportPdfEndGame }): JSX.Element {
   return (
     <>
       <View wrap={false}>
         {game.askedFor === null ? null : <Words look={look} style={styles.resultAsked} text={game.askedFor} />}
         {game.warning === null ? null : <Warning look={look} text={game.warning} />}
+        {game.unchecked === undefined ? null : <Words look={look} style={[styles.note, { marginTop: 8 }]} text={game.unchecked} />}
+        {game.sameCompany === undefined ? null : <Words look={look} style={[styles.note, { marginTop: 8 }]} text={game.sameCompany} />}
         {game.title === null ? <View style={{ marginTop: 14 }} /> : <Words look={look} style={[styles.resultTitle, look.heading]} text={game.title} />}
         {game.basis === null ? null : <Words look={look} style={styles.resultLabel} text={game.basis} />}
       </View>
@@ -439,6 +441,7 @@ export function InvestigationReportDocument({ model }: { model: InvestigationRep
           </>
         ) : null}
         {model.adviceLine === null ? null : <Warning look={look} text={model.adviceLine} />}
+        {model.uncheckedLine === undefined ? null : <Words look={look} style={[styles.note, { marginTop: 8 }]} text={model.uncheckedLine} />}
 
         {/* Under the thing asked for, the story comes after the paths: its short answer and the graphics, the report's own text being above. */}
         {first && model.pointsTo.lead === null && model.graphics.length === 0 ? null : <Heading look={look} title={model.pointsTo.title} />}

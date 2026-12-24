@@ -28,7 +28,7 @@ import {
 import { useDigSeeds, V4DigSeedLeaves } from "./V4DigSeed";
 import { V4RewriteCardNote } from "./V4PathRewrite";
 import { DigResultWord } from "./V4DigGaveBack";
-import { SAME_COMPANY_MEANING_KEY } from "@/lib/v4/oneCompany";
+import { partSettledKey, SAME_COMPANY_MEANING_KEY } from "@/lib/v4/oneCompany";
 import { digViewResult } from "@/lib/v4/digResult";
 import { textLangOf } from "@/components/debateTextLang";
 import { V4PathDecides, V4PathSettledList } from "./V4EndGame";
@@ -337,7 +337,7 @@ export function pickClosed(question: V4OpenQuestion, picked: boolean, choice: V4
   Readonly<{ reason: PickRefusal | null }> | null {
   if (choice === undefined || picked) return null;
   if (!choice.canDig) return { reason: null };
-  const reason = choice.refusalFor(question.pathId);
+  const reason = choice.refusalFor(question.pathId, true);
   return reason === null ? null : { reason };
 }
 
@@ -489,7 +489,7 @@ function saidOutcome(outcome: DigOutcome | null, map: Readonly<{ oneCompany: boo
  */
 export function digNote(dig: DigView, catalog: MessageCatalog, locale?: string, oneCompany = false, answerOneCompany = false): string {
   if (dig.state === "FAILED") return t(catalog, "v4.rewrite.digCard.FAILED");
-  if (dig.state === "WAITING") return t(catalog, "v4.rewrite.digCard.WAITING");
+  if (dig.state === "WAITING") return t(catalog, dig.waitsForAis === undefined ? "v4.rewrite.digCard.WAITING" : "v4.rewrite.digCard.waitingForAis");
   if (dig.state === "RUNNING") {
     const pause = pauseOfDig(dig);
     if (pause === null) return t(catalog, "v4.rewrite.digCard.RUNNING");
@@ -738,7 +738,7 @@ export function V4PathCard(props: Readonly<{
         {looking ? (
           <>
             <span className="row g12 nowrap mp-stateRow m4MapNote">
-              <State kind={pulse ? "run" : "wait"}>{t(catalog, "v4.paths.looking")}</State>
+              <State kind={pulse ? "run" : "wait"}>{t(catalog, branch?.waits === true ? "v4.state.WAITING.noTime" : "v4.paths.looking")}</State>
               {dots === null ? null : <span className="mp-cbRoom mp-ptsRoom" aria-hidden="true" />}
             </span>
             <span className="mp-cFoot">
@@ -776,7 +776,7 @@ export function V4PathCard(props: Readonly<{
       {/* A list cannot stand inside a button: what the path settled is the card's second part. */}
       {decides === null || decides.settled.length === 0 ? null : (
         <div className="sm m4PathSettled">
-          <p className="b">{t(catalog, "v4.paths.partSettled")}</p>
+          <p className="b">{t(catalog, partSettledKey(path))}</p>
           <V4PathSettledList decides={decides} />
         </div>
       )}
@@ -985,8 +985,8 @@ export function DigCardWords(props: Readonly<{ dig: DigView; catalog: MessageCat
   const ground = digGround(dig);
   const paused = pauseOfDig(dig) !== null;
   const kind = dig.state === "FAILED" ? "bad" : paused || dig.state === "WAITING" ? "wait" : ground === "LOOKING" ? "run" : "done";
-  // The hook the old pulse carried: a dig that waits its turn, runs or rewrites its path; never a paused or failed one.
-  const pulse = !paused && (kind === "run" || (kind === "wait" && dig.state === "WAITING"));
+  // The hook the old pulse carried: a dig that waits its turn, runs or rewrites its path; never a paused or failed one, nor one that waits for its AIs.
+  const pulse = !paused && dig.waitsForAis === undefined && (kind === "run" || (kind === "wait" && dig.state === "WAITING"));
   return (
     <>
       <span className="sm mut">{label}</span>
@@ -1087,7 +1087,7 @@ function leavesOf(open: readonly V4OpenQuestion[], digs: readonly DigView[], pie
         kind: "dig",
         key: id,
         dig,
-        must: digGround(dig) === "LOOKING" || selectedId === id || pieces.changed.has(id)
+        must: digGround(dig) === "LOOKING" || dig.waitsForAis !== undefined || selectedId === id || pieces.changed.has(id)
           || focusedRow === `${id}@${groupRow}` || (focusedRow?.startsWith(`sprout:${dig.link.childRunId}:`) ?? false),
         cards: 1 + (digSprouts(dig).length > 0 ? 1 : 0)
       };
@@ -1405,7 +1405,7 @@ export function V4MapTree(props: MapPiecesProps) {
         <div className="mp-canvas m4MapCanvas" ref={treeRef} onKeyDown={keys.onKeyDown} onFocus={keys.onFocus}>
           <div className="mp-heads m4MapHeads" aria-hidden="true">
             <span className="sm mut">{props.questionHead ?? t(catalog, "v4.map.colQuestion")}</span>
-            {hasPaths ? <span className="sm mut">{t(catalog, run ? "v4.paths.running" : "v4.map.colPaths")}</span> : null}
+            {hasPaths ? <span className="sm mut">{t(catalog, map.paths.some((path) => path.branch?.waits === true) ? "v4.paths.yourPaths" : run ? "v4.paths.running" : "v4.map.colPaths")}</span> : null}
             {fold || run || !hasPaths ? null : <span className="sm mut">{t(catalog, "v4.map.colOpen")}</span>}
           </div>
           <div className="mp-tree m4MapBody">

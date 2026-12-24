@@ -14,14 +14,16 @@ import { setTeamAlarmSink, teamAlarm } from "@debateai/kernel";
 import { readRunTotals } from "@debateai/serve";
 import { MemoryPublicationKeyStore, PublicationCipher, hashToken, loadKek, type AuditContextHasher } from "../../packages/crypto/src/index.js";
 import {
-  configureContentEncryption, contentCipherFor, createTeamAlarmRowWriter, migrate, PostgresAccountErasureRepository, PostgresPathResultsRepository, PostgresPrivateRunErasureRepository, privateContentStays, PrivateRunErasureCoordinator, PostgresPublicationCheckRecordRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicationRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository,
+  configureContentEncryption, contentCipherFor, createTeamAlarmRowWriter, migrate, PostgresAccountErasureRepository, PostgresPathResultsRepository, PostgresPrivateRunErasureRepository, privateContentStays, PrivateRunErasureCoordinator, PostgresPublicationCheckRecordRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicationRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository, PostgresWorkAlarmRepository,
   PUBLISH_REQUEST_LIVE_MARKS, type Pool, type PublishRequestPress
 } from "@debateai/db";
 import { assertAccountErasureDatabaseRole } from "../../packages/db/src/account-erasure.js";
+import { PostgresDebateDeletionRepository } from "../../packages/db/src/debate-deletion.js";
 import { PostgresAccountErasureApplication } from "../../apps/api/src/account-erasure.js";
 import { PostgresLiveMarksRepository } from "../../apps/api/src/live/marks.js";
 import { PostgresPublicationApplication, type PublicEndGameReader } from "../../apps/api/src/publications.js";
 import { createPublicationContentCheck, PublicationJudgeFailure } from "../../apps/api/src/publication-check/check.js";
+import { WorkAlarms, workAlarmSource } from "../../apps/api/src/work-alarms.js";
 import { createPublishRequestSweep, publishRequestsOf } from "../../apps/api/src/publish-request.js";
 import { publishWaitsOf } from "../../apps/api/src/publish-wait.js";
 import { createPublishRequestTry, type PublishRequestTryDeps } from "../../apps/api/src/publish-request-try.js";
@@ -898,6 +900,30 @@ describe("0296: a check that never comes to an end", () => {
   }, 180_000);
 });
 
+describe("0296: Make public that waits too long is told to the team", () => {
+  it("a check that runs out of time at every try raises one alarm with its debate, and the site's own list of what it watches holds it", async () => {
+    const run = await askedRun("times-out");
+    await press(run);
+    const LATE = new PublicationJudgeFailure("JUDGE_DEADLINE");
+    for (let tries = 0; tries < 2; tries += 1) {
+      await due(run.runId);
+      expect((await sweep({ question: LATE, summary: LATE, arguments: LATE, reviews: LATE }, { only: run.runId })).outcomes).toEqual(["WAITING_FOR_AIS"]);
+      // Its first try was long ago; the later ones do not begin its wait again.
+      if (tries === 0) await seeded([["UPDATE identity.publish_request SET waiting_since=waiting_since - interval '11 minutes' WHERE run_id=$1", [run.runId]]]);
+    }
+    const requests = new PostgresPublishRequestRepository(request);
+    expect(await requests.readWaiting()).toMatchObject({ runId: run.runId });
+    const raised: unknown[] = [];
+    const alarms = new WorkAlarms({ repository: new PostgresWorkAlarmRepository(request), diagnosticOf: String, log: () => undefined,
+      raise: (...told) => { raised.push(told); }, sources: [workAlarmSource({ kind: "PUBLISH_WAITING", waiting: () => requests.readWaiting() })] });
+    await alarms.pass();
+    await alarms.pass();
+    expect(raised).toEqual([["WORK_WAITS_TOO_LONG", expect.objectContaining({ code: "PUBLISH_WAITING", level: "TEN_MINUTES", runId: run.runId })]]);
+    expect(await readFile(new URL("../../apps/api/src/main.ts", import.meta.url), "utf8"))
+      .toContain('workAlarmSource({ kind: "PUBLISH_WAITING", waiting: () => publishRequestRows.readWaiting() })');
+  }, 180_000);
+});
+
 describe("0296: what the debate must still be when the AIs have read it", () => {
   it("no result from the end-of-debate check: it waits, private, and the other check is not begun", async () => {
     const run = await askedRun("no-end-check");
@@ -1134,6 +1160,49 @@ describe("0296: beside the release before, the deletion, the pages and the login
     expect(await publicOf(deleted.runId)).toEqual({ snapshots: 0, events: [] });
     expect((await database.pool.query("SELECT 1 FROM serve.publication_check_record WHERE run_id=$1", [deleted.runId])).rows).toEqual([]);
     expect(await sweep(ALLOW, { only: deleted.runId })).toEqual({ outcomes: [], judgeCalls: 0 });
+  }, 240_000);
+
+  it("a debate its person asked to delete never goes public: the open request ends as deleted, a publish under way is refused, and a new press keeps nothing", async () => {
+    const [open, publishing] = [await askedRun("deleted-while-open"), await askedRun("deleted-at-the-publish")];
+    const askDelete = async (run: Run) => new PostgresDebateDeletionRepository(logins.apiPools().erasure).press({ runId: run.runId, userId: owner.userId, ownerRef: owner.ownerRef,
+      sessionId: run.sessionId, grantTokenHash: hashToken("step-up-grant", await grantFor(run, "DELETE_PRIVATE_DEBATE")) }, 2_000);
+    const reopen = (run: Run) => seeded([[`UPDATE identity.publish_request SET stage='CHECKING', ended_at=NULL, ended_reason=NULL, next_try_at=clock_timestamp(),
+      claim_id=NULL, claimed_until=NULL WHERE run_id=$1`, [run.runId]]]);
+    for (const run of [open, publishing]) expect(await press(run)).toBe("ASKED");
+    expect(await askDelete(open)).toBe("KEPT");
+    expect(await rowOf(open.runId)).toMatchObject({ stage: "ENDED", ended_reason: "DELETED" });
+    // Were a request ever open on such a debate, the site's own look ends it with the same reason.
+    await reopen(open);
+    await settle();
+    expect(await rowOf(open.runId)).toMatchObject({ stage: "ENDED", ended_reason: "DELETED" });
+    const grant = await grantFor(open);
+    expect(await inAccountRequest(ownerToken, () => requestsOn(request).open({ ...askOf(open), grantToken: grant, answer: open.answer,
+      copy: { digest: "0".repeat(64), pseudonym: "anyone" } }))).toBe("NOT_ALLOWED");
+    expect(await grantConsumed(grant)).toBe(false);
+    // Deleted between the checks and the publish: the publish is not taken.
+    await sweep(ALLOW, { only: publishing.runId, beforePublish: async () => { expect(await askDelete(publishing)).toBe("KEPT"); } });
+    for (const run of [open, publishing]) expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
+    expect(await rowOf(publishing.runId)).toMatchObject({ stage: "ENDED", ended_reason: "DELETED" });
+  }, 240_000);
+
+  it("a no written after the person asked to delete the debate: the request stays ended as deleted, and the erasure takes the kept no with it", async () => {
+    const run = await askedRun("no-after-delete");
+    const requests = new PostgresPublishRequestRepository(request);
+    const kept = () => database.pool.query("SELECT statement->>'outcome' AS outcome FROM identity.publish_refusal WHERE run_id=$1", [run.runId]).then(({ rows }) => rows);
+    const grant = await grantFor(run, "DELETE_PRIVATE_DEBATE");
+    expect(await press(run)).toBe("ASKED");
+    const taken = (await requests.takeTry(run.runId, 60))!;
+    // The check has said no, and the Delete comes before that no is written.
+    expect(await new PostgresDebateDeletionRepository(logins.apiPools().erasure).press({ runId: run.runId, userId: owner.userId, ownerRef: owner.ownerRef,
+      sessionId: run.sessionId, grantTokenHash: hashToken("step-up-grant", grant) }, 2_000)).toBe("KEPT");
+    expect(await requests.record(run.runId, taken.claimId, { stage: "ENDED", reason: "REFUSED",
+      statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" },
+      refusal: { refused: [{ kind: "QUESTION", refusedFor: ["CONTENT"] }], copyDigest: taken.publicCopyDigest, askedAt: taken.askedAt } })).toBe("NOT_TAKEN");
+    expect(await rowOf(run.runId)).toMatchObject({ stage: "ENDED", ended_reason: "DELETED" });
+    expect(await kept()).toEqual([{ outcome: "BLOCK" }]);
+    await seeded([["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)", [run.runId]]]);
+    await database.pool.query("SELECT erasure_publish_request.forget_erased_debate($1)", [run.runId]);
+    expect([await rowOf(run.runId), await kept()]).toEqual([undefined, []]);
   }, 240_000);
 
   it("goes with the erased debate, and only then", async () => {

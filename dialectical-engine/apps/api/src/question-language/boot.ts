@@ -11,7 +11,7 @@ import {
 import { QuestionLanguageDecider, type QuestionLanguageChoiceNeeded, type QuestionLanguageFastCheckOffReason, type QuestionLanguageLock } from "./decider.js";
 import { loadEldReader } from "./eld.js";
 import { ELD_TUNING } from "./eld-tuning.js";
-import { QUESTION_LANGUAGE_FAST_CHECK_SKIP_CODES, createFastCheck, type FastCheck } from "./fast-check.js";
+import { QUESTION_LANGUAGE_FAST_CHECK_SKIP_CODES, createFastCheck, type FastCheck, type FastCheckMoney } from "./fast-check.js";
 import type { QuestionLanguageReferenceKey } from "./reference.js";
 import { anthropicFastCheckTransport, type FastCheckUsage } from "./transport.js";
 
@@ -166,7 +166,8 @@ function spendFailureCode(error: unknown): string {
  * `recordSpend` writes each check as ONE run-less site cost through the writer: `language-check:<provider>:<model>`,
  * the UTC day, the tokens the transport names (a projected record at the projected maximum) priced at
  * `hostedLanguageCheckPrice`. A failed record is reported by code only and never fails the ask: the call already
- * happened (the support chat's rule for unreported cost). It counts in the provider's daily site pot, never a person's.
+ * happened (the support chat's rule for unreported cost). It counts in the provider's daily site pot. A call that counts on a
+ * person's quota (../check-charge.ts) is recorded there in its place.
  * Fix round 2: `beforeSend` keeps the check from being sent when the spend record is down (the breaker above latched)
  * or today's site pot is at or above its day ceiling (ruling L-POT); either is the fallback lock, never a block.
  * NV-47: ruling L-POT now counts the site's counted holds too, as the SITE_DAY room does (spend plus holds at or above
@@ -330,13 +331,19 @@ export async function composeQuestionLanguage(input: Readonly<{ policy: Question
   } else if (route.kind === "NONE") {
     fastCheckOffReason = route.reason;
   } else {
-    // The preview: the guarded fetch, no credential and NO onUsage (the gate settles preview money; a guarded-fetch
-    // refusal would otherwise be recorded as phantom spend). Hosted: the global fetch to the exact Anthropic URL.
+    // The preview: the guarded fetch, no credential and no recorder of the site's (the gate settles preview money; a
+    // guarded-fetch refusal would otherwise be recorded as phantom spend). Hosted: the global fetch to the exact Anthropic URL.
+    const { provider, model, priceMicrosUsdPerMillionTokens } = policy.fastCheck;
+    const money: FastCheckMoney = Object.freeze({
+      sendOf: (usage: FastCheckUsage) => Object.freeze({ provider, model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
+        chargeMicros: languageCheckChargeMicros(usage, hostedLanguageCheckPrice(priceMicrosUsdPerMillionTokens, model, usage.inputTokens)) }),
+      ...(route.kind === "HOSTED" ? { site: route.recordSpend } : {})
+    });
     const transport = route.kind === "PREVIEW"
       ? anthropicFastCheckTransport({ fetch: route.fetch, url: PREVIEW_ANTHROPIC_MESSAGES_URL, credential: undefined, settings: policy.fastCheck })
       : anthropicFastCheckTransport({ fetch, url: `${ANTHROPIC_MESSAGES_BASE_URL}${ANTHROPIC_MESSAGES_PATH}`,
         credential: route.credential, settings: policy.fastCheck, onUsage: route.recordSpend, beforeSend: route.beforeSend });
-    fastCheck = createFastCheck({ transport, instruction: policy.instruction, timeoutMs: policy.fastCheck.timeoutMs });
+    fastCheck = createFastCheck({ transport, instruction: policy.instruction, timeoutMs: policy.fastCheck.timeoutMs, money });
   }
   const eld = await loadEldReader(ELD_TUNING.database);
   return new QuestionLanguageDecider({ eld, fastCheck, key: input.referenceKey, clock: input.clock, maxQuestionBytes: input.maxQuestionBytes,

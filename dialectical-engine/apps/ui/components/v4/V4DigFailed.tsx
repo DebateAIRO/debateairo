@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { DigRetry } from "@/lib/v4/digRetry";
-import { sayNothingTaken, stoppedKeptKey } from "@/lib/v4/failedRun";
+import { continueCounts, sayNothingTaken, stoppedKeptKey } from "@/lib/v4/failedRun";
 import type { DigView } from "@/lib/v4/types";
 import { V4FinishedMailTick } from "./V4FinishedMailTick";
 import { unDot } from "./V4MapUndoNote";
@@ -32,8 +32,7 @@ export type V4FailedDigs = Readonly<{
   /** Starts the retry (the page's usual Undo window). */
   onRetry: (dig: DigView) => void;
   /**
-   * The button's own words, where a press does not simply send the same dig again, and why it cannot be pressed now (`rest`). Null or
-   * absent: "Try this dig again".
+   * The button's own words, with what the press takes, and why it cannot be pressed now (`rest`). Null or absent: "Try this dig again".
    */
   pressOf?: (dig: DigView) => Readonly<{ label: string; rest: string | null }> | null;
   /**
@@ -65,13 +64,15 @@ export function V4DigFailed({ dig, failed, digBusy, rest: pageRest = null, catal
   // A dig whose run could not be read has no reason of its own: the fixed "stopped partway" sentence is not said for it.
   // The owner's third round (5 Nov): a dig that keeps failing says its reason without "try it again in a while".
   const reason = dig.terminalReason === undefined ? null : failed.reasonText(dig.terminalReason, retry.kind === "KEEPS_FAILING");
-  const keptKey = stoppedKeptKey(dig.terminalReason, dig.quotaSomeUsed === true, retry.kind === "OFFER" && retry.continues === true, true);
+  const canGoOn = retry.kind === "OFFER" && retry.continues === true;
+  const keptKey = stoppedKeptKey(dig.terminalReason, dig.quotaSomeUsed === true, canGoOn, true);
+  const countsThen = continueCounts(dig.terminalReason, canGoOn, catalog);
   const withTeam = retry.kind === "KEEPS_FAILING" && retry.afterContinues === true;
   // The team's line promises back what was taken; where the server says that nothing was, that is said instead of the promise.
   const untouched = dig.quotaUntouched === true;
   return (
     <div className="stack g12 m4DigFailed">
-      {reason === null || (retry.kind === "KEEPS_FAILING" && retry.ended === true) ? null : <p className="m4PanelText">{reason}</p>}
+      {reason === null || (retry.kind === "KEEPS_FAILING" && retry.ended === true) ? null : <p className="m4PanelText">{countsThen === null ? reason : `${reason} ${countsThen}`}</p>}
       {retry.kind !== "KEEPS_FAILING" || retry.ended !== true ? null : <p className="sm t2 m4PanelText m4DigFailedAgain">{t(catalog, "v4.digFailed.ended")}</p>}
       {keptKey === null ? null : <p className="sm t2 m4PanelText" data-dig-kept="">{t(catalog, keptKey)}</p>}
       {!(retry.kind === "KEEPS_FAILING" && retry.ended === true) && sayNothingTaken(dig.terminalReason, untouched)
@@ -95,6 +96,7 @@ export function V4DigFailed({ dig, failed, digBusy, rest: pageRest = null, catal
       {retry.kind === "OFFER" && rest !== null ? (
         <p key={replay} id={restId} className={`sm t2 m4PanelHint${replay > 0 ? " v4Highlight" : ""}`} data-dig-rest="">{rest}</p>
       ) : null}
+      {retry.kind === "TOO_MANY_CARDS" ? <p className="sm t2 m4PanelText" data-dig-too-many="">{t(catalog, "v4.digFailed.tooManyCards")}</p> : null}
       {retry.kind === "KEEPS_FAILING" && retry.ended !== true ? (
         <p className="sm t2 m4PanelText m4DigFailedAgain">
           {t(catalog, !withTeam ? "v4.digFailed.keepsFailing" : untouched ? "v4.digFailed.keepsFailingUntouched" : "v4.digFailed.keepsFailingContinues")}

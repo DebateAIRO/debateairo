@@ -6,6 +6,7 @@ import { act } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import auth from "../../apps/ui/messages/en/auth.json";
 import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
+import romanianAuth from "../../apps/ui/messages/ro/auth.json" with { type: "json" };
 import romanian from "../../apps/ui/messages/ro/v4.json" with { type: "json" };
 import { AuthCatalogProvider } from "../../apps/ui/components/AuthCatalogProvider.js";
 import { SignInAgainHost } from "../../apps/ui/components/SignInAgainHost.js";
@@ -176,9 +177,9 @@ const open = async (at: number, view: React.ReactNode = null, path = HERE, local
   nav.locale = locale;
   window.history.replaceState(null, "", path);
   pageLoaded(heldSessionCookie, path);
-  const words = locale === "ro" ? { ...WORDS, ...romanian } : WORDS;
+  const words = locale === "ro" ? { ...WORDS, ...romanian, ...romanianAuth } : WORDS;
   const page = () => (
-    <AuthCatalogProvider catalog={auth}>
+    <AuthCatalogProvider catalog={locale === "ro" ? romanianAuth : auth}>
       <div id="app-announcer" />
       <StaySignedIn catalog={words} /><main id="main-content" tabIndex={-1}>{view}</main><SignInAgainHost catalog={words} {...(script === null ? {} : { load: script })} />
     </AuthCatalogProvider>);
@@ -199,9 +200,9 @@ const open = async (at: number, view: React.ReactNode = null, path = HERE, local
 
 const TYPED = "The dig looked at small towns. A driver says the bus runs emptier.";
 /** A dig's form with words typed in it, on a page opened by Ana at this moment; she was here every day before. */
-const showDig = async (at: number) => {
+const showDig = async (at: number, locale: "en" | "ro" = "en") => {
   visited(at);
-  const { host } = await open(at, <V4DigCheck runId={RUN} publicRef={PAGE} noteState="KEPT_PRIVATE" catalog={C} locale="en" recheckMs={99 * DAY} />);
+  const { host } = await open(at, <V4DigCheck runId={RUN} publicRef={PAGE} noteState="KEPT_PRIVATE" catalog={locale === "ro" ? { ...C, ...romanian } : C} locale={locale} recheckMs={99 * DAY} />, HERE, locale);
   await press("[data-dig-check-text=summary] [data-dig-check-choice=OWN]");
   const field = () => host.querySelector<HTMLTextAreaElement>("[data-dig-check-text=summary] [data-dig-check-own]")!;
   await type(field(), TYPED);
@@ -1147,13 +1148,167 @@ describe("a new version of the site and the device's own window", () => {
 });
 
 describe("the sentences, as approved", () => {
-  it("character for character, and in Romanian with the day in its place", async () => {
-    expect(C["v4.signInAgain.ends.today"]!.replace("{time}", "18:40")).toBe("Your sign-in ends today at 18:40.");
-    expect(C["v4.signInAgain.ends.why"]).toBe("A sign-in lasts 30 days, for your safety.");
-    expect(C["v4.signInAgain.ended.thirtyDays"]).toBe("Your 30-day sign-in has ended. Your words are still here.");
-    expect(C["v4.signInAgain.ended.send"]).toBe("Sign in and send");
-    visited(ENDS - 60 * HOUR);
-    await open(ENDS - 60 * HOUR, null, HERE, "ro");
-    expect(under()!.querySelector(".b")!.textContent).toBe("Autentificarea dumneavoastră se încheie miercuri, la 18:40.");
+  /** The first line of the reminder, in this language, this long before the end. */
+  const says = async (before: number, locale: string) => {
+    visited(ENDS - before);
+    await open(ENDS - before, null, HERE, locale);
+    return under()!.querySelector(".b")!.textContent;
+  };
+
+  it.each([
+    ["en", "Your sign-in ends tomorrow at 18:40.", "Your sign-in ends on Saturday at 18:40."],
+    ["ro", "Autentificarea dumneavoastră se încheie mâine, la 18:40.", "Autentificarea dumneavoastră se încheie sâmbătă, la 18:40."]
+  ] as const)("the days before the last one (%s)", async (locale, tomorrow, saturday) => {
+    expect(await says(20 * HOUR, locale)).toBe(tomorrow);
+    await cleanups.pop()!();
+    // Three days later in the week than Ana's first sign-in: this one ends on a Saturday.
+    vi.setSystemTime(BEGAN + 3 * DAY);
+    hold(begin("ANA"));
+    const at = endsAt(held!) - 60 * HOUR;
+    visited(at);
+    await open(at, null, HERE, locale);
+    expect(under()!.querySelector(".b")!.textContent).toBe(saturday);
+  });
+
+  it.each([
+    ["en", "Your sign-in ends today at 18:40.", "A sign-in lasts 30 days, for your safety.", "Keep me signed in", "Later",
+      "Your 30-day sign-in has ended. Your words are still here.", "Sign in and send"],
+    ["ro", "Autentificarea dumneavoastră se încheie astăzi, la 18:40.", "O autentificare durează 30 de zile, pentru siguranța dumneavoastră.", "Păstrați-mă în cont", "Mai târziu",
+      "Autentificarea de 30 de zile s-a încheiat. Cuvintele dumneavoastră sunt tot aici.", "Autentificați-vă și trimiteți"]
+  ] as const)("the last day, and the end (%s)", async (locale, today, why, keep, later, over, send) => {
+    const dig = await showDig(ENDS - HOUR, locale);
+    expect([...reminder()!.querySelectorAll("p, button")].map((part) => part.textContent)).toEqual([today, why, keep, later]);
+    await settle(HOUR + 2_000);
+    expect(dig.line()).toBe(over);
+    expect(dig.send().textContent).toBe(send);
+  });
+
+  it.each([
+    ["en", "That did not work. Please try again.", "You were signed out. Everything on this page stays as it is."],
+    ["ro", "Nu a funcționat. Vă rugăm să încercați din nou.", "Ați fost deconectat. Tot ce este pe această pagină rămâne așa cum este."]
+  ] as const)("a check that did not work, and a sign-in that ended before its 30 days (%s)", async (locale, failed, out) => {
+    const dig = await showDig(ENDS - HOUR, locale);
+    device.authenticate = vi.fn(async () => { throw new DOMException("x", "NotAllowedError"); });
+    await press("[data-sign-in-keep]");
+    expect(reminder()!.querySelector("[role=alert]")!.textContent).toBe(failed);
+    // Signed out in another tab.
+    held!.over = true;
+    hold(null);
+    await act(async () => { announceSessionChange(); });
+    await settle();
+    expect(dig.line()).toBe(out);
+    expect(dig.field().value).toBe(TYPED);
+  });
+
+  it.each([["en", "Done. You stay signed in until 22 January."], ["ro", "Gata. Rămâneți în cont până pe 22 ianuarie."]] as const)("kept signed in (%s)", async (locale, done) => {
+    visited(ENDS - HOUR);
+    await open(ENDS - HOUR, null, HERE, locale);
+    await press("[data-sign-in-keep]");
+    expect(under()!.textContent).toBe(done);
+  });
+});
+
+describe("kept signed in: said where the reminder stood", () => {
+  const stays = () => document.querySelector<HTMLElement>("[data-sign-in-stays]");
+  const DONE = "Done. You stay signed in until 22 January.";
+
+  it("above Send on a dig's last day, once, and to a screen reader once; coming back and typing change nothing, the next page ends it", async () => {
+    visited(ENDS - HOUR);
+    const { host, send, field } = await showDig(ENDS - HOUR);
+    await press("[data-sign-in-keep]");
+    await settle(100);
+    expect(document.querySelectorAll("[data-sign-in-stays]")).toHaveLength(1);
+    expect(host.querySelector("form [data-sign-in-stays]")).toBe(stays());
+    expect(stays()!.textContent).toBe(DONE);
+    expect(stays()!.compareDocumentPosition(send())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    const announcer = document.getElementById("app-announcer")!;
+    expect(announcer.textContent).toBe(DONE);
+    announcer.textContent = "";
+    await type(field(), `${TYPED} And more.`);
+    await cameBack(ENDS);
+    await settle(2 * MINUTE);
+    expect(stays()!.textContent).toBe(DONE);
+    expect(announcer.textContent).toBe("");
+    expect(field().value).toBe(`${TYPED} And more.`);
+  });
+
+  it("under the bar two days before, with the day of that sign-in; gone on the next page", async () => {
+    const at = ENDS - 60 * HOUR;
+    visited(at);
+    const { move } = await open(at);
+    await press("[data-sign-in-keep]");
+    expect(under()!.textContent).toBe("Done. You stay signed in until 20 January.");
+    await move("/debates");
+    expect(stays()).toBeNull();
+    expect(reminder()).toBeNull();
+  });
+
+  it.each([
+    ["the check was closed", () => { device.authenticate = vi.fn(async () => { throw new DOMException("x", "NotAllowedError"); }); }],
+    ["the new end cannot be read", () => { down = "/v1/auth/sessions"; }],
+    ["it was another account's passkey", () => { passkeyOf = "BROTHER"; }]
+  ])("not said when %s", async (_name, prepare) => {
+    visited(ENDS - HOUR);
+    await open(ENDS - HOUR);
+    prepare();
+    await press("[data-sign-in-keep]");
+    expect(stays()).toBeNull();
+  });
+
+  it("not said on a page the reminder does not belong on, when the person went there meanwhile", async () => {
+    visited(ENDS - HOUR);
+    const { move } = await open(ENDS - HOUR);
+    let answer: (value: unknown) => void = () => undefined;
+    device.authenticate = vi.fn(() => new Promise((done) => { answer = done; }));
+    await press("[data-sign-in-keep]");
+    await move("/checkout");
+    answer({ id: "AQID", rawId: "AQID", type: "public-key", response: {} });
+    await settle();
+    expect(sessions.map((one) => one.over)).toEqual([true, false]);
+    expect(stays()).toBeNull();
+  });
+
+  it("renewed in another tab before the press: said with that sign-in's end", async () => {
+    visited(ENDS - HOUR);
+    await open(ENDS - HOUR);
+    hold(begin("ANA"));
+    await press("[data-sign-in-keep]");
+    expect(device.authenticate).not.toHaveBeenCalled();
+    expect(stays()!.textContent).toBe(DONE);
+  });
+
+  it("no longer said once that sign-in is over, or another account is signed in", async () => {
+    visited(ENDS - HOUR);
+    const { leave } = await open(ENDS - HOUR);
+    await press("[data-sign-in-keep]");
+    expect(stays()).not.toBeNull();
+    held!.over = true;
+    hold(null);
+    await act(async () => { announceSessionChange(); });
+    await settle();
+    expect(stays()).toBeNull();
+    await leave();
+    hold(begin("ANA", ENDS - 29 * DAY - 23 * HOUR));
+    visited(ENDS);
+    await open(ENDS);
+    await press("[data-sign-in-keep]");
+    expect(stays()).not.toBeNull();
+    hold(begin("BROTHER"));
+    await act(async () => { announceSessionChange(); });
+    await settle();
+    expect(stays()).toBeNull();
+  });
+
+  it("the next reminder, on a page left open all month, takes its place, and Later does not bring it back", async () => {
+    visited(ENDS - HOUR);
+    await open(ENDS - HOUR);
+    await press("[data-sign-in-keep]");
+    const next = endsAt(held!);
+    held!.seenAt = next - HOUR;
+    await cameBack(next - HOUR);
+    expect(reminder()).not.toBeNull();
+    expect(stays()).toBeNull();
+    await press("[data-sign-in-later]");
+    expect(document.querySelector("[data-sign-in-ends], [data-sign-in-stays]")).toBeNull();
   });
 });

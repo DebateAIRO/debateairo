@@ -158,12 +158,14 @@ describe("V4B-F6: \"Continue where it stopped\"", () => {
 
 describe("V4B-F7: the screens before the map", () => {
   it("the R22 first card gives way to the map while focus is on its pause block's Continue: focus goes to the map's question card", async () => {
-    // The R22 first card's waiting card draws no Try now and no back link; the month pause's Continue is its one control.
+    // The R22 first card's waiting card draws no Try now and no back link; its controls are Delete, under the question, and the month pause's Continue.
     const runId = crypto.randomUUID();
     harness.run = { ...runningRun(runId), month_pause: { until: "2026-12-01T00:00:00.000Z", can_continue: true } } as RunProjection;
     await mountAsMain(1600, runId);
-    expect(page().querySelectorAll(".m4DebFirstCard button, .m4DebFirstCard a")).toHaveLength(1);
-    tabTo(page().querySelector<HTMLElement>(".m4DebFirstCard button")!);
+    const controls = [...page().querySelectorAll<HTMLElement>(".m4DebFirstCard button, .m4DebFirstCard a")];
+    expect(controls).toHaveLength(2);
+    expect(controls[0]!.hasAttribute("data-delete-private-open")).toBe(true);
+    tabTo(controls[1]!);
     harness.run = null;
     await advance(5_000);
     await settle();

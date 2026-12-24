@@ -17,6 +17,7 @@ import { expect, it } from "vitest";
 import * as contract from "@debateai/contract";
 import { OWNER_SPEND_SOURCES, recordLanguageCheckSpend, recordQuestionCheckSpend, type AskClarifyChargeEntry, type PreStartChargeEntry, type QuestionCheckSpendEntry } from "@debateai/budget";
 import type { AskClarifyPort } from "../../apps/api/src/ask-clarify.js";
+import { createCheckCharges, type CheckCharges } from "../../apps/api/src/check-charge.js";
 import type { DigBriefPort } from "../../apps/api/src/dig-brief.js";
 import type { StartCharges } from "../../apps/api/src/start-step/charge.js";
 
@@ -80,18 +81,22 @@ it("every place that says which question or dig box a call is for is one of thes
   expect(lines(named)).toEqual([
     // The two readers of the small AI: what the caller named goes into the charge.
     "apps/api/src/ask-clarify.ts charge: tryRef", "apps/api/src/ask-clarify.ts transport: tryRef",
+    // The question check and the language check, at Next, at "Show me the paths" and at Start: by the bill they were given.
+    "apps/api/src/check-charge.ts count: tryRef",
     "apps/api/src/dig-brief.ts charge: tryRef", "apps/api/src/dig-brief.ts transport: tryRef",
     // Who paid for a brief, kept beside it for the next box it is given to.
     "apps/api/src/dig-brief.ts readOnce: tryRef",
-    // The clarifying questions asked inside a Start ("Just answer it"); those of a page; a dig's brief.
-    "apps/api/src/index.ts askAsOwnerHolding: askedHere",
+    // The clarifying questions asked inside a Start ("Just answer it") and Start's own two checks; the questions of a page; a dig's brief.
+    "apps/api/src/index.ts askAsOwnerHolding: askedHere", "apps/api/src/index.ts askAsOwnerHolding: askedHere",
     "apps/api/src/index.ts buildApi: tryRefOfId(asker.ownerRef, body.data.before_start_id)",
     "apps/api/src/index.ts buildApi: tryRefOfId(asker.ownerRef, asked.before_start_id)",
     "apps/api/src/start-step/before-start.ts giving: tryRef",
-    // The path lists' one charge; the check at Next, which signs the question's try; and the lists, which read it back from that check.
+    // The path lists' one charge; the check at Next, whose two calls and whose signature name the question's try; the check of a whole line; and
+    // the lists, which read it back from that check.
     "apps/api/src/start-step/charge.ts seamFor: input.tryRef", "apps/api/src/start-step/signing.ts verifyStartListsCheck: tryRef",
     "apps/api/src/start-step/step.ts callerWith: tryRef", "apps/api/src/start-step/step.ts preparedFor: tryRef",
-    "apps/api/src/start-step/step.ts checked: entry.tryRef", "apps/api/src/start-step/step.ts listsFor: tryRef",
+    "apps/api/src/start-step/step.ts checked: entry.tryRef", "apps/api/src/start-step/step.ts checked: entry.tryRef",
+    "apps/api/src/start-step/step.ts read: tryRef", "apps/api/src/start-step/step.ts listsFor: tryRef",
     "apps/api/src/start-step/step.ts listsFor: tryRef", "apps/api/src/start-step/step.ts listsFor: tryRef"
   ]);
   // A combine on somebody else's public debate, one card's merge, a reading's plan and lists, a combine and a fit, each by the check or menu it was asked with.
@@ -109,8 +114,8 @@ it("every place that says which question or dig box a call is for is one of thes
       + " : asked.before_start_id !== undefined ? startTryRefOfId(deps.key, { ownerScope: input.ownerScope, id: asked.before_start_id })"
       + " : startDigTryRefOf(deps.key, { ownerScope: input.ownerScope, parentRunId: digRunId! })"
   ]);
-  // The clarifying questions, a dig's brief, the path lists: each records the entry its reader made.
-  expect(lines(writers)).toEqual(["apps/api/src/main.ts : entry", "apps/api/src/main.ts : entry", "apps/api/src/main.ts : entry"]);
+  // The two checks, the clarifying questions, a dig's brief, the path lists: each records the entry its reader made.
+  expect(lines(writers)).toEqual(["apps/api/src/main.ts : entry", "apps/api/src/main.ts : entry", "apps/api/src/main.ts : entry", "apps/api/src/main.ts : entry"]);
   expect([...named, ...callers].filter(({ value }) => /^(?:null|undefined|NOTHING)$/u.test(value))).toEqual([]);
 });
 
@@ -134,7 +139,13 @@ it("every form of every request that asks for a paid call before Start carries t
   expect(forms.filter(({ form }) => !["before_start_id", "check_ref", "check"].some((name) => form.has(name))).map(({ name }) => name)).toEqual([]);
 });
 
-it("the question check and the language check, at Next and at Start, are the site's own cost: their rows name no person, no debate and no question, and no quota counts them", async () => {
+it("the question check and the language check name their question like every other call when they count on a person; the site's own record of one names no person, no debate and no question", async () => {
+  const [tryRef, entries, givenLate] = ["a".repeat(64), [] as AskClarifyChargeEntry[], [] as string[]];
+  const charges = createCheckCharges({ record: async (entry) => { entries.push(entry); }, making: (of) => async () => { givenLate.push(of); }, clock: () => new Date("2026-01-01T10:00:00.000Z"), report: () => undefined });
+  const send = { provider: "anthropic", model: "claude-haiku-5-5", chargeMicros: 3, inputTokens: 2, outputTokens: 1 };
+  await charges.billFor({ ownerRef: "owner", funding: null, tryRef }).count(send, async () => { throw new Error("counted twice"); });
+  expect(entries).toMatchObject([{ ownerRef: "owner", tryRef, providerRef: "ask-clarify:anthropic:claude-haiku-5-5", chargedOn: "2026-01-01", chargeMicros: 3, grant: null }]);
+  expect(givenLate).toEqual([tryRef]);
   for (const [record, writer] of [[recordQuestionCheckSpend, "record_question_check_spend"], [recordLanguageCheckSpend, "record_language_check_spend"]] as const) {
     const sent: { sql: string; values: unknown[] }[] = [];
     const entry: QuestionCheckSpendEntry = { spendId: "spend", providerRef: "provider", chargedOn: "2026-01-01", chargeMicros: 3, inputTokens: 2, outputTokens: 1 };
@@ -148,7 +159,7 @@ it("the question check and the language check, at Next and at Start, are the sit
 
 /** Never run: each line is refused by the typecheck today, so making `tryRef` optional anywhere fails it (an unused directive is an error). */
 export function leftOut(clarify: AskClarifyPort, brief: DigBriefPort, charges: StartCharges, seam: Omit<Parameters<StartCharges["seamFor"]>[0], "tryRef">,
-  material: Parameters<DigBriefPort["read"]>[1], small: Omit<AskClarifyChargeEntry, "tryRef">, list: Omit<PreStartChargeEntry, "tryRef">): readonly unknown[] {
+  material: Parameters<DigBriefPort["read"]>[1], small: Omit<AskClarifyChargeEntry, "tryRef">, list: Omit<PreStartChargeEntry, "tryRef">, checks: CheckCharges): readonly unknown[] {
   // @ts-expect-error the question it is made for is required
   const asked = clarify.read("owner", "line", null);
   // @ts-expect-error the dig box it is made for is required
@@ -159,5 +170,7 @@ export function leftOut(clarify: AskClarifyPort, brief: DigBriefPort, charges: S
   const one: AskClarifyChargeEntry = small;
   // @ts-expect-error the try is required
   const other: PreStartChargeEntry = list;
-  return [asked, briefed, wrapped, one, other];
+  // @ts-expect-error the question the checks are made for is required
+  const checked = checks.billFor({ ownerRef: "owner", funding: null });
+  return [asked, briefed, wrapped, one, other, checked];
 }

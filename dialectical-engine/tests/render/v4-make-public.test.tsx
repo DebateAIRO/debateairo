@@ -370,6 +370,18 @@ describe("what the press led to", () => {
     });
   }
 
+  it("a debate the person deleted on another page: said, with no word that it is still private, and never offered again", async () => {
+    scene.publish = failing(409, "DEBATE_DELETED");
+    await mountMap(1600);
+    await pressThrough();
+    const open = dialog()!;
+    expect(flat(open)).toContain(CATALOG["v4.makePublic.deleted"]);
+    expect(open.querySelector("[data-private-now]")).toBeNull();
+    expect(flat(open)).not.toContain(CATALOG["v4.makePublic.stillPrivate"]);
+    await press(named(CATALOG["v4.makePublic.close"]!, open));
+    expect(opener()).toBeNull();
+  });
+
   it("a read after the answer that fails: no word that it is private, and no request to reload", async () => {
     scene.publish = failing(503, "PUBLICATION_CHECK_UNAVAILABLE");
     await mountMap(1600);

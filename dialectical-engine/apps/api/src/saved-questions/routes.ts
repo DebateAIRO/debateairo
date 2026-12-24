@@ -10,7 +10,7 @@ import {
 
 /**
  * V4 start step, Task 39e (saved questions spec 2026-11-04 §3.14; owner answers S3 A, S4 A): THE FIVE ROUTES of the questions not
- * started yet, for the signed-in person's own account. They are mounted whether or not the service is composed (absent: 503
+ * started yet, for the signed-in person's own account, and a sixth, Undo of a Delete whose few seconds still run. They are mounted whether or not the service is composed (absent: 503
  * SAVED_QUESTIONS_UNAVAILABLE after the sign-in, as the account memory's routes answer). The shared preHandler refuses an anonymous
  * request (401) and checks the CSRF pair and the Origin of every POST, PUT and DELETE. A first or later save carries its own body
  * limit, SAVED_QUESTION_LIMITS.saveBodyMaxBytes, as POST /v1/asks carries the start step's (never the 16 KiB credential limit). Every
@@ -21,7 +21,8 @@ export const SAVED_QUESTION_ROUTES = Object.freeze([
   "POST /v1/account/saved-questions",
   "PUT /v1/account/saved-questions/{id}",
   "GET /v1/account/saved-questions/{id}",
-  "DELETE /v1/account/saved-questions/{id}"
+  "DELETE /v1/account/saved-questions/{id}",
+  "POST /v1/account/saved-questions/{id}/keep"
 ] as const);
 export type SavedQuestionRoute = typeof SAVED_QUESTION_ROUTES[number];
 
@@ -75,7 +76,7 @@ export function registerSavedQuestionRoutes(api: FastifyInstance, deps: SavedQue
       const service = deps.service;
       if (service === undefined) return refusal(reply, "SAVED_QUESTIONS_UNAVAILABLE", request);
       let id: string | null = null;
-      if (route.endsWith("{id}")) {
+      if (route.includes("{id}")) {
         const parsed = SavedQuestionIdSchema.safeParse((request.params as Readonly<{ id?: unknown }> | undefined)?.id);
         if (!parsed.success) return refusal(reply, "MALFORMED_REQUEST", request);
         id = parsed.data;
@@ -117,7 +118,10 @@ export function registerSavedQuestionRoutes(api: FastifyInstance, deps: SavedQue
     }));
   api.delete("/v1/account/saved-questions/:id", deps.routePolicy("DELETE /v1/account/saved-questions/{id}"),
     handled("DELETE /v1/account/saved-questions/{id}", async ({ caller, service, id }, reply) => {
-      await service.remove(caller, id!);
+      await service.removeSoon(caller, id!);
       return reply.status(204).send();
     }));
+  api.post("/v1/account/saved-questions/:id/keep", deps.routePolicy("POST /v1/account/saved-questions/{id}/keep"),
+    handled("POST /v1/account/saved-questions/{id}/keep", async ({ caller, service, id }, reply) =>
+      await service.keep(caller, id!) ? reply.status(204).send() : refusal(reply, "SAVED_QUESTION_GONE", reply.request)));
 }

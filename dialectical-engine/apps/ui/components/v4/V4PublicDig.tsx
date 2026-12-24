@@ -324,7 +324,7 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
         <span className="b" dir="auto" data-public-dig-first="" data-ai-generated={dig.firstIsAi ? "true" : undefined}>{dig.first}</span>
       </p>
       {runningWait !== null ? (
-        <V4WaitCard variant="inline" state={runningWait} startedAt={dig.startedAt} catalog={catalog} locale={locale}>
+        <V4WaitCard variant="inline" dig state={runningWait} startedAt={dig.startedAt} catalog={catalog} locale={locale}>
           <Stops progress={progress} check={check} catalog={catalog} />
           {runningWait.kind === "WAITING" || runningWait.kind === "WAITING_OWN"
             ? <V4CancelWaiting runId={dig.childRunId} onOutcome={read} catalog={catalog} /> : null}

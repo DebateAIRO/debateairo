@@ -77,12 +77,21 @@ function still(cell: DockCell): DockCell {
 }
 
 /**
- * Where the writing of the thing the person asked for stands, in words ("Writing what you asked for", then "Other AIs are checking it"),
- * as the server says it (`answer_step`); null while the debate waits, and for every debate whose read names no step.
+ * What a running debate says while its answer is being checked: other AIs check it, or, in a debate of one company, only that it is checked
+ * once more. Who checks there is not said: no read knows it while the check runs, since another company's AI may be back, or gone again.
+ * It stands here, not in oneCompany.ts: the bar is on every page, and that file would bring the contract's schemas to every page with it.
+ */
+function checkingAnswerKey(run: Readonly<{ one_company?: true | undefined }>): string {
+  return run.one_company === true ? "v4.oneCompany.checking.onceMore" : "v4.paths.checkingEndGame";
+}
+
+/**
+ * Where the writing of the thing the person asked for stands, in words ("Writing what you asked for", then "Other AIs are checking it", or
+ * "It is being checked once more" in a debate of one company), as the server says it (`answer_step`); null while the debate waits, and for every debate whose read names no step.
  */
 export function answerStepWords(run: RunProjection, catalog: MessageCatalog): string | null {
   if (run.answer_step === undefined || !isWorking(waitStateOfRun(run))) return null;
-  return t(catalog, run.answer_step === "WRITING" ? "v4.paths.writingEndGame" : "v4.paths.checkingEndGame");
+  return t(catalog, run.answer_step === "WRITING" ? "v4.paths.writingEndGame" : checkingAnswerKey(run));
 }
 
 /** What the bar says about one run: its words at rest, its count opened, the meter's spoken label and its clock time. */

@@ -133,6 +133,7 @@ export function V4PublishRefusal({ statement, privateNow, catalog }: Readonly<{
 function failureLine(failure: Extract<Answer, { kind: "FAILURE" }>["failure"], lost: boolean, catalog: MessageCatalog, locale: string): string {
   if (failure.kind === "CHECK_UNAVAILABLE") return t(catalog, "v4.makePublic.unavailable");
   if (failure.kind === "DIG") return t(catalog, "v4.makePublic.dig");
+  if (failure.kind === "DELETED") return t(catalog, "v4.makePublic.deleted");
   if (failure.kind === "SIGNED_OUT") return t(catalog, "v4.publishRequest.signedOut");
   if (failure.kind === "LIMIT") {
     return failure.retryAfterMs === null ? t(catalog, "v4.makePublic.limit")
@@ -144,7 +145,7 @@ function failureLine(failure: Extract<Answer, { kind: "FAILURE" }>["failure"], l
 /** An answer after which "Make public" is not offered again in this visit: the check decided, the team must approve, or a dig. */
 function final(answer: Answer): boolean {
   return (answer.kind === "REFUSED" && answer.statement.outcome === "BLOCK") || answer.kind === "APPROVAL"
-    || (answer.kind === "FAILURE" && answer.failure.kind === "DIG");
+    || (answer.kind === "FAILURE" && (answer.failure.kind === "DIG" || answer.failure.kind === "DELETED"));
 }
 
 /** A debate the team must approve first: the older page's panel to ask for approval, read when it is needed. */
@@ -194,7 +195,8 @@ function ResultBody({ result, lost, runId, client, catalog, publicCatalog, onAsk
     <div className="stack g12" data-publish-failure={answer.failure.kind}>
       <Note kind="bad">{failureLine(answer.failure, lost, catalog, locale)}{answer.failure.kind === "SIGNED_OUT" ? <>
         {" "}<a className="link" href={`/login?next=${encodeURIComponent(safeReturnPath(window.location.pathname))}`}>{t(catalog, "v4.debate.signIn")}</a></> : null}</Note>
-      <PrivateNow privateNow={privateNow} catalog={catalog} />
+      {/* A deleted debate stands nowhere, so no line says that it is still private. */}
+      {answer.failure.kind === "DELETED" ? null : <PrivateNow privateNow={privateNow} catalog={catalog} />}
     </div>
   );
 }
@@ -308,7 +310,7 @@ function MakePublicDialog({ runId, phase, lost, undecided, cleans, version, penN
  * removed during the press (the page shows the removal notice instead of the debate). Until the visibility read answers, the mark's room
  * is held when `holdRoom` (nothing under the head moves then); when it is not offered, nothing is drawn.
  */
-export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, client = contractClient, onPublished, onRemoved, placeRef, holdRoom = true }: Readonly<{
+export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, client = contractClient, onPublished, onRemoved, placeRef, holdRoom = true, round = 0 }: Readonly<{
   runId: string; catalog: MessageCatalog; client?: Client;
   /** The `public` catalogue: the words of the older page's approval panel, which this page reuses. */
   publicCatalog?: MessageCatalog;
@@ -316,6 +318,8 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
   onRemoved: () => void;
   placeRef: RefObject<HTMLDivElement | null>;
   holdRoom?: boolean;
+  /** Another number each time something of the debate changed elsewhere: where it stands is read once more. */
+  round?: number;
 }>) {
   const [offered, setOffered] = useState<boolean | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "IDLE" });
@@ -428,6 +432,20 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     if (!wantsName) return;
     void Promise.resolve().then(() => client.readAccountEmail()).then((account) => { if (live.current) setPenName(account.pseudonym ?? null); }, () => undefined);
   }, [client, wantsName]);
+
+  // The press, its dialog and its answer are this tab's: nothing changes under them, and each reads for itself.
+  const newest = useRef({ round, idle: true });
+  useEffect(() => {
+    const before = newest.current.round;
+    newest.current = { round, idle: phase.kind === "IDLE" };
+    if (before === round) return;
+    void readNow().then((read) => {
+      // Public meanwhile: the page's own read of the stage shows it.
+      if (!live.current || !newest.current.idle || read === null || isPublic(read)) return;
+      setOffered(read.state === "PRIVATE" && read.may_publish === true);
+      setWait(read.publish_wait ?? null);
+    });
+  });
 
   /** The warning opens on a fresh read: a debate made public meanwhile (another tab, an earlier press) is shown public instead. */
   const open = async (): Promise<void> => {

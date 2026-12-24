@@ -391,6 +391,19 @@ tests/integration/same-company-review-0275.test.ts
 # What an open page is told by (0276): which change moves an account's list, its open debate or neither, and never another account's;
 # somebody else's debate is the same nothing as one that never was; a sign-in read without using it; the step only adds four functions.
 tests/integration/live-marks-0276.test.ts
+# Several cards of a public debate in one dig (0297): the cards a Start holds, who wins two presses in one instant, the join of all of them,
+# what frees them, what a page and its mark say of them, and who may call it. Through the API's own asks route: public-tree-flow.test.ts.
+tests/integration/linked-public-cards-0297.test.ts
+# A person's Delete kept until the site has finished it (0295): pressed in every state a debate can be in, against Start, Continue and a
+# publish at the same moment, a server that stops half way, a run that is still held, a key that cannot be destroyed; a kept question's
+# Delete and its Undo; who may call what.
+tests/integration/debate-deletion-0295.test.ts
+# What a kept Delete must never do: leave a dig half deleted when its debate goes by another road, keep an account from closing, refuse a
+# press because somebody holds the debate, or take a run that is not the person's own private one.
+tests/integration/debate-deletion-protections-0295.test.ts
+# The runner after a Delete: a call that was on its way ends and is counted, no try after it and no other call or web search is sent,
+# another debate of the same person goes on.
+tests/integration/debate-deletion-runner.test.ts
 # The line an open page keeps, over the API's own routes on a real socket: what each change says and to whom, the gap between a page's
 # read and its line, sleep, two API processes, the end of a sign-in, the limits, what a look costs, and the way through a proxy.
 tests/integration/live-line-http.test.ts
@@ -464,6 +477,10 @@ tests/integration/right-now-counts-0282.test.ts
 # 0282 beside 0279: a debate and a dig in line meet an upload and start in the new release on the same runs. Every minute's counts and the
 # alarm email read them as the waits they were, with their own beginning. No AI is asked anything (no network, no keys). Under a minute.
 tests/integration/right-now-waiting-handover-0282.test.ts
+# A debate or dig that waits for AIs, on one real database: its step and its rights, two people at once, and the line's start of it.
+# No AI is asked anything (no network, no keys).
+tests/integration/waiting-for-ais-0294.test.ts
+tests/integration/waiting-mail-0300.test.ts
 # A debate deleted while Make public waits in its check: no further call leaves with its text, and nothing is recorded, kept waiting or
 # published. Real routes, logins, checks and deletion; the AIs are stand-ins that count. About one minute alone on the Mac.
 tests/integration/deleted-debate-stops-its-checks.test.ts
@@ -474,6 +491,14 @@ tests/integration/start-checks-a-sent-answer.test.ts
 # beside another release, and what becomes of the kept question, the card of a public dig, the marks and the calls made before Start.
 # No AI is asked anything (no network, no keys). About one minute alone on the Mac.
 tests/integration/waiting-run-cancel-0293.test.ts
+# The team's alarms about work that waits too long: ten minutes, one hour, each further day and the all clear at most once each, two senders
+# at once, emails that fail, the real waiting line's reasons, and nothing that waits is changed. No AI is asked anything (no network, no keys).
+tests/integration/waiting-alarms-0298.test.ts
+# The same alarms while the work in line meets an upload, one undone and a second one: one wait, from its own beginning.
+tests/integration/waiting-alarms-handover.test.ts
+# The alarm and the team's emails as one: ten minutes, one hour and the all clear once each from two processes, one that is refused, one that
+# cannot be listed, and the site's own holds under their own words. No AI is asked anything and no mail program starts. Under a minute.
+tests/integration/work-alarm-mail.test.ts
 # A cleaned version of a debate, kept until its owner answers (0299): prepared across a restart with nothing bought twice; the person's yes,
 # no and own words; a debate that moved past it, noticed at each step and at the publish; who may read and call what; nothing in the clear;
 # its place in the export and in both deletions; the page's mark; the tidying; and the step applied twice.

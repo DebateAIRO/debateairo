@@ -15,7 +15,7 @@ const NAME = "0299_cleaned_versions.sql";
 const VERSION = "cleaned-versions-forward0299-v1";
 const MANIFEST_PATH = "lineage/cleaned-versions-forward0299.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0296_publish_requests.sql";
+const PREVIOUS = "0300_waiting_mail.sql";
 /** The functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "cleaned_version.read_stand(uuid)",

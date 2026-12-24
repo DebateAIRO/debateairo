@@ -345,6 +345,7 @@ function gatewayOver(input: {
 }) {
   const pool = {
     query: vi.fn(async (sql: string) => {
+      if (sql.includes("debate_deletion.is_leaving")) return { rows: [{ leaving: false }] };
       if (sql.includes("SELECT envelope_basis")) return { rows: [{ envelope_basis: input.basis }] };
       if (sql.includes("SELECT count(*)::text") && sql.includes("NOT LIKE 'STORY:%'")) {
         return { rows: [{ count: String(input.runAttempts) }] };
@@ -498,6 +499,7 @@ describe("M1 the attempt ceiling holds the answer's calls back from the body", (
     const at = (runAttempts: number) => {
       const pool = {
         query: vi.fn(async (sql: string) => {
+          if (sql.includes("debate_deletion.is_leaving")) return { rows: [{ leaving: false }] };
           if (sql.includes("SELECT envelope_basis")) return { rows: [{ envelope_basis: basis }] };
           if (sql.includes("SELECT count(*)::text")) return { rows: [{ count: String(runAttempts) }] };
           throw new Error(`UNEXPECTED_QUERY:${sql}`);
@@ -525,6 +527,7 @@ describe("M1 the attempt ceiling holds the answer's calls back from the body", (
     const basis = { ...fixtureStructuralCeiling(20), serve_reserve_attempts: 6 };
     const pool = {
       query: vi.fn(async (sql: string) => {
+        if (sql.includes("debate_deletion.is_leaving")) return { rows: [{ leaving: false }] };
         if (sql.includes("SELECT envelope_basis")) return { rows: [{ envelope_basis: basis }] };
         if (sql.includes("SELECT count(*)::text")) return { rows: [{ count: "14" }] };
         throw new Error(`UNEXPECTED_QUERY:${sql}`);
@@ -562,6 +565,7 @@ describe("M1 the review catch-up measures what is left against the BODY ceiling"
   function catchUpOver(basis: unknown) {
     const pool = {
       query: vi.fn(async (sql: string) => {
+        if (sql.includes("debate_deletion.is_leaving")) return { rows: [{ leaving: false }] };
         if (sql.includes("SELECT envelope_basis")) return { rows: [{ envelope_basis: basis }] };
         throw new Error(`UNEXPECTED_QUERY:${sql}`);
       })

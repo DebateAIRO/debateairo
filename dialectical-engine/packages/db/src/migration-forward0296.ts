@@ -6,7 +6,7 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 /**
  * 0296, Make public is a request the site keeps and finishes by itself (expand; migrations/lineage/README.md "Make public is a request (0296)"):
  * two tables (a debate's latest request: what the person agreed to, the account's security numbers then, how far it is, the paid check's
- * answer and how it ended; ids, codes, digests and times only; and the copies the check said no to, by digest) and thirty-one functions: the press, the owner's read, the list's read,
+ * answer and how it ended; ids, codes, digests and times only; and the copies the check said no to, by digest) and thirty-two functions: the press, the owner's read, the list's read,
  * "seen" and "Stop" on the API's billing role; the sweep's, the alarm's count and the two live marks on the cross-account marker; the
  * erasure's forget, in a schema of its own (erasure_publish_request), which the release before never counts; the export's read; and those only the others call. No CHECK, function, table or grant of an earlier step changes, so it
  * amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
@@ -15,7 +15,7 @@ const NAME = "0296_publish_requests.sql";
 const VERSION = "publish-requests-forward0296-v1";
 const MANIFEST_PATH = "lineage/publish-requests-forward0296.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0293_waiting_run_cancel.sql";
+const PREVIOUS = "0295_debate_deletion_request.sql";
 /** The functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text)",
@@ -39,6 +39,7 @@ const FUNCTIONS: readonly string[] = [
   "identity.read_data_export_publish_requests(uuid,uuid)",
   "serve.publish_request_review(uuid,text,integer,timestamptz)",
   "serve.publish_request_approved_since(uuid,text,timestamptz)",
+  "core.publish_request_debate_leaving(uuid)",
   "identity.publish_request_name_digest(text)",
   "identity.publish_request_stop_reason(uuid)",
   "identity.publish_request_stage_shown(identity.publish_request)",

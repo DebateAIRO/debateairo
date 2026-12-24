@@ -1,18 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
-import { openPointPathOf, type OpenNowItem, type PublicDebate } from "@debateai/contract";
+import { openPointPathOf, type OpenNowItem, type OtherCompanyChecked, type PublicDebate } from "@debateai/contract";
 import { I, Mix, ShadeKey, Stance, Tile } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { localeDirection } from "@/lib/i18n/questionLocale";
 import { floorAnswerView, publicFloorHost, resolveFloor } from "@/lib/v3/floorAnswer";
 import { cardLabel } from "@/lib/v4/mapLooks";
-import { companyLineKey, SAME_COMPANY_MARK_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
+import { answerStateOf, companyLineKey, SAME_COMPANY_MARK_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
 import { publicHasWords, publicMapOf, publicSidesOf, publicStillOpenPlace, publicSubId, type PublicSide, type PublicSub } from "@/lib/v4/publicMap";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
 import { basisKey, TRUST_WORDS, type TrustWord, type V4Map, type V4Point, type V4Selection } from "@/lib/v4/types";
-import { mainAnswerOneCompany, wordsOfMap } from "@/lib/v4/trust";
+import { mainAnswerOneCompany, sameCompanyAnswer, wordsOfMap } from "@/lib/v4/trust";
 import { DIG_RETURN_PARAM, DIG_RETURN_UNDER_PARAM } from "./V4PublicSession";
 import { glowOnPage, PublicOneCompanyContext, PublicPathLeadContext } from "./V4PublicDig";
 import { shortText, V4MapTree, type MapPiecesProps, type V4SubPath } from "./V4MapTree";
@@ -110,7 +110,9 @@ function aiText(storyLocale: string): Readonly<{ "data-ai-generated": "true"; la
  * What each of the four trust words means, folded under the key. This page is where most readers first meet the words, so
  * their meaning is one press away from them. The sentences are the report's own, so a word means the same on both pages.
  */
-function TrustWordsMeaning({ catalog, shown, points }: Readonly<{ catalog: MessageCatalog;
+function TrustWordsMeaning({ catalog, shown, points, otherChecked }: Readonly<{ catalog: MessageCatalog;
+  /** What AIs of another company checked in a debate one company wrote. */
+  otherChecked?: OtherCompanyChecked | undefined;
   /** The page's points: who checked those still argued says whose words explain "Still argued". */
   points: readonly V4Point[];
   /** A one-company debate: only the words its page shows are explained (none: no list). Absent: all four, as on every other debate. */
@@ -126,7 +128,7 @@ function TrustWordsMeaning({ catalog, shown, points }: Readonly<{ catalog: Messa
           <div key={word}>
             <dt className="b">{t(catalog, `v4.trust.${word}`)}</dt>
             <dd className="sm t2">{t(catalog, word === "SURE" ? basisKey("WEB_CHECKED_AND_AGREED")
-              : word === "STILL_ARGUED" ? stillArguedMeaningKey(points, shown !== undefined) : `v4.report.word.${word}`)}</dd>
+              : word === "STILL_ARGUED" ? stillArguedMeaningKey(points, shown !== undefined, otherChecked) : `v4.report.word.${word}`)}</dd>
           </div>
         ))}
       </dl>
@@ -141,7 +143,9 @@ function TrustWordsMeaning({ catalog, shown, points }: Readonly<{ catalog: Messa
  * (howSureSentence) speaks for the answer only when the debate has neither: a majority of agreed points can read "Mostly sure" over an
  * answer that is still argued. The bar and its key stay whenever the published tree has checked points.
  */
-function AnswerHowSure({ map, words, catalog, storyLocale }: Readonly<{ map: V4Map; words: boolean; catalog: MessageCatalog; storyLocale: string }>) {
+function AnswerHowSure({ map, words, otherChecked, catalog, storyLocale }: Readonly<{ map: V4Map; words: boolean; otherChecked: OtherCompanyChecked | undefined; catalog: MessageCatalog; storyLocale: string }>) {
+  // No AI could check the answer: the page says that in its place, and nothing of how sure it is.
+  if (map.answerUnchecked === true) return null;
   const word = map.mainTrust ?? null;
   const confidence = map.confidence?.trim() ?? "";
   const story = confidence.length > 0 ? <p className="t2" {...aiText(storyLocale)} data-public-confidence>{confidence}</p> : null;
@@ -150,7 +154,7 @@ function AnswerHowSure({ map, words, catalog, storyLocale }: Readonly<{ map: V4M
       <ShadeKey sure={t(catalog, "v4.trust.SURE")} cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
         argued={t(catalog, "v4.trust.STILL_ARGUED")} fell={t(catalog, "v4.trust.DIDNT_HOLD")}
         {...((map.sameCompanyAgreed ?? 0) > 0 ? { same: t(catalog, SAME_COMPANY_MARK_KEY) } : {})} {...(map.oneCompany === true ? { only: wordsOfMap(map) } : {})} />
-      <TrustWordsMeaning catalog={catalog} points={map.points} {...(map.oneCompany === true ? { shown: wordsOfMap(map) } : {})} />
+      <TrustWordsMeaning catalog={catalog} points={map.points} otherChecked={otherChecked} {...(map.oneCompany === true ? { shown: wordsOfMap(map) } : {})} />
     </>
   ) : null;
   if (word === null && story === null) {
@@ -459,14 +463,14 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   const firstPaths = update === undefined ? [] : (debate.story_short?.paths ?? []).map((path) => path.line.trim()).filter((line) => line.length > 0);
   // The thing the person asked for, in the answer's place; the AIs' words in the debate's language. None: the answer card, as always.
   const endGame = v4EndGameOf(debate.end_game, storyLocale, catalog);
-  const changed = update === undefined ? null : { at: update.updated_at, segments: update.segments.map((segment) => segment.text), moved: update.moved };
+  const changed = update === undefined ? null : { at: update.updated_at, segments: update.segments.map((segment) => segment.text), moved: update.moved, other_company_checked: update.other_company_checked };
   // Among the earlier versions, the first answer keeps its paths as they first read (the sealed snapshot's lines).
   const firstPathLines = firstPaths.length === 0 ? null : (
     <ul className="stack g4 sm t2" data-ai-generated="true" lang={storyLocale} data-public-first-paths>
       {firstPaths.map((line, at) => <li key={at} dir="auto">{line}</li>)}
     </ul>
   );
-  const howSure = <AnswerHowSure map={map} words={words} catalog={catalog} storyLocale={storyLocale} />;
+  const howSure = <AnswerHowSure map={map} words={words} otherChecked={debate.other_company_checked} catalog={catalog} storyLocale={storyLocale} />;
   const reviewDetails = props.reviewDoors === undefined ? null : (
     <p className="sm"><button type="button" className="pd-plain link publicDetailsAction" onClick={props.reviewDoors.onDetails}>{t(publicCatalog, "public.overview.details")}</button></p>
   );
@@ -485,14 +489,15 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
       <div data-public-answer {...(endGame === null ? {} : { className: "stack g24" })}>
       {endGame !== null ? (
         <>
-          <V4EndGameCard game={endGame} catalog={catalog} locale={locale} folded={false} updatedAfterDig={false} howSure={(
+          <V4EndGameCard game={endGame} catalog={catalog} locale={locale} folded={false} updatedAfterDig={false} sameCompanyOnly={sameCompanyAnswer(map, debate.one_company === true, debate.other_company_checked, debate.main_answer_update)} howSure={(
             <>
               {howSure}
               {debate.one_company === true || map.answerOneCompany === true
-                ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog, companyLineKey("ONE", "ANSWER")!)}</p> : null}
+                ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog,
+                  companyLineKey(answerStateOf(debate.main_answer_update, debate.other_company_checked), "ANSWER")!)}</p> : null}
             </>
           )} />
-          <V4EndGameDetails game={endGame} catalog={catalog} />
+          <V4EndGameDetails game={endGame} catalog={catalog} sameCompanyOnly={sameCompanyAnswer(map, debate.one_company === true, debate.other_company_checked, debate.main_answer_update)} />
           <V4AnswerHistory map={map} mainAnswer={null} answeredAt={debate.answer.as_of ?? null} update={changed} firstMore={firstPathLines}
             firstText={debate.answer.summary_segments.map((segment) => segment.text.trim()).filter((text) => text.length > 0).join("\n\n") || null}
             lang={storyLocale} catalog={catalog} locale={locale}>
@@ -520,6 +525,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
         adviceLine={debate.advice_line === true}
         lang={storyLocale}
         oneCompany={debate.one_company === true}
+        otherChecked={debate.other_company_checked}
         openNow={debate.open_now ?? null}
         // Each item opens its place on the map, which comes into view; "and N more" brings the map into view.
         {...(props.reviewDoors === undefined ? {

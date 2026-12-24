@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { migrate, privateContentStays } from "@debateai/db";
+import { mayStillBeAsked } from "../../apps/runner/src/leaving-stop.js";
 import type { OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
 import { admittedPathsRun, composedPathsRunner, type PathsDebateOptions } from "../support/paths-run-harness.js";
 import { checksSpareGatesOf, gateStateFor, ownCompanyChecksOf } from "../support/other-company-gates.js";
@@ -36,6 +37,13 @@ const deletedNow = async (runId: string): Promise<void> => {
   await database.pool.query(`INSERT INTO serve.private_run_key_cleanup_intent (request_ref,user_id,run_id,requested_at,cleanup_publication_refs)
     VALUES ($1,$2,$3,now(),'{}')`, [randomUUID(), owner!.userId, runId]);
 };
+/** Its person's Delete, kept while something still reads the debate: its text is there, and it is leaving. */
+const keptNow = async (runId: string): Promise<void> => {
+  await database.pool.query(`INSERT INTO debate_deletion.request (run_id,owner_ref,user_id,session_id,grant_id,asked_at,next_try_at)
+    VALUES ($1,$2,$3,$4,$4,now(),now())`, [runId, owner!.ownerRef, owner!.userId, randomUUID()]);
+  await database.pool.query("INSERT INTO debate_deletion.member (run_id,request_run_id,own) VALUES ($1,$1,true)", [runId]);
+  expect(await privateContentStays(database.pool, runId)).toBe(true);
+};
 
 /** One debate picked up once: `asked`, what its AIs were asked, the pickup's small calls as PROBE; `optionsOf` gets its run id once it is admitted. */
 async function pickedUp(label: string, base: Partial<PathsDebateOptions>, optionsOf: (runId: string) => Partial<PathsDebateOptions>) {
@@ -49,18 +57,23 @@ async function pickedUp(label: string, base: Partial<PathsDebateOptions>, option
 }
 
 describe("a debate deleted under the runner", () => {
-  it("while its pickup asks its first AI: the next AIs are not asked, and nothing else is", async () => {
+  it.each([["deleted", deletedNow], ["kept for deletion, and still read by something", keptNow]] as const)(
+    "%s while its pickup asks its first AI: the next AIs are not asked, and nothing else is", async (way, now) => {
     const seen: string[] = [];
-    const { code, asked } = await pickedUp("pickup", { makers: 3, panelRefs: [DEEPSEEK_REF, MIMO_REF, HAIKU_REF] }, (runId) => ({ atPickup: async (providerRef) => {
+    const { code, asked } = await pickedUp(`pickup-${way.length}`, { makers: 3, panelRefs: [DEEPSEEK_REF, MIMO_REF, HAIKU_REF] }, (runId) => ({ atPickup: async (providerRef) => {
       seen.push(providerRef);
-      if (seen.length === 1) await deletedNow(runId);
+      if (seen.length === 1) await now(runId);
     } }));
     expect([seen.length, asked, code]).toEqual([1, ["PROBE"], "PRIVATE_CONTENT_ERASED"]);
   }, 900_000);
 
-  /** Asks whether the debate is still there through `stays`, and deletes it at the third question; the gates' reads are counted from then on. */
+  /**
+   * Asks whether the debate is still there through `stays`, and deletes it at the third question. Each question is asked right before one look at
+   * a gate, and the looks at one gate take turns: one that was allowed may come a moment after the Delete, so all looks are counted, and there
+   * are never more than questions answered with yes.
+   */
   function deletedAtTheThirdQuestion() {
-    const seen = { questions: 0, deleted: false, readsAfter: 0 };
+    const seen = { questions: 0, deleted: false, reads: 0 };
     return { seen, ask: async (runId: string, stays: () => Promise<boolean>): Promise<boolean> => {
       seen.questions += 1;
       if (seen.questions === 3) {
@@ -69,7 +82,7 @@ describe("a debate deleted under the runner", () => {
       }
       return seen.questions < 3 || stays();
     }, readGate: async (gate: string) => {
-      if (seen.deleted) seen.readsAfter += 1;
+      seen.reads += 1;
       return gateStateFor(gate);
     } };
   }
@@ -78,8 +91,8 @@ describe("a debate deleted under the runner", () => {
   it("while an ordinary debate's checks leave: those after it are not sent, and read no gate", async () => {
     const { seen, ask, readGate } = deletedAtTheThirdQuestion();
     const { code, asked } = await pickedUp("ordinary", { makers: 3, panelRefs: [DEEPSEEK_REF, MIMO_REF, HAIKU_REF] }, () => ({
-      checksSpareGates: checksSpareGatesOf(readGate, Date.now, (runId) => ask(runId, () => privateContentStays(database.pool, runId))) }));
-    expect([seen.deleted, seen.readsAfter, checksOf(asked) <= 2, code]).toEqual([true, 0, true, "PRIVATE_CONTENT_ERASED"]);
+      checksSpareGates: checksSpareGatesOf(readGate, Date.now, (runId) => ask(runId, () => mayStillBeAsked(database.pool, runId))) }));
+    expect([seen.deleted, seen.reads <= 2, checksOf(asked) <= 2, code]).toEqual([true, true, true, "PRIVATE_CONTENT_ERASED"]);
   }, 900_000);
 
   it("while a one-company debate's checks leave: the same", async () => {
@@ -88,6 +101,6 @@ describe("a debate deleted under the runner", () => {
       const checks = ownCompanyChecksOf(readGate);
       return { ownChecks: { ...checks, ofDebate: (checkOf, stays) => checks.ofDebate(checkOf, () => ask(runId, stays!)) } satisfies OwnCompanyChecks };
     });
-    expect([seen.deleted, seen.readsAfter, checksOf(asked) <= 2, code]).toEqual([true, 0, true, "PRIVATE_CONTENT_ERASED"]);
+    expect([seen.deleted, seen.reads <= 2, checksOf(asked) <= 2, code]).toEqual([true, true, true, "PRIVATE_CONTENT_ERASED"]);
   }, 900_000);
 });

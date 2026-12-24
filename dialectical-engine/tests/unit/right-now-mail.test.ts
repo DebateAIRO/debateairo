@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderMail } from "@debateai/mail-templates";
-import { alarmFactsOf, allClearMail, dailyMail, earlyLimitMail, oneHourMail, sendAlarmMail, sendRightNowMail, tenMinutesMail, type AlarmFacts, type RightNowMail } from "../../apps/api/src/right-now-mail.js";
+import { alarmFactsOf, allClearMail, dailyMail, earlyLimitMail, heldBySiteMail, nothingHeldMail, oneHourMail, sendAlarmMail, sendRightNowMail, tenMinutesMail, type AlarmFacts, type RightNowWords } from "../../apps/api/src/right-now-mail.js";
 import { rightNowLineUpOf } from "../../apps/api/src/right-now-writer.js";
 import { AFTERNOON_GATES, FULL, MODEL_OF, NEXT_MIDNIGHT, ROSTER, SEARCH, SLOW, WELL, afternoonFacts, afternoonGates, at } from "../support/rightNowAfternoon.js";
 
@@ -11,7 +11,7 @@ import { AFTERNOON_GATES, FULL, MODEL_OF, NEXT_MIDNIGHT, ROSTER, SEARCH, SLOW, W
 const APP = "https://dezbatere.ro";
 const lineUp = rightNowLineUpOf(afternoonGates(() => at("14:10")), { free: ROSTER, premium: ROSTER });
 const factsAt = (clock: string): AlarmFacts => alarmFactsOf(afternoonFacts(clock), lineUp, at(clock), NEXT_MIDNIGHT);
-const rendered = async (mail: RightNowMail) => {
+const rendered = async (mail: RightNowWords) => {
   const sent: { to: string; templateId: string; locale: string; params: Readonly<Record<string, string>> }[] = [];
   await sendRightNowMail({ sendTemplated: async (message) => { sent.push(message as never); } }, "team-mailbox@example.test", mail);
   expect(sent.map(({ to, templateId, locale }) => [to, templateId, locale])).toEqual([["team-mailbox@example.test", "AI_LINE_NOTICE", "en"]]);
@@ -47,7 +47,7 @@ describe("the ten-minute email, 14:08", () => {
       "3 debates and 2 digs are waiting, from 4 people. The oldest has waited 10 minutes, and the line is growing.",
       "Only one company answers, OpenAI. A new debate waits for the others, unless its person chooses to start with one company.",
       "What you can do",
-      "Raise DeepInfra's limit for today. Then the line starts by itself within a minute or two. Or wait for Anthropic: the site keeps checking it.",
+      "Raise DeepInfra's limit for today. Then the line starts by itself. Or wait for Anthropic: the site keeps checking it.",
       LINK,
       "How many were waiting",
       "13:35: 0\n13:40: 0\n13:45: 0\n13:50: 0\n13:55: 0\n14:00: 1\n14:05: 4\n14:08: 5",
@@ -105,6 +105,35 @@ describe("the one-hour email, 14:58", () => {
   });
 });
 
+describe("the email about what our own site makes wait", () => {
+  const waiting = { debates: 3, digs: 1, people: 2, oldestMinutes: 10 };
+  it("says who waits, for how long, and that it is not for AIs", async () => {
+    const mail = await rendered(heldBySiteMail(waiting, true, APP));
+    expect(mail.subject).toBe("4 waiting: held by our own site");
+    expect(body(mail.text)).toBe(["4 waiting: held by our own site",
+      "3 debates and 1 dig are waiting, from 2 people. The oldest has waited 10 minutes. They do not wait for AIs: our own site holds them, because its limit for the day is reached or all its places are taken.", LINK].join("\n\n"));
+  });
+  it("names no cause when another one than those two is among them, and speaks of one as one", async () => {
+    const said = async (counts: AlarmFacts["waiting"], usual: boolean) => body((await rendered(heldBySiteMail(counts, usual, APP))).text).split("\n\n")[1];
+    expect(await said({ ...waiting, oldestMinutes: 65 }, false)).toBe("3 debates and 1 dig are waiting, from 2 people. The oldest has waited one hour and 5 minutes. They do not wait for AIs: our own site holds them.");
+    expect(await said({ debates: 0, digs: 1, people: 1, oldestMinutes: 12 }, true)).toBe("1 dig is waiting, from 1 person. The oldest has waited 12 minutes. It does not wait for AIs: our own site holds it, because its limit for the day is reached or all its places are taken.");
+  });
+});
+
+describe("the email when our own site holds nothing any more", () => {
+  const evening = (time: string) => new Date(`2026-12-24T${time}+02:00`);
+  it("says how long the line lasted, from when to when, and the most that waited at once", async () => {
+    const mail = await rendered(nothingHeldMail({ from: evening("20:10:50"), to: evening("20:45:10"), most: 4 }, evening("20:55:10"), APP));
+    expect(mail.subject).toBe("All clear: nothing is held by our own site any more");
+    expect(body(mail.text)).toBe(["All clear: nothing is held by our own site any more",
+      "No debate and no dig is held by our own site now. The line lasted 35 minutes, from 20:10 to 20:45. At most 4 waited at once.", LINK].join("\n\n"));
+  });
+  it("gives the day of a time that was not today", async () => {
+    const mail = await rendered(nothingHeldMail({ from: evening("23:30:00"), to: new Date(evening("23:30:00").getTime() + 3_600_000), most: 1 }, new Date(evening("23:30:00").getTime() + 4_200_000), APP));
+    expect(body(mail.text)).toContain("The line lasted one hour, from 24 December, 23:30 to 00:30. At most 1 waited at once.");
+  });
+});
+
 describe("the other emails, and other causes", () => {
   it("the all clear says how long the line lasted, the most that waited and who still does not answer", async () => {
     const facts = factsAt("14:58");
@@ -114,7 +143,7 @@ describe("the other emails, and other causes", () => {
     const mail = await rendered(allClearMail(clear, APP));
     expect(mail.subject).toBe("All clear: nothing is waiting for AIs any more");
     expect(body(mail.text).split("\n\n").slice(0, 4)).toEqual([
-      "Nothing is waiting any more",
+      "Nothing is waiting for AIs any more",
       "No debate and no dig is waiting for AIs now. The line lasted one hour and 8 minutes, from 13:58 to 15:06. At most 14 waited at once.",
       "Anthropic still does not answer in time. Debates start with DeepInfra and OpenAI.", LINK]);
   });
@@ -176,7 +205,7 @@ describe("the other emails, and other causes", () => {
       expect(body(mail.text).split("\n\n").slice(0, 5)).toEqual([HEADLINE,
         "3 debates and 2 digs are waiting, from 4 people. The oldest has waited 10 minutes, and the line is growing.",
         "Now Anthropic answers, but new debates on the Free plan have no company that answers. New debates on the paid plans have only one: each waits for the others, unless its person chooses to start with one company.",
-        "What you can do", "Raise DeepInfra's limit for today. Then the line starts by itself within a minute or two."]);
+        "What you can do", "Raise DeepInfra's limit for today. Then the line starts by itself."]);
     });
     it("the one-hour email and the all clear hold it too", () => {
       expect(JSON.stringify(oneHourMail(facts("14:58", { [SLOW]: "ANSWERING" }), APP).blocks)).toContain("Debates that wait start when two companies answer.");

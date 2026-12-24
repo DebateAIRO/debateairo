@@ -187,7 +187,12 @@ const STEPS: ReadonlyArray<readonly [name: string, n1: ForwardStepN1]> = [
   ["0282_right_now_counts.sql", "expand"],
   ["0292_set_aside_finish.sql", "expand"],
   ["0293_waiting_run_cancel.sql", "expand"],
+  ["0294_waiting_for_ais.sql", "expand"],
+  ["0295_debate_deletion_request.sql", "expand"],
   ["0296_publish_requests.sql", "expand"],
+  ["0297_linked_public_cards.sql", "expand"],
+  ["0298_waiting_alarms.sql", "expand"],
+  ["0300_waiting_mail.sql", "expand"],
   ["0299_cleaned_versions.sql", "expand"]
 ];
 

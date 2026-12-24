@@ -66,6 +66,17 @@ describe("the WAITING run in the UI's own shapes", () => {
     ]);
   });
 
+  it("tells no start time of a run that waits for AIs, on the debate page or the home list: that time is only the next look", async () => {
+    const forAis = { ...waitingRun, waits_for_ais: "BUSY" as const };
+    expect(debateDetailFromRunProjection(forAis as never)).toMatchObject({ run_state: "WAITING", waits_until: null });
+    const client = {
+      readAnswerIndex: async () => ({ items: [], limit: 50, offset: 0, total: 1,
+        open_runs: [{ run_ref: "run:waiting", question_line: "Q1?", state: "WAITING", terminal_reason: null, created_at_sequence: 2 }] }),
+      readRun: async () => forAis
+    } as unknown as ContractClient;
+    expect((await listDebatesPageServer("session", client)).summaries.map((summary) => [summary.status, summary.waits_until])).toEqual([["waiting", null]]);
+  });
+
   it("carries waits_for OWN_DEBATES to the debate page and the home list, and nothing for any other run (Important 1)", async () => {
     const ownDebates = { ...waitingRun, waits_for: "OWN_DEBATES" as const };
     expect(debateDetailFromRunProjection(ownDebates as never)).toMatchObject({ run_state: "WAITING", waits_for: "OWN_DEBATES" });

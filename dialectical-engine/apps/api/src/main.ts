@@ -37,7 +37,7 @@ import {readConsumerRecoveryPolicy} from "@debateai/register";
 import {SendmailConsumerAccountSender} from "./mail-channel.js";
 import { ConsumerSecurityService } from "./consumer-security.js";
 import { PostgresConsumerSecurityRepository } from "@debateai/db";
-import { PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, PostgresWebResearchedRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationReportRepository, PostgresInvestigationRepository } from "@debateai/db";
+import { PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, readPublicCards, PostgresWebResearchedRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationReportRepository, PostgresInvestigationRepository } from "@debateai/db";
 import { PostgresDigCheckRunnerRepository, PostgresPathResultsRepository } from "@debateai/db";
 import { expireHelpChats, PostgresHelpChatReadRepository, PostgresHelpChatRepository } from "@debateai/db";
 import { PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkRoomRepository, PostgresLateWorkStaffRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository, PostgresCleanedVersionRepository, CLEANED_VERSION_LIVE_MARKS, PUBLISH_REQUEST_LIVE_MARKS } from "@debateai/db";
@@ -57,6 +57,7 @@ import {
 import { DIG_BRIEF_ROUTE_POLICY, createDigBrief, digBriefTransportFor } from "./dig-brief.js";
 // V4 start step, Task 31: the step before Start (Tasks 26–30), composed below on the preview route.
 import { createStartCharges } from "./start-step/charge.js";
+import { createCheckCharges } from "./check-charge.js";
 import { createBeforeStartLinks } from "./start-step/before-start.js";
 import { startStepKeyFrom } from "./start-step/signing.js";
 import { LiveLineEngine } from "./live/engine.js";
@@ -128,6 +129,7 @@ import { RightNowWriter, gateOfEveryRef, rightNowGateReadsOf, rightNowLineUpOf }
 import { createTeamAlarmRowWriter, decryptLeasedContentForRun, PostgresFailedTaskDoorRepository, PostgresTeamAlarmsStaffRepository, prepareLeasedContentEncryptionForRun } from "@debateai/db";
 import { PostgresAiCostRepository, PostgresAiProblemsRepository, PostgresGateReopenRepository, PostgresToolsUnlockRepository, PostgresFailedDigStepsRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresTeamLimitRepository, PostgresPreviewBuyerRepository, PostgresRecoveryPermitRepository, PostgresRecoveryPermitStaffRepository, AcceptanceRepository, AccountErasureCoordinator, API_DATABASE_POOLS, BillingJobQueries, BillingRepository, assertAccountErasureDatabaseRole, assertContentProvisionDatabaseRole, assertPublicationCleanupDatabaseRole, assertPublicationDatabaseRoleSeparation, assertSupportDatabaseRole, assertSupportKeyCoverage, configureContentEncryption, createPool, createSupportControlPlanePool, EntitlementRepository, PostgresInternalAllowanceRepository, PostgresAccountErasureRepository, PostgresAuthenticationRiskSignalRepository, PostgresEmailChangeRepository, PostgresIdentityRepository, PostgresPrivateRunErasureRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresRecoveryStartRepository, PostgresSessionRepository, PostgresStaffPrerequisiteProducer, PostgresStaffRepository, PostgresSupportShredRepository, PrivateRunErasureCoordinator, ProviderProbeRepository, RunWaitRepository, ServeDisclosureRepository, PostgresThreatReportRepository, SynthesisCheckErasureCoordinator, PostgresSynthesisCheckErasureRepository, PostgresCheckDeletedPublicPageRepository } from "@debateai/db";
 import { recordSpendWaiver } from "@debateai/db";
+import { PostgresWorkAlarmRepository } from "@debateai/db";
 import { crossAccount, crossAccountPool, outsideRequestScope, setCrossAccountTarget } from "@debateai/db";
 import { PostgresRegistrationCountryReader } from "@debateai/db";
 import { PostgresPublicDebateUpvoteRepository } from "@debateai/db";
@@ -259,6 +261,7 @@ import { startLateWorkRoom } from "./late-work-room.js";
 import { startThreatReportErasure } from "./staff/threat-report-closure.js";
 import { accountEmailReader } from "./staff/account-email.js";
 import { gateStatePortsOf } from "./staff/gates.js";
+import { createWaitingAis } from "./waiting-for-ais.js";
 import { createToolsUnlockSocketPoke } from "./staff/tools-unlock.js";
 import { openedReplyOf } from "./staff/ai-work-read.js";
 import type { FailedTaskSealedValue } from "./staff/failed-task-door.js";
@@ -280,6 +283,8 @@ import {
 import { createPreviewGateFetches } from "./preview-gate-fetches.js";
 import { RepositoryAnswerStoryApplication, RepositoryPublicationStoryReader } from "./stories.js";
 import { RepositoryAnswerDisclosureApplication } from "./disclosures.js";
+import { DEBATE_DELETION_DEFAULTS, DebateDeletionCoordinator, PostgresDebateDeletionRepository, PostgresDeletionPassRepository, PostgresOwnDeletionsRepository, runIsLeaving } from "@debateai/db";
+import { PostgresDebateDeletionApplication, debateDeletionPass, withoutLeavingDebates } from "./debate-deletion.js";
 import { MapChoiceRepository } from "@debateai/map";
 import { RepositoryAnswerMapViewApplication, runOwnerCheckFrom } from "./map-views.js";
 import { accountMemoryStoreFrom } from "./account-memory.js";
@@ -303,6 +308,9 @@ import { assertPreviewAsksOpenBoot, previewAsksOpenBootLine, previewListedBuyers
 import { installStartupResourceOwner } from "./startup-resource-owner.js";
 import { PostgresAskAdmissionGate, PostgresReleaseStateReader, ReleaseWatcher, settingsVersionPassed, siteCapBootLine } from "./release-state.js";
 import { gatedInterval, gatedTrigger } from "./release-loops.js";
+import { WorkAlarms, waitingLineSources, workAlarmSource } from "./work-alarms.js";
+import { alarmMailForAis, alarmMailForSite } from "./work-alarm-mail.js";
+import { nextBucharestMidnight } from "./preview-budget-estimate.js";
 import { PostgresEvaluatorDevMenuRepository } from "@debateai/evaluator";
 import { RecoveryStartService } from "./recovery.js";
 import {
@@ -829,7 +837,7 @@ const admissionSite: AdmissionSiteContext = boot.runSync("admission-site", () =>
      * Question language (spec 2026-10-13), Task 19: with no preview configured the hosted side decides. It probes for
      * 0118's one writer (absent = the fast check stays off, HOSTED_BEFORE_SPEND_RECORD: never spend unrecorded) and reads
      * the support target's Anthropic key once, through the same custody loader the support chat uses. Each check is then
-     * one run-less site cost in the day's pot, never the person's; a failed record is one code-only line. Ruling L-ROUTE:
+     * one run-less cost in the day's pot: the person's when it counts on their quota (./check-charge.ts), else the site's; a failed record is one code-only line. Ruling L-ROUTE:
      * a configured preview is PREVIEW (the guarded fetch with the Anthropic gate socket) or NONE, never HOSTED (no
      * onUsage there: the gate settles preview money).
      */
@@ -887,6 +895,16 @@ const abuseLimits = await boot.run("abuse-limits", () => readAbuseLimits(pool, e
 const beforeStart = createBeforeStartLinks({
   give: (input) => linkBeforeStartCalls(pool, input),
   giveLate: (input) => linkBeforeStartCalls(crossAccountPool(pool, "X32"), input),
+  report: (line) => console.error(JSON.stringify(line))
+});
+/**
+ * The two checks of a question, at Next and at Start, on the person's quota: the clarifying call's writer and site (X32). Without the writer they
+ * stay the site's own cost; the checks themselves run either way.
+ */
+const checkCharges = !askClarifyWriter ? undefined : createCheckCharges({
+  record: (entry) => recordAskClarifyCharge(crossAccountPool(pool, "X32"), entry),
+  making: beforeStart.making,
+  clock: () => new Date(),
   report: (line) => console.error(JSON.stringify(line))
 });
 const askClarify = await boot.run("ask-clarify", async () => createAskClarify({
@@ -1506,7 +1524,7 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
     openTurns: (conversationId: string, wrappedKey: string, turns: Parameters<typeof openHelpChatTurns>[3]) => openHelpChatTurns(supportKeys, conversationId, wrappedKey, turns) },
   // The Owner's spending gates, on the preview only: each gate's socket in the gate settings, and 0209's door (the key proof
   // used and the audit row written before a gate is asked to re-open) on the API's billing role, as the recovery permits' door.
-  ...(previewGate === undefined ? {} : { gates: { ports: gateStatePortsOf(previewGate), repository: new PostgresGateReopenRepository(pool) } }),
+  ...(previewGate === undefined ? {} : { gates: { ports: gateStatePortsOf(previewGate, { details: true }), repository: new PostgresGateReopenRepository(pool) } }),
   // The key touch unlocks the team tools (0245), only where the server names root's request service: the member's note and read on
   // the API's billing role, as 0242's doors, and the socket that wakes root, which reads the note from the database itself.
   ...(environment.STAFF_TOOLS_UNLOCK_SOCKET_PATH === undefined ? {} : { toolsUnlock: { repository: new PostgresToolsUnlockRepository(pool),
@@ -1575,6 +1593,11 @@ const application = new PostgresAskApplication(pool, dispatcher, {
   // V-28(2) / B6b: the room when it is composed, INSTEAD of the daily guard (the mapping hands the guard only without
   // the room: the site context gives the guard no store then); neither locally.
   ...(askRoom === undefined ? {} : { room: askRoom, waitingLine: askRoom }),
+  // Migration 0294: a debate waits for AIs in that line, and the waker looks at the gates' own counts and the last health checks for them.
+  ...(askRoom === undefined || previewGate === undefined ? {} : { waitingAis: createWaitingAis({
+    addresses: declaredProviderTargets, gates: gateStatePortsOf(previewGate, { details: true }),
+    readLatest: (providerRefs) => probeReader.readLatest(providerRefs), readAbsentSince: (providerRef) => new RunWaitRepository(pool).absentSince(providerRef)
+  }) }),
   ...(askBilling === undefined ? {} : { billing: askBilling }),
   resolveDiscoveredPanel: resolveProviderPanel,
   // Side-by-side spec §13 API points 1-2: the active version (the pointer, or the site version while it is empty) and
@@ -1621,12 +1644,14 @@ const publicationKeyCustody = publicationCipher === undefined || !publicationCus
       mapViews,
       // Final fix wave P5: an unparsable public snapshot is a newer release's only when its run is stamped by one.
       { ownReleaseKey: environment.RELEASE_KEY, readRunReleaseKey: (runId) => application.readRunReleaseKey(runId),
-        readRunOneCompany: (runId) => application.readRunOneCompany(runId) },
+        readRunOneCompany: (runId) => application.readRunOneCompany(runId),
+        readRunOtherCompanyChecked: (runId) => application.readRunOtherCompanyChecked(runId) },
       // Decision 13: what contributions and reports added to the page since its first snapshot.
       {
         readUpdates: (publicationRef) => new PostgresPublicDebateRunnerRepository(pool).readPageUpdates(publicationRef),
         readReports: (publicationRef) => new PostgresPublicPageRepository(pool).readReports(publicationRef),
         readReportOutcomes: (publicationRef) => new PostgresPublicPageRepository(pool).readReportOutcomes(publicationRef),
+        readCards: (publicationRef) => readPublicCards(pool, publicationRef),
         readOverlay: (publicationRef) => new PostgresPublicReviewRepository(pool).readOverlay(publicationRef),
         isHeld: (publicationRef) => new PostgresPublicReviewRepository(pool).isHeld(publicationRef),
         // Migration 0281: the pieces beside the page's copies, its end game and its advice flag (debateai_runtime's, as readReports).
@@ -1821,6 +1846,12 @@ const synthesisCheckErasure = new SynthesisCheckErasureCoordinator(
 // 0269: the site's deletion of the private copies whose public debate stayed closed for good past their keep days, only while the site
 // offers copies (PRIVATE_COPY_OFFERED): with the switch off nothing of it runs. The synthesis-check erasures below then finish each run.
 const closedCopyErasure = environment.PRIVATE_COPY_OFFERED === "true" ? closedCopyErasureOf(erasurePool) : null;
+// A person's Delete (0295): the press and the passes on the erasure login, the person's own reads on the API's pool inside their request.
+const debateDeletions = new DebateDeletionCoordinator(new PostgresDebateDeletionRepository(erasurePool), privateErasure);
+const ownDeletions = new PostgresOwnDeletionsRepository(pool);
+const debateDeletion = new PostgresDebateDeletionApplication(debateDeletions, ownDeletions, pool);
+// The debates as the API's own background work reads them: none that is being deleted, so no check is asked about one and none goes public.
+const standingDebates = withoutLeavingDebates(application, debateDeletion);
 const erasureApplication=new PostgresAccountErasureApplication(
   accountErasureRepository,privateErasure
 );
@@ -1938,9 +1969,9 @@ const unfinishedSignupExpiryTimer=gatedInterval(releaseWatcher,triggerUnfinished
 const triggerAskWake = createSingleFlightErasureReconciler(
   async () => {
     await application.wakeWaitingRuns();
-    // 0293: the kept questions of the debates that have started, by this release or the one before. A pass that fails never stops the waker.
-    await savedQuestions.removeStarted?.((ownerRef) => readActiveAccountOf(pool, ownerRef))
-      .catch(() => { console.error(JSON.stringify({ event: "api.saved_question.started_unread" })); });
+    // 0294: the kept questions of the debates that can go back in line no more. A pass that fails never stops the waker.
+    await savedQuestions.removeServed?.((ownerRef) => readActiveAccountOf(pool, ownerRef))
+      .catch(() => { console.error(JSON.stringify({ event: "api.saved_question.served_unread" })); });
   },
   () => console.error("[ASK_WAITING_LINE_WAKE_PENDING]")
 );
@@ -2049,8 +2080,9 @@ const checkBackupGates = previewGate === undefined ? [] : checkBackupGatesOf(pre
 const publicationBackupJudges = boot.runSync("publication-check-backups", () => contentCheckRoute.kind === "GATE"
   ? previewPublicationBackupJudges({ fetch: contentCheckRoute.fetch, gates: checkBackupGates, reportDiagnostic: reportSupportDiagnostic })
   : []);
-// The checks' own question before every call: a debate or dig that was deleted goes to no AI any more.
-const debateMayBeSent = (runId: string): Promise<boolean> => privateContentStays(pool, runId);
+// The checks' own question before every call: a debate or dig its person has asked to delete, or that is gone, goes to no AI any more. The
+// Delete is read last: one kept while the first answer was on its way is seen too.
+const debateMayBeSent = async (runId: string): Promise<boolean> => await privateContentStays(pool, runId) && !await runIsLeaving(pool, runId);
 // An owner's Publish: D.
 const publicationContentCheck = createPublicationContentCheck({
   judge: publicationJudgeSwitch.current,
@@ -2159,7 +2191,7 @@ const synthesisCheckDeps: SynthesisCheckDeps = {
   log: (line: { event: string; answer_id: string; answer_version: number; code: string }) => console.error(JSON.stringify(line))
 };
 const readSynthesisAnswer = (runId: string, answerId: string, version: number, ownerRef: string) =>
-  application.readAnswer(answerId, ownerSession(ownerRef, "00000000-0000-0000-0000-000000000000"),
+  standingDebates.readAnswer(answerId, ownerSession(ownerRef, "00000000-0000-0000-0000-000000000000"),
     version, { ownerRef, legacyAskerId: null });
 const readSynthesisAnswerVersions = async (runId: string, answerId: string, maxVersion: number, ownerRef: string) => {
   const texts = await readSynthesisTexts(maxVersion,
@@ -2462,15 +2494,23 @@ const accountMemory = accountMemoryStoreFrom((text, values) => pool.query(text, 
 // five functions on the same runtime pool (EXECUTE for debateai_billing_runtime only), each sealed and opened with its own key from the
 // one question-key store, and kept only for a reading the start step's key signed (Task 31's, the same the step signs with).
 const savedQuestionStore = savedQuestionStoreFrom((text, values) => pool.query(text, values));
-// 0293: the question of a debate that waits stays kept until the debate starts, on the line's own rows.
+// 0294: the question of a debate stays kept until an AI was asked for the debate, on the line's own rows.
 const waitingRuns = new RunWaitRepository(pool);
 const savedQuestions = createSavedQuestionService({
   store: savedQuestionStore,
   waiting: waitingRuns,
   keys: savedQuestionKeys,
   key: startStepKey,
+  deletions: { ask: (ownerRef, id, afterMs) => ownDeletions.askQuestion(ownerRef, id, afterMs), keep: (ownerRef, id) => ownDeletions.keepQuestion(ownerRef, id),
+    leaving: (ownerRef) => ownDeletions.leavingQuestions(ownerRef) },
   report: (code, id) => { console.error(JSON.stringify({ event: code, ...(id === undefined ? {} : { saved_question_id: id }) })); }
 });
+// Every pressed Delete is brought to its end here, also after a restart: the debates with their digs, and the kept questions.
+const debateDeletionTimer = gatedInterval(releaseWatcher, createSingleFlightErasureReconciler(debateDeletionPass({
+  coordinator: debateDeletions, passes: new PostgresDeletionPassRepository(systemPool),
+  accountOf: (ownerRef) => readActiveAccountOf(systemPool, ownerRef), removeQuestion: (caller, id) => savedQuestions.remove(caller, id),
+  source: reconciliationSource, log: (line) => { console.error(line); }
+}), () => console.error("[DEBATE_DELETION_PENDING]")), DEBATE_DELETION_DEFAULTS.everyMs);
 const investigations = new PostgresInvestigationRepository(pool);
 /**
  * V4 start step, Task 31 (spec 2026-11-03 §4.1; owner answers Q2 and Q8 of 4 Nov): THE STEP BEFORE START, behind POST
@@ -2487,6 +2527,7 @@ const startStep = createStartStep({
   questionCheck,
   transport: startStepRoute === "PREVIEW" && pressFetch !== undefined
     ? createStartTransport({ fetch: pressFetch, targets: declaredProviderTargets }) : null,
+  ...(checkCharges === undefined ? {} : { checkCharges }),
   charges: createStartCharges({
     record: (entry) => recordPreStartCharge(pool, entry),
     making: beforeStart.making,
@@ -2501,8 +2542,8 @@ const startStep = createStartStep({
 });
 // What an open page is told the moment it changes: the marks on the system login, which reads across accounts, and the sign-ins on the one
 // that looks them up. Both hold a connection only for a look. The key is the same in every process and release that has this secret.
-const liveMarks = new PostgresLiveMarksRepository(systemPool, { list: [PUBLISH_REQUEST_LIVE_MARKS.list, CLEANED_VERSION_LIVE_MARKS.list],
-  debate: [PUBLISH_REQUEST_LIVE_MARKS.debate, CLEANED_VERSION_LIVE_MARKS.debate] });
+const liveMarks = new PostgresLiveMarksRepository(systemPool, { list: [PUBLISH_REQUEST_LIVE_MARKS.list, "debate_deletion.live_list_marks", CLEANED_VERSION_LIVE_MARKS.list],
+  debate: [PUBLISH_REQUEST_LIVE_MARKS.debate, "debate_deletion.live_debate_marks", CLEANED_VERSION_LIVE_MARKS.debate] });
 const liveSessions = new PostgresLiveSessionReader(authorizationSystemPool);
 const liveLine = boot.runSync("live-line", () => ({
   engine: new LiveLineEngine({
@@ -2615,6 +2656,7 @@ const api = buildApi({
   startStep,
   startStepKey,
   beforeStart,
+  ...(checkCharges === undefined ? {} : { checkCharges }),
   // V4 start step, Task 36: the same chosen paths store the AskApplication holds.
   startPaths,
   // V4 start step, Task 56b (owner answer Q20 B): a public debate's report counts, on this pool (0161 grants them to its billing role),
@@ -2661,7 +2703,8 @@ const api = buildApi({
   runReadyBy: runReadyByOf(new PostgresOwnRunReadyKindSource(pool), new RecentRunsReadyEstimator({ samples: new PostgresExpectedReadySampleSource(pool) })),
   // 0257: the person's "Email me when it has finished" tick, on this pool inside the person's own request.
   finishedMail: { read: (ownerRef: string, runId: string) => new PostgresFinishedMailWishRepository(pool).read(ownerRef, runId),
-    wish: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wish(input) },
+    wish: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wish(input),
+    wishWaiting: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wishWaiting(input) },
   // 0293: Cancel on a debate or a dig that waits, inside the person's own request.
   waitingRunCancel: waitingRuns,
   failedRunContinue: {
@@ -2688,6 +2731,7 @@ const api = buildApi({
   }),
   aiProviderCompanies,
   accountErasure:erasureApplication,
+  debateDeletion,
   registration,
   socialAuth,
   socialStepUp:new SocialStepUpService(socialRepository,socialProviders,sessions.consumerProducer(),{publicAppUrl:environment.PUBLIC_APP_URL,users:dekStore,argon2:argon2Pool,mfaPolicy}),
@@ -2843,6 +2887,9 @@ const failedTaskSweepTimer = startFailedTaskSweeps({
   ends: { repository: new PostgresWaitingReopenRepository(pool) },
   endedMail: new FinishedMailReconciler({ repository: new PostgresFinishedMailSweepRepository(pool), users: dekStore, channel: failedTaskMail,
     appUrl: environment.PUBLIC_APP_URL }, "ENDED"),
+  // 0300: the email that a debate or dig its person was waiting for could not start.
+  unstartedMail: new FinishedMailReconciler({ repository: new PostgresFinishedMailSweepRepository(pool), users: dekStore, channel: failedTaskMail,
+    appUrl: environment.PUBLIC_APP_URL }, "NOT_STARTED"),
   ...(environment.LATE_WORK_NOTICE_TO === undefined ? {} : { support: { repository: new PostgresRunFailureMailRepository(pool), mail: failedTaskMail,
     publicAppUrl: environment.PUBLIC_APP_URL, to: environment.LATE_WORK_NOTICE_TO } }),
   retire: new PostgresRunFailureMailRepository(pool)
@@ -2853,11 +2900,33 @@ api.addHook("onClose", async () => clearInterval(failedTaskSweepTimer));
 const rightNowWriter = rightNowGates === undefined || rightNowLineUp === undefined ? undefined : new RightNowWriter({
   repository: new PostgresRightNowRepository(pool), gates: rightNowGates, gateOfRef: gateOfEveryRef(), releaseKey: environment.RELEASE_KEY,
   places: SITE_CONCURRENT_DEBATES, lineUp: rightNowLineUp, diagnosticOf: apiOperationalErrorDiagnostic,
+  // The line's own view (0123) does not show a debate that is back in line, which waits for AIs too: 0294 counts them all.
+  waitingForAis: async (minute) => {
+    const { debates, digs, people, oldestSeconds } = await new RunWaitRepository(pool).countWaitingForAis(minute);
+    return { debates, digs, people, oldest_seconds: oldestSeconds };
+  },
   ...(environment.LATE_WORK_NOTICE_TO === undefined ? {} : { mail: { channel: failedTaskMail, to: environment.LATE_WORK_NOTICE_TO, publicAppUrl: environment.PUBLIC_APP_URL } })
 });
 const triggerRightNow = createSingleFlightErasureReconciler(async () => { await rightNowWriter?.pass(); }, () => console.error("[RIGHT_NOW_COUNTS_PENDING]"));
 let rightNowLoop: Readonly<{ stop(): void }> | undefined;
 api.addHook("onClose", async () => rightNowLoop?.stop());
+// The team hears of work that waits too long (0298, ./work-alarms.ts): one look at each source, every whole minute while this release is
+// current, on the pool outside any request (the system login). It reads counts, asks no AI and changes nothing that waits.
+const alarmMailbox = environment.LATE_WORK_NOTICE_TO === undefined ? undefined : { channel: failedTaskMail, to: environment.LATE_WORK_NOTICE_TO, publicAppUrl: environment.PUBLIC_APP_URL };
+const mailForAis = rightNowLineUp === undefined || alarmMailbox === undefined ? undefined : alarmMailForAis({
+  ...alarmMailbox, repository: new PostgresRightNowRepository(pool), lineUp: rightNowLineUp, resetsAt: nextBucharestMidnight,
+  notNoted: (error) => console.error(JSON.stringify({ event: "api.right_now.mail_note_failed", diagnostic: apiOperationalErrorDiagnostic(error) }))
+});
+const workAlarmRows = new PostgresWorkAlarmRepository(pool);
+const publishRequestRows = new PostgresPublishRequestRepository(pool);
+const workAlarms = new WorkAlarms({ repository: workAlarmRows, diagnosticOf: apiOperationalErrorDiagnostic,
+  sources: [...waitingLineSources({ readLine: (now) => workAlarmRows.waitingLine(now), ...(mailForAis === undefined ? {} : { mailForAis }),
+    ...(alarmMailbox === undefined ? {} : { mailForSite: alarmMailForSite(alarmMailbox) }) }),
+    // Make public, kept waiting because no AI answers its checks, and a check that runs out of time at every try with it (0296).
+    workAlarmSource({ kind: "PUBLISH_WAITING", waiting: () => publishRequestRows.readWaiting() })] });
+const triggerWorkAlarms = createSingleFlightErasureReconciler(async () => { await workAlarms.pass(); }, () => console.error("[WORK_ALARMS_PENDING]"));
+let workAlarmLoop: Readonly<{ stop(): void }> | undefined;
+api.addHook("onClose", async () => workAlarmLoop?.stop());
 // Side-by-side spec §4 (plan C7 review): the release listener unsubscribes FIRST on close. Fastify runs onClose hooks
 // last-in-first-out, so an onClose here would run after every stop below; preClose runs before all of them, so no
 // one-shot pass can start a runtime the hooks below have already stopped.
@@ -2879,6 +2948,7 @@ const supportSweepTimer = gatedInterval(releaseWatcher, () => {
 }, SUPPORT_COUNTER_SWEEP_MS);
 api.addHook("onClose", async () => clearInterval(supportSweepTimer));
 api.addHook("onClose",async () => clearInterval(erasureReconcileTimer));
+api.addHook("onClose", async () => clearInterval(debateDeletionTimer));
 api.addHook("onClose",async () => clearInterval(restoreFenceTimer));
 api.addHook("onClose",async () => clearInterval(teamLimitNoticesTimer));
 api.addHook("onClose",async () => clearInterval(publicReviewNoticesTimer));
@@ -2998,6 +3068,7 @@ if (askRoom !== undefined) askWaker = everyWholeMinute(gatedTrigger(releaseWatch
 carryOnLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerCarryOn));
 if (rightNowWriter !== undefined) rightNowLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerRightNow));
 startResumeLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerStartResume));
+workAlarmLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerWorkAlarms));
 // Decision 13: what allowed contributions wrote goes on the public page, and a finished Free debate goes public. Single-flight, gated: rows are claimed by what they already say, so an overlap at a
 // switch copies nothing twice.
 if (publications !== undefined) {
@@ -3066,7 +3137,7 @@ if (publications !== undefined) {
       const session = ownerSession(owner.owner_ref, "00000000-0000-0000-0000-000000000000");
       const ownership = { ownerRef: owner.owner_ref, legacyAskerId: null };
       const lease = { run: <T>(use: () => Promise<T>) => application.withContentLease(waiting.run_id, use),
-        readAnswer: () => application.readRunAnswer(waiting.run_id, session, ownership) };
+        readAnswer: () => standingDebates.readRunAnswer(waiting.run_id, session, ownership) };
       const answer = await lease.run(lease.readAnswer);
       if (answer === null) return "NO_ANSWER_YET";
       // Wait a while for the story, so the page goes out with its short answer.
@@ -3087,7 +3158,7 @@ if (publications !== undefined) {
         const session = ownerSession(wait.owner_ref, "00000000-0000-0000-0000-000000000000");
         const ownership = { ownerRef: wait.owner_ref, legacyAskerId: null };
         const lease = { run: <T>(use: () => Promise<T>) => application.withContentLease(wait.run_id, use),
-          readAnswer: () => application.readRunAnswer(wait.run_id, session, ownership) };
+          readAnswer: () => standingDebates.readRunAnswer(wait.run_id, session, ownership) };
         return publications.publishWaitingDebate({ runId: wait.run_id, answerId: wait.answer_id, answerVersion: wait.answer_version,
           publicCopyDigest: wait.public_copy_digest,
           owner: { userId: wait.user_id, ownerRef: wait.owner_ref }, source: { ip: "", userAgent: "", requestId: "publish-wait-sweep" },
@@ -3137,7 +3208,7 @@ if (publications !== undefined) {
       },
       stateOf: (target) => synthesisAnswerAccess.stateOf(target),
       withContentLease: (runId, use) => application.withContentLease(runId, use),
-      readAnswer: (request) => application.readRunAnswer(request.runId, ownerSession(request.ownerRef, "00000000-0000-0000-0000-000000000000"),
+      readAnswer: (request) => standingDebates.readRunAnswer(request.runId, ownerSession(request.ownerRef, "00000000-0000-0000-0000-000000000000"),
         { ownerRef: request.ownerRef, legacyAskerId: null })
     })
   });

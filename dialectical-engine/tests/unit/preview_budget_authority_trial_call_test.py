@@ -5,10 +5,12 @@ Offline only: temporary directories, fake dispatch functions, a fake clock. No p
 upstream calls.
 """
 import contextlib
+import importlib.util
 import io
 import json
 import random
 import sys
+import tempfile
 import threading
 import types
 import unittest
@@ -19,6 +21,7 @@ from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+ROOT = Path(__file__).resolve().parents[2]
 import preview_budget_authority_anthropic_test as anthropic  # noqa: E402
 import preview_budget_authority_nanogpt_test as nanogpt  # noqa: E402
 import preview_budget_authority_openai_test as openai  # noqa: E402
@@ -131,6 +134,34 @@ class RhythmTests(TrialTest):
         self.assertEqual(self.outage(gate, company, 2), [120, 360, 840, 1740, 2640, 3540, 4440, 5340, 6240, 7140])
         status = gate.status()
         self.assertEqual((status['state'], status['trial']['asked'], status['trial']['last_result']), ('halted', 10, 'not_reached'))
+
+    def test_the_watcher_reads_the_real_status_and_says_what_the_gate_does(self):
+        spec = importlib.util.spec_from_file_location('gate_watch', ROOT / 'deploy/preview-gate/v2/gate_watch.py')
+        watcher = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(watcher)
+        folder = tempfile.TemporaryDirectory(prefix='gate-watch-real-')
+        self.addCleanup(folder.cleanup)
+        gate, sent = self.shut(), []
+
+        def run(argv, **_kwargs):
+            if argv[0] == watcher.SYSTEMCTL:
+                sent.append(argv[-1][len('debateai-preview-notice@'):-len('.service')])
+                return types.SimpleNamespace(returncode=0)
+            return types.SimpleNamespace(returncode=0, stdout=json.dumps(gate.status()).encode())
+
+        def minutes(count, company):
+            for _ in range(count):
+                watcher.watch(gate.private, Path(folder.name) / 'announced-halt.json', run, now=lambda: gate.clock().timestamp())
+                for _ in range(6):
+                    later(gate, 10)
+                    look(gate, company)
+
+        minutes(75, Company())
+        self.assertEqual(sent, ['gate-halted-provider_unreachable_retrying', 'gate-reminder-1h_provider_unreachable_retrying'])
+        minutes(20, Company(says='answers'))
+        self.assertEqual((gate.status()['state'], len(sent)), ('active', 3))
+        opened = gate.status()['self_reopens'][-1]['at']
+        self.assertEqual(sent[2], 'gate-selfopened-' + opened[:10].replace('-', '_') + '_' + opened[11:16].replace(':', ''))
 
     def test_a_whole_day_of_outage_is_ninety_eight_trials_and_costs_nothing(self):
         moment, step, asked = 0, 0, 0

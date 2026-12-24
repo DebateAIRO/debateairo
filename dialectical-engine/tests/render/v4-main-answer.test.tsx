@@ -175,10 +175,10 @@ describe("an ordinary debate's page", () => {
     await mountMap(1600, NO_RESULT_RUN);
     const markup = markupOf(NO_RESULT_RUN);
     expect(markup).not.toContain("m4Result");
-    // The digest of this page as dev draws it, without this branch's result (dev commit bf637dc32: the answer card's index and boxes, PR #678).
+    // The digest of this page without a result. Two lines differ from the page as it was before both: "Delete this debate", and that each ticked card is its own path.
     // A page change made on purpose for debates with no result moves it: then read the change, and set the new digest.
     expect(createHash("sha256").update(markup).digest("hex")).toBe(TODAY_NO_RESULT_DIGEST);
   });
 });
 
-const TODAY_NO_RESULT_DIGEST = "505169df75c0913ec59abcc3dfb10d58ed2b4f2f16fc4dee221f5fd87fc67e34";
+const TODAY_NO_RESULT_DIGEST = "0097bc75ef02387000e2cd314ba1856671892aa7d3cee8da89625afd43c35975";

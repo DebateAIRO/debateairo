@@ -388,10 +388,11 @@ function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ cat
     moreFrom.current = null;
     if (focusIsLost()) cardLinks()[from]?.focus();
   }, [shownCount]);
-  const { list: saved, gone: savedGone } = useOwnSavedList(true);
+  const { list: saved, gone: savedGone, back: savedBack } = useOwnSavedList(true);
   const { waiting, deleteSaved, undoDelete, holdDelete } = useSavedDeletes({
     client: contractClient,
     onGone: savedGone,
+    onBack: savedBack,
     lines: main,
     // The last kept question went with focus on its note: the control just before where the block was ("Show more", else
     // the last map), or the page's own content on a page with no map.

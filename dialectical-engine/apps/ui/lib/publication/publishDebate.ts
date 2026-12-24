@@ -36,6 +36,8 @@ export type PublishOutcome =
   | Readonly<{ kind: "VERSION_CHANGED" }>
   /** A dig, which is never published (409). */
   | Readonly<{ kind: "DIG" }>
+  /** The person deleted this debate, here or on another page (409): it stays private and is being destroyed. */
+  | Readonly<{ kind: "DELETED" }>
   /** The person's sign-in ended, said before the route's own work: nothing was checked or published. */
   | Readonly<{ kind: "SIGNED_OUT" }>
   /**
@@ -62,6 +64,7 @@ export function publishFailureOf(failure: unknown): PublishFailure {
   if (failure.serverCode === PUBLISH_CONFIRMATION_EXPIRED) return { kind: "CONFIRMATION_EXPIRED" };
   if (failure.serverCode === PUBLISH_ALREADY_PUBLIC) return { kind: "ALREADY_PUBLIC" };
   if (failure.serverCode === PUBLISH_VERSION_CHANGED) return { kind: "VERSION_CHANGED" };
+  if (failure.serverCode === "DEBATE_DELETED") return { kind: "DELETED" };
   if (failure.status >= 400 && failure.status < 500) return { kind: "UNAUTHORIZED" };
   return { kind: "UNKNOWN" };
 }

@@ -9,6 +9,7 @@ import type { PublishRequestPress } from "@debateai/db";
 import { ADMISSION_POLICY_DEPLOYMENT_REGISTER_ROW, admissionPolicyFromValue } from "@debateai/register";
 import { AdmissionLimiter } from "../../apps/api/src/admission.js";
 import type { CleanedVersions } from "../../apps/api/src/cleaned-version/own.js";
+import type { DebateDeletionApplication } from "../../apps/api/src/debate-deletion.js";
 import type { PublicationApplication } from "../../apps/api/src/publications.js";
 import type { PublishRequests } from "../../apps/api/src/publish-request.js";
 import type { PublishWaits } from "../../apps/api/src/publish-wait.js";
@@ -34,6 +35,8 @@ function site(input: Readonly<{
   admission?: AdmissionLimiter;
   /** The cleaned versions of this site: what a press is bound to (null: the version no longer stands), whether one waits for its owner, and an Error: they cannot be read. */
   versions?: Readonly<{ bound?: string | null; waits?: boolean | Error; shown?: Awaited<ReturnType<CleanedVersions["read"]>>; said?: "SAID" | "OUT_OF_DATE"; openIsFor?: string }>;
+  /** Its person's Delete is found from the look after this many: 1, once the press is in; 2, once the answer is read too. */
+  deletedAfter?: 1 | 2;
   /** What the owner's list is told of this debate by this release's store and by the one before. */
   marks?: readonly ["WAITING" | "NOT_PUBLISHED" | null, "WAITING" | "NOT_PUBLISHED" | null];
 }> = {}) {
@@ -65,7 +68,9 @@ function site(input: Readonly<{
       verdict_state: null, abstention: null, serve_state: "COMPOSED", staleness_state: "FRESH", builds_on_previous: false, created_at_sequence: 5 }], open_runs: [], limit: 20, offset: 0, total: 1 }),
     readRunAnswer: async () => input.answer === null ? null : buildFairShapedAnswer({ run_ref: RUN_ID }) } as unknown as AskApplication;
   const sessions = { authenticate: async (token: string) => token === SESSION_TOKEN ? authenticated : null, verifyCsrf: (_session: unknown, token: string) => token === CSRF_TOKEN } as unknown as SessionApplication;
-  const api = buildApi({ application, sessions, publications, publishRequests, publishWaits, ...(cleanedVersions === undefined ? {} : { cleanedVersions }), allowedOrigin: ORIGIN, ...(input.admission === undefined ? {} : { admission: input.admission }) });
+  let looks = 0;
+  const debateDeletion = { isLeaving: async () => (looks += 1) > input.deletedAfter!, isAnswerLeaving: async () => false, leavingRuns: async () => [], read: async () => null } as unknown as DebateDeletionApplication;
+  const api = buildApi({ application, sessions, ...(input.deletedAfter === undefined ? {} : { debateDeletion }), publications, publishRequests, publishWaits, ...(cleanedVersions === undefined ? {} : { cleanedVersions }), allowedOrigin: ORIGIN, ...(input.admission === undefined ? {} : { admission: input.admission }) });
   const press = (more: Record<string, unknown> = {}) => api.inject({ method: "POST", url: `/v1/runs/${RUN_ID}/publish`, headers, payload: { step_up_grant: GRANT, warning_acknowledged: true, ...more } });
   const say = (answer: string) => api.inject({ method: "POST", url: `/v1/runs/${RUN_ID}/cleaned-version/answer`, headers, payload: { proposal_id: PROPOSAL, answer } });
   const read = (what: "publish-request" | "visibility" | "cleaned-version") => api.inject({ method: "GET", url: `/v1/runs/${RUN_ID}/${what}`, headers });
@@ -94,6 +99,8 @@ describe("pressing Make public", () => {
     ["it has no answer to publish", { answer: null }, 404, "RUN_NOT_FOUND", []],
     ["there is no copy to make", { copy: null }, 404, "RUN_NOT_FOUND", []],
     ["the database says it is not one to publish", { press: "NOT_ALLOWED" }, 404, "RUN_NOT_FOUND", ["opened Quiet Otter true"]],
+    ["its person deleted it meanwhile, and its answer is gone", { deletedAfter: 1 }, 409, "DEBATE_DELETED", []],
+    ["its person deleted it meanwhile, and the database refuses it", { press: "NOT_ALLOWED", deletedAfter: 2 }, 409, "DEBATE_DELETED", ["opened Quiet Otter true"]],
     ["a request is open", { state: { state: "WITH_TEAM" } }, 202, null, []],
     ["a request is open and this is the same press again, its answer lost", { state: { state: "CHECKING" }, granted: false }, 202, null, []],
     ["the release before keeps a wait", { wait: { state: "WAITING" } }, 202, null, []],

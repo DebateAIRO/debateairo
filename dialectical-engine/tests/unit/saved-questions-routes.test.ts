@@ -32,7 +32,7 @@ const ask = (extra: Partial<AskRequest> = {}): AskRequest => ({ question_line: S
   as_of: "2026-11-05T00:00:00.000Z", steering_presets: [], plan_tier: "premium", steering_annotations: [], ...extra });
 
 /** `waits`: the ask waits for its turn; the ids held for it are away until `back` (0293's rows, in memory). */
-type Over = Readonly<{ service?: "NONE"; outcome?: QuestionCheckOutcome; waits?: true; holdFails?: true }>;
+type Over = Readonly<{ service?: "NONE"; outcome?: QuestionCheckOutcome; waits?: true; holdFails?: true; line?: "NONE" }>;
 /** The UI's proof: the edge's country is honoured only from a request that carries it. */
 const UI_PROOF = "q".repeat(43);
 
@@ -50,8 +50,8 @@ async function harness(over: Over = {}) {
     if (over.holdFails === true) throw new Error("DOWN");
     away.set(id, runId);
     return "HELD" as const;
-  }, questionsAway: async () => new Set(away.keys()), startedQuestions: async () => [] };
-  const service = createSavedQuestionService({ store, keys, key: KEY, waiting,
+  }, questionsAway: async () => new Set(away.keys()), servedQuestions: async () => [] };
+  const service = createSavedQuestionService({ store, keys, key: KEY, ...(over.line === "NONE" ? {} : { waiting }),
     report: (code: string, id?: string) => { console.error(JSON.stringify({ event: code, ...(id === undefined ? {} : { saved_question_id: id }) })); } });
   const application = {
     submit: async (...args: unknown[]) => { submitted.push(args); return over.waits === true
@@ -353,8 +353,23 @@ describe("the logs", () => {
 });
 
 describe("the removal at Start", () => {
-  it("POST /v1/asks with saved_question_id: 202, the entry and its key are gone, and the run's ask holds no saved_question_id", async () => {
+  it("POST /v1/asks with saved_question_id: 202, the question is away from the list with its key, held for that debate, and the run's ask holds no saved_question_id", async () => {
     const h = await harness();
+    const id = await h.create(ANA, savedDocOf(ANA_SIGNS));
+    const started = await h.send(ANA, "POST", "/v1/asks", ask({ saved_question_id: id }));
+    expect([started.statusCode, started.json().status]).toEqual([202, "QUEUED"]);
+    expect([...h.away]).toEqual([[id, RUN_ID]]);
+    expect((await h.send(ANA, "GET", BASE)).json().questions).toEqual([]);
+    // It may still go back in line and be taken back, so nothing is removed at Start.
+    expect(await h.opens(ANA, id)).toBe(true);
+    expect(h.submitted).toHaveLength(1);
+    expect(h.submitted[0]![0]).not.toHaveProperty("saved_question_id");
+    expect(JSON.stringify(h.submitted[0]![0])).not.toContain(id);
+    await h.api.close();
+  });
+
+  it("where no debate ever waits: 202, the entry and its key are gone", async () => {
+    const h = await harness({ line: "NONE" });
     const id = await h.create(ANA, savedDocOf(ANA_SIGNS));
     const started = await h.send(ANA, "POST", "/v1/asks", ask({ saved_question_id: id }));
     expect(started.statusCode).toBe(202);
@@ -376,7 +391,7 @@ describe("the removal at Start", () => {
   });
 
   it("a removal that fails: still 202, and one api.saved_question.remove_failed line with no words", async () => {
-    const h = await harness();
+    const h = await harness({ line: "NONE" });
     const id = await h.create(ANA, savedDocOf(ANA_SIGNS));
     vi.spyOn(h.keys, "destroy").mockRejectedValue(new Error("DISK"));
     expect((await h.send(ANA, "POST", "/v1/asks", ask({ saved_question_id: id }))).statusCode).toBe(202);

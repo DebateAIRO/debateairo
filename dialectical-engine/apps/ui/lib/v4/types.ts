@@ -1,4 +1,4 @@
-import { TRUST_WORDS, type OpenNow, type TrustMark, type TrustWord } from "@debateai/contract";
+import { TRUST_WORDS, type OpenNow, type TrustMark, type TrustWord, type WaitsForAis } from "@debateai/contract";
 import type { V4CardResult, V4DigResultView } from "./digResult.js";
 import type { PublicAddedFrom } from "./publicPage.js";
 import type { OneCompanyAsk } from "./oneCompany.js";
@@ -153,6 +153,8 @@ export type V4Branch = Readonly<{
   trust: TrustWord | null;
   /** LOOKING on the run read only; null otherwise. */
   progress: V4PathProgress | null;
+  /** Its debate has not started: it waits for its turn, so no AI looks into this path yet. */
+  waits?: true;
   /**
    * Only in a debate whose answer is the thing the person asked for (the end game): what this path decides, its question, and what it
    * settled, one item to a line (none on a path a dig has rewritten: what it settled was the first answer's). Absent on every other debate.
@@ -209,9 +211,9 @@ export type V4Path = Readonly<{
    * On the owner's map of a public debate: this path a dig added from a card under the main question, as the page shows it: the card's
    * place ("w", "o:<n>", "more-<id>"), the day it was added, who added it (null: the name went) and the page's summary of it, said under
    * its line on the card. Absent on every other path. On a public page's map also the adding row's reference and the card kind it was dug
-   * from, so the person's private copy can say a path their own private dig added is theirs.
+   * from, so the person's private copy can say a path their own private dig added is theirs. `cards`: how many linked cards it was made of.
    */
-  added?: Readonly<{ place: string; on: string; by: string | null; summary: string; ref?: string; from?: PublicAddedFrom }>;
+  added?: Readonly<{ place: string; on: string; by: string | null; summary: string; ref?: string; from?: PublicAddedFrom; cards?: number }>;
   /**
    * On a public page's map: a path debate's path title (chosen before Start), and whether the person wrote it (then never marked as AI
    * text). The owner's map reads it from `branch`; absent on every other path.
@@ -352,6 +354,12 @@ export type V4Map = Readonly<{
    * one-company note (lib/v4/trust.ts answerOneCompanyMap). Only the answer: the paths and points keep their own words. Absent otherwise.
    */
   answerOneCompany?: true;
+  /**
+   * No AI could check the main answer as it stands (its end game's `unchecked`): it has no word of how sure it is and no sentence on it, and
+   * the page says that no AI could check it (lib/v4/trust.ts answerUncheckedMap, which sets `answerOneCompany` too: whatever that withholds
+   * from the answer is withheld here, and its note, which says the answer was checked, is not drawn). Absent otherwise.
+   */
+  answerUnchecked?: true;
 }>;
 
 /** Row D / sieve 2026-10-26: the reading level is chosen once; ids follow the D1 prototype's three choices. */
@@ -485,6 +493,8 @@ export type DigView = Readonly<{
   rewrite?: PathRewrite | null;
   /** W4-6: DONE, a new-model dig: its own points, each with its trust word and sources ("See the dig's points and sources"). */
   points?: readonly V4Point[];
+  /** WAITING: it waits for its AIs, and why. Absent: it waits for something else. */
+  waitsForAis?: WaitsForAis;
   /** W4-6 (the money rule): the dig's own run is paused at the month wall until this time (ISO); absent when it is not. */
   pausedUntil?: string;
   /**
@@ -520,7 +530,7 @@ export type DigView = Readonly<{
    * (the contract's `keeps_failing`: two continues of it failed again), so its panel offers nothing more, only its line and the report.
    */
   keepsFailing?: true;
-  /** Migration 0257: with `keepsFailing`, its person ticked "Email me when it has finished" and the email waits (the contract's `finished_mail`). */
+  /** Migration 0257: with `keepsFailing`, or while it waits for AIs, its person ticked "Email me when it has finished" and the email waits (the contract's `finished_mail`). */
   finishedMail?: true;
   /**
    * Migration 0261: FAILED, and the team ended it (or it ended by itself; the contract's `ended`): it can never go on, so its panel says so
@@ -565,7 +575,8 @@ export type DigTarget =
   | Readonly<{ kind: "path"; path: V4Path }>
   | Readonly<{ kind: "open"; questions: readonly V4OpenQuestion[] }>
   /** `path`: the path the picks belong to (null: the main question), whose line the dig's question names first. */
-  | Readonly<{ kind: "picks"; path: V4Path | null; picks: readonly V4DigPick[] }>;
+  // `ofPoint`: made by a point's own button with angles ticked for it: the first pick is the point the dig hangs under, never a path.
+  | Readonly<{ kind: "picks"; path: V4Path | null; picks: readonly V4DigPick[]; ofPoint?: true }>;
 
 /**
  * The dig brief as the person started it: the question the dig will try to settle (the brief's, edited or not, or the point's own
@@ -602,4 +613,6 @@ export type PendingDig = Readonly<{ target: DigTarget; mode: DigMode; sendsAt: n
   /** The box "Keep this dig private" ticked on the author's map of their public debate: the dig goes on their private copy. */
   keepPrivate?: true;
   /** The dig the server held because only one company's AIs can be reached, which the person chose to start anyway: sent again as it was. */
-  oneCompany?: OneCompanyAsk }>;
+  oneCompany?: OneCompanyAsk;
+  /** With `oneCompany`: the person chose to wait for the other companies' AIs instead. */
+  waitForOthers?: true }>;

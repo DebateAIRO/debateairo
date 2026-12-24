@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import type { Pool, PoolClient, QueryResult } from "pg";
-import { OpenRunSummarySchema, RunProjectionSchema, SpendScopeSchema, WaitsForSchema, type Session } from "@debateai/contract";
+import { AskAcceptedSchema, OpenRunSummarySchema, RunProjectionSchema, SpendScopeSchema, WaitsForSchema, type Session } from "@debateai/contract";
 import type { SpendScope, WaitsFor } from "@debateai/budget";
 import { RunRepository } from "@debateai/db";
 import { PostgresAskApplication, type RunCreationSettings } from "@debateai/api";
@@ -37,6 +37,18 @@ describe("B6a the contract carries WAITING with its expected start (budget spec 
     expect(RunProjectionSchema.parse({ ...waiting, waits_for: null }).waits_for).toBeNull();
     expect(RunProjectionSchema.safeParse({ ...RUN, state: "QUEUED", waits_for: "OWN_DEBATES" }).success).toBe(false);
     expect(RunProjectionSchema.safeParse({ ...waiting, waits_for: "RESET" }).success).toBe(false);
+  });
+
+  it("carries waits_for_ais on a WAITING run that waits for nothing else, and on an ask's WAITING answer only", () => {
+    const waiting = { ...RUN, state: "WAITING", waits_until: "2026-09-30T18:01:00.000Z" } as const;
+    for (const word of ["BUSY", "ONE_COMPANY"] as const) expect(RunProjectionSchema.parse({ ...waiting, waits_for_ais: word }).waits_for_ais).toBe(word);
+    expect(RunProjectionSchema.safeParse({ ...waiting, waits_for_ais: "REACHED" }).success).toBe(false);
+    expect(RunProjectionSchema.safeParse({ ...waiting, waits_for: "OWN_DEBATES", waits_for_ais: "BUSY" }).success).toBe(false);
+    expect(RunProjectionSchema.safeParse({ ...RUN, state: "QUEUED", waits_for_ais: "BUSY" }).success).toBe(false);
+    const accepted = { run_ref: "run:waiting", status: "WAITING", waits_until: "2026-09-30T18:01:00.000Z", waiting_scope: "PERSON_DAY" } as const;
+    expect(AskAcceptedSchema.parse({ ...accepted, waits_for_ais: "BUSY" }).waits_for_ais).toBe("BUSY");
+    expect(AskAcceptedSchema.safeParse({ ...accepted, waits_for: "OWN_DEBATES", waits_for_ais: "BUSY" }).success).toBe(false);
+    expect(AskAcceptedSchema.safeParse({ run_ref: "run:queued", status: "QUEUED", waits_for_ais: "BUSY" }).success).toBe(false);
   });
 
   it("names the same word as WaitsFor in @debateai/budget", () => {

@@ -6,16 +6,19 @@ import { RunCancelRequestSchema, RunCancelledSchema, RunNotCancelledSchema, RunN
 import { FinishedMailRequestSchema, FinishedMailResponseSchema, type FinishedMailResponse } from "./failed-tasks.js";
 // Upvotes on public debates (spec 2026-11-26): the press's request and answer, and the own-votes read.
 import { OwnPublicDebateSchema, OwnPublicVotesSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, type OwnPublicDebate, type OwnPublicVotes, type PublicVoteAnswer } from "./web.js";
-import { OwnerPublicChangesSchema, type OwnerPublicChanges } from "./web.js";
+import { OwnerPublicChangesSchema, READS_CARDS_QUERY, type OwnerPublicChanges } from "./web.js";
 // A person's private copy of a public debate: the offer, their copy's state and its debate, its one Delete and a dig's Try again.
 import { PrivateCopyDeleteAnswerSchema, PrivateCopyDeleteRequestSchema, PrivateCopyOfferSchema, PrivateCopyPageSchema, PrivateCopyRetryAnswerSchema,
   type PrivateCopyDeleteAnswer, type PrivateCopyOffer, type PrivateCopyPage, type PrivateCopyRetryAnswer } from "./web.js";
 import { PrivateCopyDebateSchema, type PrivateCopyDebate } from "./index.js";
+import { READS_AIS_WAIT_QUERY } from "./index.js";
 // Migration 0250: the one check on the person's own dig of a public debate, and their version for a re-check.
 import { DigCheckVersionAcceptedSchema, DigCheckVersionRefusedSchema, DigCheckVersionRequestSchema, OwnDigCheckSchema, type DigCheckVersionAccepted,
   type DigCheckVersionRefused, type DigCheckVersionRequest, type OwnDigCheck } from "./web.js";
 // The list of the signed-in person's private copies of public debates, for "My questions".
 import { PrivateCopyListSchema, type PrivateCopyList } from "./web.js";
+// A dig on several linked cards is refused with the card that is not free.
+import { PublicCardPlaceSchema } from "./web.js";
 import { ModerationStatementsSchema, type ModerationStatements, InvestigationCloseRequestSchema, PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicFlagAnswerSchema, PublicFlagRequestSchema, type PublicFlagAnswer, type PublicFlagRequest, PublicReportRequestSchema, ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, type PublicDebateRefused, type PublicReportAccepted, type ResearchedAddRequest, type ResearchedAdded, type ResearchedRefused } from "./web.js";
 import {
   InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
@@ -127,6 +130,8 @@ import {
   InvestigationAcceptedSchema,
   NodeSchema,
   PrivateDebateErasureStatusSchema,
+  DebateDeletionSchema,
+  type DebateDeletion,
   PublicationTransitionSchema,
   PublishRunResponseSchema,
   PublishWaitCancelledSchema,
@@ -250,6 +255,7 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
   let waiting: ContractWaitingRefusal | null = null;
   let questionNotStarted: import("./question-check.js").QuestionNotStarted | null = null;
   let passkeyTrustedFrom: string | null = null;
+  let takenCard: string | null = null;
   try {
     const candidate: unknown = await response.json();
     if (response.status === 409) {
@@ -270,6 +276,8 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
       }
       const newPasskey = response.status === 409 ? PasskeyNotYetTrustedSchema.safeParse(body) : null;
       if (newPasskey?.success === true) passkeyTrustedFrom = newPasskey.data.trusted_from;
+      const card = response.status === 409 ? PublicCardPlaceSchema.safeParse(body.card) : null;
+      if (card?.success === true) takenCard = card.data;
       const questionRefusal = response.status === 422 ? QuestionNotStartedSchema.safeParse(body) : null;
       if (questionRefusal?.success === true) {
         questionNotStarted = Object.freeze({ kind: questionRefusal.data.kind, screen: questionRefusal.data.screen,
@@ -287,7 +295,7 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
     : serverCode ?? serverMessage ?? `Contract request failed with ${response.status}`;
   return new ContractHttpError(
     codeForStatus(response.status), response.status, detail, serverCode, statement, waiting,
-    retryAfterMs(response.headers.get("retry-after")), questionNotStarted, passkeyTrustedFrom
+    retryAfterMs(response.headers.get("retry-after")), questionNotStarted, passkeyTrustedFrom, takenCard
   );
 }
 
@@ -628,6 +636,8 @@ export interface ContractClient {
     | { status:"SCHEDULED"|"DUE"|"PROCESSING";execute_at:string;cancellation_ref:string }
   >;
   cancelAccountErasure(cancellationRef:string):Promise<{ status:"CANCELLED" }>;
+  /** How far the deletion of the person's own debate is; a debate nobody asked to delete answers 404. */
+  readDebateDeletion(runId: string): Promise<DebateDeletion>;
   deletePrivateDebate(runId:string,stepUpGrant:string):Promise<{
     status:"CLEANED"|"PENDING";
   }>;
@@ -738,6 +748,8 @@ export interface ContractClient {
   saveSavedQuestion(id: string, revision: number, doc: SavedQuestionDoc): Promise<SavedQuestionWritten>;
   readSavedQuestion(id: string): Promise<SavedQuestionRead>;
   deleteSavedQuestion(id: string): Promise<void>;
+  /** Undo of that Delete. It answers nothing (204), or 404 when the question is gone. */
+  keepSavedQuestion(id: string): Promise<void>;
   /** V4 account memory (N7): what this debate's map showed when the person last looked (both null before a first visit). */
   readLastVisit(runId: string): Promise<LastVisit>;
   recordLastVisit(runId: string, items: VisitItems): Promise<LastVisitRecorded>;
@@ -1095,14 +1107,14 @@ export function createContractClient(
       PublicDebateListSchema
     ),
     readPublicDebate: (publicationRef: string) => request(
-      `/v1/public/debates/${encodeURIComponent(publicationRef)}`,
+      `/v1/public/debates/${encodeURIComponent(publicationRef)}?${READS_CARDS_QUERY}=1`,
       PublicDebateSchema
     ),
     readRunVisibility: (runId: string) => request(
       `/v1/runs/${encodeURIComponent(runId)}/visibility`,
       RunVisibilitySchema
     ),
-    readOwnerPublicChanges: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/public-changes`, OwnerPublicChangesSchema),
+    readOwnerPublicChanges: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/public-changes?${READS_CARDS_QUERY}=1`, OwnerPublicChangesSchema),
     readOwnDigCheck: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/dig-check`, OwnDigCheckSchema),
     sendDigCheckVersion: (runId: string, version: DigCheckVersionRequest) => requestJson<DigCheckVersionAccepted | DigCheckVersionRefused>(
       root.href, fetchImplementation, `/v1/runs/${encodeURIComponent(runId)}/dig-check`, DigCheckVersionAcceptedSchema,
@@ -1190,6 +1202,7 @@ export function createContractClient(
           cancellation_ref:cancellationRef
         })) }
     ),
+    readDebateDeletion: (runId: string) => request(`/v1/debates/${encodeURIComponent(runId)}/deletion`, DebateDeletionSchema),
     deletePrivateDebate:(runId:string,stepUpGrant:string)=>request(
       `/v1/debates/${encodeURIComponent(runId)}`,PrivateDebateErasureStatusSchema,
       { method:"DELETE",body:JSON.stringify({ step_up_grant:stepUpGrant }) }
@@ -1348,6 +1361,8 @@ export function createContractClient(
         { method: "PUT", body: JSON.stringify({ revision, doc }) });
     },
     readSavedQuestion: (id: string) => request(`/v1/account/saved-questions/${encodeURIComponent(id)}`, SavedQuestionReadSchema),
+    keepSavedQuestion: (id: string) => requestNoContent(root.href, fetchImplementation, `/v1/account/saved-questions/${encodeURIComponent(id)}/keep`,
+      { method: "POST", body: "{}" }, auth),
     deleteSavedQuestion: (id: string) => requestNoContent(root.href, fetchImplementation, `/v1/account/saved-questions/${encodeURIComponent(id)}`,
       { method: "DELETE" }, auth),
     readLastVisit: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/last-visit`, LastVisitSchema),
@@ -1452,7 +1467,7 @@ export function createContractClient(
         return writing.success ? writing.data : null;
       }
     ),
-    readRun: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}`, RunProjectionSchema),
+    readRun: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}?${READS_AIS_WAIT_QUERY}=1`, RunProjectionSchema),
     readInspection: (answerId: string, version?: number) => request(`/v1/answers/${encodeURIComponent(answerId)}/inspection${versionQuery(version)}`, InspectionSchema),
     readLedgerDigest: (answerId: string) => request(`/v1/answers/${encodeURIComponent(answerId)}/ledger-digest`, ExecutionLedgerDigestSchema),
     readAnswerStory: (answerId: string) => request(`/v1/answers/${encodeURIComponent(answerId)}/story`, AnswerStorySchema),

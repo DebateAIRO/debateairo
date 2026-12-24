@@ -65,13 +65,13 @@ describe("the \"Help us improve\" setting and the publish waits, in account.json
     const snapshot = await collect(rawRows(SETTING, WAITS));
     expect(snapshot.account.help_us_improve).toEqual(SETTING_OUT);
     expect(snapshot.account.publish_waits).toEqual(WAITS_OUT);
-    expect(Object.keys(snapshot.account).slice(-5, -2)).toEqual(["reports_by_email", "help_us_improve", "publish_waits"]);
+    expect(Object.keys(snapshot.account).slice(-6, -3)).toEqual(["reports_by_email", "help_us_improve", "publish_waits"]);
     const files = readZip(buildArchive(snapshot, loadArchiveCatalog("en")).zip);
     const text = files.find((entry) => entry.name === "account.json")!.bytes.toString("utf8");
     const account = JSON.parse(text) as Record<string, unknown>;
     expect(account.help_us_improve).toEqual(SETTING_OUT);
     expect(account.publish_waits).toEqual(WAITS_OUT);
-    expect(Object.keys(account).slice(-4, -2)).toEqual(["help_us_improve", "publish_waits"]);
+    expect(Object.keys(account).slice(-5, -3)).toEqual(["help_us_improve", "publish_waits"]);
     for (const absent of ["secret-opening", "opened_by_staff", "secret-session", "session_id", "secret-digest", "public_copy_digest", "tries"]) {
       expect(text, absent).not.toContain(absent);
     }
@@ -122,9 +122,9 @@ describe("the worker reads 0241's two readers", () => {
       worker_member: name === "worker", request_count: name === "request" ? 4 : 0, worker_count: workerCount, privileged: false });
     const pool = (name: string, workerCount: number) => ({ query: async (_sql: string, params: unknown[]) => {
       seen.push(params); return { rows: [principal(name, workerCount)] }; } });
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 40) as never)).resolves.toBeUndefined();
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 42) as never)).resolves.toBeUndefined();
     const listed = seen[1]?.[1] as string[];
-    expect(listed).toHaveLength(40);
+    expect(listed).toHaveLength(42);
     expect(listed.indexOf(IMPROVE_READER)).toBe(listed.indexOf("identity.read_data_export_remembered_devices(uuid,uuid)") + 1);
     expect(listed.indexOf(WAITS_READER)).toBe(listed.indexOf(IMPROVE_READER) + 1);
     // 0296's reader of the kept requests, whose rows join the waits' in one list.
@@ -147,7 +147,7 @@ describe("the worker reads 0241's two readers", () => {
     expect(sql[0]).toContain("identity.read_data_export_publish_waits($1,$2) || identity.read_data_export_publish_requests($1,$2) publish_waits");
     expect(raw.improve_setting).toEqual(SETTING);
     expect(raw.publish_waits).toEqual(WAITS);
-    expect(RAW_SECTIONS.slice(-4, -2)).toEqual(["improve_setting", "publish_waits"]);
+    expect(RAW_SECTIONS.slice(-5, -3)).toEqual(["improve_setting", "publish_waits"]);
     expect(KEEP_COLUMNS.improve_setting).toEqual(["applies_to_a_debate_now", "state", "turned_off_at", "changed_at"]);
     expect(KEEP_COLUMNS.publish_waits).toEqual(["run_id", "asked_at", "state", "ended_at", "refusal"]);
   });

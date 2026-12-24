@@ -389,7 +389,8 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // What is going on right now (0282): GET /v1/admin/right-now.
     // The person takes back a debate or a dig that waits (0293): POST /v1/runs/{id}/cancel.
     // Make public as a request the site keeps (0296): where it stands, GET /v1/runs/{id}/publish-request.
-    // The version of a debate that can go public (0299): GET /v1/runs/{id}/cleaned-version, POST …/cleaned-version/answer.
-    expect(contractInventory.routes).toHaveLength(286);
+    // How far a person's Delete is, and Undo of a kept question's Delete (GET /v1/debates/{id}/deletion, POST /v1/account/saved-questions/{id}/keep): 286.
+    // The version of a debate that can go public (0299): GET /v1/runs/{id}/cleaned-version, POST …/cleaned-version/answer: 288.
+    expect(contractInventory.routes).toHaveLength(288);
   });
 });

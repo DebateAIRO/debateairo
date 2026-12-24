@@ -23,7 +23,7 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, endGameSceneInvestigation,
+  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, endGameSceneInvestigation, UNCHECKED_MODES, uncheckedBody, type UncheckedMode,
   SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus
 } from "./seed.js";
 import {
@@ -38,6 +38,7 @@ import {
 } from "./rewrite-seed.js";
 import type { WebCase } from "./web-seed.js";
 import type { AnswerMainAnswer, MainAnswerVersion } from "../../packages/contract/src/web.js";
+import { deleteMock, DELETE_MODES, type DeleteAnswer } from "./delete-mock.js";
 import { PUBLISH_OUTCOMES, publicationReviewOf, publishAnswer, publishPublishes, type PublishOutcome } from "./publish-mock.js";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, priceCurrencyFor, type PlanId } from "../../packages/register/src/billing-plans.js";
 import { COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW, countryPolicyFromValue, countryRule } from "../../packages/register/src/country-policy.js";
@@ -133,7 +134,7 @@ const seed = createSeed(F);
  */
 const ROOM_MODES = ["FITS", "CLOSE", "FULL", "ALREADY_WAITING", "BLOCKED", "WAIT_RESET"] as const;
 type RoomMode = (typeof ROOM_MODES)[number];
-const ASK_MODES = ["AUTO", "ACCEPT", "WAITING", "ALREADY_WAITING", "LANGUAGE_CHOICE", "ONE_COMPANY"] as const;
+const ASK_MODES = ["AUTO", "ACCEPT", "WAITING", "ALREADY_WAITING", "LANGUAGE_CHOICE", "ONE_COMPANY", "AIS_BUSY"] as const;
 type AskMode = (typeof ASK_MODES)[number];
 /** The person's plan: Plus (paid, the web step runs) or Free (never searches). */
 const PLAN_MODES = ["PLUS", "FREE"] as const;
@@ -250,6 +251,11 @@ function mockReviewPage(ref: string, debate: any, row: MockReview) {
 let publicMode: PublicMode = choice("MOCK_PUBLIC", process.env.MOCK_PUBLIC, PUBLIC_MODES, "OPEN");
 /** Owner screen review (public-f26): where the asker's debates are on their way to a public page (the click-test's switch). */
 let publicState: PublicState = choice("MOCK_PUBLIC_STATE", process.env.MOCK_PUBLIC_STATE, PUBLIC_STATES, "PRIVATE");
+/** The cards under a public debate's main question: linked freely, more of them, not offered to be linked, or one of them being dug: `/__mock/set?publiccards=…`. */
+const PUBLIC_CARDS_MODES = ["LINK", "MORE", "NO_LINK", "DIGGING"] as const;
+/** With any of them set, the first public page has these objections too, so there is something to choose from. */
+const MORE_OBJECTIONS = ["Drivers were not asked.", "Winter was left out.", "Night buses were not counted."] as const;
+let publicCardsMode: (typeof PUBLIC_CARDS_MODES)[number] = choice("MOCK_PUBLIC_CARDS", process.env.MOCK_PUBLIC_CARDS, PUBLIC_CARDS_MODES, "LINK");
 /** Which seeded page a PUBLISHED question names (public-seed.ts PUBLIC_PAGES): `/__mock/set?publicpage=…`. */
 let publicPage: PublicPage = choice("MOCK_PUBLIC_PAGE", process.env.MOCK_PUBLIC_PAGE, PUBLIC_PAGES, "FIRST");
 /** Migration 0206 (refusal-reasons.ts): why the check kept something private, what it kept off above a dig, a report's reservation, a report kept off. */
@@ -304,6 +310,8 @@ const ONE_COMPANY_MODES = ["OFF", "ALL"] as const;
 let oneCompanyMode: (typeof ONE_COMPANY_MODES)[number] = choice("MOCK_ONE_COMPANY", process.env.MOCK_ONE_COMPANY, ONE_COMPANY_MODES, "OFF");
 /** `samecompany=` (same-company.ts): every debate is one company's, and an AI of that company checked its points. */
 let sameCompanyMode: SameCompanyMode = choice("MOCK_SAME_COMPANY", process.env.MOCK_SAME_COMPANY, SAME_COMPANY_MODES, "OFF");
+/** `unchecked=` (end-game-seed.ts): no AI could check the answers that are the thing asked for. */
+let uncheckedMode: UncheckedMode = choice("MOCK_UNCHECKED", process.env.MOCK_UNCHECKED, UNCHECKED_MODES, "OFF");
 /** Whether every read says one company: `onecompany=ALL`, or a `samecompany=` scene. */
 const everyDebateOneCompany = (): boolean => oneCompanyMode === "ALL" || sameCompanyMode !== "OFF";
 /** The runs started with the person's sign that they saw the one-company notice: their reads say `one_company: true`. */
@@ -352,6 +360,8 @@ let buyerMode: (typeof BUYER_MODES)[number] = choice("MOCK_BUYER", process.env.M
 /** "Make public" (publish-mock.ts): the answer the publish route gives, how long it holds it, and the debates published through it. */
 let publishOutcome: PublishOutcome = "PUBLISH";
 let publishDelaySeconds = 0;
+/** The Delete of a private debate (delete-mock.ts): how it goes, and the debates deleted since that was last set. */
+const deletions = deleteMock();
 const publishedRuns = new Map<string, string>();
 const reviewAsked = new Set<string>();
 /** A removal notice the end-of-debate check left by a press (REMOVED), taken once by POST /v1/account/removal-notice/take. */
@@ -437,6 +447,8 @@ type MockRun = {
   /** Absent: never settles (stays RUNNING, or WAITING/FAILED below). */
   settleAt?: number;
   waiting?: boolean;
+  /** It waits for its AIs, and why; `ais=BACK` starts it. */
+  waitsForAis?: "BUSY" | "ONE_COMPANY";
   failedReason?: string;
   answerId?: string;
   /** The story reads WRITING until this moment, READY after it. */
@@ -786,6 +798,22 @@ function stateOf(run: MockRun, now = Date.now()): RunState {
   return "SETTLED";
 }
 
+/** The most debates and digs of one person that wait for AIs, as on the API. */
+const WAITING_FOR_AIS_MAX = 5;
+
+/** `ais=BACK`: the AIs can be reached again, so everything that waits for them starts now. */
+function aisBack(now = Date.now()): void {
+  for (const run of runs.values()) {
+    if (run.waitsForAis === undefined) continue;
+    const later = now - (run.startedAt ?? now);
+    delete run.waitsForAis;
+    run.waiting = false;
+    run.startedAt = now;
+    if (run.settleAt !== undefined) run.settleAt += later;
+    if (run.storyReadyAt !== undefined) run.storyReadyAt += later;
+  }
+}
+
 /** A waiting question's expected start: 20 minutes after the mock started, rolled forward once that has passed. */
 function waitsUntil(now = Date.now()): string {
   const planned = T0 + 20 * 60_000;
@@ -971,6 +999,7 @@ function runProjection(run: MockRun, now = Date.now()) {
     argument_language: run.language ?? ENGLISH,
     waits_until: state === "WAITING" ? waitsUntil(now) : null,
     waits_for: null,
+    ...(state === "WAITING" && run.waitsForAis !== undefined ? { waits_for_ais: run.waitsForAis } : {}),
     // V4 start step, Task 75d: the level the debate was asked at, as the API's run read says it (none: a seeded run, read as Plain words).
     ...(level === undefined ? {} : { reading_level: level }),
     // W2-7 (money rule, draft): paused at the month wall until the next month; Continue once it has started.
@@ -979,7 +1008,7 @@ function runProjection(run: MockRun, now = Date.now()) {
     // argued, while the others still work), and the carry-on part; [] while the AIs still choose the paths.
     // A one-company run (as its `one_company` below) shows no checking step on any path, unless its own company checks its points.
     ...(run.paths === undefined ? {} : mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state,
-      elapsedMs: now - (run.startedAt ?? now), sinceAnswerMs: now - (run.settleAt ?? now),
+      elapsedMs: state === "WAITING" ? 0 : now - (run.startedAt ?? now), sinceAnswerMs: now - (run.settleAt ?? now),
       ...(runOneCompanyNow(run, now) && sameCompanyMode === "OFF" ? { oneCompany: true } : {}) })),
     // The end game: "Writing what you asked for", then "Other AIs are checking it"; and the paths of the debate whose writing failed.
     ...answerStepOf(run, state, now),
@@ -1122,7 +1151,7 @@ function copyDigPart(runRef: string): Readonly<{ private_copy_of?: string }> {
 }
 
 function answerIndex(limit: number, offset: number, now = Date.now()) {
-  const all = [...runs.values()].sort((left, right) => right.seq - left.seq);
+  const all = [...runs.values()].filter((run) => !deletions.deleted(run.runRef)).sort((left, right) => right.seq - left.seq);
   const served = all.filter((run) => stateOf(run, now) === "SETTLED" && run.answer !== undefined);
   const open = all.filter((run) => stateOf(run, now) !== "SETTLED" && run.failedReason !== TAKEN_BACK);
   return {
@@ -1448,7 +1477,8 @@ function askAccepted(run: MockRun, waiting: boolean) {
   const expected = mockQuotaExpected();
   const stored = expected === null ? {} : { quota_expected: expected };
   return waiting
-    ? { run_ref: run.runRef, status: "WAITING", waits_until: waitsUntil(), waiting_scope: "PERSON_DAY", ...stored }
+    ? { run_ref: run.runRef, status: "WAITING", waits_until: waitsUntil(), waiting_scope: "PERSON_DAY", ...stored,
+      ...(run.waitsForAis === undefined ? {} : { waits_for_ais: run.waitsForAis }) }
     : { run_ref: run.runRef, status: "QUEUED", ...stored };
 }
 
@@ -1770,7 +1800,7 @@ function logRequest(method: string, path: string, status: number, note = ""): vo
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function sendJson(req: IncomingMessage, res: ServerResponse, status: number, body: unknown, schema?: any, extraHeaders: Record<string, string | string[]> = {}): void {
   let finalStatus = status;
-  let finalBody = sameCompanyBody(sameCompanyMode, body, (ref) => publicDebates.get(ref));
+  let finalBody = uncheckedBody(uncheckedMode, sameCompanyBody(sameCompanyMode, body, (ref) => publicDebates.get(ref)), (ref) => publicDebates.get(ref));
   if (schema !== undefined) {
     const result = schema.safeParse(finalBody);
     if (!result.success) {
@@ -1960,33 +1990,63 @@ function publicDigRefusal(parent: any, planTier: string): Readonly<{ status: num
     return { status: 400, error: "PUBLIC_DIG_NEEDS_A_PATH", extra: {} };
   }
   const place = openUnder ?? (parent.places as readonly string[]).find((candidate) => candidate.startsWith("path:"))?.slice("path:".length);
-  // A dig on one card under the main question (the API's admitPublicDig): what would change the answer or an objection the page shows (a public
-  // page never has the "+ N more" list), every place and pick on that card, on the debate itself; one dig per card.
-  const card = place === undefined ? publicCardOf(debate, parent) : null;
-  if (card !== null) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    if ((debate.contributions ?? []).some((one: any) => one.added_path === true && one.position_ref === card)) return { status: 409, error: "PUBLIC_DIG_CARD_DUG", extra: {} };
-    if (publicCardsDug.has(`${String(parent.public_ref)}|${card}`)) return { status: 409, error: "PUBLIC_DIG_CARD_DIGGING", extra: {} };
+  // A dig on one card under the main question, or on several linked ones (the API's admitPublicDig): what would change the answer or an objection
+  // the page shows (a public page never has the "+ N more" list), every place and pick on those cards, on the debate itself; one dig per card.
+  const cards = place === undefined ? publicCardsOf(debate, parent) : null;
+  if (cards !== null) {
+    if (planTier === "free" && cards.length > C.FREE_DIG_PICKS_MAX) return { status: 400, error: C.DIG_FREE_PICKS_MAX, extra: { picks_max: C.FREE_DIG_PICKS_MAX } };
+    for (const card of cards) {
+      const named = cards.length === 1 ? {} : { card };
+      if (publicCardIsDug(debate, card)) return { status: 409, error: "PUBLIC_DIG_CARD_DUG", extra: named };
+      if (heldPublicCards(debate).includes(card)) return { status: 409, error: "PUBLIC_DIG_CARD_DIGGING", extra: named };
+    }
   } else if (place === undefined || !shown.some((path) => path.position_ref === place)) return { status: 400, error: "PUBLIC_DIG_NEEDS_A_PATH", extra: {} };
   if (roomMode === "FULL" || roomMode === "BLOCKED" || roomMode === "WAIT_RESET") return { status: 409, error: "PUBLIC_DEBATE_WAITS_FOR_RESET", extra: {} };
   // The mock's digs never finish: a card it admitted stays someone's, so a second press on it reads as someone digging it.
-  if (card !== null) publicCardsDug.add(`${String(parent.public_ref)}|${card}`);
+  for (const card of cards ?? []) publicCardsDug.add(`${String(parent.public_ref)}|${card}`);
   return null;
 }
 
-/** The cards under the main question the mock admitted a dig on, by page and card reference. */
+function withMoreObjections(): void {
+  const answer = publicDebates.get(PUBLIC_REF)?.answer;
+  if (answer !== undefined) answer.residual_objections = [...new Set([...answer.residual_objections, ...MORE_OBJECTIONS])];
+}
+
+/** Whether a dig already took this card: its path is on the page. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function publicCardIsDug(debate: any, card: string): boolean {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (debate.contributions ?? []).some((one: any) => (one.added_path === true && one.position_ref === C.publicAddedPathRefOf(card)) || one.joined_cards?.includes(card) === true);
+}
+
+/** The cards of a page somebody is digging: those the mock admitted a dig on, and, in the `publiccards=DIGGING` scene, its second objection. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function heldPublicCards(debate: any): readonly string[] {
+  const mine = [...publicCardsDug].flatMap((one) => (one.startsWith(`${String(debate.public_ref)}|`) ? [one.slice(one.indexOf("|") + 1)] : []));
+  const theirs = publicCardsMode === "DIGGING" && debate.answer?.residual_objections?.[1] !== undefined ? ["o:1"] : [];
+  return [...new Set([...mine, ...theirs])].filter((card) => !publicCardIsDug(debate, card));
+}
+
+/** The cards under the main question the mock admitted a dig on, by page and place. */
 const publicCardsDug = new Set<string>();
 
-/** The card under the main question a public page's dig names, as its added path's reference; null when it names no card the page shows with text. */
+/** The cards under the main question the person's own dig of their map names: what would change the answer, an objection, a path left out. */
+function ownRootCards(parent: Readonly<{ places: readonly string[]; picks?: readonly Readonly<{ place: string }>[] | undefined }>): readonly string[] {
+  const all = [...new Set([...parent.places, ...(parent.picks ?? []).map((pick) => pick.place)])];
+  return all.every((place) => /^(?:w|o:\d+|more-.+)$/u.test(place)) ? all : [];
+}
+
+/** The cards under the main question a public page's dig names, in the site's order; null when one is no card the page shows with text. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function publicCardOf(debate: any, parent: any): string | null {
-  const places = new Set<string>([...(parent.places as readonly string[]), ...((parent.picks ?? []) as readonly { place: string }[]).map((pick) => pick.place)]);
-  const place = (parent.places as readonly string[])[0];
-  if (place === undefined || places.size !== 1 || parent.dig_ref !== undefined) return null;
+function publicCardsOf(debate: any, parent: any): readonly string[] | null {
+  const named = new Set<string>(parent.places as readonly string[]);
+  if (named.size === 0 || named.size > C.LINKED_PUBLIC_CARDS_MAX || parent.dig_ref !== undefined
+    || ((parent.picks ?? []) as readonly { place: string }[]).some((pick) => !named.has(pick.place))) return null;
   const story = String(debate.story_short?.change?.text ?? "").trim();
-  const text = place === "w" ? (story.length > 0 ? story : String(debate.answer?.reversal_point ?? "").trim())
+  const text = (place: string): string => place === "w" ? (story.length > 0 ? story : String(debate.answer?.reversal_point ?? "").trim())
     : /^o:(?:0|[1-9][0-9]*)$/u.test(place) ? String(debate.answer?.residual_objections?.[Number(place.slice(2))] ?? "").trim() : "";
-  return text.length === 0 ? null : `added:${place}`;
+  const rank = (place: string): number => (place === "w" ? -1 : Number(place.slice(2)));
+  return [...named].every((place) => text(place).length > 0) ? [...named].sort((a, b) => rank(a) - rank(b)) : null;
 }
 
 /** A path's text on a public page now: its newest contribution's, else the story's (or its dig's own) first text. */
@@ -2019,8 +2079,9 @@ function publicDigPlaceOf(parent: Readonly<{ places: readonly string[]; picks?: 
   if (path !== undefined) return path;
   const open = all.map((place) => C.openPointPathOf(place)).find((under) => under !== null);
   if (open !== undefined && open !== null) return open;
-  const cards = new Set(all);
-  return cards.size === 1 ? C.publicAddedPathRefOf(parent.places[0] ?? "") : null;
+  // Linked cards add one path, named by the first of them in the site's order: what would change the answer, then the objections.
+  const cards = [...new Set(all)].sort((a, b) => (a === "w" ? -1 : b === "w" ? 1 : Number(a.slice(2)) - Number(b.slice(2))));
+  return C.publicAddedPathRefOf(cards[0] ?? "");
 }
 
 function startPublicCheck(run: MockRun, parent: any, question: string, settleAt: number): void {
@@ -2036,8 +2097,16 @@ function startPublicCheck(run: MockRun, parent: any, question: string, settleAt:
     const pathPlace = (parent.places as readonly string[]).find((candidate) => candidate.startsWith("path:"));
     // A narrower point a dig left open ("open:<path ref>") lands on its path.
     const openUnder = (parent.places as readonly string[]).map((candidate) => C.openPointPathOf(candidate)).find((under) => under !== null) ?? null;
-    // A dig on a card under the main question names no path: the stand-in adds no path for it, and says the dig is on the page.
+    // A dig on a card under the main question names no path: the stand-in adds one only for linked cards, and says the dig is on the page.
     if (pathPlace === undefined && openUnder === null) {
+      const page = publicDebates.get(parent.public_ref);
+      const cards = publicCardsOf(page, parent) ?? [];
+      const ref = cards.length > 1 ? C.publicAddedPathRefOf(cards[0]!) : null;
+      if (ref !== null) {
+        const row = contributionOf(ref, null, randomUUID(), iso(Date.now()).slice(0, 10), parent.picks?.[0]?.text ?? "");
+        page.contributions = [...(page.contributions ?? []), { ...row, added_path: true, joined_cards: cards, joined_count: cards.length }];
+        page.dug_cards = [...(page.dug_cards ?? []), ...cards.map((place) => ({ place, position_ref: ref }))];
+      }
       answer.contribution = { public_ref: parent.public_ref, state: "ON_THE_PAGE", rewrite: null };
       return;
     }
@@ -2130,6 +2199,18 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
       return;
     }
   }
+  {
+    // The person's own map of their public debate: the cards under its main question their dig takes, one or linked, as the API admits them.
+    const own = ownMapPublicRef(parent?.parent_run_id);
+    const cards = own === null ? [] : ownRootCards(parent!);
+    const taken = own === null ? undefined : cards.find((card) => heldPublicCards(publicDebates.get(own)).includes(card));
+    if (taken !== undefined) {
+      log("REFUSED_PUBLIC_DIG_CARD_DIGGING", null);
+      sendJson(req, res, 409, { error: "PUBLIC_DIG_CARD_DIGGING", message: "PUBLIC_DIG_CARD_DIGGING", ...(cards.length === 1 ? {} : { card: taken }) });
+      return;
+    }
+    for (const card of cards) publicCardsDug.add(`${own!}|${card}`);
+  }
   if (publicParent !== undefined) {
     const refusal = publicDigRefusal(publicParent, parsed.data.plan_tier);
     if (refusal !== null) {
@@ -2190,7 +2271,16 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   }
   // `ask=ONE_COMPANY`: only one company's AIs can be reached, so an ask (a new question or a dig) without the person's sign that they saw
   // the notice is held with 409 ASK_ONE_COMPANY_NOTICE_REQUIRED, nothing started; the same ask with `one_company_notice: true` goes on.
-  if (mode === "ONE_COMPANY" && ask.one_company_notice !== true) {
+  // The same ask with `wait_for_others: true` waits for the others, and `ask=AIS_BUSY` makes an ask that says `may_wait` wait for its AIs;
+  // `ais=BACK` then starts them all. A person's sixth one is refused, as on the API.
+  const waitsForAis = mode === "ONE_COMPANY" && ask.wait_for_others === true ? "ONE_COMPANY" as const
+    : mode === "AIS_BUSY" && ask.may_wait === true ? "BUSY" as const : undefined;
+  if (waitsForAis !== undefined && [...runs.values()].filter((run) => run.waitsForAis !== undefined).length >= WAITING_FOR_AIS_MAX) {
+    log("ASK_WAITING_LIMIT", null);
+    sendJson(req, res, 422, { error: "ASK_WAITING_LIMIT", message: "ASK_WAITING_LIMIT" });
+    return;
+  }
+  if (mode === "ONE_COMPANY" && ask.one_company_notice !== true && waitsForAis === undefined) {
     log("REFUSED_ASK_ONE_COMPANY_NOTICE_REQUIRED", null);
     sendJson(req, res, 409, { error: "ASK_ONE_COMPANY_NOTICE_REQUIRED", message: "ASK_ONE_COMPANY_NOTICE_REQUIRED" });
     return;
@@ -2277,6 +2367,13 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
     run.settlesAfterContinue = true;
   }
   join(runRef);
+  if (waitsForAis !== undefined) {
+    run.waiting = true;
+    run.waitsForAis = waitsForAis;
+    log(parent === null ? "WAITING_FOR_AIS" : "WAITING_FOR_AIS_DIG", runRef);
+    sendJson(req, res, 202, askAccepted(run, true), C.AskAcceptedSchema);
+    return;
+  }
   log(parent === null ? "QUEUED" : "QUEUED_DIG", runRef);
   sendJson(req, res, 202, askAccepted(run, false), C.AskAcceptedSchema);
 }
@@ -2318,6 +2415,7 @@ function mockState() {
     ask: askMode,
     onecompany: oneCompanyMode,
     samecompany: sameCompanyMode,
+    unchecked: uncheckedMode,
     mixed: mixedMode,
     plan: planMode,
     brief: digBriefScene,
@@ -2332,6 +2430,7 @@ function mockState() {
     public_state: publicState,
     publish: publishOutcome,
     publish_delay_seconds: publishDelaySeconds,
+    delete: deletions.mode(),
     public_dig_share: publicDigShareMode,
     public_dig_check: publicDigCheckMode,
     dig_stale: digStaleScene,
@@ -2505,6 +2604,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
           reviewAsked.clear();
           removalNoticeWaiting = false;
         } else if (publishSetting !== null) publishOutcome = choice("publish", publishSetting, PUBLISH_OUTCOMES, publishOutcome);
+        const deleteSetting = url.searchParams.get("delete");
+        if (deleteSetting !== null) deletions.set(choice("delete", deleteSetting, DELETE_MODES, "DONE"));
         if (publishDelaySetting !== null) {
           const seconds = Number(publishDelaySetting);
           if (!Number.isInteger(seconds) || seconds < 0 || seconds > 600) throw new Error(`publishdelay=${publishDelaySetting}`);
@@ -2516,8 +2617,15 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (oneCompanySetting !== null) oneCompanyMode = choice("onecompany", oneCompanySetting, ONE_COMPANY_MODES, oneCompanyMode);
         const sameCompanySetting = url.searchParams.get("samecompany");
         if (sameCompanySetting !== null) sameCompanyMode = choice("samecompany", sameCompanySetting, SAME_COMPANY_MODES, sameCompanyMode);
+        const aisSetting = url.searchParams.get("ais");
+        if (aisSetting !== null && choice("ais", aisSetting, ["BACK"] as const, "BACK") === "BACK") aisBack();
+        const uncheckedSetting = url.searchParams.get("unchecked");
+        if (uncheckedSetting !== null) uncheckedMode = choice("unchecked", uncheckedSetting, UNCHECKED_MODES, uncheckedMode);
         const mixedSetting = url.searchParams.get("mixed");
         if (mixedSetting !== null) mixedMode = choice("mixed", mixedSetting, MIXED_MODES, mixedMode);
+        const publicCardsSetting = url.searchParams.get("publiccards");
+        if (publicCardsSetting !== null) publicCardsMode = choice("publiccards", publicCardsSetting, PUBLIC_CARDS_MODES, publicCardsMode);
+        if (publicCardsSetting !== null) withMoreObjections();
         const publicDigCheckSetting = url.searchParams.get("publicdigcheck");
         if (publicDigCheckSetting !== null) publicDigCheckMode = choice("publicdigcheck", publicDigCheckSetting, PUBLIC_DIG_CHECK_MODES, publicDigCheckMode);
         const digStaleAtSetting = url.searchParams.get("digstaleat");
@@ -2550,7 +2658,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, samecompany, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes, rightnow or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, ais, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publiccards, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, samecompany, unchecked, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes, rightnow, codes or delete; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2561,7 +2669,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&samecompany=&mixed=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&rightnow=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&ais=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publiccards=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&samecompany=&unchecked=&mixed=&publish=&publishdelay=&delete=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&rightnow=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2759,6 +2867,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const page = { ...reviewed, vote_count: voteCountOf(parts[3]!), ...(everyDebateOneCompany() ? { one_company: true } : {}),
       ...(reservationMode === "ON" && Array.isArray(reviewed.reports) ? { reports: reviewed.reports.map((report: object) => ({ ...report, state: "READY_WITH_RESERVATION" })) } : {}),
       ...mockEditedPart(reviewed) };
+    // Which cards are being dug, and that they may be linked, only for a page that says it reads them, as the API does.
+    if (new URL(req.url ?? "/", "http://mock").searchParams.get(C.READS_CARDS_QUERY) === "1") {
+      Object.assign(page, { held_cards: heldPublicCards(debate) }, publicCardsMode === "NO_LINK" ? {} : { cards_link: true });
+    }
     const liveToken = liveLine.publicToken(parts[3]!);
     if (liveToken !== null) res.setHeader(LIVE_LINE_TOKEN_HEADER, liveToken);
     // Owner screen review (public-d2 A): the draft view adds each path's own suggestions (DRAFT field `dig_suggestions`, not in the contract yet).
@@ -2907,6 +3019,23 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       return node === undefined ? notFound(req, res, "NODE_NOT_FOUND", "No such point.") : sendDraftable(node, C.NodeSchema, stripNode, nodeDraft);
     }
   }
+
+  // ---- the Delete of a private debate (delete-mock.ts), and a deleted one's own routes: read by nobody ----
+  if (parts[1] === "debates" && ((parts.length === 3 && method === "DELETE") || (parts.length === 4 && parts[3] === "deletion" && isGet))) {
+    if (sessionOut) return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
+    const target = parts[2]!;
+    const body = isGet ? null : await readJsonBody(req).catch(() => null) as { step_up_grant?: unknown } | null;
+    if (!runs.has(target)) return notFound(req, res, "NOT_FOUND", "No debate with this id.");
+    const answer: DeleteAnswer = isGet ? deletions.read(target)
+      : deletions.press(target, body?.step_up_grant, (token) => takeGrant(token, "DELETE_PRIVATE_DEBATE", target));
+    if (answer === "NO_ANSWER") {
+      logRequest(method, req.url ?? "", 0, "<- NO ANSWER (delete=)");
+      req.destroy();
+      return;
+    }
+    return sendJson(req, res, answer.status, answer.body, answer.status >= 400 ? undefined : isGet ? C.DebateDeletionSchema : C.PrivateDebateErasureStatusSchema);
+  }
+  if (parts[1] === "runs" && parts.length >= 3 && deletions.deleted(parts[2]!)) return notFound(req, res, "RUN_NOT_FOUND", "No run with this id.");
 
   // ---- runs: the one check on the person's own dig of a public debate (migration 0250, dig-check-seed.ts); a stranger has none (401) ----
   if (parts[1] === "runs" && parts.length === 4 && parts[3] === "dig-check" && (isGet || method === "POST")) {
@@ -3092,7 +3221,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // W2-7 (draft): a debate paused at the month wall says so once the contract knows `month_pause`.
     // Draft (journey-d2): the start time rides along on the draft view, and on the normal view once the contract knows it.
     if (sub === "") {
-      return sendDraftable(withStartedAt(runProjection(run), run, draftView), C.RunProjectionSchema, stripRun,
+      // As the API: only a page that says it reads `waits_for_ais` gets it.
+      const { waits_for_ais: waitsForAis, ...body } = runProjection(run);
+      const asked = waitsForAis !== undefined && url.searchParams.get(C.READS_AIS_WAIT_QUERY) === "1" ? { ...body, waits_for_ais: waitsForAis } : body;
+      return sendDraftable(withStartedAt(asked, run, draftView), C.RunProjectionSchema, stripRun,
         (body: unknown) => [...issuesOf(runDraftSchema)(body), ...issuesOf(runStartDraftSchema)(body)]);
     }
     if (sub === "answer") {
@@ -3135,7 +3267,16 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       if (seeded === undefined || mockReview.get(String(visibility.public_ref))?.hidden === true) {
         return notFound(req, res, "DEBATE_NOT_FOUND", "This debate is not public.");
       }
-      return sendJson(req, res, 200, ownerPublicChangesOf(C.PublicDebateSchema.parse(mockReviewed(seeded))), C.OwnerPublicChangesSchema);
+      const shown = mockReviewed(seeded);
+      const changes = ownerPublicChangesOf(C.PublicDebateSchema.parse(shown));
+      // Which cards are taken, and that they may be linked, only for a page that says it reads them, as on the public read.
+      if (new URL(req.url ?? "/", "http://mock").searchParams.get(C.READS_CARDS_QUERY) !== "1") return sendJson(req, res, 200, changes, C.OwnerPublicChangesSchema);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const joined = (ref: string): any => (shown.contributions ?? []).find((one: any) => one.position_ref === ref && one.joined_cards !== undefined)?.joined_cards;
+      return sendJson(req, res, 200, { ...changes,
+        added_paths: changes.added_paths.map((path) => (joined(path.position_ref) === undefined ? path : { ...path, joined_cards: joined(path.position_ref), joined_count: joined(path.position_ref).length })),
+        ...(shown.dug_cards === undefined ? {} : { dug_cards: shown.dug_cards }), held_cards: heldPublicCards(shown),
+        ...(publicCardsMode === "NO_LINK" ? {} : { cards_link: true }) }, C.OwnerPublicChangesSchema);
     }
   }
 
@@ -3171,6 +3312,7 @@ server.listen(PORT, HOST, () => {
     ask: askMode,
     onecompany: oneCompanyMode,
     samecompany: sameCompanyMode,
+    unchecked: uncheckedMode,
     mixed: mixedMode,
     plan: planMode,
     plans_tax: QUADERNO === null ? "TABLE" : "QUADERNO",

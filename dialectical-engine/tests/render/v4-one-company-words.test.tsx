@@ -578,6 +578,7 @@ describe("a one-company debate that asked for a thing: it is shown, and the page
       await settle();
       expect(block(host)).not.toBeNull();
       expect(host.textContent).toContain(GAME.parts[0]!.heading);
+      expect(block(host)!.querySelector("[data-same-company-answer]")?.textContent).toBe(CATALOG["v4.oneCompany.answerOnlyChecked"]);
       expect(textsOf(host).filter((text) => SURE_WORD.test(text))).toEqual([]);
     } finally {
       await act(async () => root?.unmount());
@@ -616,6 +617,7 @@ describe("a one-company debate that asked for a thing: it is shown, and the page
     expect(linesOf(block(fact))).toEqual(linesOf(plain));
     expect(plain?.querySelector("[data-one-company-trust]")).toBeNull();
     expect(block(fact)?.querySelector("[data-one-company-trust]")?.textContent).toBe(CATALOG["v4.oneCompany.trust"]);
+    expect(block(fact)?.querySelector("[data-same-company-answer]")?.textContent).toBe(CATALOG["v4.oneCompany.answerOnlyChecked"]);
     // The points only its own company agreed with: the bar's grey part, and the grey mark among the shades.
     expect(block(fact)!.querySelector(".howSure .sh-same")).not.toBeNull();
     expect(shadesIn(block(fact)!)).toContain("sh-same");

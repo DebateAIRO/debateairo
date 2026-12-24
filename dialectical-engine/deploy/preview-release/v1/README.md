@@ -3433,6 +3433,7 @@ In the order the upload meets them:
 | When | What | Its check |
 |---|---|---|
 | before SB2, on the Mac | NanoGPT's Luna address last in the practice's copy of `settings.env`, Amazon's taken out | LUNAROW |
+| right before piece 1, when A2 lists `alert.mjs` among the lifecycle files | this release's e-mail texts in the live tools folder, before a gate's new watcher can send its first e-mail (the block is in "The OpenAI gate: the upload that brings it") | ALERTLIVE |
 | after SB2 (in any case after SB1), before SB3, only when A2 listed a changed gate file | piece 1: every gate that is on (GATESTAND says which, before anything is touched), on this release's gate code; a gate that is off is left as it is (on the upload that brings the OpenAI gate, before SB2: "The OpenAI gate: the upload that brings it") | GATESBEFORE first, then GATES4 |
 | SB4 | the gate files reviewed (`GRR`) and the changed operator files reviewed (`LIFE=yes`) | SB4 |
 | right after the env files (SB5; on the drained path, DR1) | piece 3: the new release's two files without the Amazon socket and address, with NanoGPT's | BEDROCK_ENV (then RETIRED_ENV, next section, and OPENAI_ENV on the upload that brings the OpenAI gate) |
@@ -3558,6 +3559,14 @@ opens a gate, so running the steps on a gate that was switched off would switch 
 
 Go by what you wrote down, never by a later look: step 2 of the redeploy stops the gate, so a gate left halfway through
 its steps says `operator_stop` too, exactly like one that was switched off. If you lost the note, touch no gate and ask.
+
+**ALERTLIVE first, right before piece 1, when A2 lists `alert.mjs` among the lifecycle files (on the upload that brings the OpenAI
+gate, where that section says).** Piece 1 puts this release's `gate_watch.py` on the gates; until the swap its notices are
+mailed by the `alert.mjs` in the live tools folder, the running release's. That one does not know the notices of a gate that
+tries by itself: its e-mail would say that a person must open the gate and that the page has no re-open button, and the e-mail
+"opened by itself" would be refused and never sent again. So run ALERTLIVE (the block is in "The OpenAI gate: the upload that
+brings it", "The e-mails before the swap") after SB2 and before any gate is touched, and start piece 1 only after
+`ALERTLIVE_DONE`. It touches no gate.
 
 **Piece 1, before SB3 (after SB2; on the upload that brings the OpenAI gate before SB2, before that gate's install and
 the practice: "The OpenAI gate: the upload that brings it"), only when A2 listed a changed gate file (its line "gate files changed (A10: piece 1 when any)":
@@ -4329,7 +4338,7 @@ before back. SWAP later replaces the whole folder with this release's, the dated
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# ALERTLIVE: this release's alert.mjs (the OpenAI gate's e-mails) in the live tools folder, the one before kept beside it under a dated name; the live folder's tools load beside it and it takes every gate's notices. Nothing else changes.
+# ALERTLIVE: this release's alert.mjs (the gates' e-mails) in the live tools folder, the one before kept beside it under a dated name; the live folder's tools load beside it and it takes every gate's notices. Nothing else changes.
 OP=/opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1; NEW=$CAPI/dialectical-engine/deploy/preview-lifecycle/v1/alert.mjs
 NODE=/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node; TS=$(date -u +%Y%m%dT%H%M%SZ)
 [ -f "$OP/alert.mjs" ] && [ -f "$NEW" ] || { echo "ALERTLIVE_NOT_DONE: $OP/alert.mjs or this release's $NEW is missing (A2 to A7 first): ask"; exit 1; }
@@ -4341,16 +4350,16 @@ else
   install -o root -g root -m 0644 "$NEW" "$OP/.alert.mjs.new" && mv "$OP/.alert.mjs.new" "$OP/alert.mjs" || { echo "ALERTLIVE_NOT_DONE: the new alert.mjs did not move into place (the one before is $KEPT): ask"; exit 1; }
   echo "alert.mjs: this release's in the live tools folder (the one before: $KEPT)"
 fi
-OUT=$(cd / && /usr/bin/env -i PATH=/usr/bin:/bin OP="$OP" "$NODE" --input-type=module -e 'const a = await import(`${process.env.OP}/alert.mjs`); await import(`${process.env.OP}/runner-after-restart.mjs`); await import(`${process.env.OP}/health-watch.mjs`); for (const n of ["openai-halted-provider_key_refused", "openai-unbilled-1_2026_12_16", "openai-addresses-mismatch", "nanogpt-halted-provider_no_credit", "gate-halted-provider_unreachable", "anthropic-booked-1_2026_12_16"]) console.log(`${n}: ${a.parseAlertArgs(["--notice", n]) === null ? "REFUSED" : "taken"}`);' 2>&1) || OUT="the live tools did not load: $(printf '%s' "$OUT" | head -n 3 | cut -c1-200)"
+OUT=$(cd / && /usr/bin/env -i PATH=/usr/bin:/bin OP="$OP" "$NODE" --input-type=module -e 'const a = await import(`${process.env.OP}/alert.mjs`); await import(`${process.env.OP}/runner-after-restart.mjs`); await import(`${process.env.OP}/health-watch.mjs`); for (const n of ["openai-halted-provider_key_refused", "openai-unbilled-1_2026_12_16", "openai-addresses-mismatch", "nanogpt-halted-provider_no_credit", "gate-halted-provider_unreachable", "anthropic-booked-1_2026_12_16", "gate-halted-provider_unreachable_retrying", "gate-selfopened-2026_12_16_0114", "gate-booked-11of12_2026_12_16"]) console.log(`${n}: ${a.parseAlertArgs(["--notice", n]) === null ? "REFUSED" : "taken"}`);' 2>&1) || OUT="the live tools did not load: $(printf '%s' "$OUT" | head -n 3 | cut -c1-200)"
 printf '%s\n' "$OUT"
-if [ "$(grep -c ': taken$' <<<"$OUT" || true)" != 6 ]; then
+if [ "$(grep -c ': taken$' <<<"$OUT" || true)" != 9 ]; then
   [ -z "$KEPT" ] || cp -p "$KEPT" "$OP/alert.mjs"
   echo "ALERTLIVE_NOT_DONE: the live tools do not take this release's alert.mjs (above); the one before is back in place: ask"; exit 1
 fi
 echo ALERTLIVE_DONE
 ```
 
-What to expect: the line naming the kept copy, six lines `<notice>: taken`, then `ALERTLIVE_DONE`. A second run says the
+What to expect: the line naming the kept copy, nine lines `<notice>: taken`, then `ALERTLIVE_DONE`. A second run says the
 live file is this release's already. On the way back before SWAP the running release keeps working with this file
 (its tools load it), and SWAP is not needed for it.
 
@@ -5233,7 +5242,7 @@ upload says in words that results come on with it. What the operator types and r
 1. **SB3** with `ENDGAME='on'`. It prints `watched row debateShapePolicy (changed): members added [endGameAttackers],
    removed [], changed []` (SB3's text says which other members may stand among the added ones).
 2. **ENDGAMEPOLICY**, after SB3 and before SB4. It prints `results: on under the upload's version from the switch (SB13 or
-   DR6; testers per plan Free 0, Plus 2, Pro 3, Max 3, Premium 3), this release's start values; from the proposal)`. With
+   DR6; testers per plan Free 0, Plus 2, Pro 3, Max 3, Premium 3, this release's start values; from the proposal)`. With
    any other `results:` line: stop, SB3b, then SB3 again.
 3. **The check of the upload's own version,** after SB10 and before SB11: the block of SITECHECK in "The first upload with
    this change (T+1)". A debate with a result costs more, and this is the only step before the switch that asks whether
@@ -5273,8 +5282,10 @@ The points, each to be done first but for the exceptions above:
   The lines below came with other work, and still stand in English in the other languages (Romanian has about half of
   them, and none of the private copy's):
   - when one company's AIs are all there is: `v4.oneCompany.*`, `v4.trust.uncheckedOneCompany`,
-    `v4.report.checkedOneCompany`, `public.report.investigation.oneCompany`, `v4.paths.dotsNoteOneCompany`,
-    `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
+    `v4.report.checkedOneCompany`, `public.report.investigation.oneCompany`,
+    `public.report.investigation.oneCompanyUnchecked`, `public.report.investigation.oneCompanyAnswer`,
+    `public.report.investigation.oneCompanyLeftOut`,
+    `v4.paths.dotsNoteOneCompany`, `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
     `v4.failure.oneCompanyAtPickup`, `v4.digFailed.reason.oneCompanyAtPickup`;
   - when only the same company's AI checked a point: `v4.trust.sameCompany`, `v4.trust.sameCompanyMeaning`,
     `v4.basis.sameCompany.*`, `v4.report.checkedMixed`, `v4.report.checkedSomeSameCompany`,
@@ -5283,19 +5294,31 @@ The points, each to be done first but for the exceptions above:
     `v4.public.ownKnowledgeSameCompany`, `public.report.storyIntroSameCompany`,
     `public.report.point.checkAgreedSameCompany`, `public.report.point.checkDisagreedSameCompany`,
     `public.report.point.checkUnsureSameCompany`, `public.report.trust.sameCompany`;
+  - when another company's AI came back and checked: `v4.report.word.joined.STILL_ARGUED`,
+    `public.report.investigation.otherCompanyChecked`;
   - choosing and linking paths: `v4.pick.*`;
   - the ticked list on a new question: `v4.start.ticked.*`, `v4.start.narrowed.*`, `v4.start.ways.noRoom`;
   - several cards of a public debate, dug with one press: `v4.cards.*`;
+  - the cards of a dig on a person's own map: `v4.digPaths.full`, `v4.suggest.onePath`, `v4.suggest.oneGroup`, `v4.suggest.eachCard`, `v4.suggest.cardsFull`, `v4.digFailed.tooManyCards`;
+  - a dig on one card of a public debate, or on up to four that are linked: `v4.nest.publicQuestionNotYet`;
   - a private copy of a public debate: `v4.privateCopy.*`, `v4.home.onlyCopyDigs`;
+  - a path that a dig on several linked cards added to a public debate: `v4.public.addedPath.linked`, `v4.public.addedPathGone.linked`;
   - why a public debate cannot be dug: `v4.public.refusal.*`;
   - a public page that follows its debate: `v4.page.changed`, `v4.page.showNow`;
   - signing in again in the page: `v4.signInAgain.*`;
+  - deleting a debate, a dig or a kept question: `v4.deletePrivate.working`, `v4.deletePrivate.marked`,
+    `v4.deletePrivate.beingDeletedTitle`, `v4.deletePrivate.publishWaitsToo`, `v4.deletePrivate.stillWorked`,
+    `v4.deletePrivate.lost`, `v4.deletePrivate.notStartedYet`, `v4.deletePrivate.switchedOff`, `v4.deletePrivate.wentPublic`,
+    `v4.deleteDig.marked`, `v4.deleteDig.beingDeletedTitle`, `v4.makePublic.deleted`;
   - a debate or a dig that waits or stopped: `v4.askError.aisBusyAtStart`, `v4.askError.aisBusyDig`,
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
-  - what a failed debate took of the quota: `v4.debate.failedSomeTaken`;
+  - what a failed debate took of the quota: `v4.debate.failedSomeTaken`, `v4.failed.continueCounts`;
   - taking back a debate that waits: `v4.wait.cancelledKept`, `v4.wait.cancelFailed`;
   - Make public, when the site finishes it by itself: `v4.publishRequest.*`;
+  - a debate or a dig that waits for the AIs to be free: `v4.wait.ais.*`, `v4.rewrite.digCard.waitingForAis`,
+    `v4.askError.waitingLimit`;
+  - an answer that no AI could check: `v4.answer.uncheckedByAny`, `public.answer.uncheckedByAny`;
   - the version of a refused debate that can go public: `v4.cleaned.*`, `v4.listPublish.YOUR_ANSWER`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
 - **(g) Go through the open faults that the final review of 23 December placed before any upload.** They are in the file
@@ -6590,6 +6613,7 @@ release's prestart verifies with `--database-ahead` and its proof names the file
 | SB3 | register plan and proposal, in the new release's own native-plan file; the site's numbers are the live ones, or the owner's file's where `NEWNUM` names them | up | nothing to undo (SB3b sets the plan aside) |
 | SB3b | only to run SB3 again: its plan, proposal and numbers record moved into `$S` | up | nothing to undo |
 | SB3c | only when the owner's numbers file must take numbers back from a settings version | up | the file before is in `$S` |
+| ENDGAMEPOLICY | what the upload's own settings version does with results, on or off (read-only): with `ENDGAME='on'` it must say on ("The result policy in the upload's own settings version") | up | nothing to undo (another answer than the owner's: SB3b, then SB3 again) |
 | SB4 | the release check (read-only) | up | nothing to undo |
 | SB5 | the three env files; the database-ahead file | up | nothing to undo (unused files) |
 | SB5b | only when the payment marks list changes: the list in the new release's ui file | up | nothing to undo (an unused file; the one before is in `$S`) |
@@ -6603,6 +6627,7 @@ release's prestart verifies with `--database-ahead` and its proof names the file
 | SB8 | the database-ahead pin, then the migrations (the old release keeps serving) | up | the old release serves on; WB1 once SB10 staged the new one |
 | SB9 | publish | up | WB1 (the version stays published, unused) |
 | SB10 | verify plan, first proof, launch plans, pins, instance drop-ins, stage (and the operator folder swap, when reviewed) | up | WB1 (and the folder moved back) |
+| SITECHECK | only with `ENDGAME='on'`: the check of the upload's own settings version, before SB11; it must say `verdict PASS` ("The first upload with this change (T+1)", point 4) | up | WB1 (and the folder moved back) |
 | SB11 | the new runner | up | WB1 |
 | SB12 | the new API and website, not ready | up | WB1 |
 | SB13 | the switch | up | WB2 |

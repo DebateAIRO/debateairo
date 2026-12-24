@@ -17,9 +17,12 @@ import { useDigClickCheck } from "./useDigClickCheck.js";
 import { sharePeriodOf } from "./money.js";
 import { digPathsPercentOf } from "./digBriefWide.js";
 import { askParentOf, digPickKeysOf, placesOf, removePick } from "./suggestions.js";
-import { askedDigBoxId, digBoxKey, digPicksKey, dropDigBoxId } from "./beforeStartId.js";
+import { askedDigBoxId, digBoxKey, digPicksKey, dropDigBoxId, linkedBoxKey } from "./beforeStartId.js";
 import { countedBeforeDig, typedInBrief } from "./digBrief.js";
 import { briefPlaceOf } from "./digBriefPlace.js";
+import { rootCardPlace } from "./digCardPlan.js";
+import { pickPath, pickViewpoint } from "./digPathPlan.js";
+import { cardNamedShort, linkedCardTakenWords } from "./publicPage.js";
 import { redrawnDigCauseKey } from "./digPageChange.js";
 import { NOT_DRAWN, type ReadPageAgain } from "./pageRedraw.js";
 import { findPath } from "./mapModel.js";
@@ -76,8 +79,10 @@ export type DigQueue = Readonly<{
   /**
    * Several digs of one press, each of these a dig of its own: one consent and one Undo window for all of them. `mode`: theirs, where it is
    * not the page's own choice, and then what each of them takes (null, not known). `keepPrivate`: the box was ticked, for every one of them.
+   * `pathsOf`: the one path of a dig of linked cards; undefined: that dig is one card.
    */
-  startDigs: (targets: readonly DigTarget[], as?: Readonly<{ mode: DigMode; shareOf: (target: DigTarget) => number | null }>, keepPrivate?: true) => void;
+  startDigs: (targets: readonly DigTarget[], as?: Readonly<{ mode: DigMode; shareOf: (target: DigTarget) => number | null }>, keepPrivate?: true,
+    pathsOf?: (target: DigTarget) => StartPaths | undefined) => void;
   undoDig: (id: number) => void;
 }>;
 
@@ -108,9 +113,16 @@ export function useDigQueue(input: Readonly<{
   digsRest: boolean;
   /**
    * Task 79 review: at the send, a path debate's dig's paths as they go (components/v4/V4DigPaths.tsx settledPaths: the AI's
-   * words for a row still being written at the press, when they came meanwhile). Absent: as pressed.
+   * words for a row still being written at the press, when they came meanwhile). Absent: as pressed. It may wait for the words of a
+   * linked path nobody wrote (lib/v4/useDigCards.ts settled, which never rejects).
    */
-  settlePaths?: (paths: StartPaths) => StartPaths;
+  settlePaths?: (paths: StartPaths) => StartPaths | Promise<StartPaths>;
+  /** What the person typed for the one path of a dig of linked cards, as it was pressed. */
+  typedForPaths?: (paths: StartPaths) => readonly DigTypedWords[];
+  /** Start no longer takes the signed words of this dig of linked cards: they are to be written again. */
+  onWordsStale?: (target: DigTarget) => void;
+  /** A dig of this map started: before its picks are taken off the tray. */
+  onStarted?: (target: DigTarget) => void;
   catalog: MessageCatalog;
   locale: string;
   /**
@@ -123,6 +135,8 @@ export function useDigQueue(input: Readonly<{
   onSending?: (pickKeys: readonly string[]) => void;
   /** The debate is public, so its digs go public too (they read a refusal named text by text). Absent or false: a private debate. */
   digsGoPublic?: boolean;
+  /** Each card under this map's main question is a dig of its own unless linked (the person's own map of their public debate). */
+  cardsApart?: boolean;
   /**
    * A dig kept private (the box ticked on the author's map of their public debate) started: the page takes the author to their private
    * copy, where it shows. Nothing of it is kept as a dig of this map.
@@ -138,17 +152,25 @@ export function useDigQueue(input: Readonly<{
 }>): DigQueue {
   const {
     map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, sentDigMode, draftRef, commitDraft,
-    setVisitLinks, ask, onCounting, aboutOf, digsRest, settlePaths, catalog, locale, debateLanguage, onSending, digsGoPublic
+    setVisitLinks, ask, onCounting, aboutOf, digsRest, settlePaths, catalog, locale, debateLanguage, onSending, digsGoPublic, cardsApart
   } = input;
   const keptPrivateRef = useRef(input.onKeptPrivate);
   const keptPrivateHrefRef = useRef(input.keptPrivateHref);
   const pageChangedRef = useRef(input.onPageChanged);
+  const startedRef = useRef(input.onStarted);
+  const wordsStaleRef = useRef(input.onWordsStale);
+  const settlePathsRef = useRef(settlePaths);
+  const typedForPathsRef = useRef(input.typedForPaths);
   const mapRef = useRef(map);
   useEffect(() => {
     mapRef.current = map;
     keptPrivateRef.current = input.onKeptPrivate;
     keptPrivateHrefRef.current = input.keptPrivateHref;
     pageChangedRef.current = input.onPageChanged;
+    startedRef.current = input.onStarted;
+    wordsStaleRef.current = input.onWordsStale;
+    settlePathsRef.current = settlePaths;
+    typedForPathsRef.current = input.typedForPaths;
   });
   const restRef = useRef(digsRest);
   useEffect(() => {
@@ -171,7 +193,9 @@ export function useDigQueue(input: Readonly<{
     const onTray = new Set(mounted.current && placeShown ? draftRef.current.picks.map((pick) => pick.key) : []);
     const views = dig.target.kind !== "picks" ? [] : dig.target.picks.flatMap((pick): readonly DigTypedWords[] =>
       (pick.kind === "OWN_VIEW" && !onTray.has(pick.key) ? [{ of: "VIEW", text: pick.text }] : []));
-    return [...views, ...typedInBrief(dig.brief)];
+    // The words of linked cards stay in their list on this map; with the map gone, the note has them.
+    const joined = mounted.current || dig.paths === undefined ? [] : typedForPathsRef.current?.(dig.paths) ?? [];
+    return [...views, ...joined, ...typedInBrief(dig.brief)];
   };
   const notStarted = (message: string, typed: readonly DigTypedWords[]): DigUndoResult => ({ kind: "REFUSED", message, ...(typed.length === 0 ? {} : { typed }) });
 
@@ -187,14 +211,19 @@ export function useDigQueue(input: Readonly<{
 
   /** `press`: the digs kept private that one press started together, and those of them that have started. */
   const send = async (dig: PendingDig, parentRunId: string, parentQuestionLine: string, press?: Readonly<{ size: number; started: Set<string> }>): Promise<DigUndoResult> => {
-    // The sign-in this dig needs was asked for and declined after its press (for another dig): it is not asked for twice.
+    // The sign-in this dig needs was asked for and declined after its press (for another dig, or for its own joined words): it is not
+    // asked for twice.
     if (dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS)) return notStarted(t(catalog, "v4.undo.cancelled"), typedIn(dig));
     let outcome: V4AskOutcome;
-    // The paths as they go now (a combined question written during the Undo window goes with them).
-    const paths = dig.paths === undefined ? undefined : settlePaths?.(dig.paths) ?? dig.paths;
-    // The box this dig was made in: its one point's, or the picks'. What was asked for there is given to this dig, by the box's own id.
+    // The paths as they go now (a combined question written during the Undo window goes with them). Joined words are here already: the dig
+    // waited for them before it was sent (`before`).
+    const settled = dig.paths === undefined ? undefined : settlePaths?.(dig.paths) ?? dig.paths;
+    const paths = settled instanceof Promise ? await settled : settled;
+    // The box this dig was made in: its one point's, the picks', or, under a public debate's main question, that of its linked cards. What
+    // was asked for there is given to this dig, by the box's own id.
     const place = briefPlaceOf(dig.target);
-    const boxKey = place !== null ? digBoxKey(parentRunId, place) : dig.target.kind === "picks" ? digPicksKey(parentRunId) : null;
+    const boxKey = place !== null ? digBoxKey(parentRunId, place) : dig.target.kind !== "picks" ? null
+      : cardsApart === true && dig.target.path === null ? linkedBoxKey(parentRunId, dig.target.picks.map((pick) => pick.key)) : digPicksKey(parentRunId, dig.target.path?.id ?? null);
     try {
       // ASK-4: a dig carries AI-written text, so it is sent as a dig (no client crisis pop-up on AI words). W3-4: with its
       // parent (the debate it digs, the places, the mode and the picks as sent).
@@ -222,17 +251,18 @@ export function useDigQueue(input: Readonly<{
         ...(digsGoPublic === true ? { digOnPublic: true as const } : {}), ...(counted ? { countedBefore: true as const } : {}),
         ...(boxId === undefined ? {} : { beforeStartId: boxId }) };
       outcome = await (dig.oneCompany !== undefined
-        ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target), handOver, { oneCompany: dig.oneCompany })
+        ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target), handOver, { oneCompany: dig.oneCompany, ...(dig.waitForOthers === true ? { waitForOthers: true as const } : {}) })
         : handOver === undefined
           ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target))
           : ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target), handOver));
     } catch {
       outcome = { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
     }
+    const waits = outcome.kind === "STARTED" && outcome.waitsForAis !== undefined ? { waitsForAis: outcome.waitsForAis } : {};
     if (outcome.kind === "STARTED" && boxKey !== null) dropDigBoxId(boxKey);
     if (outcome.kind === "STARTED" && dig.keepPrivate === true) {
       // On the author's private copy, not a dig of this map: nothing of it is kept here; the author goes to their copy.
-      const started: DigUndoResult = { kind: "STARTED", childRunId: outcome.runId, startedAt: new Date().toISOString() };
+      const started: DigUndoResult = { kind: "STARTED", childRunId: outcome.runId, startedAt: new Date().toISOString(), ...waits };
       if (press === undefined) {
         leaveForCopy();
         return started;
@@ -267,11 +297,12 @@ export function useDigQueue(input: Readonly<{
       rememberSentDig(link.childRunId, { target: dig.target, mode: dig.mode, ...(paths === undefined ? {} : { paths }),
         ...(dig.brief === undefined ? {} : { brief: dig.brief }), ...(dig.questionLine === undefined ? {} : { questionLine: dig.questionLine }) });
       void recordDig(link);
-      const started: DigUndoResult = { kind: "STARTED", childRunId: link.childRunId, startedAt };
+      const started: DigUndoResult = { kind: "STARTED", childRunId: link.childRunId, startedAt, ...waits };
       if (!mounted.current) return started;
       // Shown at once (as working); the dig loop reads its real state straight away.
       setVisitLinks((previous) => [...previous.filter((known) => known.childRunId !== link.childRunId), link]);
       // The picks it was made of are taken off the tray (picks made during the send stay).
+      startedRef.current?.(dig.target);
       const sentKeys = digPickedKeys(dig.target);
       if (sentKeys.length > 0) commitDraft(sentKeys.reduce((left, key) => removePick(left, key), draftRef.current));
       // dig-f10: the person stays where they are; the note says it started, with [See it].
@@ -279,25 +310,36 @@ export function useDigQueue(input: Readonly<{
     }
     if (outcome.kind === "REFUSED") {
       if (outcome.signInEnded === true) return notStarted(outcome.message, typedIn(dig));
+      // Linked cards of a public debate's main question: the refusal names the one another dig took. The link stays, with its words, until the person takes it out.
+      const linked = digsGoPublic === true && dig.target.kind === "picks" && dig.target.path === null && dig.target.picks.length > 1 ? dig.target.picks : null;
+      if (linked !== null && outcome.startPathsStale === true && mounted.current) wordsStaleRef.current?.(dig.target);
+      const message = linked !== null && outcome.startPathsStale === true ? t(catalog, "v4.dig.failed") : outcome.message;
       // A card another dig took cannot be dug again, so it is no pick any more.
-      if (outcome.cardTaken !== undefined && mounted.current) {
+      if (outcome.cardTaken !== undefined && linked === null && mounted.current) {
         commitDraft(digPickedKeys(dig.target).reduce((left, key) => removePick(left, key), draftRef.current));
       }
-      if (outcome.pageChanged === undefined) return { kind: "REFUSED", message: outcome.message };
+      // With the map gone, whatever the reason, the note has what was typed.
+      if (outcome.pageChanged === undefined) return notStarted(message, mounted.current ? [] : typedIn(dig));
       // This map is out of date: it is read again and redrawn first, so the reason is said beside what it speaks of.
-      const shown = mounted.current ? await pageChangedRef.current?.(outcome.pageChanged, null) ?? NOT_DRAWN : NOT_DRAWN;
+      // The list the linked cards are in keeps the words in its own boxes over a drawing, so those do not hold it back.
+      const list = linked === null ? null : document.querySelector("[data-dig-cards='']");
+      const shown = mounted.current ? await pageChangedRef.current?.(outcome.pageChanged, list) ?? NOT_DRAWN : NOT_DRAWN;
       const redrawn = redrawnDigCauseKey(outcome.pageChanged, shown, askParentOf(parentRunId, dig.target, dig.mode)?.places ?? []);
       const typed = typedIn(dig);
-      return { kind: "REFUSED", message: redrawn === null ? outcome.message : t(catalog, redrawn), ...(typed.length === 0 ? {} : { typed }),
-        // "Its path is on the page now" is said only once the map shows what was read.
-        ...(outcome.cardTaken === undefined || (outcome.cardTaken === "DUG" && shown.kind !== "DRAWN" && shown.kind !== "SAME") ? {} : { cardTaken: outcome.cardTaken }),
+      // "Its path is on the page now" is said only once the map shows what was read.
+      const taken = outcome.cardTaken === "DUG" && shown.kind !== "DRAWN" && shown.kind !== "SAME" ? undefined : outcome.cardTaken;
+      const takenPick = shown.kind === "GONE" ? undefined : linked?.find((pick) => rootCardPlace(pick) === outcome.takenCard);
+      const takenCard = takenPick === undefined ? undefined : pickPath(takenPick.key, pickViewpoint(takenPick, 1), takenPick).question;
+      const plain = redrawn === null ? message : t(catalog, redrawn);
+      return { kind: "REFUSED", message: taken !== undefined && takenCard !== undefined ? linkedCardTakenWords(taken, cardNamedShort(takenCard), catalog) : plain,
+        ...(typed.length === 0 ? {} : { typed }), ...(taken === undefined ? {} : { cardTaken: taken }), ...(taken === undefined || takenCard === undefined ? {} : { takenCard: { words: takenCard, without: plain } }),
         ...(shown.kind === "GONE" ? { debateGone: true as const } : {}) };
     }
     // Only one company's AIs can be reached: the dig's note shows the notice, and may send this same dig again.
     if (outcome.oneCompany !== undefined) return { kind: "REFUSED", message: t(catalog, "v4.oneCompany.dig.body"), oneCompany: outcome.oneCompany };
     // A pop-up took over: on this page it is on screen, so the note goes quietly. With the page gone nobody saw it, so
     // the note says the dig did not start and how to start it again (never a silent loss).
-    return mounted.current ? STOPPED : { kind: "REFUSED", message: t(catalog, "v4.dig.notStartedAway") };
+    return mounted.current ? STOPPED : notStarted(t(catalog, "v4.dig.notStartedAway"), typedIn(dig));
   };
   const sendRef = useRef(send);
   useEffect(() => {
@@ -326,6 +368,7 @@ export function useDigQueue(input: Readonly<{
       period: sharePeriod === "PERSON_MONTH" ? "month" : "today",
       // The page may be gone by then: the send works from its last state (useV4Ask reads through refs).
       send: (waiting) => sendRef.current(waiting, parentRunId, parentQuestionLine, press),
+      ...(dig.paths === undefined ? {} : { before: async () => { await settlePathsRef.current?.(dig.paths!); } }),
       failedLine: t(catalog, "v4.dig.failed"),
       unconfirmedLine: t(catalog, "v4.dig.unconfirmed"),
       alive: () => mounted.current
@@ -356,7 +399,8 @@ export function useDigQueue(input: Readonly<{
     });
   }, [map, canDig, servedRunId, servedQuestionLine, digQuotaRef, clickCheck, digsRest, waitingInput]);
 
-  const startDigs = useCallback((targets: readonly DigTarget[], as?: Readonly<{ mode: DigMode; shareOf: (target: DigTarget) => number | null }>, keepPrivate?: true): void => {
+  const startDigs = useCallback((targets: readonly DigTarget[], as?: Readonly<{ mode: DigMode; shareOf: (target: DigTarget) => number | null }>, keepPrivate?: true,
+    pathsOf?: (target: DigTarget) => StartPaths | undefined): void => {
     if (map === null || !canDig || servedRunId === null || servedQuestionLine === null || digsRest) return;
     const parentRunId = servedRunId;
     const parentQuestionLine = servedQuestionLine;
@@ -370,8 +414,11 @@ export function useDigQueue(input: Readonly<{
       if (!agreed || restRef.current || held()) return;
       const sendsAt = Date.now() + DIG_UNDO_MS;
       const press = keepPrivate === true ? { size: targets.length, started: new Set<string>() } : undefined;
-      addDigs(targets.map((target) => waitingInput({ target, mode, sendsAt, ...(as === undefined ? {} : { sharePercent: as.shareOf(target) }),
-        ...(keepPrivate === true ? { keepPrivate } : {}) }, parentRunId, parentQuestionLine, press)), sendsAt);
+      addDigs(targets.map((target) => {
+        const paths = pathsOf?.(target);
+        return waitingInput({ target, mode, sendsAt, ...(as === undefined ? {} : { sharePercent: as.shareOf(target) }), ...(paths === undefined ? {} : { paths }),
+          ...(keepPrivate === true ? { keepPrivate } : {}) }, parentRunId, parentQuestionLine, press);
+      }), sendsAt);
     });
   }, [map, canDig, servedRunId, servedQuestionLine, digQuotaRef, clickCheck, digsRest, sentDigMode, waitingInput]);
 

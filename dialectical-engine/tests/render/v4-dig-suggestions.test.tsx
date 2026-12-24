@@ -64,7 +64,7 @@ describe("a path's dig suggestions, by kind", () => {
     expect(treeBoxes(PATHS.renew)).toHaveLength(2);
     expect(branch(PATHS.renew).textContent).toContain(word("v4.suggest.more", { count: 1 }));
     expect(panel().textContent).toContain(CATALOG["v4.suggest.heading"]);
-    expect(panel().textContent).toContain(CATALOG["v4.suggest.onePath"]);
+    expect(panel().textContent).toContain(CATALOG["v4.suggest.oneGroup"]);
     const heads = [...panel().querySelectorAll(".m4SugGroup .m4PanelSmallHead")].map((node) => node.textContent);
     expect(heads).toEqual([
       CATALOG["v4.suggest.kind.CONTRADICTING"],

@@ -85,11 +85,11 @@ export type ModelSpendSource =
   | "STORY"
   /** post-settle synthesis inspection: site cost only, never the run's envelope */
   | "SYNTHESIS_CHECK"
-  /** the fast language check before a debate: a run-less site cost (0118), written only by ledger.record_language_check_spend */
+  /** the fast language check before a debate: a run-less site cost (0118), written only by ledger.record_language_check_spend; one that counts on a person's quota is an ASK_CLARIFY row instead */
   | "LANGUAGE_CHECK"
-  /** the pre-start question check: a run-less site cost (0128), written only by ledger.record_question_check_spend */
+  /** the pre-start question check: a run-less site cost (0128), written only by ledger.record_question_check_spend; one that counts on a person's quota is an ASK_CLARIFY row instead */
   | "QUESTION_CHECK"
-  /** step 2's small AI before a debate: run-less, in the site's day and in the person's windows through its own row (0144), written only by identity.record_ask_clarify_charge */
+  /** the small AI calls before a debate (step 2's clarifying questions, a dig's brief, the question check and the language check): run-less, in the site's day and in the person's windows through its own row (0144), written only by identity.record_ask_clarify_charge */
   | "ASK_CLARIFY"
   /**
    * V4 start step (0158; spec 2026-11-03 §5.2): the small AIs before Start (the angle planner, the list writers, the merges,

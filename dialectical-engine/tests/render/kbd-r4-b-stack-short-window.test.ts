@@ -91,7 +91,7 @@ describe("B5: the phone's stack in a short window", () => {
 
   describe("the box \"Keep this dig private\" over the bar (the author's map of a public debate)", () => {
     const stackBox = ".mp-sStackPhone:has(.mp-sKeep)";
-    const topBox = ".mp-sStackPhone:has(.mp-sKeep):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop";
+    const topBox = ".mp-sStackPhone:has(.mp-sKeep):not(:has(.m4RepStrip-bottom,.m4OneCompany)) > .mp-sStackTop";
     const cookieTop = ".appShell:has(.consentBar) .mp-sStackPhone > .mp-sStackTop";
 
     it("lets the stack grow by what the box needs, and keeps the notes above the bar on their old budget", () => {
@@ -160,12 +160,41 @@ describe("B5: the phone's stack in a short window", () => {
     });
   });
 
+  it("the notice that asks whether one company's AIs may start a dig: the stack grows as for the box, so its two buttons show, and the notes are held to no budget", () => {
+    const asked = ".mp-sStackPhone:has(.m4OneCompany)";
+    expect(body(asked)).toBe(body(".mp-sStackPhone:has(.mp-sKeep)"));
+    expect(map.indexOf(`${asked}{`)).toBeGreaterThan(map.indexOf(".mp-sStackPhone{"));
+    expect(map.indexOf(`${asked}{`)).toBeLessThan(map.indexOf(".mp-sStackPhone:has(.m4RepStrip-bottom){"));
+    // The class is the notice's own (V4OneCompanyNotice).
+    expect(readFileSync(resolve(import.meta.dirname, "../../apps/ui/components/v4/V4OneCompanyNotice.tsx"), "utf8")).toContain('m4OneCompany"');
+  });
+
   it.each([".mp-sBar > .btn.grow", ".btn.m4DigFailedRetry"])("%s grows with its words and is never under a finger's height", (button) => {
     const job = body(button);
     expect(job).toContain("white-space:normal");
     expect(job).toContain("height:auto");
     expect(job).toContain("min-height:44px");
     expect(job).toMatch(/padding-block:\d+px/u);
+  });
+
+  it("a refusal, and the line over a resting button, are read whole, and the button under them is not cut", () => {
+    const [refused, why] = [".mp-sStackPhone:has(.m4Undo-refused)", ".mp-sStackPhone:has(.mp-sWhy)"];
+    const strip = ":not(:has(.m4RepStrip-bottom)) > .mp-sStackTop";
+    // Nor is the budget the one-company notice's, whose two buttons must show.
+    const budget = ":not(:has(.m4RepStrip-bottom,.m4OneCompany)) > .mp-sStackTop";
+    const box = ".mp-sStackPhone:has(.mp-sKeep)";
+    for (const selector of [refused, why]) {
+      expect(body(selector)).toBe(body(box));
+      expect(map.indexOf(`${selector}{`)).toBeGreaterThan(map.indexOf(".mp-sStackPhone{"));
+      expect(map.indexOf(`${selector}{`)).toBeLessThan(map.indexOf(".mp-sStackPhone:has(.m4RepStrip-bottom){"));
+    }
+    // The line takes its room from the page, not from the notes' budget; a refusal and the outcome of several digs are not held to that budget.
+    expect(body(`${why}${budget}`)).toBe(body(`${box}${budget}`));
+    const whole = `.mp-sStackPhone:has(:is(.m4Undo-refused,.toast.mp-sPress)):has(.mp-sWhy)${strip}`;
+    expect(body(whole)).toBe("max-height:none");
+    for (const later of [whole, `.mp-sStackPhone:has(:is(.m4Undo-counting,.m4Undo-sending))${strip}`]) expect(map.indexOf(`${later}{`)).toBeGreaterThan(map.indexOf(`${why}${budget}{`));
+    // The narrowest phone, 320 x 640: the notes' budget, five lines of the reason and the bar with a button of two lines fit.
+    expect(evaluate(dvhLine(body(why)), 640, 77)).toBeGreaterThanOrEqual(evaluate(dvhLine(body(`${why}${budget}`)), 640, 77) + 6 + 5 * 21 + 90);
   });
 
   it("adds no --v4-undo-* custom property", () => {

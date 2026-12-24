@@ -120,7 +120,7 @@ export function GatesPanel({ client, catalog = staffEnglish, locale = "en" }: { 
       const fresh = await api.reopen(row.gate, { haltedAt: row.halted_at, reason: row.reason });
       if (authority.current !== epoch) return;
       setPending(null);
-      setPage((shown) => shown === null ? shown : { gates: shown.gates.map((other) => other.gate === fresh.gate ? fresh : other) });
+      setPage((shown) => shown === null ? shown : { ...shown, gates: shown.gates.map((other) => other.gate === fresh.gate ? fresh : other) });
       setMessage({ gate: row.gate, text: t(catalog, fresh.state === "active" ? `${K}.reopen.done` : `${K}.reopen.doneNotOn`), good: fresh.state === "active" });
     } catch (failure) {
       if (authority.current !== epoch) return;
@@ -149,6 +149,7 @@ export function GatesPanel({ client, catalog = staffEnglish, locale = "en" }: { 
   return <Tray id="gates" icon="shield" kind={stopped > 0 ? "ask" : ""} count={stopped} title={t(catalog, `${K}.title`)} hint={t(catalog, `${K}.hint`)} busy={busy}
     attrs={{ "data-gates-panel": "", ...(stopped > 0 ? { "data-tab-count-label": t(catalog, `${K}.stoppedCount.${stopped === 1 ? "one" : "other"}`, { count: stopped }) } : {}) }}>
     {page.gates.length === 0 ? <None data-gates-empty="">{t(catalog, `${K}.empty`)}</None> : <div className="sf-contents" data-gates-list>
+      {page.waiting_off?.map((gate) => <p key={`waiting-off-${gate}`} data-gates-waiting-off={gate}>{t(catalog, `${K}.waitingOff`, { company: gateName(catalog, gate) })}</p>)}
       {page.gates.map((row) => {
         const name = gateName(catalog, row.gate);
         if (!row.reachable) {
@@ -176,7 +177,8 @@ export function GatesPanel({ client, catalog = staffEnglish, locale = "en" }: { 
           </div>
           {halted && row.reason !== null ? <div className="stack g8" data-gate-halt={row.reason}>
             <div className="stack g4"><p className="b">{t(catalog, `${K}.why`)}</p><p data-gate-why>{haltWhy(catalog, row.reason)}</p></div>
-            <div className="stack g4"><p className="b">{t(catalog, `${K}.checkFirst`)}</p><p data-gate-check>{haltCheck(catalog, row.reason)}</p></div>
+            <div className="stack g4"><p className="b">{t(catalog, `${K}.checkFirst`)}</p><p data-gate-check>{row.next_try_at === undefined ? haltCheck(catalog, row.reason)
+              : t(catalog, `${K}.triesItself`, { time: when(row.next_try_at) })}</p></div>
             {entry === null || (entry.model === null && entry.http_status === null && entry.invalid_reason === null) ? null
               : <dl className="sf-facts" data-gate-entry>
                 {entry.model === null ? null : <div><dt>{t(catalog, `${K}.entry.model`)}</dt><dd className="sf-id">{entry.model}</dd></div>}

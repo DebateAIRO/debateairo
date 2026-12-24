@@ -122,6 +122,15 @@ describe("the Gates tab", () => {
     expect(host.querySelector("[data-gates-panel]")?.getAttribute("data-tab-count-label")).toBe("2 stopped");
   });
 
+  it("a gate on its older program: the page says that no debate waits in line now, and which gate to update", async () => {
+    await mount(server({ ...PAGE, waiting_off: ["deepinfra"] }));
+    expect([...host.querySelectorAll("[data-gates-waiting-off]")].map((line) => line.textContent)).toEqual(["Debates do not wait in line now: DeepInfra's gate still runs its older program. While the AIs are busy, a new debate is refused, as before. Update that gate to switch waiting on."]);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount(server(PAGE));
+    expect(host.querySelector("[data-gates-waiting-off]")).toBeNull();
+  });
+
   it("a gate that did not answer says that and nothing else", async () => {
     await mount(server(PAGE));
     const silent = block("nanogpt");
@@ -134,6 +143,18 @@ describe("the Gates tab", () => {
     await mount(server({ gates: [ON, { gate: "openai", reachable: false }, SILENT] }));
     expect(block("openai").textContent).toBe(`OpenAI${S["staff.gates.noAnswer"]}`);
     expect(block("nanogpt").textContent).toBe(`NanoGPT${S["staff.gates.noAnswer"]}`);
+  });
+
+  it("a stopped gate that tries by itself says so, with its next try, in place of what to check; the count says what comes after four in a row", async () => {
+    await mount(server({ gates: [{ ...REOPENABLE, next_try_at: "2026-12-06T09:16:03+00:00" }] }));
+    const check = block("anthropic").querySelector("[data-gate-check]")?.textContent ?? "";
+    const time = new Intl.DateTimeFormat("en-GB", { minute: "2-digit" }).format(new Date("2026-12-06T09:16:03Z"));
+    expect(check).toMatch(/^The gate tries by itself and opens when the vendor answers\. Next try: .*2026.*\.$/);
+    expect(check).toContain(`:${time}`);
+    expect(check).not.toContain("status page");
+    expect(block("anthropic").querySelector('[data-gate-count="unsent_streak"]')?.textContent)
+      .toBe("5 calls in a row that never reached the vendor (after four in a row the gate holds new calls back and asks the vendor itself)");
+    expect(buttonIn(block("anthropic"), S["staff.gates.reopen.button"]!)).toBeTruthy();
   });
 
   it("a stopped gate the gate lets the page re-open: the reason, what to check, and the button; the press asks the key for exactly this halt", async () => {
@@ -279,7 +300,9 @@ describe("the Gates tab", () => {
     const ro = romanian as Readonly<Record<string, string>>;
     const keys = Object.keys(S).filter((key) => key.startsWith("staff.gates."));
     expect(keys.length).toBeGreaterThan(90);
-    for (const key of keys) expect(ro[key], key).toBe(S[key]);
+    // The one sentence written in both languages at once.
+    for (const key of keys.filter((name) => name !== "staff.gates.waitingOff")) expect(ro[key], key).toBe(S[key]);
+    expect(ro["staff.gates.waitingOff"]).toMatch(/^Acum dezbaterile nu așteaptă la rând: poarta companiei \{company\}/u);
   });
 
   it("the server command wraps on a phone instead of running past the page's edge", () => {
