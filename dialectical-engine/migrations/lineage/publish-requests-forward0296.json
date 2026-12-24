@@ -3,7 +3,7 @@
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
     "name": "0295_debate_deletion_request.sql",
-    "manifestSha256": "f5e31b5704d8abbfc43b376bc6e3aadd2a9307445fc034b9bfcfe16df71de077",
+    "manifestSha256": "7b88a71d004a86d68ed7ac6aa3e7f986275634630296aa25e123d1459986b8cc",
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {

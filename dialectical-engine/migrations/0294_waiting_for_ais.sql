@@ -357,7 +357,8 @@ $$;
 
 -- WAITING: the run waits, for the first time or back in line. STARTING: it started and asked no AI yet, so it may go back in line. SERVED: an AI
 -- was asked for it, or its job ended, or its person deleted it. RETURNED: it was taken back, or closed, while it waited, so the question is the
--- person's to start again. Read of the run that took its place, where one did.
+-- person's to start again, and stays so when they delete that debate afterwards: this is asked before the deletion is. A job that the deletion
+-- itself closed (PRIVATE_CONTENT_ERASED) takes nothing back. Read of the run that took its place, where one did.
 CREATE OR REPLACE FUNCTION identity.run_question_state(p_run_id uuid) RETURNS text
 LANGUAGE sql
 STABLE
@@ -365,19 +366,20 @@ SECURITY DEFINER
 SET search_path=pg_catalog
 AS $$
   SELECT CASE
+    WHEN now_run.in_line AND EXISTS (SELECT 1 FROM core.work_item AS item WHERE item.run_id = now_run.run_id AND item.state = 'FAILED'
+      AND item.terminal_reason IS DISTINCT FROM 'PRIVATE_CONTENT_ERASED') THEN 'RETURNED'
     WHEN core.run_uses_content_encryption(now_run.run_id) AND NOT core.run_private_content_is_live(now_run.run_id) THEN 'SERVED'
     WHEN core.run_is_leaving(now_run.run_id) THEN 'SERVED'
-    WHEN (EXISTS (SELECT 1 FROM core.run_wait AS wait WHERE wait.run_id = now_run.run_id)
-        AND NOT EXISTS (SELECT 1 FROM core.run_wait_start AS started WHERE started.run_id = now_run.run_id))
-      OR EXISTS (SELECT 1 FROM core.run_line_return AS back WHERE back.run_id = now_run.run_id
-        AND NOT EXISTS (SELECT 1 FROM core.run_line_restart AS again WHERE again.return_no = back.return_no))
-      THEN CASE WHEN EXISTS (SELECT 1 FROM core.work_item AS item WHERE item.run_id = now_run.run_id AND item.state = 'FAILED') THEN 'RETURNED'
-        ELSE 'WAITING' END
+    WHEN now_run.in_line THEN 'WAITING'
     WHEN EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry WHERE entry.run_id = now_run.run_id AND entry.action_kind = 'MODEL_CALL')
       OR EXISTS (SELECT 1 FROM ledger.call_prompt AS prompt WHERE prompt.run_id = now_run.run_id)
       OR EXISTS (SELECT 1 FROM core.work_item AS item WHERE item.run_id = now_run.run_id AND item.state IN ('DONE','FAILED')) THEN 'SERVED'
     ELSE 'STARTING' END
-  FROM (SELECT core.run_last_successor(p_run_id) AS run_id) AS now_run
+  FROM (SELECT last.run_id, (EXISTS (SELECT 1 FROM core.run_wait AS wait WHERE wait.run_id = last.run_id)
+        AND NOT EXISTS (SELECT 1 FROM core.run_wait_start AS started WHERE started.run_id = last.run_id))
+      OR EXISTS (SELECT 1 FROM core.run_line_return AS back WHERE back.run_id = last.run_id
+        AND NOT EXISTS (SELECT 1 FROM core.run_line_restart AS again WHERE again.return_no = back.return_no)) AS in_line
+    FROM (SELECT core.run_last_successor(p_run_id) AS run_id) AS last) AS now_run
 $$;
 
 -- HELD (also when it was held before), or GONE: the question is no longer kept, or the run is not the person's.

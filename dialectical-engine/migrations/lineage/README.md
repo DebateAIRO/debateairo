@@ -5848,7 +5848,8 @@ From this step the press is kept first, in one transaction with the person's con
 - `0295_debate_deletion_request.sql`, `debate-deletion-request-forward0295.json`, `packages/db/src/migration-forward0295.ts`
   (`loadForward0295`, appended last to `STEPS`, `MIGRATION_FORWARD0295_` refusals): a schema of its own, `debate_deletion`, as 0247's
   `erasure_digs`: the release before counts what the erasure login may run in the schemas it knows when it starts. Three tables with ids,
-  codes and times only, no login's to touch, and twenty-four functions, `SECURITY DEFINER`, kept by the migration's owner.
+  codes and times only, no login's to touch, and twenty-four functions, `SECURITY DEFINER`, kept by the migration's owner. Taken back or closed is asked
+    first, so the question of a debate its person took back stays theirs when they delete that debate afterwards.
   - `debate_deletion.request`, `debate_deletion.member`, `debate_deletion.question_request`: a debate its person asked to delete; the runs
     that go with it, its own and its digs; a kept question whose Delete was pressed.
   - `debate_deletion.press(uuid,uuid,uuid,uuid,text,integer)`: uses the confirmation once, closes the work of every run, ends an open wait to

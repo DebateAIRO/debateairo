@@ -12,7 +12,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { PostgresAskApplication } from "@debateai/api";
 import { costEnvelopeDay, PostgresModelSpendStore, readRunQuotaUsed, withSpendDecisionLock, type PersonWindow } from "@debateai/budget";
 import { PublicDebateSchema, type AskRequest, type Session } from "@debateai/contract";
-import { ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek } from "../../packages/crypto/src/index.js";
+import { ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, hashToken, loadKek } from "../../packages/crypto/src/index.js";
+import { PostgresDebateDeletionRepository } from "../../packages/db/src/debate-deletion.js";
 import { configureContentEncryption, contentCipherFor, crossAccountPool, EntitlementRepository, migrate, PostgresPublicTreeRepository, ProviderProbeRepository,
   PostgresRightNowRepository, RunWaitRepository } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
@@ -763,6 +764,57 @@ describe("0294: a person takes back a debate that is back in line", () => {
     expect(await hold(ana, question, next)).toBe("HELD");
     expect(await cancelled(ana, run)).toEqual({ outcome: "CANCELLED", questionKept: false });
     expect(await away(ana)).toEqual([question]);
+  });
+
+  /** The person's own Delete, as 0295 keeps it, and its first pass: the debate can be read by nobody any more. */
+  async function deleteDebate(who: StoryEncryptedOwner, run: string): Promise<void> {
+    const deletions = new PostgresDebateDeletionRepository(pools.erasure), grant = `waiting-delete-${randomUUID()}`;
+    await seeded([[`INSERT INTO identity.step_up_grant (step_up_grant_id,token_hash,session_id,user_id,action,target_run_id,issued_at,expires_at)
+      VALUES (gen_random_uuid(),$1,$2,$3,'DELETE_PRIVATE_DEBATE',$4,now(),now()+interval '10 minutes')`, [hashToken("step-up-grant", grant), who.sessionId, who.userId, run]]]);
+    expect(await deletions.press({ runId: run, userId: who.userId, ownerRef: who.ownerRef, sessionId: who.sessionId, grantTokenHash: hashToken("step-up-grant", grant) }, 5_000)).toBe("KEPT");
+    expect(await deletions.advance(run)).toMatchObject({ state: "MARKED" });
+    expect(await one<boolean>("SELECT debate_deletion.is_leaving($1) AND NOT core.run_private_content_is_live($1) AS value", [run])).toBe(true);
+  }
+
+  it("taken back and then deleted: its kept question stays the person's, no pass takes it before or after, and started again it runs and is counted once", async () => {
+    const ana = await account();
+    const held = () => new PostgresModelSpendStore(pools.runtime).readOwnerLiveHoldsMicros(ana.ownerRef);
+    const first = await backAgain(ana);
+    // The same for one that waited from the first moment and never started.
+    const waited = await press(ana);
+    expect(waited).toMatchObject({ status: "WAITING", waits_for_ais: "BUSY" });
+    const other = await keptQuestion(ana);
+    expect(await hold(ana, other, waited.run_ref)).toBe("HELD");
+    for (const { run, question } of [first, { run: waited.run_ref, question: other }]) {
+      expect(await cancelled(ana, run)).toEqual({ outcome: "CANCELLED", questionKept: true });
+      expect([(await away(ana)).includes(question), await served(question)]).toEqual([false, false]);
+      await deleteDebate(ana, run);
+      expect([(await away(ana)).includes(question), await served(question)]).toEqual([false, false]);
+      expect(await jobs(run)).toEqual([{ state: "FAILED", terminal_reason: CANCELLED }]);
+    }
+    await othersAreAnswered();
+    expect([await tick(), await held()]).toEqual([[], 0]);
+    const next = await press(ana);
+    expect(next.status).toBe("QUEUED");
+    expect(await hold(ana, first.question, next.run_ref)).toBe("HELD");
+    expect([(await jobs(next.run_ref)).map(({ state }) => state), await rows("ledger.model_spend_hold", next.run_ref)]).toEqual([["READY"], 1]);
+    expect(await held()).toBe(await one<number>("SELECT held_micros::int AS value FROM ledger.model_spend_hold WHERE run_id=$1", [next.run_ref]));
+    await askedAnAi(next.run_ref);
+    expect([await served(first.question), await served(other)]).toEqual([true, false]);
+  });
+
+  it("deleted while it still waits, for the first time or back in line: its question has served, and the pass that removes such questions takes it", async () => {
+    const ana = await account();
+    const first = await backAgain(ana);
+    const waited = await press(ana), other = await keptQuestion(ana);
+    expect(waited.status).toBe("WAITING");
+    expect(await hold(ana, other, waited.run_ref)).toBe("HELD");
+    for (const { run, question } of [first, { run: waited.run_ref, question: other }]) {
+      expect(await served(question)).toBe(false);
+      await deleteDebate(ana, run);
+      expect([(await away(ana)).includes(question), await served(question)]).toEqual([true, true]);
+      expect(await cancelled(ana, run)).toEqual({ outcome: "NOT_FOUND", questionKept: false });
+    }
   });
 
   it("its question has served only once an AI was asked for the debate, or the debate failed; started and not yet asked, Cancel says so", async () => {
