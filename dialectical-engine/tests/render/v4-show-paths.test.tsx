@@ -160,7 +160,8 @@ const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElemen
 const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
 const justLink = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarJust")!;
 const showButton = (): HTMLButtonElement | undefined => buttonNamed(SHOW, host!);
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
+/** The paths Start would look into. */
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>("[data-pick-row]")].filter((row) => row.querySelector(".pk-num") !== null);
 
 async function emitCheck(...events: StartCheckEvent[]): Promise<void> {
   await act(async () => { for (const event of events) server.checks.at(-1)!.onEvent(event); });

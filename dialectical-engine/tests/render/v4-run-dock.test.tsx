@@ -151,8 +151,8 @@ describe("the bar at the foot of every page", () => {
       ".appShell:has(> .runDock) .mp-pBody > .mp-pFoot.m4PanelDig{bottom:calc(var(--v4-dock-room,0px) + var(--run-dock-room,0px))}",
       ".appShell:has(> .runDock):has(.mp-sStackPhone):not(:has(.consentBar)) .supportWidget{bottom:calc(16px + var(--v4-stack-room,0px) + var(--run-dock-room,0px))}"
     ]) expect(css, rule).toContain(rule);
-    // A phone has no room for the tall start bar and this one together.
-    expect(css).toMatch(/@media \(max-width:640px\)\{\s*\.appShell:has\(> \.runDock\) \.ap-start\{position:static\}/u);
+    // A phone has no room for the tall start bar and this one together; it has for the short one, while a path is being linked.
+    expect(css).toMatch(/@media \(max-width:640px\)\{\s*\.appShell:has\(> \.runDock\) \.ap-start:not\(:has\(\.ap-startLink\)\)\{position:static\}/u);
     // A control the keyboard reaches is scrolled clear of the bar and of what sits above it (WCAG 2.4.11).
     expect(css).toMatch(/html:has\(\.appShell > \.runDock\)[^{]*\{scroll-padding-block-end:calc\(var\(--run-dock-room,0px\) \+ max\(/u);
   });

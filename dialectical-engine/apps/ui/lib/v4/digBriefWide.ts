@@ -1,7 +1,7 @@
 import { START_STEP_LIMITS, type TypicalShare } from "@debateai/contract";
 import type { AskRoom } from "../billing/room.js";
 import { briefPlaceOf } from "./digBriefPlace.js";
-import { digTypicalShare, typicalWholePercent } from "./money.js";
+import { digTypicalShare, digUpToPercent, typicalWholePercent } from "./money.js";
 import { placesOf } from "./suggestions.js";
 import type { DigTarget } from "./types.js";
 
@@ -63,6 +63,14 @@ export function digPathsShareOf(room: AskRoom | null, paths: number): DigPathsSh
 export function digPathsPercentOf(room: AskRoom | null, paths: number): number | null {
   const share = digPathsShareOf(room, paths);
   return share === null ? null : typicalWholePercent(share.typical, true) ?? share.percent;
+}
+
+/**
+ * What the button and the Undo note of a dig of `paths` paths say it takes, from the room read `room`. Without a figure per path count, the
+ * read's one figure is a dig of one path's.
+ */
+export function digSharePercentOf(room: AskRoom | null, paths: number): number | null {
+  return digPathsPercentOf(room, paths) ?? (paths === 1 ? digUpToPercent(room) : null);
 }
 
 /**

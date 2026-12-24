@@ -31,6 +31,7 @@ import {
   type WaitsForAis
 } from "@debateai/contract";
 import { contractClient, requireToken } from "./contractClient.js";
+import { throughSignIn } from "./signInAgain.js";
 import { isModelStrength } from "./modelStrength.js";
 import { QuestionLanguageChoiceNeededError } from "./v3/requestFailure.js";
 
@@ -210,6 +211,9 @@ export async function createDebate(
     ...(publicLane?.waitForOthers === true ? { wait_for_others: true as const } : {})
   };
   requireToken(token);
+  // An ask whose sign-in ended asks for it over the page and goes once more after it (lib/signInAgain.ts): the API refused it before its own
+  // work, so nothing was started or counted by the first send.
+  const purpose = ask.parent === undefined && ask.public_parent === undefined ? "START" as const : "DIG" as const;
   // A server of an earlier release reads every ask against its own strict shape and refuses these members as malformed: the same ask goes
   // again without them, the newest first (the older shape is the safe one, and the server judges the ask as it always did).
   const { may_wait: _wait, wait_for_others: _others, ...cannotWait } = ask;
@@ -220,7 +224,7 @@ export async function createDebate(
     let shape: AskRequest = ask;
     for (;;) {
       try {
-        return await call(shape);
+        return await throughSignIn(() => call(shape), { purpose });
       } catch (failure) {
         const next = older.shift();
         if (next === undefined || !isMalformedRequest(failure)) throw failure;

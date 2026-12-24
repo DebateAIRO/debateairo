@@ -5,7 +5,7 @@ import { I } from "@/components/ui/kit";
 import { focusIsLost } from "@/lib/focusGuard";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import {
-  PATH_PLAN_LIMITS, pathPlanCanLink, pathPlanHasWords, pathPlanOverlaps, pathPlanReduce, pathPlanRows, type PathLinkAction, type PathPlan, type PathPlanRefusal, type PathPlanRow
+  PATH_PLAN_LIMITS, pathPlanCanLink, pathPlanHasWords, pathPlanMembersKey, pathPlanOverlaps, pathPlanReduce, pathPlanRows, type PathLinkAction, type PathPlan, type PathPlanRefusal, type PathPlanRow
 } from "@/lib/v4/pathPlan";
 import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
 import { V4JoinedText } from "./V4JoinedText";
@@ -39,6 +39,10 @@ export type V4PathPickerProps = Readonly<{
   onLinking(key: string | null): void;
   /** Start found a joined path without words (pathPlanEmptyJoined): the box is shown and takes the focus. A new object asks again. */
   empty?: Readonly<{ key: string; field: "TITLE" | "QUESTION" }> | null;
+  /** The linked paths an AI's words are here for, or on their way (pathPlanMembersKey): their button names no cost. */
+  asked?: ReadonlySet<string>;
+  /** Asked with the words of an own path before it is added; true: the page has taken over (its help screen), and nothing is added. */
+  stopOwn?(text: string): boolean | Promise<boolean>;
 }>;
 
 const DEFAULT_WIDTHS: readonly number[] = Object.freeze([3, 5, 7]);
@@ -65,9 +69,7 @@ export function V4PathPicker(props: V4PathPickerProps) {
   const overlaps = pathPlanOverlaps(plan);
   const [said, setSaid] = useState("");
   /** The row whose press was refused, and why. */
-  const [note, setNote] = useState<Readonly<{ key: string; text: string; ticked: number }> | null>(null);
-  /** The note as long as it is true: a change from outside the list (Undo in the page's bar) may tick or untick paths. */
-  const noteNow = note?.ticked === plan.paths.length ? note : null;
+  const [note, setNote] = useState<Readonly<{ key: string; title: string; text: string; ticked: number }> | null>(null);
   const next = useRef<NextFocus | null>(null);
   /** Where each row was before a change, and the one pressed. */
   const before = useRef<Readonly<{ tops: ReadonlyMap<string, number>; pressed: string | null }> | null>(null);
@@ -100,8 +102,8 @@ export function V4PathPicker(props: V4PathPickerProps) {
   };
   const outOfDate = (row: PathPlanRow | undefined): string =>
     row?.kind === "LINKED" && row.words.state === "WRITTEN" && row.words.changed !== null ? ` ${t(catalog, "v4.pick.say.outOfDate")}` : "";
-  const refuse = (key: string, text: string): void => {
-    setNote({ key, text, ticked: plan.paths.length });
+  const refuse = (key: string, text: string, title = titleOf(key)): void => {
+    setNote({ key, title, text, ticked: plan.paths.length });
     say(text);
   };
 
@@ -168,6 +170,9 @@ export function V4PathPicker(props: V4PathPickerProps) {
     return row === undefined ? "" : row.kind === "PATH" ? row.path.title : row.from.find((path) => path.key === key)?.title ?? nameOf(row);
   };
 
+  /** The note as long as it is true: Undo in the page's bar may tick or untick paths, and a list written again may name another path by its key. */
+  const noteNow = note?.ticked === plan.paths.length && note.title === titleOf(note.key) ? note : null;
+
   /** The person's own path: its row is there also when the plan has no room for it, unticked, with what to do about it. */
   const addOwn = (text: string): string | null => {
     if (text.trim() !== "" && pathPlanHasWords(plan, text)) return t(catalog, "v4.pick.ownTwice");
@@ -178,7 +183,7 @@ export function V4PathPicker(props: V4PathPickerProps) {
     const made = pathPlanRows(after.plan).find((row) => !rows.some((one) => one.key === row.key));
     if (made === undefined) return null;
     next.current = { part: "BOX", path: made.key };
-    if (refusal === "PATHS_FULL") refuse(made.key, t(catalog, "v4.pick.full", { max, ticked: after.plan.paths.length, title: nameOf(made) }));
+    if (refusal === "PATHS_FULL") refuse(made.key, t(catalog, "v4.pick.full", { max, ticked: after.plan.paths.length, title: nameOf(made) }), nameOf(made));
     else {
       setNote(null);
       say(t(catalog, "v4.pick.say.ticked", { title: nameOf(made), n: made.n ?? after.plan.paths.length, total: total(after.plan.paths.length) }));
@@ -243,8 +248,9 @@ export function V4PathPicker(props: V4PathPickerProps) {
     })();
     if (target === null) return;
     target.focus({ preventScroll: true });
-    // A partner, or the joined words, may be past the window's edge: only as far as it takes to see it (the page's bar is kept clear by its scroll padding).
-    if (focus.part !== "BOX" && focus.part !== "BESIDE") target.scrollIntoView?.({ block: "nearest", behavior: lessMotion() ? "auto" : "smooth" });
+    // It may be past the window's edge: a partner, the joined words, or the row's button when the person had moved on before they gave the
+    // linking up. Only as far as it takes to see it (the page's bar is kept clear by its scroll padding); a row that was pressed stays put.
+    if (focus.part !== "BOX" && (focus.part !== "BESIDE" || before.current === null)) target.scrollIntoView?.({ block: "nearest", behavior: lessMotion() ? "auto" : "smooth" });
   }
 
   // Linking ended from outside the list (Cancel in the page's bar): the focus that button held comes back to the row.
@@ -342,7 +348,7 @@ export function V4PathPicker(props: V4PathPickerProps) {
               note={noteNow?.key === row.key ? noteNow.text : null} catalog={catalog} locale={locale} acts={acts}
               joined={(
                 <V4JoinedText
-                  pathKey={row.key} words={row.words} count={row.from.length} catalog={catalog} locale={locale} inert={linking !== null}
+                  pathKey={row.key} words={row.words} count={row.from.length} counts={props.asked?.has(pathPlanMembersKey(row.path)) !== true} catalog={catalog} locale={locale} inert={linking !== null}
                   empty={empty?.key === row.key ? empty.field : null} act={(action) => onJoined(action as PathLinkAction & Readonly<{ key: string }>)}
                 />
               )}
@@ -357,14 +363,16 @@ export function V4PathPicker(props: V4PathPickerProps) {
           );
         })}
       </ul>
-      {place === "DIG" ? null : <OwnPath catalog={catalog} inert={linking !== null} onAdd={addOwn} />}
+      {place === "DIG" ? null : <OwnPath catalog={catalog} inert={linking !== null} onAdd={addOwn} {...(props.stopOwn === undefined ? {} : { stop: props.stopOwn })} />}
       <p className="sr" role="status">{said}</p>
     </div>
   );
 }
 
 /** "Add your own path": a button, then one box; `onAdd` answers why the words cannot be added, or null. */
-function OwnPath({ catalog, inert, onAdd }: Readonly<{ catalog: MessageCatalog; inert: boolean; onAdd(text: string): string | null }>) {
+function OwnPath({ catalog, inert, onAdd, stop }: Readonly<{
+  catalog: MessageCatalog; inert: boolean; onAdd(text: string): string | null; stop?: V4PathPickerProps["stopOwn"];
+}>) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -383,9 +391,23 @@ function OwnPath({ catalog, inert, onAdd }: Readonly<{ catalog: MessageCatalog; 
     setText("");
     setRefused(null);
   };
-  const submit = (event: FormEvent): void => {
+  // The list may change while the page looks at the words, so they are added to the list as it then is, once.
+  const add = useRef(onAdd);
+  add.current = onAdd;
+  const asked = useRef(false);
+  const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
-    const why = onAdd(text);
+    if (asked.current) return;
+    const stopped = text.trim() === "" || stop === undefined ? false : stop(text.trim());
+    if (stopped !== false) {
+      asked.current = true;
+      try {
+        if (stopped === true || await stopped) return;
+      } finally {
+        asked.current = false;
+      }
+    }
+    const why = add.current(text);
     if (why === null) {
       setOpen(false);
       setText("");
@@ -401,7 +423,7 @@ function OwnPath({ catalog, inert, onAdd }: Readonly<{ catalog: MessageCatalog; 
   return (
     <div className="pk-own" inert={inert}>
       {!open ? <button ref={opener} type="button" className="btn out" data-pick-act="own" onClick={() => setOpen(true)}><I.plus />{t(catalog, "v4.start.own.label")}</button> : (
-        <form noValidate onSubmit={submit} onKeyDown={onKeyDown}>
+        <form noValidate onSubmit={(event) => void submit(event)} onKeyDown={onKeyDown}>
           <label className="label" htmlFor={id}>{t(catalog, "v4.start.own.hint")}</label>
           <input
             ref={box} id={id} className="input" dir="auto" autoComplete="off" maxLength={PATH_PLAN_LIMITS.ownTextMaxChars} value={text}
