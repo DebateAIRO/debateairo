@@ -848,17 +848,70 @@ describe('a gate with a switch of its own whose boot drop-in is out (OpenAI befo
     expect(h.switchCalls()).toEqual([]);
   });
 
-  it('a gate whose boot drop-in is in place, a gate without a switch of its own, and a rollback still want it active', async () => {
+  it('a gate whose boot drop-in is in place, and a gate without a switch of its own, are still wanted active', async () => {
     for (const [states, inPlace] of [[{ openai: 'halted' }, ['openai']], [{ deepinfra: 'halted' }, []]] as [Record<string, string>, string[]][]) {
       const { h, asked } = withGates(states, inPlace);
       const error = await refusal(switchRelease({ to: 'new-v1', from: 'old-v1', layout, deps: h.deps }));
       expect([error.code, error.fields]).toEqual(['SWITCH_PRECONDITION_FAILED', ['gates']]);
       expect([asked, h.writes()]).toEqual([[], []]);
     }
-    const { h } = withGates({ openai: 'unknown' }, [], null, { history: AFTER_SWITCH, units: AFTER_SWITCH_UNITS });
-    const error = await refusal(rollbackRelease({ to: 'old-v1', from: 'new-v1', layout, deps: h.deps }));
-    expect(error.code).toMatch(/PRECONDITION_FAILED$/u);
-    expect(error.fields).toContain('gates');
+  });
+
+  /** A finished switch to go back from: the old release's version 19 is activated again, `needed` answers which gates it needs. */
+  const wayBack = (states: Record<string, string>, inPlace: string[], needed: () => string[] = () => []) => {
+    const { h, asked } = withGates(states, inPlace, null, { history: AFTER_SWITCH, units: AFTER_SWITCH_UNITS, settings: { [OLD_KEY]: { expectedActiveSettings: 21, activate: 19 } } });
+    const questions: unknown[] = [];
+    h.deps.gatesNeeded = async (request: unknown) => { questions.push(request); h.log.push('read:gates-needed'); return needed(); };
+    return { h, asked, questions, back: () => rollbackRelease({ to: 'old-v1', from: 'new-v1', layout, deps: h.deps }) };
+  };
+
+  it('a rollback goes on with a gate that is switched off, names it, and never switches it on', async () => {
+    const { h, asked, questions, back } = wayBack({ nanogpt: 'halted' }, ['openai']);
+    const r = await back();
+    expect([r.event, r.gatesSkipped, r.bad]).toEqual(['PREVIEW_RELEASE_ROLLED_BACK', ['nanogpt'], []]);
+    // Asked once, of the older release, for the version the rollback leaves in force, before anything is written.
+    expect(questions).toEqual([{ label: 'old-v1', version: 19, gates: ['nanogpt'] }]);
+    expect(h.log.indexOf('read:gates-needed')).toBeLessThan(h.log.indexOf(h.writes()[0]!));
+    expect(asked).toEqual([]);
+    expect(h.log.some(entry => entry.includes('activate') && entry.includes('nanogpt'))).toBe(false);
+  });
+
+  it('a rollback that keeps the version in force asks about that one', async () => {
+    const { h, questions, back } = wayBack({ nanogpt: 'halted' }, ['openai']);
+    h.configure({ settings: { [OLD_KEY]: { expectedActiveSettings: 21, activate: null } } });
+    expect((await back()).gatesSkipped).toEqual(['nanogpt']);
+    expect(questions).toEqual([{ label: 'old-v1', version: 21, gates: ['nanogpt'] }]);
+  });
+
+  it('a rollback refuses, with nothing touched, when its version needs the gate or the answer cannot be read', async () => {
+    const needs = wayBack({ nanogpt: 'halted' }, ['openai'], () => ['nanogpt']);
+    expect(await refusal(needs.back())).toMatchObject({ code: 'ROLLBACK_NEEDS_GATE', fields: { gates: ['nanogpt'], version: 19 } });
+    const unread = wayBack({ nanogpt: 'halted' }, ['openai'], () => { throw new Error('socket hang up'); });
+    expect(await refusal(unread.back())).toMatchObject({ code: 'SETTINGS_GATES_NEEDED_UNREAD', fields: { gates: ['nanogpt'], version: 19 } });
+    for (const { h } of [needs, unread]) expect([h.writes(), h.switchCalls()]).toEqual([[], []]);
+  });
+
+  it('a rollback still wants every other gate active, and a gate that goes off on its way refuses the switch', async () => {
+    for (const [states, inPlace] of [[{ nanogpt: 'halted' }, ['nanogpt']], [{ deepinfra: 'halted' }, []]] as [Record<string, string>, string[]][]) {
+      const { h, questions, back } = wayBack(states, inPlace);
+      expect(await refusal(back())).toMatchObject({ code: 'ROLLBACK_PRECONDITION_FAILED', fields: ['gates'] });
+      expect([questions, h.writes()]).toEqual([[], []]);
+    }
+    // The gate is halted only once the older runner starts: nothing was asked about it, so nothing is switched.
+    const { h, back } = wayBack({}, []);
+    const run = h.deps.run;
+    h.deps.run = async (argv: string[], opts: unknown) => {
+      if (argv.includes('start') && argv.some(part => part.includes('-runner@old-v1'))) h.configure({ gates: { nanogpt: 'halted' } });
+      return run(argv, opts);
+    };
+    expect(await refusal(back())).toMatchObject({ code: 'SWITCH_PRECONDITION_FAILED', fields: ['gates'] });
+    expect(h.switchCalls()).toEqual([]);
+  });
+
+  it('a rollback with every gate active asks nothing more', async () => {
+    const { questions, back } = wayBack({}, []);
+    const r = await back();
+    expect([r.event, 'gatesSkipped' in r, questions]).toEqual(['PREVIEW_RELEASE_ROLLED_BACK', false, []]);
   });
 
   it('every gate active: nothing skipped, no extra check, the result as before', async () => {

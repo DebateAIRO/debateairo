@@ -74,7 +74,7 @@ const code = (line: string) => !line.trimStart().startsWith('#');
 const STEPS = Object.freeze([
   'TA0', 'TA1', 'TA8', 'TA_UNITS', 'TA_CADDY', 'TA_ENV', 'TA_OP', 'TB0', 'TB1', 'TB2', 'TB3', 'TB4', 'TB5', 'TB6', 'TB7', 'TB8', 'TB9', 'RBA_T', 'RBB_T',
   'SB1', 'SB1B', 'SB3', 'SB3B', 'SB3C', 'SB4', 'SB5', 'SB5B', 'SB5C', 'SB5D', 'SB5E', 'SB7', 'SB8', 'SB9', 'SB10', 'SB11', 'SB12', 'SB13', 'SB13B', 'LOGOCHECK', 'SB14', 'SB14B', 'SB15', 'CLEARLOOK', 'CLEAR1',
-  'WB1', 'WB2', 'WB3', 'WB4', 'DR1', 'PRECHECK', 'DR2', 'DR3', 'DBBACK', 'DR4', 'DR4AGAIN', 'SWAP', 'DR5', 'DR5RESUME', 'DR6', 'DR6TAIL',
+  'WB1', 'WBCOUNT', 'WB2', 'WB3', 'WB4', 'DR1', 'PRECHECK', 'DR2', 'DR3', 'DBBACK', 'DR4', 'DR4AGAIN', 'SWAP', 'DR5', 'DR5RESUME', 'DR6', 'DR6TAIL',
   'AFTERDR6', 'LATELINES', 'DR6AGAIN', 'RBD_A', 'RBD_B', 'AGAINSAME', 'MT1', 'MT2', 'PM1', 'PM2'
   // Run twice at every upload: before the owner's yes, and once more after the switch.
   , 'LINELOOK'
@@ -2163,6 +2163,10 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
   it('GATESBEFORE reads the three older gates before piece 1 and changes nothing; GATELIVE asks every gate the new api file names, through the release\'s own reader', async () => {
     const before = named('GATESBEFORE'), live = named('GATELIVE');
     expect(flat.indexOf('# GATESBEFORE: ')).toBeLessThan(flat.indexOf('**Piece 1, before SB3'));
+    // The brakes' block that opens the gates again never holds the line of the gate that was taken out of use; that line stands alone.
+    const reopen = read('deploy/preview-auth-dev/v1/MAIN-SITE.md').split('### 6.5 ')[1]!.split('(b) **Close the site')[0]!.split('```sh\n').slice(1).map(block => block.split('```')[0]!.trim().split('\n'))
+      .filter(lines => lines.some(line => line.includes(' activate ')));
+    expect(reopen.map(lines => lines.map(line => /operator\/([a-z]+)-budget/u.exec(line)![1]))).toEqual([['anthropic', 'deepinfra', 'perplexity', 'openai'], ['nanogpt']]);
     expect(flat.indexOf('# GATELIVE: ')).toBeGreaterThan(flat.indexOf('# GATEREADY: '));
     // GATESBEFORE runs each gate's own start checks as its unit does (the release's unit files name the same commands).
     for (const [unit, check] of [['debateai-preview-provider-budget.service', 'deepinfra_addresses.py" check --dropin /etc/systemd/system/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf'],
@@ -3131,7 +3135,8 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
     expect(flat).toContain('With LINEUPOPENAI\'s file in `LINEUP`, which that upload needs, `previewLineUpPolicy` changes too');
     expect(flat).toContain('None of these is on A9\'s watch list, so with `NEWNUM`, `LIMITS` and `STARTSTEP` empty the watch line is `WATCH_LIST_ABSENT`.');
     // None of the seven rows is on A9's watch list, and the owner's steps 5 and 6 name the same rows and the same watch line.
-    const watch = JSON.parse(/jq -r '(\[[^\]]*\]) as \$w \| \[\.delta/u.exec(guide)![1]!) as string[];
+    // Release guide round (E3): A9's line now first defines which debate shape change is the result policy alone.
+    const watch = JSON.parse(/jq -r '(\[[^\]]*\]) as \$w \| (?:\[\.delta|def resultonly: )/u.exec(guide)![1]!) as string[];
     const rows = ['acceptanceOrganCostBounds', 'configuredProviderSet', 'engineContractHash', 'nodeRuntimeVersion', 'previewLineUpPolicy', 'providerFamilyMap', 'serveContractHash'];
     expect(watch).toContain('debateShapePolicy');
     for (const row of rows) expect(watch, row).not.toContain(row);
@@ -3627,12 +3632,12 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
   it('SB4 names every other BAD check on both paths, so its one expected stop of the day is read right, and a restart still owed is the owner\'s choice', () => {
     const sb4 = scriptOf('SB4').lines;
     // From the line that reads NO_MAINTENANCE's detail, which the stops below use, to the end of the verdict.
-    const from = sb4.findIndex(line => line.startsWith('NM=')), to = sb4.indexOf('esac', from);
+    const from = sb4.findIndex(line => line.startsWith('NM=')), to = sb4.indexOf('esac', sb4.findIndex(line => line.startsWith('case "$(jq -r .verdict')));
     expect(from).toBeGreaterThan(sb4.findIndex(line => line.startsWith('jq -r \'.checks[] | select(.name == "LIFECYCLE_FILES")')));
     expect(sb4[to + 1]).toBe('echo SB4_DONE');
     // The owner's choice on a restart still owed is a setting at the top, beside the two reviews.
     expect(sb4.filter(line => /^(GRR|LIFE|REBOOT)=''/.test(line)).map(line => line.split('=')[0])).toEqual(['GRR', 'LIFE', 'REBOOT']);
-    const verdict = (checks: Array<[string, boolean, string?]>, name = 'DRAINED_PATH', reboot = '') => bash(['set -euo pipefail', `REBOOT='${reboot}'`,
+    const verdict = (checks: Array<[string, boolean, string?]>, name = 'DRAINED_PATH', reboot = '') => bash(['set -euo pipefail', `REBOOT='${reboot}'; LABEL=rX`,
       `OUT='${JSON.stringify({ event: 'PREVIEW_RELEASE_CHECK', verdict: name, checks: checks.map(([check, ok, detail]) => ({ name: check, ok, detail: detail ?? '' })) })}'`, ...sb4.slice(from, to + 1), 'echo SB4_DONE_REACHED']);
     const waits = 'on the first run GATE_ROWS_N1 and LIFECYCLE_FILES wait for GRR and LIFE (above); anything else: stop and ask';
     const drained = 'SB4_NOT_DONE: DRAINED_PATH (expected on a drained upload): no other check is BAD: use "Drained upload on the template layout"';
@@ -3653,7 +3658,7 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
     expect(verdict([['N1_HEADERS', true], ['NO_MAINTENANCE', false, 'reboot required']], 'NOT_READY')).toBe(`SB4_NOT_DONE: NOT_READY, BAD: NO_MAINTENANCE: ${restart}`);
     expect(verdict([['N1_HEADERS', true], ['GATE_ROWS_N1', false], ['NO_MAINTENANCE', false, 'reboot required']], 'NOT_READY')).not.toContain('stop and ask');
     // The block's own comment says which verdicts go on, REBOOT='later' included.
-    expect(sb4[2]).toBe("# SB4: the release check. SIDE_BY_SIDE goes on, and so does NOT_READY whose only BAD check is the restart flag, with REBOOT='later'; DRAINED_PATH and every other NOT_READY stop here.");
+    expect(sb4[2]).toBe("# SB4: the release check. SIDE_BY_SIDE goes on, and so does NOT_READY whose only BAD checks are the restart flag, with REBOOT='later', and a switched-off gate this upload does without; DRAINED_PATH and every other NOT_READY stop here.");
     // Beside a real stop (DISK, MEMORY) there is no such sentence: that stop is read as a stop.
     expect(verdict([['N1_HEADERS', true], ['DISK', false], ['NO_MAINTENANCE', false, 'reboot required']], 'NOT_READY')).toBe(`SB4_NOT_DONE: NOT_READY, BAD: DISK NO_MAINTENANCE: ${waits}`);
     expect(verdict([['N1_HEADERS', false], ['MEMORY', false], ['NO_MAINTENANCE', false, 'reboot required']])).toBe(`SB4_NOT_DONE: DRAINED_PATH, and BAD too: MEMORY NO_MAINTENANCE: ${waits}`);
@@ -3689,6 +3694,53 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
     expect(read('deploy/preview-lifecycle/v1/release-check.mjs')).toContain("export const REBOOT_REQUIRED_PATH = '/run/reboot-required';");
   });
 
+  it('SB4, while a gate is switched off: the new release\'s own check is asked once more with the upload\'s proposal, and only its good answer lets SB4 go on', () => {
+    const sb4 = scriptOf('SB4').lines;
+    const from = sb4.findIndex(line => line.startsWith('NM=')), to = sb4.indexOf('esac', sb4.findIndex(line => line.startsWith('case "$(jq -r .verdict')));
+    const first = (state = 'nanogpt: halted') => `skipped by its own switch (boot drop-in out): ${state}; pin rX first, so the check can read whether the version in force seats their AIs`;
+    const good = 'the others active; skipped by its own switch (boot drop-in out): nanogpt: halted; version 50 seats none of their AIs, and the plan of rX keeps its seats';
+    const quoted = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
+    const answer = (gates: { ok: boolean; detail: string }) => JSON.stringify({ event: 'PREVIEW_RELEASE_CHECK', verdict: 'NOT_READY', checks: [{ name: 'GATES_ACTIVE', ...gates }] });
+    /** SB4 from its reading of the check on: `detail` is the running release's GATES_ACTIVE line, `second` what the new release's copy prints. */
+    const sb4After = (path: string, detail: string | null, second: string, others: Array<[string, boolean]> = [], code = 0) => bash(['set -euo pipefail',
+      "REBOOT=''; LABEL=rX; CAPI=/capi; ART=/art; OART=/oart; L=/installed",
+'ASKED=$(mktemp)', `lc() { echo "asked $L/$1 \${*:2}" > "$ASKED"; printf '%s\\n' ${quoted(second)}; return ${code}; }`,
+      `OUT=${quoted(JSON.stringify({ event: 'PREVIEW_RELEASE_CHECK', verdict: path, checks: [{ name: 'N1_HEADERS', ok: path !== 'DRAINED_PATH', detail: '' }, { name: 'GATES_ACTIVE', ok: detail === null, detail: detail ?? 'both active' }, ...others.map(([name, ok]) => ({ name, ok, detail: '' }))] }))}`,
+      ...sb4.slice(from, to + 1), 'echo SB4_DONE_REACHED', 'echo "$(cat "$ASKED") from $L"']).split('\n');
+    const waits = 'on the first run GATE_ROWS_N1 and LIFECYCLE_FILES wait for GRR and LIFE (above); anything else: stop and ask';
+    // Side by side: SB4_DONE. It asked the new release's folder with SB3's proposal, and the installed folder is lc's again after it.
+    expect(sb4After('NOT_READY', first(), answer({ ok: true, detail: good }), [], 2)).toEqual([`OK  GATES_ACTIVE, asked with the plan of this upload: ${good}`, 'SB4_DONE_REACHED',
+      'asked /capi/dialectical-engine/deploy/preview-lifecycle/v1/release-check.mjs check --label rX --older-manifest /oart/candidate-api-source.json --newer-manifest /art/candidate-api-source.json --proposal /art/register-proposal.json from /installed']);
+    // Drained: the one expected stop of the day, and only when nothing else is BAD.
+    expect(sb4After('DRAINED_PATH', first(), answer({ ok: true, detail: good })).at(-1)).toBe('SB4_NOT_DONE: DRAINED_PATH (expected on a drained upload): no other check is BAD: use "Drained upload on the template layout"');
+    expect(sb4After('DRAINED_PATH', first(), answer({ ok: true, detail: good }), [['DISK', false]]).at(-1)).toBe(`SB4_NOT_DONE: DRAINED_PATH, and BAD too: DISK: ${waits}`);
+    // The new release's check says no, refuses, prints no JSON, or answers for another release or another question: SB4 stops on GATES_ACTIVE.
+    for (const second of [answer({ ok: false, detail: 'the plan changes which AIs can be seated: previewLineUpPolicy' }), JSON.stringify({ event: 'PREVIEW_RELEASE_CHECK_REFUSED', reason: 'PROPOSAL_UNREADABLE' }),
+      'node: not found', '', answer({ ok: true, detail: good.replace('rX', 'rY') }), answer({ ok: true, detail: 'both active' })]) {
+      const out = sb4After('NOT_READY', first(), second, [], 1);
+      expect(out.at(-1), second).toBe(`SB4_NOT_DONE: NOT_READY, BAD: GATES_ACTIVE: ${waits}`);
+    }
+    // Any other line of the running release's check is no such case: nothing is asked, and SB4 stops as before.
+    for (const detail of ['deepinfra: halted', 'nanogpt: halted', first().replace('rX', 'rY'), 'skipped by its own switch (boot drop-in out): nanogpt: halted; version 50 needs them: SETTINGS_GATE_UNANSWERED:nanogpt']) {
+      expect(sb4After('NOT_READY', detail, answer({ ok: true, detail: good })), detail).toEqual([`SB4_NOT_DONE: NOT_READY, BAD: GATES_ACTIVE: ${waits}`]);
+    }
+    expect(sb4After('SIDE_BY_SIDE', null, answer({ ok: true, detail: good })).slice(0, 1)).toEqual(['SB4_DONE_REACHED']);
+    // The words the script waits for are the check's own (release-check.mjs), and the owner's runbook names both lines.
+    const tool = read('deploy/preview-lifecycle/v1/release-check.mjs');
+    expect(tool).toContain('seats none of their AIs, and the plan of ${label} keeps its seats`');
+    expect(tool).toContain('const left = `skipped by its own switch (boot drop-in out): ${skipped.join(\', \')}`;');
+    expect(tool).toContain('; pin ${label} first, so the check can read');
+    expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')).toContain('the second must be `OK GATES_ACTIVE, asked with the plan of this upload: …`');
+    // An answer that could not be read is asked for once more; and the guide says what the question leaves on the server, and who can read it.
+    const text = sectionOf(guide, guide.split('\n').find(line => line.startsWith('### SB4. '))!).replace(/\s+/g, ' ');
+    expect(text).toContain('`SETTINGS_GATES_NEEDED_UNREAD` means that the answer could not be read, for example because the database did not answer for a moment: run SB4 once more; the same reason again: ask.');
+    expect(text).toContain('`/opt/debateai-v3-preview/artifacts/lifecycle-current-<old label>/settings-rollback-<UTC>-seatable-env.json`');
+    expect(text).toContain("It holds no key: the site itself does not start with anything else in that setting. It is root's, and the database account's group may read it (0640)");
+    const settings = read('deploy/preview-lifecycle/v1/settings-version.mjs');
+    expect(settings).toContain('const path = `${folder}/settings-rollback-${utcStamp(io.now())}-seatable-env.json`;');
+    expect(settings).toContain('export const HANDOVER_MODE = 0o640;');
+  });
+
   it('DR5 says what SB4 run again does after RELEASE_LOCK_INVALID: with the lock full it changes nothing; past the room check it is a stop', () => {
     const dr5 = sectionOf(guide, guide.split('\n').find(line => line.startsWith('#### DR5. '))!).replace(/\s+/g, ' ');
     expect(dr5).not.toContain('which only reads');
@@ -3698,6 +3750,418 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
     const room = sb4.findIndex(line => line === 'echo "release lock: $NL of $MX releases, room for $LABEL"');
     expect(room).toBeGreaterThan(0);
     for (const file of ['> "$S/release-check.json"', '> "$S/lifecycle-files.txt"']) expect(sb4.findIndex(line => line.includes(file)), file).toBeGreaterThan(room);
+  });
+});
+
+// Final review B-I1 (completion round): the result policy is written by the code into every version it publishes; ENDGAMEPOLICY reads it back.
+describe('the result policy in the upload\'s own settings version: ENDGAMEPOLICY', async () => {
+  const START = '## The result policy in the upload\'s own settings version';
+  const ROOT = resolve(import.meta.dirname, '../..');
+  const NODE = '/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node';
+  const section = sectionOf(guide, START);
+  const shape = await import('../../packages/register/src/debate-shape-policy.js');
+  const BASE = shape.debateShapePolicyStartValues();
+  const lines = (() => {
+    const found = blocksOf(section).filter(block => block.lines.some(line => line.startsWith('# ENDGAMEPOLICY: ')));
+    expect(found).toHaveLength(1);
+    return [...found[0]!.lines];
+  })();
+
+  it('sits right after the step before Start and before the transition; a script of the runbook\'s form', () => {
+    const headings = guide.split('\n').filter(line => line.startsWith('## '));
+    expect(headings.indexOf(START)).toBe(headings.indexOf('## The step before Start, switched on in the upload') + 1);
+    expect(headings.indexOf(TRANSITION)).toBe(headings.indexOf(START) + 1);
+    expect(lines.slice(0, 2)).toEqual(['set -euo pipefail', NAMES_LINE]);
+    expect(lines.at(-1)).toBe('echo ENDGAMEPOLICY_DONE');
+    for (const line of lines) {
+      for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], line).toBe('ENDGAMEPOLICY');
+      if (line.includes('_NOT_DONE')) expect(line, line).toMatch(/exit 1/);
+    }
+    expect(spawnSync('bash', ['-n'], { input: lines.join('\n') }).status).toBe(0);
+  });
+
+  it('reads the row from the proposal, else the active version\'s; on with the code\'s own values, off without a shape in force, else a stop', () => {
+    const run = (proposalRow: unknown, activeRow: unknown, database = true) => {
+      const dir = mkdtempSync(join(tmpdir(), 'guide-resultpolicy-'));
+      try {
+        for (const folder of ['S', 'art', 'capi']) mkdirSync(join(dir, folder));
+        symlinkSync(ROOT, join(dir, 'capi', 'dialectical-engine'));
+        writeFileSync(join(dir, 'S', 'active-before'), '23\n');
+        writeFileSync(join(dir, 'active-row.json'), activeRow === null ? '' : JSON.stringify(activeRow));
+        writeFileSync(join(dir, 'art', 'register-proposal.json'), JSON.stringify({ delta: [{ rowKey: 'nodeRuntimeVersion', oldValueJsonText: '{}', newValueJsonText: '{}' },
+          ...(proposalRow === null ? [] : [{ rowKey: 'debateShapePolicy', oldValueJsonText: JSON.stringify(BASE), newValueJsonText: JSON.stringify(proposalRow) }])] }));
+        // The scratch folder and this Node reach the shell as the variables D and NODE_BIN, never as text written into the script.
+        const body = lines.slice(2).map(line => line.replaceAll(NODE, '"$NODE_BIN"'));
+        const out = spawnSync('bash', ['-c', ['set -euo pipefail', 'S="$D/S"; ART="$D/art"; CAPI="$D/capi"',
+          database ? 'psqlq() { cat "$D/active-row.json"; }' : 'psqlq() { return 2; }', ...body].join('\n')],
+        { encoding: 'utf8', env: { ...process.env, D: dir, NODE_BIN: process.execPath } });
+        return out.stdout.trim().split('\n');
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    };
+    const withResults = { ...BASE, endGameAttackers: shape.END_GAME_ATTACKERS_START };
+    expect(run(withResults, null).at(-1)).toBe('ENDGAMEPOLICY_DONE');
+    expect(run(withResults, null).at(-2)).toMatch(/^results: on under the upload's version from the switch \(SB13 or DR6; .*from the proposal\)$/);
+    expect(run(null, withResults).at(-2)).toMatch(/^results: on under the upload's version from the switch \(SB13 or DR6; .*from the version 23, carried\)$/);
+    expect(run(null, null).at(-2)).toMatch(/^results: off under the upload's version \(no debate shape in force/);
+    expect(run(null, { ...BASE, enabled: false }).at(-1)).toBe('ENDGAMEPOLICY_DONE');
+    expect(run(BASE, null).at(-1)).toMatch(/^ENDGAMEPOLICY_NOT_DONE: the upload's debate shape row \(from the proposal\) carries no result policy, and no owner's setting switches results off/);
+    expect(run(null, BASE).at(-1)).toMatch(/^ENDGAMEPOLICY_NOT_DONE: /);
+    // Release guide round (E2, E3): the owner's own counts are printed and pass; the owner's off switch passes as off; a count out of
+    // range is a stop; a database that does not answer is a NOT_DONE line, never a bare exit.
+    const owned = run({ ...BASE, endGameAttackers: { ...shape.END_GAME_ATTACKERS_START, plus: 3 } }, null);
+    expect(owned.at(-1)).toBe('ENDGAMEPOLICY_DONE');
+    expect(owned.at(-2)).toMatch(/testers per plan Free 0, Plus 3, Pro 3, Max 3, Premium 3, the owner's own counts; from the proposal\)$/);
+    expect(run(withResults, null).at(-2)).toContain("Free 0, Plus 2, Pro 3, Max 3, Premium 3, this release's start values;");
+    for (const off of [run({ ...BASE, endGame: false }, null), run(null, { ...withResults, endGame: false })]) {
+      expect(off.at(-2)).toMatch(/^results: off by the owner's setting under the upload's version/);
+      expect(off.at(-1)).toBe('ENDGAMEPOLICY_DONE');
+    }
+    expect(run({ ...BASE, endGameAttackers: { ...shape.END_GAME_ATTACKERS_START, plus: 4 } }, null).at(-1)).toMatch(/^ENDGAMEPOLICY_NOT_DONE: .*one count per plan from 0 to 3/);
+    const down = run(null, withResults, false);
+    expect(down.at(-1)).toMatch(/^ENDGAMEPOLICY_NOT_DONE: the active version 23's debate shape row could not be read \(the database did not answer\)/);
+  }, 120_000);
+
+  it('is named from SB3 and SB4, which point at it by name', () => {
+    expect(sectionOf(guide, '### SB3. The register plan and its proposal, in the new release\'s own native-plan file')).toContain('ENDGAMEPOLICY');
+    expect(sectionOf(guide, '### SB4. The release check (read-only)')).toContain('Run ENDGAMEPOLICY ("The result policy in the upload\'s own settings version") first, right after SB3');
+  });
+});
+
+// Final review E1 (release guide round): before WB2, a printed, read-only count of the unfinished debates that build a result, since the
+// release before's estimate cannot read their receipts and would refuse every new question until they end.
+describe('the way back while a result debate is unfinished: WBCOUNT, before WB2', async () => {
+  const { ONE_COMPANY_RECEIPT_MEMBER } = await import('../../packages/budget/src/index.js');
+  const ROOT = resolve(import.meta.dirname, '../..');
+  const NODE = '/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node';
+  const section = sectionOf(guide, '### The way back, side by side');
+  const shapeV2 = await import('../../packages/register/src/debate-shape-v2.js');
+  const estimate = await import('../../apps/api/src/preview-budget-estimate.js');
+  const lines = (() => {
+    const found = blocksOf(section).filter(block => block.lines.some(line => line.startsWith('# WBCOUNT: ')));
+    expect(found).toHaveLength(1);
+    return [...found[0]!.lines];
+  })();
+
+  it('stands before WB2, in the table and in the text; a script of the runbook\'s form with both end lines', () => {
+    expect(section.indexOf('# WBCOUNT: ')).toBeGreaterThan(-1);
+    expect(section.indexOf('# WBCOUNT: ')).toBeLessThan(section.indexOf('# WB2: '));
+    // No new question first: before the count, a question asked meanwhile would only start the wait again.
+    const row = section.split('\n').find(line => line.startsWith('| after SB13 (the new release is current) |'))!;
+    const order = [row.indexOf('PWON'), row.indexOf('ASKS_CLOSE'), row.indexOf('WBCOUNT'), row.indexOf('WB2')];
+    expect(order.every(at => at > 0), row).toBe(true);
+    expect([...order].sort((one, other) => one - other)).toEqual(order);
+    expect(section.indexOf('ASKS_CLOSE')).toBeLessThan(section.indexOf('WBCOUNT'));
+    expect(lines.slice(0, 2)).toEqual(['set -euo pipefail', NAMES_LINE]);
+    expect(lines.at(-1)).toBe('echo WBCOUNT_DONE');
+    for (const line of lines) {
+      for (const match of line.matchAll(/([A-Z][A-Z0-9_]*)_NOT_DONE/g)) expect(match[1], line).toBe('WBCOUNT');
+      if (line.includes('_NOT_DONE')) expect(line, line).toMatch(/exit 1/);
+    }
+    expect(lines.some(line => line.includes('WBCOUNT_NOT_DONE: $N debate(s) that the release before may not read are still running: wait and run this step again')
+      && line.includes('do not go back while one is running') && line.includes('every new question is refused until they end; nothing is lost'))).toBe(true);
+    expect(spawnSync('bash', ['-n'], { input: lines.join('\n') }).status).toBe(0);
+  });
+
+  it('only reads: two counts, no write, no unit, no switch', () => {
+    const body = lines.slice(2).join('\n');
+    expect(body).not.toMatch(/\b(INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE|CREATE)\b/u);
+    expect(body).not.toMatch(/systemctl|release-switch|settings-version\.mjs|\brm\b|\bmv\b|\bcp\b|>\s*"?\$/u);
+    expect(body.match(/psqlq "/g)).toHaveLength(2);
+    // The line is read before the count: a question that starts in between is then in one of the two.
+    expect(body.indexOf('core.run_waiting_v')).toBeLessThan(body.indexOf('AS held WHERE'));
+  });
+
+  it('names the receipt by this release\'s code and holds what the release before\'s estimate holds; 0 passes, else a stop', () => {
+    expect(estimate.PREVIEW_UNFINISHED_RUNS_SQL).toMatch(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u);
+    // The story window it types is the estimate's own (the constant is module-private: read from the source).
+    const source = readFileSync(join(ROOT, 'apps/api/src/preview-budget-estimate.ts'), 'utf8');
+    expect(source).toContain('const PREVIEW_STORY_HOLD_WINDOW_SECONDS = 3600;');
+    expect(source).toContain('PREVIEW_UNFINISHED_RUNS_SQL, [true, PREVIEW_STORY_HOLD_WINDOW_SECONDS]');
+    // `names`: the list a release's own code prints, in place of this release's.
+    // `waiting`: the questions in line; `count`: the debates counted.
+    const run = (count: string, names?: string, waiting = '0') => {
+      const dir = mkdtempSync(join(tmpdir(), 'guide-wbcount-'));
+      try {
+        for (const folder of ['capi', 'ocapi']) mkdirSync(join(dir, folder));
+        symlinkSync(ROOT, join(dir, 'ocapi', 'dialectical-engine'));
+        if (names === undefined) symlinkSync(ROOT, join(dir, 'capi', 'dialectical-engine'));
+        else {
+          const registerSource = join(dir, 'capi', 'dialectical-engine', 'packages', 'register', 'src');
+          mkdirSync(registerSource, { recursive: true });
+          symlinkSync(join(ROOT, 'node_modules'), join(dir, 'capi', 'dialectical-engine', 'node_modules'));
+          writeFileSync(join(registerSource, 'debate-shape-v2.ts'), `export const FORMULAS_NEW_TO_THIS_RELEASE: readonly string[] = ${names};\n`);
+        }
+        // The scratch folder, this Node and the count reach the shell as variables, never as text written into the script.
+        const body = lines.slice(2).map(line => line.replaceAll(NODE, '"$NODE_BIN"'));
+        const out = spawnSync('bash', ['-c', ['set -euo pipefail', 'CAPI="$D/capi"; OCAPI="$D/ocapi"',
+          'psqlq() { case "$1" in "SELECT count(*) FROM core.run_waiting_v") [ "$WAITING" != down ] || return 2; echo "$WAITING"; return 0;; esac; printf \'%s\' "$1" > "$D/query.sql"; [ "$COUNT" != down ] || return 2; echo "$COUNT"; }',
+          ...body].join('\n')],
+        { encoding: 'utf8', env: { ...process.env, D: dir, NODE_BIN: process.execPath, COUNT: count, WAITING: waiting } });
+        const query = (() => { try { return readFileSync(join(dir, 'query.sql'), 'utf8'); } catch { return ''; } })();
+        return { out: out.stdout.trim().split('\n'), status: out.status, query };
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    };
+    const none = run('0');
+    expect(none.status).toBe(0);
+    expect(none.out).toEqual(['questions waiting in line: 0', 'debates that the release before may not read and are still running: 0', 'WBCOUNT_DONE']);
+    const held = estimate.PREVIEW_UNFINISHED_RUNS_SQL.replace(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u, '')
+      .replaceAll('$1::boolean', 'true').replaceAll('$2::integer', '3600').replace(/\s+/gu, ' ');
+    expect(none.query).toBe(`SELECT count(*) FROM (${held}) AS held WHERE held.envelope_basis->>'formula_version' IN (${shapeV2.FORMULAS_NEW_TO_THIS_RELEASE.map(name => `'${name}'`).join(', ')}) OR held.envelope_basis->'${ONE_COMPANY_RECEIPT_MEMBER}' = 'true'::jsonb`);
+    // The old release's query hands over the whole record, so the member is read there as the formula is.
+    expect(held).toMatch(/^SELECT run\.envelope_basis, /u);
+    expect(none.query).toContain("IN ('DR-185-shape-v2-end-game')");
+    // Every name in the release's list is counted, not the first alone; a list that is empty or holds anything but receipt names is a stop
+    // before the database is asked.
+    expect(run('0', '["DR-1-one", "DR-2-two"]').query).toMatch(/ IN \('DR-1-one', 'DR-2-two'\) OR held\.envelope_basis->'one_company' = 'true'::jsonb$/u);
+    for (const names of ['[]', '["DR-1-one", "x\') OR (\'1\'=\'1"]', '["DR-1 one"]']) {
+      const refused = run('0', names);
+      expect([refused.status, refused.query]).toEqual([1, '']);
+      expect(refused.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: this release's code did not print/);
+    }
+    const two = run('2');
+    expect(two.status).toBe(1);
+    expect(two.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: 2 debate\(s\) that the release before may not read are still running: wait and run this step again/);
+    // Questions in line never stop a way back (a line can stand for weeks, and nothing in it starts when the new release is broken): a note alone.
+    const inLine = run('0', undefined, '3');
+    expect(inLine.status).toBe(0);
+    expect(inLine.out).toEqual(['questions waiting in line: 3', 'debates that the release before may not read and are still running: 0',
+      'note: 3 question(s) wait in line; one may start by itself while WB2 runs. If the old release cannot read it, every new question is refused until that debate ends; nothing is lost',
+      'WBCOUNT_DONE']);
+    // The debates alone decide: with one unfinished it is a stop, whatever the line holds.
+    const both = run('2', undefined, '3');
+    expect(both.status).toBe(1);
+    expect(both.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: 2 debate\(s\)/);
+    // A line that cannot be read is still a stop: no answer, or an answer that is no number.
+    const garbled = run('0', undefined, 'x');
+    expect(garbled.status).toBe(1);
+    expect(garbled.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: a count is unreadable \(x, 0\)/);
+    const unread = run('0', undefined, 'down');
+    expect(unread.status).toBe(1);
+    expect(unread.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: the database did not answer/);
+    const down = run('down');
+    expect(down.status).toBe(1);
+    expect(down.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: the database did not answer/);
+  }, 120_000);
+});
+
+// The end game, stage 1 (Task 17): what the guide says of a way back and of the upload, held to the code and to MAIN-SITE.md.
+describe('the end game in the guide: the way back, what people and the team see', async () => {
+  const ROOT = resolve(import.meta.dirname, '../..');
+  const wayBackSection = sectionOf(guide, '### The way back, side by side');
+  const policy = sectionOf(guide, '## The result policy in the upload\'s own settings version');
+  const flat = (text: string) => text.replace(/\s+/gu, ' ');
+  const mainSite = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
+  const shapeV2 = await import('../../packages/register/src/debate-shape-v2.js');
+
+  it('new questions stop before the count: PWON, ASKS_CLOSE, WBCOUNT, WB2, then open again, each a real step', () => {
+    const steps = sectionOf(guide, '### The way back, side by side').slice(wayBackSection.indexOf('**After SB13, in this order.**'));
+    const at = ['1. **PWON', '2. **ASKS_CLOSE', '3. **WBCOUNT', '4. **WB2', '5. **Open again'].map(step => steps.indexOf(step));
+    expect(at.every(place => place > 0), JSON.stringify(at)).toBe(true);
+    expect([...at].sort((one, other) => one - other)).toEqual(at);
+    expect(steps.indexOf('5. **Open again')).toBeLessThan(steps.indexOf('# WB1: '));
+    for (const step of ['PWON', 'ASKS_CLOSE', 'ASKS_OPEN', 'PWOFF1', 'PWOFF2']) expect(mainSite, step).toContain(`\n# ${step}: `);
+    // ASKS_CLOSE reads the main site's names file, which refuses while a release drains: the guide says so and what holds then.
+    expect(mainSite).toContain('NAMES_NOT_DONE: a release is staged or draining');
+    expect(steps).toContain('NAMES_NOT_DONE: a release is staged or draining');
+    expect(flat(steps)).toContain('the team asks nothing');
+  });
+
+  it('WBCOUNT reads the code\'s list, and the guide names no receipt by hand', () => {
+    expect(scriptOf('WBCOUNT').lines.join('\n')).toContain('FORMULAS_NEW_TO_THIS_RELEASE');
+    expect(guide).not.toContain('DEBATE_SHAPE_V2_RESULT_FORMULA_VERSION');
+    for (const name of shapeV2.FORMULAS_NEW_TO_THIS_RELEASE) expect(guide).not.toContain(name);
+  });
+
+  it('says what a person sees while the release before is live', () => {
+    const told = flat(wayBackSection);
+    expect(told).toContain('**What people see while the release before is live.**');
+    for (const words of ['shows the headline, the short summary and the paths', 'no "carry on"', 'is not shown there until the new release serves again',
+      'Only when there is no summary, or when a dig has written the answer again', 'the whole text under "Read the whole answer"',
+      'health, law or money', 'without the advice line']) expect(told, words).toContain(words);
+    // Its page draws the story's paths, so the guide never says there are none (Fix 1).
+    expect(told).not.toMatch(/shows? no paths/u);
+    // A question in line that that release itself starts: it cannot read any of the lines beside it (way-back-end-game.test.ts), not the wish alone.
+    for (const sentence of ['A question that still waits in line and starts there starts as an ordinary debate, when it asked for a thing or is about health, law or money.',
+      'That release cannot read any of the answers saved beside such a question.', 'What the person ticked or typed is still in the question\'s own words.',
+      'What the AIs assumed, what the person cares about most, the wish for a thing and the health, law or money mark are dropped without a word, and they do not come back in that debate.'
+    ]) expect(told, sentence).toContain(sentence);
+    expect(told).not.toContain('The wish is dropped without a word');
+  });
+
+  it('says that questions not started yet and the data download go on working there (way-back-saved-questions.test.ts, saved-questions-finish.test.ts)', () => {
+    const told = flat(wayBackSection);
+    for (const sentence of ['The questions a person has not started yet open there with their paths and the person\'s answers, and "Download my data" works, also with a question left while its paths were still being written.',
+      'Only "What should the answer give you?" is not among the questions shown there.', 'It is there again when the new release serves again, unless the person changed the question on that release meanwhile.'
+    ]) expect(told, sentence).toContain(sentence);
+    // The words of that question are the page's own sample of it.
+    expect(read('tools/v4-mock-api/start-step.ts')).toContain('text: "What should the answer give you?"');
+  });
+
+  it('opening again: look first; the old release\'s files usually say open already, so no ASKS_OPEN and never ASKS_CLOSE', () => {
+    const steps = wayBackSection.slice(wayBackSection.indexOf('**After SB13, in this order.**'));
+    const open = steps.slice(steps.indexOf('5. **Open again'), steps.indexOf('**What people see while'));
+    expect(open).toContain('`. /root/preview-archive/rNN-names.sh; grep -c \'^PREVIEW_ASKS_OPEN_TO=\' "$E/api-$OLABEL.env" "$E/runner-$OLABEL.env"`');
+    expect(flat(open)).toContain('Then skip ASKS_OPEN, and do not run ASKS_CLOSE');
+    expect(open.indexOf('Look first')).toBeLessThan(open.indexOf('Both end in 0: ASKS_OPEN'));
+    expect(open).toContain('REVIEW_OPEN');
+    // The new release's own files stay closed: said for the day the same release serves again, with the same look at its label.
+    expect(flat(open)).toContain('If step 2 closed questions and this same new release serves again later');
+    expect(open).toContain('`. /root/preview-archive/rNN-names.sh; grep -c \'^PREVIEW_ASKS_OPEN_TO=\' "$E/api-$LABEL.env" "$E/runner-$LABEL.env"`');
+    expect(flat(open)).toContain('If both end in 0, run ASKS_OPEN');
+    // What makes it true: ASKS_CLOSE edits the current release's two files alone, and ASKS_OPEN refuses on the line and names ASKS_CLOSE.
+    expect(mainSite).toContain("Edits the current release's two files");
+    expect(mainSite).toContain('! grep -q \'^PREVIEW_ASKS_OPEN_TO=\' "$A" "$RF" || { echo "ASKS_OPEN_NOT_DONE: already open: ASKS_CLOSE first"');
+    expect(open).toContain('`already open: ASKS_CLOSE first`');
+  });
+
+  it('says what the steps do to questions in line, to the review window and to everyone outside, and until when a way back is possible', () => {
+    const told = flat(wayBackSection);
+    for (const words of ['shown as "not started"', 'starts by itself, whatever the password', 'That number does not stop you',
+      'If the line is short and gets shorter, wait a few minutes', 'Otherwise go on', 'only the minutes WB2 takes are left', 'argued by the AIs of one company, because a release from before those debates cannot read their cost record',
+      'that wait is not needed', 'closes the NETOPIA review window', 'everyone without the site password is shut out',
+      '7.5 hours after WB2', 'Once the old release is archived (SB15) there is no switch back']) expect(told, words).toContain(words);
+    expect(told).not.toContain('no outage');
+    // Nothing in the guide makes an empty line a condition of going back.
+    expect(told).not.toMatch(/both (?:its )?numbers|nobody (?:waits )?in line|no question (?:stands|waits) in line/u);
+    expect(flat(guide)).not.toContain('Once the old release is retired there is no switch back');
+    expect(mainSite).toContain('(they are recorded failed and shown as "not started")');
+    // The 7.5 hours are the switch's own (27,000 s, said with SB13).
+    expect(guide).toContain('switch + 27,000 s');
+  });
+
+  it('says that the first upload comes up with results on, and that with results off the ask screen still offers a thing', async () => {
+    const told = flat(policy);
+    for (const sentence of ['**The first upload with this release comes up with results on:** the upload\'s own version carries the policy, and no step of the upload can say off.',
+      'Off comes only after the upload, with "Changing debate settings without an upload".',
+      'The switch does not reach the ask screen.', 'With results off it still asks what the answer should give and may offer a thing, such as a complete recipe.',
+      'The person who picks it then gets an ordinary answer, and nothing tells them so.']) expect(told, sentence).toContain(sentence);
+    // What makes them true. A version this code publishes is on unless its row says `endGame: false`.
+    const { policyWritesEndGame, withEndGamePolicy } = await import('../../packages/register/src/debate-shape-policy.js');
+    const { debateShapePolicyStartValues } = await import('../../packages/register/src/index.js');
+    const { endGameAttackers: _attackers, ...before } = debateShapePolicyStartValues();
+    expect(policyWritesEndGame(before)).toBe(false);
+    expect(policyWritesEndGame(withEndGamePolicy(before))).toBe(true);
+    expect(policyWritesEndGame(withEndGamePolicy({ ...before, endGame: false }))).toBe(false);
+    // The page always asks for the outcome question, and the server answers what the page asked for, whatever the settings say.
+    expect(read('apps/ui/lib/v4/useAskClarify.ts')).toContain('contractClient.clarifyAsk({ ...body, with_outcome: true }, controller.signal)');
+    const api = read('apps/api/src/index.ts');
+    const route = api.slice(api.indexOf('if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema'));
+    expect(route.slice(0, route.indexOf('return reply.send(answer)'))).toContain('body.data.with_outcome === true ? await reader.read(');
+    expect(read('apps/api/src/ask-clarify.ts')).not.toMatch(/policyWritesEndGame|endGameAttackers|debateShapePolicy/u);
+  });
+
+  it('says what the switch does, what one company\'s debate says, and that the translations come first', () => {
+    const told = flat(policy);
+    for (const words of ['stops only new ones', 'writes the whole answer again', 'AIs of one company', 'until the page is loaded again',
+      'are in all 35 languages of the site', 'have the owner read the Romanian lines', 'still stand in English in the other languages']) expect(told, words).toContain(words);
+    const languages = readdirSync(join(ROOT, 'apps/ui/messages')).filter(name => /^[a-z]{2}(?:-[A-Za-z]+)?$/u.test(name));
+    expect(languages).toHaveLength(35);
+  });
+
+  // Final review of stage 1, Important 1: releases are made from the shared branch by several sessions, so this list is what holds them back.
+  const stopList = policy.slice(policy.indexOf('\n### Before the first upload with results\n') + 1, policy.indexOf('\n### What people see after the switch\n'));
+  /** One point of the stop list, from its letter to the next point (or the list's end). */
+  const stopPoint = (letter: string): string => stopList.split(/\n(?=- \*\*\([a-z]\) )/u).find(part => part.startsWith(`- **(${letter}) `)) ?? '';
+
+  it('stops every upload that holds the end game until the owner\'s written yes, wherever an upload begins', () => {
+    const told = flat(stopList);
+    for (const sentence of ['**The first upload that carries this work (the end game: database steps 0280 and 0281) does NOT begin without the owner\'s written yes for that upload, given after every point below is done.**',
+      'An upload of anything else from the shared branch carries this work too.', 'So until that yes, no upload is made from a commit that holds it.',
+      'A commit holds it when its `migrations` folder has `0280_path_result.sql`.']) expect(told, sentence).toContain(sentence);
+    // The steps by their numbers: a step that takes another number at a merge takes it here too.
+    expect(readdirSync(join(ROOT, 'migrations')).filter(name => /^028[01]_/u.test(name)).sort()).toEqual(['0280_path_result.sql', '0281_public_debate_result.sql']);
+    // Every upload begins at the side-by-side section, whatever it carries: the stop stands there before the first step.
+    const begins = flat(sideBySide.slice(0, sideBySide.indexOf('**How each step runs.**')));
+    expect(begins).toContain('**First, before any step:** a commit that holds the end game (database steps 0280 and 0281) is not uploaded without the owner\'s written yes, whatever the upload is for.');
+    expect(begins).toContain('"Before the first upload with results"');
+  });
+
+  it('names every point to finish before that yes, (a) to (h), each true to the code', () => {
+    expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+    const points: Record<string, readonly string[]> = {
+      a: ['Change the privacy page\'s words, and have the owner approve them.', 'becomes untrue with this upload'],
+      b: ['five questions of the design\'s section 10 with real AIs', 'The owner orders this trial, because it costs money.', 'No real AI has answered any of the new instructions.'],
+      c: ['in a browser', 'on a phone too', 'in one right-to-left language'],
+      d: ['Rehearse this upload and the way back once', 'on a copy of the site\'s database', 'with the real release before', 'one debate paused at a person\'s month limit and one failed debate'],
+      e: ['Check which release is live that day.', 'The way-back proof holds for release `835a6d892` only', 'the proof is made again for that one first'],
+      f: ['Translate the lines still in English, and have the owner read the Romanian lines.'],
+      g: ['`final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first`', 'WBCOUNT counts such a debate, so its count may not reach 0 for weeks',
+        'What to do then is the owner\'s decision: ask before going back.', 'A failed debate of the new kind must NOT be continued while the release before serves,',
+        'That release may open it again', 'Two such failures end its chance to continue for good', 'List these debates before going back, and tell the team.'],
+      h: ['whole on the head that is uploaded', 'because GitHub does not run them']
+    };
+    for (const [letter, sentences] of Object.entries(points)) for (const sentence of sentences) expect(flat(stopPoint(letter)), `(${letter}) ${sentence}`).toContain(sentence);
+    // (a) The sentence the guide quotes is the privacy page's own, still today.
+    expect(stopPoint('a')).toContain('"When you press Next, several AIs, …"');
+    expect(read('apps/ui/legal/en/privacy-policy.md'), 'The privacy page no longer says it. When its new words are approved, take point (a) off the guide\'s list.')
+      .toContain('When you press Next, several AIs, ');
+    // (e) The release the way-back proof was made for.
+    expect(read('tests/fixtures/way-back-835a6d892/strict-shapes.ts')).toContain('WAY_BACK_RELEASE = "835a6d892"');
+    expect(stopPoint('e')).toContain('`tests/unit/way-back-end-game.test.ts`');
+    expect(read('tests/unit/way-back-end-game.test.ts')).toContain('fixtures/way-back-835a6d892/strict-shapes.js');
+    // (g) A paused debate's work item stays open (READY, or CLAIMED with its time run out), and WBCOUNT sets no paused debate apart.
+    const count = sideBySide.slice(sideBySide.indexOf('# WBCOUNT: '), sideBySide.indexOf('echo WBCOUNT_DONE'));
+    expect(count).toContain('PREVIEW_UNFINISHED_RUNS_SQL');
+    expect(count).not.toContain('run_work_is_parked');
+    // (h) The three files are there, and no list GitHub runs names one of them.
+    const chain = [...stopPoint('h').matchAll(/`(tests\/integration\/[a-z-]+\.test\.ts)`/gu)].map(match => match[1]!);
+    expect(chain).toEqual(['migration-database-ahead', 'forward-chain-replay-verifiers', 'migration-per-step'].map(name => `tests/integration/${name}.test.ts`));
+    const lists = readdirSync(join(ROOT, 'tests')).filter(name => /^ci-integration-.*\.txt$/u.test(name));
+    expect(lists.length).toBeGreaterThan(0);
+    for (const file of chain) {
+      expect(existsSync(join(ROOT, file)), file).toBe(true);
+      for (const list of lists) expect(read(`tests/${list}`), `${file} is in tests/${list} now: say so in the guide's point (h)`).not.toContain(file);
+    }
+    // The ledger is named by its folder's name alone: no path of one computer.
+    expect(stopList).not.toMatch(/\/Users\/|\/home\/|~\//u);
+  });
+
+  it('names exactly the lines that still stand in English in the other languages, and none of the end game\'s own', () => {
+    const section = stopPoint('f');
+    const named = [...section.matchAll(/`((?:v4|public)\.[A-Za-z0-9_.]+(?:\.\*)?)`/gu)].map(match => match[1]!);
+    expect(named.length).toBeGreaterThan(0);
+    const names = (key: string, name: string): boolean => name.endsWith('.*') ? key.startsWith(name.slice(0, -1)) : key === name;
+    const catalog = (language: string): Record<string, string> => Object.assign({},
+      ...['v4', 'public'].map(file => JSON.parse(read(`apps/ui/messages/${language}/${file}.json`)) as Record<string, string>));
+    const english = catalog('en');
+    // Romanian has about half of these already. Kept in English by their own tests: the site's name, and the templates of an ask and a dig.
+    const others = readdirSync(join(ROOT, 'apps/ui/messages')).filter(name => /^[a-z]{2}(?:-[A-Za-z]+)?$/u.test(name) && name !== 'en' && name !== 'ro').map(catalog);
+    const meantToBe = (key: string): boolean => key === 'v4.header.nav.label' || /^v4\.(?:askText|digText)\./u.test(key);
+    const stillEnglish = Object.keys(english).filter(key => !meantToBe(key) && /[a-z] [a-z]/iu.test(english[key]!) && others.every(texts => (texts[key] ?? english[key]) === english[key]));
+    const where = 'deploy/preview-release/v1/README.md, "Before the first upload with results", point (f)';
+    expect(stillEnglish.filter(key => !named.some(name => names(key, name))),
+      `These lines are in English in every other language, and the guide does not say so. Translate them, or add their keys to the list in ${where}.`).toEqual([]);
+    expect(named.filter(name => !stillEnglish.some(key => names(key, name))),
+      `These lines are translated by now, or are gone. Take their names off the list in ${where}.`).toEqual([]);
+    expect(stillEnglish.filter(key => /^v4\.(?:result|endGame)\./u.test(key)),
+      'These are the end game\'s own lines, which the guide says are in every language. Translate them: they do not go on the list.').toEqual([]);
+  });
+
+  it('every code of the team\'s table is written by the code it names', () => {
+    const rows = [...policy.matchAll(/^\| `([A-Z_]+)`(?: with `([A-Z_]+)`)? \|/gmu)].flatMap(match => [match[1]!, ...(match[2] === undefined ? [] : [match[2]])]);
+    const written: Record<string, string> = {
+      MAIN_ANSWER_PAGE_REVIEWED: 'apps/runner/src/dig-retry.ts', MAIN_ANSWER_COPY_OUTDATED: 'apps/runner/src/dig-retry.ts',
+      MAIN_ANSWER_INPUT_EMPTY: 'apps/runner/src/end-game-after-dig.ts', PUBLIC_DIG_PAGE_REVIEWED: 'apps/runner/src/public-contribution.ts',
+      END_GAME_PART_UNREAD: 'packages/db/src/path-results.ts', DIG_MATERIAL_TOO_LARGE: 'apps/api/src/public-tree.ts',
+      DIG_MATERIAL_STILL_TOO_LARGE: 'apps/api/src/public-tree.ts', INVESTIGATION_REPORT_INPUT_UNREAD: 'apps/runner/src/investigation-close.ts',
+      INVESTIGATION_REPORT_END_GAME_UNREAD: 'apps/runner/src/investigation-close-sources.ts', NUMBER_EVICTED: 'apps/runner/src/investigation-close-sources.ts'
+    };
+    expect([...rows].sort()).toEqual(Object.keys(written).sort());
+    for (const [code, file] of Object.entries(written)) expect(read(file), code).toContain(`"${code}"`);
+  });
+
+  it('the times it gives are the code\'s own', async () => {
+    const { DIG_RESULT_RETRY } = await import('../../apps/runner/src/dig-retry.js');
+    expect(DIG_RESULT_RETRY).toEqual({ firstWaitMs: 5 * 60_000, longestWaitMs: 2 * 60 * 60_000, giveUpMs: 24 * 60 * 60_000 });
+    expect(flat(policy)).toContain('after 5 minutes, then after longer and longer waits of up to 2 hours, for 24 hours');
+  });
+
+  it('the seven sentences\' table names the second cause of a choice that is gone', () => {
+    const row = read('deploy/vps/README.md').split('\n').find(line => line.includes('| `CHOICE_GONE` |'))!;
+    expect(row).toContain('READMISSION_END_GAME_NOT_KEPT');
+    expect(row).toContain('api.wait.readmission_ask_again');
+    expect(read('apps/api/src/readmission.ts')).toContain('READMISSION_END_GAME_NOT_KEPT = "READMISSION_END_GAME_NOT_KEPT"');
+    expect(read('apps/api/src/index.ts')).toContain('api.wait.readmission_ask_again');
   });
 });
 
@@ -3829,6 +4293,8 @@ describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPC
         return bash(['set -euo pipefail', `ART='${dir}'; SHAPE='${JSON.stringify(shapeRow)}'`, sb3[check]!, 'echo SHAPE_CHECKED']).split('\n');
       };
       expect(delta(BASE, { ...BASE, startStep: START_VALUES })).toEqual(['debate shape: only the start step added', 'SHAPE_CHECKED']);
+      // Final review B-I1 (completion round): the code publishes the result policy with it (`endGameAttackers` added); that is no other change.
+      expect(delta(BASE, { ...BASE, startStep: START_VALUES, endGameAttackers: shape.END_GAME_ATTACKERS_START })).toEqual(['debate shape: only the start step added', 'SHAPE_CHECKED']);
       // A row written without mapStepBounds reads with the default one: that is no change.
       const { mapStepBounds: _bounds, ...withoutBounds } = BASE as Record<string, unknown>;
       expect(delta(withoutBounds, { ...BASE, startStep: START_VALUES })).toEqual(['debate shape: only the start step added', 'SHAPE_CHECKED']);
@@ -3875,6 +4341,36 @@ describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPC
         'watched row billingPolicy (changed): members added [], removed [], changed [withdrawal_countries: +1 -1]', 'WATCH_READ']);
       expect(out.join(' ')).not.toMatch(/11000000|12000000/);
       expect(run([row('nodeRuntimeVersion', 'changed', {}, {})])).toEqual(['WATCH_READ']);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  // Final review E3 (release guide round): A9's watch line takes the result policy added alone (or the owner's results switch alone) as no
+  // stop, exactly as SB3's watched-row line names it, and nothing else.
+  it('A9 takes exactly the result policy added, or the owner\'s results switch, as no stop; any other change of the row stays a stop', () => {
+    const a9 = guide.split('\n').find(line => line.startsWith('jq -r \'["billingPolicy","costEnvelopePolicy"') && line.includes('WATCH_LIST_ABSENT'))!;
+    const dir = mkdtempSync(join(tmpdir(), 'guide-a9-result-'));
+    try {
+      const row = (rowKey: string, oldValue: unknown, newValue: unknown) => ({ rowKey, change: 'changed', oldValueJsonText: JSON.stringify(oldValue), newValueJsonText: JSON.stringify(newValue) });
+      const run = (delta: unknown[]) => {
+        writeFileSync(join(dir, 'register-proposal.json'), JSON.stringify({ delta }));
+        return bash(['set -euo pipefail', `ART='${dir}'`, a9]).split('\n');
+      };
+      const NOTE = 'debateShapePolicy: only the result policy added (this release\'s code, or the owner\'s results switch): no stop; ENDGAMEPOLICY reads it';
+      const TESTERS = { free: 0, plus: 2, pro: 3, max: 3, premium: 3 };
+      const { mapStepBounds: _bounds, ...noBounds } = BASE as Record<string, unknown>;
+      void _bounds;
+      expect(run([row('debateShapePolicy', BASE, { ...BASE, endGameAttackers: TESTERS })])).toEqual([NOTE, 'WATCH_LIST_ABSENT']);
+      expect(run([row('debateShapePolicy', noBounds, { ...BASE, endGameAttackers: TESTERS })])).toEqual([NOTE, 'WATCH_LIST_ABSENT']);
+      expect(run([row('debateShapePolicy', BASE, { ...BASE, endGame: false })])).toEqual([NOTE, 'WATCH_LIST_ABSENT']);
+      expect(run([row('nodeRuntimeVersion', {}, {})])).toEqual(['WATCH_LIST_ABSENT']);
+      // Anything else stays a stop: the start step beside it, another member, a changed member, results true, testers not an object.
+      for (const next of [{ ...BASE, endGameAttackers: TESTERS, startStep: START_VALUES }, { ...BASE, endGameAttackers: TESTERS, enabled: false },
+        { ...BASE, endGame: true }, { ...BASE, endGameAttackers: 3 }, { ...BASE, endGameAttackers: TESTERS, answerLength: {} }]) {
+        expect(run([row('debateShapePolicy', BASE, next)]), JSON.stringify(Object.keys(next))).toEqual(['STOP: debateShapePolicy']);
+      }
+      expect(run([row('debateShapePolicy', { ...BASE, endGameAttackers: TESTERS }, { ...BASE, endGameAttackers: { ...TESTERS, plus: 1 } })])).toEqual(['STOP: debateShapePolicy']);
+      expect(run([row('debateShapePolicy', BASE, { ...BASE, endGameAttackers: TESTERS }), row('billingPolicy', { a: 1 }, { a: 2 })]))
+        .toEqual([NOTE, 'STOP: billingPolicy']);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
@@ -4716,7 +5212,7 @@ describe('the OpenAI gate in place of NanoGPT: its upload section and the owner\
       // The section says what the stop means for the tools that still list the gate, and the key goes at NanoGPT later.
       const text = off.replace(/\s+/g, ' ');
       for (const part of ['right after the switch and the owner\'s test debate', 'CLAIM_PANEL_REVISED', 'apps/runner/src/run-sit-out.ts', 'apps/runner/src/late-work.ts',
-        'skipped by its own switch (boot drop-in out): nanogpt: halted; version <v> seats none of their AIs', 'before one, run the NanoGPT gate\'s `activate`',
+        'skipped by its own switch (boot drop-in out): nanogpt: halted; version <v> seats none of their AIs', 'do not run its `activate`',
         'delete the API key in the NanoGPT account', 'moves its boot drop-in `debateai-preview.target.d/50-nanogpt-gate.conf` into the archive folder `/root/preview-archive/nanogpt-off` (moved, never deleted)'])
         expect(text, part).toContain(part);
     } finally { rmSync(dir, { recursive: true, force: true }); }

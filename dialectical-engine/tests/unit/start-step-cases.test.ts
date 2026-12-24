@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import {
   StartListSchema, StartMenuSchema, StartPathsSchema, type AskRequest, type SignedStartList, type SignedStartMenu, type StartCombineRequest,
-  type StartCombineResponse, type StartList, type StartListsEvent, type StartListsRequest, type StartMenu, type StartMergeRequest,
+  type StartCheckEvent, type StartCheckRequest, type StartCombineResponse, type StartList, type StartListsEvent, type StartListsRequest, type StartMenu, type StartMergeRequest,
   type StartMergeResponse, type StartPaths
 } from "@debateai/contract";
 import {
@@ -88,9 +88,16 @@ const COMBINED = Object.freeze({ title: "Costs and the hardest weeks", question:
 function fakeClient(stream: readonly StartListsEvent[], merges: readonly StartMergeResponse[],
   combine: (request: StartCombineRequest) => StartCombineResponse = aiCombine) {
   const seen: StartListsEvent[] = [];
-  const calls = { lists: [] as StartListsRequest[], merges: [] as Readonly<{ request: StartMergeRequest; seen: string[] }>[],
-    combines: [] as StartCombineRequest[], signals: [] as AbortSignal[] };
+  const calls = { checks: [] as StartCheckRequest[], lists: [] as StartListsRequest[],
+    merges: [] as Readonly<{ request: StartMergeRequest; seen: string[] }>[], combines: [] as StartCombineRequest[], signals: [] as AbortSignal[] };
   const client = {
+    // Intent first (Task 6): the check at Next answers the stream's own check, then the lists are posted with it.
+    async startPathCheck(input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void): Promise<void> {
+      calls.checks.push(input);
+      await Promise.resolve();
+      onEvent(CHECK as StartCheckEvent);
+      onEvent({ event: "end", data: { reason: "DONE" } });
+    },
     async startPathLists(input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal): Promise<void> {
       calls.lists.push(input);
       calls.signals.push(signal);
@@ -192,7 +199,8 @@ describe("the shared cases", () => {
 describe("driving the step before Start", () => {
   it("readStartLists hands back every event of the stream, in order", async () => {
     const { client, calls } = fakeClient(STREAM, []);
-    const request: StartListsRequest = { question_line: Q, site_language: "en", reading_level: "plain" };
+    const request: StartListsRequest = { question_line: Q, check: CHECK_REF, site_language: "en", reading_level: "plain", box_line: Q,
+      said: { answers: [] } };
     expect(await readStartLists(client, request)).toEqual(STREAM);
     expect(calls.lists).toEqual([request]);
     expect(calls.signals[0]).toBeInstanceOf(AbortSignal);
@@ -201,7 +209,9 @@ describe("driving the step before Start", () => {
   it("merges at the cut with the lists in by then, then merges the late list into the menu so far", async () => {
     const { fake, done } = drive();
     const d = await done;
-    expect(fake.calls.lists).toEqual([{ question_line: Q, site_language: "en", reading_level: "plain" }]);
+    expect(fake.calls.checks).toEqual([{ question_line: Q, site_language: "en", reading_level: "plain" }]);
+    expect(fake.calls.lists).toEqual([{ question_line: Q, check: CHECK_REF, site_language: "en", reading_level: "plain", box_line: Q,
+      said: { answers: [] } }]);
     expect(fake.calls.merges.map((one) => one.request)).toEqual([
       { question_line: Q, check_ref: CHECK_REF, reading_level: "plain", lists: [L1, L2] },
       { question_line: Q, check_ref: CHECK_REF, reading_level: "plain", lists: [L3], prior_menu: MENU1 }

@@ -8,6 +8,26 @@ import { cleanInputOf, inventedDebate, inventedIds, type InventedDebate } from "
 import { NOTHING, isProposal, materialOf, standInAi, standInReply, type StandInAnswers } from "../../tools/clean-trial/stand-in.js";
 import { missesOf, publicTextsOf } from "../../tools/clean-trial/written.js";
 
+/**
+ * The work since it was last put at nothing, the same on every machine: words `split` out of a text, words `read` by a search or a rule, and
+ * words `compared` with a name.
+ */
+const work = vi.hoisted(() => ({ split: 0, read: 0, compared: 0 }));
+vi.mock("../../packages/judgement/src/cleaned-version-words.js", async (original) => {
+  const real = await original<typeof import("../../packages/judgement/src/cleaned-version-words.js")>();
+  const seen = new WeakSet<object>();
+  return { ...real,
+    wordsOf: (text: string, language: string) => {
+      const words = real.wordsOf(text, language);
+      work.read += words.length;
+      if (!seen.has(words)) { seen.add(words); work.split += words.length; }
+      return words;
+    },
+    // It reads the text by itself, inside its own file.
+    heavyWordsOf: (text: string, language: string) => { work.read += real.wordsOf(text, language).length; return real.heavyWordsOf(text, language); },
+    sameWord: (word: string, name: string, language: string) => { work.compared += 1; return real.sameWord(word, name, language); } };
+});
+
 /** The cleaned version from the first call to the finished places, on invented debates and stand-ins: no AI is asked. */
 const MARIA = inventedDebate("tenant-en");
 const base = (over: Partial<InventedDebate>): InventedDebate => ({ ...MARIA, ...over });
@@ -442,7 +462,22 @@ describe("how much one answer or page may cost", () => {
     const debate = base({ points: Array.from({ length: 60 }, (_, index) => ({ text: words.map((one) => `Then ${one} left.`).join(" ") + String(index), review: [], sources: [] })), refused: [{ kind: "QUESTION", refused_for: ["PERSONAL"] }, { kind: "ARGUMENTS", refused_for: ["PERSONAL"] }] });
     const greedy = answering("one", (packet) => ({ outcome: "CLEANED", ...NOTHING, details: Array.from({ length: Math.ceil(words.length / CLEAN_LIMITS.formsMax) }, (_, index) => ({ id: `x${String(index)}`, reason: "PRIVATE_PERSON", role: index === 0 ? "TENANT" : "STREET", forms: words.slice(index * CLEAN_LIMITS.formsMax, (index + 1) * CLEAN_LIMITS.formsMax) })),
       replacements: textsOf(packet).slice(0, 20).map(({ ref }) => ({ ref, edits: words.slice(0, 12).map((one) => ({ words: one, detail: "x0", form: 1 })) })) }));
-    await quick(async () => { expect((await done(debate, [greedy, allowing])).version.calls).toBeLessThanOrEqual(CLEAN_CALLS.most); });
+    const input = cleanInputOf(debate);
+    const page = input.page.texts.reduce((sum, text) => sum + text.text.split(" ").length, 0);
+    const calendars = vi.spyOn(Intl, "DateTimeFormat");
+    Object.assign(work, { split: 0, read: 0, compared: 0 });
+    let [version, built]: [CleanedVersion | null, number] = [null, 0];
+    try {
+      ({ version } = await done(debate, [greedy, allowing], input));
+      built = calendars.mock.calls.length;
+    } finally { calendars.mockRestore(); }
+    expect(version.calls).toBeLessThanOrEqual(CLEAN_CALLS.most);
+    // For each word of the page, over all the calls. A clock would measure the machine: the same work takes three times as long on a busy one.
+    expect(work.split / page).toBeLessThan(20);
+    expect(work.read / page).toBeLessThan(140);
+    expect(work.compared / page).toBeLessThan(420);
+    // The names of the days and months are asked for at every name, and taken from the runtime's calendar once.
+    expect(built).toBeLessThanOrEqual(5);
   }, 60_000);
   it("a page too long for this work is not started", async () => {
     const debate = base({ points: Array.from({ length: 80 }, () => ({ text: "Ana Pop left. ".repeat(CLEAN_LIMITS.pageMaxChars / 14 / 70), review: [], sources: [] })) });

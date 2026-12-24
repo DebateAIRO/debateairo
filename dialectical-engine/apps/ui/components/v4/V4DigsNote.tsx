@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { digTargetQuestions } from "@/lib/v4/askText";
@@ -76,6 +77,8 @@ export function V4DigsNote({ entries, folded, returnFocus, catalog, locale }: Re
   const outcome = severalOutcome(entries);
   const held = outcome.held.map(({ entry }) => entry);
   const started = startedLine(outcome, catalog, locale);
+  // Digs kept private while others of the press did not start: the page stayed, so the note offers the way to the copy they are on.
+  const toCopy = outcome.started.flatMap(({ result }) => (result?.kind === "STARTED" && result.privateCopyHref !== undefined ? [result.privateCopyHref] : []))[0] ?? null;
   const focusBack = (): void => {
     if ((document.activeElement?.closest(".m4Undo") ?? null) !== null) returnFocus?.()?.focus();
   };
@@ -89,6 +92,7 @@ export function V4DigsNote({ entries, folded, returnFocus, catalog, locale }: Re
       {outcome.refused.map((group) => (
         <span key={group.entries[0]!.id} data-several-refused="">{outcome.named ? <Cards entries={group.entries} /> : null}{group.message}</span>
       ))}
+      {toCopy === null ? null : <span><Link className="m4UndoLink" href={toCopy} data-private-copy-note-link="">{t(catalog, "v4.privateCopy.openCopy")}</Link></span>}
       {/* The notice holds for every dig of the press alike: said once, with the cards it holds under it, and answered once for all of them. */}
       {held.length === 0 ? null : (
         <span data-several-held="">

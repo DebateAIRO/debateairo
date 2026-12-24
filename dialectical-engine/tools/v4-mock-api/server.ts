@@ -22,7 +22,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createSeed, SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus } from "./seed.js";
+import {
+  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, endGameSceneInvestigation,
+  SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus
+} from "./seed.js";
 import {
   answerDraftProblems, answerIndexDraftProblems, contractOrDraft, DraftAskParentSchema, DraftDigSuggestionSchema, DraftInvestigationSchema, DraftMonthPauseSchema, DraftNodeWebSchema,
   DraftRunQuotaUsedSchema,
@@ -31,7 +34,7 @@ import {
   stripAnswerIndex, stripRun, stripUsage, type DraftAskParent
 } from "./web-draft.js";
 import {
-  ARABIC_RUN, borrowNotice, DEEPEST_DIG, DIG_ANSWERS, DIG_RUNS, mainAnswerAt, monthPause, PATH_REWRITES, reportVersionBody, rootOpenNow, RUN_PAUSED, SEEDED_NEW_DIGS
+  ARABIC_RUN, borrowNotice, DEEPEST_DIG, DIG_ANSWERS, DIG_RUNS, mainAnswerAt, monthPause, PATH_REWRITES, rootOpenNow, servedReportVersion, RUN_PAUSED, SEEDED_NEW_DIGS
 } from "./rewrite-seed.js";
 import type { WebCase } from "./web-seed.js";
 import type { AnswerMainAnswer, MainAnswerVersion } from "../../packages/contract/src/web.js";
@@ -42,7 +45,7 @@ import { quadernoPricingFromKeyFile, type QuadernoPriced } from "./quaderno-tax.
 import {
   contributionOf, contributionRewriteOf, mockFlagStateOf, PUBLIC_DIG_SUGGESTIONS, PUBLIC_MODES, PUBLIC_PAGE_REFS, PUBLIC_PAGES, PUBLIC_REF, PUBLIC_STATES, seedLanguagePages, seedPublicDebates, visibilityOf,
   writtenReport, type PublicPage,
-  publicDigRowPart, type PublicMode, type PublicState
+  publicDigRowPart, publicPageAfterCorrection, type PublicMode, type PublicState
 } from "./public-seed.js";
 import { KEPT_OFF_MODES, ON_OFF, REFUSAL_MODES, reasonOfMode, withMockRefusals, type KeptOffMode, type OnOff, type RefusalMode } from "./refusal-reasons.js";
 import { createDigCheckMock, DIG_CHECK_SCENES, DIG_CHECK_SENDS, digCheckNothingNewReadOf, digCheckSamples } from "./dig-check-seed.js";
@@ -55,14 +58,15 @@ import { windowsForPlan } from "./plan-windows.js";
 import { mockRunCalls, mockRunTotals } from "./calls-seed.js";
 import { CARD_DIG, CARD_DIG_ANSWER, cardDigParentPart } from "./card-dig-seed.js";
 import {
-  forgetBeforeStart, mockAsksOnce, mockWritten, routeStartStep, setStartRoomScene, setStartStepLogging, startAskPersonalRefusal, startAskRefusal, startRoomReadOutcome, startRoomScene, startSettingsVersion, startStepCounters,
+  forgetBeforeStart, mockAsksOnce, mockStartPurposeLines, mockWritten, routeStartStep, setStartRoomScene, setStartStepLogging, startAskPersonalRefusal, startAskRefusal, startRoomReadOutcome, startRoomScene, startSettingsVersion, startStepCounters,
   startStepRoomPart, startStepSelfCheck, startStepUsedPercent, START_ROOM_SCENES
 } from "./start-step.js";
 import {
   MOCK_SAVED_SWITCH, removeSavedQuestionAtStart, routeSavedQuestions, savedQuestionCounters, savedQuestionSamples, savedQuestionsKept,
   savedQuestionsScene, setSavedQuestionsLogging, setSavedQuestionsScene
 } from "./saved-questions.js";
-import { routeStaff } from "./staff-seed.js";
+import { routeStaff, setRightNowScene } from "./staff-seed.js";
+import { RIGHT_NOW_SCENES } from "./right-now-seed.js";
 import { gatesPage } from "./gates-seed.js";
 import { DIG_STALE_AT, DIG_STALE_SCENES, stalePageOf, staleRefusalOf, type DigStaleAt, type DigStaleScene } from "./stale-page.js";
 import { DIG_BRIEF_SCENES, mockCandidatePaths, mockDigBrief, mockDigBriefAnswer, type DigBriefScene } from "./dig-brief.js";
@@ -228,7 +232,7 @@ function reviewedAsIs(debate: any): any {
     parent[steps.at(-1)!] = text;
   }
   if (row.removed) { delete copy.contributions; delete copy.main_answer_update; delete copy.reports; }
-  return { ...copy, changed_after_review: true };
+  return { ...publicPageAfterCorrection(copy, row.corrected.size > 0), changed_after_review: true };
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mockReviewPage(ref: string, debate: any, row: MockReview) {
@@ -638,6 +642,25 @@ settledRun({
   runRef: ARABIC_RUN.runRef, answerId: ARABIC_RUN.answerId, seq: 40, web: "PAID", question: ARABIC_RUN.question,
   askedAt: Date.parse("2026-10-30T09:00:00.000Z"), settleAt: Date.parse("2026-10-30T09:20:00.000Z"), storyReadyAt: 0
 }).language = Object.freeze({ tag: "ar", name: "Arabic" });
+// The end game (end-game-seed.ts): the debates whose answer is the thing the person asked for, and one whose answer could not be written.
+for (const scene of END_GAME_SCENES) {
+  const run = settledRun({
+    runRef: scene.runRef, answerId: scene.answerId, seq: scene.seq, web: scene.web, question: scene.question,
+    askedAt: Date.parse(scene.askedAt), settleAt: Date.parse(scene.settledAt), storyReadyAt: 0
+  });
+  Object.assign(run.answer, endGameAnswerPart(scene, run.answer.web));
+  if (scene.language !== null) run.language = Object.freeze({ ...scene.language });
+  if (scene.dug !== null) {
+    settledRun({
+      runRef: scene.dug.digRunId, answerId: scene.dug.digAnswerId, seq: scene.dug.seq, web: scene.web, question: scene.dug.question,
+      askedAt: Date.parse(scene.dug.askedAt), settleAt: Date.parse(scene.dug.settledAt), storyReadyAt: 0,
+      dig: { parent_run_id: scene.runRef, position_ref: scene.dug.path_id, places: [`path:${scene.dug.path_id}`], level: 1, picks: [],
+        rewrite: run.answer.path_rewrites.paths[0].history[0] }
+    });
+  }
+}
+addRun({ runRef: END_GAME_FAILED.runRef, seq: END_GAME_FAILED.seq, question: END_GAME_FAILED.question, failedReason: END_GAME_FAILED.reason,
+  quotaUsed: END_GAME_FAILED.quotaUsed, continuable: true });
 // The owner's answers of 5 Nov (questions 3 A and 20 A; failed-seed.ts): a debate with seven digs that did not finish, one
 // per reason group, and a failed question whose draft view says it used some of the quota.
 settledRun({
@@ -853,6 +876,15 @@ openInvestigation(RUN_RUNNING);
 openInvestigation(RUN_WAITING);
 openInvestigation(RUN_PAUSED);
 openInvestigation(ARABIC_RUN.runRef, [{ report_version: 1, closed_at: "2026-10-30T10:00:00.000Z", report: "READY", answer_id: ARABIC_RUN.answerId }], "CLOSED");
+// The end game's recipe and Hebrew loaf have their report, whose version carries the thing (investigationReports), so the report page and
+// its PDF open with it; the other two investigations stay open.
+for (const scene of END_GAME_SCENES) {
+  const opened = endGameSceneInvestigation(scene);
+  openInvestigation(scene.runRef, opened.closings.map((closing) => ({ ...closing })), opened.state);
+  if (scene.dug !== null) {
+    linkDig(scene.runRef, { child_run_id: scene.dug.digRunId, places: [`path:${scene.dug.path_id}`], mode: "quick" }, Date.parse(scene.dug.askedAt));
+  }
+}
 // W2-7: the dig trail. Each dig joins the first debate's investigation (a dig of a dig too).
 for (const dig of SEEDED_NEW_DIGS) {
   const answer = DIG_ANSWERS[dig.runRef]!;
@@ -908,6 +940,17 @@ function digPartOf(parent: DraftAskParent, level: number) {
 // Response bodies
 // ---------------------------------------------------------------------------------------------------------------
 
+/** How long before its answer a thing the person asked for is being checked; until then, from its last path on, it is being written. */
+const END_GAME_CHECK_MS = 3_000;
+
+/** Where the writing of the thing the person asked for stands: only while the run works and every path is done, as on the API. */
+function answerStepOf(run: MockRun, state: RunState, now: number): Readonly<{ answer_step?: "WRITING" | "CHECKING" }> {
+  if (state !== "RUNNING" || run.paths === undefined || run.answer?.end_game === undefined || run.settleAt === undefined) return {};
+  const { branches } = mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state, elapsedMs: now - (run.startedAt ?? now), sinceAnswerMs: 0 });
+  if (branches === undefined || branches.paths.some((path) => path.state === "LOOKING")) return {};
+  return { answer_step: run.settleAt - now > END_GAME_CHECK_MS ? "WRITING" : "CHECKING" };
+}
+
 function runProjection(run: MockRun, now = Date.now()) {
   const state = stateOf(run, now);
   const level = askedLevels.get(run.runRef);
@@ -930,6 +973,9 @@ function runProjection(run: MockRun, now = Date.now()) {
     ...(run.paths === undefined ? {} : mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state,
       elapsedMs: now - (run.startedAt ?? now), sinceAnswerMs: now - (run.settleAt ?? now),
       ...(runOneCompanyNow(run, now) ? { oneCompany: true } : {}) })),
+    // The end game: "Writing what you asked for", then "Other AIs are checking it"; and the paths of the debate whose writing failed.
+    ...answerStepOf(run, state, now),
+    ...(state === "FAILED" && run.runRef === END_GAME_FAILED.runRef ? endGameFailedRunPart() : {}),
     // Only AIs from one company take part (the API reads it from the run's receipt and the tree): a run started after the notice, every run
     // with `onecompany=ALL`, and the scenes of `mixed=`.
     ...(runOneCompanyNow(run, now) ? { one_company: true } : {}),
@@ -1497,12 +1543,9 @@ function mayPublish(run: MockRun): boolean {
 /** GET /v1/runs/{id}/investigation as the website reads it (R22 W5-1): each closing as a report version, the current one the newest finished. */
 function investigationReports(investigation: Investigation) {
   const root = runs.get(investigation.root_run_id);
-  const versions = investigation.closings.map((closing) => {
-    const fields = { report_version: closing.report_version, closed_at: closing.closed_at };
-    if (closing.report === "WRITING") return { ...fields, state: "WRITING", waiting_for_digs: 0 };
-    if (closing.report === "FAILED") return { ...fields, state: "FAILED", written_at: closing.closed_at };
-    return reportVersionBody({ version: closing.report_version, closedAt: closing.closed_at, writtenAt: closing.closed_at, free: root?.web === "FREE", arabic: root?.language?.tag === "ar" });
-  });
+  // Each version carries the answer's end game, or else its advice line, as the API puts them on it at the read (rewrite-seed.ts).
+  const versions = investigation.closings.map((closing) => servedReportVersion(closing,
+    { free: root?.web === "FREE", arabic: root?.language?.tag === "ar", end_game: root?.answer?.end_game, advice_line: root?.answer?.advice_line }));
   const finished = investigation.closings.filter((closing) => closing.report === "READY").at(-1);
   return {
     investigation_id: investigation.investigation_id, root_run_id: investigation.root_run_id, state: investigation.state, digs: investigation.digs.length,
@@ -2206,6 +2249,12 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
     ...(publicParent === undefined ? {} : { dig: digPartOf({ parent_run_id: RUN_SETTLED, places: publicParent.places, mode: publicParent.mode, picks: publicParent.picks } as DraftAskParent, 1) })
   });
   if (publicDig !== undefined) run.publicDig = publicDig;
+  // A new question whose answers ask for a thing gets the mock's made-up one as its answer (end-game-seed.ts askedEndGameOf). Sent with
+  // no answers (step 1's "Just answer it"), a signed-in person's Start takes those the clarifying call assumes, as the API's does.
+  const newQuestion = parent === null && publicParent === undefined;
+  const startLines = newQuestion && !sessionOut ? mockStartPurposeLines(ask) : ask.purpose_lines;
+  const askedEndGame = newQuestion ? askedEndGameOf(startLines, web) : null;
+  if (askedEndGame !== null) run.answer.end_game = askedEndGame;
   if (publicParent !== undefined && publicDigCheckMode === "NOTHING_NEW" && !/#refuse/iu.test(question)) run.publicNothingNew = { decidedAt: null };
   if (publicParent !== undefined) startPublicCheck(run, publicParent, question, settleAt);
   // Owner review 3 Nov (dig=PAUSE): a new dig reaches the month wall at once; Continue (once pause=CAN_CONTINUE) lets it finish.
@@ -2472,6 +2521,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (newPasskeySetting !== null) setNewPasskeyScene(choice("newpasskey", newPasskeySetting, NEW_PASSKEY_SCENES, "NONE"));
         const emailCodesSetting = url.searchParams.get("emailcodes");
         if (emailCodesSetting !== null) setEmailCodes(choice("emailcodes", emailCodesSetting, EMAIL_CODES_STATES, "ON"));
+        const rightNowSetting = url.searchParams.get("rightnow");
+        if (rightNowSetting !== null) setRightNowScene(choice("rightnow", rightNowSetting, RIGHT_NOW_SCENES, "LINE"));
         const recoveryCodesSetting = url.searchParams.get("codes");
         if (recoveryCodesSetting !== null) setRecoveryCodes(choice("codes", recoveryCodesSetting, RECOVERY_CODES_STATES, "SOME"));
         const sessionSetting = url.searchParams.get("session");
@@ -2484,7 +2535,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes, rightnow or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2495,7 +2546,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&mixed=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&mixed=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&rightnow=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2715,7 +2766,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (publicMode === "REPORT_STUCK") return sendJson(req, res, 202, { state: "WRITING", report_version: version }, C.PublicReportAcceptedSchema);
     const written = setTimeout(() => {
       publicReportsWriting.set(debate.public_ref, (publicReportsWriting.get(debate.public_ref) ?? 1) - 1);
-      debate.reports = [...(debate.reports ?? []), writtenReport(version, iso(Date.now()))];
+      // The version carries what the page shows now: the thing asked for (the plain texts once staff corrected it), or else the advice line.
+      debate.reports = [...(debate.reports ?? []), writtenReport(version, iso(Date.now()), mockReviewed(debate))];
       // The new report covers the page as it is now.
       delete debate.report_older;
     }, PUBLIC_REPORT_MS);
@@ -2726,7 +2778,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
   // ---- asking ----
   // V4 start step, Task 80 (start-step.ts): the clarifying questions and the step before Start, its lists as they come, the merge,
-  // combine and fit, for the mock's person on its plan.
+  // combine and fit, for the mock's person on its plan. Intent first (Task 9): and the check at Next, its own call (…/paths/check).
+  // Final review A9 (c): the clarifying questions are a signed-in person's (auth "user" in the real API): a stranger gets 401.
+  if (sessionOut && path === "/v1/asks/clarify" && method === "POST") return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
   if (await routeStartStep(req, res, path, method, { plan: planMode })) return;
   // The dig brief (dig-brief.ts): a made-up brief for the point the page names, by the scene the `brief=` switch picks.
   if (path === "/v1/asks/dig-brief" && method === "POST") {

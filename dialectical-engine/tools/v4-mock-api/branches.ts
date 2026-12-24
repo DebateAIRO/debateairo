@@ -282,18 +282,19 @@ export function mockAnswerPathsPart(input: Readonly<{ run: MockPathRun; position
   const { run } = input;
   const branches = mockBranchesOf({ startPaths: run.startPaths, free: run.free, positionNodeIds: input.positionNodeIds, phase: "ANSWER",
     elapsedMs: mockPathRunMs(run), scene: run.scene, carryOnToReport: run.carryOnToReport })!;
-  if (input.web === undefined) return { branches };
+  return input.web === undefined ? { branches } : { branches, web: webOfPaths(branches, input.web) };
+}
+
+/** An answer's web part named by path id, as the block above says. */
+export function webOfPaths(branches: AnswerBranches, web: AnswerWeb): AnswerWeb {
   const pathOf = new Map(branches.paths.flatMap((branch) => (branch.root_node_id === null ? [] : [[branch.root_node_id, branch.path_id] as const])));
   const place = (one: string): string => (one.startsWith("path:") && pathOf.has(one.slice("path:".length)) ? `path:${pathOf.get(one.slice("path:".length))!}` : one);
   return {
-    branches,
-    web: {
-      paths: input.web.paths.flatMap((path) => {
-        const pathId = pathOf.get(path.position_ref);
-        return pathId === undefined ? [] : [{ ...path, position_ref: pathId,
-          suggestions: path.suggestions.map((suggestion) => ({ ...suggestion, places: suggestion.places.map(place) })) }];
-      })
-    }
+    paths: web.paths.flatMap((path) => {
+      const pathId = pathOf.get(path.position_ref);
+      return pathId === undefined ? [] : [{ ...path, position_ref: pathId,
+        suggestions: path.suggestions.map((suggestion) => ({ ...suggestion, places: suggestion.places.map(place) })) }];
+    })
   };
 }
 

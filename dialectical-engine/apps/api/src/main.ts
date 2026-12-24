@@ -38,7 +38,7 @@ import {SendmailConsumerAccountSender} from "./mail-channel.js";
 import { ConsumerSecurityService } from "./consumer-security.js";
 import { PostgresConsumerSecurityRepository } from "@debateai/db";
 import { PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, PostgresWebResearchedRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationReportRepository, PostgresInvestigationRepository } from "@debateai/db";
-import { PostgresDigCheckRunnerRepository } from "@debateai/db";
+import { PostgresDigCheckRunnerRepository, PostgresPathResultsRepository } from "@debateai/db";
 import { expireHelpChats, PostgresHelpChatReadRepository, PostgresHelpChatRepository } from "@debateai/db";
 import { PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkRoomRepository, PostgresLateWorkStaffRepository, PostgresPublishWaitRepository } from "@debateai/db";
 import { PostgresFailedTasksStaffRepository, PostgresFinishedMailSweepRepository, PostgresFinishedMailWishRepository, PostgresRunFailureMailRepository,
@@ -66,6 +66,8 @@ import { onePassAtATime } from "../../../packages/db/src/one-pass.js";
 import { RunRepository as ReportRunRepository, withOwnerAskAdmissionLease as withReportRunAdmissionLease } from "@debateai/db";
 import { createStartGates } from "./start-step/gates.js";
 import { createStartTransport } from "./start-step/transport.js";
+import { PERSON_GATE, createPersonGates, personGatePortsOf } from "./start-step/person-gates.js";
+import { createGateCountLog } from "./start-step/gate-count-log.js";
 import { continuedRunWake, runHandoverOf } from "./month-pause.js";
 // V4 start step, Task 57f: Continue on a failed debate, and the room for the rest.
 import { continueRoomOf, failedRunContinueStoreOf } from "./run-continue.js";
@@ -112,7 +114,11 @@ import {
 } from "@debateai/crypto";
 import type { PreparedPublicationCipher } from "@debateai/crypto";
 import type { CryptoEnvelope } from "@debateai/crypto";
-import { decryptContentForRun, PostgresAiWorkReadRepository, PostgresImproveSettingRepository, withRunContentLease } from "@debateai/db";
+import { decryptContentForRun, PostgresAiWorkReadRepository, PostgresImproveSettingRepository, privateContentStays, withRunContentLease } from "@debateai/db";
+import { PLAN_TIER_ROSTERS } from "@debateai/contract";
+import { PostgresRightNowRepository, PostgresRightNowStaffRepository, SITE_CONCURRENT_DEBATES } from "@debateai/db";
+import { previewPlanTierRosters } from "@debateai/providers";
+import { RightNowWriter, gateOfEveryRef, rightNowGateReadsOf, rightNowLineUpOf } from "./right-now-writer.js";
 import { createTeamAlarmRowWriter, decryptLeasedContentForRun, PostgresFailedTaskDoorRepository, PostgresTeamAlarmsStaffRepository, prepareLeasedContentEncryptionForRun } from "@debateai/db";
 import { PostgresAiCostRepository, PostgresAiProblemsRepository, PostgresGateReopenRepository, PostgresToolsUnlockRepository, PostgresFailedDigStepsRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresTeamLimitRepository, PostgresPreviewBuyerRepository, PostgresRecoveryPermitRepository, PostgresRecoveryPermitStaffRepository, AcceptanceRepository, AccountErasureCoordinator, API_DATABASE_POOLS, BillingJobQueries, BillingRepository, assertAccountErasureDatabaseRole, assertContentProvisionDatabaseRole, assertPublicationCleanupDatabaseRole, assertPublicationDatabaseRoleSeparation, assertSupportDatabaseRole, assertSupportKeyCoverage, configureContentEncryption, createPool, createSupportControlPlanePool, EntitlementRepository, PostgresInternalAllowanceRepository, PostgresAccountErasureRepository, PostgresAuthenticationRiskSignalRepository, PostgresEmailChangeRepository, PostgresIdentityRepository, PostgresPrivateRunErasureRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresRecoveryStartRepository, PostgresSessionRepository, PostgresStaffPrerequisiteProducer, PostgresStaffRepository, PostgresSupportShredRepository, PrivateRunErasureCoordinator, ProviderProbeRepository, RunWaitRepository, ServeDisclosureRepository, PostgresThreatReportRepository, SynthesisCheckErasureCoordinator, PostgresSynthesisCheckErasureRepository, PostgresCheckDeletedPublicPageRepository } from "@debateai/db";
 import { recordSpendWaiver } from "@debateai/db";
@@ -186,6 +192,7 @@ import { FundingAwarePersonAllowanceSource } from "@debateai/billing-core";
 import { SELLER_COMPANY } from "@debateai/billing-core";
 import { createHelpCorpusSnapshotLookup,loadHelpCorpus } from "@debateai/support-kb";
 import {
+  apiOperationalErrorDiagnostic,
   buildApi,
   createReleaseNotServedAlert,
   installPublicationJudgeSwitchSignal,
@@ -228,9 +235,9 @@ import { SessionService } from "./sessions.js";
 import { StaffWebAuthnService } from "./staff/webauthn.js";
 import { StaffAccessService } from "./staff/access.js";
 import { createStaffRuntime } from "./staff/runtime.js";
-import { PostgresPublicationApplication, buildPublicDebateBody, type FreeEndCheck } from "./publications.js";
+import { PostgresPublicationApplication, buildPublicDebateBody, type FreeEndCheck, type PublicEndGameReader } from "./publications.js";
 import { PUBLIC_REVIEW_PURGE_EVERY_MS, sweepPublicReviewPurge } from "./public-flag.js";
-import { FREE_PUBLICATION_STORY_WAIT_MS, PUBLIC_PAGE_SWEEP_DEFAULTS, backedOffContentCheck, checksInTurn, freeSweepCursor, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage } from "./public-tree.js";
+import { FREE_PUBLICATION_STORY_WAIT_MS, PUBLIC_PAGE_SWEEP_DEFAULTS, backedOffContentCheck, checksInTurn, freeSweepCursor, publicPageSweepMemory, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage } from "./public-tree.js";
 import { closedCopyErasureOf, copyNoticeRepositoryOf, privateCopyEraseOf, privateCopyPortsOf } from "./private-copy.js";
 import { CopyNoticeReconciler } from "./copy-notices.js";
 import { createPublicationReviewStaffService } from "./publication-review/staff.js";
@@ -248,7 +255,7 @@ import { gateStatePortsOf } from "./staff/gates.js";
 import { createToolsUnlockSocketPoke } from "./staff/tools-unlock.js";
 import { openedReplyOf } from "./staff/ai-work-read.js";
 import type { FailedTaskSealedValue } from "./staff/failed-task-door.js";
-import { PublicationReviewRefusal, PublicationReviewRepository, SynthesisCheckRepository, originVersionOf, readSynthesisTexts, synthesisCheckWindowMs, synthesisTextOf, verdictOfRecord } from "@debateai/serve";
+import { PublicationReviewRefusal, PublicationReviewRepository, SynthesisCheckRepository, originVersionOf, postgresEndGameReadPorts, readAdviceLine, readSynthesisTexts, synthesisCheckWindowMs, synthesisTextOf, verdictOfRecord } from "@debateai/serve";
 import { ownerSession, readOwnerAnswer } from "./owner-read.js";
 import { SynthesisCheckWorker } from "./synthesis-check/worker.js";
 import type { SynthesisCheckDeps } from "./synthesis-check/check.js";
@@ -688,8 +695,22 @@ const previewFetch = previewGateFetches?.fetch;
 // gate's 1,200 s; its ports half-close on that abort, so a check the gate already sent is delivered and dropped,
 // never a lost paid reply that halts the team's gate. The content checks (publication-check/gate-transport.ts) take
 // it for the same reason: their limits too are far inside the gate's, and one still in the gate's queue is cancelled
-// before it is sent. Probes and every other caller keep `previewFetch`.
+// before it is sent. Probes and every other caller take the first one.
 const previewLanguageCheckFetch = previewGateFetches?.halfCloseFetch;
+// Every call of this server to an AI goes through one guard, which asks the call's gate for its count first: with a vendor out of reach, no
+// press and no check made again and again may be what stops its gate for everybody. So the two fetches above are handed to the guard alone.
+// A debate's own calls are the runner's, another process. A gate's last try is the current release's: during a switch two servers run.
+const gateCountLog = createGateCountLog((line) => { console.error(JSON.stringify(line)); });
+const personGates = previewGate === undefined ? undefined : createPersonGates(gateCountLog.over(personGatePortsOf(previewGate)), undefined, undefined,
+  { mayTryLast: () => releaseWatcher.ownIsCurrent() });
+const pressFetch = personGates === undefined || previewFetch === undefined ? undefined : personGates.behind(previewFetch);
+const pressLanguageCheckFetch = personGates === undefined || previewLanguageCheckFetch === undefined ? undefined
+  : personGates.behind(previewLanguageCheckFetch);
+// The support chat and the Report button take the last one too: they are a person's own press as well, and with no backup AI they would
+// otherwise stay off after an outage until somebody else's call is answered.
+// The content checks': nobody pressed for each of them and they have their backups, so they leave a gate that has counted twice alone.
+const contentCheckFetch = personGates === undefined || previewLanguageCheckFetch === undefined ? undefined
+  : personGates.behind(previewLanguageCheckFetch, PERSON_GATE.othersUpTo);
 // Fresh-site estimate (owner rulings 2026-10-22): the estimate's trusted minimum and per-depth starting figures, sealed as
 // the optional costEstimateStartPolicy row. Hosted only (only the room estimates); absent = null = today's estimate (20
 // samples, the run's maximum while short); a malformed row refuses this boot (COST_ESTIMATE_START_POLICY_INVALID).
@@ -811,7 +832,7 @@ const admissionSite: AdmissionSiteContext = boot.runSync("admission-site", () =>
       policy,
       dayCeilingMicros,
       previewGate,
-      previewFetch: previewLanguageCheckFetch,
+      previewFetch: pressLanguageCheckFetch,
       readCredential: () => supportAnthropicMessagesKey(supportModelTarget, readSupportCredentialOnce),
       spend: {
         // 0171: the writer is the cross-account marker's alone, so each check's record runs inside the ask's request on its site (X30),
@@ -859,7 +880,7 @@ const askClarify = await boot.run("ask-clarify", async () => createAskClarify({
     policy: ASK_CLARIFY_ROUTE_POLICY,
     dayCeilingMicros: askClarifyDayCeiling,
     previewGate,
-    previewFetch,
+    previewFetch: pressFetch,
     readCredential: () => supportAnthropicMessagesKey(supportModelTarget, readSupportCredentialOnce),
     // The route's own recorder goes unused: each call's charge is the person's (`record`, below). The probe above stands for this one.
     spend: { writerPresent: async () => askClarifyWriter, record: async () => undefined },
@@ -887,7 +908,7 @@ const digBrief = await boot.run("dig-brief", async () => createDigBrief({
     policy: DIG_BRIEF_ROUTE_POLICY,
     dayCeilingMicros: askClarifyDayCeiling,
     previewGate,
-    previewFetch,
+    previewFetch: pressFetch,
     readCredential: () => supportAnthropicMessagesKey(supportModelTarget, readSupportCredentialOnce),
     // The route's own recorder goes unused: each call's charge is the person's (`record`, below).
     spend: { writerPresent: async () => askClarifyWriter, record: async () => undefined },
@@ -942,7 +963,7 @@ const resolveProviderPanel = createProviderDiscoveryResolver({
   probeTimeoutMs: previewGate === undefined ? environment.PROVIDER_PROBE_TIMEOUT_MS : PREVIEW_GLM_DEADLINE_MS,
   // Spec 2026-10-11 busy model §1-§3 and §3a: on the preview, one probe per model and no resend at ask
   // time; the round's busy models (an unbilled refusal) may sit out an ask (evaluateAskAdmission).
-  ...(previewGate === undefined ? {} : { probeControlsFor: previewProbeControls, fetchImplementation: previewFetch!, previewRound: true })
+  ...(previewGate === undefined ? {} : { probeControlsFor: previewProbeControls, fetchImplementation: pressFetch!, previewRound: true })
 });
 // B6b: THE ROOM, over the readiness answer above and the site version's estimator (each version's own estimator is
 // its cap: `estimatorFor`).
@@ -1418,6 +1439,10 @@ const failedTaskReopen: Omit<FailedTaskReopenPorts, "repository"> = {
   handover: { destinationOf: (runId) => failedTaskAcross(() => failedTaskHandover.destinationOf(runId)), resumeInRelease: failedTaskHandover.resumeInRelease },
   wake: { wake: (runId) => failedTaskAcross(() => failedTaskWake.wake(runId)) }
 };
+// "What is going on right now" (0282): each gate's two reads, and the AIs of each plan by this release's settings. Off the preview: none.
+const rightNowGates = previewGate === undefined ? undefined : rightNowGateReadsOf(previewGate);
+const rightNowLineUp = rightNowGates === undefined ? undefined
+  : rightNowLineUpOf(rightNowGates, previewPlanTierRosters(siteAdmission.previewConfig, PLAN_TIER_ROSTERS));
 const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undefined : {
   access: staffAccess, sessions, repository: new PostgresStaffRepository(crossAccountPool(pool, "X14")),
   webauthn: new StaffWebAuthnService(new PostgresStaffRepository(crossAccountPool(pool, "X14")), {publicAppUrl: environment.PUBLIC_APP_URL}),
@@ -1456,6 +1481,8 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
   // openFailedTaskItem. The team alarms' list (0258), under the late-work list's rule.
   failedTaskDoor: { offered: environment.IMPROVE_READING_OFFERED === "true", repository: new PostgresFailedTaskDoorRepository(pool), openSealed: openFailedTaskItem },
   teamAlarms: { repository: new PostgresTeamAlarmsStaffRepository(pool), readingOffered: environment.IMPROVE_READING_OFFERED === "true" },
+  // The counts of each minute (0282), for any current member of the team, on the API's billing role; no gate is asked.
+  ...(rightNowLineUp === undefined ? {} : { rightNow: { repository: new PostgresRightNowStaffRepository(pool), lineUp: rightNowLineUp, diagnosticOf: apiOperationalErrorDiagnostic } }),
   helpChats: { repository: new PostgresHelpChatReadRepository(pool),
     openTurns: (conversationId: string, wrappedKey: string, turns: Parameters<typeof openHelpChatTurns>[3]) => openHelpChatTurns(supportKeys, conversationId, wrappedKey, turns) },
   // The Owner's spending gates, on the preview only: each gate's socket in the gate settings, and 0209's door (the key proof
@@ -1559,6 +1586,11 @@ const mapViews = new RepositoryAnswerMapViewApplication(
   new MapChoiceRepository(pool),
   runOwnerCheckFrom((text, values) => pool.query<{ owned?: boolean; run_id?: string }>(text, values))
 );
+// Stage 1, Task 13: the end game a debate goes public with, its first version's (0280), and whether it asked for a thing at all.
+const publicEndGames: PublicEndGameReader = Object.freeze({
+  readEndGame: (runId: string, version: "first") => new PostgresPathResultsRepository(pool).readEndGame(runId, version),
+  runHasEndGame: (runId: string) => new PostgresPublicPageRepository(pool).runHasEndGame(runId)
+});
 const publicationKeyCustody = publicationCipher === undefined || !publicationCustody.cleanup
   ? undefined
   : new PostgresPublicationApplication(
@@ -1577,10 +1609,15 @@ const publicationKeyCustody = publicationCipher === undefined || !publicationCus
         readReports: (publicationRef) => new PostgresPublicPageRepository(pool).readReports(publicationRef),
         readReportOutcomes: (publicationRef) => new PostgresPublicPageRepository(pool).readReportOutcomes(publicationRef),
         readOverlay: (publicationRef) => new PostgresPublicReviewRepository(pool).readOverlay(publicationRef),
-        isHeld: (publicationRef) => new PostgresPublicReviewRepository(pool).isHeld(publicationRef)
+        isHeld: (publicationRef) => new PostgresPublicReviewRepository(pool).isHeld(publicationRef),
+        // Migration 0281: the pieces beside the page's copies, its end game and its advice flag (debateai_runtime's, as readReports).
+        readResult: (publicationRef) => new PostgresPublicPageRepository(pool).readResult(publicationRef),
+        recordResult: (publicationRef, ownerRef, first, advice) => new PostgresPublicPageRepository(pool).recordResult(publicationRef, ownerRef, first, advice),
+        runHasEndGame: publicEndGames.runHasEndGame
       },
       // NV-07: a detected restore holds public reads until the owner releases the hold.
-      () => restoreFence?.publicReadsHeld() ?? false
+      () => restoreFence?.publicReadsHeld() ?? false,
+      publicEndGames
     );
 // Public routes only when publication is served (NV-11); custody alone never serves a debate.
 const publications = environment.PUBLICATION_ENABLED === "true" ? publicationKeyCustody : undefined;
@@ -1951,14 +1988,15 @@ supportCredentialReads.clear();
 // of them ahead of the debates' own calls and the question check, which share the gate's slots.
 const publicationCheckPolicy = await boot.run("publication-check-policy", () => readPublicationCheckPolicy(pool, environment.REGISTER_VERSION));
 const contentCheckRoute = contentCheckRouteFor(previewGate === undefined ? null
-  : { fetch: previewLanguageCheckFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic") });
+  : { fetch: contentCheckFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic") });
 const backgroundCheckDeadlineMs = contentCheckBackgroundDeadlineMs(contentCheckRoute, publicationCheckPolicy.deadlineMs);
 // The support chat on the gate (support/gate-model.ts): with the preview gate the support target stays absent, so the
 // chat answers through the same Anthropic gate as the content checks, under the gate's ref, which the support
-// configuration's support_model_ref names. Its time is the gate's slot queue plus a minute for the answer.
-if (contentCheckRoute.kind === "GATE") {
+// configuration's support_model_ref names. Its time is the gate's slot queue plus a minute for the answer. A question to it is a
+// person's own press, so it has a press's tries at the gate (pressLanguageCheckFetch), not the checks'.
+if (contentCheckRoute.kind === "GATE" && pressLanguageCheckFetch !== undefined) {
   supportModels.set(SUPPORT_GATE_MODEL_REF, createSupportGateModel({
-    send: createContentCheckGateCall({ fetch: contentCheckRoute.fetch, reportDiagnostic: (code) => reportSupportDiagnostic({ code: `SUPPORT_${code}` }) }),
+    send: createContentCheckGateCall({ fetch: pressLanguageCheckFetch, reportDiagnostic: (code) => reportSupportDiagnostic({ code: `SUPPORT_${code}` }) }),
     cutOff: (error) => error instanceof ContentCheckGateFailure && error.kind === "TRUNCATED"
   }));
 }
@@ -1972,6 +2010,11 @@ const publicationJudgeSwitch = createPublicationJudgeSwitch(contentCheckRoute.ki
     reportDiagnostic: reportSupportDiagnostic,
     deadlineMs: publicationCheckPolicy.deadlineMs
   }), { offFlagPath: publicationJudgeOffFlag });
+// The Report button's: the same AI and the same off switch. On the gate its calls have a press's tries, as the chat's do: it asks
+// this one AI only, so a check held back for long would hide nothing by itself although its vendor answers again.
+const reportButtonJudge = contentCheckRoute.kind === "GATE" && pressLanguageCheckFetch !== undefined
+  ? createPreviewPublicationJudgeTransport({ fetch: pressLanguageCheckFetch, reportDiagnostic: reportSupportDiagnostic }) : null;
+const currentReportButtonJudge = () => publicationJudgeSwitch.current() === null ? null : reportButtonJudge ?? publicationJudgeSwitch.current();
 // The AI checks' backups (publication-check/gate-transport.ts reachableCheckBackups): on the gate route only, through the other
 // gates this site's API has a socket for, over the same guarded fetch as the first AI. Without the gates each check asks its
 // one AI, as before. An order the code got wrong refuses the boot here, by name.
@@ -1979,6 +2022,8 @@ const checkBackupGates = previewGate === undefined ? [] : checkBackupGatesOf(pre
 const publicationBackupJudges = boot.runSync("publication-check-backups", () => contentCheckRoute.kind === "GATE"
   ? previewPublicationBackupJudges({ fetch: contentCheckRoute.fetch, gates: checkBackupGates, reportDiagnostic: reportSupportDiagnostic })
   : []);
+// The checks' own question before every call: a debate or dig that was deleted goes to no AI any more.
+const debateMayBeSent = (runId: string): Promise<boolean> => privateContentStays(pool, runId);
 // An owner's Publish: D.
 const publicationContentCheck = createPublicationContentCheck({
   judge: publicationJudgeSwitch.current,
@@ -1988,6 +2033,7 @@ const publicationContentCheck = createPublicationContentCheck({
   clock: () => new Date(),
   report: (line) => console.error(JSON.stringify(line)),
   deadlineMs: publicationCheckPolicy.deadlineMs,
+  mayStillSend: debateMayBeSent,
   ...contentCheckCallsAtOnce(contentCheckRoute, "PUBLISH")
 });
 // The same check in the sweeps (a finished Free debate, a contribution): it runs in the background.
@@ -1999,6 +2045,7 @@ const sweepPublicationContentCheck = createPublicationContentCheck({
   clock: () => new Date(),
   report: (line) => console.error(JSON.stringify(line)),
   deadlineMs: backgroundCheckDeadlineMs,
+  mayStillSend: debateMayBeSent,
   ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND")
 });
 // The same judge on a report on a public debate; its record names the report (0149). The sweep runs it.
@@ -2038,7 +2085,7 @@ const questionCheck = await boot.run("question-check", () => composeQuestionChec
   clock: () => new Date(),
   report: line => console.error(JSON.stringify(line)),
   preview: previewGate === undefined ? null
-    : { fetch: previewFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic"), backupGates: checkBackupGates }
+    : { fetch: pressFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic"), backupGates: checkBackupGates }
 }));
 // The end-of-debate check's own local off flag, apart from the judge's. With it set, no check of that kind can answer, so a
 // Free debate with no verdict stored stays private and waits (the Free sweep asks this check before it publishes), as an
@@ -2072,6 +2119,7 @@ const synthesisCheckDeps: SynthesisCheckDeps = {
     ceilingMicros: siteAdmission.costEnvelope.guardPolicy.dailyCeilingMicros,
     spentMicros: (day: string) => new PostgresModelSpendStore(pool).readDaySpentMicros(day)
   } }),
+  mayStillSend: debateMayBeSent,
   // 0171: a charge's INSERT is the cross-account marker's alone, so the check's record, inside the request that asked for it, runs on its
   // site (X33), the system login.
   recordSpend: (entry) =>
@@ -2139,7 +2187,7 @@ const publicationReviewStaff = createPublicationReviewStaffService({
           owner: { userId: opened.ownerUserId, ownerRef: opened.ownerRef },
           readers: {
             stories: new RepositoryPublicationStoryReader(storyRepository),
-            repository: new PostgresPublicationRepository(pool, auditContextHasher), mapViews
+            repository: new PostgresPublicationRepository(pool, auditContextHasher), mapViews, endGames: publicEndGames
           },
           source: { ip: "", userAgent: "", requestId: "staff-publication-review" }
         })
@@ -2407,8 +2455,8 @@ const startStep = createStartStep({
   key: startStepKey,
   settingsFor: (version) => admissionCache.admissionSettingsFor(version),
   questionCheck,
-  transport: startStepRoute === "PREVIEW" && previewFetch !== undefined
-    ? createStartTransport({ fetch: previewFetch, targets: declaredProviderTargets }) : null,
+  transport: startStepRoute === "PREVIEW" && pressFetch !== undefined
+    ? createStartTransport({ fetch: pressFetch, targets: declaredProviderTargets }) : null,
   charges: createStartCharges({
     record: (entry) => recordPreStartCharge(pool, entry),
     priceOf: (providerRef) => {
@@ -2463,6 +2511,9 @@ const api = buildApi({
     investigations,
     owns: async (ownerRef, runId) => (await accountMemory.readLastVisit(ownerRef, runId)) !== null,
     openRootContent: investigationReportContentOpener(pool),
+    // The end game each version was told of, beside the report under the ROOT's key (0280's part); a version without one may say the advice line.
+    readReportEndGames: (rootRunId) => new PostgresPathResultsRepository(pool).readReportEndGames(rootRunId),
+    readAdviceLine: (rootRunId) => readAdviceLine(postgresEndGameReadPorts(pool), rootRunId),
     // 0242: a version being tried again, or handed to the team after a day of tries, reads so on the person's page.
     readLate: (ownerRef, rootRunId) => lateWorkOwner.readOwn(ownerRef, rootRunId)
   },
@@ -2484,7 +2535,7 @@ const api = buildApi({
   // Decision 13 (0147): digs and reports on a public debate, by anyone with credit, read from the public copy.
   ...(publications === undefined ? {} : { publicFlags: {
     limits: abuseLimits.publicFlag,
-    repository: publicFlagRepository, judge: publicationJudgeSwitch.current,
+    repository: publicFlagRepository, judge: currentReportButtonJudge,
     // Row-level security (X38, the security review's F5): the report's settlement, after the judge, on the API's system login: the cross-account
     // marker's alone since 0171, so no request login records a verdict of its own choosing or hides a debate.
     settlement: new PostgresPublicFlagRepository(crossAccountPool(pool, "X38")),
@@ -2503,12 +2554,14 @@ const api = buildApi({
     systemTarget: crossAccountPool(pool, "X43"),
     readPublicDebate: (publicationRef: string) => publications.readPublicDebate(publicationRef),
     readPublicDebateAsOf: (publicationRef, asOf, added) => publications.readPublicDebateAsOf(publicationRef, asOf, added),
+    readPublicPageForDig: (publicationRef, view) => publications.readPublicPageForDig(publicationRef, view),
     isUnderReview: (publicationRef: string) => publications.isUnderReview(publicationRef),
     // 0262: the copy's one Delete, on the erasure login: the private debate's own erasure with the copy's prepare in its place.
     erase: privateCopyEraseOf({ erasurePool, auditContext: auditContextHasher, runKeys: runKeyStore, publications: publicationCipher }) }) }),
   ...(publications === undefined ? {} : { publicTree: {
     pool, tree: new PostgresPublicTreeRepository(pool), contributions: new PostgresPublicDebateRepository(pool),
     readPublicDebate: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => publications.readPublicDebate(publicationRef, read),
+    readPublicPageForDig: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => publications.readPublicPageForDig(publicationRef, undefined, read),
     readPageMark: (publicationRef: string) => publicReviewRepository.readPageMark(publicationRef),
     // 0242: the person's own reports on a public page still late read so on their own read of the page.
     readOwnLateReports: (ownerRef: string, publicationRef: string) => lateWorkOwner.readOwnPublicReports(ownerRef, publicationRef),
@@ -2536,7 +2589,8 @@ const api = buildApi({
   savedQuestions,
   // Read outside any request, for a kept question whose page has gone (startResumeTick below), so on the API's system login.
   activeAccountOf: (ownerRef) => readActiveAccountOf(pool, ownerRef),
-  ...(previewGate === undefined ? {} : { startGates: createStartGates(gateStatePortsOf(previewGate)) }),
+  ...(previewGate === undefined ? {} : { startGates: createStartGates(gateCountLog.over(gateStatePortsOf(previewGate))),
+    publicDigGates: createStartGates(gateCountLog.over(gateStatePortsOf(previewGate))) }),
   startPassesOneAtATime: (pass) => onePassAtATime(pool, "debateai.start-step.resume", pass),
   // V4 start step, Task 56 ("Let the AIs carry on to the report"): the carry-on marks on the same chosen paths store, and the one room
   // (the same object as `askRoom` below) for the look before each dig; the tick below drives them.
@@ -2693,7 +2747,7 @@ const api = buildApi({
   synthesisPublishGate,
   // Migration 0237: a Publish whose check could not run waits for its checks (./publish-wait.ts), on the request login inside the
   // owner's own request; only where publishing is served.
-  ...(publications === undefined ? {} : { publishWaits: publishWaitsOf(new PostgresPublishWaitRepository(pool)) }),
+  ...(publications === undefined ? {} : { publishWaits: publishWaitsOf(new PostgresPublishWaitRepository(pool), (runId) => publications.publishWaitOpened(runId)) }),
   // Migration 0250: the one check on a person's own dig of a public debate, on the request pool, with what one re-check takes of their month.
   ...(publications === undefined ? {} : { digCheck: { pool, ...(askRoomReadiness === undefined || askRoomReadiness.billingPlans === null ? {}
     : { recheckShare: digRecheckShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }) } }),
@@ -2753,6 +2807,16 @@ const failedTaskSweepTimer = startFailedTaskSweeps({
   retire: new PostgresRunFailureMailRepository(pool)
 }, releaseWatcher);
 api.addHook("onClose", async () => clearInterval(failedTaskSweepTimer));
+// The counts of each minute (0282) and the early email about a company's daily limit: one pass at a time, every whole minute while this
+// release is current, on the pool outside any request (the system login). It reads the gates' own state and the database, and calls no AI.
+const rightNowWriter = rightNowGates === undefined || rightNowLineUp === undefined ? undefined : new RightNowWriter({
+  repository: new PostgresRightNowRepository(pool), gates: rightNowGates, gateOfRef: gateOfEveryRef(), releaseKey: environment.RELEASE_KEY,
+  places: SITE_CONCURRENT_DEBATES, lineUp: rightNowLineUp, diagnosticOf: apiOperationalErrorDiagnostic,
+  ...(environment.LATE_WORK_NOTICE_TO === undefined ? {} : { mail: { channel: failedTaskMail, to: environment.LATE_WORK_NOTICE_TO, publicAppUrl: environment.PUBLIC_APP_URL } })
+});
+const triggerRightNow = createSingleFlightErasureReconciler(async () => { await rightNowWriter?.pass(); }, () => console.error("[RIGHT_NOW_COUNTS_PENDING]"));
+let rightNowLoop: Readonly<{ stop(): void }> | undefined;
+api.addHook("onClose", async () => rightNowLoop?.stop());
 // Side-by-side spec §4 (plan C7 review): the release listener unsubscribes FIRST on close. Fastify runs onClose hooks
 // last-in-first-out, so an onClose here would run after every stop below; preClose runs before all of them, so no
 // one-shot pass can start a runtime the hooks below have already stopped.
@@ -2889,6 +2953,7 @@ console.info(`DEBATEAI_API_READY ${JSON.stringify({ releaseKey: environment.RELE
 if (askRoom !== undefined) askWaker = everyWholeMinute(gatedTrigger(releaseWatcher, triggerAskWake));
 // V4 start step, Task 56: the carry-on's whole-minute tick, gated the same way (its claims and DONE marks are single in the database).
 carryOnLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerCarryOn));
+if (rightNowWriter !== undefined) rightNowLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerRightNow));
 startResumeLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerStartResume));
 // Decision 13: what allowed contributions wrote goes on the public page, and a finished Free debate goes public. Single-flight, gated: rows are claimed by what they already say, so an overlap at a
 // switch copies nothing twice.
@@ -2925,11 +2990,27 @@ if (publications !== undefined) {
   };
   // Where the Free sweep's next pass reads from, so it walks the whole list of waiting debates across its passes.
   const freePublicationCursor = freeSweepCursor();
+  // What the page's sweep remembers of the versions still owed, so a failed write buys no check twice.
+  const endGameMemory = publicPageSweepMemory();
   // Migration 0237: the Publishes that wait for their checks, on the API's pool outside any request (its system login).
   const publishWaitRepository = new PostgresPublishWaitRepository(pool);
   const triggerPublicPage = createSingleFlightErasureReconciler(() => inTurn.pass(async () => {
     await sweepPublicPage({ pool, page: publicPage, contributions: publicContributions, tree: publicTreeRepository, contentCheck: sweepContentCheck, reportContentCheck: sweepReportCheck,
       digChecks: new PostgresDigCheckRunnerRepository(pool),
+      // A later version's end game goes on the page with it (0280's parts, 0281's piece).
+      endGames: {
+        readEndGame: (runId, version) => new PostgresPathResultsRepository(pool).readEndGame(runId, version),
+        readNotebook: (runId, version) => new PostgresPathResultsRepository(pool).readNotebook(runId, version),
+        recordPiece: (publicationRef, updateId, content) => publicPage.recordUpdateResult(publicationRef, updateId, content),
+        // Once staff changed the page no version's end game is served there. A page no longer public answers no overlay; nothing is copied to it.
+        changedByReview: async (publicationRef) => (await new PostgresPublicReviewRepository(pool).readOverlay(publicationRef))?.changed === true,
+        // Null: the page cannot be read now, and the version waits. A page that lists no point names none.
+        nodeIdsOf: async (publicationRef) => {
+          const page = await publications.readPublicDebate(publicationRef, { withOneCompany: false });
+          return page === null ? null : (page.answer.nodes ?? []).map((node) => node.node_id);
+        }
+      },
+      memory: endGameMemory,
       withPublicationKey: (publicationRef, use) => publications.withPublicationKey(publicationRef, use),
       // Each page copy keeps its dig's counts and the published debate's, read here outside any request (the system login).
       pageCounts: async ({ publicationRef, digRunId }) => {

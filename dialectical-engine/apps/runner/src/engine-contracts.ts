@@ -2,13 +2,16 @@ import { createHash } from "node:crypto";
 import {
   ASK_CLARIFY_SEALED_CONTRACTS, DIG_BRIEF_SEALED_CONTRACTS, DIG_BRIEF_V2_SEALED_CONTRACTS, PUBLIC_CONTRIBUTION_SEALED_CONTRACTS, PUBLIC_DIG_CHECK_SEALED_CONTRACTS, PUBLIC_REPORT_CHECK_SEALED_CONTRACTS, COMPARING_JUDGE_PROMPT_CONTRACT, COMPARING_JUDGE_SOURCES_PROMPT_CONTRACT, POINT_INVESTIGATION_PROMPT_CONTRACT, WEB_STEP_PROMPT_CONTRACTS,
   WEB_DIG_METHOD_SEALED_CONTRACTS, WEB_DIG_SEALED_CONTRACTS, WEB_ON_SUBJECT_SEALED_CONTRACTS, WEB_QUOTE_TRANSLATED_SEALED_CONTRACTS, WEB_PREPICK_SEALED_CONTRACTS, WEB_R22_SEALED_CONTRACTS, WEB_WORDING_V2_SEALED_CONTRACTS, judgeAssignedRootV2PromptContract,
-  judgeSourcesSealedContracts, PANEL_PATH_SEALED_CONTRACTS, PATH_ROOT_V2_SEALED_CONTRACTS
+  judgeSourcesSealedContracts, PANEL_PATH_SEALED_CONTRACTS, PATH_ROOT_V2_SEALED_CONTRACTS, RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS
 } from "@debateai/judgement";
-import { MAP_ENGINE_CONTRACT_NAMES, PATH_GAP_SEALED_CONTRACTS, START_STEP_SEALED_CONTRACTS, mapEnginePromptContracts } from "@debateai/map";
+import {
+  MAP_ENGINE_CONTRACT_NAMES, PATH_GAP_SEALED_CONTRACTS, START_LIST_RESULT_SEALED_CONTRACTS, START_STEP_SEALED_CONTRACTS, mapEnginePromptContracts
+} from "@debateai/map";
 import { promptContractFingerprintText, type PromptContract } from "@debateai/providers";
 import { SYNTHESIZER_LENGTH_READER_SOURCES_PROMPT_CONTRACT, SYNTHESIZER_LENGTH_SOURCES_PROMPT_CONTRACT } from "@debateai/serve";
 import {
-  DIG_RESULT_REPORT_SEALED_CONTRACTS, INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS,
+  DIG_RESULT_REPORT_SEALED_CONTRACTS, END_GAME_SEALED_CONTRACTS, INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, PATH_OUTCOME_RESULT_SEALED_CONTRACTS,
+  PATH_OUTCOME_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS,
   PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS,
   PATH_REWRITE_V3_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, REPORT_DEEPER_SEALED_CONTRACTS, REPORT_GOAL_SEALED_CONTRACTS, REPORT_PLAIN_SEALED_CONTRACTS, REPORT_WRITER_V4_SEALED_CONTRACTS,
   REPORT_GRAPHIC_SEALED_CONTRACTS, REPORT_OVERALL_SEALED_CONTRACTS, REPORT_STORY_V4_SEALED_CONTRACTS
@@ -153,7 +156,19 @@ export function engineSealedContracts(): readonly PromptContract[] {
     ...REPORT_GRAPHIC_SEALED_CONTRACTS,
     // The report's story v4: version 3's words, with a short answer that gives the conclusion alone (the report shows it right above the
     // answer, which has the reasons). Its check stays version 3's; the v3 writer stays sealed, unused.
-    ...REPORT_STORY_V4_SEALED_CONTRACTS
+    ...REPORT_STORY_V4_SEALED_CONTRACTS,
+    // Intent first, part 2 (each path settles one thing; drafted 2026-12-21 in the approved design): in a debate whose person asked to
+    // be given a thing, the start list writers that suggest what must be settled, the path opening and its round-1 attack and support
+    // (20), the dig planner for a path and the two page readers, then a path's answer so far that says what it settles and its check.
+    // Every other debate asks the versions above, unchanged.
+    ...START_LIST_RESULT_SEALED_CONTRACTS,
+    ...RESULT_LEG_SEALED_CONTRACTS,
+    ...WEB_RESULT_SEALED_CONTRACTS,
+    ...PATH_OUTCOME_RESULT_SEALED_CONTRACTS,
+    // The end game, stage 1 (design 2026-12-22 §7, approved word for word): the answer's writer (also after a dig), its check, its attack
+    // and its repair (also after a dig); then the first debate's story, the report's four answers and its check, each the words of the
+    // contract asked today with one paragraph at the end; those contracts stay sealed and are still asked when a debate has no end game.
+    ...END_GAME_SEALED_CONTRACTS
   ]);
 }
 

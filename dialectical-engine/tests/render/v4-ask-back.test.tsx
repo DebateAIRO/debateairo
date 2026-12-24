@@ -6,7 +6,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  warmCrisisCheck, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse,
+  warmCrisisCheck, type StartCheckEvent, type StartCheckRequest, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse,
   type StartListsEvent, type StartListsRequest, type StartMenu, type StartMergeRequest, type StartMergeResponse
 } from "@debateai/contract";
 
@@ -18,7 +18,11 @@ import {
  * be lost (the logo too, in the page); and a started question says so when its entry is opened again. The page, its hooks, the
  * card, the bar, the header and the dialog are the real ones; only the session, the consent, the server, the header's quota
  * and account parts, and the full page load are stood in. Every figure and text is made up.
+ * Intent first (plan 2026-12-21, Task 7): Next posts only the check; "Show me the paths" posts the lists. Back on step 1 with the
+ * words read, the line "Your question is kept…" shows while the reading is checked with no list asked; the old "Your paths are
+ * kept" line is retired, so with a list held no such line shows.
  */
+type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void };
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void };
 type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void };
 type CombineCall = { input: StartCombineRequest; answer: (response: StartCombineResponse) => void };
@@ -29,6 +33,7 @@ const server = vi.hoisted(() => ({
   roomReads: 0,
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
   clarified: [] as string[],
+  checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
   combines: [] as CombineCall[],
@@ -72,6 +77,10 @@ vi.mock("@/lib/api", () => ({
       server.clarified.push(input.question_line);
       return server.clarifyAnswer(input.question_line);
     },
+    startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+      abortable(signal, reject);
+      server.checks.push({ input, onEvent });
+    }),
     startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
       abortable(signal, reject);
       server.lists.push({ input, onEvent });
@@ -95,6 +104,7 @@ import { TopBar } from "../../apps/ui/components/TopBar.js";
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { START_UNDO_MS } from "../../apps/ui/lib/v4/startUndo.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
+import { linkButton, pathCount, pickBox } from "../support/v4-path-picker-dom.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 warmCrisisCheck();
@@ -108,7 +118,10 @@ const BILLING = messages("billing");
 
 const Q = START_FIXTURE_QUESTION;
 const AI = { source: "AI", questions: [{ text: "Which region?", answers: ["The north.", "The south."] }] };
-const KEPT = "Your paths are kept. Press Next to see them.";
+/** The retired line (v4.ask.pathsKept): it never shows any more. */
+const KEPT_OLD = "Your paths are kept. Press Next to see them.";
+/** Task 7 (v4.ask.pathsKeptShow): back on step 1 with the question checked and no list asked yet. */
+const KEPT = "Your question is kept. Press Next, then Show me the paths.";
 const LEAVE = "Leave this page? The paths the AIs suggested will be lost.";
 const STARTED = "This question has started.";
 const OPEN_MAP = "Open its map";
@@ -120,7 +133,10 @@ const room = (over: Record<string, unknown> = {}) => ({
   room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS", start_step: START_STEP, ...over
 });
 
-const CHECK: StartListsEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const CHECK: StartCheckEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const CHECK_DONE: StartCheckEvent = { event: "end", data: { reason: "DONE" } };
+/** The lists stream's first event echoes the check with its own seats. */
+const ECHO: StartListsEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
 const list = (n: number): StartListsEvent => ({ event: "list", data: { list: signedList(n) } });
 const cut = (listsIn: number): StartListsEvent => ({ event: "cut", data: { lists_in: listsIn } });
 
@@ -142,6 +158,7 @@ beforeEach(() => {
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
   server.clarified = [];
+  server.checks = [];
   server.lists = [];
   server.merges = [];
   server.combines = [];
@@ -227,7 +244,6 @@ const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonEleme
 const stepOneBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskQuestion textarea")!;
 const stepTwoBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
 const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const noteText = (): string => host!.querySelector(".v4Undo .v4UndoText")?.textContent ?? "";
 // The shared top bar's wordmark (the redesign's TopBar, which V4Header draws).
 const brand = (): HTMLAnchorElement => host!.querySelector<HTMLAnchorElement>("header.topbar a.brand")!;
@@ -244,6 +260,15 @@ async function toStepTwo(): Promise<HTMLDivElement> {
   return page;
 }
 
+/** Events of the check call (posted at Next). */
+async function emitCheck(...events: StartCheckEvent[]): Promise<void> {
+  await act(async () => { for (const event of events) server.checks.at(-1)!.onEvent(event); });
+  await settle();
+}
+
+const showPathsButton = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".a4ReadShowPaths .a4ReadShowPathsBtn");
+
+/** Events of the lists call (posted by "Show me the paths"). */
 async function emit(...events: StartListsEvent[]): Promise<void> {
   await act(async () => { for (const event of events) server.lists.at(-1)!.onEvent(event); });
   await settle();
@@ -254,8 +279,16 @@ async function answerMerge(menu: StartMenu = NUCLEAR_MENU): Promise<void> {
   await settle();
 }
 
+/** The check passes: step 2 waits at CHECKED, no list asked. */
+async function toChecked(): Promise<void> {
+  await emitCheck(CHECK, CHECK_DONE);
+  expect(showPathsButton()).not.toBeNull();
+}
+
 async function toReady(): Promise<void> {
-  await emit(CHECK, list(1), list(2), cut(2));
+  await toChecked();
+  await click(showPathsButton()!);
+  await emit(ECHO, list(1), list(2), cut(2));
   await answerMerge();
 }
 
@@ -267,10 +300,9 @@ async function type(field: HTMLTextAreaElement, text: string): Promise<void> {
   await settle();
 }
 
-async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
-  const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Remove");
-  await click(remove!);
+/** Untick a path, or tick it again. */
+async function toggle(key: string): Promise<void> {
+  await click(pickBox(key));
 }
 
 /** Whether the browser would ask "Leave site?" now. */
@@ -296,32 +328,57 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
     for (const word of ["Romania", "nuclear", "plants"]) expect(window.location.href).not.toContain(word);
   });
 
-  it("Back: step 1 with the words and 'Your paths are kept'; Next again calls nothing and the card is as it was", async () => {
+  it("Back with a list held: step 1 with the words and no kept line (the old one is retired); Next again calls nothing and the card is as it was", async () => {
     await toStepTwo();
     await toReady();
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     const clarified = server.clarified.length;
     await browserMove("back");
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);
     expect(entry()).toEqual({ step: "ask", words: Q });
     expect(window.location.search).toBe("");
-    expect(host!.textContent).toContain(KEPT);
+    expect(host!.textContent).not.toContain(KEPT_OLD);
+    expect(host!.textContent).not.toContain(KEPT);
+    expect(host!.querySelector(".a4AskPathsKept")).toBeNull();
     await click(nextButton());
     expect(onStepTwo()).toBe(true);
     expect(server.clarified).toHaveLength(clarified);
+    expect(server.checks).toHaveLength(1);
     expect(server.lists).toHaveLength(1);
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
+    expect(showPathsButton()).toBeNull();
     expect(entry()).toEqual({ step: "read", words: Q, tried: TRY });
   });
 
-  it("'Your paths are kept' only while the words are the ones read and a list is held", async () => {
+  it("Back with the question checked and no list asked: step 1 says 'Your question is kept…'; Next again calls nothing and the button is back", async () => {
+    await toStepTwo();
+    await toChecked();
+    const clarified = server.clarified.length;
+    await browserMove("back");
+    expect(onStepTwo()).toBe(false);
+    expect(stepOneBox().value).toBe(Q);
+    const line = host!.querySelector(".a4AskPathsKept")!;
+    expect(line).not.toBeNull();
+    expect(line.textContent).toBe(KEPT);
+    expect(line.getAttribute("role")).toBe("status");
+    expect(host!.textContent).not.toContain(KEPT_OLD);
+    await click(nextButton());
+    expect(onStepTwo()).toBe(true);
+    expect(server.clarified).toHaveLength(clarified);
+    expect(server.checks).toHaveLength(1);
+    expect(server.lists).toHaveLength(0);
+    expect(showPathsButton()).not.toBeNull();
+    expect(entry()).toEqual({ step: "read", words: Q, tried: { id: expect.any(String), at: expect.any(Number) } });
+  });
+
+  it("'Your question is kept' only while the words are the ones read and the question is checked with no list asked", async () => {
     await toStepTwo();
     await browserMove("back");
-    // No list yet.
+    // Not checked yet.
     expect(host!.textContent).not.toContain(KEPT);
     await browserMove("forward");
-    await toReady();
+    await toChecked();
     await browserMove("back");
     expect(host!.textContent).toContain(KEPT);
     await type(stepOneBox(), `${Q} By 2040?`);
@@ -338,22 +395,37 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
     expect(entry()).toEqual({ step: "ask", words: Q });
     await browserMove("forward");
     expect(onStepTwo()).toBe(true);
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
+    expect(server.checks).toHaveLength(1);
     expect(server.lists).toHaveLength(1);
   });
 
-  // (The phone's Options sheet is gone with the redesign: 10-ask.js AskPathsPhone draws the whole start bar in the page, so
-  // "Back with the Options sheet open" has nothing left to close.)
-
-  it("Back with a path's ⋯ menu open closes only the menu", async () => {
+  it("Back with a phone's drawer open closes only the drawer; the next Back leaves step 2", async () => {
+    phoneWidth();
     await toStepTwo();
     await toReady();
-    await click(rows()[0]!.querySelector(".a4StartRowMore")!);
-    expect(host!.querySelector('[role="menu"]')).not.toBeNull();
+    const options = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarOptions")!;
+    await click(options());
+    expect(host!.querySelector(".ap-phoneMore")).not.toBeNull();
     await browserMove("back");
-    expect(host!.querySelector('[role="menu"]')).toBeNull();
+    expect(host!.querySelector(".ap-phoneMore")).toBeNull();
     expect(onStepTwo()).toBe(true);
-    expect(rows()).toHaveLength(5);
+    expect(document.activeElement).toBe(options());
+    expect(pathCount()).toBe(5);
+    expect(entry()).toEqual({ step: "read", words: Q, tried: TRY });
+    await browserMove("back");
+    expect(onStepTwo()).toBe(false);
+  });
+
+  it("Back while a path is being linked ends only the linking", async () => {
+    await toStepTwo();
+    await toReady();
+    await click(linkButton("kp01"));
+    expect(host!.querySelector("[data-pick-prompt]")).not.toBeNull();
+    await browserMove("back");
+    expect(host!.querySelector("[data-pick-prompt]")).toBeNull();
+    expect(onStepTwo()).toBe(true);
+    expect(pathCount()).toBe(5);
     expect(entry()).toEqual({ step: "read", words: Q, tried: TRY });
   });
 
@@ -363,6 +435,7 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);
     expect(server.clarified).toHaveLength(0);
+    expect(server.checks).toHaveLength(0);
     expect(server.lists).toHaveLength(0);
     // The entry is step 1's now, and the address no longer says step 2.
     expect(entry()).toEqual({ step: "ask", words: Q });
@@ -392,10 +465,10 @@ describe("leaving (read-f2, choose-f2; answer Q2: only when something would be l
     expect(asksBeforeLeaving()).toBe(true);
   });
 
-  it("after a REMOVE", async () => {
+  it("after a path is unticked", async () => {
     await toStepTwo();
     await toReady();
-    await removePath(5);
+    await toggle("kp05");
     expect(asksBeforeLeaving()).toBe(true);
   });
 
@@ -403,14 +476,14 @@ describe("leaving (read-f2, choose-f2; answer Q2: only when something would be l
     withBar = true;
     await toStepTwo();
     await toReady();
-    await removePath(5);
+    await toggle("kp05");
     await click(brand());
     expect(brandClicks().at(-1)?.prevented).toBe(true);
     expect(leaveDialog()?.textContent).toContain(LEAVE);
     await click(buttonNamed(CATALOG["v4.suggest.leaveStay"]!)!);
     expect(leaveDialog()).toBeNull();
     expect(onStepTwo()).toBe(true);
-    expect(rows()).toHaveLength(4);
+    expect(pathCount()).toBe(4);
     expect(loads).toEqual([]);
     await click(brand());
     await click(buttonNamed(CATALOG["v4.suggest.leaveGo"]!)!);
@@ -451,7 +524,7 @@ describe("Back during Start's Undo window and a started question", () => {
     await browserMove("back");
     expect(onStepTwo()).toBe(true);
     expect(stepTwoBox().value).toBe(Q);
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     expect(entry()).toEqual({ step: "read", words: Q, tried: TRY });
     expect(window.location.search).toBe("?step=2");
     expect(host!.textContent).toContain(CANCELLED);

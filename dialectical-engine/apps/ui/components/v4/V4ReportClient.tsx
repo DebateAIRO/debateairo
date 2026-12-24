@@ -21,6 +21,7 @@ import { CitedText } from "@/components/v4/V4CitedText";
 import { V4OtherPages, V4SearchNote, V4SourceList, V4WebNoteLine } from "@/components/v4/V4Sources";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { contractClient, isNotFound } from "@/lib/contractClient";
+import { pageFetch } from "@/lib/pageAccount";
 import { focusIsLost } from "@/lib/focusGuard";
 import { isLocale } from "@/lib/i18n/locales";
 import { questionLocale } from "@/lib/i18n/questionLocale";
@@ -42,6 +43,8 @@ import {
 } from "@/lib/v4/load";
 import { useOneCompanyFollow } from "@/lib/v4/oneCompanyFollow";
 import { buildV4Map } from "@/lib/v4/mapModel";
+import { v4EndGameOf } from "@/lib/v4/endGameModel";
+import { V4EndGameCard, V4EndGameDetails } from "@/components/v4/V4EndGame";
 import {
   mainAnswerOneCompany, mainAnswerVersionAt, oneCompanyReportPaths, oneCompanyWord, wordsOfMap, wordsOfReportPaths
 } from "@/lib/v4/trust";
@@ -700,7 +703,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
     setPdfCheck("CHECKING");
     if (current === null || pdfHref === null) return;
     let active = true;
-    Promise.resolve().then(() => fetch(pdfHref, { method: "HEAD", credentials: "same-origin" })).then(
+    Promise.resolve().then(() => pageFetch(pdfHref, { method: "HEAD", credentials: "same-origin" })).then(
       (response) => { if (active) setPdfCheck(response.status === 404 ? "REFUSED" : "OFFERED"); },
       () => { if (active) setPdfCheck("OFFERED"); }
     );
@@ -805,7 +808,8 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   const firstIds = firstFolded ? "rp-f-" : "rp-";
   const first = (
     <FirstAnswer map={map} level={level} locale={locale} catalog={catalog} language={language} ids={firstIds} folded={firstFolded} mapHref={mapHref}
-      digs={digs} digsReady={digsReady} storyPending={storyPending} retrying={retrying} />
+      digs={digs} digsReady={digsReady} storyPending={storyPending} retrying={retrying}
+      warn={load.answer.advice_line === true || load.answer.end_game?.harm === true} />
   );
   const question = (
     <>
@@ -1066,7 +1070,7 @@ function firstAnswerToc(map: V4Map, level: ReadingLevel, digs: readonly ReportDi
  * The first debate's own answer and parts: open before any report exists, behind a closed row once one does (report-f3).
  * `ids` keeps the sections' ids apart from the report's when it sits in that row.
  */
-function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHref, digs, digsReady, storyPending, retrying }: Readonly<{
+function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHref, digs, digsReady, storyPending, retrying, warn }: Readonly<{
   map: V4Map;
   level: ReadingLevel;
   locale: string;
@@ -1080,6 +1084,8 @@ function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHr
   digsReady: boolean;
   storyPending: boolean;
   retrying: boolean;
+  /** The question asked for a thing on a subject that could harm: the line that the answer is no professional advice stands above it. */
+  warn: boolean;
 }>) {
   const ai = aiProps(language);
   // report-f19: "How sure we are" at every reading level.
@@ -1110,6 +1116,7 @@ function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHr
             <h3 className="sr">{t(catalog, "v4.report.answerHeading")}</h3>
           </>
         )}
+        {warn ? <p className="m4ResultWarn rp-wide" data-advice-line="">{t(catalog, "v4.result.notAdvice")}</p> : null}
         {map.headline !== null ? <p className="q big rp-hl rp-wide" {...ai}>{map.headline}</p> : null}
         <div className="rp-text rp-col">
           {map.summary !== null ? <p {...ai}>{map.summary}</p> : null}
@@ -2028,16 +2035,31 @@ function VersionPaths({ paths, isCurrent, mapHref, language, catalog, publicWord
   );
 }
 
+/** Where the parts under the thing the person asked for stand on the page. */
+const END_GAME_IDS = { open: "rp-could-change", why: "rp-why", aside: "rp-aside" } as const;
+
 /** The sections of a finished version as the side column lists them (only those it has). */
 export function versionToc(version: FinishedReportVersion, catalog: MessageCatalog): readonly TocItem[] {
   const items: TocItem[] = [{ id: "rp-answer", label: t(catalog, "v4.investigation.heading.answer") }];
   const story = version.story;
+  const game = version.end_game;
+  // Where the thing the person asked for is the answer, the paths stand before the story; what stands under it is listed too.
+  const pathsItem: TocItem[] = version.paths !== undefined && version.paths.length > 0 ? [{ id: "rp-paths", label: t(catalog, "v4.investigation.heading.paths") }] : [];
+  if (game !== undefined) {
+    if (!("corrected" in game)) {
+      if (game.open.length > 0) items.push({ id: END_GAME_IDS.open, label: t(catalog, "v4.endGame.couldChange") });
+      items.push({ id: END_GAME_IDS.why, label: t(catalog, "v4.endGame.why") });
+      if (game.set_aside.length > 0) items.push({ id: END_GAME_IDS.aside, label: t(catalog, "v4.endGame.setAside") });
+    }
+    items.push(...pathsItem);
+    if (story !== null) items.push({ id: "rp-story", label: t(catalog, "v4.report.fullStoryHeading") });
+  }
   if (story !== null) {
     items.push({ id: "rp-change", label: t(catalog, "v4.investigation.heading.wouldChange") });
     if (story.how_it_went.length > 0) items.push({ id: "rp-went", label: t(catalog, "v4.investigation.heading.howItWent") });
     if (story.still_open.length > 0) items.push({ id: "rp-open", label: t(catalog, "v4.investigation.heading.stillOpen") });
   }
-  if (version.paths !== undefined && version.paths.length > 0) items.push({ id: "rp-paths", label: t(catalog, "v4.investigation.heading.paths") });
+  if (game === undefined) items.push(...pathsItem);
   if (version.sources.length > 0) items.push({ id: "rp-sources", label: t(catalog, "v4.investigation.heading.sources") });
   items.push({ id: "rp-checked", label: t(catalog, "v4.report.checkedHeading") });
   return items;
@@ -2055,6 +2077,11 @@ function versionCounts(version: FinishedReportVersion): Readonly<{ counts: Trust
  * PDF prints it). The cover: the question, which version this is and when it was written (on paper too, never today's date,
  * report-f13), the short answer large, how sure, the shades' words, Free's web line and the shortened line. Then the answer's
  * text, what would change it, how the investigation went, what is still open, the paths and the sources.
+ * When the person asked for a thing, that thing is the answer: the cover holds it whole in the short answer's place, then what could still
+ * change it, why this version (with the report's own text), what was set aside, the paths, the story and the sources, the debate page's
+ * order. One the team corrected (a public debate's report) shows their plain lines and keeps the report's own text under its heading. A
+ * version with neither, but the line that its answer is no professional advice, is as above with that line over its answer. Each version is
+ * drawn by what it holds itself: one read can hold a full one beside a corrected one.
  */
 export function ReportVersion({ version: given, isCurrent, webNote, question, mapHref, locale, language, catalog, after, actions, versions = null,
   totals = null, byline = null, publicWords, oneCompany = false, answerOneCompany = false }: Readonly<{
@@ -2102,6 +2129,30 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   const answerWord = answerOneCompany ? oneCompanyWord(stored) : stored;
   const quiet = answerOneCompany && answerWord === null;
   const footed = sure !== null || webNote === "FREE" || version.shortened || oneCompany || answerOneCompany;
+  const game = v4EndGameOf(version.end_game, language ?? undefined, catalog);
+  const storyNotChecked = story !== null && version.story_not_checked === true
+    // Migration 0259: a story served with no check, its checker never asked; our own words, so not marked as AI text.
+    ? <p className="sm t2" data-report-story-not-checked="">{t(catalog, "v4.story.notChecked")}</p> : null;
+  const ownText = (
+    <>
+      {version.answer.segments.map((segment, at) => <p key={at} {...ai}>{segment}</p>)}
+      {/* Migration 0260: an answer served with no check says so in place of the reservation line; our own words. */}
+      {version.answer_not_checked === true ? <p className="sm t2" data-report-answer-not-checked="">{t(catalog, "v4.answer.notChecked")}</p>
+        : version.state === "READY_WITH_RESERVATION" ? <p className="sm t2">{t(catalog, "v4.story.reservation")}</p> : null}
+    </>
+  );
+  /** The report's own text under its heading; under the thing asked for it stands with "Why this version" instead. */
+  const answerText = (
+    <section className="rp-row rp-ch" aria-labelledby="rp-whole-h" data-report-answer-text="">
+      <Head as="h3" icon="tick" kind="done" title={t(catalog, "v4.report.answerHeading")} id="rp-whole-h" />
+      <div className="rp-text">{ownText}</div>
+    </section>
+  );
+  /* Keyed by the version (the review session's ruling): a fold opened on one version is closed again on the next one pressed. */
+  const pathsPart = (
+    <VersionPaths key={version.report_version} paths={version.paths} isCurrent={isCurrent} mapHref={mapHref} language={language} catalog={catalog}
+      publicWords={publicWords} oneCompany={oneCompany} />
+  );
   return (
     <div className="rp-version" data-report-version-body="" data-version={version.report_version}>
       <div className="rp-open rise">
@@ -2114,15 +2165,17 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
               </p>
               {byline}
             </div>
+            {game === null && version.advice_line === true ? <p className="m4ResultWarn" data-advice-line="">{t(catalog, "v4.result.notAdvice")}</p> : null}
             <div>
               <h2 className="sr" id="rp-answer-h">{t(catalog, "v4.investigation.heading.answer")}</h2>
-              {story !== null
+              {/* The thing asked for, as a light card (22-report.css) so its page colours stay readable on the dark cover: whole, never folded. */}
+              {game !== null
+                ? <V4EndGameCard game={game} catalog={catalog} locale={locale} howSure={null} folded={false} updatedAfterDig={false} whole />
+                : story !== null
                 ? <p className="rp-covH" {...ai}>{story.short_answer}</p>
                 // N14 (approved): no story this time; the report's whole answer stands in.
                 : <p className="rp-covNote" role="status" data-report-no-story="">{t(catalog, "v4.investigation.noStory")}</p>}
-              {/* Migration 0259: a story served with no check, its checker never asked; our own words, so not marked as AI text. */}
-              {story !== null && version.story_not_checked === true
-                ? <p className="sm t2" data-report-story-not-checked="">{t(catalog, "v4.story.notChecked")}</p> : null}
+              {game !== null ? null : storyNotChecked}
               {totals}
             </div>
             {actions}
@@ -2146,18 +2199,22 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
           </div>
         </section>
         {versions}
-        <section className="rp-row rp-ch" aria-labelledby="rp-whole-h" data-report-answer-text="">
-          <Head as="h3" icon="tick" kind="done" title={t(catalog, "v4.report.answerHeading")} id="rp-whole-h" />
-          <div className="rp-text">
-            {version.answer.segments.map((segment, at) => <p key={at} {...ai}>{segment}</p>)}
-            {/* Migration 0260: an answer served with no check says so in place of the reservation line; our own words. */}
-            {version.answer_not_checked === true ? <p className="sm t2" data-report-answer-not-checked="">{t(catalog, "v4.answer.notChecked")}</p>
-              : version.state === "READY_WITH_RESERVATION" ? <p className="sm t2">{t(catalog, "v4.story.reservation")}</p> : null}
+        {game === null || (game.corrected?.details.length ?? 1) === 0 ? null : (
+          <div className="rp-ch rp-endGame">
+            <V4EndGameDetails game={game} catalog={catalog} sectionIds={END_GAME_IDS} whyMore={<div className="stack g8" data-report-answer-text="">{ownText}</div>} />
           </div>
-        </section>
+        )}
+        {game !== null && game.corrected === null ? null : answerText}
       </div>
+      {game === null ? null : pathsPart}
       {story !== null ? (
         <>
+          {/* Under the thing asked for, the debate's story is read after the paths; it opens with its short answer. */}
+          {game === null ? null : (
+            <Row id="rp-story" icon="doc" title={t(catalog, "v4.report.fullStoryHeading")}>
+              <div className="rp-text"><p {...ai}>{story.short_answer}</p>{storyNotChecked}</div>
+            </Row>
+          )}
           <Hinge id="rp-change" title={t(catalog, "v4.investigation.heading.wouldChange")} text={story.what_would_change} language={language} />
           {story.how_it_went.length > 0 ? (
             <Row id="rp-went" icon="clock" title={t(catalog, "v4.investigation.heading.howItWent")}>
@@ -2175,9 +2232,7 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
           ) : null}
         </>
       ) : null}
-      {/* Keyed by the version (the review session's ruling): a fold opened on one version is closed again on the next one pressed. */}
-      <VersionPaths key={version.report_version} paths={version.paths} isCurrent={isCurrent} mapHref={mapHref} language={language} catalog={catalog}
-        publicWords={publicWords} oneCompany={oneCompany} />
+      {game === null ? pathsPart : null}
       {version.sources.length > 0 ? (
         <Part id="rp-sources" title={t(catalog, "v4.investigation.heading.sources")}>
           <ul className="cards three" data-report-sources="">

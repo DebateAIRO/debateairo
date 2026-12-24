@@ -4715,6 +4715,58 @@
         "EXECUTE ON FUNCTION identity.start_waiting_run_in_release(uuid,timestamptz,text,bigint)",
         "EXECUTE ON FUNCTION identity.read_waiting_dig(uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_runtime",
+      "source": "migrations/0280_path_result.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.record_path_result_part(uuid,text,jsonb,bytea)",
+        "EXECUTE ON FUNCTION core.read_path_result_parts(uuid,text)",
+        "EXECUTE ON FUNCTION core.read_end_game_turn(uuid)",
+        "EXECUTE ON FUNCTION core.run_has_end_game(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_runtime",
+      "source": "migrations/0281_public_debate_result.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.record_public_debate_result(uuid,uuid,jsonb,jsonb)",
+        "EXECUTE ON FUNCTION identity.read_public_debate_result(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0281_public_debate_result.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.record_public_debate_result_update(uuid,uuid,jsonb)",
+        "EXECUTE ON FUNCTION identity.purge_public_debate_results(integer)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0282_right_now_counts.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.right_now_measure(timestamptz,jsonb,text,timestamptz,integer)",
+        "EXECUTE ON FUNCTION core.right_now_usual(timestamptz,jsonb,integer)",
+        "EXECUTE ON FUNCTION core.right_now_record(timestamptz,jsonb)",
+        "EXECUTE ON FUNCTION core.right_now_mail_step(text,text,text,date,timestamptz)",
+        "EXECUTE ON FUNCTION core.right_now_retire(timestamptz)",
+        "EXECUTE ON FUNCTION core.right_now_read_internal(timestamptz,timestamptz)"
+      ]
+    },
+    {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0282_right_now_counts.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.right_now_read_internal(timestamptz,timestamptz)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0282_right_now_counts.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.read_right_now(jsonb,text,timestamptz)"
+      ]
     }
   ],
   "privilegeRevocations": [

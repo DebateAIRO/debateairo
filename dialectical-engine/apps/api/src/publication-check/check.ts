@@ -57,7 +57,14 @@ export interface PublicationJudgePort {
 export type PublicationRefusalGround = PublicationRefusalStatement["ground"];
 export type PublicationCheckResult = { outcome: "ALLOW" }
   | { outcome: "BLOCK" | "UNSURE"; statement: PublicationRefusalStatement }
-  | { outcome: "UNAVAILABLE"; cause: JudgeFailureCause };
+  /** `not_asked`: no judge was called at all (the sweeps' waits and turns, public-tree.ts); the cause then says nothing of this text.
+   *  `out_of_time`: the check's time ran out on one of its calls, and `cause` names another call's earlier failure. */
+  | { outcome: "UNAVAILABLE"; cause: JudgeFailureCause; not_asked?: true; out_of_time?: true;
+      /** The debate was deleted while it was checked: the check stopped, and nothing about it is kept, told or tried again. */
+      debate_gone?: true };
+/** Whether a check really ran out of time on the text it was given: it was asked, and its time was up on at least one of its calls. */
+export const ranOutOfTime = (result: PublicationCheckResult): boolean =>
+  result.outcome === "UNAVAILABLE" && (result.cause === "JUDGE_DEADLINE" || result.out_of_time === true) && result.not_asked !== true;
 export interface PublicationCheckRecord {
   readonly run_id: string;
   readonly attempted_at: Date;
@@ -101,7 +108,25 @@ type JudgeOptions = {
    * site's checks leave it out.
    */
   secondSend?: boolean;
+  /**
+   * Asked before every call, the first ones, the second sends and the backups alike, and once more before the check answers: false (the
+   * debate was deleted meanwhile) and no further call leaves. What was sent already is waited for and counted; a call not sent costs nothing.
+   * When it cannot be read, that call is not sent either and counts as one that could not be made.
+   */
+  mayStillSend?: () => Promise<boolean>;
 };
+
+/** What `ask` answers; UNREAD when it fails or when the check's time runs out first. */
+export async function askedInTime(signal: AbortSignal, ask: () => Promise<boolean>): Promise<boolean | "UNREAD"> {
+  if (signal.aborted) return "UNREAD";
+  let onAbort = () => {};
+  const timeUp = new Promise<"UNREAD">(resolve => {
+    onAbort = () => resolve("UNREAD");
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try { return await Promise.race([(async () => await ask())().catch(() => "UNREAD" as const), timeUp]); }
+  finally { signal.removeEventListener("abort", onAbort); }
+}
 
 /**
  * FIX-HS2-t-r1 (TEST rehearsal 2): every judge call of an attempt runs in ONE wave, up to this bound. With one part
@@ -189,13 +214,25 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
   // The AI whose readable answer each call holds.
   const answeredBy: (PublicationJudgePort | undefined)[] = new Array(calls.length);
   let judgeCallCount = 0;
+  // The debate was deleted: asked no more, and no other call is tried.
+  let gone = false;
+  const mayStillSend = async (): Promise<boolean> => {
+    if (gone || options.mayStillSend === undefined) return !gone;
+    const stays = await askedInTime(signal, options.mayStillSend);
+    if (stays === false) gone = true;
+    return stays === true;
+  };
   const usage: { input_tokens?: number; output_tokens?: number; cost_usd?: number } = {};
   const add = (key: keyof typeof usage, value: number | undefined) => { if (value !== undefined) usage[key] = (usage[key] ?? 0) + value; };
-  const report = (event: string, code: JudgeFailureCause): void => {
+  const report = (event: string, code: JudgeFailureCause | "PRIVATE_CONTENT_ERASED"): void => {
     try { options.report?.({ event, code }); } catch { /* A failing log sink never fails a check. */ }
   };
   async function send(index: number, by: PublicationJudgePort): Promise<void> {
     const call = calls[index]!;
+    if (!await mayStillSend()) {
+      results[index] ??= { ok: false, cause: signal.aborted ? "JUDGE_DEADLINE" : "JUDGE_TRANSPORT_FAILED" };
+      return;
+    }
     refused.delete(index);
     noBackup.delete(index);
     slotsFull.delete(index);
@@ -242,11 +279,11 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
   if (options.secondSend !== false && firstWave.outcome === "UNAVAILABLE" && !signal.aborted && failed.length > 0 && failed.every(index => {
     const result = results[index]!;
     return !result.ok && JUDGE_FAILURES_SENT_AGAIN.has(result.cause) && !refused.has(index);
-  })) {
+  }) && await mayStillSend()) {
     const again = failed.filter(index => !(backups.length > 0 && slotsFull.has(index)));
     if (again.length > 0) {
       await wave(again, judge);
-      report(combineJudgeCalls(results).outcome !== "UNAVAILABLE" ? "api.publication_check.second_try_answered"
+      if (!gone) report(combineJudgeCalls(results).outcome !== "UNAVAILABLE" ? "api.publication_check.second_try_answered"
         : "api.publication_check.second_try_failed", firstWave.cause!);
     }
   }
@@ -256,10 +293,16 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
   const beforeBackups = combineJudgeCalls(results);
   let answeredByBackup: number | null = null;
   for (const [position, backup] of backups.entries()) {
-    if (!backupMayAnswer(results, noBackup, signal)) break;
+    if (!backupMayAnswer(results, noBackup, signal) || !await mayStillSend()) break;
     asked.push(backup);
     await wave(failedCalls(), backup);
     if (combineJudgeCalls(results).outcome !== "UNAVAILABLE") { answeredByBackup = position; break; }
+  }
+  // Asked once more: calls that were already on their way when the debate was deleted decide nothing about it.
+  await mayStillSend();
+  if (gone) {
+    report("api.publication_check.stopped", "PRIVATE_CONTENT_ERASED");
+    return { result: { outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED", debate_gone: true }, rules: [], partKinds: [], ground: null, judgeCallCount, usage, judges: asked };
   }
   if (asked.length > 1) {
     report(answeredByBackup === 0 ? "api.publication_check.first_backup_answered" : answeredByBackup === 1
@@ -273,7 +316,9 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
     return { result: { outcome: "ALLOW" }, rules: [], partKinds: [], ground: null, judgeCallCount, usage, judges: judgesOf(calls.map((_call, index) => index)) };
   }
   if (combined.outcome === "UNAVAILABLE") {
-    return { result: { outcome: "UNAVAILABLE", cause: combined.cause! }, rules: [], partKinds: [], ground: null, judgeCallCount, usage, judges: asked };
+    // The record keeps the first failed call's cause; a call that ran out of time beside it is told apart (`ranOutOfTime`).
+    const outOfTime = combined.cause !== "JUDGE_DEADLINE" && results.some(result => !result.ok && result.cause === "JUDGE_DEADLINE");
+    return { result: { outcome: "UNAVAILABLE", cause: combined.cause!, ...(outOfTime ? { out_of_time: true as const } : {}) }, rules: [], partKinds: [], ground: null, judgeCallCount, usage, judges: asked };
   }
   // Every part any call refused or doubted is told, each with what it was refused or doubted for. A call that named no part
   // stands for its own fields (one part kind per call), never for the parts the other calls carried. The personal-details rule's
@@ -317,15 +362,20 @@ export function createPublicationContentCheck(deps: {
   backups?: readonly PublicationJudgePort[];
   /** Where the check says it sent calls a second time, or to a backup, and how that ended (judgeParts). */
   report?: (line: Readonly<{ event: string; code: string }>) => void;
+  /** Whether this debate or dig still has its private content (judgeParts): not once its person deleted it. */
+  mayStillSend?: (runId: string) => Promise<boolean>;
   /** The first-run measure: what the judges reported using on this check. A failure here is no reason to fail the check. */
   recordUsage?: (row: Readonly<{ subject_id: string; attempted_at: Date; judge_call_count: number; input_tokens: number | null; output_tokens: number | null; cost_usd: number | null }>) => Promise<void>;
 }): PublicationContentCheck {
   return { async check({ runId, snapshot }) {
     const attemptedAt = deps.clock(), judge = configuredJudge(deps.judge());
-    const judged = await judgeParts({ ...deps, judge }, extractCheckedText(snapshot));
+    const { mayStillSend, ...options } = deps;
+    const judged = await judgeParts({ ...options, judge, ...(mayStillSend === undefined ? {} : { mayStillSend: () => mayStillSend(runId) }) },
+      extractCheckedText(snapshot));
+    const gone = judged.result.outcome === "UNAVAILABLE" && judged.result.debate_gone === true;
     // The record names the AIs the result rests on (JudgedParts.judges); with the first AI alone, its own identifiers.
     const named = judgeIdentifiersOf(judged.judges);
-    await deps.recorder.record({
+    if (!gone) await deps.recorder.record({
       run_id: runId, attempted_at: attemptedAt, outcome: judged.result.outcome,
       failure_cause: judged.result.outcome === "UNAVAILABLE" ? judged.result.cause : null,
       rules: judged.rules, part_kinds: judged.partKinds, ground: judged.ground,
