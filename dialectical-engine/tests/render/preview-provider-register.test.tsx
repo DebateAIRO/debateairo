@@ -505,13 +505,14 @@ describe("the AI jobs stand once, in the box above the list, and beside no compa
 });
 
 describe("a company is named in its own entry only, and in the dated list of changes", () => {
-  const COMPANIES = [ANTHROPIC_PREVIEW_PROVIDER, DEEPINFRA_PROVIDER, AMAZON_BEDROCK_PROVIDER, NANOGPT_PROVIDER, OPENAI_PROVIDER, PERPLEXITY_PROVIDER];
+  // The entries the page draws. NanoGPT's and Amazon's are left out: the site asks neither (COMPANIES_NOT_SERVING_US), so nobody sees theirs.
+  const COMPANIES = legalRegister(null);
 
   it.each(locales)("%s: the words around the entries name none, and no entry names another company or a model", (locale) => {
-    const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalogOf(locale)} locale="en" entries={legalRegister(["anthropic", "deepinfra", "amazon", "nanogpt", "openai"])} />);
+    const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalogOf(locale)} locale="en" entries={COMPANIES} />);
     const page = html.slice(0, html.indexOf('class="lg-changes"'));
     const sections = page.split('class="lg-prov"');
-    expect(sections).toHaveLength(COMPANIES.length + 2);
+    expect(sections).toHaveLength(COMPANIES.length + 1);
     const around = [sections[0]!, ...[...page.matchAll(/<h2[^>]*>[\s\S]*?<\/h2>/gu)].map(([title]) => title)].join(" ");
     for (const { key, provider } of COMPANIES) {
       expect(around, provider).not.toContain(provider);
@@ -519,7 +520,7 @@ describe("a company is named in its own entry only, and in the dated list of cha
         if (!section.includes(`data-provider="${key}"`)) expect(section, provider).not.toContain(provider);
       }
     }
-    for (const model of [...MODEL_NAMES, "GPT-", "Haiku"]) expect(page, model).not.toContain(model);
+    for (const model of [...MODEL_NAMES, "GPT", "Haiku"]) expect(page, model).not.toContain(model);
   });
 });
 
