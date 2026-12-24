@@ -197,7 +197,7 @@ describe("the version that can go public", () => {
     expect([scene.presses, dialog(), flat(opener())]).toEqual([0, null, words("title")]);
   });
 
-  it.each(["PASSWORD_RESET", "ACCOUNT_RECOVERED", "PASSKEY_REMOVED", "ACCOUNT_LOCKED", "ACCOUNT_CLOSING", "NOT_CHECKED"])(
+  it.each(["PASSWORD_RESET", "ACCOUNT_RECOVERED", "PASSKEY_REMOVED", "ACCOUNT_LOCKED", "ACCOUNT_CLOSING", "NOT_CHECKED", "TEAM_REFUSED"])(
     "a request that stopped (%s) says why beside the version, which stays on offer; a press is for the version, after the warning and the security check", async (reason) => {
       for (const state of ["OFFERED", "ACCEPTED"]) {
         Object.assign(scene, { cleaned: { ...READY, state }, kept: { state: "ENDED", reason }, pressedFor: [], presses: 0 });

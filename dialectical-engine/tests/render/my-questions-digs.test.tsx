@@ -32,6 +32,8 @@ const pickOn = (text: string) => digQuestion({ kind: "picks", path, picks: [{ ki
 
 const reads = vi.hoisted(() => ({ index: null as unknown, links: {} as Record<string, string> }));
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   COOKIE_SESSION_MARKER: "cookie-session",
   validateSession: async () => undefined,
   contractClient: {

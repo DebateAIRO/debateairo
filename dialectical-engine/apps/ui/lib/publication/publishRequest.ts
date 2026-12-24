@@ -106,22 +106,21 @@ export function openRequestWords(state: PublishRequestState, catalog: MessageCat
       const minutes = state.next_try_at === null ? 0 : Math.ceil((Date.parse(state.next_try_at) - now) / 60_000);
       return { mark, line: minutes > 1 ? t(catalog, "v4.publishRequest.busyFor", { minutes: String(minutes) }) : t(catalog, "v4.publishRequest.busy") };
     }
-    case "WAITING_FOR_SITE": return { mark, line: null };
+    case "WAITING_FOR_SITE": return { mark, line: t(catalog, "v4.publishRequest.siteTrouble") };
     case "NEEDS_TEAM": return { mark, line: t(catalog, "v4.publishRequest.marked") };
     case "WITH_TEAM": return { mark, line: t(catalog, "v4.publishRequest.withTeamLine") };
     default: return null;
   }
 }
 
-const ENDED_WORDS = ["ANSWER_CHANGED", "NOT_CHECKED", "PASSKEY_REMOVED", "PASSWORD_RESET", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING",
+const ENDED_WORDS = ["TEAM_REFUSED", "ANSWER_CHANGED", "NOT_CHECKED", "PASSKEY_REMOVED", "PASSWORD_RESET", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING",
   "ACCOUNT_LOCKED", "NOT_ALLOWED", "DELETED"] as const;
-const BESIDE_THE_VERSION: readonly string[] = ["NOT_CHECKED", "PEN_NAME_CHANGED", "PASSKEY_REMOVED", "PASSWORD_RESET", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING",
-  "ACCOUNT_LOCKED"];
 /**
- * Whether the latest one, though a version waits for the person, ended for something that the version does not say: it is said beside it. The
- * version stays on offer, because publishing it takes a new press and the security check whatever stopped the last one.
+ * Whether the latest one, though a version waits for the person, ended for something that the version does not say: anything but the refusal
+ * that the version answers. It is said beside it, and the version stays on offer, because publishing it takes a new press and the security
+ * check whatever stopped the last one.
  */
-export const endedBesideTheVersion = (state: PublishRequestState | null): boolean => state?.state === "ENDED" && BESIDE_THE_VERSION.includes(state.reason);
+export const endedBesideTheVersion = (state: PublishRequestState | null): boolean => state?.state === "ENDED" && state.reason !== "REFUSED";
 /** Why the latest one ended without publishing, in the sentences there are; null where there is none, so nothing untrue is said. */
 export function endedRequestWords(state: PublishRequestState | null, catalog: MessageCatalog, penName: string | null): string | null {
   if (state?.state !== "ENDED") return null;

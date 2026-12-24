@@ -464,10 +464,10 @@ describe("a debate whose answer is the thing asked for (the end game): what each
     expect(v4FailedWritingPaths({ ...run, state: "RUNNING", terminal_reason: null })).toBeNull();
     const { branches: _branches, ...bare } = run;
     expect(v4FailedWritingPaths(bare)).toBeNull();
-    // Only one company's AIs took part: no path says "Sure", as on its map.
+    // Only one company's AIs took part: a path that would say "Sure" says no word, as on its map.
     const oneCompany = v4FailedWritingPaths({ ...run, one_company: true })!;
     expect(paths.map((path) => path.trust)).toContain("SURE_FOR_CASE");
-    expect(oneCompany.map((path) => path.trust)).toEqual(paths.map(() => "STILL_ARGUED"));
+    expect(oneCompany.map((path) => path.trust)).toEqual(paths.map((path) => path.trust === "SURE_FOR_CASE" ? null : path.trust));
     expect(oneCompany[0]!.branch!.decides).toEqual(paths[0]!.branch!.decides);
     // The map itself still draws nothing for a failed run.
     expect(buildV4RunMap({ runId: "r", run })).toBeNull();

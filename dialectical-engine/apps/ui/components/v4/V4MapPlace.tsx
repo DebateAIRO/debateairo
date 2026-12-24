@@ -137,7 +137,7 @@ export function V4WhereBar(props: Readonly<{
             <span className="mp-miniBars m4MiniBars" aria-hidden="true">
               {shown.map((path) => (
                 <span key={path.id} className={`mp-miniBar m4MiniBar${here?.id === path.id ? " on m4MiniHere" : ""}`}>
-                  <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} {...(path.oneCompany === true ? { oneCompany: true } : {})} />
+                  <V4TrustBar counts={path.counts} unchecked={path.unchecked} sameCompanyAgreed={path.sameCompanyAgreed} catalog={catalog} {...(path.oneCompany === true ? { oneCompany: true } : {})} />
                 </span>
               ))}
               {map.paths.length > MINIMAP_MAX ? <span className="sm b m4MiniMore">+</span> : null}
@@ -184,7 +184,7 @@ export function V4PathList(props: Readonly<{
                   <TitleText title={pathTitle(path, catalog, 60)} catalog={catalog} />
                   {star ? <span className="sr">{t(catalog, "v4.map.starHint")}</span> : null}
                 </span>
-                <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} {...(path.oneCompany === true ? { oneCompany: true } : {})} />
+                <V4TrustBar counts={path.counts} unchecked={path.unchecked} sameCompanyAgreed={path.sameCompanyAgreed} catalog={catalog} {...(path.oneCompany === true ? { oneCompany: true } : {})} />
                 <span className="mp-cFoot"><TrustWordTag path={path} catalog={catalog} /><CardGo /></span>
               </button>
             </li>

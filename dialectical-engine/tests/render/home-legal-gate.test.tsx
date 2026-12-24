@@ -44,7 +44,7 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./stubs/next-navigation.js")>()),
-  useRouter: () => ({ push: vi.fn() })
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() })
 }));
 vi.mock("@/components/support/SupportWidget", () => ({ SupportWidget: () => null }));
 

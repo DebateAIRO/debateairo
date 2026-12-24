@@ -895,6 +895,8 @@ describe("hate-speech S02 publish path", () => {
         "apps/api/src/publications.ts",
         // A kept Make public: its try runs the same check, and its sweep keeps the key of the copy that passed.
         "apps/api/src/publish-request-try.ts",
+        // The type of what a refusal names, which the sweep writes down; it calls nothing of the check.
+        "apps/api/src/publish-request.ts",
         "apps/api/src/question-check/compose.ts",
         "apps/api/src/question-check/transport.ts",
         "apps/api/src/question-check/verdict.ts",

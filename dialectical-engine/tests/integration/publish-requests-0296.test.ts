@@ -383,6 +383,93 @@ describe("0296: the press is kept, and the site finishes it", () => {
   }, 180_000);
 });
 
+describe("0296: a copy the check said no to is not asked about again", () => {
+  /** The same debate with one word more in its question: another copy. */
+  const reworded = (run: Run, word: string): Run => {
+    const changed = { ...run, answer: { ...run.answer, question_line: `${run.answer.question_line} ${word}` } };
+    runs.set(run.runId, changed);
+    return changed;
+  };
+  const refusalsOf = async (run: Run): Promise<number> => (await database.pool.query<{ n: number }>(
+    "SELECT count(*)::int AS n FROM identity.publish_refusal WHERE run_id=$1", [run.runId])).rows[0]!.n;
+  /** Presses and lets the sweep try once, with AIs that would answer so. */
+  const pressed = async (run: Run, steps: Readonly<Record<string, JudgeStubStep>>, input: SweepInput = {}) => {
+    runs.set(run.runId, run);
+    expect(await press(run)).toBe("ASKED");
+    return sweep(steps, { only: run.runId, ...input });
+  };
+  const REFUSED_AT_ONCE = { outcomes: ["ENDED REFUSED"], judgeCalls: 0 };
+
+  it("the same text pressed again is refused at once with the same reasons, however often, though every AI would allow it now or none answers", async () => {
+    const run = await askedRun("same-text");
+    expect(await pressed(run, BLOCK)).toEqual({ outcomes: ["ENDED REFUSED"], judgeCalls: PARTS });
+    const first = await told(run);
+    expect(await pressed(run, ALLOW)).toEqual(REFUSED_AT_ONCE);
+    expect(await told(run)).toEqual(first);
+    // The end-of-debate check is not asked either: with none of its answers and no AI, a press would otherwise wait.
+    expect(await pressed(run, ALLOW, { end: "NONE" })).toEqual(REFUSED_AT_ONCE);
+    // Nor after a press that was stopped before its try.
+    expect(await press(run)).toBe("ASKED");
+    expect(await inAccountRequest(ownerToken, () => requestsOn(request).cancel(askOf(run)))).toBe("STOPPED");
+    expect(await pressed(run, ALLOW)).toEqual(REFUSED_AT_ONCE);
+    expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
+    // What is kept is a digest and codes.
+    expect((await database.pool.query("SELECT * FROM identity.publish_refusal WHERE run_id=$1", [run.runId])).rows).toEqual([{ run_id: run.runId,
+      owner_ref: owner.ownerRef, copy_digest: expect.stringMatching(/^[0-9a-f]{64}$/u), statement: (first as { statement: unknown }).statement,
+      refused: [{ kind: "QUESTION", refusedFor: [expect.stringMatching(/^(PERSONAL|CONTENT)$/u)] }], asked_at: expect.any(Date) }]);
+  }, 180_000);
+
+  it("one word more is another text and is checked; each refused text stays refused, and one that is allowed goes public", async () => {
+    const run = await askedRun("reworded");
+    expect(await pressed(run, BLOCK)).toEqual({ outcomes: ["ENDED REFUSED"], judgeCalls: PARTS });
+    const second = reworded(run, "Truly");
+    expect(await pressed(second, BLOCK)).toEqual({ outcomes: ["ENDED REFUSED"], judgeCalls: PARTS });
+    expect(await pressed(run, ALLOW)).toEqual(REFUSED_AT_ONCE);
+    expect(await pressed(second, ALLOW)).toEqual(REFUSED_AT_ONCE);
+    expect(await refusalsOf(run)).toBe(2);
+    expect(await pressed(reworded(run, "Now"), ALLOW)).toEqual({ outcomes: ["PUBLISHED"], judgeCalls: PARTS });
+  }, 180_000);
+
+  it("a failure of ours is no refusal: after answers no AI gave usably, or none at all, the same text is asked about again", async () => {
+    const run = await askedRun("our-failure");
+    expect((await pressed(run, { question: DOWN })).outcomes).toEqual(["WAITING_FOR_AIS"]);
+    expect(await inAccountRequest(ownerToken, () => requestsOn(request).cancel(askOf(run)))).toBe("STOPPED");
+    expect(await press(run)).toBe("ASKED");
+    await seeded([["UPDATE identity.publish_request SET useless_answers=7 WHERE run_id=$1", [run.runId]]]);
+    await sweep({ question: USELESS, summary: USELESS, arguments: USELESS, reviews: USELESS }, { only: run.runId });
+    expect(await told(run)).toEqual({ state: "ENDED", reason: "NOT_CHECKED" });
+    expect(await refusalsOf(run)).toBe(0);
+    expect(await pressed(run, ALLOW)).toEqual({ outcomes: ["PUBLISHED"], judgeCalls: PARTS });
+  }, 180_000);
+
+  it("a team member's approval of the answer after the refused press lifts it once; an older approval, or the team's no, does not", async () => {
+    const run = await askedRun("approved-later");
+    await review(run, 1, "APPROVE", "-1 hour");
+    expect((await pressed(run, BLOCK)).judgeCalls).toBe(PARTS);
+    expect(await pressed(run, ALLOW)).toEqual(REFUSED_AT_ONCE);
+    await review(run, 2, "APPROVE");
+    expect(await pressed(run, BLOCK)).toEqual({ outcomes: ["ENDED REFUSED"], judgeCalls: PARTS });
+    expect(await pressed(run, ALLOW)).toEqual(REFUSED_AT_ONCE);
+    const declined = await askedRun("declined-later");
+    expect((await pressed(declined, BLOCK)).judgeCalls).toBe(PARTS);
+    await review(declined, 1, "REFUSE");
+    expect(await pressed(declined, ALLOW)).toEqual(REFUSED_AT_ONCE);
+  }, 180_000);
+
+  it("a kept refusal whose reasons no longer read is still a no, told without them; it goes with its debate and with the account", async () => {
+    const run = await askedRun("unreadable");
+    await pressed(run, BLOCK);
+    await seeded([["UPDATE identity.publish_refusal SET statement='{\"older\":true}' WHERE run_id=$1", [run.runId]]]);
+    expect(await pressed(run, ALLOW)).toEqual({ outcomes: ["ENDED NOT_ALLOWED"], judgeCalls: 0 });
+    await seeded([["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)", [run.runId]]]);
+    await database.pool.query("SELECT erasure_publish_request.forget_erased_debate($1)", [run.runId]);
+    expect(await refusalsOf(run)).toBe(0);
+    // And with the account.
+    expect((await database.pool.query("SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid='identity.publish_refusal'::regclass AND contype='f'")).rows)
+      .toEqual([{ def: expect.stringMatching(/^FOREIGN KEY \(owner_ref\) REFERENCES identity\."user"\(owner_ref\) ON DELETE CASCADE$/u) }]);
+  }, 180_000);
+});
+
 describe("0296: what stops it, each with its own reason", () => {
   const passkeys: string[] = [];
   const bump = (table: "account_security_hold", column: "security_epoch") => database.pool.query(`INSERT INTO identity.${table}(user_id,${column}) VALUES ($1,1)

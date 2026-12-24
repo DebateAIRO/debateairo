@@ -856,7 +856,7 @@ describe("a press the site keeps and finishes by itself publishes the end game t
     const digest = application.publicCopyOf({ runId: RUN, answer, authenticated: AUTHENTICATED, source: SOURCE });
     return async (on: PostgresPublicationApplication, check: never, publish: () => Promise<"PUBLISHED"> = async () => "PUBLISHED") => on.publishRequestedDebate({
       runId: RUN, answerId: answer.answer_id, answerVersion: answer.answer_version, owner: { ...OWNER }, source: SOURCE, publicCopyDigest: (await digest)!.digest,
-      passedCopyKey: passed, keepPassed: async (key) => { passed = key; }, contentCheck: check, endCheck: { ...(endCheck as object), markedVersion: () => null } as never,
+      passedCopyKey: passed, keepPassed: async (key) => { passed = key; }, refusedBefore: null, contentCheck: check, endCheck: { ...(endCheck as object), markedVersion: () => null } as never,
       lease: leaseOf(answer), store: { prepare: async () => ({ outcome: "PREPARED", grantTokenHash: "hash" }), publish }
     });
   }
@@ -906,12 +906,29 @@ describe("a press the site keeps and finishes by itself publishes the end game t
     const ended = async (states: readonly ("SHOW" | "REMOVED")[]) => {
       let at = 0;
       return application.publishRequestedDebate({ runId: RUN, answerId: answer.answer_id, answerVersion: answer.answer_version, owner: { ...OWNER }, source: SOURCE, publicCopyDigest: digest,
-        passedCopyKey: null, keepPassed: async () => undefined, contentCheck: allow, lease: leaseOf(answer),
+        passedCopyKey: null, keepPassed: async () => undefined, refusedBefore: null, contentCheck: allow, lease: leaseOf(answer),
         endCheck: { stateOf: async () => states[Math.min(at++, states.length - 1)]!, decide: async () => "REMOVED", markedVersion: () => null },
         store: { prepare: async () => { throw new Error("nothing may be prepared"); }, publish: async () => { throw new Error("nothing may be published"); } } });
     };
     expect(await ended(["SHOW"])).toEqual({ kind: "LATER", ours: false });
     expect(await ended(["SHOW", "REMOVED"])).toEqual({ kind: "ENDED", reason: "REMOVED" });
+  });
+
+  it("a copy refused before is refused again with the same reasons, and neither check is asked; one the site removed meanwhile is told as removed", async () => {
+    const application = applicationOf(pageReader({ recorded: [] }));
+    const answer = recipe();
+    const digest = (await application.publicCopyOf({ runId: RUN, answer, authenticated: AUTHENTICATED, source: SOURCE }))!.digest;
+    const statement = { outcome: "UNSURE" as const, parts: ["QUESTION" as const], ground: "TERMS" as const, automated: true as const, visibility: "PRIVATE" as const };
+    // The statement hides a doubt beside a refusal; what is prepared after a refusal is told both, as at the first one.
+    const refused = [{ kind: "QUESTION" as const, refusedFor: ["PERSONAL" as const, "UNSURE" as const] }];
+    const again = async (state: "SHOW" | "REMOVED", publicCopyDigest = digest) => application.publishRequestedDebate({ runId: RUN, answerId: answer.answer_id,
+      answerVersion: answer.answer_version, owner: { ...OWNER }, source: SOURCE, publicCopyDigest, passedCopyKey: null, keepPassed: async () => undefined, refusedBefore: { statement, refused },
+      contentCheck: { check: async () => { throw new Error("no AI may be asked"); } }, lease: leaseOf(answer),
+      endCheck: { stateOf: async () => state, decide: async () => { throw new Error("no AI may be asked"); }, markedVersion: () => null },
+      store: { prepare: async () => { throw new Error("nothing may be prepared"); }, publish: async () => { throw new Error("nothing may be published"); } } });
+    expect(await again("SHOW")).toEqual({ kind: "ENDED", reason: "REFUSED", statement, refused });
+    expect(await again("REMOVED")).toEqual({ kind: "ENDED", reason: "REMOVED" });
+    expect(await again("SHOW", "0".repeat(64))).toEqual({ kind: "ENDED", reason: "ANSWER_CHANGED" });
   });
 
   it("a passed copy stands for its end game: one that cannot be read waits, another one ends the request, and neither is asked about or published", async () => {

@@ -30,13 +30,15 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./stubs/next-navigation.js")>()),
-  useRouter: () => ({ push: mocks.push }),
+  useRouter: () => ({ push: mocks.push, refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams()
 }));
 vi.mock("@/lib/api", () => ({
   COOKIE_SESSION_MARKER: "cookie-session",
   createDebate: mocks.createDebate,
   validateSession: mocks.validateSession,
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   // This account already gave its one-time sensitive-data consent (V, 2026-09-29).
   contractClient: { readSession: mocks.readSession, readSensitiveDataConsent: async () => ({ status: "given" as const }) }
 }));

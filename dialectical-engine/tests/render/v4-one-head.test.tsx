@@ -7,6 +7,7 @@ import {
   PublicDebateSchema, RunProjectionSchema, type Answer, type AnswerBranches, type InvestigationReports, type PublicDebate, type RunProjection
 } from "../../packages/contract/src/index.js";
 import { addDig, DIG_UNDO_MS, type DigUndoResult } from "../../apps/ui/lib/v4/digUndo.js";
+import { resetKeptPages } from "../../apps/ui/lib/v4/keptPage.js";
 import { snapshotItems } from "../../apps/ui/lib/v4/changes.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import type { V4Path } from "../../apps/ui/lib/v4/types.js";
@@ -139,6 +140,7 @@ async function mountPublic(debate: PublicDebate = DEBATE): Promise<HTMLElement> 
 beforeEach(() => {
   vi.useFakeTimers();
   resetHarness();
+  resetKeptPages();
   scene.session = "OWNER";
   scene.ownReads = [];
   scene.stage = "PUBLIC";

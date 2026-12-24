@@ -58,7 +58,7 @@ import {
 } from "./public-tree.js";
 import { questionWithPurposeLines } from "./purpose-lines.js";
 import { createPublicKeyAlarm, type PublicKeyFault } from "./public-key-alarm.js";
-import { passedCopyKeyOf, ranOutOfTime, type PublicationCheckResult, type PublicationContentCheck } from "./publication-check/check.js";
+import { passedCopyKeyOf, ranOutOfTime, type PublicationCheckResult, type PublicationContentCheck, type RefusedKind } from "./publication-check/check.js";
 import type { CleanableCopy } from "./cleaned-version/prepare.js";
 import type { CleanedVersionAtPublish } from "./cleaned-version/publish.js";
 import type { RequestedPublishOutcome } from "./publish-request.js";
@@ -1188,6 +1188,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
     cleanedVersion?: CleanedVersionAtPublish;
     /** The key of the copy that passed the publication check before (passedCopyKeyOf), and where a new one is kept the moment it is known. */
     passedCopyKey: string | null; keepPassed(key: string): Promise<void>;
+    /** What the check said when it refused this very copy before: the same refusal again, and no AI is asked. */
+    refusedBefore: Readonly<{ statement: PublicationRefusalStatement; refused: readonly RefusedKind[] }> | null;
     contentCheck: PublicationContentCheck;
     /** `markedVersion`: after a decision that asks for an approval, the answer version the check marked. */
     endCheck: FreeEndCheck & Readonly<{ markedVersion(): number | null }>;
@@ -1228,7 +1230,11 @@ export class PostgresPublicationApplication implements PublicationApplication {
     // The whole copy is swapped here, once: the check, the sealed copy and the result beside it are all made from what `staged` holds.
     const staged: StagedPublication = agreed === null ? own : Object.freeze({ ...own, publicDebate: agreed.debate });
     if (isRunContentLeaseHeld()) throw new TypeError("PUBLICATION_CHECK_UNDER_CONTENT_LEASE");
-    const endChecked = await this.#endCheckOf({ runId: input.runId, answer, source: input.source, endCheck: input.endCheck, lease: input.lease });
+    // AIs do not always answer the same, so a copy that was refused is not put to any of them again, the end-of-debate check's included.
+    const { refusedBefore } = input;
+    if (refusedBefore !== null && await removed()) return endedAs("REMOVED");
+    const endChecked = refusedBefore !== null ? null
+      : await this.#endCheckOf({ runId: input.runId, answer, source: input.source, endCheck: input.endCheck, lease: input.lease });
     // The check says the same when its person deleted the debate meanwhile, which the site's own look tells apart.
     if (endChecked === "REMOVED") return await removed() ? endedAs("REMOVED") : beingChecked;
     // The debate just finished and its own check is still running: no AI is missing, and the page goes on saying that it is being checked.
@@ -1237,15 +1243,16 @@ export class PostgresPublicationApplication implements PublicationApplication {
     // Always the whole copy, its end game included, and never its plain text (`plainTextOf`): every part that passed is kept between tries, so
     // a check that runs out of time goes on from there, and the kept "passed" stands for exactly the text that is sealed below.
     const passKey = passedCopyKeyOf(input.publicCopyDigest);
-    if (input.passedCopyKey !== passKey) {
-      const checked = await input.contentCheck.check({ runId: input.runId, snapshot: staged.publicDebate });
+    if (refusedBefore !== null || input.passedCopyKey !== passKey) {
+      const checked: PublicationCheckResult = refusedBefore !== null ? { outcome: refusedBefore.statement.outcome, ...refusedBefore }
+        : await input.contentCheck.check({ runId: input.runId, snapshot: staged.publicDebate });
       // Deleted while it was checked: no AI is missing, and the site's own look ends the request with that reason.
       if (checked.outcome === "UNAVAILABLE" && checked.debate_gone === true) return beingChecked;
       if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") {
         // WHERE A CLEANED VERSION TAKES OVER: a refusal ends the request, and the site prepares a version without the refused parts beside it
         // (cleaned-version/prepare.ts). The person's yes to that version is a press of its own.
         await input.cleanedVersion?.refused(copy, debateStand, checked.refused ?? [], checked.statement.ground === "TERMS_AND_POSSIBLY_ILLEGAL", agreed);
-        return Object.freeze({ kind: "ENDED" as const, reason: "REFUSED" as const, statement: checked.statement });
+        return Object.freeze({ kind: "ENDED" as const, reason: "REFUSED" as const, statement: checked.statement, refused: checked.refused ?? [] });
       }
       if (checked.outcome !== "ALLOW") return waiting;
       await input.keepPassed(passKey);

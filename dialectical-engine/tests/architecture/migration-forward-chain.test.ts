@@ -5773,7 +5773,7 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
-  it("chains Make public as a request 0296 after 0293 as an expand step that adds one table and its functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains Make public as a request 0296 after 0293 as an expand step that adds two tables and their functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     const at = names.indexOf("0296_publish_requests.sql");
@@ -5796,10 +5796,10 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
     expect(step.replayVerifierSql).toBeUndefined();
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
-    // One new table, new functions, and nothing of 0237 or any earlier step made again.
+    // Two new tables, new functions, and nothing of 0237 or any earlier step made again.
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]!);
     expect(new Set(created).size).toBe(created.length);
-    expect(created).toHaveLength(30);
+    expect(created).toHaveLength(31);
     // The erasure login's one function is in a schema of its own: the release before counts that login's functions in the schemas it knows, and starts
     // only with the number it knows.
     expect(step.sql).toContain("CREATE SCHEMA IF NOT EXISTS erasure_publish_request;");
@@ -5807,16 +5807,16 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
       "EXECUTE ON FUNCTION erasure_publish_request.forget_erased_debate(uuid)"]);
     const earlier = (await Promise.all(names.slice(0, at).map(async (name) => (await bytesOf(name)).toString("utf8")))).join("\n");
     for (const name of created) expect(earlier.includes(`FUNCTION ${name}(`), name).toBe(false);
-    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+)/gmu)].map((match) => match[1])).toEqual(["identity.publish_request"]);
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+)/gmu)].map((match) => match[1])).toEqual(["identity.publish_request", "identity.publish_refusal"]);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     expect(statements).not.toMatch(/\bbilling\.|\bDROP\b|(?:INSERT INTO|UPDATE|DELETE FROM) identity\.publish_wait\b/u);
     // A later step's function that deletes a debate ends its request with this one, so the login that owns that function may call it.
     const given = step.sql.slice(step.sql.indexOf("GRANT EXECUTE ON FUNCTION identity.open_publish_request_internal"), step.sql.indexOf("TO %I', current_user)"));
     expect(given).toContain("identity.end_publish_request_internal(uuid,text,jsonb)");
-    // The loader digests the table and every function the step creates.
+    // The loader digests the tables and every function the step creates.
     const loader = await readFile(new URL("migration-forward0296.ts", DB_SOURCE), "utf8");
     expect(loader).toContain('const PREVIOUS = "0293_waiting_run_cancel.sql";');
-    expect(loader).toContain('["identity.publish_request"]');
+    expect(loader).toContain('["identity.publish_request", "identity.publish_refusal"]');
     expect(loader).toContain("WHERE n.nspname='erasure_publish_request'");
     const digested = [...loader.matchAll(/^ {2}"([a-z_.0-9]+)\([^"]*\)",?$/gmu)].map((match) => match[1]!);
     expect(digested.sort()).toEqual([...created].sort());

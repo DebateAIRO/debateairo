@@ -1,5 +1,6 @@
-import { mainAnswerTrustWordOf, type TrustWord } from "@debateai/contract";
+import { mainAnswerTrustWordOf, oneCompanyMainTrustWordOf, type TrustWord } from "@debateai/contract";
 import { pathTrustWord } from "../report/pathTrust.js";
+import { oneCompanyWord } from "./trust.js";
 import type { FinishedReportVersion } from "./load.js";
 
 /*
@@ -88,12 +89,23 @@ export function ownViewLineKey(view: OwnView): string | null {
  * rule the map's answer card reads (the contract's mainAnswerTrustWordOf), so a report's cover and the map say the same of one answer.
  * Null: the version keeps no such path (not a path debate, or written before the paths kept their words), or none of them has a word;
  * the cover then counts the points (or draws only their shades, when the answer is one company's over several companies' points).
+ * `oneCompany`: one company's AIs wrote the debate, so a sure word is withheld, and a path with no word may be one whose word is: it stands,
+ * so the answer never reads "Didn't hold" because another path fell (the contract's oneCompanyMainTrustWordOf). A version does not say
+ * which of its paths failed: a path with no word counts as standing.
  */
-export function versionAnswerWord(paths: readonly VersionPath[] | undefined): TrustWord | null {
-  return mainAnswerTrustWordOf((paths ?? []).filter((path) => path.path_id !== undefined).map((path) => path.trust ?? null));
+export function versionAnswerWord(paths: readonly VersionPath[] | undefined, oneCompany = false): TrustWord | null {
+  const chosen = (paths ?? []).filter((path) => path.path_id !== undefined);
+  if (!oneCompany) return mainAnswerTrustWordOf(chosen.map((path) => path.trust ?? null));
+  // "Didn't hold" is a fallen path's word, given with no check: it says nothing of whether the points were checked.
+  const checked = (paths ?? []).some((path) => (path.points ?? []).some((point) => point.mark !== undefined || (point.trust !== null && point.trust !== "DIDNT_HOLD")));
+  return oneCompanyMainTrustWordOf(chosen.map((path) => ({ state: "READY" as const, trust: oneCompanyWord(path.trust ?? null) })), checked);
 }
 
-/** A row's one trust word: the stored word of a path debate's first-level path when it has one, else the evidence rule. */
-export function versionPathWord(path: VersionPath): TrustWord | null {
-  return path.trust ?? pathTrustWord(path.fate, (path.points ?? []).map((point) => point.trust));
+/**
+ * A row's one trust word: the stored word of a path debate's first-level path when it has one, else the evidence rule. `oneCompany`: a sure
+ * word is withheld, so it never comes back from the path's points.
+ */
+export function versionPathWord(path: VersionPath, oneCompany = false): TrustWord | null {
+  const word = path.trust ?? pathTrustWord(path.fate, (path.points ?? []).map((point) => point.trust));
+  return oneCompany ? oneCompanyWord(word) : word;
 }

@@ -514,9 +514,12 @@ describe('which switched-off gates a rollback\'s version needs', () => {
 
   it('refuses when the answer does not say it: another code, another refusal, no line, or a gate it does not know', async () => {
     for (const operator of [answer(['SETTINGS_GATE_UNANSWERED:deepinfra', 'PREVIEW_LINE_UP_REQUIRED']), answer(['SETTINGS_GATE_UNREVIEWED:preview:x']), answer([]),
-      answer(['SETTINGS_GATE_UNANSWERED:deepinfra'], 'SETTINGS_OPERATOR_UNAVAILABLE'), () => result('', 2, '')]) {
+      answer(['SETTINGS_GATE_UNANSWERED:deepinfra'], 'SETTINGS_OPERATOR_UNAVAILABLE'), () => result('', 2, ''),
+      // An answer about another version is no answer about this one.
+      () => result('DEBATEAI_SETTINGS_GATES_SERVE {"version":"21"}\n')]) {
       expect((await refusal(ask(host({ operator })))).code).toBe('SETTINGS_GATES_NEEDED_UNREAD');
     }
+    expect(await ask(host({ operator: () => result('DEBATEAI_SETTINGS_GATES_SERVE {"version":"19"}\n') }))).toEqual([]);
     expect((await refusal(ask(host(), ['bedrock']))).code).toBe('ARGUMENTS_REFUSED');
   });
 });

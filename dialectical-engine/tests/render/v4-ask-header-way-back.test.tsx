@@ -30,6 +30,8 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
   })
 }));
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   validateSession: async () => { server.sessionReads += 1; throw new Error("SESSION_REQUIRED"); },
   contractClient: {
     readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
