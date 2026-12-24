@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
 import { ContractHttpError, RunCancelledSchema, RunNotCancelledSchema, createContractClient, type RunProjection } from "@debateai/contract";
+import { ADMISSION_POLICY_REGISTER_ROW, admissionPolicyFromValue } from "@debateai/register";
 import { cancelWaiting } from "../../apps/ui/lib/v4/cancelWaiting.js";
 import { digFailureMessage, ownFailureSentence, takenBack, takenBackKey } from "../../apps/ui/lib/v4/failedRun.js";
 import { readPublicDigProgress } from "../../apps/ui/lib/v4/publicDig.js";
 import en from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import ro from "../../apps/ui/messages/ro/v4.json" with { type: "json" };
+import { AdmissionLimiter } from "../../apps/api/src/admission.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
 /**
@@ -19,12 +21,12 @@ const RUN = "44444444-4444-4444-8444-444444444444";
 const TAKEN_BACK = "RUN_SETUP_FAILED:CANCELLED_BY_PERSON";
 type Outcome = Readonly<{ outcome: "CANCELLED" | "STARTED" | "CLOSED" | "NOT_FOUND"; questionKept: boolean }>;
 
-function apiWith(answer: Outcome | null) {
+function apiWith(answer: Outcome | null, admission?: AdmissionLimiter) {
   // As the database: another account's run is not found.
   const cancel = vi.fn(async (ownerRef: string, runId: string): Promise<Outcome> =>
     ownerRef === OWNER.authenticated.ownerRef && runId === RUN ? answer! : { outcome: "NOT_FOUND", questionKept: false });
   const api = buildApi({ application: {} as unknown as AskApplication, sessions: testSessionApplication([OWNER, OTHER]), allowedOrigin: TEST_APP_ORIGIN,
-    ...(answer === null ? {} : { waitingRunCancel: { cancel } }) });
+    ...(answer === null ? {} : { waitingRunCancel: { cancel } }), ...(admission === undefined ? {} : { admission }) });
   const press = (identity: typeof OWNER | null = OWNER, runId = RUN, payload: unknown = {}) => api.inject({ method: "POST", url: `/v1/runs/${runId}/cancel`,
     ...(identity === null ? {} : { headers: testSessionHeaders(identity, true) }), payload: payload as never });
   return { api, cancel, press };
@@ -67,6 +69,57 @@ describe("POST /v1/runs/{id}/cancel", () => {
     await api.close();
   });
 
+  it("one person's presses are one at a time in the database: the same run's share the answer, another run's waits; another person's does not wait", async () => {
+    const [first, second] = [RUN, "55555555-5555-4555-8555-555555555555"];
+    const inside: string[] = [];
+    let most = 0;
+    const release: Array<() => void> = [];
+    const cancel = vi.fn((ownerRef: string, runId: string) => new Promise<Outcome>((resolve, reject) => {
+      inside.push(ownerRef);
+      most = Math.max(most, inside.filter((one) => one === OWNER.authenticated.ownerRef).length);
+      release.push(() => {
+        inside.splice(inside.indexOf(ownerRef), 1);
+        if (runId === first && ownerRef === OWNER.authenticated.ownerRef) reject(new Error("LOST")); else resolve({ outcome: "CANCELLED", questionKept: false });
+      });
+    }));
+    const api = buildApi({ application: {} as unknown as AskApplication, sessions: testSessionApplication([OWNER, OTHER]), allowedOrigin: TEST_APP_ORIGIN, waitingRunCancel: { cancel } });
+    const press = (identity: typeof OWNER, runId: string) => api.inject({ method: "POST", url: `/v1/runs/${runId}/cancel`, headers: testSessionHeaders(identity, true), payload: {} }).then((sent) => sent.statusCode);
+    const mine = Array.from({ length: 25 }, (_, at) => press(OWNER, at % 2 === 0 ? first : second));
+    const hers = press(OTHER, second);
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(2));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(cancel.mock.calls).toEqual(expect.arrayContaining([[OWNER.authenticated.ownerRef, first], [OTHER.authenticated.ownerRef, second]]));
+    expect(cancel).toHaveBeenCalledTimes(2);
+    for (const go of release.splice(0)) go();
+    expect(await hers).toBe(200);
+    // The first one's failure is its own presses' alone: the next in turn goes on.
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(3));
+    for (const go of release.splice(0)) go();
+    const codes = await Promise.all(mine);
+    expect(codes.filter((code) => code === 200)).toHaveLength(12);
+    expect(codes.filter((code) => code === 500)).toHaveLength(13);
+    expect(most).toBe(1);
+    // Nothing is remembered: a later press asks the database again.
+    const later = press(OWNER, second);
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(4));
+    for (const go of release.splice(0)) go();
+    expect(await later).toBe(200);
+    await api.close();
+  });
+
+  it("more presses in a minute than anyone makes: 429 for that person alone, and the database is not asked", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const policy = admissionPolicyFromValue(ADMISSION_POLICY_REGISTER_ROW.value, ADMISSION_POLICY_REGISTER_ROW.sourceRef);
+    const { limit } = policy.publicVotes;
+    const { api, press, cancel } = apiWith({ outcome: "CANCELLED", questionKept: true }, new AdmissionLimiter(policy));
+    const codes: number[] = [];
+    for (let at = 0; at <= limit; at += 1) codes.push((await press()).statusCode);
+    expect([codes.filter((code) => code === 200).length, codes.at(-1)]).toEqual([limit, 429]);
+    expect(cancel).toHaveBeenCalledTimes(limit);
+    expect((await press(OTHER)).statusCode).toBe(404);
+    await api.close();
+  });
+
   it("through the typed client: both answers as data, a 404 as the error it is", async () => {
     for (const [outcome, expected] of [[{ outcome: "CANCELLED", questionKept: true }, { kind: "CANCELLED", questionKept: true }],
       [{ outcome: "STARTED", questionKept: false }, { kind: "NOT_WAITING" }], [{ outcome: "NOT_FOUND", questionKept: false }, { kind: "FAILED" }]] as const) {
@@ -102,6 +155,13 @@ describe("what the pages say of it", () => {
     const words = (catalog: Record<string, string>) => ["v4.wait.cancel", takenBackKey(false, true), takenBackKey(false), takenBackKey(true)].map((key) => catalog[key]);
     expect(words(en)).toEqual(["Cancel", "Cancelled. Your question is kept under \"Not started yet\".", "Cancelled. Your debate did not start.", "Cancelled. Your dig did not start."]);
     expect(words(ro)).toEqual(["Anulați", "Anulat. Întrebarea este păstrată la „Încă nepornite”.", "Anulat. Dezbaterea dumneavoastră nu a pornit.", "Anulat. Aprofundarea dumneavoastră nu a pornit."]);
+  });
+
+  it("no answer to the press: its own line, never the one about stopping a publication", () => {
+    for (const catalog of [en, ro] as Record<string, string>[]) {
+      expect(catalog["v4.wait.cancelFailed"]).toBe(catalog["v4.debate.loadFailedBody"]);
+      expect(catalog["v4.wait.cancelFailed"]).not.toBe(catalog["v4.makePublic.stopFailed"]);
+    }
   });
 
   it("never a failure's sentence, wherever a reason is said", () => {

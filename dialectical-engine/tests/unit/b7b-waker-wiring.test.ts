@@ -45,6 +45,8 @@ describe("B7b the API root wakes the line", () => {
   it("hands the room to the application as both the decision and the line, with the plans a waking run is checked against", async () => {
     const main = await readFile("apps/api/src/main.ts", "utf8");
     expect(main).toContain("...(askRoom === undefined ? {} : { room: askRoom, waitingLine: askRoom }),");
+    // The person's Cancel, handed to the API itself: without it the route answers everyone 404.
+    expect(main.slice(main.indexOf("buildApi({"))).toMatch(/^ {2}waitingRunCancel: waitingRuns,$/mu);
     // Side-by-side spec §13 (S9): the room is built after the admission loader; its day is the SITE's money row, which
     // the "ask-room" readiness answer carries (`runPolicy`).
     expect(main).toMatch(/entitlements,\s*billingPlans,\s*\.\.\.\(fundedAllowance === undefined \? \{\} : \{\s*funding:\s*fundedAllowance\s*\}\),\s*dailyCeilingMicros:\s*runPolicy\.dailyCeilingMicros,/u);

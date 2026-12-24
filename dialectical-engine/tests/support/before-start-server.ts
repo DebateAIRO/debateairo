@@ -98,6 +98,8 @@ export async function beforeStartServer(options: Readonly<{
   outcome?: boolean;
   /** The clarifying calls one person may make (made up; ample when not given). */
   clarifyLimits?: Readonly<{ perHour: number; perDay: number }>;
+  /** Which kept questions are away because their debates wait (0285's rows). */
+  waiting?: Parameters<typeof createSavedQuestionService>[0]["waiting"];
   /** false: a server from before the kept copy was finished by itself. */
   finishesKept?: boolean; identities?: readonly TestHttpIdentity[]; gates?: StandInGates;
   /** The wait until a gate's reading counts a call (stand-in gates count it at once). */
@@ -199,7 +201,7 @@ export async function beforeStartServer(options: Readonly<{
   /** The active accounts, by their owner_ref. */
   const owners = new Map(identities.map(({ authenticated }) => [authenticated.ownerRef, authenticated.userId]));
   const reports: string[] = [];
-  const service = createSavedQuestionService({ store, keys, key, report: (code: string) => { reports.push(code); } });
+  const service = createSavedQuestionService({ store, keys, key, ...(options.waiting === undefined ? {} : { waiting: options.waiting }), report: (code: string) => { reports.push(code); } });
   const { finish: _finish, keptReading: _kept, stopped: _stopped, takeUp: _takeUp, takenUp: _takenUp, ...before } = service;
   const savedQuestions = options.finishesKept === false ? before : service;
   const view: AdmissionView = Object.freeze({ registerVersion: SAVED_ACTIVE, modelScorecardInForce: false });

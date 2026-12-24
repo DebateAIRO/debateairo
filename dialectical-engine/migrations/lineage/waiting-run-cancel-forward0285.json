@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0285_waiting_run_cancel.sql",
-    "sha256": "6bff763903959256cb409c3a1f0cef4a94e0d291ec5ff9f62c4703bc42014f5f"
+    "sha256": "d6eb831e72ce5e3d6c1baf9e7105683cce0eb3dcfda8c86e7abe7d50e79a212d"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

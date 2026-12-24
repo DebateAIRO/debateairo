@@ -161,10 +161,14 @@ BEGIN
   ELSIF v_reason IS NOT NULL THEN
     v_outcome := 'CLOSED';
   ELSE
+    -- Our own closing (the plan changed, a choice or the dig's place went) takes no lock of the person's: when it wrote the first job since
+    -- the read above, that closing stands and is what is answered.
     INSERT INTO core.work_item (run_id, battery_row_id, node_set, command_key, state, terminal_reason, created_at_seq, failed_at)
     VALUES (p_run_id, 'Q1', '[]'::jsonb, 'S00:' || p_run_id::text || ':Q1', 'FAILED', 'RUN_SETUP_FAILED:CANCELLED_BY_PERSON',
-      ledger.allocate_sequence(), pg_catalog.clock_timestamp());
-    v_outcome := 'CANCELLED';
+      ledger.allocate_sequence(), pg_catalog.clock_timestamp())
+    ON CONFLICT (command_key) DO NOTHING;
+    v_outcome := CASE WHEN FOUND THEN 'CANCELLED' WHEN EXISTS (SELECT 1 FROM core.work_item AS item WHERE item.run_id = p_run_id
+      AND item.state = 'FAILED') THEN 'CLOSED' ELSE 'STARTED' END;
   END IF;
   RETURN jsonb_build_object('outcome', v_outcome, 'question_kept', v_outcome = 'CANCELLED' AND EXISTS (
     SELECT 1 FROM identity.waiting_question AS held WHERE held.run_id = p_run_id

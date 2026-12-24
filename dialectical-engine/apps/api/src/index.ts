@@ -262,7 +262,7 @@ import {
   PostgresPublicTreeRepository as PublicTreeOfRunReader, type RunLoadingProjection
 } from "@debateai/db";
 // V4 start step, Task 56b: Task 53a's counts of a public debate's report versions, for the person's own closings of it.
-import type { OwnClosingsStore, RunWaitRepository } from "@debateai/db";
+import type { OwnClosingsStore, RunWaitRepository, WaitingRunCancel } from "@debateai/db";
 // V4 start step, Task 79c: a dig's first pick (0135), for its card on "Your maps" when it was made on someone else's public page.
 import { PostgresDigPicksRunnerRepository } from "@debateai/db";
 import { WEB_CONTRACT_LIMITS, type DigPick, type QuestionCheckTypedText } from "@debateai/contract";
@@ -7515,6 +7515,24 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       default: return exhaustive(outcome);
     }
   });
+  // A Cancel waits in the database for the decision of a start of the same person, on the connections every reader of the site shares: so
+  // each person has one there at a time. A second press on the same run is answered with the first one's answer, another run's waits here.
+  const cancelling = new Map<string, Readonly<{ last: Promise<unknown>; runs: Map<string, Promise<WaitingRunCancel>> }>>();
+  const cancelInTurn = (line: Pick<RunWaitRepository, "cancel">, { ownerRef, runId }: Readonly<{ ownerRef: string; runId: string }>): Promise<WaitingRunCancel> => {
+    const before = cancelling.get(ownerRef);
+    const running = before?.runs.get(runId);
+    if (running !== undefined) return running;
+    const answer = (before?.last ?? Promise.resolve()).then(() => line.cancel(ownerRef, runId));
+    const runs = before?.runs ?? new Map<string, Promise<WaitingRunCancel>>();
+    runs.set(runId, answer);
+    // Never rejects: the next one in turn goes on whatever became of this one.
+    const last = answer.then(() => undefined, () => undefined).then(() => {
+      runs.delete(runId);
+      if (runs.size === 0) cancelling.delete(ownerRef);
+    });
+    cancelling.set(ownerRef, { last, runs });
+    return answer;
+  };
   // Migration 0285: Cancel on a debate or a dig that waits. The database decides it against a start of the same moment; this only says what
   // came of it: another account's is the closed 404, one that has started, or that was closed for another reason, 409 with which of the two.
   api.post<{ Params: { id: string } }>("/v1/runs/:id/cancel", credentialRoutePolicy("POST /v1/runs/{id}/cancel"), async (request, reply) => {
@@ -7523,7 +7541,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!RunCancelRequestSchema.safeParse(request.body ?? {}).success) {
       return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
     }
-    const { outcome, questionKept } = await options.waitingRunCancel.cancel(target.ownerRef, target.runId);
+    if (!admitOrRefuse(reply, "publicVotes", "POST /v1/runs/{id}/cancel", target.ownerRef)) return reply;
+    const { outcome, questionKept } = await cancelInTurn(options.waitingRunCancel, target);
     switch (outcome) {
       case "CANCELLED": return reply.send(RunCancelledSchema.parse({ state: "CANCELLED", question_kept: questionKept }));
       case "STARTED":

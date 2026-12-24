@@ -483,6 +483,18 @@ describe("the questions of debates that wait (0285)", () => {
     expect(await w.keys.unfinished(id)).toBeNull();
   });
 
+  it("held while its reading had stopped half-way: the reading is the debate's now, and no pass takes it up", async () => {
+    const w = await waitingWorld();
+    const { id } = await w.service.create(ANA, createBody(savedDocOf(ANA_SIGNS)), gateFor(ANA));
+    const at = new Date("2026-11-04T09:00:00.000Z");
+    const later = new Date(at.getTime() + 10 * 60_000);
+    await w.keys.markUnfinished(id, { at, tries: 0, taken: false });
+    expect((await w.service.stopped!(later, true)).due.map((one) => one.id)).toEqual([id]);
+    await w.service.hold!(ANA, id, RUN);
+    expect(await w.keys.unfinished(id)).toBeNull();
+    expect((await w.service.stopped!(later, true)).due).toEqual([]);
+  });
+
   it("started since: removed with their keys, each on its own; one that cannot go now is said and tried again, one of a closed account is left to the closing", async () => {
     const w = await waitingWorld();
     const [first, second, third] = [await w.service.create(ANA, createBody(savedDocOf(ANA_SIGNS)), gateFor(ANA)),

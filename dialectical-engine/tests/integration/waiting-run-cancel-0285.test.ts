@@ -203,6 +203,11 @@ beforeEach(async () => {
   monthSpent = true;
 });
 
+/** Waits until so many connections of the API wait for a lock. */
+const lockWaits = (count: number) => vi.waitFor(async () => expect(await one<number>(
+  "SELECT count(*)::int AS value FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND state='active'")).toBeGreaterThanOrEqual(count),
+{ timeout: 60_000, interval: 20 });
+
 describe("0285: a person takes back what waits", () => {
   it("a debate, a dig on their own debate and a dig on a public one: closed with their own code, never started, nothing held or charged, by this release or the next", async () => {
     const [ana, bo, cy, di] = [await account(), await account(), await account(), await account()];
@@ -263,6 +268,37 @@ describe("0285: a person takes back what waits", () => {
     expect((await cancelled(bo, never)).outcome).toBe("STARTED");
   }, 300_000);
 
+  it("we close it at that very moment, before the cancel can write: it is told as closed, no error, and our closing stands", async () => {
+    const [bo, cy] = [await account(), await account()];
+    const run = await pressed(OLD, bo);
+    const holder = await database.pool.connect();
+    let cancel: Promise<unknown>;
+    try {
+      await holder.query("BEGIN");
+      await holder.query(`INSERT INTO core.work_item (run_id,battery_row_id,node_set,command_key,state,terminal_reason,created_at_seq,failed_at)
+        VALUES ($1,'Q1','[]'::jsonb,$2,'FAILED','RUN_SETUP_FAILED:PLAN_CHANGED',ledger.allocate_sequence(),clock_timestamp())`, [run, `S00:${run}:Q1`]);
+      cancel = cancelled(bo, run);
+      await lockWaits(1);
+      await holder.query("COMMIT");
+    } finally { holder.release(); }
+    expect(await cancel).toEqual({ outcome: "CLOSED", questionKept: false });
+    expect(await jobs(run)).toEqual([{ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:PLAN_CHANGED" }]);
+    // Its first job is there and nothing says that it failed: it has started.
+    const going = await pressed(OLD, cy);
+    await seeded([[`INSERT INTO core.work_item (work_item_id,run_id,battery_row_id,command_key,state,created_at_seq,node_set)
+      VALUES ($1,$2,'Q1',$3,'READY',ledger.allocate_sequence(),'[]'::jsonb)`, [randomUUID(), going, `S00:${going}:Q1`]]]);
+    expect(await cancelled(cy, going)).toEqual({ outcome: "STARTED", questionKept: false });
+    expect(await jobs(going)).toEqual([{ state: "READY", terminal_reason: null }]);
+  }, 300_000);
+
+  it("admitted again under another address while it waited: the old address answers started, and nothing is written on either", async () => {
+    const bo = await account();
+    const [old, again] = [await pressed(OLD, bo), await createEncryptedStoryRun(database.pool, bo, "The same debate, admitted again?")];
+    await seeded([["INSERT INTO core.run_supersession (old_run_id,new_run_id,reason) VALUES ($1,$2,'READMITTED')", [old, again]]]);
+    expect(await cancelled(bo, old)).toEqual({ outcome: "STARTED", questionKept: false });
+    expect([await jobs(old), await jobs(again)]).toEqual([[], []]);
+  }, 300_000);
+
   it("Continue refuses it, and it is no stop of ours", async () => {
     const bo = await account();
     const run = await pressed(OLD, bo);
@@ -274,10 +310,6 @@ describe("0285: a person takes back what waits", () => {
 });
 
 describe("0285: cancel and start at the same moment", () => {
-  /** Waits until so many connections of the API wait for a lock. */
-  const waiting = (count: number) => vi.waitFor(async () => expect(await one<number>(
-    "SELECT count(*)::int AS value FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND state='active'")).toBeGreaterThanOrEqual(count),
-  { timeout: 60_000, interval: 20 });
   const outcomeOf = async (run: string) => ({ started: await rows("core.run_wait_start", "run_id", run), jobs: (await jobs(run)).map((job) => job.terminal_reason ?? job.state) });
 
   it.each([["this release starts it", false], ["the next release starts it after an upload", true]] as const)("the cancel first in line, then the start: it never starts (%s)", async (_, upload) => {
@@ -290,9 +322,9 @@ describe("0285: cancel and start at the same moment", () => {
     let start!: Promise<unknown>;
     await withSpendDecisionLock(pools.roomDecision, { day: costEnvelopeDay(now), ownerRef: bo.ownerRef }, async () => {
       cancel = cancelled(bo, run);
-      await waiting(1);
+      await lockWaits(1);
       start = api(upload ? NEW : OLD, { dispatched }).wakeWaitingRuns();
-      await waiting(2);
+      await lockWaits(2);
     });
     expect(await cancel).toEqual({ outcome: "CANCELLED", questionKept: false });
     await expect(start).resolves.toMatchObject({ started: 0, failed: 0 });
@@ -311,7 +343,7 @@ describe("0285: cancel and start at the same moment", () => {
     vi.spyOn(WorkItemRepository.prototype, "enqueueOn").mockImplementation(async function (this: InstanceType<typeof WorkItemRepository>, ...args) {
       // The start is decided and not yet committed; the press comes now and must wait for it.
       cancel ??= cancelled(bo, run);
-      await waiting(1);
+      await lockWaits(1);
       return queue.apply(this, args);
     });
     await expect(api(upload ? NEW : OLD).wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
@@ -328,7 +360,7 @@ describe("0285: cancel and start at the same moment", () => {
       await holder.query("BEGIN");
       await holder.query("SELECT 1 FROM core.run_wait WHERE run_id=$1 FOR UPDATE", [run]);
       cancel = cancelled(bo, run);
-      await waiting(1);
+      await lockWaits(1);
       expect(await jobs(run)).toEqual([]);
       await holder.query("COMMIT");
     } finally { holder.release(); }
@@ -382,7 +414,7 @@ describe("0285: what open pages show of it", () => {
 describe("0285: the question the debate was started from", () => {
   const signing = newStartStepKey();
   /** The API's own service over the real store and rows, with one person's kept question; the keys are the test's. */
-  async function kept(who: StoryEncryptedOwner, count = 1) {
+  async function kept(who: StoryEncryptedOwner, count = 1, page: Readonly<Record<string, unknown>> = {}) {
     const deks = new MemoryUserDekStore();
     await deks.store(who.userId, generateDek());
     const keys = new MemorySavedQuestionKeyStore(deks);
@@ -392,7 +424,7 @@ describe("0285: the question the debate was started from", () => {
     const caller = Object.freeze({ ownerRef: who.ownerRef, userId: who.userId });
     const gate: SavedQuestionGate = { teamAdmits: true, consentGiven: async () => true, bindingOf: async () => ({ ownerScope: savedScopeOf(caller), planKey: "premium" }) };
     const ids: string[] = [];
-    for (let made = 0; made < count; made += 1) ids.push((await inside(who, () => service.create(caller, { doc: savedDocOf(savedSigner(signing, caller)) }, gate))).id);
+    for (let made = 0; made < count; made += 1) ids.push((await inside(who, () => service.create(caller, { doc: savedDocOf(savedSigner(signing, caller), { page }) }, gate))).id);
     const listed = () => inside(who, async () => (await service.list(caller, gate)).questions.map((question) => question.id));
     const read = (id: string) => inside(who, () => service.read(caller, id, gate));
     const sweep = () => new RunWaitRepository(pools.system).startedQuestions(100).then(async (due) => {
@@ -434,6 +466,27 @@ describe("0285: the question the debate was started from", () => {
     expect([await world.read(id), await world.keys.exists(id), await rows("identity.waiting_question", "saved_question_id", id)]).toEqual([null, false, 0]);
     expect(await world.sweep()).toBe(0);
     expect(world.reported).toEqual([]);
+  }, 300_000);
+
+  it("started from the step that asks before the paths: what was asked there and what was answered come back with it, also after a second debate", async () => {
+    const bo = await account();
+    const answers = [{ question: "Until when?", answer: "Up to 2050", other: false }, { question: "What should the answer give you?", answer: "A plan for the harbour board", other: true }];
+    const kept_clarify = { source: "AI", questions: [{ text: "Until when?", answers: ["Up to 2030", "Up to 2050"] }],
+      purpose: { text: "What do you want the answer for?", answers: ["To vote on it", "To write to the council"] },
+      outcome: { text: "What should the answer give you?", answers: ["A complete plan", "A judgement with its reasons"],
+        sentences: ["What I want to get is: a complete plan.", "What I want to get is: a judgement with its reasons."], briefs: ["The plan names every step, in order.", null] } };
+    const world = await kept(bo, 1, { sent_goal: { answers }, kept_clarify, lists_asked: true });
+    const id = world.ids[0]!;
+    const before = await world.read(id);
+    expect((before!.doc as Readonly<{ page: unknown }>).page).toMatchObject({ sent_goal: { answers }, kept_clarify, lists_asked: true });
+    for (let time = 0; time < 2; time += 1) {
+      const run = await pressed(OLD, bo);
+      await world.hold(id, run);
+      expect(await world.listed()).toEqual([]);
+      expect(await cancelled(bo, run)).toEqual({ outcome: "CANCELLED", questionKept: true });
+      expect(await world.listed()).toEqual([id]);
+      expect(await world.read(id)).toEqual(before);
+    }
   }, 300_000);
 
   it("twenty kept: the one that waits keeps its place, so no other takes it and it always comes back", async () => {
@@ -514,6 +567,49 @@ describe("0285: the calls made before Start", () => {
     newMonth();
     await expect(api(OLD).wakeWaitingRuns()).resolves.toMatchObject({ started: 1 });
     expect(await beforeStart(bo, next)).toEqual(COUNTED);
+  }, 300_000);
+
+  it("the same for a dig taken back, and for the next dig from its question", async () => {
+    const cy = await account();
+    const tryRef = await askedBeforeStart(cy);
+    const dig = await privateDig(OLD, cy);
+    expect(await given(cy, tryRef, dig)).toBe(2);
+    await cancelled(cy, dig);
+    expect(await beforeStart(cy, dig)).toEqual(COUNTED);
+    const next = await privateDig(OLD, cy);
+    expect(await given(cy, tryRef, next)).toBe(2);
+    expect(await beforeStart(cy, next)).toEqual(COUNTED);
+  }, 300_000);
+
+  it("closed by us before it started: they come back, and a Cancel pressed after that changes nothing", async () => {
+    const bo = await account();
+    const tryRef = await askedBeforeStart(bo);
+    const run = await pressed(OLD, bo);
+    await given(bo, tryRef, run);
+    expect(await beforeStart(bo, run)).toEqual(COUNTED);
+    const { WorkItemRepository } = await import("@debateai/battery");
+    expect(await inside(bo, () => new WorkItemRepository(pools.runtime).recordSetupFailure({ runId: run, batteryRowId: "Q1", commandKey: `S00:${run}:Q1`,
+      reason: "RUN_SETUP_FAILED:RELEASE_NOT_SERVED" }))).not.toBeNull();
+    expect(await beforeStart(bo, run)).toEqual(GIVEN_BACK);
+    expect((await cancelled(bo, run)).outcome).toBe("CLOSED");
+    expect(await beforeStart(bo, run)).toEqual(GIVEN_BACK);
+  }, 300_000);
+
+  it("read by the release before 0277's readers, a path list looks given back while the person took the debate back; nothing is written for it, "
+    + "so 0277's readers say the whole at every moment, also after that release has served in between", async () => {
+    const bo = await account();
+    const tryRef = await askedBeforeStart(bo);
+    const run = await pressed(OLD, bo);
+    await given(bo, tryRef, run);
+    const lists = () => one<string>("SELECT identity.read_pre_start_spent($1,now()-interval '1 hour',now()+interval '1 hour')::text AS value", [bo.ownerRef]).then(Number);
+    expect(await lists()).toBe(PATH_LIST);
+    await cancelled(bo, run);
+    expect([await lists(), await beforeStart(bo, run)]).toEqual([0, COUNTED]);
+    // Started again through that release's own link, which gives a list to a debate once and names no other for it.
+    const next = await pressed(OLD, bo);
+    await inside(bo, () => pools.runtime.query("SELECT identity.link_pre_start_try($1,$2,$3)", [bo.ownerRef, tryRef, next]));
+    expect(await lists()).toBe(0);
+    expect((await beforeStart(bo, next))[0]).toBe(COUNTED[0]);
   }, 300_000);
 });
 
