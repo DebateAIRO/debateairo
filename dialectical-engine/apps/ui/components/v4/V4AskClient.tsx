@@ -1702,9 +1702,10 @@ function V4AskForm({
 
   /**
    * The question the account keeps for these words, read; HELD: the one step 2 holds, in other capitals; null: none, or it could not be
-   * told in time (they are then read as new words). It fails only when the sign-in has ended (goOn asks for it). The very words win over the same ones in other capitals. The list names each question
-   * by the first line of its box, so those whose title is these words are read first; then the few newest others, whose box the person may
-   * have changed since. `held`: only the copy of the question step 2 holds.
+   * told in time (they are then read as new words). It fails only when the sign-in has ended (goOn asks for it). The very words win over
+   * the same ones in other capitals. The list names each question by the first line of its box, so those whose title is these
+   * words are read first; then the few newest others, whose box the person may have changed since. `held`: only the
+   * copy of the question step 2 holds.
    */
   async function keptQuestionOf(line: string, held: boolean): Promise<SavedQuestionRead | "HELD" | null> {
     const words = closedWords(line);

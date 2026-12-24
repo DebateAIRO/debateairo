@@ -508,12 +508,14 @@ function callOf(run: Run): AbortController {
   return call;
 }
 
+/** The page's own limit on one answer: `stop` lets it stand still, `again` starts it anew. */
+type PressWait = Readonly<{ stop: () => void; again: () => void }>;
+
 /**
  * One call of a press. When its sign-in has ended, the person is asked to sign in over the page and the call goes once more after it; the
  * page's own limit on the answer (`wait`, running when this is called) stands still meanwhile and starts again with that second send. What
  * the page asks by itself (a page that only listens, a late merge) never comes here: only a press asks for a sign-in.
  */
-type PressWait = Readonly<{ stop: () => void; again: () => void }>;
 function sentByPress<T>(call: () => Promise<T>, wait: PressWait): Promise<T> {
   let sent = false;
   return throughSignIn(async () => {
@@ -571,7 +573,7 @@ function browserOffline(): boolean {
 
 /** A failed call as the card's missing-list line (choose-f11): signed out, offline, or a passing fault. */
 function failureLineOf(error: unknown): StartNoneLine {
-  if (error instanceof ContractHttpError && error.status === 401) return "SIGNED_OUT";
+  if (signInHasEnded(error) || (error instanceof ContractHttpError && error.status === 401)) return "SIGNED_OUT";
   if (error instanceof TypeError || (error instanceof ContractHttpError && error.code === "NETWORK_FAILURE") || browserOffline()) return "OFFLINE";
   return "PASSING";
 }
@@ -1002,7 +1004,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     }
   }, [clearGiveUp, commit, endNone, merge, mergeLate, settleEnd, showKept]);
 
-  /** One post's number and its give-up: after the stream's whole life (the 215-second line) the reading ends TOO_SLOW. */
+  /** A post's give-up: after the stream's whole life (the 215-second line) the reading ends TOO_SLOW. */
   const armGiveUp = useCallback((run: Run): void => {
     clearGiveUp(run);
     run.giveUp = setTimeout(() => {
@@ -1013,6 +1015,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       endNone(run, "DEADLINE", "TOO_SLOW");
     }, START_PAGE_WAITS.giveUpMs);
   }, [clearGiveUp, endNone]);
+  /** One post's number, its give-up running. */
   const armPost = useCallback((run: Run): number => {
     armGiveUp(run);
     run.posts += 1;
