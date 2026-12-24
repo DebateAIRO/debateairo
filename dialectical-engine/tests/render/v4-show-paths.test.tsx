@@ -161,7 +161,8 @@ const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonEleme
 const justLink = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarJust")!;
 /** The button under the questions; the bar's big button says the same while nobody has asked for the paths (`startButton`). */
 const showButton = (): HTMLButtonElement | undefined => host!.querySelector<HTMLButtonElement>(".a4ReadShowPathsBtn") ?? undefined;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
+/** The paths Start would look into. */
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>("[data-pick-row]")].filter((row) => row.querySelector(".pk-num") !== null);
 
 async function emitCheck(...events: StartCheckEvent[]): Promise<void> {
   await act(async () => { for (const event of events) server.checks.at(-1)!.onEvent(event); });

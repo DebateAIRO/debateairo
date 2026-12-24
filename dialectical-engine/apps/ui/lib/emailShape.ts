@@ -11,3 +11,11 @@ export const emailShape = (email: string) => isMailAddress(email.trim());
  * for new sign-ups and mail.
  */
 export const signInEmailShape = (email: string) => email.length <= 254 && /^[^\s@,;]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(email.trim());
+/** An address shortened for a screen others may see: "an•••@example.org", enough for its own person to know it. */
+export function shortEmail(email: string): string {
+    const at = email.lastIndexOf('@');
+    if (at < 1)
+        return email;
+    const name = Array.from(email.slice(0, at));
+    return `${name.slice(0, name.length > 2 ? 2 : 1).join('')}•••${email.slice(at)}`;
+}

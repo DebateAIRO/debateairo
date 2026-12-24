@@ -640,6 +640,36 @@ export async function checkSettingsGatesLive({ label, version, withhold = [], la
   return refuse(code, codes.length ? { codes, hints: codes.map(item => Object.freeze({ code: item, hint: hintFor(item) })) } : undefined);
 }
 
+/**
+ * A rollback's question about gates that are switched off (common.mjs gateSkippable): which of `gates` serve an AI that
+ * settings version `version` can seat, by release `label`'s own operator, line-up and target models (`cli.ts gate-check`,
+ * read-only). No gate is asked and no gate code is compared: the gates may run a newer release's code by then, and a gate
+ * that is down must not stop a way back. So the operator is handed no gate's answer and names every gate the version needs
+ * (SETTINGS_GATE_UNANSWERED:<gate>). Any other code, or no answer at all, does not say which gates it needs: refused.
+ */
+export async function settingsGatesNeeded({ label, version, gates, layout = LAYOUT, deps = {} }) {
+  requireLabel(label);
+  const v = requireVersion(version);
+  if (!Array.isArray(gates) || !gates.every(name => layout.gates.some(gate => gate.name === name))) refuse('ARGUMENTS_REFUSED');
+  const io = withDefaults(layout, deps);
+  const pinned = await io.loadPinned({ service: 'api', label });
+  const engine = await verified(io, pinned, 'api', OPERATOR_IMPORTS);
+  const environment = await io.readEnvironment(envPathFor(layout, 'api', label), pinned.entry.serviceGid).catch(() => refuse('ENVIRONMENT_UNREADABLE'));
+  const folder = currentDirFor(layout, label);
+  await io.ensureCurrentDir(folder).catch(() => refuse('CURRENT_DIRECTORY_REFUSED'));
+  const path = `${folder}/settings-rollback-${utcStamp(io.now())}-seatable-env.json`;
+  await io.writeFile(path, seatableEnvironmentText(environment));
+  const out = await runOperator(io, layout, engine, ['gate-check', String(v), '--seatable-env', path]);
+  if (out.code === 0 && oneLine(out.stdout, 'DEBATEAI_SETTINGS_GATES_SERVE')?.version === String(v)) return Object.freeze([]);
+  const refused = oneLine(out.stderr, 'DEBATEAI_SETTINGS_REFUSED');
+  const codes = Array.isArray(refused?.codes) ? refused.codes : [];
+  const unanswered = 'SETTINGS_GATE_UNANSWERED:';
+  if (refused?.code !== 'SETTINGS_GATE_LIVE_CHECK_FAILED' || codes.length === 0 || !codes.every(code => typeof code === 'string' && code.startsWith(unanswered))) {
+    refuse('SETTINGS_GATES_NEEDED_UNREAD');
+  }
+  return Object.freeze(gates.filter(name => codes.includes(`${unanswered}${name}`)));
+}
+
 /** `status`: the operator command from the current release's API folder. */
 export async function settingsStatus({ layout = LAYOUT, deps = {} }) {
   const io = withDefaults(layout, deps);
