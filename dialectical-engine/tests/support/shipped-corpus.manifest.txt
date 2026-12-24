@@ -524,6 +524,7 @@ apps/runner/src/investigation-close.ts
 apps/runner/src/investigation-digest.ts
 apps/runner/src/investigation-dossier.ts
 apps/runner/src/late-work-sources.ts
+apps/runner/src/late-work-room.ts
 apps/runner/src/late-work.ts
 apps/runner/src/leaving-stop.ts
 apps/runner/src/main.ts
@@ -2072,6 +2073,7 @@ packages/providers/src/content-rule.ts
 packages/providers/src/gate-count.ts
 packages/providers/src/index.ts
 packages/providers/src/kept-answer-mark.ts
+packages/providers/src/kept-model-pass.ts
 packages/providers/src/model-json.ts
 packages/providers/src/patch-follow-up.ts
 packages/providers/src/perplexity-search.ts

@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   PREVIEW_REVIEWED_PROVIDER_REFS, assertDeploymentProviderTargets, assertPreviewTargetSet, assertPricedProviderTargets, assertReviewedProviderCompanies,
-  createRegisterOnlyFetch, parseProviderDiscoveryTargets, previewModelRowForRef, previewTargetJsonRow, textMayGoTo
+  createRegisterOnlyFetch, parseProviderDiscoveryTargets, previewModelRowForRef, previewTargetJsonRow, providerCompaniesOfTargets, textMayGoTo
 } from "@debateai/providers";
 import { parseDeclaredProviderTargets } from "../../apps/api/src/provider-discovery.js";
 import { createSupportModelAdapter, parseSupportModelTargetJson, supportCompanyNotListedLine } from "../../apps/api/src/support/model.js";
@@ -94,6 +94,16 @@ describe("a hosted site without the budget gates", () => {
     expect(sent).toEqual([]);
     await ask("https://api.openai.com/v1/chat/completions", "gpt-6-luna");
     expect(sent).toEqual(["https://api.openai.com/v1/chat/completions"]);
+    // A name that only ends like a listed company's is another address; a listed company's answer that points elsewhere is not followed.
+    for (const host of ["x.api.openai.com", "api.openai.com.acme.example", "notapi.openai.com"]) {
+      await expect(ask(`https://${host}/v1/chat/completions`, "gpt-6-luna"), host).rejects.toMatchObject({ gateCode: "COMPANY_NOT_ON_REGISTER" });
+      expect(providerCompaniesOfTargets([{ providerRef: "r", maker: "M", baseUrl: `https://${host}/v1`, model: "gpt-6-luna" }]), host).toEqual([`host:${host}`]);
+    }
+    expect(sent).toHaveLength(1);
+    const asked: (RequestInit | undefined)[] = [];
+    await createRegisterOnlyFetch(async (_url, init) => { asked.push(init); return new Response("{}"); })("https://api.openai.com/v1/chat/completions",
+      { method: "POST", body: JSON.stringify({ model: "gpt-6-luna" }), redirect: "follow" });
+    expect(asked).toMatchObject([{ method: "POST", redirect: "error" }]);
     // Both programs hold it where they have no gates.
     const runner = readFileSync(new URL("../../apps/runner/src/main.ts", import.meta.url), "utf8");
     expect(runner).toContain('environment.DEPLOYMENT_MODE === "hosted" ? createRegisterOnlyFetch(fetch) : fetch;');

@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { PERPLEXITY_SEARCH_BOUNDS, PERPLEXITY_SEARCH_TYPE, PERPLEXITY_SEARCH_URL, PREVIEW_PROVIDER_REF_MODELS, createPreviewGuardedFetch, modelKeptFromText, observeProviderTarget, parseProviderDiscoveryTargets,
+import { PERPLEXITY_SEARCH_BOUNDS, PERPLEXITY_SEARCH_TYPE, PERPLEXITY_SEARCH_URL, PREVIEW_DEEPINFRA_BASE_URL, PREVIEW_PROVIDER_REF_MODELS, createPreviewGuardedFetch, modelKeptFromText, observeProviderTarget, parseProviderDiscoveryTargets,
   previewModelRowForRef, previewProbeControls, previewTargetJsonRow, providerCompaniesOfTargets } from "@debateai/providers";
 
 /** The web search's company, taken off the list for one test. */
@@ -58,21 +58,19 @@ describe("a call leaves only for a company the Provider Register lists", () => {
     expect(reached).toHaveLength(1);
   });
 
-  it("no program brings a rule of its own: the third argument is the whole-debate tests' alone", () => {
+  it("no program can let one through: only gates a test marked pass, by a file the package does not export and no program names", async () => {
+    const reached: string[] = [];
+    const ports = () => ({ deepinfra: { execute: async () => { reached.push("deepinfra"); return { status: 200, body: "{}" }; } } }) as never;
+    const ask = { method: "POST", body: JSON.stringify({ model: "Qwen/Qwen3.8-Flash", messages: [{ role: "user", content: "a synthetic check" }] }) };
+    // An argument more, however it is handed over, changes nothing.
+    const loose = createPreviewGuardedFetch as unknown as (...args: unknown[]) => typeof fetch;
+    await expect(loose(ports(), undefined, () => true)(`${PREVIEW_DEEPINFRA_BASE_URL}/chat/completions`, ask)).rejects.toMatchObject({ gateCode: "COMPANY_NOT_ON_REGISTER" });
+    expect(reached).toEqual([]);
+    expect(Object.keys(await import("@debateai/providers")).filter((name) => /keptModelsPass|letKeptModelsPass/u.test(name))).toEqual([]);
     const root = new URL("../../", import.meta.url).pathname;
-    const calls: string[] = [];
-    const files = execFileSync("git", ["ls-files", "apps", "packages", "tools", "deploy"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\n");
-    for (const file of files) {
-      if (!/\.(ts|tsx|mts|mjs)$/u.test(file) || file === "packages/providers/src/preview-test.ts") continue;
-      const source = readFileSync(join(root, file), "utf8");
-      if (/\bmayBeAsked\b/u.test(source)) calls.push(file);
-      for (const [, args] of source.matchAll(/createPreviewGuardedFetch\(((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*)\)/gu)) {
-        // Arguments at the call's own level: whatever stands inside brackets is left out.
-        let flat = args!;
-        for (let before = ""; before !== flat;) { before = flat; flat = flat.replace(/\([^()]*\)|\{[^{}]*\}|\[[^[\]]*\]/gu, ""); }
-        if (flat.split(",").length > 2) calls.push(file);
-      }
-    }
-    expect(calls).toEqual([]);
+    const named = execFileSync("git", ["grep", "-lE", "kept-model-pass|[kK]eptModelsPass", "--", ".", ":!tests"], { cwd: root, encoding: "utf8" }).trim().split("\n").sort();
+    expect(named).toEqual(["packages/providers/src/kept-model-pass.ts", "packages/providers/src/preview-test.ts"]);
+    const guard = readFileSync(join(root, "packages/providers/src/preview-test.ts"), "utf8");
+    expect(guard).not.toContain("letKeptModelsPass");
   });
 });

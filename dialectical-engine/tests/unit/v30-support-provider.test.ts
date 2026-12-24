@@ -175,14 +175,15 @@ describe("V-30 hosted: the support chat reaches a paid API and refuses a relay",
    * not-ratified code. That is the go-live item V-30 exists to unblock.
    */
   it.each([
-    ["https://openrouter.ai/api/v1", "https://openrouter.ai/api/v1/chat/completions"],
-    ["https://api.groq.com/openai/v1", "https://api.groq.com/openai/v1/chat/completions"],
-    ["https://api.together.xyz/v1", "https://api.together.xyz/v1/chat/completions"]
-  ])("reaches a vendor whose endpoint sits under a path prefix (%s)", async (baseUrl, posted) => {
+    ["https://openrouter.ai/api/v1", "https://openrouter.ai/api/v1/chat/completions", LOCAL],
+    ["https://api.groq.com/openai/v1", "https://api.groq.com/openai/v1/chat/completions", LOCAL],
+    ["https://api.together.xyz/v1", "https://api.together.xyz/v1/chat/completions", LOCAL],
+    // A hosted site sends only to a company the Provider Register lists: the same shape of path at one of them.
+    ["https://api.openai.com/proxy/v1", "https://api.openai.com/proxy/v1/chat/completions", HOSTED]
+  ])("reaches a vendor whose endpoint sits under a path prefix (%s)", async (baseUrl, posted, deployment) => {
     const path = credentialFile(VENDOR_CREDENTIAL);
     const target = parseSupportModelTargetJson(
-      // A local site's own address: a hosted one sends only to a company the Provider Register lists.
-      vendorTarget({ authorization_file: path }, { base_url: baseUrl }), LOCAL
+      vendorTarget({ authorization_file: path }, { base_url: baseUrl }), deployment
     );
     expect(target.baseUrl).toBe(baseUrl);
     const fetchRecord = recordingFetch(ANSWER);

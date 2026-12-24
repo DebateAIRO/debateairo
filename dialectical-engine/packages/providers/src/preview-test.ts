@@ -12,6 +12,7 @@ import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-r
 import { PREVIEW_TURNED_AWAY, type PreviewTurnedAway } from "./preview-gate-state.js";
 import { createPreviewRemainingRpcPort, previewGateOffersFinalWriterTier, type PreviewGateRemaining, type PreviewRemainingPort } from "./preview-remaining.js";
 import { keepUntakenMarked } from "./kept-answer-mark.js";
+import { keptModelsPass } from "./kept-model-pass.js";
 import { NO_BUSY_COORDINATION, type PreviewBusyCoordinator } from "./preview-busy.js";
 import {
   PREVIEW_ANTHROPIC_COUNT_TOKENS_URL, PREVIEW_ANTHROPIC_MESSAGES_URL, PREVIEW_CALL_TIER_LIMITS,
@@ -23,6 +24,7 @@ import {
   type PreviewPromptCacheForm, type PreviewProviderName
 } from "./preview-models.js";
 import { PROMPT_CACHE_KEY_HEX_CHARS, promptCacheMembersRemoved } from "./prompt-cache.js";
+import { textMayGoTo } from "./provider-companies.js";
 import { companyOnRegister, previewRowMayBeAsked } from "./register-companies.js";
 import { previewFinalWriterAsk, previewFinalWriterRoleOf, type PreviewFinalWriterPlan } from "./preview-final-writer.js";
 import {
@@ -1303,12 +1305,11 @@ function carriesKeyHeader(headers: RequestInit["headers"]): boolean {
  * most 16 KiB), never a key header, and a hold of exactly one search ($0.001, the gate's request_usd).
  *
  * The Provider Register must list a company, confirmed, before it is asked: a call to any other (`previewRowMayBeAsked`) ends here,
- * whatever settings version its debate runs on. Its gate is not asked, so nothing is reserved, counted or sent. `mayBeAsked` is for the
- * whole-debate tests, whose made-up gates let a model that is kept from text stand for any other AI: no program passes it
- * (tests/unit/register-at-the-call.test.ts).
+ * whatever settings version its debate runs on. Its gate is not asked, so nothing is reserved, counted or sent. The one way past
+ * it is a set of made-up gates the whole-debate tests marked (kept-model-pass.ts), which no program can reach.
  */
 export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudgetPorts,
-  cacheMembers: PreviewCacheMemberFallback = PREVIEW_CACHE_MEMBER_FALLBACK, mayBeAsked: typeof previewRowMayBeAsked = previewRowMayBeAsked): typeof fetch {
+  cacheMembers: PreviewCacheMemberFallback = PREVIEW_CACHE_MEMBER_FALLBACK): typeof fetch {
   const byProvider: PreviewBudgetPorts = typeof (ports as PreviewBudgetPort).execute === "function"
     ? Object.freeze({ deepinfra: ports as PreviewBudgetPort }) : ports as PreviewBudgetPorts;
   return async (input, init) => {
@@ -1326,7 +1327,7 @@ export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudg
     let decoded: unknown; try { decoded = JSON.parse(init!.body as string); } catch { return refused(); }
     if (!isPlainObject(decoded)) return refused();
     const reviewed: PreviewModelRow = previewModelRow(decoded.model) ?? refused();
-    if (!mayBeAsked(reviewed)) throw new PreviewModelNotServed("COMPANY_NOT_ON_REGISTER");
+    if (!previewRowMayBeAsked(reviewed) && !keptModelsPass(ports)) throw new PreviewModelNotServed("COMPANY_NOT_ON_REGISTER");
     const port = byProvider[provider];
     /**
      * One send of one body: checked as the gate checks it, then reserved and sent. LG-B deviation 2: a body over a standard
@@ -1376,6 +1377,19 @@ export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudg
       }
       return answered;
     }
+  };
+}
+/**
+ * The fetch of a hosted site without the budget gates, whose guard would refuse these calls: nothing is sent to a company that is not
+ * on the Register, nor a model its company passes on. The refusal is the guard's own, so the AI is left out just the same. A listed
+ * company's answer that points elsewhere ends the call: followed, it would carry the text to an address nobody looked at.
+ */
+export function createRegisterOnlyFetch(next: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    let model: unknown;
+    try { model = (JSON.parse(String(init?.body)) as { model?: unknown }).model; } catch { /* No model named: decided by the address alone. */ }
+    if (!textMayGoTo(input instanceof Request ? input.url : String(input), model)) throw new PreviewModelNotServed("COMPANY_NOT_ON_REGISTER");
+    return next(input, { ...init, redirect: "error" });
   };
 }
 /**

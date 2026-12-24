@@ -14,7 +14,6 @@
  */
 import { isRefusedHostedProviderHost, type ProviderDiscoveryTarget } from "./index.js";
 import { previewModelRow } from "./preview-models.js";
-import { PreviewModelNotServed } from "./preview-test.js";
 import { companyOnRegister, previewRowMayBeAsked } from "./register-companies.js";
 
 /** Addition D24: the reviewed connections' hosts and the company each one is (lower case, no trailing dot). */
@@ -64,19 +63,6 @@ export function assertReviewedProviderCompanies(targets: readonly ProviderDiscov
   for (const target of targets) {
     if (reviewedCompanyAt(target.baseUrl) === undefined) throw new TypeError(`PROVIDER_COMPANY_NOT_REVIEWED:${target.providerRef}`);
   }
-}
-
-/**
- * The fetch of a hosted site without the budget gates, whose guard would refuse these calls: nothing is sent to a company that is not
- * on the Register, nor a model its company passes on. The refusal is the guard's own, so the AI is left out just the same.
- */
-export function createRegisterOnlyFetch(next: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    let model: unknown;
-    try { model = (JSON.parse(String(init?.body)) as { model?: unknown }).model; } catch { /* No model named: decided by the address alone. */ }
-    if (!textMayGoTo(input instanceof Request ? input.url : String(input), model)) throw new PreviewModelNotServed("COMPANY_NOT_ON_REGISTER");
-    return next(input, init);
-  };
 }
 
 /**
