@@ -34,9 +34,9 @@
 --   OUT_OF_DATE      the debate changed, or the refusal was another one.
 --
 -- The site's own work, on the API's system login outside any request (debateai_rls_all_accounts):
---   read_stand, begin, record_part_answer, note_unanswered, finish, read_current, record_words_result, mark_out_of_date, may_publish,
---   mark_published, settle, read_list_marks, read_debate_marks.
--- The owner, on the API's request login inside their own request (debateai_billing_runtime): read_own, answer_own.
+--   read_stand, begin, read_due, take_try, hold_try, end_try, record_part_answer, note_unanswered, finish, read_current, record_words_result,
+--   mark_out_of_date, may_publish, mark_published, settle, read_list_marks, read_debate_marks.
+-- The owner, on the API's request login inside their own request (debateai_billing_runtime): read_own, read_own_list, answer_own.
 -- A public page, for anybody (debateai_runtime): read_public_mark. The account's export (debateai_data_export_worker): read_data_export.
 -- The erasure (debateai_erasure_runtime): erasure_cleaned_version.forget_erased_debate, in a schema of its own, because every release
 -- counts at its start the functions that login may run in the schemas it knows, and the release before must still start beside this step.
@@ -89,6 +89,11 @@ CREATE TABLE IF NOT EXISTS cleaned_version.proposal (
   -- The copy the person's yes is for, and once it is public, where.
   accepted_digest text CONSTRAINT proposal_accepted_digest_check CHECK (accepted_digest ~ '^[0-9a-f]{64}$'),
   publication_ref uuid,
+  -- The site's work on it while it is prepared: which server has it and until when, when it is next looked at, how often it was tried.
+  try_id uuid,
+  try_until timestamptz,
+  next_try_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  tries integer NOT NULL DEFAULT 0 CONSTRAINT proposal_tries_check CHECK (tries >= 0),
   content_ciphertext jsonb CONSTRAINT proposal_content_size CHECK (octet_length(content_ciphertext::text) <= 4194304),
   content_attestation bytea,
   CONSTRAINT proposal_one_per_round UNIQUE (run_id, round),
@@ -99,11 +104,13 @@ CREATE TABLE IF NOT EXISTS cleaned_version.proposal (
     AND (content_ciphertext IS NULL OR outcome IN ('READY','INCOMPLETE'))
     AND (state <> 'NOT_POSSIBLE' OR outcome IN ('NOTHING_TO_CHANGE','CANNOT','FOR_THE_TEAM'))
     AND (accepted_digest IS NOT NULL) = (state IN ('ACCEPTED','PUBLISHED'))
-    AND (publication_ref IS NOT NULL) = (state = 'PUBLISHED'))
+    AND (publication_ref IS NOT NULL) = (state = 'PUBLISHED')
+    AND (try_id IS NULL) = (try_until IS NULL))
 );
 -- One current proposal per debate; the account's cascade.
 CREATE UNIQUE INDEX IF NOT EXISTS proposal_current ON cleaned_version.proposal (run_id) WHERE state <> 'OUT_OF_DATE';
 CREATE INDEX IF NOT EXISTS proposal_owner ON cleaned_version.proposal (owner_ref);
+CREATE INDEX IF NOT EXISTS proposal_due ON cleaned_version.proposal (next_try_at) WHERE state = 'PREPARING';
 SELECT core.install_truncate_guard('cleaned_version.proposal');
 
 -- call_key: which call of the preparing an answer is for (packages/judgement cleaned-version.ts), as `propose:1` or `check:2`.
@@ -330,16 +337,19 @@ $$;
 --   WORDS_CHECKING, ACCEPTED, NOT_POSSIBLE   as the state says; no new call.
 --   CHANGED            the debate moved since p_debate_stand was read: read it again and build the copy again.
 --   NOT_ALLOWED        no debate of a person's that could go public (erased, a dig, public now, not under encryption).
+-- p_version_refused: the check refused the CLEANED copy this debate's current proposal gives, so that proposal is no use any more. A new round
+-- opens; after two rounds for one copy no more is asked, and the answer is NOT_POSSIBLE.
 CREATE OR REPLACE FUNCTION cleaned_version.begin(p_run_id uuid, p_new_proposal_id uuid, p_answer_id text, p_answer_version integer,
-  p_copy_digest text, p_debate_stand text, p_refused jsonb, p_possibly_illegal boolean, p_made_with text) RETURNS jsonb
+  p_copy_digest text, p_debate_stand text, p_refused jsonb, p_possibly_illegal boolean, p_made_with text, p_version_refused boolean) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_owner uuid;
   v_now cleaned_version.proposal%ROWTYPE;
   v_round integer;
+  v_over boolean := false;
 BEGIN
   IF p_run_id IS NULL OR p_new_proposal_id IS NULL OR p_answer_id IS NULL OR p_answer_version IS NULL OR p_copy_digest IS NULL
-    OR p_debate_stand IS NULL OR p_possibly_illegal IS NULL OR p_made_with IS NULL OR NOT cleaned_version.refused_codes(p_refused) THEN
+    OR p_debate_stand IS NULL OR p_possibly_illegal IS NULL OR p_made_with IS NULL OR p_version_refused IS NULL OR NOT cleaned_version.refused_codes(p_refused) THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='CLEANED_VERSION_INVALID';
   END IF;
   PERFORM cleaned_version.lock_debate(p_run_id);
@@ -351,10 +361,11 @@ BEGIN
   IF cleaned_version.stand_of(p_run_id) <> p_debate_stand THEN RETURN pg_catalog.jsonb_build_object('outcome', 'CHANGED'); END IF;
   SELECT * INTO v_now FROM cleaned_version.proposal AS kept WHERE kept.run_id = p_run_id AND kept.state <> 'OUT_OF_DATE' FOR UPDATE;
   IF FOUND THEN
-    IF v_now.owner_ref = v_owner AND v_now.copy_digest = p_copy_digest AND v_now.debate_stand = p_debate_stand
+    IF NOT (p_version_refused AND v_now.state IN ('PREPARING','OFFERED','ACCEPTED'))
+      AND v_now.owner_ref = v_owner AND v_now.copy_digest = p_copy_digest AND v_now.debate_stand = p_debate_stand
       AND v_now.possibly_illegal = p_possibly_illegal AND v_now.refused @> p_refused
-      -- Answers kept, and a "no version can be made", fit only the same question asked with the same wording.
-      AND (v_now.state NOT IN ('PREPARING','NOT_POSSIBLE') OR (p_refused @> v_now.refused AND v_now.made_with = p_made_with)) THEN
+      -- What is prepared covers this refusal and more. Answers kept, and a "no version can be made", fit only the wording they were asked with.
+      AND (v_now.state NOT IN ('PREPARING','NOT_POSSIBLE') OR v_now.made_with = p_made_with) THEN
       IF v_now.state IN ('KEPT_PRIVATE','PUBLISHED') THEN
         UPDATE cleaned_version.proposal AS again SET state = 'OFFERED', state_since = clock_timestamp(), accepted_digest = NULL,
           publication_ref = NULL WHERE again.proposal_id = v_now.proposal_id;
@@ -366,11 +377,13 @@ BEGIN
     PERFORM cleaned_version.drop_texts(v_now.proposal_id);
   END IF;
   SELECT COALESCE(pg_catalog.max(old.round), 0) + 1 INTO v_round FROM cleaned_version.proposal AS old WHERE old.run_id = p_run_id;
+  v_over := p_version_refused AND (SELECT pg_catalog.count(*) FROM cleaned_version.proposal AS tried WHERE tried.run_id = p_run_id
+    AND tried.copy_digest = p_copy_digest AND tried.made_with = p_made_with) >= 2;
   INSERT INTO cleaned_version.proposal (proposal_id, run_id, owner_ref, round, answer_id, answer_version, copy_digest, debate_stand, refused,
-    possibly_illegal, made_with, state)
+    possibly_illegal, made_with, state, outcome)
   VALUES (p_new_proposal_id, p_run_id, v_owner, v_round, p_answer_id, p_answer_version, p_copy_digest, p_debate_stand, p_refused,
-    p_possibly_illegal, p_made_with, 'PREPARING');
-  RETURN pg_catalog.jsonb_build_object('outcome', 'NEW', 'proposal_id', p_new_proposal_id, 'round', v_round);
+    p_possibly_illegal, p_made_with, CASE WHEN v_over THEN 'NOT_POSSIBLE' ELSE 'PREPARING' END, CASE WHEN v_over THEN 'CANNOT' END);
+  RETURN pg_catalog.jsonb_build_object('outcome', CASE WHEN v_over THEN 'NOT_POSSIBLE' ELSE 'NEW' END, 'proposal_id', p_new_proposal_id, 'round', v_round);
 END
 $$;
 
@@ -393,6 +406,67 @@ BEGIN
     RETURN;
   END IF;
   RETURN NEXT v_kept;
+END
+$$;
+
+-- The debates whose version is prepared and whose turn it is, oldest first. One that another server works on is not among them.
+CREATE OR REPLACE FUNCTION cleaned_version.read_due(p_limit integer) RETURNS uuid[]
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT COALESCE(pg_catalog.array_agg(due.run_id ORDER BY due.next_try_at, due.run_id), ARRAY[]::uuid[]) FROM (
+    SELECT kept.run_id, kept.next_try_at FROM cleaned_version.proposal AS kept WHERE kept.state = 'PREPARING' AND kept.next_try_at <= clock_timestamp()
+      AND (kept.try_until IS NULL OR kept.try_until <= clock_timestamp())
+    ORDER BY kept.next_try_at, kept.run_id LIMIT LEAST(GREATEST(COALESCE(p_limit, 0), 0), 100)) AS due
+$$;
+
+-- One server at a time works on a proposal: it takes it for p_seconds and holds it before each call. A server that goes down leaves a hold
+-- that runs out. {try_id, proposal_id, owner_ref, user_id, tries}, tries counting this one; null: not prepared, not due, taken, or over.
+CREATE OR REPLACE FUNCTION cleaned_version.take_try(p_run_id uuid, p_seconds integer) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  v_kept cleaned_version.proposal%ROWTYPE;
+  v_proposal uuid;
+  v_try uuid := pg_catalog.gen_random_uuid();
+BEGIN
+  IF p_run_id IS NULL OR p_seconds IS NULL OR p_seconds NOT BETWEEN 1 AND 3600 THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='CLEANED_VERSION_INVALID'; END IF;
+  SELECT kept.proposal_id INTO v_proposal FROM cleaned_version.proposal AS kept WHERE kept.run_id = p_run_id AND kept.state = 'PREPARING';
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO v_kept FROM cleaned_version.hold_proposal(v_proposal);
+  IF NOT FOUND OR v_kept.state <> 'PREPARING' OR v_kept.next_try_at > clock_timestamp()
+    OR (v_kept.try_until IS NOT NULL AND v_kept.try_until > clock_timestamp()) THEN RETURN NULL; END IF;
+  UPDATE cleaned_version.proposal AS kept SET try_id = v_try, try_until = clock_timestamp() + pg_catalog.make_interval(secs => p_seconds), tries = kept.tries + 1
+    WHERE kept.proposal_id = v_proposal;
+  RETURN pg_catalog.jsonb_build_object('try_id', v_try, 'proposal_id', v_proposal, 'owner_ref', v_kept.owner_ref, 'tries', v_kept.tries + 1,
+    'user_id', (SELECT account.user_id FROM identity."user" AS account WHERE account.owner_ref = v_kept.owner_ref));
+END
+$$;
+
+-- False: the proposal is not this server's any more (deleted, changed, over, or taken by another): no further call leaves.
+CREATE OR REPLACE FUNCTION cleaned_version.hold_try(p_proposal_id uuid, p_try_id uuid, p_seconds integer) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  v_kept cleaned_version.proposal%ROWTYPE;
+BEGIN
+  IF p_proposal_id IS NULL OR p_try_id IS NULL OR p_seconds IS NULL OR p_seconds NOT BETWEEN 1 AND 3600 THEN
+    RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='CLEANED_VERSION_INVALID';
+  END IF;
+  SELECT * INTO v_kept FROM cleaned_version.hold_proposal(p_proposal_id);
+  IF NOT FOUND OR v_kept.state <> 'PREPARING' OR v_kept.try_id IS DISTINCT FROM p_try_id THEN RETURN false; END IF;
+  UPDATE cleaned_version.proposal AS kept SET try_until = clock_timestamp() + pg_catalog.make_interval(secs => p_seconds) WHERE kept.proposal_id = p_proposal_id;
+  RETURN true;
+END
+$$;
+
+-- The try is over and the version not ready: looked at again after p_next_seconds.
+CREATE OR REPLACE FUNCTION cleaned_version.end_try(p_proposal_id uuid, p_try_id uuid, p_next_seconds integer) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+  IF p_proposal_id IS NULL OR p_try_id IS NULL OR p_next_seconds IS NULL OR p_next_seconds NOT BETWEEN 0 AND 86400 THEN
+    RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='CLEANED_VERSION_INVALID';
+  END IF;
+  UPDATE cleaned_version.proposal AS kept SET try_id = NULL, try_until = NULL,
+    next_try_at = clock_timestamp() + pg_catalog.make_interval(secs => p_next_seconds)
+    WHERE kept.proposal_id = p_proposal_id AND kept.try_id = p_try_id AND kept.state = 'PREPARING';
+  RETURN FOUND;
 END
 $$;
 
@@ -624,6 +698,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   ORDER BY kept.round DESC LIMIT 1
 $$;
 
+-- For a page of the person's own list (at most 256 debates): those with a version that waits for their answer.
+CREATE OR REPLACE FUNCTION cleaned_version.read_own_list(p_owner_ref uuid, p_run_ids uuid[]) RETURNS uuid[]
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT COALESCE(pg_catalog.array_agg(kept.run_id ORDER BY kept.run_id), ARRAY[]::uuid[]) FROM cleaned_version.proposal AS kept
+  WHERE identity.request_owner_matches(p_owner_ref) AND pg_catalog.cardinality(p_run_ids) <= 256 AND kept.run_id = ANY (p_run_ids)
+    AND kept.owner_ref = p_owner_ref AND kept.state = 'OFFERED' AND kept.outcome = 'READY' AND core.run_private_content_is_live(kept.run_id)
+    AND cleaned_version.stand_of(kept.run_id) = kept.debate_stand
+$$;
+
 -- The person answers the version they were shown. p_answer_id: chosen by the caller, so the same press sent twice is one answer.
 -- p_copy_digest: the debate's copy as the caller builds it now. p_cleaned_digest: the exact copy the answer would publish (none for
 -- KEPT_PRIVATE). Own words come sealed.
@@ -730,7 +813,7 @@ $$;
 -- 7. One owner, then the grants -----------------------------------------------------------------------------------------------
 -- The tables and the functions take 0115's export owner, as 0237's and 0256's do; the two schemas stay the migration executor's, and that
 -- owner may use them. The step refuses to apply where that owner could not read or call what its functions read and call.
--- n1: reviewed gives only the two new schemas' four tables and twenty-seven functions 0115's export owner and checks what that owner may read and call; touches no earlier object
+-- n1: reviewed gives only the two new schemas' four tables and thirty-two functions 0115's export owner and checks what that owner may read and call; touches no earlier object
 DO $cleaned_version_owner$
 DECLARE
   v_owner name;
@@ -745,13 +828,14 @@ BEGIN
   FOREACH v_name IN ARRAY ARRAY['cleaned_version.refused_codes(jsonb)', 'cleaned_version.enforce_content()', 'cleaned_version.guard_proposal()',
     'cleaned_version.guard_answer()', 'cleaned_version.guard_written_once()', 'cleaned_version.lock_debate(uuid)', 'cleaned_version.stand_of(uuid)',
     'cleaned_version.drop_texts(uuid)', 'cleaned_version.read_stand(uuid)',
-    'cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text)', 'cleaned_version.hold_proposal(uuid)',
+    'cleaned_version.read_due(integer)', 'cleaned_version.take_try(uuid,integer)', 'cleaned_version.hold_try(uuid,uuid,integer)', 'cleaned_version.end_try(uuid,uuid,integer)',
+    'cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text,boolean)', 'cleaned_version.hold_proposal(uuid)',
     'cleaned_version.record_part_answer(uuid,text,integer,bigint,jsonb,bytea)', 'cleaned_version.note_unanswered(uuid,integer,bigint)',
     'cleaned_version.finish(uuid,text,jsonb,bytea)', 'cleaned_version.read_current(uuid)',
     'cleaned_version.record_words_result(uuid,uuid,jsonb,integer,integer,bigint)', 'cleaned_version.mark_out_of_date(uuid,text)',
     'cleaned_version.may_publish(uuid,text,text)', 'cleaned_version.mark_published(uuid,uuid,text,text,jsonb)', 'cleaned_version.settle(uuid,integer)',
     'cleaned_version.read_list_marks(uuid[])', 'cleaned_version.read_debate_marks(uuid[],uuid[])', 'cleaned_version.read_own(uuid,uuid)',
-    'cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)', 'cleaned_version.read_public_mark(uuid)',
+    'cleaned_version.read_own_list(uuid,uuid[])', 'cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)', 'cleaned_version.read_public_mark(uuid)',
     'cleaned_version.read_data_export(uuid,uuid)', 'erasure_cleaned_version.forget_erased_debate(uuid)'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
@@ -778,18 +862,23 @@ REVOKE ALL ON cleaned_version.proposal, cleaned_version.part_answer, cleaned_ver
 REVOKE ALL ON FUNCTION cleaned_version.refused_codes(jsonb), cleaned_version.enforce_content(), cleaned_version.guard_proposal(),
   cleaned_version.guard_answer(), cleaned_version.guard_written_once(), cleaned_version.lock_debate(uuid), cleaned_version.stand_of(uuid),
   cleaned_version.drop_texts(uuid), cleaned_version.read_stand(uuid),
-  cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text), cleaned_version.hold_proposal(uuid),
+  cleaned_version.read_due(integer), cleaned_version.take_try(uuid,integer), cleaned_version.hold_try(uuid,uuid,integer), cleaned_version.end_try(uuid,uuid,integer),
+  cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text,boolean), cleaned_version.hold_proposal(uuid),
   cleaned_version.record_part_answer(uuid,text,integer,bigint,jsonb,bytea), cleaned_version.note_unanswered(uuid,integer,bigint),
   cleaned_version.finish(uuid,text,jsonb,bytea), cleaned_version.read_current(uuid),
   cleaned_version.record_words_result(uuid,uuid,jsonb,integer,integer,bigint), cleaned_version.mark_out_of_date(uuid,text),
   cleaned_version.may_publish(uuid,text,text), cleaned_version.mark_published(uuid,uuid,text,text,jsonb), cleaned_version.settle(uuid,integer),
   cleaned_version.read_list_marks(uuid[]), cleaned_version.read_debate_marks(uuid[],uuid[]), cleaned_version.read_own(uuid,uuid),
-  cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea), cleaned_version.read_public_mark(uuid),
+  cleaned_version.read_own_list(uuid,uuid[]), cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea), cleaned_version.read_public_mark(uuid),
   cleaned_version.read_data_export(uuid,uuid), erasure_cleaned_version.forget_erased_debate(uuid)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 -- The site's own work and the live marks, on the API's system login outside any request.
 GRANT EXECUTE ON FUNCTION cleaned_version.read_stand(uuid) TO debateai_rls_all_accounts;
-GRANT EXECUTE ON FUNCTION cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION cleaned_version.read_due(integer) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION cleaned_version.take_try(uuid,integer) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION cleaned_version.hold_try(uuid,uuid,integer) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION cleaned_version.end_try(uuid,uuid,integer) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text,boolean) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION cleaned_version.record_part_answer(uuid,text,integer,bigint,jsonb,bytea) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION cleaned_version.note_unanswered(uuid,integer,bigint) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION cleaned_version.finish(uuid,text,jsonb,bytea) TO debateai_rls_all_accounts;
@@ -803,6 +892,7 @@ GRANT EXECUTE ON FUNCTION cleaned_version.read_list_marks(uuid[]) TO debateai_rl
 GRANT EXECUTE ON FUNCTION cleaned_version.read_debate_marks(uuid[],uuid[]) TO debateai_rls_all_accounts;
 -- The owner's page and answer, on the API's request login inside the owner's own request.
 GRANT EXECUTE ON FUNCTION cleaned_version.read_own(uuid,uuid) TO debateai_billing_runtime;
+GRANT EXECUTE ON FUNCTION cleaned_version.read_own_list(uuid,uuid[]) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea) TO debateai_billing_runtime;
 -- A public page's mark, the account's export behind 0128's lease gate, and the erasure of one debate.
 GRANT EXECUTE ON FUNCTION cleaned_version.read_public_mark(uuid) TO debateai_runtime;
@@ -845,7 +935,11 @@ BEGIN
   -- Each function with the one role that may call it, and the roles that are members of it; '' for those only the other functions call.
   FOR v_function IN SELECT * FROM (VALUES
     ('cleaned_version.read_stand(uuid)', 'debateai_rls_all_accounts'),
-    ('cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text)', 'debateai_rls_all_accounts'),
+    ('cleaned_version.read_due(integer)', 'debateai_rls_all_accounts'),
+    ('cleaned_version.take_try(uuid,integer)', 'debateai_rls_all_accounts'),
+    ('cleaned_version.hold_try(uuid,uuid,integer)', 'debateai_rls_all_accounts'),
+    ('cleaned_version.end_try(uuid,uuid,integer)', 'debateai_rls_all_accounts'),
+    ('cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text,boolean)', 'debateai_rls_all_accounts'),
     ('cleaned_version.record_part_answer(uuid,text,integer,bigint,jsonb,bytea)', 'debateai_rls_all_accounts'),
     ('cleaned_version.note_unanswered(uuid,integer,bigint)', 'debateai_rls_all_accounts'),
     ('cleaned_version.finish(uuid,text,jsonb,bytea)', 'debateai_rls_all_accounts'),
@@ -858,6 +952,7 @@ BEGIN
     ('cleaned_version.read_list_marks(uuid[])', 'debateai_rls_all_accounts'),
     ('cleaned_version.read_debate_marks(uuid[],uuid[])', 'debateai_rls_all_accounts'),
     ('cleaned_version.read_own(uuid,uuid)', 'debateai_billing_runtime'),
+    ('cleaned_version.read_own_list(uuid,uuid[])', 'debateai_billing_runtime'),
     ('cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)', 'debateai_billing_runtime'),
     ('cleaned_version.read_public_mark(uuid)', 'debateai_runtime'),
     ('cleaned_version.read_data_export(uuid,uuid)', 'debateai_data_export_worker'),

@@ -4,9 +4,9 @@ import type { CryptoEnvelope } from "@debateai/crypto";
 /**
  * A cleaned version of a debate, kept until its owner answers (migration 0288), through its definers only. Two callers:
  *  - the site's own work, on the API's system login outside any request: what the debate stands at (`readStand`), a round of preparing
- *    (`begin`, `recordPartAnswer`, `noteUnanswered`, `finish`), the current proposal (`readCurrent`), the check of the person's own words
+ *    (`begin`; `readDue`, `takeTry`, `holdTry`, `endTry`; `recordPartAnswer`, `noteUnanswered`, `finish`), the current proposal (`readCurrent`), the check of the person's own words
  *    (`recordWordsResult`), and the publishing (`mayPublish`, `markPublished`), with the tidying (`markOutOfDate`, `settle`);
- *  - the debate's owner, on the request login inside their own request: `readOwn` and `answerOwn`.
+ *  - the debate's owner, on the request login inside their own request: `readOwn`, `readOwnList` and `answerOwn`.
  * `readPublicMark` is a public page's. Every text passes here sealed: the caller seals and opens it (CLEANED_VERSION_CARRIERS and the seal
  * ids below, under the debate's own key; the public mark under the page's key). An opened text is never logged and never put anywhere else:
  * it holds the very names the person wants gone.
@@ -34,6 +34,9 @@ export type SealedCleanedText = Readonly<{ envelope: CryptoEnvelope; attestation
 export type CleanedVersionBase = Readonly<{ answerId: string; answerVersion: number; copyDigest: string; debateStand: string }>;
 export type CleanedVersionBegun = Readonly<{ outcome: "CHANGED" | "NOT_ALLOWED" }>
   | Readonly<{ outcome: "NEW" | "RESUMED" | "OFFERED" | "WORDS_CHECKING" | "ACCEPTED" | "NOT_POSSIBLE"; proposal_id: string; round: number }>;
+
+/** One server's turn on a proposal. `tries`: this one included. */
+export type CleanedVersionTry = Readonly<{ try_id: string; proposal_id: string; owner_ref: string; user_id: string; tries: number }>;
 
 /** A debate's current proposal, whole, for the site's work. */
 export type CleanedVersionCurrent = Readonly<{
@@ -75,9 +78,31 @@ export class PostgresCleanedVersionRepository {
   /** A refused debate asks for a version: a new round, the one being prepared, or the one that is there already (no new call then). */
   begin(input: CleanedVersionBase & Readonly<{ runId: string; newProposalId: string; refused: readonly CleanedVersionRefusal[]; possiblyIllegal: boolean;
     /** The wording it is made with (packages/judgement CLEANED_VERSION_POLICY, both joined). */
-    madeWith: string }>): Promise<CleanedVersionBegun> {
-    return this.one("cleaned_version.begin($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9)", [input.runId, input.newProposalId, input.answerId, input.answerVersion,
-      input.copyDigest, input.debateStand, JSON.stringify(input.refused), input.possiblyIllegal, input.madeWith]);
+    madeWith: string;
+    /** The check refused the cleaned copy itself, and `refused` says what for: another round, or NOT_POSSIBLE after the second. */
+    versionRefused?: boolean }>): Promise<CleanedVersionBegun> {
+    return this.one("cleaned_version.begin($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10)", [input.runId, input.newProposalId, input.answerId, input.answerVersion,
+      input.copyDigest, input.debateStand, JSON.stringify(input.refused), input.possiblyIllegal, input.madeWith,
+      input.versionRefused === true]);
+  }
+
+  /** The debates whose version is prepared and whose turn it is. */
+  readDue(limit: number): Promise<readonly string[]> {
+    return this.one("cleaned_version.read_due($1)", [limit]);
+  }
+
+  /** Null: nothing to do on it now, or another server does it. */
+  takeTry(runId: string, seconds: number): Promise<CleanedVersionTry | null> {
+    return this.one("cleaned_version.take_try($1,$2)", [runId, seconds]);
+  }
+
+  /** Asked before each call. False: the debate was deleted or changed, or the work is another server's: nothing more is sent. */
+  holdTry(proposalId: string, tryId: string, seconds: number): Promise<boolean> {
+    return this.one("cleaned_version.hold_try($1,$2,$3)", [proposalId, tryId, seconds]);
+  }
+
+  endTry(proposalId: string, tryId: string, nextSeconds: number): Promise<boolean> {
+    return this.one("cleaned_version.end_try($1,$2,$3)", [proposalId, tryId, nextSeconds]);
   }
 
   /** One AI answer, the moment it is received, with the sends it took and its charge: a restart never buys it again. */
@@ -140,6 +165,11 @@ export class PostgresCleanedVersionRepository {
   readOwn(ownerRef: string, runId: string): Promise<CleanedVersionOwn | null> {
     return this.pool.query<{ value: CleanedVersionOwn | null }>("SELECT cleaned_version.read_own($1,$2) AS value", [ownerRef, runId])
       .then((read) => read.rows[0]?.value ?? null);
+  }
+
+  /** Of these debates of theirs (at most 256), those with a version that waits for their answer. */
+  readOwnList(ownerRef: string, runIds: readonly string[]): Promise<readonly string[]> {
+    return this.one("cleaned_version.read_own_list($1,$2::uuid[])", [ownerRef, [...runIds]]);
   }
 
   /** `answerId`: chosen by the caller for one press, so the same press sent twice is one answer; own words are sealed under it. */

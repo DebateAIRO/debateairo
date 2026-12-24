@@ -5678,7 +5678,7 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     expect(step.replayVerifierSql).toBeUndefined();
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
     const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]!);
-    expect(new Set(created).size).toBe(27);
+    expect(new Set(created).size).toBe(32);
     const tables = [...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+)/gmu)].map((match) => match[1]!);
     expect(tables).toEqual(["cleaned_version.proposal", "cleaned_version.part_answer", "cleaned_version.answer", "cleaned_version.public_mark"]);
     expect([...step.sql.matchAll(/^CREATE SCHEMA IF NOT EXISTS ([a-z_]+);/gmu)].map((match) => match[1])).toEqual(["cleaned_version", "erasure_cleaned_version"]);

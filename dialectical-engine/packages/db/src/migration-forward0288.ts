@@ -6,7 +6,7 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 /**
  * 0288, a cleaned version of a debate kept until its owner answers (expand; migrations/lineage/README.md "A cleaned version is kept (0288)"):
  * two schemas, four tables (the proposals, the AIs' answers while one is prepared, the person's answers, a public page's mark; every text
- * sealed) and twenty-seven functions: the site's own work and the live marks on the cross-account marker, the owner's read and answer on the
+ * sealed) and thirty-two functions: the site's own work and the live marks on the cross-account marker, the owner's read and answer on the
  * API's billing role, the public page's mark on the runtime role, the export's read, the erasure's forget in a schema of its own, which the
  * release before never counts, and those only the others call. No earlier object changes, so it amends none. It keeps 0130's verifier and has
  * no replayVerifierSql: its check is its postcondition, compared on every later migrate().
@@ -19,7 +19,11 @@ const PREVIOUS = "0282_right_now_counts.sql";
 /** The functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "cleaned_version.read_stand(uuid)",
-  "cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text)",
+  "cleaned_version.read_due(integer)",
+  "cleaned_version.take_try(uuid,integer)",
+  "cleaned_version.hold_try(uuid,uuid,integer)",
+  "cleaned_version.end_try(uuid,uuid,integer)",
+  "cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text,boolean)",
   "cleaned_version.record_part_answer(uuid,text,integer,bigint,jsonb,bytea)",
   "cleaned_version.note_unanswered(uuid,integer,bigint)",
   "cleaned_version.finish(uuid,text,jsonb,bytea)",
@@ -32,6 +36,7 @@ const FUNCTIONS: readonly string[] = [
   "cleaned_version.read_list_marks(uuid[])",
   "cleaned_version.read_debate_marks(uuid[],uuid[])",
   "cleaned_version.read_own(uuid,uuid)",
+  "cleaned_version.read_own_list(uuid,uuid[])",
   "cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)",
   "cleaned_version.read_public_mark(uuid)",
   "cleaned_version.read_data_export(uuid,uuid)",

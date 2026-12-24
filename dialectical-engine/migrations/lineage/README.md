@@ -5694,12 +5694,14 @@ debate: sealed under the debate's own key, read by its owner and by the site's o
 - A proposal is good for one exact version of the debate: the digest of the copy the check refused, and `cleaned_version.stand_of(uuid)`, a
   digest computed here of the rows that a landed dig, a new answer, story or main answer, or a review of its public page writes. The database compares it again when the
   version is stored, answered and published, and what it finds out of date loses its texts in the same call.
-- Twenty-seven functions, all `SECURITY DEFINER`:
-  - the site's own work (`debateai_rls_all_accounts`): `cleaned_version.read_stand`, `cleaned_version.begin`, `cleaned_version.record_part_answer`,
+- Thirty-two functions, all `SECURITY DEFINER`:
+  - the site's own work (`debateai_rls_all_accounts`): `cleaned_version.read_stand`, `cleaned_version.begin`, `cleaned_version.read_due`,
+    `cleaned_version.take_try`, `cleaned_version.hold_try` and `cleaned_version.end_try` (one server at a time), `cleaned_version.record_part_answer`,
     `cleaned_version.note_unanswered`, `cleaned_version.finish`, `cleaned_version.read_current`, `cleaned_version.record_words_result`,
     `cleaned_version.mark_out_of_date`, `cleaned_version.may_publish`, `cleaned_version.mark_published` (in the publishing transaction, which it
     undoes by raising), `cleaned_version.settle`, and beside 0276's marks `cleaned_version.read_list_marks` and `cleaned_version.read_debate_marks`;
-  - the owner (`debateai_billing_runtime`, inside their own request): `cleaned_version.read_own`, `cleaned_version.answer_own`;
+  - the owner (`debateai_billing_runtime`, inside their own request): `cleaned_version.read_own`, `cleaned_version.read_own_list`,
+    `cleaned_version.answer_own`;
   - a public page (`debateai_runtime`): `cleaned_version.read_public_mark`; the export (`debateai_data_export_worker`):
     `cleaned_version.read_data_export`;
   - the erasure (`debateai_erasure_runtime`): `erasure_cleaned_version.forget_erased_debate`, in a schema of its own (as 0262's

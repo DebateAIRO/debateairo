@@ -4776,7 +4776,11 @@
       "grants": [
         "USAGE ON SCHEMA cleaned_version",
         "EXECUTE ON FUNCTION cleaned_version.read_stand(uuid)",
-        "EXECUTE ON FUNCTION cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text)",
+        "EXECUTE ON FUNCTION cleaned_version.read_due(integer)",
+        "EXECUTE ON FUNCTION cleaned_version.take_try(uuid,integer)",
+        "EXECUTE ON FUNCTION cleaned_version.hold_try(uuid,uuid,integer)",
+        "EXECUTE ON FUNCTION cleaned_version.end_try(uuid,uuid,integer)",
+        "EXECUTE ON FUNCTION cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text,boolean)",
         "EXECUTE ON FUNCTION cleaned_version.record_part_answer(uuid,text,integer,bigint,jsonb,bytea)",
         "EXECUTE ON FUNCTION cleaned_version.note_unanswered(uuid,integer,bigint)",
         "EXECUTE ON FUNCTION cleaned_version.finish(uuid,text,jsonb,bytea)",
@@ -4796,6 +4800,7 @@
       "grants": [
         "USAGE ON SCHEMA cleaned_version",
         "EXECUTE ON FUNCTION cleaned_version.read_own(uuid,uuid)",
+        "EXECUTE ON FUNCTION cleaned_version.read_own_list(uuid,uuid[])",
         "EXECUTE ON FUNCTION cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)"
       ]
     },

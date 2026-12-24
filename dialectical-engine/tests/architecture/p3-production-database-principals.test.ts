@@ -2627,7 +2627,11 @@ describe("P3-01 production database-principal manifest", () => {
   "grants": [
     "USAGE ON SCHEMA cleaned_version",
     "EXECUTE ON FUNCTION cleaned_version.read_stand(uuid)",
-    "EXECUTE ON FUNCTION cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text)",
+    "EXECUTE ON FUNCTION cleaned_version.read_due(integer)",
+    "EXECUTE ON FUNCTION cleaned_version.take_try(uuid,integer)",
+    "EXECUTE ON FUNCTION cleaned_version.hold_try(uuid,uuid,integer)",
+    "EXECUTE ON FUNCTION cleaned_version.end_try(uuid,uuid,integer)",
+    "EXECUTE ON FUNCTION cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text,boolean)",
     "EXECUTE ON FUNCTION cleaned_version.record_part_answer(uuid,text,integer,bigint,jsonb,bytea)",
     "EXECUTE ON FUNCTION cleaned_version.note_unanswered(uuid,integer,bigint)",
     "EXECUTE ON FUNCTION cleaned_version.finish(uuid,text,jsonb,bytea)",
@@ -2647,6 +2651,7 @@ describe("P3-01 production database-principal manifest", () => {
   "grants": [
     "USAGE ON SCHEMA cleaned_version",
     "EXECUTE ON FUNCTION cleaned_version.read_own(uuid,uuid)",
+    "EXECUTE ON FUNCTION cleaned_version.read_own_list(uuid,uuid[])",
     "EXECUTE ON FUNCTION cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)"
   ]
 },
@@ -4688,8 +4693,8 @@ it("discloses exactly 0288's grants and takes none back: the site's work to the 
   const disclosed = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE);
   expect(actual).toEqual(disclosed.flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort());
   // One of each is the schema's USAGE.
-  expect(disclosed.map(({ roleName, grants }) => [roleName, grants.length])).toEqual([["debateai_rls_all_accounts", 14],
-    ["debateai_billing_runtime", 3], ["debateai_runtime", 2], ["debateai_erasure_runtime", 2], ["debateai_data_export_worker", 2]]);
+  expect(disclosed.map(({ roleName, grants }) => [roleName, grants.length])).toEqual([["debateai_rls_all_accounts", 18],
+    ["debateai_billing_runtime", 4], ["debateai_runtime", 2], ["debateai_erasure_runtime", 2], ["debateai_data_export_worker", 2]]);
   expect(actual.some((statement) => /stand_of|drop_texts|hold_proposal|lock_debate|guard_|enforce_content|refused_codes/u.test(statement))).toBe(false);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });

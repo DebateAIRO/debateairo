@@ -187,6 +187,54 @@ describe("0288: a cleaned version kept until its owner answers", () => {
     expect((await readOwn(asked.runId))!.state).toBe("OFFERED");
   }, 180_000);
 
+  it("one server at a time prepares it; a server that went down leaves a hold that runs out, and a deleted or changed debate stops the next call", async () => {
+    const asked = await preparing("tries");
+    const due = async () => (await site.readDue(100)).includes(asked.runId);
+    expect(await due()).toBe(true);
+    const first = (await site.takeTry(asked.runId, 60))!;
+    expect(first).toMatchObject({ proposal_id: asked.proposalId, owner_ref: owner.ownerRef, user_id: owner.userId, tries: 1 });
+    expect(await due()).toBe(false);
+    expect(await site.takeTry(asked.runId, 60)).toBeNull();
+    expect(await site.holdTry(asked.proposalId, first.try_id, 60)).toBe(true);
+    expect(await site.holdTry(asked.proposalId, randomUUID(), 60)).toBe(false);
+    // The server went down: its hold ran out, and another takes over. The first may do no more.
+    await byHand(database.pool, [["UPDATE cleaned_version.proposal SET try_until = clock_timestamp() - interval '1 second' WHERE proposal_id = $1", [asked.proposalId]]]);
+    const second = (await site.takeTry(asked.runId, 60))!;
+    expect(second.tries).toBe(2);
+    expect(await site.holdTry(asked.proposalId, first.try_id, 60)).toBe(false);
+    expect(await site.endTry(asked.proposalId, first.try_id, 0)).toBe(false);
+    expect(await site.endTry(asked.proposalId, second.try_id, 600)).toBe(true);
+    expect(await due()).toBe(false);
+    expect(await site.takeTry(asked.runId, 60)).toBeNull();
+    const moving = await preparing("tries-moving");
+    const held = (await site.takeTry(moving.runId, 60))!;
+    await aDigLands(moving.runId);
+    expect(await site.holdTry(moving.proposalId, held.try_id, 60)).toBe(false);
+    expect(await site.readDue(100)).not.toContain(moving.runId);
+  }, 180_000);
+
+  it("a cleaned copy the check refuses is made again with what it named, once; a narrower refusal later buys nothing new", async () => {
+    const asked = await preparing("again");
+    const wider: readonly CleanedVersionRefusal[] = [{ kind: "ARGUMENTS", refusedFor: ["PERSONAL"] }, { kind: "STORY", refusedFor: ["PERSONAL", "UNSURE"] }];
+    const second = await begin(asked.runId, { refused: wider, versionRefused: true });
+    expect(second).toMatchObject({ outcome: "NEW", round: 2 });
+    expect(await site.holdTry(asked.proposalId, randomUUID(), 60)).toBe(false);
+    expect(await begin(asked.runId)).toMatchObject({ outcome: "RESUMED", round: 2 });
+    expect(await begin(asked.runId, { refused: wider, versionRefused: true })).toMatchObject({ outcome: "NOT_POSSIBLE", round: 3 });
+    expect(await readOwn(asked.runId)).toMatchObject({ state: "NOT_POSSIBLE", outcome: "CANNOT", content: null });
+    expect(await begin(asked.runId)).toMatchObject({ outcome: "NOT_POSSIBLE", round: 3 });
+    expect(await site.readDue(100)).not.toContain(asked.runId);
+  }, 180_000);
+
+  it("their own list knows which debates wait for their answer, and nobody else's list does", async () => {
+    const waits = await offered("list-waits"), prepares = await preparing("list-prepares"), incomplete = await offered("list-incomplete", "INCOMPLETE");
+    const asked = [waits.runId, prepares.runId, incomplete.runId];
+    expect(await inOwnersRequest((own) => own.readOwnList(owner.ownerRef, asked))).toEqual([waits.runId]);
+    expect(await inAccountRequest(other.token, () => new PostgresCleanedVersionRepository(request).readOwnList(owner.ownerRef, asked))).toEqual([]);
+    expect(await answer(waits, TAKEN)).toBe("RECORDED");
+    expect(await inOwnersRequest((own) => own.readOwnList(owner.ownerRef, asked))).toEqual([]);
+  }, 180_000);
+
   it("keeps nothing in the clear: no table holds a word of a text, a text without its seal is refused, and a reason is a code or is refused", async () => {
     const asked = await offered("sealed");
     await ownWords(asked, `${NAME}, said kindly`);
@@ -525,7 +573,7 @@ describe("0288: a cleaned version kept until its owner answers", () => {
   it("each function runs on the one login it is for, no login touches a table, and the site's work never runs inside a person's request", async () => {
     const functions = (await database.pool.query<{ fn: string }>(`SELECT p.oid::regprocedure::text AS fn FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid=p.pronamespace
       WHERE n.nspname IN ('cleaned_version','erasure_cleaned_version')`)).rows.map(({ fn }) => fn);
-    expect(functions).toHaveLength(27);
+    expect(functions).toHaveLength(32);
     const allowed: Record<string, string[]> = {};
     for (const role of ROLES) for (const fn of functions) {
       if ((await database.pool.query<{ may: boolean }>("SELECT has_function_privilege($1,$2::regprocedure,'EXECUTE') AS may", [role, fn])).rows[0]!.may) (allowed[role] ??= []).push(fn.slice(0, fn.indexOf("(")));
@@ -533,10 +581,10 @@ describe("0288: a cleaned version kept until its owner answers", () => {
     expect(Object.fromEntries(Object.entries(allowed).map(([role, names]) => [role, names.sort()]))).toEqual({
       // The request and sign-in logins are members of the runtime role, so what anybody may read they may too.
       debateai_runtime: ["cleaned_version.read_public_mark"], debateai_authorization_runtime: ["cleaned_version.read_public_mark"],
-      debateai_billing_runtime: ["cleaned_version.answer_own", "cleaned_version.read_own", "cleaned_version.read_public_mark"],
+      debateai_billing_runtime: ["cleaned_version.answer_own", "cleaned_version.read_own", "cleaned_version.read_own_list", "cleaned_version.read_public_mark"],
       debateai_erasure_runtime: ["erasure_cleaned_version.forget_erased_debate"], debateai_data_export_worker: ["cleaned_version.read_data_export"],
-      debateai_rls_all_accounts: ["begin", "finish", "mark_out_of_date", "mark_published", "may_publish", "note_unanswered", "read_current", "read_debate_marks", "read_list_marks",
-        "read_stand", "record_part_answer", "record_words_result", "settle"].map((name) => `cleaned_version.${name}`) });
+      debateai_rls_all_accounts: ["begin", "end_try", "finish", "hold_try", "mark_out_of_date", "mark_published", "may_publish", "note_unanswered", "read_current", "read_debate_marks", "read_due",
+        "read_list_marks", "read_stand", "record_part_answer", "record_words_result", "settle", "take_try"].map((name) => `cleaned_version.${name}`) });
     for (const role of ROLES) for (const table of TABLES) {
       expect((await database.pool.query<{ may: boolean }>("SELECT has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE') AS may", [role, table])).rows[0]!.may, `${role} ${table}`).toBe(false);
     }
