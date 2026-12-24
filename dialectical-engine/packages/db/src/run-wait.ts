@@ -6,7 +6,7 @@ import { crossAccount } from "./account-context.js";
  *
  * `core.run_wait` / `core.run_wait_start` / `core.run_wait_reason` are
  * append-only and content-free; the line is read through `core.run_in_line_v`
- * (migration 0283: 0123's `core.run_waiting_v` with the runs that are back in it),
+ * (migration 0294: 0123's `core.run_waiting_v` with the runs that are back in it),
  * which derives "still waiting" (no start, or back in line since; no FAILED job, content still live,
  * owner's account still active, not superseded by a re-admitted run: 0123 §4),
  * the run's owner (its latest ownership event) and why it waits (its latest
@@ -15,7 +15,7 @@ import { crossAccount } from "./account-context.js";
 export type WaitingRunRef = Readonly<{ runId: string; waitingSince: Date; waitsForAis?: AisWait }>;
 
 /**
- * Migration 0283: a waiting run that waits for AIs. BUSY: too few companies' AIs could be reached, or their gates had no room left for it.
+ * Migration 0294: a waiting run that waits for AIs. BUSY: too few companies' AIs could be reached, or their gates had no room left for it.
  * ONE_COMPANY: one company's could, and the person chose to wait for the others. Beside it the run keeps a PERSON reason of 0083's whose
  * next look is ahead, so it holds nobody back, whichever release reads the line.
  */
@@ -73,10 +73,10 @@ export type WaitingRun = Readonly<{
   waitsFor: WaitReason["waitsFor"] | null;
   personRecheckAt: Date | null;
   reasonAt: Date | null;
-  /** Migration 0283: it waits for AIs; absent for every other wait. */
+  /** Migration 0294: it waits for AIs; absent for every other wait. */
   waitsForAis?: AisWait;
   /**
-   * Migration 0283: it started once, asked no AI, and is back in line. It has its hold, and its funding, since then; it starts as it stands
+   * Migration 0294: it started once, asked no AI, and is back in line. It has its hold, and its funding, since then; it starts as it stands
    * or not at all, for no other run may take its place.
    */
   backInLine?: true;
@@ -173,6 +173,16 @@ export type WaitingStartInRelease = "STARTED" | "NOT_WAITING" | "NOT_CURRENT" | 
 const WAITING_DIG_PLACES: ReadonlySet<unknown> = new Set(["OPEN", "UNDER_REVIEW", "NOT_PUBLIC", "PARENT_GONE"]);
 const WAITING_STARTS: ReadonlySet<unknown> = new Set(["STARTED", "NOT_WAITING", "NOT_CURRENT", "VERSION_NOT_PASSED", "VERSION_FIXED"]);
 
+/**
+ * Migration 0293: what a person's Cancel of a waiting run came to. CANCELLED: it never starts (a second press says the same). STARTED: the
+ * start came first, nothing was written. CLOSED: it was closed for another reason before it started. NOT_FOUND: no such run of this person.
+ */
+export type WaitingRunCancelOutcome = "CANCELLED" | "STARTED" | "CLOSED" | "NOT_FOUND";
+/** `questionKept`: the question the run was started from is back among the person's questions not started yet. */
+export type WaitingRunCancel = Readonly<{ outcome: WaitingRunCancelOutcome; questionKept: boolean }>;
+
+const WAITING_CANCELS: ReadonlySet<unknown> = new Set(["CANCELLED", "STARTED", "CLOSED", "NOT_FOUND"]);
+
 function validInstant(value: unknown): value is Date {
   return value instanceof Date && !Number.isNaN(value.getTime());
 }
@@ -207,7 +217,7 @@ export class RunWaitRepository {
   }
 
   /**
-   * Migration 0283: the run waits for AIs from `at` on, or (REACHED) is found to wait for them no more and waits for what `recordReason` last
+   * Migration 0294: the run waits for AIs from `at` on, or (REACHED) is found to wait for them no more and waits for what `recordReason` last
    * said. False, and nothing written, when it says so already or the run waits no more.
    */
   async recordAisWait(client: Pick<PoolClient, "query">, runId: string, waitsFor: AisWait | "REACHED", at: Date): Promise<boolean> {
@@ -237,7 +247,7 @@ export class RunWaitRepository {
   }
 
   /**
-   * Migration 0283, the runner's: a run this worker just picked up, and asked no AI for yet, goes back in line and waits for AIs; its job is
+   * Migration 0294, the runner's: a run this worker just picked up, and asked no AI for yet, goes back in line and waits for AIs; its job is
    * gone. False, and nothing written, when it may not (`core.return_run_to_line` says when).
    */
   async returnToLine(input: Readonly<{ runId: string; workItemId: string; workerId: string; at: Date }>): Promise<boolean> {
@@ -248,7 +258,7 @@ export class RunWaitRepository {
   }
 
   /**
-   * Migration 0283: a run that is back in line starts again, where it stands or, with `to`, moved to that release first as `startInRelease`
+   * Migration 0294: a run that is back in line starts again, where it stands or, with `to`, moved to that release first as `startInRelease`
    * moves one. Its hold is the one it was first started with.
    */
   async startReturned(client: Pick<PoolClient, "query">, input: Readonly<{
@@ -261,7 +271,7 @@ export class RunWaitRepository {
   }
 
   /**
-   * Migration 0283: how many runs that started from the line are still out: started, started again, or admitted again as a new run, in the last quarter of an
+   * Migration 0294: how many runs that started from the line are still out: started, started again, or admitted again as a new run, in the last quarter of an
    * hour, their first job not ended, and no AI call on record yet. Such a run may still find its AIs away. Read under the lock of every
    * start, on the system login.
    */
@@ -286,6 +296,42 @@ export class RunWaitRepository {
     const place = (await executor.query<{ place: unknown }>("SELECT identity.read_waiting_dig($1) AS place", [runId])).rows[0]?.place ?? null;
     if (place !== null && !WAITING_DIG_PLACES.has(place)) throw new TypeError("RUN_WAIT_DIG_PLACE_INVALID");
     return place as WaitingDigPlace | null;
+  }
+
+  /**
+   * Migration 0293: the person takes back their own waiting run. The database excludes it with every start of the run (the person's lock of a
+   * spend decision, which a start holds), so exactly one of the two happens, whichever release starts it.
+   */
+  async cancel(ownerRef: string, runId: string): Promise<WaitingRunCancel> {
+    const answer = (await this.pool.query<{ answer: Readonly<{ outcome?: unknown; question_kept?: unknown }> | null }>(
+      "SELECT identity.cancel_waiting_run($1,$2) AS answer", [ownerRef, runId])).rows[0]?.answer;
+    if (!WAITING_CANCELS.has(answer?.outcome) || typeof answer?.question_kept !== "boolean") throw new TypeError("RUN_WAIT_CANCEL_OUTCOME_INVALID");
+    return Object.freeze({ outcome: answer.outcome as WaitingRunCancelOutcome, questionKept: answer.question_kept });
+  }
+
+  /** Migration 0293: the kept question a waiting run was started from stays kept, away from the ones not started. GONE: nothing to keep. */
+  async holdQuestion(ownerRef: string, savedQuestionId: string, runId: string): Promise<"HELD" | "GONE"> {
+    const outcome = (await this.pool.query<{ outcome: unknown }>(
+      "SELECT identity.hold_waiting_question($1,$2,$3) AS outcome", [ownerRef, savedQuestionId, runId])).rows[0]?.outcome;
+    if (outcome !== "HELD" && outcome !== "GONE") throw new TypeError("RUN_WAIT_QUESTION_OUTCOME_INVALID");
+    return outcome;
+  }
+
+  /** Migration 0293: the person's kept questions whose run waits, or has started and whose removal is still to come. */
+  async questionsAway(ownerRef: string): Promise<ReadonlySet<string>> {
+    const ids = (await this.pool.query<{ ids: unknown }>("SELECT identity.read_waiting_questions($1) AS ids", [ownerRef])).rows[0]?.ids;
+    if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) throw new TypeError("RUN_WAIT_QUESTION_ROW_INVALID");
+    return new Set(ids as string[]);
+  }
+
+  /** Migration 0293: every active account's kept questions whose run has started, oldest first. Outside any request only. */
+  async startedQuestions(limit: number): Promise<ReadonlyArray<Readonly<{ ownerRef: string; savedQuestionId: string }>>> {
+    const rows = (await this.pool.query<{ rows: unknown }>("SELECT identity.read_started_questions($1) AS rows", [limit])).rows[0]?.rows;
+    if (!Array.isArray(rows)) throw new TypeError("RUN_WAIT_QUESTION_ROW_INVALID");
+    return Object.freeze(rows.map((row: Readonly<Record<string, unknown>>) => {
+      if (typeof row?.owner_ref !== "string" || typeof row.saved_question_id !== "string") throw new TypeError("RUN_WAIT_QUESTION_ROW_INVALID");
+      return Object.freeze({ ownerRef: row.owner_ref, savedQuestionId: row.saved_question_id });
+    }));
   }
 
   async isWaiting(executor: Pick<PoolClient, "query">, runId: string): Promise<boolean> {
@@ -343,7 +389,7 @@ export class RunWaitRepository {
    * the site (or has no reason yet: the careful side), and for a run recorded as
    * waiting for its own person whose block may have lifted, until the waker
    * measures it again. A run whose own person is still full holds nobody back, and
-   * neither does one that waits for AIs (0283), whatever its next look.
+   * neither does one that waits for AIs (0294), whatever its next look.
    */
   async siteLineBlocking(now: Date): Promise<boolean> {
     return crossAccount("X22", async () => {
@@ -370,7 +416,7 @@ export class RunWaitRepository {
    * no event marks, such as a paid plan lapsing past its paid-through instant —
    * or while the process has not yet swept the whole line once (`everyPerson`:
    * a new register version arrives as a restart). A run whose own person is still
-   * full is never read, however many wait. A run that waits for AIs (0283) is
+   * full is never read, however many wait. A run that waits for AIs (0294) is
    * `aisCandidates`' to read; with `waitsForAis` (nobody looks at the AIs) it is
    * read here, whatever its next look.
    */
@@ -400,7 +446,7 @@ export class RunWaitRepository {
     return Object.freeze(result.rows.map(waitingRun));
   }
 
-  /** Migration 0283: one page of the runs that wait for AIs, oldest first, after `after`. */
+  /** Migration 0294: one page of the runs that wait for AIs, oldest first, after `after`. */
   async aisCandidates(input: Readonly<{ after: WaitingRunCursor | null; limit: number }>): Promise<ReadonlyArray<WaitingRun>> {
     if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 1_000) throw new TypeError("RUN_WAIT_LIMIT_INVALID");
     const result = await this.pool.query<WaitingRow>(
@@ -414,7 +460,7 @@ export class RunWaitRepository {
     return Object.freeze(result.rows.map(waitingRun));
   }
 
-  /** Migration 0283: which of these runs are back in line now; inside a request, only the caller's own. */
+  /** Migration 0294: which of these runs are back in line now; inside a request, only the caller's own. */
   async backInLine(runIds: readonly string[]): Promise<ReadonlySet<string>> {
     if (runIds.length === 0) return new Set();
     const result = await this.pool.query<{ run_id: string }>(
@@ -422,12 +468,12 @@ export class RunWaitRepository {
     return new Set(result.rows.map((row) => row.run_id));
   }
 
-  /** Migration 0283: when an AI's checks began to fail, its first ABSENT one after its last HEALTHY one; null when none did since. */
+  /** Migration 0294: when an AI's checks began to fail, its first ABSENT one after its last HEALTHY one; null when none did since. */
   async absentSince(providerRef: string): Promise<Date | null> {
     return (await this.pool.query<{ since: Date | null }>("SELECT core.provider_absent_since($1) AS since", [providerRef])).rows[0]?.since ?? null;
   }
 
-  /** Migration 0283: how many wait for AIs at `at`, for the team's counts. */
+  /** Migration 0294: how many wait for AIs at `at`, for the team's counts. */
   async countWaitingForAis(at: Date): Promise<AisWaitCounts> {
     const row = (await this.pool.query<{ debates: number; digs: number; people: number; oldest_seconds: number | null }>(
       "SELECT debates, digs, people, oldest_seconds FROM core.count_ais_wait($1)", [at])).rows[0];

@@ -4,39 +4,35 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0283, a debate or dig that waits for AIs (expand; migrations/lineage/README.md "A debate or dig that waits for AIs (0283)"): one table beside
- * 0083's waiting line that says whether a waiting run waits for AIs, its one writer, its read and its count, how long an AI has been away,
- * and the way back in line of a run that started and found its AIs away before it asked any: two tables, the line's view with those runs in
- * it, and the functions that put a run there and start it again. The tables are no role's. Nothing earlier changes, so it amends no step. It
- * keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
+ * 0293, a person takes back a debate or a dig that waits (expand; migrations/lineage/README.md "A person takes back a debate or a dig that
+ * waits (0293)"): one table, which kept question a waiting run was started from, and five functions: the person's Cancel, the table's writer
+ * and the person's read on the API's login, the read of the started ones on the cross-account marker, and the state they share, which no role
+ * may call. No table, trigger, function or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no
+ * replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0283_waiting_for_ais.sql";
-const VERSION = "waiting-for-ais-forward0283-v1";
-const MANIFEST_PATH = "lineage/waiting-for-ais-forward0283.json";
+const NAME = "0293_waiting_run_cancel.sql";
+const VERSION = "waiting-run-cancel-forward0293-v1";
+const MANIFEST_PATH = "lineage/waiting-run-cancel-forward0293.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0282_right_now_counts.sql";
-const TABLES = ["core.run_ais_wait", "core.run_line_return", "core.run_line_restart"] as const;
-const VIEWS = ["core.run_in_line_v"] as const;
-/** The functions the step creates, digested whole (owner, definer, settings, volatility, body and ACL). */
+const PREVIOUS = "0292_set_aside_finish.sql";
+/** What the step creates, digested whole. */
+const TABLES = ["identity.waiting_question"] as const;
 const FUNCTIONS = [
-  "core.record_run_ais_wait(uuid,text,timestamptz)",
-  "core.run_waits_for_ais(uuid)",
-  "core.count_ais_wait(timestamptz)",
-  "core.provider_absent_since(text)",
-  "core.run_is_back_in_line(uuid)",
-  "core.return_run_to_line(uuid,uuid,text,timestamptz)",
-  "core.start_returned_run(uuid,timestamptz,text,bigint)",
-  "core.runs_restarted_since(timestamptz)"
+  "identity.waiting_question_state(uuid)",
+  "identity.hold_waiting_question(uuid,uuid,uuid)",
+  "identity.read_waiting_questions(uuid)",
+  "identity.read_started_questions(integer)",
+  "identity.cancel_waiting_run(uuid,uuid)"
 ] as const;
 const AMENDS: readonly never[] = [];
-const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0283_${detail}`); };
+const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0293_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The tables (owner, ACL, columns, constraints, indexes, triggers), the view (owner, ACL, options, text) and the functions, whole. */
+/** The tables (owner, ACL, columns, constraints, indexes, triggers) and the functions. */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
   const tables = (await client.query(`
     SELECT relation,pg_get_userbyid(c.relowner) owner,c.relkind,c.relpersistence,c.relrowsecurity rls,c.relforcerowsecurity force_rls,
@@ -47,21 +43,16 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
       (SELECT jsonb_agg(t.tgname||':'||t.tgenabled::text||':'||pg_get_triggerdef(t.oid) ORDER BY t.tgname) FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal) triggers
     FROM unnest($1::text[]) relation JOIN pg_class c ON c.oid=to_regclass(relation) ORDER BY relation`, [TABLES])).rows;
   if (tables.length !== TABLES.length) return fail("POSTCONDITION_OBJECTS");
-  const views = (await client.query(`
-    SELECT relation,pg_get_userbyid(c.relowner) owner,c.reloptions options,encode(sha256(convert_to(pg_get_viewdef(c.oid),'UTF8')),'hex') definition,
-      (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT pg_get_userbyid(a.grantee)||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a) g) acl
-    FROM unnest($1::text[]) relation JOIN pg_class c ON c.oid=to_regclass(relation) AND c.relkind='v' ORDER BY relation`, [VIEWS])).rows;
-  if (views.length !== VIEWS.length) return fail("POSTCONDITION_OBJECTS");
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,
       encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') definition,
       (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT coalesce(pg_get_userbyid(nullif(a.grantee,0)),'PUBLIC')||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a) g) acl
     FROM unnest($1::text[]) signature JOIN pg_proc p ON p.oid=to_regprocedure(signature) ORDER BY signature`, [FUNCTIONS])).rows;
   if (functions.length !== FUNCTIONS.length) return fail("POSTCONDITION_OBJECTS");
-  return sha(JSON.stringify({ tables, views, functions }));
+  return sha(JSON.stringify({ tables, functions }));
 }
 
-export async function loadForward0283(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
+export async function loadForward0293(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
   const directory = new URL("../../../migrations/", import.meta.url);
   const bytes = await readFile(new URL(MANIFEST_PATH, directory));
   const raw: unknown = JSON.parse(bytes.toString("utf8"));

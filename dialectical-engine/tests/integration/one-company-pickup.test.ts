@@ -16,7 +16,7 @@
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question is made up.
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { linkPreStartTry, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge } from "@debateai/budget";
+import { linkBeforeStartCalls, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge } from "@debateai/budget";
 import { PostgresDigModelRepository, RunWaitRepository, createPool, migrate, type Pool } from "@debateai/db";
 import type { PreviewGateState } from "@debateai/providers";
 import { continueFailedRun, failedRunContinueStoreOf, readFailedRunMark, type FailedRunContinuePort } from "../../apps/api/src/run-continue.js";
@@ -71,7 +71,7 @@ async function chargedBeforeStart(runId: string): Promise<void> {
   await recordPreStartCharge(database.pool, { spendId: randomUUID(), ownerRef: owner!.ownerRef, grant: null, kind: "LIST",
     providerRef: preStartSpendRef("LIST", "deepinfra", MIMO), chargedOn: new Date().toISOString().slice(0, 10), chargeMicros: 44,
     inputTokens: 770, outputTokens: 99, tryRef });
-  expect(await linkPreStartTry(database.pool, { ownerRef: owner!.ownerRef, tryRef, runId })).toBe(1);
+  expect(await linkBeforeStartCalls(database.pool, { ownerRef: owner!.ownerRef, tryRef, runId })).toBe(1);
 }
 
 /** What the room writes with a start: the hold a run goes back in line with. */

@@ -40,7 +40,7 @@ import type { WaitingHandoverPlan } from "./waiting-handover.js";
 /** 0279's two answers, as the waiting line's own reads give them (the database package's index is pinned, so it names no new type). */
 type WaitingDigPlace = NonNullable<Awaited<ReturnType<RunWaitRepository["readWaitingDig"]>>>;
 type WaitingStartInRelease = Awaited<ReturnType<RunWaitRepository["startInRelease"]>>;
-/** 0283's two reasons to wait for AIs: too few companies' could be reached, or the person chose to wait for the others. */
+/** 0294's two reasons to wait for AIs: too few companies' could be reached, or the person chose to wait for the others. */
 export type AisWait = NonNullable<WaitingRun["waitsForAis"]>;
 
 /**
@@ -90,7 +90,7 @@ export class AskWaitingLimitError extends TypedDomainError {
 
 /**
  * How long a run that waits for AIs tells the line its own person's wait lasts (0083's PERSON reason with its next look). It is written
- * again long before it passes, and the line of this release never reads it. A release from before 0283 does, when an upload is undone: once
+ * again long before it passes, and the line of this release never reads it. A release from before 0294 does, when an upload is undone: once
  * it has passed, that release holds everybody's new debates back until the run starts. So it is a whole day. (An hour after the reason was
  * last written that release also looks at the run each minute, whatever the time says, and asks the AIs to do it.)
  */
@@ -118,7 +118,7 @@ export type RoomQuestion = Readonly<{
   access: RunOwnershipAccess; settingsClass: RunSettingsClass; fundingBasis?: FundingBasis; registerVersion?: number;
   settingsUnavailable?: true;
   /**
-   * The AIs this question needs cannot be reached: the locked decision never starts it. It waits for them (0283), unless a window or the
+   * The AIs this question needs cannot be reached: the locked decision never starts it. It waits for them (0294), unless a window or the
    * site's day is full, when it waits for that as any question does.
    */
   waitsForAis?: AisWait;
@@ -240,7 +240,7 @@ export type RoomDecisionContext = Readonly<{
   now: Date;
   /** The decision's own transaction: write the hold or the wait row on it. */
   tx: PoolClient;
-  /** The question waits for AIs (0283), and for nothing else. */
+  /** The question waits for AIs (0294), and for nothing else. */
   waitsForAis?: AisWait;
 }>;
 
@@ -326,17 +326,17 @@ export interface AskRoomLine {
   startInRelease?(client: PoolClient, input: Readonly<{
     runId: string; at: Date; toReleaseKey: string; toRegisterVersion: number;
   }>): Promise<WaitingStartInRelease>;
-  /** 0283: a run that is back in line starts again, where it stands or moved to a release first. Absent: no run of this line goes back in it. */
+  /** 0294: a run that is back in line starts again, where it stands or moved to a release first. Absent: no run of this line goes back in it. */
   startReturned?(client: PoolClient, input: Readonly<{
     runId: string; at: Date; to: Readonly<{ releaseKey: string; registerVersion: number }> | null;
   }>): Promise<WaitingStartInRelease>;
   /** 0279: what became of a waiting dig's place, null for a run that is no dig. Absent: no run is known to be a dig. */
   readWaitingDig?(client: PoolClient, runId: string): Promise<WaitingDigPlace | null>;
-  /** 0283: the run waits for AIs, or no more. Absent: no run of this line ever waits for AIs. */
+  /** 0294: the run waits for AIs, or no more. Absent: no run of this line ever waits for AIs. */
   recordAisWait?(client: PoolClient, runId: string, waitsFor: AisWait | "REACHED", at: Date): Promise<boolean>;
-  /** 0283: how many runs started from the line have asked no AI yet. Absent: none is known. */
+  /** 0294: how many runs started from the line have asked no AI yet. Absent: none is known. */
   startsOut?(client: PoolClient, now: Date): Promise<number>;
-  /** 0283: one page of the runs that wait for AIs, oldest first, after the cursor. */
+  /** 0294: one page of the runs that wait for AIs, oldest first, after the cursor. */
   aisCandidates?(input: Readonly<{ after: WaitingRunCursor | null; limit: number }>): Promise<ReadonlyArray<WaitingRun>>;
 }
 
@@ -483,7 +483,7 @@ export interface AskRoomPort {
 
 /** A waiting run's expected start and the limit it waits for; `waitsFor` only when no reset is what it waits for. */
 export type ExpectedStart = Readonly<{ waitsUntil: Date; scope: SpendScope; waitsFor?: WaitsFor;
-  /** It waits for AIs (0283), so no start can be told: `waitsUntil` is only the waker's next look. */
+  /** It waits for AIs (0294), so no start can be told: `waitsUntil` is only the waker's next look. */
   waitsForAis?: AisWait }>;
 
 /**
@@ -574,7 +574,7 @@ export interface AskRoomReader {
  * the new run inside the person's room exactly as `#submitWithRoom` does (`personRoomOf(preview)`); a second
  * NEEDS_READMISSION (the plan moved) carries none. ASK_AGAIN: the room would start it, but the new version no longer
  * offers one of its choices; nothing was written, and the waker closes it ("please ask again"). NEEDS_READMISSION's `sameRun`
- * says the run is never re-admitted: a dig, whose new run would carry none of its records, or one that started once and is back in line (0283). DIG_PLACE_GONE: the public
+ * says the run is never re-admitted: a dig, whose new run would carry none of its records, or one that started once and is back in line (0294). DIG_PLACE_GONE: the public
  * debate (or the private copy) a waiting dig was pressed on is not there for it any more; nothing was written, and the
  * waker closes it. ASK_AGAIN too: such a run, admitted by this release on a version it no longer passes.
  */
@@ -604,7 +604,7 @@ export type Readmission = Readonly<{
 
 /** What the waker asks of the room (B7b). */
 export interface AskWaitingLinePort {
-  /** `waitsForAis` (0283): the runs marked as waiting for AIs too, for a tick that does not look at the AIs. */
+  /** `waitsForAis` (0294): the runs marked as waiting for AIs too, for a tick that does not look at the AIs. */
   wakeCandidates(input: Readonly<{ after: WaitingRunCursor | null; everyPerson: boolean; waitsForAis?: boolean }>): Promise<ReadonlyArray<WaitingRun>>;
   /**
    * `enqueue` queues the started run's first job on the transaction it is given (the start's own, as its last
@@ -613,7 +613,7 @@ export interface AskWaitingLinePort {
   startWaiting<T>(
     run: WaitingRun, enqueue: (tx: PoolClient, runId: string) => Promise<T>, readmission?: Readmission, ais?: AisStanding
   ): Promise<WaitingStart<T>>;
-  /** 0283: one page (a hundred at most) of the runs that wait for AIs, oldest first, after the cursor. */
+  /** 0294: one page (a hundred at most) of the runs that wait for AIs, oldest first, after the cursor. */
   aisCandidates?(input: Readonly<{ after: WaitingRunCursor | null }>): Promise<ReadonlyArray<WaitingRun>>;
 }
 
@@ -1318,7 +1318,7 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     });
   }
 
-  /** 0283: one page of the runs that wait for AIs, oldest first, after the cursor; none where the line keeps no such wait. */
+  /** 0294: one page of the runs that wait for AIs, oldest first, after the cursor; none where the line keeps no such wait. */
   async aisCandidates(input: Readonly<{ after: WaitingRunCursor | null }>): Promise<ReadonlyArray<WaitingRun>> {
     const pageSize = 100;
     return await this.#options.line.aisCandidates?.({ after: input.after, limit: pageSize }) ?? Object.freeze([]);
@@ -1384,12 +1384,12 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
    * no longer passes that version, it can never start here: at the START it would have had, it answers ASK_AGAIN.
    * Without a gate (every room before C8, and every test that builds none) no release is compared: today's start.
    *
-   * 0283, `ais`: whether its AIs can be reached, as the waker found it before it asked. A run the windows and the site's day would start,
+   * 0294, `ais`: whether its AIs can be reached, as the waker found it before it asked. A run the windows and the site's day would start,
    * and whose AIs are BUSY, waits for them (WAITS_FOR_AIS), whichever reason it waited for until now and whichever release admitted it, so
    * nothing about it is asked of any AI. So does one whose start would be a TRY while another start from the line is still out: every start
    * takes this lock, so the tries of one minute, of two processes or after a restart, are never two. When they are GONE from this release a debate is re-admitted as one another release admitted (step
    * 2), and a dig is closed (ASK_AGAIN). A run that waited for AIs and is held back by anything else from here on waits for that, and no
-   * longer for AIs. Absent (nobody looked): the run is treated as before 0283.
+   * longer for AIs. Absent (nobody looked): the run is treated as before 0294.
    */
   async startWaiting<T>(
     run: WaitingRun, enqueue: (tx: PoolClient, runId: string) => Promise<T>, readmission?: Readmission, ais?: AisStanding
@@ -1595,7 +1595,7 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     throw new TypedDomainError("ASK_ROOM_DAY_UNSETTLED", "The site's day kept turning while a decision waited");
   }
 
-  /** 0283: such a run has its hold, and what pays for it, since it first started. */
+  /** 0294: such a run has its hold, and what pays for it, since it first started. */
   async #startReturned(tx: PoolClient, runId: string, at: Date, to: Readonly<{ releaseKey: string; registerVersion: number }> | null): Promise<WaitingStartInRelease> {
     if (this.#options.line.startReturned === undefined) throw new TypeError("ASK_ROOM_RETURN_UNCOMPOSED");
     return this.#options.line.startReturned(tx, { runId, at, to });
@@ -1958,7 +1958,7 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     const estimateMicros = expected !== null ? expected.highMicros
       : await (await this.#estimatorFor(question.registerVersion)).estimateMicros(question.settingsClass);
     const { rooms, personUses, waitReason, moneyRule, quotaLimits } = await this.#measure(question.access, estimateMicros, now);
-    // What waits for AIs (0283) holds nobody back and is no person's one waiting question.
+    // What waits for AIs (0294) holds nobody back and is no person's one waiting question.
     const allWaiting = await this.#waitingOf(question.access);
     const waiting = allWaiting.filter((run) => run.waitsForAis === undefined);
     const nextTickAt = nextWholeMinute(now);

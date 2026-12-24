@@ -1,4 +1,4 @@
-// Migration 0283 on real PostgreSQL, on the product's own logins: a debate or dig whose AIs cannot be reached waits for them in the line, and
+// Migration 0294 on real PostgreSQL, on the product's own logins: a debate or dig whose AIs cannot be reached waits for them in the line, and
 // the waker starts it when they can, without asking any AI. The AIs are made up: `world` says who answers, and every check of an AI is
 // written down with the gate's count, so "the waker asked nobody" is counted, not assumed. Proven here: the wait at Start and the start
 // after; a waiting run holds nobody else's debate back; five waits a person; what changed meanwhile (the month, the public debate); an
@@ -221,7 +221,7 @@ beforeEach(async () => {
   await pickup();
 });
 
-describe("0283: gates that do not clear their own counts", () => {
+describe("0294: gates that do not clear their own counts", () => {
   it("nobody is offered to wait, a debate that waited for its month starts without a look, and so does one that waited for AIs", async () => {
     const [ana, bo] = [await account(), await account()];
     world.down.add(DEEPSEEK).add(GLM);
@@ -247,7 +247,7 @@ describe("0283: gates that do not clear their own counts", () => {
   });
 });
 
-describe("0283: a debate whose AIs cannot be reached waits for them and starts on its own", () => {
+describe("0294: a debate whose AIs cannot be reached waits for them and starts on its own", () => {
   it("waits instead of being refused, uses nothing, is told to its person, and starts once two companies answer again", async () => {
     const ana = await account();
     world.down.add(DEEPSEEK).add(GLM);
@@ -323,7 +323,7 @@ describe("0283: a debate whose AIs cannot be reached waits for them and starts o
   });
 });
 
-describe("0283: what the waker may do at a gate", () => {
+describe("0294: what the waker may do at a gate", () => {
   it("a spell that opens, closes and returns: it starts nothing at a gate that is shut or has counted, and the gate is never shut by it", async () => {
     const people = await Promise.all([account(), account(), account(), account(), account(), account()]);
     world.down.add(DEEPSEEK).add(GLM);
@@ -414,7 +414,7 @@ describe("0283: what the waker may do at a gate", () => {
   });
 });
 
-describe("0283: what changed while it waited", () => {
+describe("0294: what changed while it waited", () => {
   it("the month filled: it waits for the month as any debate does, and for AIs no more; back in the month with the AIs away, for them again", async () => {
     const ana = await account();
     world.down.add(DEEPSEEK).add(GLM);
@@ -530,7 +530,7 @@ const inLine = (run: string) => one<boolean>("SELECT EXISTS (SELECT 1 FROM core.
 const openRuns = async (who: StoryEncryptedOwner) => (await inside(who, () => api(OLD).readAnswerIndex(sessionOf(who), 50, 0, { ownerRef: who.ownerRef, legacyAskerId: null }))).open_runs
   .filter((run) => run.question_line === ASK.question_line).map((run) => [run.run_ref, run.state]);
 
-describe("0283: a debate that started and found its AIs away goes back in line", () => {
+describe("0294: a debate that started and found its AIs away goes back in line", () => {
   it("one that never waited: no job, no place, nothing used; it is shown as waiting; and it starts again as itself, as often as it takes", async () => {
     const [ana, bo] = [await account(), await account()];
     const { run_ref: run, status } = await press(ana);
@@ -696,7 +696,7 @@ describe("0283: a debate that started and found its AIs away goes back in line",
   });
 });
 
-describe("0283: the step itself", () => {
+describe("0294: the step itself", () => {
   it("how long an AI is away: from its first failed check after its last good one, whatever failed before that", async () => {
     const line = new RunWaitRepository(pools.runtime);
     const { providerRef } = ADDRESSES[1]!;

@@ -226,7 +226,7 @@
   "v4.debate.askAgainNote": "Votre question et vos choix sont conservés. La liste des pistes est refaite, ce qui utilise un peu de votre quota, comme toute nouvelle question.",
   "v4.debate.askAgainNoteQuestion": "Votre question est conservée. La liste des pistes est refaite, ce qui utilise un peu de votre quota, comme toute nouvelle question.",
   "v4.debate.failedNothingTaken": "Rien n’a été prélevé pour la tentative qui a échoué.",
-  "v4.debate.failedSomeTaken": "La partie déjà effectuée a utilisé une part de votre quota.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Vous pouvez relancer cet approfondissement depuis la carte.",
   "v4.failed.continue": "Continuer là où cela s’est arrêté",
   "v4.failed.continueLine": "Ce qui a déjà été effectué est conservé. Si vous continuez, seule la partie qui n’a pas encore été effectuée est décomptée de votre quota.",

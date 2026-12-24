@@ -28,9 +28,11 @@
  * X20, in place of the probe's estimate.ts member), and the owner's cost read-out (its dearest-runs read, on the runner's
  * login only) and the three reads of the API's start check that holds a switch to the payment sandbox while live charges
  * have open work (X11), and the typical-cost sample shown before a start (X20), the refund job's waiting check and the
- * owner's order-end command's job read (X11), covers them EXACT, each member once, and the rule
+ * owner's order-end command's job read (X11), and three pieces of statements about one person's own debates (what counts again when a debate
+ * they continued finishes, in their windows and in a withdrawal's credit used; which of two readers answers for one debate of theirs), covers
+ * them EXACT, each member once, and the rule
  * `probes/REQ-FIX-RLS-2/unkeyed-reads.py` (ported below, verbatim in its regular expressions) re-run on this head tree finds
- * no member that is not one of the 76 (matched by file and SQL text). The public list's read left the list when it moved
+ * no member that is not one of the 79 (matched by file and SQL text). The public list's read left the list when it moved
  * behind the database function serve.read_public_listing, which the rule does not count as an unkeyed read.
  */
 import { randomBytes, randomUUID } from "node:crypto";
@@ -923,7 +925,7 @@ describe("row-level security S01 C7: every cross-account reader still sees both 
       .toEqual({ before: 2, after: [], answered: [login], legal: before.reduce((sum, row) => sum + row.n, 0) + 2 });
   });
 
-  it("S7.1-R44 the classification constant (D37's three lists, 78 members: the probe's 66 less the public list's read, dev's 1667370dd, synthesis-flag's two claim reads, audit run 3's NV-25 listing, the cost read-out's dearest runs, the sandbox start check's three reads, the typical-cost sample, the refund waiting check, the order-end job read and the two reads of the runs that wait for AIs; NV-49 rewrote the probe's estimate.ts member) covers probes/REQ-FIX-RLS-2/unkeyed-reads.tsv EXACT, each member once", async () => {
+  it("S7.1-R44 the classification constant (D37's three lists, 81 members: the probe's 66 less the public list's read, dev's 1667370dd, synthesis-flag's two claim reads, audit run 3's NV-25 listing, the cost read-out's dearest runs, the sandbox start check's three reads, the typical-cost sample, the refund waiting check, the order-end job read, the two reads of the runs that wait for AIs and three pieces of statements about one person's own debates; NV-49 rewrote the probe's estimate.ts member) covers probes/REQ-FIX-RLS-2/unkeyed-reads.tsv EXACT, each member once", async () => {
     const classified = Object.entries(R44_CLASSIFICATION).flatMap(([kind, members]) => members.map(([member]) => ({ kind, member })));
     const counts = new Map<string, number>();
     for (const { member } of classified) counts.set(member, (counts.get(member) ?? 0) + 1);
@@ -933,12 +935,12 @@ describe("row-level security S01 C7: every cross-account reader still sees both 
       twice: [...counts].filter(([, n]) => n > 1).map(([member]) => member),
       missing: base.filter((member) => !counts.has(member)),
       extra: [...counts.keys()].filter((member) => !base.includes(member))
-    }).toEqual({ lists: { reader: 67, perAccount: 5, neverT1: 6 }, twice: [], missing: [], extra: [] });
-    // R36/R44 at head: the rule re-run on this tree; every member must be one of the 78 (same file, same SQL text).
+    }).toEqual({ lists: { reader: 67, perAccount: 8, neverT1: 6 }, twice: [], missing: [], extra: [] });
+    // R36/R44 at head: the rule re-run on this tree; every member must be one of the 81 (same file, same SQL text).
     const head = await unkeyedReads(PRODUCT_ROOT);
     const known = new Set(R44_BASE_MEMBERS.map(([member, sql]) => `${member.split(":")[0]}\t${sql}`));
     const unclassified = head.filter(({ file, sql }) => !known.has(`${file}\t${sql}`)).map(({ file, line, sql }) => `${file}:${line}\t${sql}`);
-    expect({ head: head.length, unclassified }).toEqual({ head: 78, unclassified: [] });
+    expect({ head: head.length, unclassified }).toEqual({ head: 81, unclassified: [] });
   });
 });
 
@@ -1078,6 +1080,11 @@ const R44_BASE_MEMBERS: readonly (readonly [string, string])[] = Object.freeze([
   // The owner's order-end command reads the jobs that name one charge (how many are open, the dead payment checks'
   // codes), on the API's system login, which the command requires in production.
   ["packages/db/src/billing.ts:833", "SELECT job.kind, job.done_at IS NULL AND job.dead_at IS NULL AS open, CASE WHEN job.dead_at IS NOT NULL THEN job.last_error_code END AS code"],
+  // What counts again when a debate its person continued finishes: two pieces, each put into a statement that names the person.
+  ["packages/budget/src/model-spend.ts:2230", "UNION ALL SELECT ${columns}, again.finished_at FROM ${again} AS again JOIN ledger.model_spend AS own ON own.run_id = again.run_id AND own.re"],
+  ["packages/budget/src/model-spend.ts:2416", "+ (SELECT coalesce(sum(spend.charge_micros), 0) FROM ${again} AS again JOIN scoped ON scoped.run_id = again.run_id JOIN ledger.model_spend A"],
+  // Which of two readers says whether one debate of the person's used their quota, by when it was admitted.
+  ["packages/budget/src/before-start-rule.ts:58", "CASE WHEN EXISTS (SELECT 1 FROM billing.run_charge_scope AS scope WHERE scope.run_id = ${run} AND scope.admitted_at >= ${atSql(rule.at)})"],
 ]);
 const R44_IDENTIFIERS: readonly string[] = Object.freeze([
   "abstention_id", "acceptance_id", "alias_revocation_id", "alias_row_id", "answer_id", "answer_outcome_id",
@@ -1143,7 +1150,13 @@ const R44_CLASSIFICATION: Readonly<Record<"reader" | "perAccount" | "neverT1", r
     ["packages/db/src/serve-disclosure.ts:300", "joined on the requested answer's run_id/answer_id by the enclosing query"],
     ["packages/db/src/serve-disclosure.ts:317", "joined on the requested answer's run_id/answer_id by the enclosing query"],
     ["packages/ledger/src/index.ts:133", "${entry} alias correlated to the outer entry's run"],
-    ["packages/serve/src/index.ts:2026", "failed.run_id = run.run_id"]
+    ["packages/serve/src/index.ts:2026", "failed.run_id = run.run_id"],
+    ["packages/budget/src/model-spend.ts:2230",
+      "again.run_id = scope.run_id inside #ownerSpendFrom, whose scope.owner_ref = $1; ledger.read_set_aside_finishes($1, …) refuses any owner but the request's"],
+    ["packages/budget/src/model-spend.ts:2416",
+      "joined to readWithdrawalSpend's scoped, the debates of scope.owner_ref = $1; ledger.read_set_aside_finishes($1, …) refuses any owner but the request's"],
+    ["packages/budget/src/before-start-rule.ts:58",
+      "keyed by the one debate asked about; it only picks the reader, and both readers answer null for a debate that is not the person's"]
   ]),
   neverT1: members([
     ["apps/api/src/index.ts:6195", "readDeployment, GET /v1/deployment, auth operator, refused OPERATOR_REQUIRED"],

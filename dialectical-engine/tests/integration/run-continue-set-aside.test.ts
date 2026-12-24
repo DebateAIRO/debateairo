@@ -6,14 +6,14 @@
 //     in one step, each such Continue recorded insert-only; on its own release, or with no destination, nothing changes. A debate never
 //     queued (RELEASE_NOT_SERVED's setup failure, with its waiver) never continues.
 //  2. The money: what ran before the set-aside (its charges before Start too) stays out of the person's windows and quota; what is bought
-//     after Continue is theirs; the site's day counts both. A second failure after Continue reads like any failure (its quota_used honest);
+//     after Continue is theirs, and once the debate finishes all of it is (0292); the site's day counts both. A second failure after Continue reads like any failure (its quota_used honest);
 //     a second set-aside gives back what ran since, and the next Continue starts the person's share again.
 //  3. A team member's grant and the team's limit read the same bound.
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every figure and question is made up.
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WorkItemRepository } from "@debateai/battery";
-import { PostgresModelSpendStore, linkPreStartTry, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge } from "@debateai/budget";
+import { PostgresModelSpendStore, linkBeforeStartCalls, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge } from "@debateai/budget";
 import { PostgresDigModelRepository, createPool, migrate, type Pool } from "@debateai/db";
 import { continuedRunWake, runHandoverOf, type RunHandoverPort } from "../../apps/api/src/month-pause.js";
 import { continueFailedRun, failedRunContinuable, readFailedRunContinuable, readFailedRunMark, type FailedRunContinuePort } from "../../apps/api/src/run-continue.js";
@@ -186,7 +186,7 @@ describe("Task 57j (0168): what ran before the set-aside stays the site's; what 
     const tryRef = createHash("sha256").update(`try:${randomUUID()}`).digest("hex");
     await recordPreStartCharge(runner, { spendId: randomUUID(), ownerRef: owner!.ownerRef, grant: null, kind: "LIST",
       providerRef: preStartSpendRef("LIST", "deepinfra", "zai-org/GLM-5.3-Flash"), chargedOn: day(), chargeMicros: 4, inputTokens: 700, outputTokens: 90, tryRef });
-    expect(await linkPreStartTry(runner, { ownerRef: owner!.ownerRef, tryRef, runId: run })).toBe(1);
+    expect(await linkBeforeStartCalls(runner, { ownerRef: owner!.ownerRef, tryRef, runId: run })).toBe(1);
     const item = await workItem(run);
     await spend(run, 7);
     expect(await mine()).toBe(mineBefore + 11);
@@ -233,10 +233,13 @@ describe("Task 57j (0168): what ran before the set-aside stays the site's; what 
     expect(await charges()).toEqual([2]);
     expect(await quota()).toBe("SOME");
     expect(await site.readDaySpentMicros(day())).toBe(dayBefore + 21);
-    // It finishes: nothing changes.
-    await database.pool.query("UPDATE core.work_item SET state='DONE', claimed_by=NULL, claim_deadline=NULL WHERE work_item_id=$1", [item]);
-    expect(await mine()).toBe(mineBefore + 2);
+    // It finishes (0292): the person has the whole debate, so everything both set-asides gave back counts again, once, the list's charge included.
+    expect(await new WorkItemRepository(database.pool).settle({ workItemId: item, attemptId: randomUUID(), artifactRef: randomUUID() })).toBe(true);
+    expect(await mine()).toBe(mineBefore + 21);
+    expect([...await charges()].sort((left, right) => left - right)).toEqual([2, 3, 5, 7]);
+    expect((await person.readOwnerRunCharge(owner!.ownerRef, run))!.chargeMicros).toBe(17);
     expect(await quota()).toBe("SOME");
+    expect(await site.readDaySpentMicros(day())).toBe(dayBefore + 21);
   });
 
   it("a team member's grant and the team's limit read the same bound", async () => {
@@ -267,6 +270,11 @@ describe("Task 57j (0168): what ran before the set-aside stays the site's; what 
     await spend(run, 2);
     expect(await granted()).toBe(2);
     expect(await team()).toBe(teamBefore - 38);
+    // It finishes (0292): the member's own figure counts all of it. The team's total, and the figure the older reader alone gives, do not yet.
+    const member = () => new PostgresModelSpendStore(database.pool).readOwnerSpentMicros(owner!.ownerRef, from, to, { kind: "INTERNAL", grantId: grant, grantEventId: event });
+    expect(await member()).toBe(2);
+    expect(await new WorkItemRepository(database.pool).settle({ workItemId: item, attemptId: randomUUID(), artifactRef: randomUUID() })).toBe(true);
+    expect([await member(), await granted(), await team()]).toEqual([42, 2, teamBefore - 38]);
   });
 });
 

@@ -1,7 +1,7 @@
 /**
  * Whether a debate that finds too few companies' AIs at its first pickup may go back in line (apps/runner/src/back-in-line.ts): only where
  * the gates bring their own counts back. The pickup itself, with its job and its place, on a real database:
- * tests/integration/one-company-pickup.test.ts and waiting-for-ais-0283.test.ts.
+ * tests/integration/one-company-pickup.test.ts and waiting-for-ais-0294.test.ts.
  */
 import { describe, expect, it } from "vitest";
 import { TypedDomainError } from "@debateai/kernel";

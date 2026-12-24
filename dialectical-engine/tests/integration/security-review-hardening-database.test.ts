@@ -1498,7 +1498,7 @@ describe("F5: the site's day of spend is the system's to write: the writers of a
         chargedOn: utcDay(0), chargeMicros: 1, inputTokens: 1, outputTokens: 1 });
       const denied = (name: string) => ({ code: "42501", message: `permission denied for ${name}` });
       const [language, question, clarify] = [entry("language-check:anthropic:claude-haiku-5-5"), entry("question-check:anthropic:claude-haiku-5-5"),
-        { ...entry("ask-clarify:anthropic:claude-haiku-5-5"), ownerRef: ben.ownerRef, grant: null }];
+        { ...entry("ask-clarify:anthropic:claude-haiku-5-5"), ownerRef: ben.ownerRef, grant: null, tryRef: null }];
       const synthesisId = randomUUID();
       await inAccountRequest(ben.token, async () => {
         await recordLanguageCheckSpend(crossAccountPool(request, "X30"), language);
@@ -1620,7 +1620,7 @@ describe("F5: the site's day of spend is the system's to write: the writers of a
         ...refused.map(() => ({ ledger: 0, person: null }))]);
       // The X32 flow as main.ts wires it: reserved in dee's request on the request login, recorded through the site after the call.
       const reserved = { spendId: randomUUID(), providerRef: "ask-clarify:anthropic:claude-haiku-5-5", chargedOn: utcDay(0), chargeMicros: 17, inputTokens: 1,
-        outputTokens: 1, ownerRef: dee.ownerRef, grant: null };
+        outputTokens: 1, ownerRef: dee.ownerRef, grant: null, tryRef: null };
       await inAccountRequest(dee.token, async () => {
         await reserveAskClarifyCharge(request, reserved);
         await recordAskClarifyCharge(crossAccountPool(request, "X32"), reserved);
@@ -2231,10 +2231,18 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // (a subscriber's total, what to subtract from a team member's, SOME or NONE for one debate); each asks identity.request_owner_matches first.
     "identity.link_before_start_calls(uuid,text,uuid)", "identity.read_before_start_spent(uuid,timestamp with time zone,timestamp with time zone)",
     "identity.read_before_start_given_back(uuid,uuid,uuid,timestamp with time zone,timestamp with time zone,boolean)", "identity.read_run_quota_used_v2(uuid,uuid)",
+    // 0292: the same four by the rules after it, and the person's debates that finished after a set-aside, whose calls count again; each asks
+    // identity.request_owner_matches first.
+    "identity.link_before_start_calls_v2(uuid,text,uuid)", "identity.read_before_start_spent_v2(uuid,timestamp with time zone,timestamp with time zone)",
+    "identity.read_before_start_given_back_v2(uuid,uuid,uuid,timestamp with time zone,timestamp with time zone,boolean)", "identity.read_run_quota_used_v3(uuid,uuid)",
+    "ledger.read_set_aside_finishes(uuid,timestamp with time zone,timestamp with time zone)",
     // 0279: a waiting run's start in the new release and a waiting dig's place, for the waiting line on the API's system login; inside a
     // request each answers only the run's owner (NOT_WAITING, or SQL NULL, to anyone else).
     "identity.start_waiting_run_in_release(uuid,timestamp with time zone,text,bigint)", "identity.read_waiting_dig(uuid)",
-    // 0283: whether a waiting run waits for AIs, for the person's own debate page and the waiting line on the API's system login; inside a
+    // 0293: the person's Cancel of a run that waits, the hold of the kept question it was started from, and which of their kept questions are
+    // away; each asks identity.request_owner_matches first (NOT_FOUND, GONE or an empty list to anyone else).
+    "identity.cancel_waiting_run(uuid,uuid)", "identity.hold_waiting_question(uuid,uuid,uuid)", "identity.read_waiting_questions(uuid)",
+    // 0294: whether a waiting run waits for AIs, for the person's own debate page and the waiting line on the API's system login; inside a
     // request it answers only the run's owner (it asks identity.request_owner_matches), and SQL NULL to anyone else.
     // The same for whether a started run is back in line, and for its start from there (NOT_WAITING to anyone else).
     "core.run_waits_for_ais(uuid)", "core.run_is_back_in_line(uuid)", "core.start_returned_run(uuid,timestamp with time zone,text,bigint)",
@@ -2497,7 +2505,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
   ] as const;
   const PUBLIC = [
     "core.latest_provider_probes(text[])", "core.read_current_release()",
-    // 0283: since when an AI's checks failed, the moment alone, beside its latest check above; no person's data.
+    // 0294: since when an AI's checks failed, the moment alone, beside its latest check above; no person's data.
     "core.provider_absent_since(text)",
     // 0185: the switches the site made (release keys and instants), no account's data.
     "core.read_release_history()", "core.read_release_state(text)", "core.resolve_run_ref(uuid)",

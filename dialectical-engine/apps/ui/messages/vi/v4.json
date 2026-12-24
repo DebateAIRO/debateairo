@@ -226,7 +226,7 @@
   "v4.debate.askAgainNote": "Câu hỏi và các lựa chọn của bạn được giữ lại. Danh sách các nhánh sẽ được làm lại, việc này dùng một phần nhỏ hạn mức của bạn như mọi câu hỏi mới.",
   "v4.debate.askAgainNoteQuestion": "Câu hỏi của bạn được giữ lại. Danh sách các nhánh sẽ được làm lại, việc này dùng một phần nhỏ hạn mức của bạn như mọi câu hỏi mới.",
   "v4.debate.failedNothingTaken": "Lần thử bị lỗi không bị trừ gì cả.",
-  "v4.debate.failedSomeTaken": "Phần đã chạy có dùng một phần hạn mức của bạn.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Bạn có thể thử lại lần đào sâu này từ bản đồ.",
   "v4.failed.continue": "Tiếp tục từ chỗ đã dừng",
   "v4.failed.continueLine": "Phần đã chạy được giữ lại. Tiếp tục chỉ tính hạn mức cho phần chưa chạy.",

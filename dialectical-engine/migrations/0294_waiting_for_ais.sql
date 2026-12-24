@@ -1,4 +1,4 @@
--- 0283 · A debate or dig that waits for AIs (migrations/lineage/README.md "A debate or dig that waits for AIs (0283)").
+-- 0294 · A debate or dig that waits for AIs (migrations/lineage/README.md "A debate or dig that waits for AIs (0294)").
 --
 -- Plain words. Ana presses Start while only one company's AIs answer. Until this step she was told to try again later. From this step her
 -- debate is made and waits in line, and it starts on its own when the AIs of two companies answer again. The waiting line already keeps why
@@ -372,14 +372,14 @@ BEGIN
       OR NOT pg_catalog.has_function_privilege(v_owner, 'identity.record_run_handover(uuid,text,bigint)', 'EXECUTE')
       OR NOT pg_catalog.has_function_privilege(v_owner, 'identity.run_is_dig(uuid)', 'EXECUTE')
       OR NOT pg_catalog.has_function_privilege(v_owner, 'identity.request_owner_matches(uuid)', 'EXECUTE') THEN
-      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0283_DRIFT';
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0294_DRIFT';
     END IF;
     FOREACH v_role IN ARRAY ARRAY['public', 'debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
       'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
       IF pg_catalog.has_function_privilege(v_role, v_name, 'EXECUTE')
         <> (v_role = CASE WHEN v_name IN ('core.run_waits_for_ais(uuid)', 'core.run_is_back_in_line(uuid)',
           'core.start_returned_run(uuid,timestamptz,text,bigint)') THEN 'debateai_billing_runtime' ELSE 'debateai_rls_all_accounts' END) THEN
-        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0283_DRIFT';
+        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0294_DRIFT';
       END IF;
     END LOOP;
   END LOOP;
@@ -387,21 +387,21 @@ BEGIN
       AND p.prosecdef AND p.proconfig = ARRAY['search_path=pg_catalog'] AND pg_catalog.has_table_privilege(p.proowner, 'core.provider_probe', 'SELECT')
       AND (SELECT pg_catalog.array_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(a.grantee)::text END)
         FROM pg_catalog.aclexplode(p.proacl) AS a WHERE a.grantee <> p.proowner) = ARRAY['debateai_runtime']) THEN
-    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0283_DRIFT';
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0294_DRIFT';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class AS c WHERE c.oid = 'core.run_in_line_v'::pg_catalog.regclass AND c.relkind = 'v'
       AND c.reloptions = ARRAY['security_invoker=true']) THEN
-    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0283_DRIFT';
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0294_DRIFT';
   END IF;
   FOREACH v_role IN ARRAY ARRAY['public', 'debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
     'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
     FOREACH v_table IN ARRAY ARRAY['core.run_ais_wait', 'core.run_line_return', 'core.run_line_restart'] LOOP
       IF pg_catalog.has_table_privilege(v_role, v_table, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') THEN
-        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0283_DRIFT';
+        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0294_DRIFT';
       END IF;
     END LOOP;
     IF pg_catalog.has_table_privilege(v_role, 'core.run_in_line_v', 'SELECT') <> (v_role = 'debateai_billing_runtime') THEN
-      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0283_DRIFT';
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0294_DRIFT';
     END IF;
   END LOOP;
 END

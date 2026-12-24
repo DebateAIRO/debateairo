@@ -11,6 +11,7 @@ import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { ownWords } from "@/lib/v4/ownWords";
 import { dockMeterOf, dockWordsOf, ownDebateOf, runStillOpen } from "@/lib/v4/runDock";
 import { clockText } from "@/lib/v4/stateWords";
+import { takenBack } from "@/lib/v4/takenBack";
 import { useWaitPolling } from "@/lib/v4/useWaitPolling";
 import { V4RunMeter } from "./V4RunMeter";
 
@@ -100,6 +101,8 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
       const seen = before.get(runId);
       // Only a debate this page saw running ends here; on its own page, the page's own note says it.
       if (seen === undefined || runId === ownRef.current) continue;
+      // Taken back by its person while it waited: their own act, already said where they pressed, and no ending to tell.
+      if (takenBack(run.terminal_reason)) continue;
       over.push({ runId, question: questionOf(run), kind: run.state === "SETTLED" ? "READY" : "FAILED",
         at: now - seen.readAt <= FINISHED_SEEN_WITHIN_MS ? now : null });
     }

@@ -2,7 +2,7 @@ import { gatesClearTheirCounts, type PreviewGateState } from "@debateai/provider
 import { TypedDomainError } from "@debateai/kernel";
 
 /**
- * A DEBATE THAT GOES BACK IN LINE (migration 0283). The line starts a waiting debate when it looks as if enough companies' AIs can be reached.
+ * A DEBATE THAT GOES BACK IN LINE (migration 0294). The line starts a waiting debate when it looks as if enough companies' AIs can be reached.
  * Only the debate's own first look at each AI finds out. When that look finds too few, and the debate asked no AI yet, its job is given up and
  * it has its place in line again: nothing is used, nothing FAILED. The next look at the line starts it again, never this runner by itself, so
  * no debate asks an AI that is away in a loop.

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ContractHttpError, type AskClarifyEarlier, type AskClarifyResponse } from "@debateai/contract";
 import { contractClient } from "@/lib/contractClient";
+import { saying } from "@/lib/v4/beforeStartId";
 import { crisisCheckNow } from "@/lib/crisisCheck";
 import { throughSignIn } from "@/lib/signInAgain";
 import { signInHasEnded } from "@/lib/signInEnded";
@@ -49,9 +50,9 @@ type ClarifyCall = Readonly<{
  * outcome question refuses that member (its strict request schema answers 400), so a 400 is asked once more without it, within the
  * same wait, and that API's questions show as before; a second 400, or any other failure, is no questions. A call of a press whose
  * sign-in has ended asks for it over the page and goes once more after it, the wait standing still meanwhile; one that only listens
- * never asks.
+ * never asks. That older API does not know the question's id either, so the second ask leaves both out.
  */
-function clarifyCall(question: string, earlier: AskClarifyEarlier | null, joinOnly: boolean, startedAt: number,
+function clarifyCall(question: string, earlier: AskClarifyEarlier | null, joinOnly: boolean, startedAt: number, beforeStartId: string | undefined,
   settled: (call: ClarifyCall, answer: AskClarifyResponse) => void): ClarifyCall {
   const controller = new AbortController();
   let giveUp: ReturnType<typeof setTimeout> | undefined;
@@ -68,7 +69,7 @@ function clarifyCall(question: string, earlier: AskClarifyEarlier | null, joinOn
     const send = async (): Promise<AskClarifyResponse> => {
       arm();
       try {
-        return await contractClient.clarifyAsk({ ...body, with_outcome: true }, controller.signal);
+        return await contractClient.clarifyAsk(saying({ ...body, with_outcome: true as const }, beforeStartId), controller.signal);
       } catch (error) {
         if (signInHasEnded(error)) clearTimeout(giveUp);
         if (!(error instanceof ContractHttpError) || error.status !== 400 || controller.signal.aborted) throw error;
@@ -115,9 +116,10 @@ function clarifyCall(question: string, earlier: AskClarifyEarlier | null, joinOn
  * shown), is that line's reply at once: no call, never waiting. An AI seed is then known for the line, as an answer would be.
  * `answered`: whether `reply` is an answer to the line, or none could be had (`answers` above); a seed is as it was kept.
  * `joinOnly`: a page that came back while the questions may still be on their way: it hears them if so, and no AI is asked for it.
+ * `beforeStartId`: which question the call is made for (lib/v4/beforeStartId.ts), read when the call starts; it never changes which reply is reused.
  */
 export function useAskClarify(input: Readonly<{
-  active: boolean; question: string; mayCall: boolean; earlier?: AskClarifyEarlier | null; seed?: AskClarifyResponse; joinOnly?: boolean
+  active: boolean; question: string; mayCall: boolean; earlier?: AskClarifyEarlier | null; seed?: AskClarifyResponse; joinOnly?: boolean; beforeStartId?: string
 }>): Readonly<{
   reply: AskClarifyResponse | null;
   line: string | null;
@@ -131,6 +133,8 @@ export function useAskClarify(input: Readonly<{
   // Task 76g: the earlier wording's questions and answers as the page has them now; a call takes them when it starts.
   const earlier = useRef<AskClarifyEarlier | null>(null);
   earlier.current = input.earlier ?? null;
+  const beforeStartId = useRef<string | undefined>(undefined);
+  beforeStartId.current = input.beforeStartId;
   // Task 76g: the reply together with the line it answers (`asked`: the answers of the earlier wording its call was sent with).
   const [replied, setReplied] = useState<Readonly<{ reply: AskClarifyResponse; line: string; answered: boolean }> | null>(null);
   const setReply = useCallback((reply: AskClarifyResponse, line: string, asked: AskClarifyEarlier | null = null): void =>
@@ -216,7 +220,7 @@ export function useAskClarify(input: Readonly<{
       running.current.stop();
       running.current = null;
     }
-    const call = running.current ?? clarifyCall(question, earlier.current, joinOnly, Date.now(), settled);
+    const call = running.current ?? clarifyCall(question, earlier.current, joinOnly, Date.now(), beforeStartId.current, settled);
     running.current = call;
     setWaiting(true);
     setStartedAt(call.startedAt);
@@ -238,7 +242,7 @@ export function useAskClarify(input: Readonly<{
     const call = running.current;
     if (call === null) return;
     call.stop();
-    running.current = clarifyCall(call.question, call.earlier, call.joinOnly, call.startedAt, settled);
+    running.current = clarifyCall(call.question, call.earlier, call.joinOnly, call.startedAt, beforeStartId.current, settled);
     setAsks((count) => count + 1);
   }, [settled]);
 

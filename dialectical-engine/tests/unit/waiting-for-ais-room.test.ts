@@ -1,7 +1,7 @@
 /**
- * The room's part of a debate or dig that waits for AIs (apps/api/src/ask-room.ts, migration 0283): when it takes the place in line, how
+ * The room's part of a debate or dig that waits for AIs (apps/api/src/ask-room.ts, migration 0294): when it takes the place in line, how
  * many one person can have, and what a look of the waker writes. A made-up line and ledger; the same on a real database, with the waker and
- * the ask, in tests/integration/waiting-for-ais-0283.test.ts.
+ * the ask, in tests/integration/waiting-for-ais-0294.test.ts.
  */
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";

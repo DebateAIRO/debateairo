@@ -7,7 +7,7 @@ import type { AisStanding } from "./ask-room.js";
 import { carriedPanelOf } from "./waiting-handover.js";
 
 /**
- * WHETHER THE AIS A WAITING DEBATE OR DIG NEEDS CAN BE REACHED AGAIN, FOUND WITHOUT ASKING ANY AI (migration 0283).
+ * WHETHER THE AIS A WAITING DEBATE OR DIG NEEDS CAN BE REACHED AGAIN, FOUND WITHOUT ASKING ANY AI (migration 0294).
  *
  * A gate counts the calls that never reached its company, and five of them with no answer in between shut it. So this looks and never
  * knocks: it reads each gate's own count and state, what is left of each gate's day, and the stored health checks. It sends nothing, and

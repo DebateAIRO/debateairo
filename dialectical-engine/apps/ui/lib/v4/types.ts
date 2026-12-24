@@ -426,6 +426,8 @@ export type V4StartHandOver = Readonly<{
   digBriefRef?: string;
   /** A dig of the person's own debate once it is public: it reads a refusal named text by text, as a public page's dig does. */
   digOnPublic?: true;
+  /** Which question or dig box the calls before this Start were made for (lib/v4/beforeStartId.ts). Absent: none is said. */
+  beforeStartId?: string;
   /**
    * The reading step ran for this question, whichever button sends it and whether or not a check or a list came of it: its calls were
    * counted, so what the page says of this ask never says that nothing was used from the quota. For the page only, never on the wire.
