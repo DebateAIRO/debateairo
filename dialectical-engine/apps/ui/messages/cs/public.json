@@ -58,6 +58,7 @@
   "public.story.reservation": "Některé části tohoto shrnutí nebylo možné plně ověřit.",
   "public.story.notChecked": "Druhý model AI nemohl toto shrnutí zkontrolovat.",
   "public.answer.notChecked": "Druhý model AI nemohl tuto odpověď zkontrolovat.",
+  "public.answer.uncheckedByAny": "No AI could check this answer.",
   "public.story.fate.heldUp": "Obstálo",
   "public.story.fate.partlyHeld": "Obstálo částečně",
   "public.story.fate.fell": "Neobstálo",

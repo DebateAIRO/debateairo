@@ -58,6 +58,7 @@
   "public.story.reservation": "Az összefoglaló egyes részeit nem sikerült teljes körűen ellenőrizni.",
   "public.story.notChecked": "Egy második MI-modell nem tudta ellenőrizni ezt az összefoglalót.",
   "public.answer.notChecked": "Egy második MI-modell nem tudta ellenőrizni ezt a választ.",
+  "public.answer.uncheckedByAny": "No AI could check this answer.",
   "public.story.fate.heldUp": "Megállta a helyét",
   "public.story.fate.partlyHeld": "Részben megállta a helyét",
   "public.story.fate.fell": "Nem állta meg a helyét",

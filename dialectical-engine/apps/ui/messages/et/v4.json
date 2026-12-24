@@ -620,6 +620,7 @@
   "v4.story.reservation": "Selle kokkuvõtte osi ei õnnestunud täielikult üle kontrollida.",
   "v4.story.notChecked": "Teine tehisintellekt ei saanud seda kokkuvõtet kontrollida.",
   "v4.answer.notChecked": "Teine tehisintellekt ei saanud seda vastust kontrollida.",
+  "v4.answer.uncheckedByAny": "No AI could check this answer.",
   "v4.basis.FELL": "Väitlus leidis, et see vastus ei pidanud vastu.",
   "v4.report.sentHeading": "Mida me tehisintellektidelt küsisime",
   "v4.report.storyRetrying": "Me ei saanud kirjalikku vastust praegu lugeda. Proovime uuesti…",

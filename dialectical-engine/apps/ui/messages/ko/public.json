@@ -58,6 +58,7 @@
   "public.story.reservation": "이 요약의 일부는 충분히 재확인하지 못했습니다.",
   "public.story.notChecked": "두 번째 AI가 이 요약을 확인하지 못했습니다.",
   "public.answer.notChecked": "두 번째 AI가 이 답변을 확인하지 못했습니다.",
+  "public.answer.uncheckedByAny": "No AI could check this answer.",
   "public.story.fate.heldUp": "유지됨",
   "public.story.fate.partlyHeld": "일부 유지됨",
   "public.story.fate.fell": "무너짐",

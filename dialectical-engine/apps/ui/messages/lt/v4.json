@@ -638,6 +638,7 @@
   "v4.story.reservation": "Kai kurių šios santraukos dalių nepavyko iki galo dar kartą patikrinti.",
   "v4.story.notChecked": "Antrasis DI modelis negalėjo patikrinti šios santraukos.",
   "v4.answer.notChecked": "Antrasis DI modelis negalėjo patikrinti šio atsakymo.",
+  "v4.answer.uncheckedByAny": "No AI could check this answer.",
   "v4.basis.FELL": "Debatuose paaiškėjo, kad šis atsakymas neatlaiko.",
   "v4.report.sentHeading": "Ko paklausėme DI modelių",
   "v4.report.storyRetrying": "Šiuo metu nepavyko perskaityti rašytinio atsakymo. Bandoma dar kartą…",

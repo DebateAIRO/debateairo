@@ -1126,6 +1126,7 @@ function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHr
           </>
         )}
         {warn ? <p className="m4ResultWarn rp-wide" data-advice-line="">{t(catalog, "v4.result.notAdvice")}</p> : null}
+        {map.answerUnchecked === true ? <p className="sm t2 rp-wide" data-answer-unchecked="">{t(catalog, "v4.answer.uncheckedByAny")}</p> : null}
         {map.headline !== null ? <p className="q big rp-hl rp-wide" {...ai}>{map.headline}</p> : null}
         <div className="rp-text rp-col">
           {map.summary !== null ? <p {...ai}>{map.summary}</p> : null}
@@ -2147,8 +2148,11 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   const sentence = sure === null ? "" : answerWord === null ? howSureSentence(sure.counts, catalog, sure.unchecked, oneCompany, sure.sameCompanyAgreed)
     : answerSureSentence(answerWord, catalog, sure.sameCompanyAgreed);
   const quiet = sentence.length === 0 || (answerOneCompany && answerWord === null);
-  const footed = sure !== null || webNote === "FREE" || version.shortened || oneCompany || answerOneCompany;
   const game = v4EndGameOf(version.end_game, language ?? undefined, catalog);
+  // No AI could check the thing on the cover: its card says so, and the cover says nothing of how sure it is, nor that anyone checked it.
+  const unchecked = game?.unchecked === true;
+  const measured = sure !== null && !unchecked;
+  const footed = measured || webNote === "FREE" || version.shortened || oneCompany || (answerOneCompany && !unchecked);
   const storyNotChecked = story !== null && version.story_not_checked === true
     // Migration 0259: a story served with no check, its checker never asked; our own words, so not marked as AI text.
     ? <p className="sm t2" data-report-story-not-checked="">{t(catalog, "v4.story.notChecked")}</p> : null;
@@ -2203,8 +2207,8 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
                 {webNote === "FREE" ? <ReportWebNote note={webNote} catalog={catalog} /> : null}
                 {version.shortened ? <p className="sm" data-report-shortened="">{t(catalog, "v4.investigation.shortened")}</p> : null}
                 {oneCompany ? <p className="sm" data-report-one-company="">{t(catalog, companyLineKey("ONE", "HEAD_DONE")!)}</p> : null}
-                {answerOneCompany ? <p className="sm" data-one-company-trust="">{t(catalog, companyLineKey("ONE", "ANSWER")!)}</p> : null}
-                {sure === null ? null : (
+                {answerOneCompany && !unchecked ? <p className="sm" data-one-company-trust="">{t(catalog, companyLineKey("ONE", "ANSWER")!)}</p> : null}
+                {!measured ? null : (
                   <>
                     {/* Quiet: the same bar without its line; the shades are hidden from a screen reader, so nothing stands in for it. */}
                     {quiet ? <div className="howSure"><Mix {...shares} /></div>

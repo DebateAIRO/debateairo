@@ -58,6 +58,7 @@
   "public.story.reservation": "この要約の一部は、十分に再確認できませんでした。",
   "public.story.notChecked": "別のAIがこの要約を確認できませんでした。",
   "public.answer.notChecked": "別のAIがこの回答を確認できませんでした。",
+  "public.answer.uncheckedByAny": "No AI could check this answer.",
   "public.story.fate.heldUp": "持ちこたえた",
   "public.story.fate.partlyHeld": "一部持ちこたえた",
   "public.story.fate.fell": "崩れた",

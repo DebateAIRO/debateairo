@@ -254,6 +254,29 @@ describe("the thing the person asked for, on a public page", () => {
     expect(rows(page)).toHaveLength(31);
   });
 
+  it("one no AI could check says so and nothing of how sure it is, whole, corrected by the team, or not served at all; one company or several", async () => {
+    const { main_answer_update: _update, ...once } = publicReadsDebate();
+    const sure = { ...once, branches: { ...once.branches!, main_trust: "SURE" } } as PublicDebate;
+    const holds = [{ end_game: { ...RECIPE, unchecked: true } }, { end_game: { ...correctedGame(false), unchecked: true } }, {}] as readonly Holds[];
+    for (const [at, held] of holds.entries()) {
+      for (const oneCompany of [false, true]) {
+        const debate = PublicDebateSchema.parse({ ...debateWith(held, sure), answer_unchecked: true, ...(oneCompany ? { one_company: true } : {}) });
+        const page = await mount(debate);
+        const answer = page.querySelector<HTMLElement>("[data-public-answer]")!;
+        const what = `${String(at)} ${String(oneCompany)}`;
+        expect([...answer.querySelectorAll("[data-answer-unchecked]")].map(flat), what).toEqual(["No AI could check this answer."]);
+        expect(answer.querySelector(".mix, .howSure, .key, [data-public-confidence], [data-one-company-trust]"), what).toBeNull();
+        expect(flat(answer), what).not.toMatch(/\bSure\b|How sure/u);
+        expect(flat(answer), what).not.toContain(READS_CONFIDENCE);
+        await act(async () => root?.unmount());
+        page.remove();
+      }
+    }
+    const checked = await mount(debateWith({ end_game: RECIPE }, sure));
+    expect(checked.querySelector("[data-answer-unchecked]")).toBeNull();
+    expect(flat(checked.querySelector("section[data-end-game]"))).toContain("How sure: Sure.");
+  });
+
   it("after a contribution the first answer stays readable under it; the newest one is the thing itself, never read twice", async () => {
     const page = await mount(debateWith({ end_game: RECIPE }));
     const earlier = page.querySelector("[data-public-answer] .m4AnswerEarlier")!;

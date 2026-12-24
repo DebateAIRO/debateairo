@@ -611,6 +611,7 @@
   "v4.story.reservation": "Một số phần của bản tóm tắt này chưa thể được kiểm tra lại đầy đủ.",
   "v4.story.notChecked": "Một AI thứ hai đã không thể kiểm tra bản tóm tắt này.",
   "v4.answer.notChecked": "Một AI thứ hai đã không thể kiểm tra câu trả lời này.",
+  "v4.answer.uncheckedByAny": "No AI could check this answer.",
   "v4.basis.FELL": "Cuộc tranh luận thấy câu trả lời này không đứng vững.",
   "v4.report.sentHeading": "Những gì chúng tôi đã hỏi các AI",
   "v4.report.storyRetrying": "Hiện chúng tôi chưa đọc được câu trả lời bằng văn bản. Đang thử lại…",

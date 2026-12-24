@@ -620,6 +620,7 @@
   "v4.story.reservation": "Ennek az összefoglalónak egyes részeit nem lehetett teljesen ellenőrizni.",
   "v4.story.notChecked": "Egy második MI-modell nem tudta ellenőrizni ezt az összefoglalót.",
   "v4.answer.notChecked": "Egy második MI-modell nem tudta ellenőrizni ezt a választ.",
+  "v4.answer.uncheckedByAny": "No AI could check this answer.",
   "v4.basis.FELL": "A vita azt állapította meg, hogy ez a válasz nem állta meg a helyét.",
   "v4.report.sentHeading": "Amit az MI-modellektől kérdeztünk",
   "v4.report.storyRetrying": "A megírt választ most nem tudtuk betölteni. Újrapróbáljuk…",

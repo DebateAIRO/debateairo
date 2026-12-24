@@ -638,6 +638,7 @@
   "v4.story.reservation": "Části tohoto shrnutí se nepodařilo plně překontrolovat.",
   "v4.story.notChecked": "Druhý model AI nemohl toto shrnutí zkontrolovat.",
   "v4.answer.notChecked": "Druhý model AI nemohl tuto odpověď zkontrolovat.",
+  "v4.answer.uncheckedByAny": "No AI could check this answer.",
   "v4.basis.FELL": "Debata zjistila, že tato odpověď neobstála.",
   "v4.report.sentHeading": "Na co jsme se ptali modelů AI",
   "v4.report.storyRetrying": "Text odpovědi se teď nepodařilo načíst. Zkoušíme to znovu…",

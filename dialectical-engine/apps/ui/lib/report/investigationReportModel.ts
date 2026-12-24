@@ -65,6 +65,8 @@ type Titled<T> = Readonly<{ title: string } & T>;
 export type InvestigationReportPdfEndGame = Readonly<{
   askedFor: string | null;
   warning: string | null;
+  /** The line of one no AI could check; absent on every other. */
+  unchecked?: string;
   title: string | null;
   basis: string | null;
   rows: readonly Readonly<{ heading: boolean; name: string; amount: string | null; star: boolean; mark: string | null }>[];
@@ -207,9 +209,10 @@ function pdfEndGameOf(endGame: FinishedInvestigationReport["end_game"], catalogs
   if (view === null) return null;
   const plain = (name: string) => Object.freeze({ heading: false, name, amount: null, star: false, mark: null });
   const warning = view.harm ? t(publicCatalog, "public.report.result.notAdvice") : null;
+  const unchecked = view.unchecked ? { unchecked: t(publicCatalog, "public.answer.uncheckedByAny") } : {};
   if (view.corrected !== null) {
     return Object.freeze({
-      askedFor: null, warning, title: null, basis: null, rows: Object.freeze(view.corrected.answer.map(plain)),
+      askedFor: null, warning, ...unchecked, title: null, basis: null, rows: Object.freeze(view.corrected.answer.map(plain)),
       correctedNote: t(publicCatalog, "public.report.endGame.corrected"), amountsNote: null, couldChange: null, why: null, setAside: null,
       details: Object.freeze([...view.corrected.details])
     });
@@ -217,6 +220,7 @@ function pdfEndGameOf(endGame: FinishedInvestigationReport["end_game"], catalogs
   return Object.freeze({
     askedFor: view.askedFor === null ? null : t(publicCatalog, "public.report.endGame.askedFor", { what: view.askedFor }),
     warning,
+    ...unchecked,
     title: view.title,
     basis: view.buildsOn === null ? t(publicCatalog, "public.report.result.ownKnowledge")
       : view.buildsOn.length === 0 ? null

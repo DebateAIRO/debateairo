@@ -172,8 +172,8 @@ const AUTHOR_GONE = "a contributor";
  * Nor its end game, what its paths settled for it, or the advice line: the release before parses this copy strictly, so they go in rows of
  * their own beside it (migration 0281) and the page merges them in (`mergedPublicPage`'s `pieces`).
  */
-export function storedPublicCopyOf(debate: PublicDebate): Omit<PublicDebate, "author_pseudonym" | "author_name_gone" | "end_game" | "advice_line"> {
-  const { author_pseudonym: _name, author_name_gone: _gone, end_game: _endGame, advice_line: _advice, ...stored } = debate;
+export function storedPublicCopyOf(debate: PublicDebate): Omit<PublicDebate, "author_pseudonym" | "author_name_gone" | "end_game" | "advice_line" | "answer_unchecked"> {
+  const { author_pseudonym: _name, author_name_gone: _gone, end_game: _endGame, advice_line: _advice, answer_unchecked: _unchecked, ...stored } = debate;
   return stored.branches === undefined ? stored : { ...stored, branches: branchesSettledBy(stored.branches, () => undefined) };
 }
 /** The page's paths, each with what `settledOf` says it settled, last; none where it says nothing. */
@@ -267,6 +267,12 @@ const sameTexts = (a: readonly string[], b: readonly string[]): boolean => a.len
 const stringsIn = (value: unknown): readonly string[] => typeof value === "string" ? [value]
   : typeof value === "object" && value !== null ? Object.values(value).flatMap(stringsIn) : [];
 
+/** The stored structure of the text the page shows, only when its two plain texts are the texts that were written; null otherwise. */
+function structureOfText(piece: unknown, shown: ShownAnswer): EndGame | null {
+  const parsed = PublicEndGamePieceSchema.safeParse(piece);
+  return parsed.success && sameTexts(endGamePlainTexts(parsed.data.end_game), shown.written) ? parsed.data.end_game : null;
+}
+
 /**
  * The structure of the answer the page shows, as the page may serve it. A version's structure is served only under its own text: its two
  * plain texts are the texts that were written, else it is none.
@@ -281,17 +287,18 @@ const stringsIn = (value: unknown): readonly string[] => typeof value === "strin
  *    public dig, so a removal alone leaves its structure.
  * What decides is that the change was made, never a comparison of words: the clean-up after six months puts the corrected words in the stored
  * copy (0151), while each place's newest correction and the review's log stay for good. Where the shown answer itself was corrected, its two
- * texts as corrected are served, cut into their lines, with the harm mark.
+ * texts as corrected are served, cut into their lines, with the harm mark and the one of an answer no AI could check.
  * Older than the end game, and as they were: staff's page does not show each path's `outcome.text.line` and `.summary`, its
  * `outcome.what_changed[]`, `story_short.confidence`, or the short codes (`NOT_TEXT` above), and a visitor still reads them.
  */
 function servedEndGameOf(piece: unknown, shown: ShownAnswer, plainOnly: boolean): EndGame | CorrectedEndGame | null {
-  const parsed = PublicEndGamePieceSchema.safeParse(piece);
-  if (!parsed.success || !sameTexts(endGamePlainTexts(parsed.data.end_game), shown.written)) return null;
-  if (!plainOnly) return parsed.data.end_game;
+  const endGame = structureOfText(piece, shown);
+  if (endGame === null) return null;
+  if (!plainOnly) return endGame;
   if (!shown.corrected) return null;
   const [answer, details] = shown.served.map((text) => text.split(/\n{2,}/u).map((line) => line.trim()).filter((line) => line !== ""));
-  const served = CorrectedEndGameSchema.safeParse({ harm: parsed.data.end_game.harm, corrected: { answer, details } });
+  const served = CorrectedEndGameSchema.safeParse({ harm: endGame.harm, corrected: { answer, details },
+    ...(endGame.unchecked === true ? { unchecked: true as const } : {}) });
   return served.success ? served.data : null;
 }
 
@@ -424,6 +431,8 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
   const plainOnly = opened.length > 0 || (input.overlay?.changed === true && shownAnswer.piece !== "first");
   const endGame = servedEndGameOf(pieceOfVersion(shownAnswer.piece), shownAnswer, plainOnly);
   const advice = PublicAdvicePieceSchema.safeParse(input.pieces?.get("advice"));
+  // No AI could check the text shown: said also where its end game may not be served (a correction elsewhere on the page checks nothing).
+  const unchecked = structureOfText(pieceOfVersion(shownAnswer.piece), shownAnswer)?.unchecked === true;
   const answerMembers = endGame !== null ? { end_game: endGame }
     : (advice.success ? advice.data.harm === 1 : input.hadEndGame === true) ? { advice_line: true as const } : {};
   // What each path settled, which staff's page does not show either: none where the page serves its plain texts alone (`plainOnly`), and none
@@ -458,7 +467,7 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
   const reportAsked = newestReport === null ? Number.NaN : Date.parse(newestReport.requested_at);
   const reportOlder = shownAt.some((at) => at > reportAsked);
   const results = publicDigResultsOf(snapshot, contributions);
-  const { end_game: _snapshotEndGame, advice_line: _snapshotAdvice, ...shown } = snapshot;
+  const { end_game: _snapshotEndGame, advice_line: _snapshotAdvice, answer_unchecked: _snapshotUnchecked, ...shown } = snapshot;
   const debate = PublicDebateSchema.parse({ ...shown,
     ...(input.overlay?.changed === true ? { changed_after_review: true } : {}),
     ...results,
@@ -470,7 +479,8 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
     ...(calls === undefined ? {} : { calls }),
     ...(reportOlder ? { report_older: true } : {}),
     ...(branches === undefined ? {} : { branches }),
-    ...answerMembers });
+    ...answerMembers,
+    ...(unchecked ? { answer_unchecked: true as const } : {}) });
   return { severalCompanyDigShown, debate, ...(input.forDig === undefined ? {} : { endGameBase: endGameBaseOf(debate, { shown: shownAnswer, piece: pieceOfVersion(shownAnswer.piece),
     advice: advice.success ? advice.data.harm === 1 : null, changed: opened.length > 0 || input.overlay?.changed === true,
     hadEndGame: advice.success || firstPiece.success || input.forDig.hadEndGame }) }) };

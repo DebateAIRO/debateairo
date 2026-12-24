@@ -58,6 +58,7 @@
   "public.story.reservation": "Non è stato possibile ricontrollare del tutto alcune parti di questo riepilogo.",
   "public.story.notChecked": "Un secondo modello di IA non è riuscito a verificare questo riepilogo.",
   "public.answer.notChecked": "Un secondo modello di IA non è riuscito a verificare questa risposta.",
+  "public.answer.uncheckedByAny": "No AI could check this answer.",
   "public.story.fate.heldUp": "Ha retto",
   "public.story.fate.partlyHeld": "Ha retto in parte",
   "public.story.fate.fell": "Non ha retto",

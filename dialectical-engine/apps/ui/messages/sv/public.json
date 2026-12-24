@@ -58,6 +58,7 @@
   "public.story.reservation": "Delar av den här sammanfattningen kunde inte dubbelkontrolleras helt.",
   "public.story.notChecked": "En andra AI-modell kunde inte kontrollera den här sammanfattningen.",
   "public.answer.notChecked": "En andra AI-modell kunde inte kontrollera det här svaret.",
+  "public.answer.uncheckedByAny": "No AI could check this answer.",
   "public.story.fate.heldUp": "Stod sig",
   "public.story.fate.partlyHeld": "Stod sig delvis",
   "public.story.fate.fell": "Stod sig inte",

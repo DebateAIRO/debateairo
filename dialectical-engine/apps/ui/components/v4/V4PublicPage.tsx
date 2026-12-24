@@ -142,6 +142,8 @@ function TrustWordsMeaning({ catalog, shown, points }: Readonly<{ catalog: Messa
  * answer that is still argued. The bar and its key stay whenever the published tree has checked points.
  */
 function AnswerHowSure({ map, words, catalog, storyLocale }: Readonly<{ map: V4Map; words: boolean; catalog: MessageCatalog; storyLocale: string }>) {
+  // No AI could check the answer: the page says that in its place, and nothing of how sure it is.
+  if (map.answerUnchecked === true) return null;
   const word = map.mainTrust ?? null;
   const confidence = map.confidence?.trim() ?? "";
   const story = confidence.length > 0 ? <p className="t2" {...aiText(storyLocale)} data-public-confidence>{confidence}</p> : null;

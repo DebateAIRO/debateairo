@@ -58,6 +58,7 @@
   "public.story.reservation": "此摘要的部分内容未能得到充分复核。",
   "public.story.notChecked": "第二个 AI 未能核查这份摘要。",
   "public.answer.notChecked": "第二个 AI 未能核查这个答案。",
+  "public.answer.uncheckedByAny": "No AI could check this answer.",
   "public.story.fate.heldUp": "成立",
   "public.story.fate.partlyHeld": "部分成立",
   "public.story.fate.fell": "被推翻",

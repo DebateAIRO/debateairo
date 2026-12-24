@@ -5220,6 +5220,7 @@ The points, each to be done first:
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
   - what a failed debate took of the quota: `v4.debate.failedSomeTaken`;
   - taking back a debate that waits: `v4.wait.cancelledKept`, `v4.wait.cancelFailed`;
+  - an answer that no AI could check: `v4.answer.uncheckedByAny`, `public.answer.uncheckedByAny`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
 - **(g) Close the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).

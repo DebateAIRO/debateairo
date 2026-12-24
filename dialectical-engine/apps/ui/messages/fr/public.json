@@ -58,6 +58,7 @@
   "public.story.reservation": "Certaines parties de ce résumé n’ont pas pu être entièrement revérifiées.",
   "public.story.notChecked": "Un second modèle d’IA n’a pas pu vérifier ce résumé.",
   "public.answer.notChecked": "Un second modèle d’IA n’a pas pu vérifier cette réponse.",
+  "public.answer.uncheckedByAny": "No AI could check this answer.",
   "public.story.fate.heldUp": "A résisté",
   "public.story.fate.partlyHeld": "A résisté en partie",
   "public.story.fate.fell": "N’a pas résisté",

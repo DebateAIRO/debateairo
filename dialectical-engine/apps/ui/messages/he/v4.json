@@ -629,6 +629,7 @@
   "v4.story.reservation": "לא ניתן היה לאמת עד הסוף חלקים מהסיכום הזה.",
   "v4.story.notChecked": "מודל בינה מלאכותית נוסף לא הצליח לבדוק את הסיכום הזה.",
   "v4.answer.notChecked": "מודל בינה מלאכותית נוסף לא הצליח לבדוק את התשובה הזו.",
+  "v4.answer.uncheckedByAny": "No AI could check this answer.",
   "v4.basis.FELL": "הדיון מצא שהתשובה הזו לא החזיקה מעמד.",
   "v4.report.sentHeading": "מה ביקשנו מהמודלים",
   "v4.report.storyRetrying": "לא הצלחנו לקרוא את התשובה הכתובה כרגע. מנסים שוב…",

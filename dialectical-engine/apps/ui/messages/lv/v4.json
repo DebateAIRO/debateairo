@@ -629,6 +629,7 @@
   "v4.story.reservation": "Dažas šī kopsavilkuma daļas nevarēja pilnībā pārbaudīt atkārtoti.",
   "v4.story.notChecked": "Otrs MI modelis nevarēja pārbaudīt šo kopsavilkumu.",
   "v4.answer.notChecked": "Otrs MI modelis nevarēja pārbaudīt šo atbildi.",
+  "v4.answer.uncheckedByAny": "No AI could check this answer.",
   "v4.basis.FELL": "Debatēs secināja, ka šī atbilde neiztur.",
   "v4.report.sentHeading": "Ko mēs jautājām MI modeļiem",
   "v4.report.storyRetrying": "Rakstisko atbildi pašlaik neizdevās nolasīt. Mēģinām vēlreiz…",

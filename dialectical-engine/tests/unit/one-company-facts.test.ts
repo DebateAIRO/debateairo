@@ -208,8 +208,8 @@ describe("the ask's sign and the served fact", () => {
       expect(PublicDebateSchema.safeParse({ ...page, one_company: bad }).success, JSON.stringify(bad)).toBe(false);
     }
     // Added at each read, before the read-time members that ride last (then the end game, sealed in the
-    // snapshot, and its advice line, last of all).
-    expect(Object.keys(PublicDebateSchema.shape).slice(-7)).toEqual(["one_company", "report_older", "vote_count", "dug_cards", "open_now", "end_game", "advice_line"]);
+    // snapshot, its advice line, and whether any AI could check the answer, last of all).
+    expect(Object.keys(PublicDebateSchema.shape).slice(-8)).toEqual(["one_company", "report_older", "vote_count", "dug_cards", "open_now", "end_game", "advice_line", "answer_unchecked"]);
   });
 });
 

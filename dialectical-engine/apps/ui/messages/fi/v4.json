@@ -620,6 +620,7 @@
   "v4.story.reservation": "Kaikkia tämän yhteenvedon osia ei voitu varmistaa täysin.",
   "v4.story.notChecked": "Toinen tekoälymalli ei voinut tarkistaa tätä yhteenvetoa.",
   "v4.answer.notChecked": "Toinen tekoälymalli ei voinut tarkistaa tätä vastausta.",
+  "v4.answer.uncheckedByAny": "No AI could check this answer.",
   "v4.basis.FELL": "Väittelyssä todettiin, ettei tämä vastaus pitänyt paikkaansa.",
   "v4.report.sentHeading": "Mitä pyysimme tekoälymalleilta",
   "v4.report.storyRetrying": "Emme voineet lukea kirjoitettua vastausta juuri nyt. Yritetään uudelleen…",

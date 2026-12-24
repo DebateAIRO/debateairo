@@ -620,6 +620,7 @@
   "v4.story.reservation": "Teile dieser Zusammenfassung konnten nicht vollständig gegengeprüft werden.",
   "v4.story.notChecked": "Ein zweites KI-Modell konnte diese Zusammenfassung nicht prüfen.",
   "v4.answer.notChecked": "Ein zweites KI-Modell konnte diese Antwort nicht prüfen.",
+  "v4.answer.uncheckedByAny": "No AI could check this answer.",
   "v4.basis.FELL": "Die Debatte hat festgestellt, dass diese Antwort nicht standhielt.",
   "v4.report.sentHeading": "Was wir die KI-Modelle gefragt haben",
   "v4.report.storyRetrying": "Die ausformulierte Antwort konnte gerade nicht gelesen werden. Wir versuchen es erneut…",

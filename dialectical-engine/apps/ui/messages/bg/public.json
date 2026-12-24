@@ -58,6 +58,7 @@
   "public.story.reservation": "Някои части от това резюме не можаха да бъдат проверени напълно.",
   "public.story.notChecked": "Втори модел с ИИ не можа да провери това резюме.",
   "public.answer.notChecked": "Втори модел с ИИ не можа да провери този отговор.",
+  "public.answer.uncheckedByAny": "No AI could check this answer.",
   "public.story.fate.heldUp": "Издържа",
   "public.story.fate.partlyHeld": "Издържа отчасти",
   "public.story.fate.fell": "Не издържа",

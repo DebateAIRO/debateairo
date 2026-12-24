@@ -58,6 +58,7 @@
   "public.story.reservation": "Nekaterih delov tega povzetka ni bilo mogoče v celoti preveriti.",
   "public.story.notChecked": "Drugi model UI tega povzetka ni mogel preveriti.",
   "public.answer.notChecked": "Drugi model UI tega odgovora ni mogel preveriti.",
+  "public.answer.uncheckedByAny": "No AI could check this answer.",
   "public.story.fate.heldUp": "Obstalo",
   "public.story.fate.partlyHeld": "Delno obstalo",
   "public.story.fate.fell": "Ni obstalo",

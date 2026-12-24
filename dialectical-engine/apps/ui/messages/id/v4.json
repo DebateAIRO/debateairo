@@ -611,6 +611,7 @@
   "v4.story.reservation": "Sebagian ringkasan ini tidak dapat diperiksa ulang sepenuhnya.",
   "v4.story.notChecked": "AI kedua tidak dapat memeriksa ringkasan ini.",
   "v4.answer.notChecked": "AI kedua tidak dapat memeriksa jawaban ini.",
+  "v4.answer.uncheckedByAny": "No AI could check this answer.",
   "v4.basis.FELL": "Debat menemukan bahwa jawaban ini tidak bertahan.",
   "v4.report.sentHeading": "Yang kami tanyakan kepada AI",
   "v4.report.storyRetrying": "Kami tidak dapat membaca jawaban tertulis sekarang. Mencoba lagi…",

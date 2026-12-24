@@ -58,6 +58,7 @@
   "public.story.reservation": "Delen van deze samenvatting konden niet volledig worden nagecontroleerd.",
   "public.story.notChecked": "Een tweede AI-model kon deze samenvatting niet controleren.",
   "public.answer.notChecked": "Een tweede AI-model kon dit antwoord niet controleren.",
+  "public.answer.uncheckedByAny": "No AI could check this answer.",
   "public.story.fate.heldUp": "Hield stand",
   "public.story.fate.partlyHeld": "Hield deels stand",
   "public.story.fate.fell": "Hield geen stand",

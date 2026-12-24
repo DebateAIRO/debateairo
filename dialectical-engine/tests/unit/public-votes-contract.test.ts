@@ -41,7 +41,7 @@ describe("upvotes on public debates: the contract", () => {
   it("the list's row carries an optional count: a whole number from zero, last, and still nothing about a person", () => {
     // The row's "how sure" mix, its totals line, its language (11 Dec 2026) and whether its answer was rewritten by a dig of one
     // company come after it: the count is the last but four members.
-    expect(Object.keys(PublicDebateSummarySchema.shape).slice(-6)).toEqual(["vote_count", "trust_counts", "totals", "language", "main_answer_one_company", "one_company"]);
+    expect(Object.keys(PublicDebateSummarySchema.shape).slice(-7)).toEqual(["vote_count", "trust_counts", "totals", "language", "main_answer_one_company", "one_company", "answer_unchecked"]);
     expect("vote_count" in PublicDebateSummarySchema.parse(ROW)).toBe(false);
     expect(PublicDebateSummarySchema.parse({ ...ROW, vote_count: 0 }).vote_count).toBe(0);
     expect(PublicDebateSummarySchema.parse({ ...ROW, vote_count: 1200 }).vote_count).toBe(1200);

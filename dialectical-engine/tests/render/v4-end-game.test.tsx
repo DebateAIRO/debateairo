@@ -19,7 +19,15 @@ vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
 vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
-vi.mock("@/lib/v4/load", async (original) => (await import("./v4-debate-harness.js")).loadMock(await original()));
+/** The debate's read says only one company's AIs took part. */
+const facts = vi.hoisted(() => ({ oneCompany: false }));
+vi.mock("@/lib/v4/load", async (original) => {
+  const base = (await import("./v4-debate-harness.js")).loadMock(await original());
+  return { ...base, loadV4: async (id: string) => {
+    const served = await base.loadV4(id);
+    return served.kind === "SERVED" && facts.oneCompany ? { ...served, oneCompany: true as const } : served;
+  } };
+});
 vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harness.js")).digIndexMock(await original()));
 vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
@@ -50,23 +58,53 @@ const follows = (first: Node, second: Node): boolean => (first.compareDocumentPo
 const RECIPE = scene("RECIPE").endGame;
 const rowCount = (game: EndGame): number => game.parts.reduce((sum, part) => sum + part.lines.length + (part.heading === null ? 0 : 1), 0);
 
-beforeEach(() => { vi.useFakeTimers(); resetHarness(); });
+beforeEach(() => { vi.useFakeTimers(); resetHarness(); facts.oneCompany = false; });
 afterEach(async () => { await unmountMap(); vi.useRealTimers(); });
 
 describe("(a) a debate whose answer is the thing asked for", () => {
-  it("an answer no AI could check reads word for word as one that was checked", async () => {
-    const texts: string[] = [];
-    for (const mark of [{}, { unchecked: true as const }]) {
-      const runId = "77777777-7777-4777-8777-777777777777";
-      const answer = answerOf("RECIPE", runId);
-      harness.answer = AnswerSchema.parse({ ...answer, end_game: { ...answer.end_game!, ...mark } });
-      await mountMap(1600, runId);
-      // React numbers its generated ids on from one drawing to the next.
-      texts.push(page().innerHTML.replace(/_r_[0-9a-z]+_/gu, "id"));
-      await unmountMap();
+  /** The recipe as no AI could check it, every path of it argued to "Sure". */
+  const uncheckedAnswerOf = (runId: string): Answer => {
+    const answer = answerOf("RECIPE", runId);
+    return AnswerSchema.parse({ ...answer, end_game: { ...answer.end_game!, unchecked: true }, branches: { ...answer.branches!, main_trust: "SURE" } });
+  };
+  const UNCHECKED = "No AI could check this answer.";
+
+  for (const oneCompany of [false, true]) {
+    for (const width of [1600, 375] as const) {
+      it(`an answer no AI could check says so over the thing, and nothing says how sure it is or that anyone checked it (one company ${String(oneCompany)}, ${String(width)} px)`, async () => {
+        const runId = crypto.randomUUID();
+        harness.answer = uncheckedAnswerOf(runId);
+        facts.oneCompany = oneCompany;
+        await mountMap(width, runId);
+        const line = card().querySelector<HTMLElement>("[data-answer-unchecked]")!;
+        expect(flat(line)).toBe(UNCHECKED);
+        expect(text().split(UNCHECKED)).toHaveLength(2);
+        expect(follows(line, card().querySelector("h2")!)).toBe(true);
+        expect(rows().length).toBeGreaterThan(0);
+        // The answer's card: no bar, no word, no key, and no line that says its writers checked it.
+        expect(card().querySelector(".m4Bar, .howSure, .key, [data-one-company-trust]")).toBeNull();
+        expect(text()).not.toContain(CATALOG["v4.oneCompany.trust"]);
+        expect(flat(card())).not.toMatch(/\bSure\b/u);
+        // The question's own bar on the map and in its panel: shades only, no sentence for anybody.
+        for (const bar of page().querySelectorAll("[data-row='root'] .m4BarTrack, .m4PanelBar .m4BarTrack")) expect(bar.getAttribute("aria-hidden")).toBe("true");
+        expect(page().querySelector(".m4PanelBar .m4BarCounts")).toBeNull();
+      });
     }
-    expect(texts[1]).toBe(texts[0]);
-    expect(texts[0]).toContain("Two-day panettone");
+  }
+
+  it("a checked one keeps its word and says no such line", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = answerOf("RECIPE", runId);
+    await mountMap(1600, runId);
+    expect(page().querySelector("[data-answer-unchecked]")).toBeNull();
+    expect(card().querySelector(".m4BarCounts")).not.toBeNull();
+  });
+
+  it("one a dig wrote again was checked with that dig: no such line, whatever the first one was", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = answerOf("DUG", runId);
+    await mountMap(1600, runId);
+    expect(page().querySelector("[data-answer-unchecked]")).toBeNull();
   });
 
   it("in order: the question, what was asked for, the thing, what could change it, why, what was set aside, the paths, the story", async () => {

@@ -364,14 +364,38 @@ describe("after any correction by staff a visitor reads no text of the end game 
     servesNoHidden(fixed, "a corrected version");
   });
 
-  it("an answer no AI could check: the page and its report are served the mark with the whole form; a corrected one is not", async () => {
+  it("an answer no AI could check: the page and its report are served the mark with the whole form, a corrected form, or alone where no form may be served", async () => {
     const snapshot = await storied();
     const pieces = { ...ALL, first: pieceOf({ ...GAME, unchecked: true }) };
     const page = merged(snapshot, { pieces, reports: [reportRow(REPORT_COPY)] });
     for (const holder of [page, page.reports![0]!]) expect(holder.end_game).toEqual({ ...GAME, unchecked: true });
     const [text] = endGamePlainTexts(GAME);
     const corrected = merged(snapshot, { pieces, reports: [reportRow(REPORT_COPY)], corrections: [{ pointer: pointerTo(snapshot, text), text: "Two-day panettone" }] });
-    for (const holder of [corrected, corrected.reports![0]!]) expect(Object.keys(holder.end_game!)).toEqual(["harm", "corrected"]);
+    for (const holder of [corrected, corrected.reports![0]!]) {
+      expect(Object.keys(holder.end_game!).sort()).toEqual(["corrected", "harm", "unchecked"]);
+      expect(holder.end_game!.unchecked).toBe(true);
+    }
+    // Another text of the page corrected: no form is served, and the page still says it of the answer it shows.
+    const elsewhere = merged(snapshot, { pieces, corrections: [{ pointer: "/question", text: "How do I bake it?" }] });
+    expect(elsewhere).not.toHaveProperty("end_game");
+    for (const shown of [page, corrected, elsewhere]) expect(shown.answer_unchecked).toBe(true);
+    // A newer version on the page is its own: its mark, never the first one's.
+    const newer = merged(snapshot, { pieces: { ...pieces, [UPDATE_ID]: pieceOf(LATER) }, updates: [updateRow(1, answerCopy())] });
+    expect(newer.end_game).toEqual(LATER);
+    expect(newer).not.toHaveProperty("answer_unchecked");
+    expect(merged(snapshot, { pieces: ALL })).not.toHaveProperty("answer_unchecked");
+  });
+
+  it("an answer no AI could check goes public with no clear label, and its first copy says nothing new to the release before", async () => {
+    const marked = { ...GAME, unchecked: true as const };
+    for (const [stored, shown] of [["SUPPORTED", "CONTESTED"], ["CONTESTED", "CONTESTED"], ["UNSUPPORTED", "UNSUPPORTED"], ["SPLIT", "SPLIT"]] as const) {
+      const answer = { ...recipe(), verdict_state: stored, verdict_unavailable: null };
+      expect((await pageOf(answer, partsOf(marked))).answer.verdict, stored).toBe(shown);
+      expect((await pageOf(answer)).answer.verdict, stored).toBe(stored);
+    }
+    const stored = storedPublicCopyOf({ ...(await pageOf(recipe(), partsOf(marked))), answer_unchecked: true });
+    expect(stored).not.toHaveProperty("answer_unchecked");
+    expect(JSON.stringify(stored)).not.toContain("\"unchecked\"");
   });
 
   it("(7) a page never corrected is served as it was, also when staff took out a dig or a report from it", async () => {

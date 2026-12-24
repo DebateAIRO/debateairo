@@ -588,6 +588,19 @@ describe("the thing the person asked for prints first", () => {
     }, 120_000);
   }
 
+  it("one no AI could check says so above the thing, whole or corrected by the team; no other version holds the line", () => {
+    const LINE = "No AI could check this answer.";
+    for (const game of [NO_DIGIT_OUTSIDE_PARTS, correctedGame(true)]) {
+      const pages = printed(modelOf({ end_game: { ...game, unchecked: true } }));
+      expect(pages.filter((words) => words === LINE)).toHaveLength(1);
+      expect(pages.indexOf(LINE)).toBe(pages.indexOf(ADVICE) + 1);
+      expect(pages.indexOf(LINE)).toBeLessThan(pages.findIndex((words) => words === "Two-day panettone" || words === "Panettone for a home oven"));
+      const checked = modelOf({ end_game: game });
+      expect(checked.endGame).not.toHaveProperty("unchecked");
+      expect(printed(checked)).not.toContain(LINE);
+    }
+  });
+
   it("only its reasons corrected: the thing as it was written, the shorter reasons", () => {
     const pages = printed(modelOf({ end_game: reasonsCorrectedGame() }));
     expect(pages).toContain("Butter: 180 g");

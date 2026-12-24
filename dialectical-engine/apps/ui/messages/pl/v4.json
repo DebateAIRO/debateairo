@@ -638,6 +638,7 @@
   "v4.story.reservation": "Części tego podsumowania nie udało się w pełni sprawdzić.",
   "v4.story.notChecked": "Drugi model AI nie mógł sprawdzić tego podsumowania.",
   "v4.answer.notChecked": "Drugi model AI nie mógł sprawdzić tej odpowiedzi.",
+  "v4.answer.uncheckedByAny": "No AI could check this answer.",
   "v4.basis.FELL": "Debata uznała, że ta odpowiedź się nie broni.",
   "v4.report.sentHeading": "O co zapytaliśmy modele AI",
   "v4.report.storyRetrying": "W tej chwili nie udało nam się odczytać tekstu odpowiedzi. Próbujemy ponownie…",

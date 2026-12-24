@@ -629,6 +629,7 @@
   "v4.story.reservation": "Partes de este resumen no pudieron verificarse del todo.",
   "v4.story.notChecked": "Una segunda IA no pudo verificar este resumen.",
   "v4.answer.notChecked": "Una segunda IA no pudo verificar esta respuesta.",
+  "v4.answer.uncheckedByAny": "No AI could check this answer.",
   "v4.basis.FELL": "El debate concluyó que esta respuesta no se sostiene.",
   "v4.report.sentHeading": "Lo que preguntamos a las IA",
   "v4.report.storyRetrying": "En este momento no pudimos leer la respuesta escrita. Volviendo a intentarlo…",

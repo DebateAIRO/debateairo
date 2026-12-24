@@ -620,6 +620,7 @@
   "v4.story.reservation": "Bu özetin bazı bölümleri tam olarak kontrol edilemedi.",
   "v4.story.notChecked": "İkinci bir yapay zekâ modeli bu özeti kontrol edemedi.",
   "v4.answer.notChecked": "İkinci bir yapay zekâ modeli bu yanıtı kontrol edemedi.",
+  "v4.answer.uncheckedByAny": "No AI could check this answer.",
   "v4.basis.FELL": "Tartışma bu yanıtın ayakta kalamadığını gördü.",
   "v4.report.sentHeading": "Yapay zekâ modellerine ne sorduk",
   "v4.report.storyRetrying": "Yazılı yanıtı şu anda okuyamadık. Yeniden deneniyor…",

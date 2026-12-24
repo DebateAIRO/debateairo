@@ -620,6 +620,7 @@
   "v4.story.reservation": "Delen van deze samenvatting konden niet volledig worden dubbelgecontroleerd.",
   "v4.story.notChecked": "Een tweede AI kon deze samenvatting niet nagaan.",
   "v4.answer.notChecked": "Een tweede AI kon dit antwoord niet nagaan.",
+  "v4.answer.uncheckedByAny": "No AI could check this answer.",
   "v4.basis.FELL": "Het debat heeft vastgesteld dat dit antwoord geen stand hield.",
   "v4.report.sentHeading": "Wat we aan de AI’s hebben gevraagd",
   "v4.report.storyRetrying": "We konden het geschreven antwoord nu niet lezen. We proberen het opnieuw…",

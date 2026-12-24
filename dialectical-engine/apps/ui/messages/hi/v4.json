@@ -620,6 +620,7 @@
   "v4.story.reservation": "इस सारांश के कुछ हिस्सों की पूरी तरह दोबारा जाँच नहीं हो सकी।",
   "v4.story.notChecked": "एक दूसरा AI इस सारांश की जाँच नहीं कर सका।",
   "v4.answer.notChecked": "एक दूसरा AI इस उत्तर की जाँच नहीं कर सका।",
+  "v4.answer.uncheckedByAny": "No AI could check this answer.",
   "v4.basis.FELL": "वाद-विवाद ने पाया कि यह उत्तर टिका नहीं।",
   "v4.report.sentHeading": "हमने AI से क्या पूछा",
   "v4.report.storyRetrying": "हम अभी लिखित उत्तर नहीं पढ़ सके। फिर से कोशिश की जा रही है…",

@@ -11,7 +11,7 @@ import { I } from "@/components/ui/kit";
 /*
  * The end game (design 2026-12-22, parts 5, 9 and 10): when a person asked for a thing, that thing is the answer, on the debate page, the
  * public page and both report pages. V4EndGameCard draws it in the answer's place: what was asked for, then the card with (in order) the
- * warning on a question that could harm, the badge, the title, what it builds on (or the own-knowledge line), its headings and lines,
+ * warning on a question that could harm, the line on one no AI could check (then nothing in the card says how sure it is), the badge, the title, what it builds on (or the own-knowledge line), its headings and lines,
  * "Show all", how sure it is, the team's line on one they corrected, the note on amounts no path argued, and "Updated after your dig" (the
  * reader's own debate only). V4EndGameDetails draws what stands under it: what could still change it, why this version, what was set aside.
  * One the team corrected is its plain lines and "Corrected by our team": no title (on the public page a heading for screen readers only), no mark, no fold.
@@ -124,7 +124,7 @@ export function V4EndGameCard(props: Readonly<{
   game: V4EndGame;
   catalog: MessageCatalog;
   locale: string;
-  /** How sure the answer is, as the page says it (its bar and its words). */
+  /** How sure the answer is, as the page says it (its bar, its words and its one-company note). Never drawn on one no AI could check. */
   howSure: ReactNode;
   /** A phone away from the question's own screen: the card is its title, a button that opens it in place. */
   folded: boolean;
@@ -204,6 +204,8 @@ export function V4EndGameCard(props: Readonly<{
         : <p className="m4EndGameAsked" data-end-game-asked="">{askedBefore}<span {...theirs}>{game.askedFor}</span>{askedAfter}</p>}
       <section className="panel m4EndGame" data-end-game="" dir={cardDir} aria-labelledby={namedBy}>
         {game.harm ? <p className="m4ResultWarn" dir={siteDir}>{t(catalog, "v4.result.notAdvice")}</p> : null}
+        {/* Over the thing itself, folded or not: whoever reads or uses it sees first that nobody checked it. */}
+        {game.unchecked ? <p className="sm t2 m4ResultNote" dir={siteDir} data-answer-unchecked="">{t(catalog, "v4.answer.uncheckedByAny")}</p> : null}
         {/* The visible "AI" badge every answer card carries over its title (V4AnswerCard). */}
         <p className="sm row g8 m4Eyebrow"><span className="aiBadge" aria-hidden="true">AI</span></p>
         {/* No title: a heading only a screen reader finds, as an answer with no headline has (V4AnswerCard's Segments). Not on a report: its own
@@ -245,7 +247,7 @@ export function V4EndGameCard(props: Readonly<{
                 </div>
               ) : null}
               <div className="stack g8 m4EndGameSite" dir={siteDir}>
-                {props.howSure}
+                {game.unchecked ? null : props.howSure}
                 {game.corrected === null ? null : <p id={correctedId} className="sm mut m4ResultNote" data-end-game-corrected="">{t(catalog, "v4.endGame.corrected")}</p>}
                 {game.anyUnargued
                   ? <p id={noteId} className="sm mut m4ResultNote" data-end-game-note=""><span aria-hidden="true">*</span> {t(catalog, "v4.result.amountsNote")}</p>

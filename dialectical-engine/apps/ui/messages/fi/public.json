@@ -58,6 +58,7 @@
   "public.story.reservation": "Joitakin tämän yhteenvedon osia ei voitu tarkistaa perusteellisesti uudelleen.",
   "public.story.notChecked": "Toinen tekoälymalli ei voinut tarkistaa tätä yhteenvetoa.",
   "public.answer.notChecked": "Toinen tekoälymalli ei voinut tarkistaa tätä vastausta.",
+  "public.answer.uncheckedByAny": "No AI could check this answer.",
   "public.story.fate.heldUp": "Kesti",
   "public.story.fate.partlyHeld": "Kesti osittain",
   "public.story.fate.fell": "Kaatui",

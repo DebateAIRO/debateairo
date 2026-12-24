@@ -629,6 +629,7 @@
   "v4.story.reservation": "Non è stato possibile ricontrollare del tutto alcune parti di questo riepilogo.",
   "v4.story.notChecked": "Un secondo modello di IA non è riuscito a verificare questo riepilogo.",
   "v4.answer.notChecked": "Un secondo modello di IA non è riuscito a verificare questa risposta.",
+  "v4.answer.uncheckedByAny": "No AI could check this answer.",
   "v4.basis.FELL": "Il dibattito ha stabilito che questa risposta non regge.",
   "v4.report.sentHeading": "Cosa abbiamo chiesto ai modelli di IA",
   "v4.report.storyRetrying": "Al momento non siamo riusciti a leggere la risposta scritta. Nuovo tentativo…",
