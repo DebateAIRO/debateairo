@@ -6,6 +6,7 @@ import { PublicationReviewPanel } from "@/components/PublicationReviewPanel";
 import type { SecurityConfirmationClient } from "@/components/auth/SecurityConfirmation";
 import { Tile } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { readTillAnswered } from "@/lib/v4/readTillAnswered";
 
 /*
  * "Ask for approval" on the owner's own debate page, in the public mark's place under the answer, for a debate that the end-of-debate check
@@ -18,10 +19,6 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
  */
 
 type Client = Pick<ContractClient, "readPublicationReview" | "requestPublicationReview"> & SecurityConfirmationClient;
-
-/** A read that failed is made again this often, and this many times, so a short outage does not hide the mark for the whole visit. */
-const READ_AGAIN_MS = 10_000;
-const READS_AGAIN = 3;
 
 /** `turn` changes when a read says something new, so the panel starts afresh instead of keeping an earlier step's words beside it. */
 type Shown = Readonly<{ state: PublicationReviewState; turn: number }>;
@@ -36,25 +33,14 @@ export function V4TeamApproval({ runId, client, catalog, publicCatalog, placeRef
   const [shown, setShown] = useState<Shown | null>(null);
   const shownRun = useRef(runId);
   useEffect(() => {
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     if (shownRun.current !== runId) {
       shownRun.current = runId;
       setShown(null);
     }
-    const read = (left: number): void => {
-      void Promise.resolve().then(() => client.readPublicationReview(runId)).then((state) => {
-        if (!active) return;
-        setShown((was) => (was !== null && JSON.stringify(was.state) === JSON.stringify(state) ? was : { state, turn: (was?.turn ?? 0) + 1 }));
-      }, () => {
-        if (active && left > 0) timer = setTimeout(() => read(left - 1), READ_AGAIN_MS);
-      });
-    };
-    read(READS_AGAIN);
-    return () => {
-      active = false;
-      if (timer !== undefined) clearTimeout(timer);
-    };
+    return readTillAnswered(() => client.readPublicationReview(runId), (state) => {
+      setShown((was) => (was !== null && JSON.stringify(was.state) === JSON.stringify(state) ? was : { state, turn: (was?.turn ?? 0) + 1 }));
+      return true;
+    });
   }, [client, runId, round]);
 
   if (shown === null || !shown.state.flagged || shown.state.state === "APPROVED") return null;

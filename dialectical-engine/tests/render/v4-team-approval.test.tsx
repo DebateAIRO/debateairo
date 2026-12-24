@@ -175,6 +175,29 @@ describe("a marked Free debate, opened by its owner on its own page", () => {
     expect(button(P["public.publicationReview.askButton"]!, panel()!)).toBeUndefined();
   });
 
+  it("shows by itself when the debate could not be read as the page opened, with no reload", async () => {
+    scene.visibility = new Error("down");
+    await mountMap(1600);
+    expect(panel()).toBeNull();
+    await advance(10_000);
+    expect(panel()).toBeNull();
+    scene.visibility = FREE;
+    await advance(20_000);
+    expect(panel()!.getAttribute("data-team-approval")).toBe("NONE");
+    expect(button(P["public.publicationReview.askButton"]!, panel()!)).toBeDefined();
+  });
+
+  it("a site that never answers is asked a few times, not for ever, and not from a tab nobody looks at", async () => {
+    scene.reviews = [new Error("down")];
+    await mountMap(1600);
+    const looked = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await advance(600_000);
+    expect(scene.reviewReads).toHaveLength(1);
+    looked.mockRestore();
+    await advance(3_600_000);
+    expect(scene.reviewReads).toHaveLength(9);
+  });
+
   it("a read that failed is made again, so a short outage does not hide the mark", async () => {
     scene.reviews = [new Error("down"), review()];
     await mountMap(1600);

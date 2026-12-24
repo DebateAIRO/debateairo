@@ -20,6 +20,7 @@ import type { SecurityConfirmationClient } from "@/components/auth/SecurityConfi
 import { SignedInSecurityConfirmation } from "@/components/auth/SignedInSecurityConfirmation";
 import { readyVersionOf, V4CleanedVersion, type ReadyVersion } from "@/components/v4/V4CleanedVersion";
 import { V4TeamApproval } from "@/components/v4/V4TeamApproval";
+import { readTillAnswered } from "@/lib/v4/readTillAnswered";
 import { useHideOutside } from "@/components/dialogSurface";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { PublicationReviewPanel } from "@/components/PublicationReviewPanel";
@@ -373,8 +374,11 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     setPhase({ kind: "IDLE" });
     setSaid(t(catalog, "v4.makePublic.cancelled"));
   };
+  /** The visibility was read since the debate on screen changed. */
+  const offerRead = useRef(false);
   /** Takes from a visibility read whether "Make public" is offered; a read that failed offers nothing. */
   const takeOffer = (read: RunVisibility | null): void => {
+    if (read !== null) offerRead.current = true;
     const isPrivate = read !== null && read.state === "PRIVATE";
     setOffered(isPrivate && read.may_publish === true);
     setPressless(isPrivate && read.may_publish !== true && read.dig !== true);
@@ -382,20 +386,22 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
   const isPublic = (read: RunVisibility | null): read is RunVisibility & { public_ref: string } => read?.state === "PUBLISHED" && read.public_ref !== null;
 
   useEffect(() => {
-    let active = true;
+    offerRead.current = false;
     setOffered(null);
     setAsked(null);
     setCleaned(null);
     setOutOfDate(false);
     // A debate public already is the page's own stage read's to show: nothing is said or moved here as the page opens.
-    void Promise.all([readNow(), readRequest(client, runId), readCleaned()]).then(([read, request, version]) => {
-      if (!active) return;
+    // Without the visibility nothing stands in this place, so it is read again until it answers.
+    return readTillAnswered(() => Promise.all([readNow(), readRequest(client, runId), readCleaned()]), ([read, request, version]) => {
+      // Read meanwhile because something of the debate changed: that answer is the newer one.
+      if (offerRead.current) return true;
       setCleaned(version);
       takeOffer(read);
       setWait(read?.publish_wait ?? null);
       setAsked(request.asked);
+      return read !== null;
     });
-    return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per debate.
   }, [client, runId]);
 
