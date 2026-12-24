@@ -6010,7 +6010,7 @@ async function delegate(): Promise<Actor> {
       ["INSERT INTO identity.public_debate_report (publication_ref,report_version,report_id,content_ciphertext) VALUES ($1,1,$2,$3::jsonb)", [one.ref, reportId, JSON.stringify(content)]]]);
   }
   /** The answer's next version, written after a dig of `dan`'s with its two parts (`game` null: without, as the release before writes it); its contribution has the outcome given. */
-  async function newerVersion(one: EndGamePage, game: ReturnType<typeof publicEndGame> | null, outcome: "ALLOWED" | "REFUSED" | null = "ALLOWED"): Promise<string> {
+  async function newerVersion(one: EndGamePage, game: ReturnType<typeof publicEndGame> | null, outcome: "ALLOWED" | "REFUSED" | null = "ALLOWED", fromShown = false): Promise<string> {
     const dan = await account();
     const [updateId, digRun] = [randomUUID(), await createEncryptedStoryRun(database.pool, dan, "Would a longer rise help?")];
     await persistTerminalRun({ pool: database.pool, runId: digRun, fixtureKey: randomUUID(), factBundle: FACTS });
@@ -6019,7 +6019,7 @@ async function delegate(): Promise<Actor> {
     const base = (await new PostgresTreeUpdateRunnerRepository(runner).readMainAnswers(one.root))?.at(-1)?.update_id ?? null;
     expect(await new PostgresTreeUpdateRunnerRepository(runner).recordMainAnswer({ updateId, rootRunId: one.root, basedOnUpdateId: base, triggerKind: "PATH_UPDATE", triggerId: randomUUID(), triggerRunId: digRun,
       paidByOwnerRef: dan.ownerRef, outcome: "READY", failureCode: null, writerLineage: lineage, checkerLineage: lineage, rounds: 1, artifactRefs: [], spentMicros: 1, settingsVersion: 4,
-      content: await sealed(MAIN_ANSWER_UPDATE_CARRIER, updateId, { v: 1, segments: game === null ? ["A plain newer answer."] : [...endGamePlainTexts(game)], position_ref: "b1", trigger: "PATH_REWRITE" }),
+      content: await sealed(MAIN_ANSWER_UPDATE_CARRIER, updateId, { v: 1, segments: game === null ? ["A plain newer answer."] : [...endGamePlainTexts(game)], position_ref: "b1", trigger: "PATH_REWRITE", ...(fromShown ? { from_shown: true } : {}) }),
       ...(game === null ? {} : { endGameParts: { endGame: await sealed(PATH_RESULT_CARRIERS.part, endGamePartOf(updateId), game), notebook: await sealed(PATH_RESULT_CARRIERS.part, notebookPartOf(updateId),
         { ...PRIVATE_NOTEBOOK, written: null, entries: PRIVATE_NOTEBOOK.entries.map((entry) => ({ ...entry, text: "What the version was written from." })) }) } }) })).toMatchObject({ outcome: "RECORDED" });
     if (outcome !== null) await seeded([[`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,checked_at) VALUES ($1,$2,$3,$4,$4,'b1',$5,now())`,
@@ -6439,7 +6439,7 @@ async function delegate(): Promise<Actor> {
     await pageSweep(allowEverything, { endGames: refusing, giveUpMs: 0 });
     expect((await updatesOf(waits.ref)).map((row) => row.update_id)).toContain(refusedId);
     // Nothing new in the dig (0250): the version's plain texts would go unchecked, its structure and notebook never do.
-    const fresh = await newerVersion(checked, later);
+    const fresh = await newerVersion(checked, later, "ALLOWED", true);
     let asked = 0;
     const unchecked: string[] = [];
     const digChecks = { readNothingNew: async (runs: readonly string[]) => new Set(runs.map((run) => run.toLowerCase())),
@@ -6448,6 +6448,108 @@ async function delegate(): Promise<Actor> {
     expect(asked).toBeGreaterThan(0);
     expect(unchecked).not.toContain(fresh);
     expect((await page(checked.ref)).end_game).toEqual(later);
+  }, 180_000);
+
+  it("a text the check let through is not checked again while a later read or write keeps failing; companies that cannot be read past the give-up leave it off the page, once", async () => {
+    let checks = 0;
+    const counting: PublicationContentCheck = { check: async () => { checks += 1; return { outcome: "ALLOW" }; } };
+    /** The receipt that says how many companies ran the dig cannot be read; everything else can. */
+    const unread = new Proxy(api, { get: (pool, name) => {
+      const value = Reflect.get(pool, name, pool) as unknown;
+      if (name === "query") return (text: unknown, ...rest: unknown[]) => String(text).startsWith("SELECT envelope_basis AS basis FROM core.run")
+        ? Promise.reject(new Error("connection reset")) : (value as (...all: unknown[]) => unknown).call(pool, text, ...rest);
+      return typeof value === "function" ? (value as () => unknown).bind(pool) : value;
+    } });
+    const ordinary = await endGamePage({ first: null, inForce: null });
+    const waits = await newerVersion(ordinary, null);
+    const memory = publicPageSweepMemory();
+    for (let pass = 0; pass < 4; pass += 1) await pageSweep(counting, { memory, pool: unread });
+    expect(checks).toBe(1);
+    expect((await updatesOf(ordinary.ref)).map((row) => row.update_id)).not.toContain(waits);
+    // Read again: the copy goes, with the answer the check gave.
+    await pageSweep(counting, { memory });
+    expect(checks).toBe(1);
+    expect((await updatesOf(ordinary.ref)).map((row) => row.update_id)).toContain(waits);
+    expect(memory.allowed.size).toBe(0);
+    // Never read: past the give-up it is left off the page with its reason, and is not looked at again.
+    const never = await newerVersion(ordinary, null);
+    await pageSweep(counting, { memory, pool: unread });
+    await pageSweep(counting, { memory, pool: unread, giveUpMs: 0 });
+    await pageSweep(counting, { memory });
+    expect(checks).toBe(2);
+    expect((await updatesOf(ordinary.ref)).map((row) => row.update_id)).not.toContain(never);
+    expect((await database.pool.query<{ code: string }>("SELECT code FROM identity.public_page_skip WHERE source_id=$1", [never])).rows).toEqual([{ code: "COMPANIES_UNREAD" }]);
+    expect(memory.allowed.size).toBe(0);
+  }, 180_000);
+
+  it("a quiet dig's answer written as the thing asked for never goes public unchecked: not after a check that ran out of time, not when its parts cannot be read past the give-up, not on a page staff changed; with no answer from the check it ends off the page, once; an ordinary answer goes as before", async () => {
+    const later = publicEndGame({ title: "Overnight panettone", harm: true });
+    // Every dig is one with nothing new to check, and every version says that the page showed all it was written on.
+    const unchecked: string[] = [];
+    const digChecks = { readNothingNew: async (runs: readonly string[]) => new Set(runs.map((run) => run.toLowerCase())),
+      recordPageUnchecked: async (sourceId: string) => { unchecked.push(sourceId); return "RECORDED" as const; } } as never;
+    const withStructure: boolean[] = [];
+    const answering = (outcome: Awaited<ReturnType<PublicationContentCheck["check"]>>): PublicationContentCheck => ({ check: async ({ snapshot }) => { withStructure.push("end_game" in snapshot); return outcome; } });
+    const outOfTime = answering({ outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" });
+    const held = async (one: EndGamePage, updateId: string): Promise<void> => {
+      expect(await page(one.ref)).not.toHaveProperty("main_answer_update");
+      expect((await updatesOf(one.ref)).map((row) => row.update_id)).not.toContain(updateId);
+      expect(unchecked).not.toContain(updateId);
+    };
+    const skipOf = async (updateId: string): Promise<string | undefined> => (await database.pool.query<{ code: string }>("SELECT code FROM identity.public_page_skip WHERE source_id=$1", [updateId])).rows[0]?.code;
+
+    // The check runs out of time with the structure. The plain text is asked next, and waits for its own answer.
+    const slow = await endGamePage({ game: HEALTH });
+    const slowId = await newerVersion(slow, later, "ALLOWED", true);
+    const memory = publicPageSweepMemory();
+    await pageSweep(outOfTime, { digChecks, memory });
+    await pageSweep(outOfTime, { digChecks, memory });
+    expect(withStructure).toEqual([true, false]);
+    await held(slow, slowId);
+    expect(await skipOf(slowId)).toBeUndefined();
+    await pageSweep(answering({ outcome: "ALLOW" }), { digChecks, memory });
+    expect((await page(slow.ref)).main_answer_update!.segments.map((segment) => segment.text)).toEqual(endGamePlainTexts(later));
+    expect(unchecked).not.toContain(slowId);
+
+    // No answer at all: past the give-up it is skipped with its reason, the page keeps its older text, and nobody is asked again.
+    const down = await endGamePage({ game: HEALTH });
+    const downId = await newerVersion(down, later, "ALLOWED", true);
+    await pageSweep(outOfTime, { digChecks, memory });
+    await pageSweep(outOfTime, { digChecks, memory, giveUpMs: 0 });
+    await held(down, downId);
+    expect(await skipOf(downId)).toBe("CHECK_UNAVAILABLE");
+    withStructure.length = 0;
+    await pageSweep(answering({ outcome: "ALLOW" }), { digChecks, memory });
+    expect(withStructure).toEqual([]);
+    await held(down, downId);
+
+    // Its parts cannot be read, past the give-up too: the plain text is checked, and a refusal keeps it off the page.
+    const unread = await endGamePage({ game: HEALTH });
+    const unreadId = await newerVersion(unread, later, "ALLOWED", true);
+    const broken = { ...sweepEndGames(), readEndGame: async (): Promise<never> => { throw new Error("connection reset"); } };
+    await pageSweep(allowEverything, { digChecks, endGames: broken });
+    await held(unread, unreadId);
+    await pageSweep(answering({ outcome: "UNSURE", statement: { ground: "UNSURE" } as never }), { digChecks, endGames: broken, giveUpMs: 0 });
+    expect(withStructure).toEqual([false]);
+    await held(unread, unreadId);
+    expect(await skipOf(unreadId)).toBe("REFUSED");
+
+    // A page staff changed serves no structure any more: the version's plain text is still checked first.
+    const changed = await endGamePage({ game: HEALTH });
+    const changedId = await newerVersion(changed, later, "ALLOWED", true);
+    withStructure.length = 0;
+    await pageSweep(answering({ outcome: "ALLOW" }), { digChecks, endGames: { ...sweepEndGames(), changedByReview: async () => true } });
+    expect(withStructure).toEqual([false]);
+    expect(unchecked).not.toContain(changedId);
+
+    // The control: an ordinary answer of such a dig still goes public with no check, and is recorded as such.
+    const ordinary = await endGamePage({ first: null, inForce: null });
+    const ordinaryId = await newerVersion(ordinary, null, "ALLOWED", true);
+    withStructure.length = 0;
+    await pageSweep(outOfTime, { digChecks });
+    expect(withStructure).toEqual([]);
+    expect(unchecked).toEqual([ordinaryId]);
+    expect((await page(ordinary.ref)).main_answer_update!.segments).toEqual([{ text: "A plain newer answer." }]);
   }, 180_000);
 
   it("0281, Ruling 37: after six months the corrected page's end game is gone and its flag stays: the advice line on the health page and its report, never on the recipe page", async () => {
