@@ -3,6 +3,7 @@
  * public is bound to, and when a private text of theirs may stand on a page some details were taken out of. The store is a fake; the real
  * one, with the publish itself, is in tests/integration/cleaned-version-publish.test.ts.
  */
+import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import type { CleanedVersionOwn, Pool } from "@debateai/db";
 import { cleanedVersionShownOf, cleanedVersionsOf } from "../../apps/api/src/cleaned-version/own.js";
@@ -73,4 +74,11 @@ describe("a text of the owner's debate that its page never showed", () => {
     ["another page of theirs", published, PROPOSAL, "Would a second oven pay?", false],
     ["what was taken out is not known", null, PAGE, "Would a second oven pay?", false]
   ])("%s", async (_what, own, page, text, may) => { expect(await owned(own).versions.mayGoOnPage(ASKER, page, text)).toBe(may); });
+
+  it("goes through that question at every place a path left out before Start is read for the public side", async () => {
+    const source = await readFile(new URL("../../apps/api/src/index.ts", import.meta.url), "utf8");
+    const readers = [...source.matchAll(/branches\?\.more\.find\(/gu)].map(({ index }) => source.slice(index - 320, index));
+    expect(readers).toHaveLength(2);
+    for (const reader of readers) expect(reader).toContain("forThePage(request,");
+  });
 });

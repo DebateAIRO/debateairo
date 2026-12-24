@@ -4338,6 +4338,16 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     return { public_ref: tree.publication_ref, ...(tree.dig_update_id === null ? {} : { dig_ref: tree.dig_update_id }), places: ask.parent.places, mode: ask.parent.mode,
       ...(ask.parent.picks === undefined ? {} : { picks: ask.parent.picks }) };
   };
+  /**
+   * Migration 0299: a text of the owner's own debate that its public page never showed, on its way to that page. Where details were taken out
+   * of the page before it was published, the text is used only when it says none of them; any doubt, or a read that fails, and it is not there.
+   */
+  const forThePage = async (request: AskerOfRequest, runId: string, publicationRef: string, text: string | null): Promise<string | null> => {
+    const ownerRef = request.authenticatedSession?.ownerRef;
+    const versions = options.cleanedVersions;
+    if (text === null || versions === undefined || !await versions.tookDetailsOut(publicationRef)) return text;
+    return ownerRef !== undefined && await versions.mayGoOnPage({ ownerRef, runId }, publicationRef, text) ? text : null;
+  };
   // V4 start step, Task 56: the refusal is answered as data (askAsOwner's, shared with the carry-on), never sent here.
   const publicDigRefusal = async (request: AskerOfRequest, parent: PublicDigParent,
     settings: Pick<AskRequest, "plan_tier" | "composition_budget_tier" | "depth_params" | "parent" | "public_parent">
@@ -4349,8 +4359,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // A path left out before Start is on the debate's owner's own map only: its question is read from their stored answer, with the asking
     // person's own access (anyone else reads nothing), and only for a dig from that map (`parent`, never a public page's `public_parent`).
     const ownMap = settings.public_parent === undefined ? settings.parent : undefined;
-    const leftOutText = ownMap === undefined ? undefined : async (place: string): Promise<string | null> =>
-      (await options.application.readRunAnswer(ownMap.parent_run_id, request.session, ownershipFor(request)))?.branches?.more.find((item) => item.more_id === place)?.question ?? null;
+    const leftOutText = ownMap === undefined ? undefined : async (place: string): Promise<string | null> => forThePage(request, ownMap.parent_run_id, parent.public_ref,
+      (await options.application.readRunAnswer(ownMap.parent_run_id, request.session, ownershipFor(request)))?.branches?.more.find((item) => item.more_id === place)?.question ?? null);
     let page: PublicDebate | null = null;
     const admission = await admitPublicDig({ parent, free: decided.settings.plan_tier === "free" },
       { tree: store.tree, readPublicDebate: async (ref) => (page = await store.readPublicDebate(ref)), ...(leftOutText === undefined ? {} : { leftOutText }),
@@ -4970,8 +4980,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         if (!publicationRef.success || !runId.success) return reply.status(404).send({ error: "NOT_FOUND" });
         // A dig on a path left out before Start reads its question from the debate's owner's own stored answer, with the person's own access
         // (anyone else reads nothing), as Start reads it.
-        const leftOutText = async (rootRunId: string, place: string): Promise<string | null> =>
-          (await options.application.readRunAnswer(rootRunId, request.session, ownershipFor(request)))?.branches?.more.find((item) => item.more_id === place)?.question ?? null;
+        const leftOutText = async (rootRunId: string, place: string): Promise<string | null> => forThePage(request, rootRunId, publicationRef.data,
+          (await options.application.readRunAnswer(rootRunId, request.session, ownershipFor(request)))?.branches?.more.find((item) => item.more_id === place)?.question ?? null);
         const answer = await privateCopyRetry(ports, { ownerRef: authenticated.ownerRef, publicationRef: publicationRef.data, runId: runId.data, now: new Date(),
           leftOutText });
         if (answer === "NOT_FOUND") return reply.status(404).send({ error: "NOT_FOUND" });
