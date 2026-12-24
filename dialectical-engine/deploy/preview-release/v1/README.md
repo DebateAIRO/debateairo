@@ -5191,6 +5191,7 @@ The points, each to be done first:
   - several cards of a public debate, dug with one press: `v4.cards.*`;
   - a private copy of a public debate: `v4.privateCopy.*`, `v4.home.onlyCopyDigs`;
   - why a public debate cannot be dug: `v4.public.refusal.*`;
+  - signing in again in the page: `v4.signInAgain.*`;
   - a debate or a dig that waits or stopped: `v4.askError.aisBusyAtStart`, `v4.askError.aisBusyDig`,
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
