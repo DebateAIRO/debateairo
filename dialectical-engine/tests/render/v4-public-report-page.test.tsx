@@ -233,9 +233,13 @@ describe("a report whose answer is the thing the person asked for", () => {
 
   it("no AI could check it: said over the thing, or over the ordinary answer where the page may not serve it, and nothing of how sure it is", async () => {
     const { V4PublicReportPage } = await import("../../apps/ui/components/v4/V4PublicReportPage.js");
+    // Its points carry their words, so a checked one's cover draws how sure it is.
+    const paths = [{ line: "A made-up path.", summary: null, fate: "HELD_UP" as const, level: 0, path_id: "b1", trust: "SURE" as const,
+      points: [{ text: "A made-up point.", trust: "SURE" as const, side: "for" as const, sources: [] }] }];
+    const measured = (holds: Holds) => { const debate = holding(holds); return { ...debate, reports: debate.reports!.map((report) => ({ ...report, paths })) }; };
     const read = async (holds: Holds, unchecked: boolean): Promise<HTMLElement> => {
       const node = await again(holds);
-      await act(async () => root!.render(<V4PublicReportPage debate={PublicDebateSchema.parse({ ...holding(holds), ...(unchecked ? { answer_unchecked: true } : {}) })}
+      await act(async () => root!.render(<V4PublicReportPage debate={PublicDebateSchema.parse({ ...measured(holds), ...(unchecked ? { answer_unchecked: true } : {}) })}
         version={null} pdfOffered catalog={V4} publicCatalog={PUBLIC} storyLocale="en" locale="en" />));
       return node.querySelector<HTMLElement>(".rp-cov")!;
     };
