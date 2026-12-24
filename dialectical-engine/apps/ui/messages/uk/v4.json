@@ -1843,7 +1843,7 @@
   "v4.signInAgain.text": "Ваш сеанс завершено. Усе на цій сторінці залишається як є.",
   "v4.signInAgain.ends.today": "Ваш вхід завершиться сьогодні о {time}.",
   "v4.signInAgain.ends.tomorrow": "Ваш вхід завершиться завтра о {time}.",
-  "v4.signInAgain.ends.day": "Ваш вхід завершиться {day} о {time}.",
+  "v4.signInAgain.ends.day": "Ваш вхід завершиться: {day}, {time}.",
   "v4.signInAgain.ends.why": "Заради вашої безпеки вхід діє 30 днів.",
   "v4.signInAgain.ends.keep": "Не виходити з облікового запису",
   "v4.signInAgain.ends.later": "Пізніше",

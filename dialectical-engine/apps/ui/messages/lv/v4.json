@@ -1797,7 +1797,7 @@
   "v4.signInAgain.text": "Jūs tikāt izrakstīti. Viss šajā lapā paliek tā, kā ir.",
   "v4.signInAgain.ends.today": "Jūsu pierakstīšanās beidzas šodien {time}.",
   "v4.signInAgain.ends.tomorrow": "Jūsu pierakstīšanās beidzas rīt {time}.",
-  "v4.signInAgain.ends.day": "Jūsu pierakstīšanās beidzas {day} {time}.",
+  "v4.signInAgain.ends.day": "Jūsu pierakstīšanās beidzas: {day}, {time}.",
   "v4.signInAgain.ends.why": "Jūsu drošībai pierakstīšanās ir derīga 30 dienas.",
   "v4.signInAgain.ends.keep": "Saglabāt pierakstīšanos",
   "v4.signInAgain.ends.later": "Vēlāk",

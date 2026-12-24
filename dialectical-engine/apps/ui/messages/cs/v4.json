@@ -1853,7 +1853,7 @@
   "v4.signInAgain.text": "Byli jste odhlášeni. Vše na této stránce zůstává, jak je.",
   "v4.signInAgain.ends.today": "Vaše přihlášení skončí dnes v {time}.",
   "v4.signInAgain.ends.tomorrow": "Vaše přihlášení skončí zítra v {time}.",
-  "v4.signInAgain.ends.day": "Vaše přihlášení skončí {day} v {time}.",
+  "v4.signInAgain.ends.day": "Vaše přihlášení skončí: {day} v {time}.",
   "v4.signInAgain.ends.why": "Pro vaši bezpečnost trvá přihlášení 30 dní.",
   "v4.signInAgain.ends.keep": "Neodhlašovat mě",
   "v4.signInAgain.ends.later": "Později",

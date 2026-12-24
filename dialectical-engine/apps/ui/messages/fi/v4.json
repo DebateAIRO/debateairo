@@ -1112,7 +1112,7 @@
   "v4.publishRequest.waiting": "Odottaa julkiseksi tuloa",
   "v4.publishRequest.checking": "Tarkistamme väittelyäsi. Se tulee julkiseksi itsestään, jos se läpäisee tarkistuksen. Voit poistua tältä sivulta.",
   "v4.publishRequest.busyFor": "Sen tarkistavat tekoälymallit ovat varattuja. Yritämme itse uudelleen noin {minutes} minuutin kuluttua. Sinun ei tarvitse tehdä mitään.",
-  "v4.publishRequest.busy": "Sen tarkistavat tekoälymallit ovat varattuja. Yritämme itse uudelleen, kunnes se onnistuu. Sinun ei tarvitse tehdä mitään.",
+  "v4.publishRequest.busy": "Sen tarkistavat tekoälymallit ovat varattuja. Jatkamme yrittämistä itse. Sinun ei tarvitse tehdä mitään.",
   "v4.publishRequest.siteTrouble": "Meidän päässämme on ongelma, joten tämä kestää kauemmin. Jatkamme yrittämistä itse. Sinun ei tarvitse tehdä mitään.",
   "v4.publishRequest.lost": "Emme saa juuri nyt yhteyttä sivustoon. Tämä rivi päivittyy itsestään, kun yhteys palaa.",
   "v4.publishRequest.marked": "Automaattinen tarkistuksemme merkitsi tämän väittelyn, joten tiimimme jäsenen on luettava se ennen kuin se voi tulla julkiseksi. Jos hyväksyt tämän, paina Pyydä hyväksyntää.",

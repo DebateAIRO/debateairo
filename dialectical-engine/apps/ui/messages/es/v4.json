@@ -1735,7 +1735,7 @@
   "v4.privateCopy.retried.WRITTEN": "Ahora no falta nada en esta indagación.",
   "v4.privateCopy.retried.NOT_REOPENABLE": "Esta indagación no se puede volver a intentar.",
   "v4.privateCopy.retried.NO_MORE": "Esta indagación ya se volvió a intentar dos veces, así que no se puede intentar de nuevo.",
-  "v4.privateCopy.retried.RUNNING": "Su propio debate está otra vez en marcha. Inténtelo de nuevo cuando termine.",
+  "v4.privateCopy.retried.RUNNING": "El debate propio de esta indagación está otra vez en marcha. Inténtelo de nuevo cuando termine.",
   "v4.privateCopy.retried.HIDDEN": "Nuestro equipo está revisando el debate público. Inténtelo de nuevo después de la revisión.",
   "v4.privateCopy.retried.FAILED": "No pudimos volver a intentarlo en este momento. Por favor, inténtelo de nuevo.",
   "v4.privateCopy.dig.keepPrivate": "Mantener privada esta indagación",

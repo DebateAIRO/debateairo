@@ -1684,7 +1684,7 @@
   "v4.privateCopy.retried.WRITTEN": "In dieser Vertiefung fehlt jetzt nichts mehr.",
   "v4.privateCopy.retried.NOT_REOPENABLE": "Diese Vertiefung kann nicht erneut versucht werden.",
   "v4.privateCopy.retried.NO_MORE": "Diese Vertiefung wurde bereits zweimal erneut versucht, daher kann sie nicht noch einmal versucht werden.",
-  "v4.privateCopy.retried.RUNNING": "Ihre eigene Debatte läuft wieder. Versuchen Sie es erneut, sobald sie endet.",
+  "v4.privateCopy.retried.RUNNING": "Die eigene Debatte dieser Vertiefung läuft wieder. Versuchen Sie es erneut, sobald sie endet.",
   "v4.privateCopy.retried.HIDDEN": "Unser Team überprüft die öffentliche Debatte. Versuchen Sie es nach der Überprüfung erneut.",
   "v4.privateCopy.retried.FAILED": "Wir konnten es gerade nicht noch einmal versuchen. Bitte versuchen Sie es erneut.",
   "v4.privateCopy.dig.keepPrivate": "Diese Vertiefung privat halten",
