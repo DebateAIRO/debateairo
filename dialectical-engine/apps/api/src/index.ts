@@ -4442,7 +4442,13 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     if (place === null || ownerRef === undefined || store === undefined) return notAsked;
     const tree = await store.tree.readTreeOfRun(parent.parent_run_id);
     if (tree === null || tree.dig_update_id !== null) return notAsked;
-    const answer = await readOwnerRunAnswer(options, parent.parent_run_id, request.session, ownershipFor(request)).catch((error: unknown) => {
+    // Read as GET /v1/runs/{id}/answer reads it: an answer this release cannot read, of a debate a newer one made, is that, not "try again".
+    const answer = await withNewerReleaseFallback(
+      () => readOwnerRunAnswer(options, parent.parent_run_id, request.session, ownershipFor(request)),
+      () => options.application.readRunReleaseKey?.(parent.parent_run_id) ?? Promise.resolve(null),
+      options.releaseKey,
+      { route: "a dig on an open point", id: parent.parent_run_id }
+    ).catch((error: unknown) => {
       if (error instanceof MadeByNewerReleaseError) throw error;
       return "UNREAD" as const;
     });

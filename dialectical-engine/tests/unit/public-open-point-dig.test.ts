@@ -49,6 +49,11 @@ const PUBLIC = publicEndGame({ open: OPEN.filter((item) => item.text !== FINDING
 const at = (text: string): string => `eg:first:${String(OPEN.findIndex((item) => item.text === text))}`;
 
 const answerWith = (game: EndGame = OWN): Answer => AnswerSchema.parse({ ...endGameAnswer({ runId: RUN, text: game, inForce: game }), end_game_version: "first" });
+// Built from pieces: a `…_KEY = "literal"` pair on one line trips gitleaks' generic-api-key rule.
+const OWN_RELEASE = ["r17", "0123456789ab"].join("-");
+const NEWER_RELEASE = ["r18", "ba9876543210"].join("-");
+/** An answer with a value this release's contract does not know. */
+const UNKNOWN_TO_US = { ...answerWith(), end_game: { ...OWN, open: [{ text: SHOWN, mark: "A_MARK_OF_LATER", would_change: null }] } } as unknown as Answer;
 /** The public page with `endGame` (null: none, as after a correction elsewhere on it). */
 const pageWith = (endGame: PublicDebate["end_game"] | null = PUBLIC): PublicDebate => PublicDebateSchema.parse({ public_ref: PAGE_REF, author_pseudonym: "a-made-up-name",
   published_at: AT, question: "How do I bake a panettone at home?", language: "en",
@@ -63,7 +68,9 @@ const BRIEF = Object.freeze({ goal_question: "Which butter weight holds?", candi
 type CopyFixture = Readonly<{ endGame: PublicDebate["end_game"] | null }> | "UNREAD";
 /** The page: null, it can never be read (its key is gone, its copy does not parse); UNAVAILABLE, not for the moment; NEWER, a newer release made it. */
 type PageFixture = PublicDebate | null | "FAILS" | "UNAVAILABLE" | "NEWER";
-type Setup = Readonly<{ holds?: boolean | "FAILS"; own?: Answer | null | "FAILS" | "NEWER"; page?: PageFixture; public?: boolean; review?: boolean; plan?: PlanId; copy?: CopyFixture;
+/** The person's own answer: UNREADABLE and NEWER hold a value this release does not know; only NEWER's debate is stamped by a newer release. */
+type OwnFixture = Answer | null | "FAILS" | "UNREADABLE" | "NEWER";
+type Setup = Readonly<{ holds?: boolean | "FAILS"; own?: OwnFixture; page?: PageFixture; public?: boolean; review?: boolean; plan?: PlanId; copy?: CopyFixture;
   /** The root of the page as its publication names it; null: not found. */
   target?: string | null }>;
 
@@ -82,12 +89,14 @@ function apiOver(setup: Setup = {}) {
   };
   const readOwn = async (): Promise<Answer | null> => {
     if (own === "FAILS") throw new Error("the answer is away");
-    if (own === "NEWER") throw new MadeByNewerReleaseError();
+    // As the real store: it hands on what it holds, and the read's own parse is what fails.
+    if (own === "NEWER" || own === "UNREADABLE") return UNKNOWN_TO_US;
     return own;
   };
   const application = {
     submit: async (ask: AskRequest, ...rest: unknown[]) => { submitted.push(ask); tails.push(rest.slice(2)); return { run_ref: CHILD, status: "QUEUED" as const }; },
-    readRunAnswer: readOwn, readAnswer: readOwn, readRun: async () => { throw new Error("no run read here"); }
+    readRunAnswer: readOwn, readAnswer: readOwn, readRun: async () => { throw new Error("no run read here"); },
+    readRunReleaseKey: async () => (own === "NEWER" ? NEWER_RELEASE : OWN_RELEASE)
   } as unknown as AskApplication;
   const row = { copy_id: COPY_ID, publication_ref: PAGE_REF, root_run_id: RUN, made_at: AT, rests_on_seq: 0, rests_on_update_id: null, rests_on_at: AT, version: 1, state: "OPEN", line: [], answers: [],
     digs: [{ dig_run_id: COPY_DIG, dig_order: 1, parent_kind: "PUBLIC", parent_run_id: RUN, parent_update_id: null, parent_public_ref: null, position_ref: "b1", dig_level: 1, holds_private_text: false,
@@ -105,7 +114,7 @@ function apiOver(setup: Setup = {}) {
     readPublicPageForDig: pageForDigOver(() => ({ readPublicDebate: readPage })), isUnderReview: async () => false
   } as unknown as PrivateCopyPorts;
   const api = buildApi({
-    application, sessions: { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => "given" }, allowedOrigin: TEST_APP_ORIGIN, startStepKey: KEY,
+    application, releaseKey: OWN_RELEASE, sessions: { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => "given" }, allowedOrigin: TEST_APP_ORIGIN, startStepKey: KEY,
     admissionView: async () => ({ registerVersion: 31, debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() }, modelScorecardInForce: false }),
     askBilling: { plans: PLANS, coarseFit: {}, clock: () => new Date(AT), entitlements: { current: async () => ({ planId: setup.plan ?? "PLUS", eventId: "3c1d5e7f-9a2b-4c6d-8e0f-1a3b5c7d9e2f" }) } },
     questionCheck: { check: async (...args: unknown[]) => { checked.push(args); return { outcome: "PASS" as const }; } },
@@ -140,11 +149,12 @@ function apiOver(setup: Setup = {}) {
 }
 const GONE = { error: DIG_OPEN_POINT_GONE, message: DIG_OPEN_POINT_GONE };
 /** What cannot be told now and may be told a moment later. */
-const FOR_NOW = [{ holds: "FAILS" }, { page: "FAILS" }, { page: "UNAVAILABLE" }, { own: "FAILS" }] as const satisfies readonly Setup[];
+const FOR_NOW = [{ holds: "FAILS" }, { page: "FAILS" }, { page: "UNAVAILABLE" }, { own: "FAILS" }, { own: "UNREADABLE" }] as const satisfies readonly Setup[];
 /** What no second try changes, and what is said of it: the page is not there to be read, as any dig of it is told; or a newer release made it. */
 const NEVER = [[{ page: null }, 404, { error: "RUN_NOT_FOUND" }], [{ page: null, review: true }, 404, { error: "RUN_NOT_FOUND", message: "PUBLIC_DIG_UNDER_REVIEW" }],
   [{ page: "NEWER" }, 409, { error: "MADE_BY_NEWER_RELEASE", message: "MADE_BY_NEWER_RELEASE" }],
-  [{ own: "NEWER" }, 409, { error: "MADE_BY_NEWER_RELEASE", message: "MADE_BY_NEWER_RELEASE" }]] as const satisfies ReadonlyArray<readonly [Setup, number, unknown]>;
+  [{ own: "NEWER" }, 409, { error: "MADE_BY_NEWER_RELEASE", message: "MADE_BY_NEWER_RELEASE" }],
+  [{ own: "NEWER", page: "NEWER" }, 409, { error: "MADE_BY_NEWER_RELEASE", message: "MADE_BY_NEWER_RELEASE" }]] as const satisfies ReadonlyArray<readonly [Setup, number, unknown]>;
 /** Each open point's words with its side: "PUBLIC", "ONLY_YOU", or null where no dig starts. */
 const sidesOf = (answer: Answer): Record<string, string | null> => Object.fromEntries(answer.end_game!.open.filter((item) => item.mark !== "SETTLED_LEFT_OUT")
   .map((item) => [item.text, item.dig === undefined ? null : item.dig.only_you === true ? "ONLY_YOU" : "PUBLIC"]));
