@@ -8,6 +8,7 @@ import { PublicDebateSchema, type CorrectedEndGame, type EndGame, type PublicDeb
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { sameCompanyBody } from "../../tools/v4-mock-api/same-company.js";
 import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { ADVICE, correctedGame, reasonsCorrectedGame } from "../support/end-game-corrected.js";
 import { skipsALevel } from "../support/heading-order.js";
@@ -248,12 +249,15 @@ describe("a report whose answer is the thing the person asked for", () => {
       expect([...cover.querySelectorAll("[data-answer-unchecked]")].map(flat)).toEqual(["No AI could check this answer."]);
       expect(cover.querySelector(".howSure, .key, .mix, [data-one-company-trust]")).toBeNull();
     }
-    // Of one company's debate, the cover says the line for an answer nobody checked, or none.
+    // One company's debate, its points checked by a second AI of that company: the cover says who took part. Where another company's AI checked
+    // points of it, that would be untrue: no line.
+    const alone = PublicDebateSchema.parse({ ...(sameCompanyBody("TWO_MODELS", holding({}), () => undefined) as PublicDebate), one_company: true, answer_unchecked: true });
+    const joined = PublicDebateSchema.parse({ ...holding({}), one_company: true, other_company_checked: "SOME", answer_unchecked: true });
     const node = await again({});
-    await act(async () => root!.render(<V4PublicReportPage debate={PublicDebateSchema.parse({ ...holding({}), one_company: true, answer_unchecked: true })}
-      version={null} pdfOffered catalog={V4} publicCatalog={PUBLIC} storyLocale="en" locale="en" />));
-    const headLine = companyHeadKey("ONE", "HEAD_DONE", true);
-    expect([...node.querySelectorAll(".rp-cov [data-report-one-company]")].map(flat)).toEqual(headLine === null ? [] : [V4[headLine]]);
+    for (const [debate, line] of [[alone, V4[companyHeadKey("ONE", "HEAD_DONE", true)!]], [joined, null]] as const) {
+      await act(async () => root!.render(<V4PublicReportPage debate={debate} version={null} pdfOffered catalog={V4} publicCatalog={PUBLIC} storyLocale="en" locale="en" />));
+      expect([...node.querySelectorAll(".rp-cov [data-report-one-company]")].map(flat)).toEqual(line === null ? [] : [line]);
+    }
     const checked = await read({}, false);
     expect(checked.querySelector("[data-answer-unchecked]")).toBeNull();
     expect(checked.querySelector(".howSure")).not.toBeNull();
