@@ -78,7 +78,7 @@ function DrawsSavedQuestion({ typed }: { typed: { on: () => void } }): ReactNode
 }
 function DrawsDelete(): ReactNode {
   const lines = useRef<HTMLElement | null>(null);
-  const { deleteSaved } = useSavedDeletes({ client: contractClient, onGone: () => undefined, lines, whenEmpty: () => null });
+  const { deleteSaved } = useSavedDeletes({ client: contractClient, onGone: () => undefined, onBack: () => undefined, lines, whenEmpty: () => null });
   const once = useRef(false);
   useEffect(() => { if (!once.current) { once.current = true; deleteSaved({ id: REF } as never); } });
   return null;
