@@ -22,6 +22,24 @@ describe("call scheduler", () => {
     gates.forEach((g) => g.resolve("ok")); await Promise.all(calls);
     expect(lane.stats().peakInFlight).toBe(3);
   });
+  it("a debate's next lane waits for the calls its earlier, closed lane left running, and for no other debate's", async () => {
+    const s = createCallScheduler({ policy });
+    const first = s.openLane("d1"); const other = s.openLane("d2");
+    const left = deferred(); const others = deferred();
+    const running = first.run(t("A"), () => left.promise); const otherRunning = other.run(t("B"), () => others.promise);
+    await flush();
+    first.close();
+    const second = s.openLane("d1");
+    let landed = false; const waited = second.earlierDrained().then(() => { landed = true; });
+    const own = deferred(); const ownRunning = second.run(t("C"), () => own.promise);
+    await flush();
+    expect(landed).toBe(false);
+    left.resolve("ok"); await running; await waited; // its own running call and the other debate's hold nothing back
+    expect(landed).toBe(true);
+    second.close(); own.resolve("ok"); await ownRunning;
+    await expect(s.openLane("d1").earlierDrained()).resolves.toBeUndefined();
+    others.resolve("ok"); await otherRunning;
+  });
   it("tells each lane how many of its debate's calls may run at once (Task 10: the runner reads it to run calls together)", () => {
     expect(createCallScheduler({ policy }).openLane("d1").callsAtOnce).toBe(3);
     expect(createCallScheduler({ policy: { ...policy, perDebate: 1 } }).openLane("d1").callsAtOnce).toBe(1);
