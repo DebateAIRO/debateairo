@@ -75,10 +75,12 @@ describe("how far it is", () => {
 
 describe("from the press on", () => {
   it("no route of the debate, of its answer or of a dig on it reads, charges or starts anything", async () => {
-    const { send, called } = harness();
+    const cancel = vi.fn(async () => ({ outcome: "CANCELLED" as const, questionKept: true }));
+    const { send, called } = harness({}, { waitingRunCancel: { cancel } });
     const asked: readonly (readonly ["GET" | "POST", string, string, unknown?])[] = [
       ["GET", `/v1/runs/${GONE}`, "RUN_NOT_FOUND"], ["GET", `/v1/runs/${GONE}/events`, "RUN_NOT_FOUND"], ["GET", `/v1/runs/${GONE}/answer`, "ANSWER_NOT_SERVED"],
       ["POST", `/v1/runs/${GONE}/continue`, "RUN_NOT_FOUND", {}], ["POST", `/v1/runs/${GONE}/report`, "RUN_NOT_FOUND", {}],
+      ["POST", `/v1/runs/${GONE}/cancel`, "RUN_NOT_FOUND", {}],
       ["POST", `/v1/runs/${GONE}/dig-check`, "RUN_NOT_FOUND", {}], ["GET", `/v1/runs/${GONE}/investigation`, "RUN_NOT_FOUND"],
       ["GET", `/v1/answers/${GONE_ANSWER}`, "ANSWER_NOT_FOUND"], ["GET", `/v1/answers/${GONE_ANSWER}/inspection`, "INSPECTION_NOT_FOUND"],
       ["GET", `/v1/answers/${GONE_ANSWER}/story`, "STORY_NOT_FOUND"], ["GET", `/v1/answers/${GONE_ANSWER}/map`, "MAP_VIEW_NOT_FOUND"],
@@ -91,6 +93,10 @@ describe("from the press on", () => {
       expect([response.statusCode, response.json<{ error: string }>().error], url).toEqual([404, error]);
     }
     expect(called.filter((name) => name !== "resolveRunRef")).toEqual([]);
+    // Cancel would give the question of a deleted debate back; another waiting debate's is asked.
+    expect(cancel).not.toHaveBeenCalled();
+    expect((await send("POST", `/v1/runs/${STAYS}/cancel`, {})).statusCode).toBe(200);
+    expect(cancel).toHaveBeenCalledOnce();
   });
   it("Make public says to its owner that the debate was deleted", async () => {
     const publish = async (read: DebateDeletionApplication["read"]) => {

@@ -89,6 +89,23 @@ describe("the press", () => {
     expect(await world.stateOf(run)).toBe("MARKED");
   }, 120_000);
 
+  it("a waiting debate deleted while its question is put away: the question never comes back as not started, and Cancel finds no such debate", async () => {
+    const run = await world.waiting("Should the ferry stop at the island?", ana);
+    const question = randomUUID();
+    await world.asSuperuser("INSERT INTO identity.saved_question (saved_question_id,owner_ref,revision,title_ciphertext,content_ciphertext) VALUES ($1,$2,1,$3::jsonb,$3::jsonb)",
+      [question, ana.ownerRef, JSON.stringify({ v: 1, keyId: `saved-question:${question}:v1`, nonce: "AAAA", ct: "AAAA", tag: "AAAA" })]);
+    const line = <T>(use: (waiting: RunWaitRepository) => Promise<T>): Promise<T> =>
+      inAccountRequest(ana.identity.rawSessionToken, () => use(new RunWaitRepository(world.pools.runtime)));
+    expect(await line((waiting) => waiting.holdQuestion(ana.ownerRef, question, run))).toBe("HELD");
+    expect(await world.press(ana, run)).toBe("KEPT");
+    const away = async () => (await line((waiting) => waiting.questionsAway(ana.ownerRef))).has(question);
+    expect(await away()).toBe(true);
+    expect(await line((waiting) => waiting.cancel(ana.ownerRef, run))).toEqual({ outcome: "NOT_FOUND", questionKept: false });
+    expect(await world.coordinator().pass(run, SOURCE)).toBe("DONE");
+    expect(await away()).toBe(true);
+    expect(await world.jobs(run)).toEqual([]);
+  }, 120_000);
+
   it("the calls made before Start: a person's own Delete gives none back, at the press or after it; what we gave back when we stopped a debate stays given back", async () => {
     const givenBack = async (run: string) => (await world.database.pool.query<{ until: string | null }>(
       "SELECT core.before_start_given_back_until($1,true)::text AS until", [run])).rows[0]!.until;
