@@ -5,6 +5,9 @@ Everything in `deploy/vps/` plus `deploy/postgres/` is the hosted deployment rul
 and this runbook. It has **never been booted** — read §10 before treating any line here as
 observed behaviour.
 
+Before an upgrade to a release with the new answers (the end game), read "Before the first upload with results" in the release
+guide, `deploy/preview-release/v1/README.md`.
+
 Audit corrections folded in: `L2-F3` (backups must carry custody, secrets escrowed separately),
 `L5-F6` (database-level settings, never per-role), `L5-F7` (native Postgres, TLS material named),
 `L5-F8` (globals, `core.run`, chain verification), `L5-F11` (never log statements or parameters),
@@ -1140,6 +1143,9 @@ gRPC TLS chain verifies. The UI unit sets `DIALECTICAL_UI_TRUSTED_PROXIES=127.0.
 from `api.env`.
 
 ### Side-by-side upgrades
+
+First, before any step: what the operator still does for the end game is in the release guide
+(`deploy/preview-release/v1/README.md`), "Before the first upload with results".
 
 In short: the new release gets its own folder and its own instances, starts beside the running
 one, and takes the site over in one break-before-make switch. The older release's runner keeps

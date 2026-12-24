@@ -7,7 +7,7 @@
 // row; the copy's one Delete marks every dig debate of it and every stray under one confirmation, through 0247's prepare, and waits while
 // a dig runs or a reservation is fresh; the public join refuses a dig of a copy (0263). Debates and digs are made up.
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -546,6 +546,42 @@ describe("0262: a dig's round ends with an outcome its owner reads, and may be r
     // Two re-opens at most: the copy's line allows three attempts of a step.
     expect(await asOwner(bo, () => api().reopenDig(bo.ownerRef, debate.ref, run))).toBe("NO_MORE");
     expect((await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref)))?.ends[0]).toMatchObject({ round: 2, outcome: "UNWRITTEN", reopenable: false });
+  }, 300_000);
+
+  it("the release guide's look before a way back counts an unfinished private dig on a debate with a result, and only reads", async () => {
+    const guide = await readFile(new URL("../../deploy/preview-release/v1/README.md", import.meta.url), "utf8");
+    const lines = [...guide.matchAll(/`\. \/root\/preview-archive\/rNN-names\.sh; psqlq "(SELECT [^"`]+)"`/gu)].map((match) => match[1]!);
+    const looks = lines.filter((sql) => sql.includes("held_copy.dig"));
+    expect(looks).toHaveLength(1);
+    /** The guide's own line, in a transaction the database lets write nothing. */
+    const looked = async (sql: string): Promise<number> => {
+      const reader = await database.pool.connect();
+      try {
+        await reader.query("BEGIN READ ONLY");
+        return Number((await reader.query<{ count: string }>(sql)).rows[0]!.count);
+      } finally { await reader.query("ROLLBACK"); reader.release(); }
+    };
+    const [ana, bo] = [await account(), await account()];
+    const [plain, withResult, published] = [await publishedDebate(ana), await publishedDebate(ana), await publishedDebate(ana)];
+    const before = await looked(looks[0]!);
+    // A debate with no result: the release before reads its material, so the dig is not counted.
+    await reservedDig(bo, plain);
+    expect(await looked(looks[0]!)).toBe(before);
+    // Its page holds a result; or only the debate itself does (published while the release before served).
+    const envelope = JSON.stringify({ v: "1", keyId: `publication-snapshot:${withResult.ref}:v1`, nonce: "bm9uY2U=", ct: "Y3Q=", tag: "dGFn" });
+    await seeded([["INSERT INTO identity.public_debate_result (publication_ref,piece,content_ciphertext) VALUES ($1,'first',$2::jsonb)", [withResult.ref, envelope]],
+      ["INSERT INTO core.path_result_part (run_id,part,content_ciphertext,content_attestation) VALUES ($1,'endgame:first',$2::jsonb,'\\x00')", [published.root, envelope]]]);
+    const { run } = await reservedDig(bo, withResult);
+    const second = await reservedDig(bo, published);
+    expect(await looked(looks[0]!)).toBe(before + 2);
+    // Ended: no more counted; opened again by its owner: counted again.
+    await finished(run);
+    expect(await store().recordEnd(run, "UNWRITTEN", "HELD_COPY_DIG_GAVE_UP")).toBe("RECORDED");
+    expect(await looked(looks[0]!)).toBe(before + 1);
+    expect(await asOwner(bo, () => api().reopenDig(bo.ownerRef, withResult.ref, run))).toBe("REOPENED");
+    expect(await looked(looks[0]!)).toBe(before + 2);
+    for (const ended of [run, second.run]) expect(await store().recordEnd(ended, "WRITTEN", null)).toBe("RECORDED");
+    expect(await looked(looks[0]!)).toBe(before);
   }, 300_000);
 
   it("WRITTEN, a code no later try gets past, and a closed copy are not re-opened; the round's end is the runner's only", async () => {
