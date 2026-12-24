@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseCostEnvelopeBasis, receiptIsOneCompany } from "@debateai/budget";
-import { ProviderProbeRepository, type DiscoveredPanelMember, type Pool } from "@debateai/db";
+import { ProviderProbeRepository, privateContentStays, type DiscoveredPanelMember, type Pool } from "@debateai/db";
 import {
   PREVIEW_GLM_DEADLINE_MS, createPreviewGateStateRpcPort, observeProviderTarget, previewGateSocket, previewProbeControls, sameModelAsPinned,
   type PreviewGateName, type PreviewGateSettings, type PreviewGateState, type PreviewGateStateCount, type ProviderDiscoveryTarget,
@@ -37,8 +37,8 @@ import type { ModelCallCounter } from "./runner-retirement.js";
  * than a failure somebody met since (`PassedOverSince`), does not name it, and looks for it again in its turn.
  */
 
-/** The waits between the looks of one pickup; the last one repeats. Asking a busy AI often once made its gate halt. */
-export const RETURNING_COMPANY_WAITS_MS: readonly number[] = Object.freeze([5 * 60_000, 10 * 60_000, 20 * 60_000]);
+/** The least time between two looks of one pickup, as long as it lasts. What the gate counts, not this, keeps a look from closing it. */
+export const RETURNING_COMPANY_LOOK_EVERY_MS = 5 * 60_000;
 /** How old the site's record of an AI may be for a look to use it instead of asking. */
 export const RETURNING_COMPANY_RECORD_FRESH_MS = 5 * 60_000;
 
@@ -150,6 +150,8 @@ export function createReturningCompanies<T extends LookTarget>(input: Readonly<{
   subjects: CallSubjectResolver;
   /** The gate's own state, read for each probe; it throws when the gate does not answer. */
   gateState: (gate: string) => Promise<PreviewGateState>;
+  /** Whether a debate still has its private content: nobody is looked for in the name of one its person deleted. Absent: not asked. */
+  stays?: (runId: string) => Promise<boolean>;
   /** False once this release starts no new model call. */
   mayAsk?: () => boolean;
   now?: () => number;
@@ -220,7 +222,6 @@ export function createReturningCompanies<T extends LookTarget>(input: Readonly<{
       const dropped = new Set<string>();
       /** The rows this pickup's own looks wrote: the look before is no news for the next one. */
       const own = new Set<string>();
-      let looks = 0;
       let lookedAt = now();
       let nextLookAt = Number.NEGATIVE_INFINITY;
 
@@ -249,6 +250,7 @@ export function createReturningCompanies<T extends LookTarget>(input: Readonly<{
         logLine("BACK", run.runId, ai.providerRef);
       };
       const look = async (sought: readonly MissingAi[], lookBefore: number, since: PassedOverSince): Promise<void> => {
+        if (input.stays !== undefined && !await input.stays(run.runId)) return;
         const known = await input.probes.readLatest(sought.flatMap((ai) => ai.targets.map((target) => target.providerRef)));
         await Promise.all(sought.map((ai) => lookAt(ai, known, lookBefore, since).catch(() => { logLine("LOOK_FAILED", run.runId, ai.providerRef); })));
       };
@@ -259,8 +261,7 @@ export function createReturningCompanies<T extends LookTarget>(input: Readonly<{
       const lookIfDue = (since: PassedOverSince): Promise<void> => {
         const sought = missing.filter((ai) => !dropped.has(ai.maker) && !isBack(ai, since));
         if (sought.length === 0 || now() < nextLookAt) return Promise.resolve();
-        nextLookAt = now() + RETURNING_COMPANY_WAITS_MS[Math.min(looks, RETURNING_COMPANY_WAITS_MS.length - 1)]!;
-        looks += 1;
+        nextLookAt = now() + RETURNING_COMPANY_LOOK_EVERY_MS;
         const lookBefore = lookedAt;
         lookedAt = now();
         return look(sought, lookBefore, since).catch(() => { logLine("LOOK_FAILED", run.runId, null); });
@@ -337,6 +338,7 @@ export function composeReturningCompanies(input: Readonly<{
       ...previewProbeControls(target), fetchImplementation: input.fetch, clock: () => new Date(now()) })),
     scheduler: input.scheduler,
     subjects: previewCallSubjects(input.previewGate),
+    stays: (runId) => privateContentStays(input.pool, runId),
     gateState: async (gate) => {
       const socket = previewGateSocket(input.previewGate, gate as PreviewGateName);
       if (socket === undefined) throw new Error("this gate has no socket here");

@@ -9,7 +9,7 @@ import { PROVIDER_PROBE_UNBILLED_REFUSAL, parsePreviewGateState, type PreviewGat
 import { computeStructuralCeilingBasis, debateShapePolicyStartValues, resolveDebateShapeV2 } from "@debateai/register";
 import { createCallScheduler } from "../../apps/runner/src/call-scheduler.js";
 import {
-  PROBE_HOLDS_RELEASE_MS, PROBE_NOT_FROM, RETURNING_COMPANY_WAITS_MS, countedBriefly, createReturningCompanies, type ReturningCompanyPickup
+  PROBE_HOLDS_RELEASE_MS, PROBE_NOT_FROM, RETURNING_COMPANY_LOOK_EVERY_MS, countedBriefly, createReturningCompanies, type ReturningCompanyPickup
 } from "../../apps/runner/src/returning-companies.js";
 import { createModelCallCounter, createRunnerRetirementSignal, startRunnerRetirement } from "../../apps/runner/src/runner-retirement.js";
 import { stubGateState } from "../support/preview-gate-stubs.js";
@@ -50,7 +50,7 @@ const gateIs = (gate: string, changes: Readonly<Record<string, unknown>> = {}, c
 
 type Answer = "UP" | "DOWN" | "UNSENT" | "HANGS";
 function world(options: Readonly<{ lineUp?: readonly string[] | null; freeLineUp?: readonly string[]; gates?: Readonly<Record<string, string | null>>;
-  pause?: (ms: number) => Promise<void> }> = {}) {
+  pause?: (ms: number) => Promise<void>; stays?: (runId: string) => Promise<boolean> }> = {}) {
   let clock = START;
   const rows: ProviderProbeObservation[] = [];
   const asked: { ref: string; minute: number }[] = [];
@@ -92,6 +92,7 @@ function world(options: Readonly<{ lineUp?: readonly string[] | null; freeLineUp
     // The time a probe's turn and a good answer leave for the gate's own second passes at once.
     pause: options.pause ?? (async () => undefined),
     mayAsk: () => mayAsk,
+    ...(options.stays === undefined ? {} : { stays: options.stays }),
     now: () => clock
   });
   const pickup = (changes: Partial<ReturningCompanyPickup> = {}) =>
@@ -161,21 +162,21 @@ describe("whom a look seeks", () => {
 });
 
 describe("when it looks", () => {
-  it("at the pickup, then 5, 10 and 20 minutes after the look before, then every 20, and only when a check asks", async () => {
-    expect(RETURNING_COMPANY_WAITS_MS).toEqual([5 * MINUTE, 10 * MINUTE, 20 * MINUTE]);
+  it("at the pickup, then every 5 minutes however long the debate runs, and only when a check asks", async () => {
+    expect(RETURNING_COMPANY_LOOK_EVERY_MS).toBe(5 * MINUTE);
     const w = world({ lineUp: [OWN.model, ALPHA.model] });
     const watch = w.pickup();
     await settle();
     // A check starts every half minute for 80 minutes.
     for (let minute = 0; minute <= 80; minute += 0.5) { w.at(minute); expect(watch.reachableNow()).toEqual([]); await settle(); }
-    expect(w.asked.map(({ minute }) => minute)).toEqual([0, 5, 15, 35, 55, 75]);
+    expect(w.asked.map(({ minute }) => minute)).toEqual(Array.from({ length: 17 }, (_, at) => at * 5));
     // No check for an hour: nothing is asked by itself, and one look when the next check starts.
     w.at(150);
     await settle();
-    expect(w.asked).toHaveLength(6);
+    expect(w.asked).toHaveLength(17);
     watch.reachableNow();
     await settle();
-    expect(w.asked.map(({ minute }) => minute).slice(6)).toEqual([150]);
+    expect(w.asked.map(({ minute }) => minute).slice(17)).toEqual([150]);
   });
 
   it("a fresh record of the site's answers for the look: no probe, back or still missing", async () => {
@@ -246,6 +247,21 @@ describe("when it looks", () => {
     await settle();
     expect(w.asked).toHaveLength(1);
     expect([refs(one.reachableNow()), refs(two.reachableNow())]).toEqual([["alpha"], ["alpha"]]);
+  });
+
+  it("nobody is looked for in the name of a debate its person deleted, nor when that cannot be read", async () => {
+    let stays: () => Promise<boolean> = async () => true;
+    const w = world({ lineUp: [OWN.model, ALPHA.model], stays: (runId) => { expect(runId).toBe(RUN); return stays(); } });
+    const watch = w.pickup({ knownAs: "a step" });
+    await settle();
+    expect(w.asked).toHaveLength(1);
+    for (const [minute, answer] of [[5, async () => false], [10, async () => { throw new Error("down"); }]] as const) {
+      stays = answer;
+      w.at(minute);
+      watch.reachableNow();
+      await settle();
+      expect(w.asked).toHaveLength(1);
+    }
   });
 
   it("nothing is asked once the release starts no new call, nor of an AI already back", async () => {
