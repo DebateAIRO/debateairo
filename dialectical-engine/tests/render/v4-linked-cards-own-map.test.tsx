@@ -7,6 +7,7 @@ import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
 import { DIG_UNDO_MS, dropAllDigs, readDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import type { V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
+import { anyWordsInBoxes, wordsLostTo } from "../../apps/ui/lib/v4/wordsInBoxes.js";
 import { advance, buttonNamed, CATALOG, click, harness, mountMap, page, panel, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
 
@@ -391,6 +392,21 @@ describe("cards under the main question of the person's own public debate, where
     await undoRunsOut();
     expect(harness.submit).toHaveBeenCalledTimes(1);
     expect(readDigUndo()[0]!.result).toMatchObject({ kind: "REFUSED", ...(message === null ? {} : { message }), typed: [{ of: "QUESTION", text: "Ask the builders first." }] });
+  });
+
+  it("the map goes from under them (signed out, or the debate deleted elsewhere): the words typed for a link are given back, not the title an AI wrote", async () => {
+    await mount();
+    await tick(M1);
+    await link(M1, M2);
+    await click(group()!.querySelector<HTMLElement>('[data-pick-act="write"]')!);
+    await settle();
+    expect(anyWordsInBoxes()).toBe(false);
+    await type(field("QUESTION")!, "Ask the builders first.");
+    let leaving: Promise<void> | null = null;
+    const lost = wordsLostTo(() => { leaving = unmountMap(); });
+    await leaving;
+    expect(lost).toEqual([{ of: "QUESTION", text: "Ask the builders first." }]);
+    expect(anyWordsInBoxes()).toBe(false);
   });
 
   it("somebody else is on the page while an AI writes the words a pressed dig waits for: it is not sent", async () => {

@@ -17,6 +17,7 @@ import type { CardTaken } from "./severalDigs.js";
 import { EMPTY_DRAFT, pathPicksOf, picksMax, type V4PlanTier } from "./suggestions.js";
 import type { DigTarget, ReadingLevel, V4DigDraft, V4DigPick } from "./types.js";
 import { sentByPress, START_PAGE_WAITS } from "./useStartPaths.js";
+import { useWordsInBox } from "./wordsInBoxes.js";
 
 /*
  * The dig's ticked list on the person's own map (digCardPlan.ts), beside the page's picks:
@@ -151,6 +152,9 @@ export function useDigCards(input: DigCardsInput): DigCards {
   const toWriteOf = useRef(new WeakMap<StartPaths, Readonly<{ parentRunId: string; place: string | null; paths: readonly DigPathToWrite[] }>>());
   const settledOf = useRef(new WeakMap<StartPaths, Promise<StartPaths>>());
   const typedOver = useRef<TypedOver>(new Map());
+  // The joined words the person typed, on every place's list, are theirs to copy if the map goes from under them.
+  useWordsInBox(() => [...new Map([...lists, ...(plan === null ? [] : [[placeKey(group), plan] as const])]).values()]
+    .flatMap((list) => list.paths).flatMap((path) => typedInLink(typedOver.current, path)));
   const typedOf = useRef(new WeakMap<StartPaths, readonly DigTypedWords[]>());
   useEffect(() => {
     const [now, waited] = [asking.current, awaited.current];

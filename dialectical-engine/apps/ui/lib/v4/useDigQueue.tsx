@@ -211,15 +211,14 @@ export function useDigQueue(input: Readonly<{
 
   /** `press`: the digs kept private that one press started together, and those of them that have started. */
   const send = async (dig: PendingDig, parentRunId: string, parentQuestionLine: string, press?: Readonly<{ size: number; started: Set<string> }>): Promise<DigUndoResult> => {
-    // The sign-in this dig needs was asked for and declined after its press (for another dig): it is not asked for twice.
-    const signInDeclined = (): boolean => dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS);
-    if (signInDeclined()) return notStarted(t(catalog, "v4.undo.cancelled"), typedIn(dig));
+    // The sign-in this dig needs was asked for and declined after its press (for another dig, or for its own joined words): it is not
+    // asked for twice.
+    if (dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS)) return notStarted(t(catalog, "v4.undo.cancelled"), typedIn(dig));
     let outcome: V4AskOutcome;
-    // The paths as they go now (a combined question written during the Undo window goes with them).
+    // The paths as they go now (a combined question written during the Undo window goes with them). Joined words are here already: the dig
+    // waited for them before it was sent (`before`).
     const settled = dig.paths === undefined ? undefined : settlePaths?.(dig.paths) ?? dig.paths;
     const paths = settled instanceof Promise ? await settled : settled;
-    // Declined meanwhile, for the words of a joined path: nothing was sent, and the dig asks no second time.
-    if (settled instanceof Promise && signInDeclined()) return notStarted(t(catalog, "v4.undo.cancelled"), typedIn(dig));
     // The box this dig was made in: its one point's, the picks', or, under a public debate's main question, that of its linked cards. What
     // was asked for there is given to this dig, by the box's own id.
     const place = briefPlaceOf(dig.target);
