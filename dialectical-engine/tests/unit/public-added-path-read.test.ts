@@ -159,6 +159,9 @@ describe("a path from several linked cards, and the cards being dug", () => {
     expect(page.dug_cards).toEqual(["w", "o:0"].map((place) => ({ place, position_ref: ADDED, result: "NARROWED" })));
     expect(page.open_now?.some((item) => item.kind === "CARD" && ["w", "o:0"].includes(item.place))).toBe(false);
     expect(ownerPublicChangesOf(page).added_paths).toMatchObject([{ position_ref: ADDED, joined_cards: ["w", "o:0"] }]);
+    // A linked dig of one company: the path says both, its cards and the one company.
+    expect(ownerPublicChangesOf({ ...page, contributions: page.contributions!.map((one) => ({ ...one, one_company: true as const })) }).added_paths)
+      .toMatchObject([{ joined_cards: ["w", "o:0"], one_company: true }]);
     expect(ownerPublicChangesOf(page).dug_cards).toEqual(page.dug_cards);
   });
 

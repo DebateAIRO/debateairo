@@ -68,6 +68,13 @@ describe("oneCompanyAttackerSeats: that company's own AIs, each model once", () 
     expect(oneCompanyAttackerSeats(oneCompany, "a/big", 0, modelOf)).toEqual([]);
   });
 
+  it("another company's AI in the candidates comes before the company's own; it takes a seat from the writer's model", () => {
+    const other = member("b/x", "b");
+    expect(seated(oneCompanyAttackerSeats({ candidates: [other, big, small] }, "a/big", 2, modelOf))).toEqual([[1, "b/x"], [2, "a/small"]]);
+    expect(seated(oneCompanyAttackerSeats({ candidates: [other, big] }, "a/big", 1, modelOf))).toEqual([[1, "b/x"]]);
+    expect(seated(oneCompanyAttackerSeats({ candidates: [other, big, small] }, "a/big", 3, modelOf))).toEqual([[1, "b/x"], [2, "a/small"], [3, "a/big"]]);
+  });
+
   it("one model: it attacks its own answer, once; a second way to the same model takes no seat", () => {
     expect(seated(oneCompanyAttackerSeats({ candidates: [big] }, "a/big", 3, modelOf))).toEqual([[1, "a/big"]]);
     expect(seated(oneCompanyAttackerSeats({ candidates: [big, member("a/big-again", "a"), small] }, "a/big", 3, modelOf))).toEqual([[1, "a/small"], [2, "a/big"]]);

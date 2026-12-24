@@ -21,7 +21,7 @@ import {
   createContentCheckGateCall, createPreviewPublicationJudgeTransport, previewPublicationBackupJudges
 } from "../../apps/api/src/publication-check/gate-transport.js";
 import { pressPublicFlag, type PublicFlagPorts } from "../../apps/api/src/public-flag.js";
-import { createPersonGates } from "../../apps/api/src/start-step/person-gates.js";
+import { createPersonGates } from "@debateai/providers";
 import { runSynthesisCheck, type SynthesisCheckDeps } from "../../apps/api/src/synthesis-check/check.js";
 import { createSynthesisPublishGate } from "../../apps/api/src/synthesis-check/publish-gate.js";
 import { createPreviewSynthesisCheckTransport, previewSynthesisCheckBackups } from "../../apps/api/src/synthesis-check/transport.js";
