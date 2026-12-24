@@ -102,7 +102,7 @@ describe("the report by email: the PDF", () => {
     expect(plain).not.toHaveProperty("oneCompany");
     expect(buildInvestigationReportPdfModel(plain!)).not.toHaveProperty("oneCompany");
     expect(fact!.oneCompany).toBe(true);
-    expect(buildInvestigationReportPdfModel(fact!).oneCompany).toBe("Only AIs from one company took part in this debate, so no AI from another company checked it.");
+    expect(buildInvestigationReportPdfModel(fact!).oneCompany).toBe("Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.");
   }, 120_000);
 
   it("the thing the person asked for reaches the drawing, whole; with the advice line alone, the warning does and no such thing", async () => {

@@ -11,8 +11,9 @@ const read = (path: string) => readFile(new URL(`../../${path}`, import.meta.url
 describe("verdict story — wired into the shipped runner, after settle, never inside the debate", () => {
   it("builds the snapshot inside the run's lease, after settle, and only when the answer carries a label or a floor", async () => {
     const runner = await read("apps/runner/src/index.ts");
+    // The lease's body is wrapped so that calls already sent land at a pause; the wrapper runs inside the lease, around the same body.
     const lease = runner.indexOf(
-      "executed = await this.#memory.withDisclosureContentLease([claimedRunId],async () => {"
+      "executed = await this.#memory.withDisclosureContentLease([claimedRunId], sentCallsLandAtAPause(async () => {"
     );
     const leaseClosed = runner.indexOf('"The runner failed inside its private-content disclosure lease"');
     const settle = runner.indexOf("const wonSettlement = await this.#work.settle(");

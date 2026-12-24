@@ -296,7 +296,7 @@ describe("Next: one press, the consent before any reading (read-f13, ask-f9, ans
     expect(onStepTwo()).toBe(true);
     expect(server.asked).toEqual([QUESTION]);
     expect(server.checks).toHaveLength(1);
-    expect(server.checks[0]).toEqual({ question_line: QUESTION, site_language: "en", reading_level: "plain" });
+    expect(server.checks[0]).toEqual({ question_line: QUESTION, site_language: "en", reading_level: "plain", before_start_id: expect.any(String) });
     expect(server.lists).toHaveLength(0);
   });
 

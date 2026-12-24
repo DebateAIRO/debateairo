@@ -347,6 +347,18 @@ describe("the public page", () => {
     expect((await older).kind).toBe("GONE");
     expect(shown()).toBe("UNDER_REVIEW");
   });
+  it("an older read that answers after a version our team corrected does not bring the old words back", async () => {
+    await render(<PublicPage other={false} />);
+    let answer!: (found: PublicDebate) => void;
+    readPublicDebate.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const older = again({ cause: null }, null);
+    readPublicDebate.mockResolvedValueOnce({ ...debate(NEW), changed_after_review: true });
+    expect((await read(null)).kind).toBe("DRAWN");
+    expect(shown()).toBe(NEW);
+    await act(async () => { answer(debate("Older question?")); await older; });
+    expect((await older).kind).toBe("DRAWN");
+    expect(shown()).toBe(NEW);
+  });
   it("a page the server drew before does not bring a gone debate back; a newer read that finds it does", async () => {
     await render(<PublicPage other={false} />);
     await read(null, { cause: "PUBLIC_DIG_NOT_PUBLIC" });

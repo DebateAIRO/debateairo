@@ -1,4 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
+import { takenBack } from "./takenBack.js";
 import {
   ContractHttpError, DigSuggestionSchema, WEB_CONTRACT_LIMITS,
   type Answer, type ContractClient, type DigSuggestion, type PublicDebate, type RunProjection, type PublicRefusalReason
@@ -130,10 +131,32 @@ export function usePublicDigsOnPage(publicRef: string): readonly PublicDigStarte
   return useMemo(() => all.filter((dig) => dig.publicRef === publicRef), [all, publicRef]);
 }
 
+const NONE_BACK: ReadonlySet<string> = new Set();
+let back: ReadonlySet<string> = NONE_BACK;
+const getBack = (): ReadonlySet<string> => back;
+const getServerBack = (): ReadonlySet<string> => NONE_BACK;
+
+/** The dig's run reads as taken back by its person while it waited: it holds its card no longer. */
+export function publicDigTakenBack(childRunId: string): void {
+  if (back.has(childRunId)) return;
+  back = new Set([...back, childRunId]);
+  emit();
+}
+
+export function wasPublicDigTakenBack(childRunId: string): boolean {
+  return back.has(childRunId);
+}
+
+/** The runs of this visit's digs that were taken back. */
+export function usePublicDigsTakenBack(): ReadonlySet<string> {
+  return useSyncExternalStore(subscribe, getBack, getServerBack);
+}
+
 /** Forgets this visit's started digs: somebody else is on the page now. */
 export function resetPublicDigs(): void {
   round += 1;
   started = EMPTY;
+  back = NONE_BACK;
   emit();
 }
 
@@ -155,8 +178,8 @@ export type PublicDigProgress =
   | Readonly<{ kind: "CHECKING" }>
   /** It changed the public page: the path's text after it (null: the server has not given the new text yet). */
   | Readonly<{ kind: "ON_THE_PAGE"; after: string | null }>
-  /** It went on the page and changed nothing: "Confirmed: the answer holds." */
-  | Readonly<{ kind: "CONFIRMED" }>
+  /** It went on the page and changed nothing: "Confirmed: the answer holds.", unless one company's AIs wrote the dig (its run's `one_company`). */
+  | Readonly<{ kind: "CONFIRMED"; oneCompany?: true }>
   /** The check kept it with the digger: the page is unchanged. `refusal`: why, when the server says it (migration 0206). */
   | Readonly<{ kind: "KEPT_PRIVATE"; refusal?: PublicRefusalReason }>
   /** It was on the page and was taken off after a review. */
@@ -169,6 +192,8 @@ export type PublicDigProgress =
   | Readonly<{ kind: "DELAYED" }>
   /** The dig is done, and it could finally not be finished because of a problem on our side: the page is unchanged. */
   | Readonly<{ kind: "NOT_FINISHED" }>
+  /** Its person took it back while it waited: the page is unchanged and its place can be dug again. */
+  | Readonly<{ kind: "TAKEN_BACK" }>
   | Readonly<{ kind: "FAILED" }>;
 
 /** Whether the card is settled (nothing more to read). */
@@ -262,10 +287,11 @@ export async function readPublicDigProgress(childRunId: string, before: string, 
     if (isNotFound(failure)) return { kind: "FAILED" };
     throw failure;
   }
-  if (run.state === "FAILED") return { kind: "FAILED" };
+  if (run.state === "FAILED") return { kind: takenBack(run.terminal_reason) ? "TAKEN_BACK" : "FAILED" };
   if (run.state !== "SETTLED") return { kind: "RUNNING", wait: waitStateOfRun(run) };
   try {
-    return progressOfAnswer(await client.readRunAnswer(childRunId), before);
+    const progress = progressOfAnswer(await client.readRunAnswer(childRunId), before);
+    return progress.kind === "CONFIRMED" && run.one_company === true ? { ...progress, oneCompany: true } : progress;
   } catch (failure) {
     // Settled, its answer not readable yet: still finishing.
     if (isNotFound(failure)) return { kind: "RUNNING", wait: { kind: "LOOKING" } };

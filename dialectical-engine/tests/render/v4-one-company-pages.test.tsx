@@ -43,6 +43,7 @@ vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness
 // The dig brief is the harness's: none, so "Dig here" starts the dig at once.
 vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harness.js")).digBriefMock(await original()));
 
+import { howSureSentence } from "../../apps/ui/components/v4/V4TrustBar.js";
 import { V4DebateHead } from "../../apps/ui/components/v4/V4DebateHead.js";
 import { ShadeKey } from "../../apps/ui/components/ui/kit.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
@@ -59,6 +60,7 @@ import { addDig, DIG_UNDO_MS, readDigUndo, resetDigUndo, type DigUndoResult } fr
 import type { OneCompanyAsk } from "../../apps/ui/lib/v4/oneCompany.js";
 import type { V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
 import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
+import { sameCompanyBody } from "../../tools/v4-mock-api/same-company.js";
 
 /*
  * A debate in which only AIs from one company took part (the run read's or the public read's `one_company`), as its pages say it: the
@@ -71,10 +73,10 @@ import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
 const messages = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/en/${name}.json`), "utf8")) as Record<string, string>;
 const PUBLIC = messages("public");
 const HOME = messages("home");
-const S5 = "Only AIs from one company are taking part in this debate, so no AI from another company will check it.";
-const S6 = "Only AIs from one company took part in this debate, so no AI from another company checked it.";
+const S5 = "Only AIs from one company are taking part in this debate. An AI from the same company checks it, not one from another company.";
+const S6 = "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.";
 const S7 = "One company's AIs wrote and checked this answer, so read it with more care than usual.";
-const S9 = "Only AIs from one company took part, so no AI from another company checked the points. Unchecked points are shown in grey.";
+const S9 = "Only AIs from one company took part, so the points were checked only by the same company's AI. Points it agreed with, and points nobody checked, are shown in grey, each with its own mark.";
 const PICKUP = "When your debate was about to start, only one company's AIs could be reached, so we did not start it. It did not use your quota. Please ask your question again.";
 const PICKUP_CODE = "RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP";
 const flat = (node: Element | null): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
@@ -104,10 +106,10 @@ function drawn(element: ReactElement): HTMLElement {
 describe("the approved sentences are the catalogue's, word for word", () => {
   it("S1 to S7, S9 and the pickup stop", () => {
     expect(CATALOG["v4.oneCompany.ask.title"]).toBe("Only one company's AIs can be reached right now");
-    expect(CATALOG["v4.oneCompany.ask.body"]).toBe("If you start now, AIs from one company will write the whole debate, and no AI from another company will check their points. Nothing has started yet and nothing was used from your quota.");
+    expect(CATALOG["v4.oneCompany.ask.body"]).toBe("If you start now, AIs from one company will write the whole debate, and an AI from the same company will check the points. It may be the same AI that wrote them. If an AI from another company can be reached again, it takes over the checking. It is not told who wrote the text and has its own instructions, but you lose the benefit of different companies checking each other. Nothing has started yet and nothing was used from your quota.");
     expect(CATALOG["v4.oneCompany.ask.start"]).toBe("Start with one company");
     expect(CATALOG["v4.oneCompany.ask.later"]).toBe("Try again later");
-    expect(CATALOG["v4.oneCompany.dig.body"]).toBe("If you dig now, AIs from one company will write this dig, and no AI from another company will check it.");
+    expect(CATALOG["v4.oneCompany.dig.body"]).toBe("If you dig now, AIs from one company will write this dig, and an AI from the same company will check it, unless one from another company can be reached again.");
     expect(CATALOG["v4.oneCompany.head.running"]).toBe(S5);
     expect(CATALOG["v4.oneCompany.head.done"]).toBe(S6);
     expect(CATALOG["v4.oneCompany.trust"]).toBe(S7);
@@ -169,21 +171,17 @@ describe("the owner's debate page", () => {
       expect(page().querySelector("[data-one-company], [data-one-company-trust]")).toBeNull();
       await unmountMap();
 
-      // The capped expectation for the trust column: the same debate with every agreeing review a disputed one has exactly the counts the cap
-      // gives ("Sure" and "Sure, for the case named" counted as "Still argued"), so its bar and its line are what the fact must show.
+      // The same debate, its points checked by a second AI of the writers' company: what its bar must say is worked out from its own map.
       const seeded = seededAnswer(runId);
-      harness.answer = { ...seeded, nodes: seeded.nodes.map((node) => node.review?.outcome === "agree"
-        ? { ...node, review: { ...node.review, outcome: "dispute" } } : node) } as typeof seeded;
-      await mountMap(width, runId);
-      const cappedSure = sameIds(page().querySelector(".m4AnswerCard .m4AnswerSure")!.outerHTML);
-      await unmountMap();
-      harness.answer = null;
-      // And its key: only the shades the capped map shows.
-      const cappedMap = buildV4Map({ runId, answer: seeded, story: harness.story, oneCompany: true });
+      const checkedInHouse = sameCompanyBody("TWO_MODELS", seeded, () => undefined) as typeof seeded;
+      // Its key: only the shades the capped map shows, and the grey one.
+      const cappedMap = buildV4Map({ runId, answer: checkedInHouse, story: harness.story, oneCompany: true });
+      expect(cappedMap.sameCompanyAgreed).toBeGreaterThan(1);
       const cappedKey = drawn(<ShadeKey sure={CATALOG["v4.trust.SURE"]!} cased={CATALOG["v4.trust.SURE_FOR_CASE"]!}
-        argued={CATALOG["v4.trust.STILL_ARGUED"]!} fell={CATALOG["v4.trust.DIDNT_HOLD"]!} only={wordsOfMap(cappedMap)} />).firstElementChild!.outerHTML;
+        argued={CATALOG["v4.trust.STILL_ARGUED"]!} fell={CATALOG["v4.trust.DIDNT_HOLD"]!} same={CATALOG["v4.trust.sameCompany"]!} only={wordsOfMap(cappedMap)} />).firstElementChild!.outerHTML;
 
       one.company = true;
+      harness.answer = checkedInHouse;
       await mountMap(width, runId);
       const factHead = page().querySelector("[data-debate-head]")!;
       const factCard = page().querySelector(".m4AnswerCard")!;
@@ -192,9 +190,12 @@ describe("the owner's debate page", () => {
       // Beside how sure the answer is: in the answer's trust column, after its words and shades.
       expect(factCard.querySelector(".mp-ansR > .mp-ansSure > .key + [data-one-company-trust]")).not.toBeNull();
       expect(without(factHead, "[data-one-company]")).toBe(plainHead);
-      // The card's trust words are capped: its bar and its line are the capped expectation, its key shows only the shades it shows, and
-      // everything else in the card is the card without the fact.
-      expect(sameIds(factCard.querySelector(".m4AnswerSure")!.outerHTML)).toBe(cappedSure);
+      // Its bar's line says how many points only the same company's AI checked, and calls nothing sure; its key shows only the shades it
+      // shows, and everything else in the card is the card without the fact.
+      const howSure = flat(factCard.querySelector(".m4AnswerSure"));
+      expect(howSure).toContain(howSureSentence(cappedMap.counts, CATALOG, cappedMap.unchecked, true, cappedMap.sameCompanyAgreed));
+      expect(howSure).toContain(`${String(cappedMap.sameCompanyAgreed)} checked only by the same company's AI`);
+      expect(howSure).not.toMatch(/\b[Ss]ure\b(?!:)/u);
       expect(factCard.querySelector(".mp-ansSure > .key")?.outerHTML ?? "").toBe(cappedKey);
       expect(without(factCard, "[data-one-company-trust], .m4AnswerSure, .mp-ansSure > .key")).toBe(plainRest);
     });
@@ -304,7 +305,11 @@ describe("the report", () => {
     expect(plain.querySelector("[data-report-one-company]")).toBeNull();
     expect(flat(fact.querySelector(".rp-lead .rp-text[data-report-one-company]"))).toBe(S9);
     expect(flat(fact)).not.toContain(CATALOG["v4.report.checkedSecondAi"]!);
-    expect(without(fact, ".rp-lead .rp-text")).toBe(without(plain, ".rp-lead .rp-text"));
+    // Besides the lead, only what "Still argued" means names who checked: this debate's own company.
+    const argued = "[data-report-word='STILL_ARGUED'] dd";
+    expect(flat(plain.querySelector(argued))).toBe(CATALOG["v4.report.word.STILL_ARGUED"]);
+    expect(flat(fact.querySelector(argued))).toBe("The same company's AI disagreed or could not tell, so it is still open.");
+    expect(without(fact, `.rp-lead .rp-text, ${argued}`)).toBe(without(plain, `.rp-lead .rp-text, ${argued}`));
     expect(drawn(<CheckedSection free={false} oneCompany={false} catalog={CATALOG} />).innerHTML).toBe(drawn(<CheckedSection free={false} catalog={CATALOG} />).innerHTML);
   });
 
@@ -341,9 +346,17 @@ describe("the report", () => {
       const runId = crypto.randomUUID();
       one.reports = investigation(runId);
       one.company = true;
+      // Every point checked by an AI of the company that wrote it.
+      const seeded = seededAnswer(runId);
+      harness.answer = { ...seeded, nodes: seeded.nodes.map((node) => (node.review === null ? node : { ...node, review: { ...node.review, reviewer_lineage: node.maker_lineage } })) } as typeof seeded;
       const fact = await mountReport(runId);
       expect(flat(fact.querySelector(".rp-covFoot [data-report-one-company]"))).toBe(S6);
       expect(flat(fact.querySelector("#rp-checked [data-report-one-company]"))).toBe(S9);
+      await act(async () => root?.unmount());
+      host?.remove();
+      // The same debate, its points checked by another company's AIs: the report says so.
+      harness.answer = seeded;
+      expect(flat((await mountReport(runId)).querySelector("#rp-checked [data-report-one-company]"))).toBe(CATALOG["v4.report.checkedMixed"]);
       await act(async () => root?.unmount());
       host?.remove();
       one.company = false;
@@ -354,7 +367,7 @@ describe("the report", () => {
   });
 });
 
-describe("a capped point (Still argued, with no reason) shows no empty line", () => {
+describe("a \"Still argued\" point with no reason shows no empty line", () => {
   it("the public panel draws the point's word and its words, and no basis line at all", () => {
     const debate = publicReadsDebate({ one_company: true });
     const { map, views, subs, subById } = publicMapOf(debate);

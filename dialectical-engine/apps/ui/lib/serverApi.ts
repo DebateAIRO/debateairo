@@ -15,6 +15,7 @@ import { debateDetailFromAnswer, debateSummariesFromIndex } from "./v3/adapter.j
 import { readAnswerFloor } from "./v3/floorAnswer.js";
 import { readAnswerMapView } from "./v3/mapView.js";
 import { HOME_INDEX_ROWS } from "./v4/homeList.js";
+import { fetchWithKnownMarks } from "./v4/knownMarks.js";
 import composeEnglish from "../messages/en/compose.json" with { type: "json" };
 import type { MessageCatalog } from "./i18n/translate.js";
 
@@ -82,7 +83,7 @@ export function createServerContractClient(
     headers.set(UI_API_PROOF_HEADER, proof);
     return fetchImplementation(input, { ...init, headers });
   };
-  return createContractClient(baseUrl, upstreamFetch, {
+  return createContractClient(baseUrl, fetchWithKnownMarks(upstreamFetch), {
     mode: "cookie",
     ...(session === null ? {} : {
       cookieHeader: `${USER_TOKEN_COOKIE}=${session}`

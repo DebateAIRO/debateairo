@@ -4,7 +4,7 @@
 // the preview with the web step switched on (Plus), scripted gates and the scripted search (tests/support/paths-run-harness.ts), one
 // encrypted owner:
 //  (a) one model: it plans, reads and picks; no other model is asked anything; only reader-1 readings are on record; the sources it
-//      serves say fewer readers than planned; the path never shows the "checking each point" step;
+//      serves say fewer readers than planned; the path shows the "checking each point" step, each point checked by that model;
 //  (b) two models of the company, the first unreachable as reader: the other reads;
 //  (c) every other company's AI unreachable (the usual planner and web backups among them): the web part still searches and reads;
 //  (d) a debate of several companies with the web on: today's planner, reader 1 and readers 2 and 3;
@@ -135,7 +135,7 @@ function digWeb(request: GateRequest): GateOverride | null {
 }
 
 describe("one company's web part", () => {
-  it("(a) one model plans, reads and picks; nobody else is asked; one reader on record; fewer readers served; no checking step", async () => {
+  it("(a) one model plans, reads and picks; nobody else is asked; one reader on record; fewer readers served; each point checked by it", async () => {
     const run = await runPathsDebate(harness, database.pool, options("one-model", { oneCompany: true, panelRefs: [DS] }));
     const runId = run.debate.runId;
     const web = webRequests(run.gates.requests);
@@ -159,11 +159,19 @@ describe("one company's web part", () => {
     for (const top of tops) expect(top.readers, String(top.page_id)).toBe(1);
     const answer = await new ServeRepository(database.pool).readAnswerProjection(run.result.answerId, { ownerRef: owner!.ownerRef, legacyAskerId: null });
     for (const source of sourcesIn(answer)) expect(source.fewer_readers, String(source.extract_id)).toBe(true);
-    // The path shows finding sources, then arguing, and never "checking each point": no point is checked in a one-company debate.
+    // The path shows finding sources, then arguing, then "checking each point": the company's own AI checks each point once.
     const steps = await q(database.pool, "SELECT path_id, step FROM core.path_step WHERE run_id=$1 ORDER BY recorded_at", runId);
-    expect(steps.filter((row) => row.step === "CHECKING")).toEqual([]);
-    expect(steps.some((row) => row.step === "ARGUING")).toBe(true);
-    expect(await q(database.pool, "SELECT mark FROM core.path_point_mark WHERE run_id=$1 AND mark IN ('CHECKING','CHECKED')", runId)).toEqual([]);
+    const pathsAt = (step: string) => steps.filter((row) => row.step === step).map((row) => String(row.path_id)).sort();
+    expect(pathsAt("ARGUING").length).toBeGreaterThan(0);
+    expect(pathsAt("CHECKING")).toEqual(pathsAt("ARGUING"));
+    for (const pathId of pathsAt("CHECKING")) {
+      const inOrder = steps.filter((row) => row.path_id === pathId).map((row) => String(row.step));
+      expect(inOrder.indexOf("CHECKING"), pathId).toBeGreaterThan(inOrder.indexOf("ARGUING"));
+    }
+    const marks = await q(database.pool, "SELECT node_id::text AS id, mark FROM core.path_point_mark WHERE run_id=$1 ORDER BY node_id", runId);
+    const pointsMarked = (mark: string) => marks.filter((row) => row.mark === mark).map((row) => row.id);
+    expect(pointsMarked("PUT_FORWARD").length).toBeGreaterThan(0);
+    expect(pointsMarked("CHECKED")).toEqual(pointsMarked("PUT_FORWARD"));
 
     // "Add to researched": the API's read of the receipt, on the person's own request pool, says one company (the press is the closed 404).
     expect(await readRunReceiptOneCompany(personal, runId)).toBe(true);

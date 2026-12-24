@@ -5202,6 +5202,13 @@ The points, each to be done first:
     `v4.report.checkedOneCompany`, `public.report.investigation.oneCompany`, `v4.paths.dotsNoteOneCompany`,
     `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
     `v4.failure.oneCompanyAtPickup`, `v4.digFailed.reason.oneCompanyAtPickup`;
+  - when only the same company's AI checked a point: `v4.trust.sameCompany`, `v4.trust.sameCompanyMeaning`,
+    `v4.basis.sameCompany.*`, `v4.report.checkedMixed`, `v4.report.checkedSomeSameCompany`,
+    `v4.report.word.sameCompany.STILL_ARGUED`, `v4.sure.sameCompany.*`, `v4.panel.reasonsSameCompany`,
+    `v4.panel.whyOpen.sameCompany.STILL_ARGUED`, `v4.web.ownKnowledgeSameCompany`,
+    `v4.public.ownKnowledgeSameCompany`, `public.report.storyIntroSameCompany`,
+    `public.report.point.checkAgreedSameCompany`, `public.report.point.checkDisagreedSameCompany`,
+    `public.report.point.checkUnsureSameCompany`, `public.report.trust.sameCompany`;
   - choosing and linking paths: `v4.pick.*`;
   - the ticked list on a new question: `v4.start.ticked.*`, `v4.start.narrowed.*`, `v4.start.ways.noRoom`;
   - several cards of a public debate, dug with one press: `v4.cards.*`;
@@ -5212,6 +5219,8 @@ The points, each to be done first:
   - a debate or a dig that waits or stopped: `v4.askError.aisBusyAtStart`, `v4.askError.aisBusyDig`,
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
+  - what a failed debate took of the quota: `v4.debate.failedSomeTaken`;
+  - taking back a debate that waits: `v4.wait.cancelledKept`, `v4.wait.cancelFailed`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
 - **(g) Close the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
