@@ -23,11 +23,11 @@ type Props = Parameters<typeof V4StartBar>[0];
 function props(over: Partial<Props> = {}): Props {
   return {
     job: "START",
-    catalog: CATALOG, locale: "en", freePlan: false, level: "plain" as ReadingLevel, widths: { options: [3, 5, 7], default: 5 }, width: 5,
-    onWidth: () => undefined, mode: "quick" as DigMode, onMode: () => undefined, pathCount: 5, sharePercent: 18, shareDelta: null,
+    catalog: CATALOG, locale: "en", freePlan: false, level: "plain" as ReadingLevel, ticked: null,
+    mode: "quick" as DigMode, onMode: () => undefined, pathCount: 5, sharePercent: 18, shareDelta: null,
     state: "READY" as StartBarState, onStart: () => undefined, justAnswer: { shown: true, ready: true, onPress: () => undefined },
     carryOnOffered: false, carryOn: false, onCarryOn: () => undefined, readyNote: false, onReadyNote: () => undefined,
-    publicNotice: null, above: null, combineLine: null, narrow: false, textFocused: false, helpFirst: false,
+    publicNotice: null, above: null, linkPrompt: null, narrow: false, textFocused: false, helpFirst: false,
     ...over
   } as Props;
 }
