@@ -103,15 +103,17 @@ export function OwnHomeSession({ drawing, loadingText, children }: Readonly<{ dr
   const [now, setNow] = useState(() => ({ name, sight: sightOf(drawing) }));
   /** The drawing, and the time the page was taken out, for which the list may be seen. */
   const [seen, setSeen] = useState<Seen | null>(() => (now.sight === "NEW" ? { name, times } : null));
-  /** Somebody else is signed in: nothing of the last person's page is shown while the next one's is on its way. */
+  /** Drawn for somebody else than who is signed in now: nothing of it is shown while the next one's drawing is on its way. */
   const [left, setLeft] = useState(now.sight === "ANOTHERS");
+  /** Somebody else signed in while it was open: the page is being loaded anew, and no drawing is asked for or shown meanwhile. */
+  const [gone, setGone] = useState(false);
   const [out, setOut] = useState(false);
   const { session: { signedIn, doubt } } = usePageSession(readSession, true, {
     signedOut: () => {
       setOut(true);
       if (confirmed && !writingOutside(null)) redraw();
     },
-    otherPerson: () => setLeft(true)
+    otherPerson: () => setGone(true)
   });
   if (now.name !== name) {
     const sight = sightOf(drawing);
@@ -123,14 +125,14 @@ export function OwnHomeSession({ drawing, loadingText, children }: Readonly<{ dr
   }
   useBrowserLayoutEffect(() => rememberDrawn(name), [name]);
   // Signed in once more on the page they had left, or on one that said the session could not be confirmed: it is drawn as it is now.
-  const needed = left || now.sight === "ANOTHERS" || (signedIn === true && (out || !confirmed));
+  const needed = !gone && (left || now.sight === "ANOTHERS" || (signedIn === true && (out || !confirmed)));
   useDrawnAnew(needed, name, redraw);
   useNoticed(needed);
-  const list = out && signedIn !== true ? "OUT" : away || doubt || needed ? "WAIT" : seen?.name === name && seen.times === times ? "THEIRS" : "LATER";
+  const list = out && signedIn !== true ? "OUT" : away || doubt || gone || needed ? "WAIT" : seen?.name === name && seen.times === times ? "THEIRS" : "LATER";
   const own = useMemo<OwnHome>(() => ({ list, shown: { name, times }, readSays: setSeen }), [list, name, times]);
   return (
     <OwnHomeContext.Provider value={own}>
-      {left ? <div className="main"><p className="t2" role="status">{loadingText}</p></div> : children}
+      {left || gone ? <div className="main"><p className="t2" role="status">{loadingText}</p></div> : children}
     </OwnHomeContext.Provider>
   );
 }

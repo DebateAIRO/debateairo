@@ -5,6 +5,8 @@ import { flushSync } from "react-dom";
 import { ContractHttpError } from "@debateai/contract";
 import { onConversationReset, onConversationWake } from "../../components/support/sessionChange.js";
 import { heldSessionCookie } from "../contractClient.js";
+import { loadPageForAnotherPerson } from "../loadPageAnew.js";
+import { onceSignInDialogIsOver, signInDialogIsOpen } from "../signInMoment.js";
 import { dropAllDigs, type DigTypedWords } from "./digUndo.js";
 import { liveLine } from "./liveLine.js";
 import { resetPublicDigs } from "./publicDig.js";
@@ -13,8 +15,11 @@ import { wordsLostTo } from "./wordsInBoxes.js";
 
 /*
  * Who is signed in on a page that stays open for hours. The page itself is the same for everyone and stays as it is; its parts for a
- * signed-in person follow the session: they go when it ends, in this tab or another, and are read afresh for whoever signs in next. What
- * the person had typed in those parts is handed over first, to be shown to copy.
+ * signed-in person follow the session: they go when it ends, in this tab or another, and are read afresh once the same person signs in again.
+ * What they had typed in those parts is handed over first, to be shown to copy. For another person the parts go and the page is loaded anew:
+ * an open page sends nothing for anybody but its own person (../pageAccount.ts).
+ *
+ * While the sign-in dialog is open it has the page, and everything typed on it stays: nothing here moves until it is closed.
  */
 
 export type PageSession = Readonly<{
@@ -46,7 +51,7 @@ export type PageSessionHost = Readonly<{
   wordsLost?: (words: readonly DigTypedWords[]) => void;
   /** They signed out, and their parts are off the page. */
   signedOut?: () => void;
-  /** Somebody else signed in: what the page kept of the last person's words goes, unseen. */
+  /** Somebody else signed in: what the page kept of the last person's words goes, unseen. The page is loaded anew right after. */
   otherPerson?: () => void;
 }>;
 
@@ -73,6 +78,20 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
     let late: ReturnType<typeof setTimeout> | undefined;
     let askAgain: ReturnType<typeof setTimeout> | undefined;
     let doubts = 0;
+    let waitsForDialog = false;
+    /** True while the sign-in dialog has the page; the session is then looked at once, when it is closed. */
+    const dialogHasPage = (): boolean => {
+      if (!signInDialogIsOpen()) return false;
+      if (!waitsForDialog) {
+        waitsForDialog = true;
+        onceSignInDialogIsOver(() => {
+          waitsForDialog = false;
+          // A visitor's page that is still a visitor's has nothing to look at.
+          if (here && !(signedIn === false && heldSessionCookie() === null)) changed();
+        });
+      }
+      return true;
+    };
     const answered = (): void => {
       clearTimeout(late);
       clearTimeout(askAgain);
@@ -83,11 +102,12 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
     const inDoubt = (): void => {
       clearTimeout(late);
       late = undefined;
+      if (dialogHasPage()) return;
       setSession((now) => (now.doubt ? now : { ...now, doubt: true }));
       clearTimeout(askAgain);
       askAgain = setTimeout(() => {
         // A tab out of sight asks when it is looked at.
-        if (document.visibilityState !== "hidden") void read();
+        if (document.visibilityState !== "hidden" && !dialogHasPage()) void read();
       }, Math.min(SESSION_AGAIN_LONGEST_MS, SESSION_AGAIN_MS * 2 ** doubts));
       doubts += 1;
     };
@@ -122,9 +142,11 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
         // None of the last person's digs is sent or shown as the next one's.
         dropAllDigs();
         resetPublicDigs();
-        // Their parts are off the page before the next person's are read.
-        if (before === true) goes(null);
+        // Their parts are off the page before anything else, and none is drawn for the next person before the load.
+        goes(null);
         latest.current.otherPerson?.();
+        void loadPageForAnotherPerson();
+        return;
       }
       if (before !== null && (before === false || account !== who)) tellBar();
       account = who;
@@ -140,14 +162,14 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
       else if (signedIn === true) answered();
       try {
         const who = accountOf(await readSession());
-        if (!here || turn !== reads) return;
+        if (!here || turn !== reads || dialogHasPage()) return;
         held = asked;
         known = asked;
         signedInAs(who);
         // Last: what was off the page in doubt comes back only once the page knows of another person.
         answered();
       } catch (failure) {
-        if (!here || turn !== reads) return;
+        if (!here || turn !== reads || dialogHasPage()) return;
         const over = failure instanceof ContractHttpError && failure.status === 401;
         // No answer says nothing of the session: who is on the page stays, and the next look asks again.
         if (over || signedIn === null) signedOut(true, over);
@@ -157,22 +179,24 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
       }
     };
     const look = (): void => {
+      if (dialogHasPage()) return;
       const now = heldSessionCookie();
       if (now === null && held !== null && held !== undefined) signedOut(true);
       else if (now !== held && now !== null) void read();
     };
-    void read();
-    if (!follow) return () => { here = false; };
     /** Something said that the session changed: a browser that holds none any more needs no answer from the server. */
     const changed = (): void => {
+      if (dialogHasPage()) return;
       if (heldSessionCookie() === null && typeof held === "string") signedOut(true);
       else void read();
     };
 
+    void read();
+    if (!follow) return () => { here = false; };
     looking.current = look;
     const seen = (): void => { if (document.visibilityState !== "hidden") look(); };
     const inThisTab = (event: Event): void => {
-      if (event instanceof CustomEvent && (event.detail as { ended?: unknown } | null)?.ended === true) signedOut(false);
+      if (event instanceof CustomEvent && (event.detail as { ended?: unknown } | null)?.ended === true && !dialogHasPage()) signedOut(false);
       else changed();
     };
     const stopHearing = [

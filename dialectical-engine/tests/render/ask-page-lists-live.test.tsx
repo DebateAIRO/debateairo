@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError } from "@debateai/contract";
 import { liveLineFetch, LiveLineStandIn } from "../../tools/v4-mock-api/live-line.js";
+import { fetchWithSession, loadedAt, namesWho } from "../support/page-door.js";
 
 /*
  * The ask page beside a question being typed: "My questions" and "Not started yet" follow what happens elsewhere, the box is never touched,
@@ -18,7 +19,8 @@ const api = vi.hoisted(() => ({
   runs: [] as unknown[],
   saved: [] as unknown[],
   session: null as unknown as () => Promise<unknown>,
-  reads: [] as string[]
+  reads: [] as string[],
+  loads: 0
 }));
 const client = vi.hoisted(() => {
   const read = (name: string, answer: () => Promise<unknown>) => () => { api.reads.push(name); return answer(); };
@@ -40,7 +42,8 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
   useV4Ask: () => ({ planTier: "premium", freePublicNotice: false, room: ROOM, submitting: false, dialogs: null, submit: vi.fn(), refreshRoom: async () => ROOM,
     ensureConsent: async () => true, flagsCrisis: () => false, offerCrisisHelp: () => false, readsAsCrisisNow: () => false })
 }));
-vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<string, unknown>>(), contractClient: client, validateSession: () => client.readSession() }));
+vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<string, unknown>>(), contractClient: client, validateSession: () => namesWho(() => client.readSession()) }));
+vi.mock("@/lib/loadPageAnew", () => ({ loadPageForAnotherPerson: async () => { api.loads += 1; } }));
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
@@ -90,9 +93,11 @@ beforeEach(async () => {
   signIn("a", "ana");
   api.runs = [run(20, FERRY)];
   api.saved = [];
+  api.loads = 0;
   vi.spyOn(document, "cookie", "get").mockImplementation(() => cookie);
   vi.spyOn(document, "cookie", "set").mockImplementation(() => { cookie = ""; });
-  vi.stubGlobal("fetch", liveLineFetch(line, () => cookie !== ""));
+  vi.stubGlobal("fetch", fetchWithSession(liveLineFetch(line, () => cookie !== ""), () => api.session()));
+  loadedAt("/debates");
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await act(async () => root!.render(<V4AskClient catalog={messages("v4")} homeCatalog={messages("home")} newDebateCatalog={messages("newDebate")} billingCatalog={{}}
@@ -159,7 +164,7 @@ describe("the ask page's lists", () => {
     signIn("y", "ana");
     await anotherTabSays();
     let over = false;
-    vi.stubGlobal("fetch", liveLineFetch(line, () => cookie !== "" && !over));
+    vi.stubGlobal("fetch", fetchWithSession(liveLineFetch(line, () => cookie !== "" && !over), () => api.session()));
     line.closeAll();
     await pass(LOOK_EVERY_MS);
     expect(shelf()).toContain(FERRY);
@@ -220,5 +225,6 @@ describe("the ask page's lists", () => {
     await anotherTabSays();
     expect(host.textContent).not.toContain(FERRY);
     expect(host.querySelector("textarea")).toBeNull();
+    expect(api.loads).toBe(1);
   });
 });

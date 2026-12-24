@@ -22,7 +22,9 @@ const lane = vi.hoisted(() => ({
   submit: vi.fn(),
   refresh: vi.fn(),
   /** Every read made with the person's session, by name. */
-  own: [] as string[]
+  own: [] as string[],
+  /** The page was loaded anew for another person. */
+  loadAnew: vi.fn(async () => undefined)
 }));
 const client = vi.hoisted(() => {
   const withSession = (name: string, answer: () => Promise<unknown>) => () => { lane.own.push(name); return answer(); };
@@ -41,7 +43,8 @@ const client = vi.hoisted(() => {
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: () => lane.refresh() }) }));
 vi.mock("@/components/support/SupportWidget", () => ({ SupportWidget: () => null }));
-vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<string, unknown>>(), contractClient: client, validateSession: () => client.readSession() }));
+vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<string, unknown>>(), contractClient: client, validateSession: () => namesWho(() => client.readSession()) }));
+vi.mock("@/lib/loadPageAnew", () => ({ loadPageForAnotherPerson: () => lane.loadAnew() }));
 vi.mock("@/lib/v4/useV4Ask", () => ({
   useV4Ask: () => ({ planTier: "premium", room: null, submit: (...args: unknown[]) => lane.submit(...args), submitting: false, dialogs: "A dialog about the path.",
     flagsCrisis: () => false, ensureConsent: async () => true, offerCrisisHelp: () => false })
@@ -61,6 +64,7 @@ import { STILL_HERE_MS } from "../../apps/ui/lib/v4/useOncePersonActs.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { correctedGame } from "../support/end-game-corrected.js";
+import { fetchWithSession, loadedAt, namesWho } from "../support/page-door.js";
 import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -89,6 +93,7 @@ let serverHolds: PublicDebate;
 const pass = async (ms: number): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
 const flush = async (): Promise<void> => { for (let i = 0; i < 6; i += 1) await pass(0); };
 async function mount(token = server.publicToken(PUBLIC_REF), drawn = page()): Promise<void> {
+  loadedAt(`/public/debate/${PUBLIC_REF}`);
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await act(async () => root!.render(<PublicDebatePageClient debate={drawn} liveToken={token} locale="en" storyLocale="en" storyCatalog={publicEnglish}
@@ -101,6 +106,12 @@ async function changed(next: PublicDebate = page(NEW)): Promise<void> {
   serverHolds = next;
   server.change("PAGE", PUBLIC_REF);
   await flush();
+}
+/** The page is loaded anew: nothing of the open one is left, and the server draws the page as it is now. */
+async function loadedAnew(): Promise<void> {
+  await act(async () => root!.unmount());
+  host.remove();
+  await mount(server.publicToken(PUBLIC_REF), serverHolds);
 }
 const click = async (target: Element | null): Promise<void> => { await act(async () => { (target as HTMLElement).click(); }); await flush(); };
 const title = (): string => host.querySelector("h1")?.textContent ?? "";
@@ -166,7 +177,7 @@ beforeEach(() => {
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
   vi.spyOn(document, "cookie", "get").mockImplementation(() => cookie);
   vi.spyOn(document, "cookie", "set").mockImplementation(() => { cookie = ""; });
-  vi.stubGlobal("fetch", liveLineFetch(server, () => cookie !== ""));
+  vi.stubGlobal("fetch", fetchWithSession(liveLineFetch(server, () => cookie !== ""), () => lane.readSession()));
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -1245,8 +1256,10 @@ describe("the session", () => {
       await see("visible");
       expect(kept()).toEqual([TYPED]);
     }
+    lane.loadAnew.mockClear();
     signIn("b", "ben");
     await see("visible");
+    expect(lane.loadAnew).toHaveBeenCalledTimes(1);
     expect(readDigUndo()).toEqual([]);
     expect(kept()).toEqual([]);
     expect(onScreen()).not.toContain(TYPED);
@@ -1268,8 +1281,10 @@ describe("the session", () => {
     signOutElsewhere();
     await see("visible");
     expect(onScreen()).toContain(TYPED);
+    lane.loadAnew.mockClear();
     signIn("b", "ben");
     await see("visible");
+    expect(lane.loadAnew).toHaveBeenCalledTimes(1);
     expect(onScreen()).not.toContain(TYPED);
   });
 
@@ -1293,7 +1308,7 @@ describe("the session", () => {
     // A session of its own: the tab's line does not ask with an ended one again.
     signIn("z", "ana");
     let over = false;
-    vi.stubGlobal("fetch", liveLineFetch(server, () => cookie !== "" && !over));
+    vi.stubGlobal("fetch", fetchWithSession(liveLineFetch(server, () => cookie !== "" && !over), () => lane.readSession()));
     await mount();
     await openBox();
     over = true;
@@ -1332,13 +1347,23 @@ describe("the session", () => {
     expect(host.textContent).toContain("Ana's own");
     let answer: (own: unknown) => void = () => undefined;
     lane.readOwnPublicDebate.mockImplementation(() => new Promise((done) => { answer = done; }));
+    lane.loadAnew.mockClear();
     signIn("b", "ben");
     lane.own = [];
     await see("visible");
-    expect(box()).toBeNull();
+    expect(lane.loadAnew).toHaveBeenCalledTimes(1);
+    const nothingOfHers = (): void => {
+      expect(box()).toBeNull();
+      expect(onScreen()).not.toContain("Ana's own");
+      expect(onScreen()).not.toContain(TYPED);
+      expect(kept()).toEqual([]);
+    };
+    nothingOfHers();
+    // The open page asks nothing for the next one.
+    expect(lane.own.filter((name) => name === "readOwnPublicDebate")).toEqual([]);
+    await loadedAnew();
+    nothingOfHers();
     expect(host.querySelector("[data-public-dig-open]")).not.toBeNull();
-    expect(host.textContent).not.toContain("Ana's own");
-    expect(kept()).toEqual([]);
     // Whose page it is, is asked again, and nothing of the owner's is read any more unless that says it is theirs.
     expect(lane.own.filter((name) => name === "readOwnPublicDebate")).toHaveLength(1);
     lane.own = [];
@@ -1356,8 +1381,12 @@ describe("the session", () => {
     await changed(serverHolds);
     await click(host.querySelector("[data-several-box='o:0']"));
     expect(host.querySelectorAll("[data-several-box]:checked")).toHaveLength(1);
+    lane.loadAnew.mockClear();
     signIn("b", "ben");
     await see("visible");
+    expect(lane.loadAnew).toHaveBeenCalledTimes(1);
+    expect(host.querySelectorAll("[data-several-box]:checked")).toHaveLength(0);
+    await loadedAnew();
     expect(host.querySelectorAll("[data-several-box]").length).toBeGreaterThan(1);
     expect(host.querySelectorAll("[data-several-box]:checked")).toHaveLength(0);
   });
@@ -1371,10 +1400,13 @@ describe("the session", () => {
     await click(host.querySelector("[data-several-box='o:0']"));
     await click(host.querySelector("[data-several-one]"));
     expect(box()).not.toBeNull();
+    lane.loadAnew.mockClear();
     signIn("b", "ben");
     await see("visible");
+    expect(lane.loadAnew).toHaveBeenCalledTimes(1);
     expect(box()).toBeNull();
-    expect(host.querySelector("[data-public-panel] [data-public-dig-open]")).not.toBeNull();
+    await loadedAnew();
+    expect(box()).toBeNull();
   });
 
   it("a server that does not answer says nothing of the session: who is on the page stays", async () => {

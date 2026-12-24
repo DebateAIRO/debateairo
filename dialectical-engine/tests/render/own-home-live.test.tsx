@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, type AnswerIndex } from "@debateai/contract";
 import { liveLineFetch, LiveLineStandIn } from "../../tools/v4-mock-api/live-line.js";
+import { fetchWithSession, loadedAt, namesWho } from "../support/page-door.js";
 
 /*
  * The signed-in person's home page, open for hours: "Your debates" follows what happens elsewhere, what is typed in the question box stays,
@@ -13,11 +14,12 @@ import { liveLineFetch, LiveLineStandIn } from "../../tools/v4-mock-api/live-lin
  */
 const lane = vi.hoisted(() => {
   const refresh = vi.fn();
-  return { refresh, router: { refresh }, readAnswerIndex: vi.fn(), session: null as unknown as () => Promise<unknown> };
+  return { refresh, router: { refresh }, readAnswerIndex: vi.fn(), session: null as unknown as () => Promise<unknown>, loads: 0 };
 });
 vi.mock("next/navigation", () => ({ useRouter: () => lane.router }));
 vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<string, unknown>>(),
-  contractClient: { readAnswerIndex: (...args: unknown[]) => lane.readAnswerIndex(...args) }, validateSession: () => lane.session() }));
+  contractClient: { readAnswerIndex: (...args: unknown[]) => lane.readAnswerIndex(...args) }, validateSession: () => namesWho(() => lane.session()) }));
+vi.mock("@/lib/loadPageAnew", () => ({ loadPageForAnotherPerson: async () => { lane.loads += 1; } }));
 
 import { DRAW_AGAIN_MS, DRAWN_WITHIN_MS, OwnHomeCount, OwnHomeList, OwnHomeSession } from "../../apps/ui/components/OwnHomeLive.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
@@ -122,6 +124,14 @@ const signOutElsewhere = (): void => {
 const browserKeeps = (type: "pagehide" | "pageshow", persisted = true): void => {
   act(() => { window.dispatchEvent(Object.assign(new Event(type), { persisted })); });
 };
+/** The page is loaded anew: nothing of the open one is left, and the server draws it for whoever is signed in. */
+async function loadedAnew(): Promise<void> {
+  await act(async () => root!.render(null));
+  kept = null;
+  loadedAt("/");
+  await act(async () => root!.render(<ServerPage />));
+  await flush();
+}
 const anotherTabSays = async (): Promise<void> => { await act(async () => announceSessionChange()); await flush(); };
 
 beforeEach(async () => {
@@ -135,10 +145,12 @@ beforeEach(async () => {
   serverConfirms = true;
   signIn("a", "ana");
   serverIndex = indexOf([row(20, FERRY)]);
+  lane.loads = 0;
   lane.refresh.mockReset().mockImplementation(() => drawAgain());
   lane.readAnswerIndex.mockReset().mockImplementation(async () => structuredClone(serverIndex));
   vi.spyOn(document, "cookie", "get").mockImplementation(() => cookie);
-  vi.stubGlobal("fetch", liveLineFetch(line, () => cookie !== ""));
+  vi.stubGlobal("fetch", fetchWithSession(liveLineFetch(line, () => cookie !== ""), () => lane.session()));
+  loadedAt("/");
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await act(async () => root!.render(<ServerPage />));
@@ -289,7 +301,7 @@ describe("who is signed in", () => {
     signIn("y", "ana");
     await anotherTabSays();
     let over = false;
-    vi.stubGlobal("fetch", liveLineFetch(line, () => cookie !== "" && !over));
+    vi.stubGlobal("fetch", fetchWithSession(liveLineFetch(line, () => cookie !== "" && !over), () => lane.session()));
     vi.spyOn(document, "cookie", "set").mockImplementation(() => { cookie = ""; });
     line.closeAll();
     await pass(LOOK_EVERY_MS);
@@ -435,18 +447,19 @@ describe("who is signed in", () => {
     const hers = handOver();
     signIn("b", "bogdan");
     serverIndex = indexOf([row(70, MARKET)]);
-    lane.refresh.mockReset().mockImplementation(() => undefined);
     await anotherTabSays();
+    expect(lane.loads).toBe(1);
+    // The load is on its way: no other drawing is asked for meanwhile.
+    expect(lane.refresh).not.toHaveBeenCalled();
     const texts = watched();
     comesIn = hers;
     await act(async () => drawAgain());
     await flush();
     expect(host.textContent).toBe("Loading…");
     expect(box()).toBeNull();
-    lane.refresh.mockImplementation(() => drawAgain());
-    await pass(DRAW_AGAIN_MS);
-    await flush();
+    await loadedAnew();
     expect(listed()).toEqual([MARKET]);
+    expect(lane.loads).toBe(1);
     for (const text of texts()) expect(text).not.toContain(FERRY);
   });
 
@@ -517,6 +530,9 @@ describe("who is signed in", () => {
     const texts = watched();
     await pass(SESSION_AGAIN_MS);
     await flush();
+    expect(lane.loads).toBe(1);
+    expect(host.textContent).toBe("Loading…");
+    await loadedAnew();
     expect(listed()).toEqual([MARKET]);
     for (const text of texts()) expect(text).not.toContain(FERRY);
     expect(host.textContent).not.toContain(TYPED);
@@ -553,13 +569,12 @@ describe("who is signed in", () => {
     await type(TYPED);
     signIn("b", "bogdan");
     serverIndex = indexOf([row(70, "Should the market move?")]);
-    let arrives: () => void = () => undefined;
-    // As the router's: the drawing is under way until the server's page is in.
-    lane.refresh.mockImplementation(() => new Promise<void>((done) => { arrives = () => { drawAgain(); done(); }; }));
     await anotherTabSays();
     expect(host.textContent).not.toContain(FERRY);
-    await act(async () => arrives());
-    await flush();
+    expect(box()).toBeNull();
+    expect(lane.loads).toBe(1);
+    await loadedAnew();
+    expect(listed()).toEqual(["Should the market move?"]);
     expect(box()?.value ?? "").toBe("");
     expect(host.textContent).not.toContain(TYPED);
   });

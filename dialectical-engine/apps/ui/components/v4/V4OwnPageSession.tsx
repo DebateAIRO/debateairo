@@ -14,8 +14,9 @@ const readSession = (): Promise<unknown> => validateSession();
 /**
  * Inside a signed-in page's gate, for as long as the page is open: the gate asks once who is there, and this follows. When the person signs
  * out in another tab, all of the page leaves the screen at once and the page goes where the gate sends somebody who is not signed in, with
- * the way back; when somebody else signs in, the page starts afresh for them; so it does when the browser takes it out again after it was
- * put away. While it takes the server long to say whose a new session is, the page says that it is looking. For a page on which nothing is typed: what is typed would go.
+ * the way back; when somebody else signs in, all of it leaves the screen and the page is loaded anew for them; and it starts afresh when the
+ * browser takes it out again after it was put away. While it takes the server long to say whose a new session is, the page says that it is
+ * looking. For a page on which nothing is typed: what is typed would go.
  */
 export function V4OwnPageSession({ catalog, children }: Readonly<{
   /** newDebate.*, as the gate reads it. */

@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnswerIndexSchema, ContractHttpError, type AnswerIndex } from "@debateai/contract";
 import { liveLineFetch, LiveLineStandIn } from "../../tools/v4-mock-api/live-line.js";
+import { fetchWithSession, loadedAt, namesWho } from "../support/page-door.js";
 
 /*
  * "My questions" follows what happens elsewhere by itself: a debate asked on the phone, one that ends, one deleted in another tab, a question
@@ -20,7 +21,8 @@ const api = vi.hoisted(() => ({
   answer: null as unknown as (runId: string) => Promise<unknown>,
   session: null as unknown as () => Promise<unknown>,
   /** Every read made with the person's session, by name. */
-  reads: [] as string[]
+  reads: [] as string[],
+  loads: 0
 }));
 const client = vi.hoisted(() => {
   const read = (name: string, answer: (...args: never[]) => Promise<unknown>) => (...args: unknown[]) => { api.reads.push(name); return answer(...(args as never[])); };
@@ -37,7 +39,8 @@ const client = vi.hoisted(() => {
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), usePathname: () => "/debates" }));
 vi.mock("@/components/AuthGate", () => ({ AuthGate: ({ children }: { children: (marker: string) => ReactNode }) => children("cookie-session") }));
-vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<string, unknown>>(), contractClient: client, validateSession: () => client.readSession() }));
+vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<string, unknown>>(), contractClient: client, validateSession: () => namesWho(() => client.readSession()) }));
+vi.mock("@/lib/loadPageAnew", () => ({ loadPageForAnotherPerson: async () => { api.loads += 1; } }));
 
 import { V4AllMaps } from "../../apps/ui/components/v4/V4AllMaps.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
@@ -78,6 +81,7 @@ let serverSaved: unknown[];
 const pass = async (ms: number): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
 const flush = async (): Promise<void> => { for (let i = 0; i < 8; i += 1) await pass(0); };
 async function mount(privateCopyOn = false): Promise<void> {
+  loadedAt("/debates");
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await act(async () => root!.render(<V4AllMaps catalog={EN} newDebateCatalog={NEW_DEBATE} locale="en" privateCopyOn={privateCopyOn} />));
@@ -108,6 +112,12 @@ const signOutElsewhere = (): void => {
 const browserKeeps = (type: "pagehide" | "pageshow", persisted = true): void => {
   act(() => { window.dispatchEvent(Object.assign(new Event(type), { persisted })); });
 };
+/** The page is loaded anew: nothing of the open one is left. */
+async function loadedAnew(): Promise<void> {
+  await act(async () => root!.unmount());
+  host.remove();
+  await mount();
+}
 /** What another tab's message, that who is signed in changed, does in this one. */
 async function anotherTabSays(): Promise<void> {
   await act(async () => announceSessionChange());
@@ -120,6 +130,7 @@ beforeEach(() => {
   visibility = "visible";
   signIn("a", "ana");
   api.reads = [];
+  api.loads = 0;
   serverList = listOf([done(20, FERRY)], [open(30, TRAM)]);
   serverSaved = [];
   api.index = async () => structuredClone(serverList);
@@ -129,7 +140,7 @@ beforeEach(() => {
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
   vi.spyOn(document, "cookie", "get").mockImplementation(() => cookie);
   vi.spyOn(document, "cookie", "set").mockImplementation(() => { cookie = ""; });
-  vi.stubGlobal("fetch", liveLineFetch(line, () => cookie !== ""));
+  vi.stubGlobal("fetch", fetchWithSession(liveLineFetch(line, () => cookie !== ""), () => api.session()));
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -411,7 +422,7 @@ describe("who is signed in", () => {
     // A session of its own: the tab's line does not ask with an ended one again.
     signIn("y", "ana");
     let over = false;
-    vi.stubGlobal("fetch", liveLineFetch(line, () => cookie !== "" && !over));
+    vi.stubGlobal("fetch", fetchWithSession(liveLineFetch(line, () => cookie !== "" && !over), () => api.session()));
     await mount();
     over = true;
     api.session = async () => { throw new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED"); };
@@ -426,12 +437,14 @@ describe("who is signed in", () => {
     const seen: string[] = [];
     const watcher = new MutationObserver(() => seen.push(host.textContent ?? ""));
     watcher.observe(host, { childList: true, subtree: true, characterData: true });
-    let answer: () => void = () => undefined;
-    api.index = async () => { await new Promise<void>((done_) => { answer = done_; }); return listOf([done(70, "Should the harbour be dredged?")]); };
+    serverList = listOf([done(70, "Should the harbour be dredged?")]);
     await anotherTabSays();
-    await act(async () => answer());
-    await flush();
     watcher.disconnect();
+    // The next person's page is another load's.
+    expect(api.loads).toBe(1);
+    expect(host.textContent).toBe("");
+    expect(api.reads).not.toContain("list");
+    await loadedAnew();
     expect(cards()).toEqual(["Should the harbour be dredged?"]);
     for (const text of seen) for (const words of [TRAM, FERRY]) expect(text).not.toContain(words);
   });
@@ -445,15 +458,15 @@ describe("who is signed in", () => {
     expect(host.querySelector(".st-gate")).toBeNull();
   });
 
-  it("somebody else signed in: the last person's list goes before the next one's is read, and only theirs is shown", async () => {
+  it("somebody else signed in: the last person's list goes, nothing is read for the next one here, and the page is loaded anew for them", async () => {
     await mount();
-    let answer: (list: AnswerIndex) => void = () => undefined;
-    api.index = () => new Promise((resolved) => { answer = resolved as (list: AnswerIndex) => void; });
+    serverList = listOf([done(70, "Should the harbour be dredged?")]);
     signIn("b", "bogdan");
     await anotherTabSays();
-    nothingOfTheirs();
-    await act(async () => { answer(listOf([done(70, "Should the harbour be dredged?")])); });
-    await flush();
+    expect(host.textContent).toBe("");
+    expect(api.loads).toBe(1);
+    expect(api.reads).toEqual(["session"]);
+    await loadedAnew();
     expect(cards()).toEqual(["Should the harbour be dredged?"]);
     nothingOfTheirs();
   });
@@ -512,6 +525,9 @@ describe("who is signed in", () => {
     api.session = async () => ({ asker_id: "bogdan" });
     await pass(2 * SESSION_AGAIN_MS);
     await flush();
+    expect(api.loads).toBe(1);
+    nothingOfTheirs();
+    await loadedAnew();
     expect(cards()).toEqual([LIBRARY]);
   });
 

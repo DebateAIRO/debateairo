@@ -17,6 +17,7 @@ import { announceSessionChange } from "../../apps/ui/components/support/sessionC
 import { LINGER_MS, LOOK_EVERY_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
 import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/sessionDoubt.js";
 import { liveLineFetch, LiveLineStandIn } from "../../tools/v4-mock-api/live-line.js";
+import { loadedAt } from "../support/page-door.js";
 
 const EN = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
 const RUN = "55555555-5555-4555-8555-555555550024";
@@ -73,6 +74,7 @@ async function flush(ms = 0): Promise<void> {
 }
 async function mount(pathname: string): Promise<void> {
   setPathname(pathname);
+  loadedAt(pathname);
   host = document.createElement("div");
   host.className = "appShell";
   document.body.append(host);

@@ -20,7 +20,7 @@ import { usePageSession } from "@/lib/v4/usePageSession";
  *    failed (the API restarting, the network) is OUT too, but the person may well be signed in, so the page keeps
  *    reading what a signed-in page reads;
  *  - the page stays open for hours, so it follows the session: signed out in another tab, it is OUT (the person's lists leave the
- *    screen, what they typed stays in its box), and IN once more when they sign in again; for somebody else it opens afresh;
+ *    screen, what they typed stays in its box), and IN once more when they sign in again; for somebody else it is loaded anew;
  *  - for a signed-in person who owes the Terms or Privacy acceptance (paid plans L4), the page hides — kept, so nothing
  *    typed is lost — while the accept screen shows, and comes back once accepted. A failed status read lets the page
  *    through (ruling Q-10, as LegalAcceptGate does).
@@ -64,12 +64,9 @@ export function V4AskGate({ catalog, locale, children }: Readonly<{
     }
     return answer;
   }, []);
-  // Somebody else signed in: nothing the last person typed or chose stays, on the page or in this entry of the tab's history.
+  // Somebody else signed in: nothing the last person typed or chose stays on the page, or in the tab's history (lib/loadPageAnew.ts).
   const [left, setLeft] = useState(false);
   const { session: { signedIn, doubt } } = usePageSession(readSession, true, { signedOut: () => setRefused(true), otherPerson: () => setLeft(true) });
-  useEffect(() => {
-    if (left) window.location.replace("/debates");
-  }, [left]);
   const session: V4Session = signedIn === null ? "CHECKING" : signedIn ? "IN" : "OUT";
 
   useEffect(() => {
