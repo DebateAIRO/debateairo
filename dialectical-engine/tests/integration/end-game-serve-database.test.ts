@@ -5,8 +5,8 @@
 // the newest update), never an older one's under newer text; without one the advice line stays when the debate's own lines say harm, or when
 // they are missing or cannot be read, also inside a caller's lease, and never for a debate that had no end game, for a dig's own answer or
 // where the end game says it; a stranger reads none of it; the data export's own read carries the structure and never the notebook; an erased
-// debate gives nothing; and the run read says WRITING until the writer's reply is recorded, then CHECKING, only once every path is done and
-// only for a debate whose receipt holds an end game. Data is made up.
+// debate gives nothing; and the run read says WRITING until the writer's reply is recorded, then CHECKING where the debate has another AI
+// (with one AI alone it stays WRITING), only once every path is done and only for a debate whose receipt holds an end game. Data is made up.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PostgresAskApplication, type Dispatcher, type RunCreationSettings } from "@debateai/api";
@@ -93,9 +93,9 @@ const results = () => new PostgresPathResultsRepository(runner);
 const sealed = async (runId: string, carrier: typeof MAIN_ANSWER_UPDATE_CARRIER | typeof RUN_PURPOSE_LINES_CARRIER | "serve.composed_text", id: string, value: unknown) =>
   (await withRunContentLease(database.pool, [runId], () => encryptAttestedContentForRun(database.pool, runId, carrier, id, value)))!;
 
-type Debate = Readonly<{ endGame?: EndGame | "UNREADABLE" | undefined; lines?: PurposeLines | "UNREADABLE" | undefined; receipt?: boolean; source?: "RUN_BUILT" | "DIG_PICKS" }>;
-/** A path debate of the owner's with its three paths, its lines and its first version's parts, as given; still running. */
-async function debate({ endGame, lines, receipt = endGame !== undefined, source = "RUN_BUILT" }: Debate = {}): Promise<string> {
+type Debate = Readonly<{ endGame?: EndGame | "UNREADABLE" | undefined; lines?: PurposeLines | "UNREADABLE" | undefined; receipt?: boolean; source?: "RUN_BUILT" | "DIG_PICKS"; panel?: number }>;
+/** A path debate of the owner's with its three paths, its lines and its first version's parts, as given, argued by `panel` AIs; still running. */
+async function debate({ endGame, lines, receipt = endGame !== undefined, source = "RUN_BUILT", panel = 2 }: Debate = {}): Promise<string> {
   const resolved = resolveDebateShapeV2(debateShapePolicyStartValues(), "plus",
     { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard", paths: 3, pathsSource: source }, 4);
   const shape = receipt ? { ...resolved, endGameAttackers: 2 } : resolved;
@@ -103,9 +103,9 @@ async function debate({ endGame, lines, receipt = endGame !== undefined, source 
     questionLine: "How do I bake a panettone at home?", askContract: { audience: "s1t10-serve" },
     principal: { kind: "server", userId: owner.userId, ownerRef: owner.ownerRef }, sessionId: owner.sessionId, callerScope: "ASKER",
     asOf: new Date("2026-12-22T00:00:00.000Z"), askerRiskTier: "casual", effectiveRiskTier: "casual", tierSource: "ASKER",
-    tierProvenanceRef: "s1t10:serve", compositionBudgetTier: "low", depthParams: { depth: 1 }, discoveredPanel: fixtureDiscoveredPanel(1),
+    tierProvenanceRef: "s1t10:serve", compositionBudgetTier: "low", depthParams: { depth: 1 }, discoveredPanel: fixtureDiscoveredPanel(panel),
     strangerSampleRate: 1, registerVersion: 1, releaseKey: TEST_RELEASE_KEY, batteryVersion: "s1t10:serve", batteryRows: [],
-    envelopeBasis: { ...fixtureStructuralCeiling(10), formula_version: debateShapeV2FormulaOf(shape),
+    envelopeBasis: { ...fixtureStructuralCeiling(10, panel), formula_version: debateShapeV2FormulaOf(shape),
       shape: debateShapeReceiptV2(shape, debateShapeSiteCountsV2(shape, 1), 0) }
   });
   expect(await new PostgresStartPathsStore(runner).recordStartPaths({ runId, source, width: 3, chosenBy: source === "DIG_PICKS" ? "PERSON" : "AIS",
@@ -362,6 +362,24 @@ describe("the run read says whether the answer is being written or checked", () 
     await call(runId, "COMPOSER:SYNTHESIZER:INITIAL:1", "FAILED");
     await call(runId, "REPAIR:STRUCTURE:COMPOSER:SYNTHESIZER:INITIAL:1", "OK");
     expect((await runRead(runId)).answer_step).toBe("CHECKING");
+  });
+
+  it("a debate with a single AI never says that others check: WRITING until it is served", async () => {
+    const runId = await debate({ receipt: true, panel: 1 });
+    await pathsDone(runId);
+    expect((await runRead(runId)).answer_step).toBe("WRITING");
+    await call(runId, "COMPOSER:SYNTHESIZER:INITIAL:1", "OK");
+    expect((await runRead(runId)).answer_step).toBe("WRITING");
+    await settle(runId);
+    expect(await runRead(runId)).not.toHaveProperty("answer_step");
+  });
+
+  it("one AI model listed twice is one AI: WRITING, never that others check", async () => {
+    const runId = await debate({ receipt: true });
+    await seeded([["UPDATE core.run SET discovered_panel = jsonb_set(discovered_panel, '{1,model_id}', discovered_panel->0->'model_id') WHERE run_id = $1", [runId]]]);
+    await pathsDone(runId);
+    await call(runId, "COMPOSER:SYNTHESIZER:INITIAL:1", "OK");
+    expect((await runRead(runId)).answer_step).toBe("WRITING");
   });
 
   it("a judgement debate's run read has no such member, its answer written or not, and a stranger reads none", async () => {
