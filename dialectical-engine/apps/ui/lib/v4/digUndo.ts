@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { WaitsForAis } from "@debateai/contract";
 import type { OneCompanyAsk } from "./oneCompany.js";
+import { pageStartsAfresh } from "./tabKept.js";
 import type { CardTaken } from "./severalDigs.js";
 import type { DigTarget, PendingDig } from "./types.js";
 
@@ -177,6 +178,7 @@ function guardLeaving(): void {
   const any = slots.some((slot) => waiting(slot.entry));
   if (any && leaveGuard === null) {
     leaveGuard = (event: BeforeUnloadEvent) => {
+      if (pageStartsAfresh()) return;
       event.preventDefault();
       // Older browsers show the question only when a value is set; the words are the browser's own.
       event.returnValue = "";

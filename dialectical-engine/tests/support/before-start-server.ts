@@ -1,5 +1,5 @@
 /**
- * The site's own server for the part before Start, with every AI stood in and COUNTED: the real API (buildApi) over the real start step,
+ * The site's own server for the part before Start (of a debate, and of a dig: its brief and its picks put together), with every AI stood in and COUNTED: the real API (buildApi) over the real start step,
  * the real clarifying port and the real saved-question service, listening on this computer. Only the AIs' answers, the database (a store
  * in memory) and the account's settings are stood in, so "how many AIs were asked" is the server's own answer, its ten-minute memory
  * included. `hold(kind)` keeps an AI's answer back until `letGo(kind)`, so a page can be reloaded while the AIs are still writing;
@@ -11,16 +11,19 @@ import { setImmediate as soon } from "node:timers/promises";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
 import type { AskClarifyChargeEntry, PreStartChargeEntry } from "@debateai/budget";
 import type { FundingBasis } from "@debateai/kernel";
-import type { AskRequest, StartListsEvent } from "@debateai/contract";
+import type { Answer, AnswerStory, AskRequest, PublicDebate, StartListsEvent } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, generateDek } from "../../packages/crypto/src/index.js";
 import type { MapCallOutcome, MapCallRequest, StartStepTiming } from "@debateai/map";
 import {
   PREVIEW_REVIEWED_PROVIDER_REFS, PreviewGateUnsent, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow,
   type ProviderDiscoveryTarget
 } from "@debateai/providers";
-import { debateShapePolicyStartValues, debateShapeStartStepStartValues, withEndGamePolicy } from "@debateai/register";
+import {
+  BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, debateShapePolicyStartValues, debateShapeStartStepStartValues, withEndGamePolicy
+} from "@debateai/register";
 import { createAskClarify } from "../../apps/api/src/ask-clarify.js";
 import type { CheckCharges } from "../../apps/api/src/check-charge.js";
+import { createDigBrief } from "../../apps/api/src/dig-brief.js";
 import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
 import type { QuestionLanguageLock, QuestionLanguagePort } from "../../apps/api/src/question-language/decider.js";
 import { createSavedQuestionService } from "../../apps/api/src/saved-questions/service.js";
@@ -37,6 +40,8 @@ import { FakeSavedQuestionStore, MemoryUserDekStore, SAVED_ACTIVE } from "./save
 
 const HAIKU = "claude-haiku-5-5";
 const LINE_UP = [HAIKU, "zai-org/GLM-5.3-Flash", "Qwen/Qwen3.8-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro"];
+const realImmediate = globalThis.setImmediate;
+const PLANS = billingPlansFromValue(BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value, BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.sourceRef);
 /** Made-up prices and counts: never a real figure. */
 const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 2_000_000 });
 const PROJECTION = Object.freeze({ requestBytes: 4_000, completionTokenCeiling: 8_192 });
@@ -56,7 +61,9 @@ const CONFIG = parsePreviewProviderTestConfig(JSON.stringify({
 const LOCK: QuestionLanguageLock = Object.freeze({ language: Object.freeze({ code: "en", name: "English" }), source: "ELD_SITE" as const, siteLanguage: "en",
   rewriteAccepted: false, originalQuestionLine: null, trace: Object.freeze({ eld: null, fast: null, contractHash: null }), recordCode: "ELD_SITE", localReason: null });
 
-export type AiKind = "ANGLES" | "LIST" | "MERGE" | "MERGE_LATE" | "COMBINE" | "FIT" | "CLARIFY";
+export type AiKind = "ANGLES" | "LIST" | "MERGE" | "MERGE_LATE" | "COMBINE" | "FIT" | "CLARIFY" | "BRIEF";
+/** The run behind the public debate of a test. */
+const PUBLIC_RUN = "44444444-4444-4444-8444-444444444444";
 type Material = readonly Readonly<{ name: string; content: string }>[];
 const fieldOf = (material: Material, name: string): unknown => JSON.parse(material.find((entry) => entry.name === name)?.content ?? "null");
 const TITLES = ["Queues at the old pier", "Ferries in the winter", "Building costs"];
@@ -136,6 +143,8 @@ export async function beforeStartServer(options: Readonly<{
   publicTree?: unknown;
   /** What the process before it left: the database, the folder of keys, the key it signed with and its person. */
   from?: Readonly<{ maria: TestHttpIdentity; store: FakeSavedQuestionStore; keys: MemorySavedQuestionKeyStore; key: ReturnType<typeof newStartStepKey> }>;
+  /** The debates a dig is asked for: each run's answer and story as its owner reads them, a public debate, and the brief its AI writes. */
+  digs?: Readonly<{ answer?: (runId: string) => Answer; story?: () => AnswerStory; publicDebate?: PublicDebate; brief: object }>;
 }> = {}) {
   const maria = options.from?.maria ?? testHttpIdentity("before-start-maria");
   const identities = [maria, ...(options.identities ?? [])];
@@ -257,6 +266,16 @@ export async function beforeStartServer(options: Readonly<{
     ...(options.outcome === true ? {} : { sealed: [] }) });
   let clarifying = freshClarify();
   const askClarify: ReturnType<typeof freshClarify> = { read: (...given) => clarifying.read(...given), joined: (...given) => clarifying.joined!(...given) };
+  const { digs } = options;
+  const freshBrief = () => createDigBrief({ limits: { perHour: 50, perDay: 100 },
+    transportFor: (onUsage) => async ({ packet }) => {
+      asked.push({ kind: "BRIEF", line: JSON.stringify(packet) });
+      await answered("BRIEF");
+      await onUsage({ inputTokens: 100, outputTokens: 50, projected: false });
+      return JSON.stringify(digs!.brief);
+    },
+    reserve: async () => undefined, record: async () => undefined, clock: () => new Date(), report: () => undefined });
+  let briefing = freshBrief();
   const store = options.from?.store ?? new FakeSavedQuestionStore(() => new Date());
   const users = new MemoryUserDekStore();
   for (const identity of identities) await users.store(identity.authenticated.userId, generateDek());
@@ -280,12 +299,25 @@ export async function beforeStartServer(options: Readonly<{
   const view: AdmissionView = Object.freeze({ registerVersion: SAVED_ACTIVE, modelScorecardInForce: false,
     debateShapePolicy: withEndGamePolicy({ ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() }) });
   const api = buildApi({
-    application: { readRunAnswer: async () => null, ...(options.takesStart === true ? { linkPreStartTry: async () => 0,
-      submit: async (ask: AskRequest) => { started.push(ask); return { run_ref: "11111111-1111-4111-8111-111111111111", status: "QUEUED" as const }; } } : {}),
+    application: { readRunAnswer: async (runId: string) => digs?.answer?.(runId) ?? null,
+      readRun: async (runId: string) => digs?.answer === undefined ? null
+        : { run_ref: runId, question_line: digs.answer(runId).question_line, state: "SETTLED", terminal_reason: null, hold_until: null, argument_language: { tag: "en", name: "English" } },
+      ...(options.takesStart === true ? { linkPreStartTry: async () => 0,
+        submit: async (ask: AskRequest) => { started.push(ask); return { run_ref: "11111111-1111-4111-8111-111111111111", status: "QUEUED" as const }; } } : {}),
       ...money?.application } as unknown as AskApplication,
+    ...(digs === undefined ? {} : { digBrief: { read: (...given: Parameters<typeof briefing.read>) => briefing.read(...given) },
+      ...(digs.story === undefined ? {} : { stories: { readStory: async () => ({ body: digs.story!().story }) } }),
+      ...(digs.publicDebate === undefined ? {} : { publicTree: { readPublicDebate: async () => digs.publicDebate, tree: {
+        readTreeOfRun: async () => null, readCards: async () => ({ taken: new Map(), links: [] }),
+        readDigParent: async () => ({ root_run_id: PUBLIC_RUN, parent_run_id: PUBLIC_RUN, level: 1, writing: false }) } },
+        // A person with a paid plan and no private copy yet: a dig kept private would make one from the public page as it is now.
+        askBilling: { plans: PLANS, coarseFit: {}, clock: () => new Date(), entitlements: { current: async () => ({ planId: "PLUS", eventId: PUBLIC_RUN }) } },
+        privateCopy: { offered: true, digOfRun: async () => null, isUnderReview: async () => false, readPublicDebate: async () => digs.publicDebate,
+          copies: { readOwnCopy: async () => null, checkDig: async () => ({ outcome: "ALLOWED", digLevel: 1 }) } } }) }),
     sessions: { ...testSessionApplication(identities), readSensitiveDataConsent: async () => account.consents ? "given" as const : "withdrawn" as const },
-    askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: account.funding }),
-      ...(options.publicTree === undefined ? {} : { readRoom: async () => ({ planId: null, newStarts: account.room ? "OPEN" : "BLOCKED_UNTIL_RESET" }) }) },
+    // A public debate's page of the dig tests asks the room for more than this one answer; they need none.
+    ...(digs?.publicDebate === undefined ? { askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: account.funding }),
+      ...(options.publicTree === undefined ? {} : { readRoom: async () => ({ planId: null, newStarts: account.room ? "OPEN" : "BLOCKED_UNTIL_RESET" }) }) } } : {}),
     ...(options.publicTree === undefined ? {} : { publicTree: options.publicTree, publicDigGates: createStartGates(gates.ports, options.gatePause ?? (async () => undefined)) }),
     questionCheck: options.checks !== undefined ? options.checks.questionCheck : options.takesStart === true ? questionCheck : { check: async () => ({ outcome: "PASS" as const }) }, ...(money?.beforeStart === undefined ? {} : { beforeStart: money.beforeStart }),
     ...(options.checks === undefined ? {} : { checkCharges: options.checks.charges }),
@@ -324,7 +356,31 @@ export async function beforeStartServer(options: Readonly<{
     });
   }) as typeof fetch;
 
+  /** `fetch` answered inside this process, with no connection: for a page whose timers are all the test's own. */
+  let inside = 0;
+  const fetchInside = (identity: TestHttpIdentity): typeof fetch => (async (input: unknown, init: RequestInit = {}): Promise<Response> => {
+    const url = new URL(String(input));
+    const method = (init.method ?? "GET").toUpperCase();
+    inside += 1;
+    const answer = await api.inject({ method: method as "GET", url: `${url.pathname}${url.search}`,
+      headers: { ...Object.fromEntries(new Headers(init.headers)), ...testSessionHeaders(identity, method !== "GET") },
+      ...(typeof init.body === "string" ? { payload: init.body } : {}) }).finally(() => { inside -= 1; });
+    return new Response(answer.statusCode === 204 ? null : answer.body, { status: answer.statusCode, headers: { "content-type": String(answer.headers["content-type"] ?? "") } });
+  }) as typeof fetch;
+
   return {
+    fetchInside,
+    /**
+     * Every request made through `fetchInside` is answered, and the page has had the turns to read it. Real turns, whatever clock a test
+     * fakes; `pass` lets that clock go on while a request is out, for the server's own short waits stand on the same clock.
+     */
+    answeredInside: async (pass?: () => Promise<unknown>): Promise<void> => {
+      for (let quiet = 0, turn = 0; quiet < 25; quiet = inside === 0 ? quiet + 1 : 0, turn += 1) {
+        if (turn > 5_000) throw new Error("A request was never answered.");
+        if (inside > 0) await pass?.();
+        await new Promise((done) => { realImmediate(done); });
+      }
+    },
     /** The pass the server makes by itself, once a minute after it starts, over the readings that stopped with the one before. */
     resumeTick: (): Promise<number> => api.startResumeTick(),
     /** The count of each stand-in gate: calls that never reached its vendor, with no answer in between. */
@@ -342,6 +398,7 @@ export async function beforeStartServer(options: Readonly<{
     restarted: (): void => {
       running = fresh();
       clarifying = freshClarify();
+      briefing = freshBrief();
       for (const kind of held.keys()) held.set(kind, []);
     },
     reported,

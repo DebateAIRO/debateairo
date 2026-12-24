@@ -14,6 +14,7 @@ import { alreadyWaitingShown, RoomNotice } from "@/components/billing/RoomNotice
 import { useQuestionLanguageChoice } from "@/components/QuestionLanguageChoice";
 import { useQuestionRefusal } from "@/components/QuestionRefusal";
 import { V4AskGate, type V4Session } from "@/components/v4/V4AskGate";
+import { V4AskPlaceKept } from "@/components/v4/V4AskPlace";
 import { V4MoneyLines } from "@/components/v4/V4MoneyLines";
 import { V4Header } from "@/components/v4/V4Header";
 import { V4LeaveQuestion } from "@/components/v4/V4LeaveQuestion";
@@ -47,7 +48,9 @@ import { signInWasDeclinedSince, throughSignIn } from "@/lib/signInAgain";
 import { signInHasEnded } from "@/lib/signInEnded";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
 import { questionIdOf } from "@/lib/v4/beforeStartId";
-import { askHistoryOf, loadPage, stepOneAddress, stepTwoAddress, withAskHistory } from "@/lib/v4/askHistory";
+import { openOnAskPlace } from "@/lib/v4/askPlace";
+import { askHistoryOf, askStepOf, loadPage, namesAskWords, stepOneAddress, stepTwoAddress, takeQuestionOffAddress, withAskHistory, withoutAskHistory } from "@/lib/v4/askHistory";
+import { onTabForgotten, tabKeptReady } from "@/lib/v4/tabKept";
 import {
   answerCounts, answerSentenceOf, answersAcrossReadings, clarifyingQuestions, composeQuestion, GOAL_ANSWERS_MAX,
   goalChoiceCount, ownWords, purposeLinesOfGoal, sameAnswerWords
@@ -547,9 +550,17 @@ export function V4AskClient({
    */
   kept?: V4StartKept | null;
 }>) {
+  // The question the page was opened with is its first person's: once they are gone, no page that starts afresh fills it in again, and the
+  // address does not say it either.
+  const [openedWith, setOpenedWith] = useState(initialQuestion);
+  useEffect(() => onTabForgotten(() => {
+    setOpenedWith("");
+    takeQuestionOffAddress("");
+  }), []);
   // ask-d1 D / ask-f16: the real page from the first frame, signed in or not; the session is learnt beside it (V4AskGate).
   // The accept screen reads newDebate.* keys, as on /new.
-  return (
+  return (<>
+    <V4AskPlaceKept asked={initialQuestion} />
     <V4AskGate catalog={newDebateCatalog} locale={locale}>{(session, sessionRefused) => (
       <V4AskForm
         catalog={catalog}
@@ -558,7 +569,7 @@ export function V4AskClient({
         billingCatalog={billingCatalog}
         locale={locale}
         crisisCountryHint={crisisCountryHint}
-        initialQuestion={initialQuestion}
+        initialQuestion={openedWith}
         session={session}
         sessionRefused={sessionRefused}
         againRunId={againRunId}
@@ -566,7 +577,7 @@ export function V4AskClient({
         kept={kept}
       />
     )}</V4AskGate>
-  );
+  </>);
 }
 
 function V4AskForm({
@@ -840,15 +851,22 @@ function V4AskForm({
   // shows step 1 with the entry's words and calls no AI; step 2's entry becomes step 1's, so the address says step 1 again.
   // A started question's entry shows one line with its map, the box empty, and no step 2. Task 76f (owner answer S1 A): step
   // 2's entry naming the question the account keeps reopens step 2 from the account (below), with no AI call.
-  useBrowserLayoutEffect(() => {
+  // The words come back once the server has said that the person who wrote them is still the one signed in (lib/v4/tabKept.ts).
+  const reopenEntry = useRef((): void => undefined);
+  reopenEntry.current = () => {
     const held = askHistoryOf(window.history.state);
-    if (held === null) return;
+    if (held === null) {
+      // Its words went with a sign-out: the entry is a plain step 1.
+      if (namesAskWords(window.history.state)) window.history.replaceState(withoutAskHistory(window.history.state), "", stepOneAddress(window.location.pathname, window.location.search));
+      return;
+    }
     if (held.step === "started") {
       setStartedRun(held.runId);
       setQuestion("");
       return;
     }
-    setQuestion(held.words);
+    // What the person wrote while they were on their way stays.
+    setQuestion((now) => now.trim().length === 0 || now === initialQuestion ? held.words : now);
     if (held.tried !== undefined) heldTry.current = { words: held.words, tried: held.tried };
     if (held.step === "read" && held.savedId !== undefined) {
       setReopening({ id: held.savedId, words: held.words });
@@ -859,7 +877,19 @@ function V4AskForm({
         ...(held.tried === undefined ? {} : { tried: held.tried }) }), "",
         stepOneAddress(window.location.pathname, window.location.search));
     }
+  };
+  useBrowserLayoutEffect(() => {
+    openOnAskPlace();
+    const wait = namesAskWords(window.history.state) ? tabKeptReady() : null;
+    if (wait === null) reopenEntry.current();
+    else void wait.then(() => { if (alive.current) reopenEntry.current(); });
   }, []);
+  // Someone is signed in: from here on the question they came with is kept as the words they write here are.
+  const questionNow = useRef(question);
+  questionNow.current = question;
+  useEffect(() => {
+    if (session === "IN") takeQuestionOffAddress(questionNow.current);
+  }, [session]);
 
   // Intent first (plan 2026-12-21, Task 4; spec §5: "On every plan the person may answer every question shown"): Free's cap of 3
   // choices is gone, so what is sent is the goal itself on every plan (the answers stop at GOAL_ANSWERS_MAX, the wire's room,
@@ -2451,7 +2481,11 @@ function V4AskForm({
         return;
       }
     }
-    if (arrived === null) return;
+    if (arrived === null) {
+      // The tab no longer has this place's words, as after a sign-out elsewhere: the page has what stands on it, and goes to that step with it.
+      if (namesAskWords(state)) setStep(readLine !== null && askStepOf(state) === "read" ? "read" : "ask");
+      return;
+    }
     if (arrived.step === "started") {
       setStartedRun(arrived.runId);
       setStep("ask");

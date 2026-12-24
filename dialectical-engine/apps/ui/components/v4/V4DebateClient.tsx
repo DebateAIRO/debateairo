@@ -28,6 +28,7 @@ import { V4ChangesBar } from "@/components/v4/V4ChangesBar";
 import { digShareLine as digButtonShareLine, type V4DigChoice } from "@/components/v4/V4DigSuggest";
 import type { TypedNote } from "@/components/v4/V4TypedTextNote";
 import { V4DigTray, V4PicksList } from "@/components/v4/V4DigTray";
+import { useDigKept } from "@/lib/v4/useDigKept";
 import { V4DigNotes, V4DigStartingLine } from "@/components/v4/V4DigUndo";
 import { V4FailedScreen } from "@/components/v4/V4FailedScreen";
 import { V4Header } from "@/components/v4/V4Header";
@@ -1040,6 +1041,8 @@ function V4Debate({
   const canDig = !digOff && (mapLevel === null || canDigFromLevel(mapLevel));
 
   // ── What the person chose to dig (W3-4): picks of one path, kept in memory only ─────────────────────────────────
+  // The dig boxes and picks this tab keeps over a reload come back (lib/v4/digKept.ts).
+  useDigKept(true);
   const [draft, setDraft] = useState<V4DigDraft>(EMPTY_DRAFT);
   const draftRef = useRef(draft);
   const commitDraft = useCallback((next: V4DigDraft): void => {
@@ -1803,7 +1806,9 @@ function V4Debate({
       },
       onEditPick: (key: string, text: string) => keep(editPick(draftRef.current, key, text, digPathsParent)),
       onAddOwnView: (pathId: string, text: string) => {
-        ownViewSerial.current += 1;
+        // A view that came back after a reload keeps its key, so a new one takes the next that is free.
+        do ownViewSerial.current += 1;
+        while (draftRef.current.picks.some((pick) => pick.key === ownViewPick(pathId, text, ownViewSerial.current).key));
         return keep(addPick(draftRef.current, ownViewPick(pathId, text, ownViewSerial.current), planTier, digPathsParent));
       },
       onRemovePick: (key: string) => commitDraft(removePick(draftRef.current, key)),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { LegalAcceptGate } from "@/components/billing/LegalAcceptGate";
 import { ageConfirmationHref, ageConfirmationRequired } from "@/lib/ageConfirmation";
 import { ContractHttpError } from "@debateai/contract";
@@ -8,6 +8,7 @@ import { contractClient, validateSession } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import type { MessageCatalog } from "@/lib/i18n/translate";
 import { SessionDoubt } from "@/lib/v4/sessionDoubt";
+import { onTabForgotten, screenStays } from "@/lib/v4/tabKept";
 import { usePageSession } from "@/lib/v4/usePageSession";
 
 /*
@@ -49,6 +50,16 @@ export function V4AskGate({ catalog, locale, children }: Readonly<{
   // pressed button are gone: focus goes back there, or to the page's question box, not to the page as a whole.
   const keptFocus = useRef<HTMLElement | null>(null);
   const owed = useRef(false);
+  // Somebody else signed in: nothing the last person typed or chose stays on the page, or in the tab's history (lib/loadPageAnew.ts).
+  const [left, setLeft] = useState(false);
+  // The person signed out on this page, or the browser brought the page back to nobody: it starts afresh, so that nobody after them finds
+  // their question in it. After a sign-out in another tab what stands in the box stays, for them to go on with.
+  const [visitor, setVisitor] = useState(0);
+  useEffect(() => onTabForgotten((gone) => {
+    if (gone.next !== null || screenStays(gone)) return;
+    setLegal("UNKNOWN");
+    setVisitor((now) => now + 1);
+  }), []);
 
   const readSession = useCallback(async (): Promise<unknown> => {
     let answer: unknown;
@@ -64,8 +75,6 @@ export function V4AskGate({ catalog, locale, children }: Readonly<{
     }
     return answer;
   }, []);
-  // Somebody else signed in: nothing the last person typed or chose stays on the page, or in the tab's history (lib/loadPageAnew.ts).
-  const [left, setLeft] = useState(false);
   const { session: { signedIn, doubt } } = usePageSession(readSession, true, { signedOut: () => setRefused(true), otherPerson: () => setLeft(true) });
   const session: V4Session = signedIn === null ? "CHECKING" : signedIn ? "IN" : "OUT";
 
@@ -100,7 +109,9 @@ export function V4AskGate({ catalog, locale, children }: Readonly<{
 
   return (
     <>
-      <div ref={page} className="ak-gate a4AskGate" hidden={legal === "OWED"}>{left ? null : <SessionDoubt.Provider value={doubt}>{children(session, refused)}</SessionDoubt.Provider>}</div>
+      <div ref={page} className="ak-gate a4AskGate" hidden={legal === "OWED"}>{left ? null : (
+        <SessionDoubt.Provider value={doubt}><Fragment key={visitor}>{children(session, refused)}</Fragment></SessionDoubt.Provider>
+      )}</div>
       {legal === "OWED" ? (
         <LegalAcceptGate catalog={catalog}>
           <AcceptCleared onCleared={() => setLegal("CLEAR")} />

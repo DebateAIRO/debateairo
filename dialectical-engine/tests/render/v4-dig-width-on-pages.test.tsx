@@ -49,6 +49,8 @@ import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import { briefPlaceOf } from "../../apps/ui/lib/v4/digBrief.js";
 import { digBriefWideOf, digNamesItsBriefPlace } from "../../apps/ui/lib/v4/digBriefWide.js";
 import { DIG_UNDO_MS, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
+import { resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
+import { freshTab } from "../support/v4-tab-kept.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import type { DigBriefChoice, DigTarget, V4Selection } from "../../apps/ui/lib/v4/types.js";
@@ -96,6 +98,8 @@ function type(field: HTMLTextAreaElement, value: string): void {
 }
 
 beforeEach(() => {
+  resetDigKept();
+  freshTab();
   resetDigUndo();
   resetPublicDigs();
   lane.submit = vi.fn(async () => ({ kind: "STARTED", runId: "99999999-9999-4999-8999-999999999999" }));
@@ -258,6 +262,9 @@ describe("a public page", () => {
     expect(q("[data-dig-brief-wide-each]")).toBeNull();
     await act(async () => root?.unmount());
     host?.remove();
+    // Another person's page (this one's box would come back with the brief it has).
+    resetDigKept();
+    freshTab();
     lane.digBrief = vi.fn(async (request: unknown) => ({ source: "AI", brief: BRIEF, candidate_paths: signed((request as DigBriefRequest).place) }));
     await mountPage();
     await openStillOpenBox();

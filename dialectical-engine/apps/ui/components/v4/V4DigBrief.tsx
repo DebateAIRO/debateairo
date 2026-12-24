@@ -8,8 +8,9 @@ import { candidateStartPaths, useDigBrief, type DigBriefRefusal } from "@/lib/v4
 import { publicDigCauseKey, redrawnDigCauseKey, type DigPageChange } from "@/lib/v4/digPageChange";
 import { NOT_DRAWN, type ReadPageAgain } from "@/lib/v4/pageRedraw";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
+import { digWordsLate, digWordsOf, keepDigWords, openDigKept, useDigKeptLate } from "@/lib/v4/digKept";
 import type { DigTypedWords } from "@/lib/v4/digUndo";
-import { pageText, typedPartOf, writtenOver, type WrittenOver } from "@/lib/v4/typedPart";
+import { pageText, typedPartOf, writtenOver, writtenOverOf, type WrittenOver } from "@/lib/v4/typedPart";
 import { useWordsInBox } from "@/lib/v4/wordsInBoxes";
 import type { DigBriefChoice } from "@/lib/v4/types";
 
@@ -36,6 +37,18 @@ function refusalKey(code: DigBriefRefusal, where: "MAP" | "PUBLIC"): string {
 const QUESTION_MAX_CHARS = 1_000;
 
 type Given = Readonly<{ answer: string; other: boolean }>;
+
+/** What the person gave in the box, as this tab kept it (lib/v4/digKept.ts); anything of another shape is as if not given. */
+function givenKept(keptAt: string | undefined, wordsOf = digWordsOf): Readonly<{ changed: WrittenOver | null; editing: boolean; answers: ReadonlyMap<string, Given>; each: boolean }> {
+  const held = keptAt === undefined ? null : wordsOf(keptAt);
+  const answers = new Map<string, Given>();
+  for (const one of Array.isArray(held?.answers) ? held.answers as unknown[] : []) {
+    if (!Array.isArray(one)) continue;
+    const [text, given] = one as unknown as readonly [unknown, Partial<Given> | null | undefined];
+    if (typeof text === "string" && typeof given?.answer === "string") answers.set(text, { answer: given.answer, other: given.other === true });
+  }
+  return { changed: writtenOverOf(held?.changed), editing: held?.editing === true, answers, each: held?.each === true };
+}
 
 /** One of the brief's questions to the person: its offered answers, "Other…" with a box, and no answer at all (skipped). */
 function BriefQuestion({ question, given, onGiven, catalog }: Readonly<{ question: ClarifyQuestion; given: Given | null; onGiven: (given: Given | null) => void;
@@ -124,6 +137,8 @@ export function V4DigBrief(props: Readonly<{
   read?: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse>;
   /** A new number asks the brief again for the same point (the one read was found out of date at Start). Absent: 0. */
   round?: number;
+  /** The box this brief is drawn in, as this tab keeps it over a reload (lib/v4/digKept.ts); absent: nothing of it is kept. */
+  keptAt?: string;
   /**
    * The line the box says about a brief asked again after Start found the last one out of date: `ready` once the fresh brief is shown,
    * `none` when none came. Nothing while it is being asked (the usual waiting line), and nothing of it when the fresh ask is refused (that
@@ -133,20 +148,41 @@ export function V4DigBrief(props: Readonly<{
 }>) {
   const { catalog } = props;
   const ids = useId();
-  const state = useDigBrief(props.asks === false ? null : props.request, props.read, props.round ?? 0, props.box);
+  const { keptAt } = props;
+  // The box is open: it has a try from now on, before anything is asked for it.
+  useEffect(() => {
+    if (keptAt !== undefined) openDigKept(keptAt);
+  }, [keptAt]);
+  const state = useDigBrief(props.asks === false ? null : props.request, props.read, props.round ?? 0, props.box, keptAt);
   const brief = state.kind === "READY" ? state.brief : null;
   const offered = brief?.goal_question ?? props.fallback;
-  const [changed, setChanged] = useState<WrittenOver | null>(null);
+  const [before] = useState(() => givenKept(keptAt));
+  const [changed, setChanged] = useState<WrittenOver | null>(before.changed);
   const question = changed?.text ?? null;
   // Of a changed question, the part the person typed, where some of it is not theirs.
   const ownPart = changed === null ? "" : typedPartOf(changed);
   const ownQuestion = question !== null && ownPart !== question.trim() ? { own: ownPart } : {};
-  const [editing, setEditing] = useState(false);
-  const [answers, setAnswers] = useState<ReadonlyMap<string, Given>>(new Map());
+  const [editing, setEditing] = useState(before.editing);
+  const [answers, setAnswers] = useState<ReadonlyMap<string, Given>>(before.answers);
   // The choice belongs to the point it was made for: another point's box starts at one path again, whoever hosts the box.
   const place = props.request.place;
-  const [perCandidateAt, setPerCandidateAt] = useState<string | null>(null);
+  const [perCandidateAt, setPerCandidateAt] = useState<string | null>(before.each ? place : null);
   const perCandidate = perCandidateAt === place;
+  useEffect(() => {
+    if (keptAt !== undefined) keepDigWords(keptAt, { changed, editing, answers: [...answers], each: perCandidate });
+  }, [keptAt, changed, editing, answers, perCandidate]);
+  // What the tab kept of this box came only after it was opened again: what the person has given since stays, and the rest comes back.
+  const late = useDigKeptLate();
+  const lateSeen = useRef(late);
+  useEffect(() => {
+    if (lateSeen.current === late) return;
+    lateSeen.current = late;
+    const held = givenKept(keptAt, digWordsLate);
+    setChanged((now) => now ?? held.changed);
+    setEditing((now) => now || held.editing);
+    setAnswers((now) => new Map([...held.answers, ...now]));
+    if (held.each) setPerCandidateAt((now) => now ?? place);
+  }, [late, keptAt, place]);
   const setPerCandidate = (on: boolean): void => setPerCandidateAt(on ? place : null);
   // The wider dig goes only with the note that tells its debaters what each path argues, and is offered only with its own share known:
   // never one path's share for it, and never none.

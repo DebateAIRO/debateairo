@@ -11,6 +11,7 @@ import { dropAllDigs, type DigTypedWords } from "./digUndo.js";
 import { liveLine } from "./liveLine.js";
 import { resetPublicDigs } from "./publicDig.js";
 import { SESSION_ANSWER_LATE_MS } from "./sessionDoubt.js";
+import { onTabForgotten, tabIsOfRead } from "./tabKept.js";
 import { wordsLostTo } from "./wordsInBoxes.js";
 
 /*
@@ -136,16 +137,23 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
       if (over) latest.current.signedOut?.();
       answered();
     };
+    let isAnothers = false;
+    const anotherPerson = (): void => {
+      reads += 1;
+      if (isAnothers) return;
+      isAnothers = true;
+      // None of the last person's digs is sent or shown as the next one's.
+      dropAllDigs();
+      resetPublicDigs();
+      // Their parts are off the page before anything else, and none is drawn for the next person before the load.
+      goes(null);
+      latest.current.otherPerson?.();
+      void loadPageForAnotherPerson();
+    };
     const signedInAs = (who: string | null): void => {
       const before = signedIn;
       if (account !== undefined && account !== who) {
-        // None of the last person's digs is sent or shown as the next one's.
-        dropAllDigs();
-        resetPublicDigs();
-        // Their parts are off the page before anything else, and none is drawn for the next person before the load.
-        goes(null);
-        latest.current.otherPerson?.();
-        void loadPageForAnotherPerson();
+        anotherPerson();
         return;
       }
       if (before !== null && (before === false || account !== who)) tellBar();
@@ -160,9 +168,12 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
       if (another && follow) late ??= setTimeout(inDoubt, SESSION_ANSWER_LATE_MS);
       // The session the page shows is the browser's again, whatever was asked in between.
       else if (signedIn === true) answered();
+      // Whose page this is, for what the tab keeps: the page's one read says that too.
+      const tabIsOf = tabIsOfRead();
       try {
         const who = accountOf(await readSession());
         if (!here || turn !== reads || dialogHasPage()) return;
+        tabIsOf({ asker_id: who });
         held = asked;
         known = asked;
         signedInAs(who);
@@ -203,6 +214,8 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
       // Another tab of this browser signed out, or in.
       onConversationReset((reason) => { if (reason === "session-change") changed(); }),
       onConversationWake(look),
+      // What the tab keeps was the last person's, which it may know where no read of this page's own was answered.
+      onTabForgotten(({ next }) => { if (next !== null) anotherPerson(); }),
       // The line learns first of a session that ended by itself: it is refused, and the browser's cookie goes.
       liveLine().onOpenChange(() => queueMicrotask(() => { if (here) look(); }))
     ];

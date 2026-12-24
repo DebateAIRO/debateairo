@@ -59,7 +59,7 @@ vi.mock("@/lib/api", () => ({
   COOKIE_SESSION_MARKER: "cookie",
   createDebate: (...args: unknown[]) => server.createDebate(...args),
   contractClient: {
-    readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
+    readSession: async () => ({ asker_id: "maria" }), readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
     readDigLinks: async () => ({ parent: null, children: [] }),
     readReadingLevel: async () => ({ reading_level: "plain" }),
     saveReadingLevel: async () => ({ reading_level: "plain" }),
@@ -95,6 +95,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
+import { freshTab } from "../support/v4-tab-kept.js";
 import { boxOf, boxPlace } from "../../apps/ui/lib/v4/questionBox.js";
 import { pathPlanFromMenu, pathPlanReduce, pathPlanToStartPaths, type PathPlan, type PathPlanAction } from "../../apps/ui/lib/v4/pathPlan.js";
 import { SITE_VERSION_POLL_MS } from "../../apps/ui/lib/v4/siteVersion.js";
@@ -174,6 +175,7 @@ let heldRowsSeen = 0;
 let watcher: MutationObserver | null = null;
 
 beforeEach(() => {
+  freshTab();
   server.roomAnswer = serving(31);
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);

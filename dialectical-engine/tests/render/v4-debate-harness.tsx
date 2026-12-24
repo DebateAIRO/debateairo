@@ -8,6 +8,8 @@ import type { AskRoom, AskRoomQuery } from "../../apps/ui/lib/billing/room.js";
 import type { ContinueOutcome, RunShareRead } from "../../apps/ui/lib/v4/money.js";
 import { resetDigBoxIds } from "../../apps/ui/lib/v4/beforeStartId.js";
 import { resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
+import { resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
+import { freshTab } from "../support/v4-tab-kept.js";
 import type { DigTrail, V4Load } from "../../apps/ui/lib/v4/load.js";
 import type { DigProgressRead } from "../../apps/ui/lib/v4/digProgress.js";
 import type { DigLink, DigView, ReadingLevel, SeenSnapshot } from "../../apps/ui/lib/v4/types.js";
@@ -166,7 +168,8 @@ export function digBriefMock(original: Record<string, unknown>) {
   return {
     ...original,
     briefPlaceOf: (target: Parameters<typeof real.briefPlaceOf>[0]) => (harness.brief === null ? null : real.briefPlaceOf(target)),
-    useDigBrief: (request: Parameters<typeof real.useDigBrief>[0], read?: Parameters<typeof real.useDigBrief>[1], round?: number, box?: string) => real.useDigBrief(request,
+    useDigBrief: (request: Parameters<typeof real.useDigBrief>[0], read?: Parameters<typeof real.useDigBrief>[1],
+      ...rest: readonly unknown[]) => (real.useDigBrief as (...given: readonly unknown[]) => ReturnType<typeof real.useDigBrief>)(request,
       read ?? (async (asked) => {
         harness.briefRequests.push(asked);
         if (harness.brief === "AI_WIDE") {
@@ -175,7 +178,7 @@ export function digBriefMock(original: Record<string, unknown>) {
             candidate_paths: HARNESS_BRIEF.candidates.map((question, at) => ({ title: question, question, ref: `cand${String(at)}.sig${String(at)}` })) };
         }
         return harness.brief === "AI" ? { source: "AI" as const, brief: HARNESS_BRIEF } : { source: "NONE" as const };
-      }), round, box)
+      }), ...rest)
   };
 }
 
@@ -183,6 +186,9 @@ export function resetHarness(): void {
   // dig-d3: the waiting digs live in the page's memory across pages; each test starts with none.
   resetDigUndo();
   resetDigBoxIds();
+  // So do the dig boxes this tab keeps over a reload.
+  resetDigKept();
+  freshTab();
   harness.planTier = "premium";
   harness.room = null;
   harness.submit = vi.fn<Submit>(async () => ({ kind: "STARTED", runId: crypto.randomUUID() }));
@@ -375,11 +381,13 @@ export async function mountMap(width: MapWidth = 1600, runId: string = crypto.ra
   initialLevel: ReadingLevel | null = "background", initialLoad: V4Load | null = null,
   leavePage?: (href: string) => void,
   /** More of the page's own props (the website's private-copy switch, where it goes after a dig kept private). */
-  more: Readonly<{ privateCopyOn?: boolean; goTo?: (href: string) => void }> = {}): Promise<string> {
+  more: Readonly<{ privateCopyOn?: boolean; goTo?: (href: string) => void;
+    /** The page read again where it stands: its address and what this tab keeps stay (a reload). */
+    reload?: true }> = {}): Promise<string> {
   stubWidth(width);
   // The page reads (and writes) its question and picks in the address: each test starts from its own page address.
   const query = harness.search !== "" ? harness.search : initialPath === null ? "" : `?path=${encodeURIComponent(initialPath)}`;
-  window.history.replaceState(null, "", `/debates/${runId}${query}`);
+  if (more.reload !== true) window.history.replaceState(null, "", `/debates/${runId}${query}`);
   // The person the gate let in (`authGateMock`) stays signed in, but for the test that follows the session itself.
   if (harness.followsSession) vi.doUnmock("../../apps/ui/components/v4/V4OwnDebateSession.js");
   else vi.doMock("../../apps/ui/components/v4/V4OwnDebateSession.js", () => ownDebateSessionMock);

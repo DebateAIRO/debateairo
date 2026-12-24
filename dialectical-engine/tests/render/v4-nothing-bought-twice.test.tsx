@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, warmCrisisCheck, type AskClarifyEarlier, type ContractClient } from "@debateai/contract";
 import { ownerScopeOf } from "../../apps/api/src/question-language/decider.js";
 import { startTryRefOfId } from "../../apps/api/src/start-step/signing.js";
+import { resetTabKept } from "../../apps/ui/lib/v4/tabKept.js";
+import { askEntry, freshTab } from "../support/v4-tab-kept.js";
 import { SavedQuestionDocSchema as PreviousDocSchema } from "../fixtures/way-back-835a6d892/saved-questions.js";
 import { CLARIFY_OUTCOME, CLARIFY_WHEN, beforeStartServer, type AiKind, type BeforeStartServer } from "../support/before-start-server.js";
 import {
@@ -110,6 +112,7 @@ async function open(finishesKept = true, outcome = false, clarifyLimits?: Readon
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-23T09:00:00.000Z") });
   window.innerWidth = 375;
+  freshTab();
   window.history.replaceState({ __NA: true }, "", "/debates");
 });
 afterEach(async () => {
@@ -153,11 +156,13 @@ async function leave(): Promise<void> {
 /** A reload: the page goes and comes back on this tab's own history entry. */
 async function reload(): Promise<void> {
   await leave();
+  resetTabKept();
   await mount();
 }
 /** A new tab on the ask page: nothing of the page before it. */
 async function newTab(): Promise<void> {
   await leave();
+  freshTab();
   window.history.replaceState({ __NA: true }, "", "/debates");
   await mount();
 }
@@ -1337,7 +1342,7 @@ describe("the same question typed again", () => {
       await ask(words);
       await until("step 2", onStepTwo);
       await quiet();
-      expect((window.history.state as { v4ask: { words: string } }).v4ask.words).toBe(words);
+      expect((askEntry() as { words: string }).words).toBe(words);
     }
     expect(bought()).toEqual(before);
   });
@@ -1354,7 +1359,7 @@ describe("the same question typed again", () => {
       await until("the paths of the other words", () => pathCount() === 5 && server.asked("MERGE") === at + 2);
       await quiet();
       expect(kept()).toBe(at + 2);
-      expect((window.history.state as { v4ask: { words: string } }).v4ask.words).toBe(words);
+      expect((askEntry() as { words: string }).words).toBe(words);
     }
   });
 

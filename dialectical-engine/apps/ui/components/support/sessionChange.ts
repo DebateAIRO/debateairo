@@ -1,5 +1,6 @@
 import { contractClient, forgetEndedSession, heldSessionCookie, holdsNoSession } from "../../lib/contractClient.js";
 import { clearPendingExport } from "../../lib/dataExportPending.js";
+import { tabSessionChanged, tabWoke } from "../../lib/v4/tabKept.js";
 import {
   browserSupportConversationStorage,
   clearStoredSupportConversation,
@@ -93,6 +94,7 @@ function isPersisted(event: Event): boolean {
  */
 export function announceSessionChange(): void {
   generation += 1;
+  tabSessionChanged();
   notifyReset("session-change");
   const own = receiverChannels[0];
   if (own !== undefined) {
@@ -233,6 +235,7 @@ export function installSessionChangeReceiver(): () => void {
     clearStoredSupportConversation();
     clearPendingExport();
     generation += 1;
+    tabSessionChanged();
     notifyReset("session-change");
   };
   const open = () => {
@@ -261,9 +264,10 @@ export function installSessionChangeReceiver(): () => void {
     generation += 1;
     notifyReset("sleep");
   };
-  const wake = () => {
+  const wake = (fromHistory: boolean) => {
     open();
     generation += 1;
+    tabWoke(fromHistory);
     notifyWake();
   };
   const onPageHide = (event: Event) => {
@@ -272,14 +276,14 @@ export function installSessionChangeReceiver(): () => void {
     sleep();
   };
   const onPageShow = (event: Event) => {
-    if (isPersisted(event)) wake();
+    if (isPersisted(event)) wake(true);
   };
 
   const targets: ReadonlyArray<readonly [() => EventTarget | undefined, string, (event: Event) => void]> = [
     [() => (typeof window === "undefined" ? undefined : window), "pagehide", onPageHide],
     [() => (typeof window === "undefined" ? undefined : window), "pageshow", onPageShow],
     [() => (typeof document === "undefined" ? undefined : document), "freeze", sleep],
-    [() => (typeof document === "undefined" ? undefined : document), "resume", wake]
+    [() => (typeof document === "undefined" ? undefined : document), "resume", () => wake(false)]
   ];
   open();
   for (const [target, type, handler] of targets) {

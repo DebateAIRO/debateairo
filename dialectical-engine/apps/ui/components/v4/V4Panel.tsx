@@ -52,6 +52,7 @@ import { V4PathSettledList } from "@/components/v4/V4EndGame";
 import { V4KeepPrivateBox } from "@/components/v4/V4KeepPrivateBox";
 import { V4TypedTextNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
+import { closeDigKept, digWordsOf, keepDigWords, reopenedDigBox, reopensDigBox, useDigKeptVersion } from "@/lib/v4/digKept";
 import type { DigTypedWords } from "@/lib/v4/digUndo";
 import type { ReadPageAgain } from "@/lib/v4/pageRedraw";
 import type { DigCards } from "@/lib/v4/useDigCards";
@@ -182,7 +183,7 @@ type PanelProps = Readonly<{
    * point shows the brief first (components/v4/V4DigBrief.tsx), and the dig starts only from its Start. Absent: no brief anywhere.
    */
   digBrief?: (target: DigTarget) => DigBriefRequest | null;
-  /** The debate its dig boxes are of (lib/v4/beforeStartId.ts digBoxKey). Absent: a brief names no box. */
+  /** The debate its dig boxes are of (lib/v4/beforeStartId.ts digBoxKey), kept in this tab over a reload. Absent: a brief names no box, and none is kept. */
   digsKeptOf?: string;
   /** How wide in the brief of a dig of `target`: one path for each candidate beside one path (undefined: one path only). */
   digBriefWide?: (target: DigTarget) => DigBriefWide | undefined;
@@ -728,6 +729,28 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
     setBriefOf(briefPlace);
     panel.onBriefOpened?.();
   }, [askedAt, briefAsked, briefPlace, panel]);
+  // The box as this tab keeps it over a reload: open again as it was when the page was left (with its "Keep this dig private" tick, once
+  // that box is offered: a brief for the other kind of dig is never asked for meanwhile).
+  const keptAt = panel.digsKeptOf === undefined || briefAsked === null ? undefined : digBoxKey(panel.digsKeptOf, briefAsked.place);
+  const keptVersion = useDigKeptVersion();
+  const { target } = props;
+  const keepPrivate = panel.keepPrivate;
+  const ticked = keepPrivate?.tickedFor(target) === true;
+  useEffect(() => {
+    if (keptAt === undefined || keptVersion === null || !reopensDigBox(keptAt)) return;
+    const wasTicked = digWordsOf(keptAt)?.keepPrivate === true;
+    if (wasTicked && keepPrivate === undefined) return;
+    reopenedDigBox(keptAt);
+    if (wasTicked && !ticked) keepPrivate?.onTick(target, true);
+    setBriefOf(briefPlace);
+  }, [keptAt, keptVersion, keepPrivate, ticked, target, briefPlace]);
+  useEffect(() => {
+    if (keptAt !== undefined && briefOf === briefPlace) keepDigWords(keptAt, { keepPrivate: ticked });
+  }, [keptAt, briefOf, briefPlace, ticked]);
+  const closeBrief = (): void => {
+    if (keptAt !== undefined) closeDigKept(keptAt);
+    setBriefOf(null);
+  };
   const shown = panel.choice === undefined || panel.choice.canDig;
   usePinRoom(block, shown);
   if (!shown) return panel.digOff === true ? null : <DeepestLine catalog={panel.catalog} />;
@@ -833,17 +856,18 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
           shareLine={shareLine}
           {...((wide) => (wide === undefined ? {} : { wide }))(panel.digBriefWide?.(props.target))}
           refusalWords="MAP"
+          {...(keptAt === undefined ? {} : { keptAt })}
           {...(panel.onPageChanged === undefined ? {} : { onPageChanged: panel.onPageChanged })}
           onLeftBehind={(message, typed) => panel.onBriefLeftBehind?.(props.target, message, typed)}
           onStart={(choice) => {
             // Focus goes back to the dig button, as after a press of it: the dig's note returns focus there after an Undo.
             refocus.current = true;
-            setBriefOf(null);
+            closeBrief();
             panel.onDig(props.target, choice);
           }}
           onCancel={() => {
             refocus.current = true;
-            setBriefOf(null);
+            closeBrief();
           }}
           catalog={panel.catalog}
         />

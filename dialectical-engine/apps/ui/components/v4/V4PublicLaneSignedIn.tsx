@@ -14,10 +14,11 @@ import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { publicDebateLevel, readingLevelOf } from "@/lib/v4/debateLevel";
 import { askedDigBoxId, dropDigBoxId, linkedBoxKey, publicDigBoxKey } from "@/lib/v4/beforeStartId";
 import { countedBeforeDig, typedInBrief } from "@/lib/v4/digBrief";
+import { dropDigBriefs, dropDigKept } from "@/lib/v4/digKept";
 import { digBriefWideOf, digPathsPercentOf, type DigBriefWide } from "@/lib/v4/digBriefWide";
 import { publicDigPeriodLine } from "@/lib/v4/digQuota";
 import { addDig, addDigs, addRefusedDig, DIG_UNDO_MS, digTargetKey, readDigUndo, type AddDigInput, type DigTypedWords, type DigUndoResult } from "@/lib/v4/digUndo";
-import { redrawnDigCauseKey } from "@/lib/v4/digPageChange";
+import { briefIsOfBefore, redrawnDigCauseKey } from "@/lib/v4/digPageChange";
 import { NOT_DRAWN, type ReadPageAgain } from "@/lib/v4/pageRedraw";
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
 import { digTypicalShare, sharePeriodOf, typicalShareLine } from "@/lib/v4/money";
@@ -257,7 +258,12 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       } catch {
         return refusedWith(t(catalog, "v4.dig.failed"), typedAway());
       }
-      if (outcome.kind === "STARTED") dropDigBoxId(boxKey);
+      // What this tab keeps of the box goes with the dig that started; a brief found out of date goes alone. Linked cards have no box that is
+      // kept: the one of a card among them stays as the person left it.
+      if (outcome.kind === "STARTED") {
+        dropDigBoxId(boxKey);
+        dropDigKept(boxKey);
+      } else if (outcome.kind === "REFUSED" && (outcome.startPathsStale === true || briefIsOfBefore(outcome.pageChanged))) dropDigBriefs(boxKey);
       // A dig pressed from its brief whose signed paths Start found out of date: the box asks the brief again (V4PublicLane), saying whether
       // the dig was going on the person's private copy (only then may its line say the brief was out of date because of the copy's debate).
       if (outcome.kind === "REFUSED") {

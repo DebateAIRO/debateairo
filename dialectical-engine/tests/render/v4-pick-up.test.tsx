@@ -91,7 +91,7 @@ vi.mock("@/lib/api", async () => {
     COOKIE_SESSION_MARKER: "cookie",
     createDebate: (...args: unknown[]) => server.createDebate(...args),
     contractClient: {
-      readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
+      readSession: async () => ({ asker_id: "maria" }), readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
       readDigLinks: async () => ({ parent: null, children: [] }),
       readReadingLevel: async () => ({ reading_level: "plain" }),
       saveReadingLevel: async () => ({ reading_level: "plain" }),
@@ -136,6 +136,7 @@ import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import {
   combineMembersKey, pathPlanCombineMembers, pathPlanFromMenu, pathPlanMembersKey, pathPlanReduce, pathPlanToStartPaths, type PathPlan, type PathPlanAction
 } from "../../apps/ui/lib/v4/pathPlan.js";
+import { freshTab, stateAsRead, tabLeftOn } from "../support/v4-tab-kept.js";
 import { boxOf, boxPlace } from "../../apps/ui/lib/v4/questionBox.js";
 import { savedDocOf } from "../../apps/ui/lib/v4/savedQuestion.js";
 import type { V4StartKept, V4StartReading } from "../../apps/ui/lib/v4/startKept.js";
@@ -231,6 +232,7 @@ let heldRowsSeen = 0;
 let watcher: MutationObserver | null = null;
 
 beforeEach(() => {
+  freshTab();
   server.roomAnswer = () => Promise.resolve(room());
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
@@ -366,7 +368,7 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
     noAiCall();
     expect(heldRowsSeen).toBe(0);
     expect(host!.querySelector(".a4AskHeldRow")).toBeNull();
-    expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "read", words: Q, savedId: PICKED, tried: TRY } });
+    expect(stateAsRead()).toEqual({ __NA: true, tree: [1], v4ask: { step: "read", words: Q, savedId: PICKED, tried: TRY } });
     expect(window.location.search).toBe("?step=2");
     expect(document.activeElement).toBe(host!.querySelector(".a4ReadAskedTitle"));
     // S1 A: while the account keeps the question, the card has no "Reloading this page reads your question again." line.
@@ -578,7 +580,7 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     expect(stepOneBox().value).toBe(Q);
     expect(textCount(RETIRED_KEPT_LINE)).toBe(0);
     expect(textCount(KEPT_SHOW_LINE)).toBe(0);
-    expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "ask", words: Q } });
+    expect(stateAsRead()).toEqual({ __NA: true, tree: [1], v4ask: { step: "ask", words: Q } });
     noAiCall();
   });
 
@@ -619,13 +621,13 @@ describe("Pick up from My questions: /debates?pickup=<id>", () => {
     noAiCall();
     expect(pathCount()).toBe(5);
     expect(box().value.endsWith("Until when? Up to 2050.")).toBe(true);
-    expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "read", words: Q, savedId: PICKED, tried: TRY } });
+    expect(stateAsRead()).toEqual({ __NA: true, tree: [1], v4ask: { step: "read", words: Q, savedId: PICKED, tried: TRY } });
     expect(`${window.location.pathname}${window.location.search}`).toBe("/debates?step=2");
     await browserBack();
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);
     expect(`${window.location.pathname}${window.location.search}`).toBe("/debates");
-    expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "ask", words: Q } });
+    expect(stateAsRead()).toEqual({ __NA: true, tree: [1], v4ask: { step: "ask", words: Q } });
     // Once only: back on step 1 (the page's own Pick up is offered again) nothing is read by itself.
     await settle();
     expect(reads()).toBe(1);
@@ -689,7 +691,7 @@ describe("Pick up from My questions: /debates?pickup=<id>", () => {
 describe("a reload on step 2 reopens it from the account (owner answer S1 A)", () => {
   it("a remount on ?step=2 whose entry holds the id: the same restore with no AI call", async () => {
     keep();
-    window.history.replaceState({ __NA: true, v4ask: { step: "read", words: Q, savedId: PICKED } }, "", "/debates?step=2");
+    tabLeftOn({ step: "read", words: Q, savedId: PICKED }, "/debates?step=2");
     await mount();
     expect(onStepTwo()).toBe(true);
     expect(callNames(accountCalls())).toEqual([`GET ${SAVED}/${PICKED}`]);
@@ -701,11 +703,11 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
   });
 
   it("GONE: step 1 with the entry's words, as Task 76c says", async () => {
-    window.history.replaceState({ __NA: true, v4ask: { step: "read", words: Q, savedId: PICKED } }, "", "/debates?step=2");
+    tabLeftOn({ step: "read", words: Q, savedId: PICKED }, "/debates?step=2");
     await mount();
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);
-    expect(window.history.state).toEqual({ __NA: true, v4ask: { step: "ask", words: Q } });
+    expect(stateAsRead()).toEqual({ __NA: true, v4ask: { step: "ask", words: Q } });
     expect(window.location.search).toBe("");
     noAiCall();
   });

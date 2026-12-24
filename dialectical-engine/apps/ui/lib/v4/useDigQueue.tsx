@@ -23,7 +23,8 @@ import { briefPlaceOf } from "./digBriefPlace.js";
 import { rootCardPlace } from "./digCardPlan.js";
 import { pickPath, pickViewpoint } from "./digPathPlan.js";
 import { cardNamedShort, linkedCardTakenWords } from "./publicPage.js";
-import { redrawnDigCauseKey } from "./digPageChange.js";
+import { dropDigBriefs, dropDigKept } from "./digKept.js";
+import { briefIsOfBefore, redrawnDigCauseKey } from "./digPageChange.js";
 import { NOT_DRAWN, type ReadPageAgain } from "./pageRedraw.js";
 import { findPath } from "./mapModel.js";
 import type { DigBriefChoice, DigLink, DigMode, DigTarget, PendingDig, V4DigDraft, V4Map } from "./types.js";
@@ -259,7 +260,15 @@ export function useDigQueue(input: Readonly<{
       outcome = { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
     }
     const waits = outcome.kind === "STARTED" && outcome.waitsForAis !== undefined ? { waitsForAis: outcome.waitsForAis } : {};
-    if (outcome.kind === "STARTED" && boxKey !== null) dropDigBoxId(boxKey);
+    // What this tab keeps of the dig's box goes with the dig that started; a brief found out of date goes alone.
+    if (outcome.kind === "STARTED") {
+      if (boxKey !== null) {
+        dropDigBoxId(boxKey);
+        dropDigKept(boxKey);
+      }
+    } else if (outcome.kind === "REFUSED" && (outcome.startPathsStale === true || briefIsOfBefore(outcome.pageChanged)) && boxKey !== null) {
+      dropDigBriefs(boxKey);
+    }
     if (outcome.kind === "STARTED" && dig.keepPrivate === true) {
       // On the author's private copy, not a dig of this map: nothing of it is kept here; the author goes to their copy.
       const started: DigUndoResult = { kind: "STARTED", childRunId: outcome.runId, startedAt: new Date().toISOString(), ...waits };
