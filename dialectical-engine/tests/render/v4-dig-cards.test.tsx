@@ -341,6 +341,32 @@ describe("the cards of a path as the ticked list", () => {
     expect(combines).toHaveLength(1);
   });
 
+  it("cards linked and worded for a next dig while an earlier one of this place starts: they stay so, and go as that one path", async () => {
+    await mountV2([LAND, COST, BATTERIES]);
+    await tick(LAND_TEXT);
+    let starts: () => void = () => {};
+    harness.submit.mockImplementationOnce(() => new Promise((resolve) => { starts = () => resolve({ kind: "STARTED", runId: crypto.randomUUID() }); }));
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    await tick(COST_TEXT, BATTERIES.text);
+    await link(COST_TEXT, BATTERIES.text);
+    await click(act1("write"));
+    await answerCombine(0);
+    await typeInto(field("QUESTION"), "My own joined question?");
+    await act(async () => { starts(); });
+    await settle();
+    expect(tickedCards()).toEqual([COST_TEXT, BATTERIES.text]);
+    expect(field("QUESTION").value).toBe("My own joined question?");
+    expect(saidLine()).toContain("You will dig into 1 path:");
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(2);
+    expect(sentOf(1).picks.map((pick) => pick.text)).toEqual([COST_TEXT, BATTERIES.text]);
+    expect(sentOf(1).paths.map((path) => [path.question, path.members.length])).toEqual([["My own joined question?", 2]]);
+    expect(combines).toHaveLength(1);
+  });
+
   it("digs of two places on their way: each starts under the id its own joined path was asked with, never the other's", async () => {
     await mountV2([LAND, COST]);
     await tick(LAND_TEXT, COST_TEXT);

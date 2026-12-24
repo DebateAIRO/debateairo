@@ -115,10 +115,14 @@ export function digCardPicks(plan: PathPlan, cards: readonly V4DigPick[], before
   return [...kept, ...[...ticked].filter(([key]) => !cardKeys.has(key)).flatMap(([key, viewpoint]) => pickOf(key, viewpoint))];
 }
 
-/** The list once the dig of these cards started: nothing is ticked or linked, and the cards sent are as the map offers them, a view sent gone. */
+/**
+ * The list once the dig of these cards started: the cards sent are not ticked or linked any more and are as the map offers them, a view sent
+ * is gone. Cards ticked or linked for a next dig while this one was starting stay as they are, with their words.
+ */
 export function digCardPlanAfter(plan: PathPlan, sent: ReadonlySet<string>): PathPlan {
-  const cards = [...plan.paths, ...plan.more].flatMap(cardsIn).filter((path) => !sent.has(path.key));
-  return { ...plan, paths: [], more: cards, undo: [], selected: [] };
+  let left = plan;
+  for (const key of sent) left = pathPlanReduce(left, { type: "UNTICK", key }).plan;
+  return { ...left, more: left.more.filter((path) => !cardsIn(path).some((one) => sent.has(one.key))), undo: [], selected: [] };
 }
 
 /** Each card's number among the cards sent, by its key. */
