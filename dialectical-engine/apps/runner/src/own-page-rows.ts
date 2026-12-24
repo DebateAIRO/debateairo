@@ -1,0 +1,207 @@
+import {
+  PostgresInvestigationRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRunnerRepository, PostgresTreeUpdateRunnerRepository,
+  type MainAnswerUpdateRead, type PathLineEntry, type Pool, type PublicContributionRead, type PublicPageUpdateRead
+} from "@debateai/db";
+import { TypedDomainError } from "@debateai/kernel";
+import { isOnOwnPage, ownPageStandsSince, type OwnPageDig } from "@debateai/serve";
+
+/**
+ * WHAT OF A DEBATE STANDS ON ITS AUTHOR'S OWN PAGE, for the runner (the owner's rule of 24 December 2026, repair OWN-PAGE; packages/serve/src/own-page.ts
+ * holds the rule, own-page-reader.ts the site's half). The author's next private dig, the answer written from it and their report read these rows and no
+ * others:
+ *  - what their private digs wrote, always;
+ *  - what their own public digs wrote, by when it was written, whatever the page's check said of it: they paid for it, and it stays on their page;
+ *  - what anybody else's public dig wrote, only while the public page shows it, by when the page took it. Refused, never checked, still waiting, on
+ *    a page that is hidden, or on a list that cannot be read: it is passed over, and the row before it stands.
+ * Once the debate holds a private dig of its author's, nothing a public dig wrote after that dig joined is on the page.
+ *
+ * The database keeps its own order: a row is stored only when the writer names the newest row of the WHOLE line. So these rows are for the words;
+ * the row that is named is never looked for here.
+ */
+
+type Log = (event: string, detail: Record<string, unknown>) => void;
+const lower = (id: string): string => id.toLowerCase();
+const codeOf = (error: unknown): string => error instanceof TypedDomainError ? error.code : error instanceof Error ? error.name : "UNTYPED";
+const finished = (state: string): boolean => state === "READY" || state === "READY_WITH_RESERVATION";
+
+/** How many texts waiting for the page's check are asked for at once: the database's own most. */
+const PAGE_OWED_MOST = 200;
+
+const pageListUnread = (log: Log | undefined, runId: string, list: "WAITING" | "SHOWN" | "REFUSED", error: unknown): null => {
+  log?.("PUBLIC_PAGE_LIST_UNREAD", { runId, list, code: codeOf(error) });
+  return null;
+};
+
+/**
+ * The public page's two lists, each read once and only when asked for. One that cannot be read is logged, by its name and a code, and says nothing: whoever
+ * asks takes that for "not let through".
+ */
+export type PageLists = Readonly<{
+  /** The texts still waiting for the page's check, in lower case. `whole` false: there may be more than were read, or none could be read. */
+  waiting: () => Promise<Readonly<{ ids: ReadonlySet<string>; whole: boolean }>>;
+  /** What the page shows now. */
+  shown: (publicationRef: string) => Promise<readonly PublicPageUpdateRead[]>;
+}>;
+
+export function pageListsOf(pool: Pool, runId: string, log?: Log): PageLists {
+  const unread = (list: "WAITING" | "SHOWN") => (error: unknown): null => pageListUnread(log, runId, list, error);
+  let waiting: ReturnType<PageLists["waiting"]> | null = null;
+  const shown = new Map<string, Promise<readonly PublicPageUpdateRead[]>>();
+  return Object.freeze({
+    waiting: () => waiting ??= new PostgresPublicPageRepository(pool).readPageOwed(PAGE_OWED_MOST).catch(unread("WAITING"))
+      .then((owed) => Object.freeze({ ids: new Set((owed ?? []).map((one) => lower(one.source_id))), whole: owed !== null && owed.length < PAGE_OWED_MOST })),
+    shown: (ref) => {
+      const read = shown.get(ref) ?? new PostgresPublicDebateRunnerRepository(pool).readPageUpdates(ref).catch(unread("SHOWN")).then((updates) => updates ?? []);
+      shown.set(ref, read);
+      return read;
+    }
+  });
+}
+
+export type OwnPageRows = Readonly<{
+  /** Of the rows of `lineRunId`'s paths (0138's line, whole and in its order), those on the author's own page. */
+  lineOf: (lineRunId: string, entries: readonly PathLineEntry[]) => Promise<readonly PathLineEntry[]>;
+  /** The versions of the debate's answer on the author's own page that count, oldest first. `byVisitor`: a public dig wrote it. */
+  versions: () => Promise<readonly Readonly<{ row: MainAnswerUpdateRead; byVisitor: boolean }>[]>;
+}>;
+
+/** One reading of the page around `runId`, any debate of the author's (the first one, or a dig of theirs). Made anew for each reading: nothing is kept after it. */
+export function ownPageRowsOf(pool: Pool, runId: string, log?: Log): OwnPageRows {
+  const contributions = new PostgresPublicDebateRunnerRepository(pool);
+  const lists = pageListsOf(pool, runId, log);
+  const once = <T>(read: (id: string) => Promise<T>) => {
+    const kept = new Map<string, Promise<T>>();
+    return (id: string): Promise<T> => {
+      const held = kept.get(lower(id)) ?? read(lower(id));
+      kept.set(lower(id), held);
+      return held;
+    };
+  };
+  const contributionOf = once((id) => contributions.readContribution(id));
+  const ownerOf = once((id) => ownerOfRun(pool, id));
+  let standsSince: Promise<string | null> | null = null;
+  const since = (): Promise<string | null> => standsSince ??= ownPageSinceOf(pool, runId, contributionOf, ownerOf);
+  const isAuthors = async (digRunId: string): Promise<boolean> => {
+    const author = await ownerOf(runId);
+    return author !== null && await ownerOf(digRunId) === author;
+  };
+  /** When the page took what a dig wrote: of several of one name the last, so the answer is never too early. Null: it shows none. */
+  const takenAt = async (contribution: PublicContributionRead, is: (update: PublicPageUpdateRead) => boolean): Promise<string | null> =>
+    (await lists.shown(contribution.publication_ref)).filter((one) => one.contributed_at === contribution.contributed_at && is(one))
+      .reduce<string | null>((last, { recorded_at: at }) => last === null || Date.parse(at) > Date.parse(last) ? at : last, null);
+  /** A public dig's row: the author's own stands from when it was written, anybody else's from when the page took it. */
+  const stands = async (digRunId: string, writtenAt: string | null, taken: () => Promise<string | null>): Promise<boolean> => {
+    const at = await isAuthors(digRunId) ? writtenAt : await taken();
+    return at !== null && isOnOwnPage({ publicSide: true, at }, await since());
+  };
+  /** The rows of a line the page refused, in lower case; null when that cannot be read. */
+  const refusedOn = once((lineRunId) => new PostgresPublicTreeRunnerRepository(pool).readLine(lineRunId)
+    .then((line) => new Set((line ?? []).flatMap((entry) => entry.hidden && entry.entry_id !== null ? [lower(entry.entry_id)] : [])),
+      (error: unknown) => pageListUnread(log, runId, "REFUSED", error)));
+  /**
+   * When the page took a path's text. The page names it by its dig and its path alone, and two digs' paths may share a name (b1), so the row itself
+   * must also be none the page refused (0147 marks it on the public line) and none that still waits.
+   */
+  const pathTakenAt = async (lineRunId: string, entry: PathLineEntry, contribution: PublicContributionRead): Promise<string | null> => {
+    const at = await takenAt(contribution, (one) => one.kind === "PATH" && one.position_ref === entry.position_ref);
+    if (at === null || entry.entry_id === null) return null;
+    const refused = await refusedOn(lineRunId);
+    if (refused === null || refused.has(lower(entry.entry_id))) return null;
+    const waiting = await lists.waiting();
+    return waiting.whole && !waiting.ids.has(lower(entry.entry_id)) ? at : null;
+  };
+  return Object.freeze({
+    lineOf: async (lineRunId, entries) => {
+      const kept: PathLineEntry[] = [];
+      for (const entry of entries) {
+        // A rewrite (0134) is a private dig's always, and only a public dig's row can be off the page.
+        const contribution = entry.source === "PATH_REWRITE" ? null : await contributionOf(entry.run_id);
+        if (contribution === null || await stands(entry.run_id, entry.recorded_at, () => pathTakenAt(lineRunId, entry, contribution))) kept.push(entry);
+      }
+      return Object.freeze(kept);
+    },
+    versions: async () => {
+      const stored = ((await new PostgresTreeUpdateRunnerRepository(pool).readMainAnswers(runId)) ?? []).filter((row) => finished(row.outcome) && row.content !== null);
+      const kept: Array<Readonly<{ row: MainAnswerUpdateRead; byVisitor: boolean }>> = [];
+      for (const row of stored) {
+        const contribution = await contributionOf(row.trigger_run_id);
+        // The site tells a version by its dig's path on the page, so a version whose dig shows no path there is passed over here too.
+        if (contribution === null || (contribution.outcome === "ALLOWED" && await stands(row.trigger_run_id, row.recorded_at, async () =>
+          await takenAt(contribution, (one) => one.kind === "PATH") === null ? null : takenAt(contribution, (one) => one.kind === "MAIN_ANSWER")))) {
+          kept.push(Object.freeze({ row, byVisitor: contribution !== null }));
+        }
+      }
+      return Object.freeze(kept);
+    }
+  });
+}
+
+/**
+ * THE ONE FUNCTION for the rows of a path (stage 2's items of a path call it too): of `entries`, the line of `runId` as
+ * `PostgresTreeUpdateRunnerRepository.readLine` gives it, those on the author's own page, in the same order. Ask it before the text a dig starts from
+ * is looked for, and before any row is opened. It throws only when the database cannot be read.
+ */
+export const ownPageLineOf = (pool: Pool, runId: string, entries: readonly PathLineEntry[], log?: Log): Promise<readonly PathLineEntry[]> =>
+  ownPageRowsOf(pool, runId, log).lineOf(runId, entries);
+
+/**
+ * The rows of a line that staff closed (0150: whatever a public dig wrote before the last review step on its page). They are listed as hidden and
+ * without their text, yet the database still counts them when it says which row stands before a turn (0138 `path_line_front` reads 0250's rows,
+ * which know nothing of a review). Whoever is to name that row must count them too, or nothing they write is ever stored. In lower case.
+ */
+export async function closedRowsOf(pool: Pool, entries: readonly PathLineEntry[]): Promise<ReadonlySet<string>> {
+  const contributions = new PostgresPublicDebateRunnerRepository(pool);
+  const closed = new Set<string>();
+  for (const [at, entry] of entries.entries()) {
+    if (!entry.hidden || entry.held || entry.content !== null || entry.entry_id === null || !finished(entry.state)) continue;
+    // A public dig's own text is hidden for the database too when the dig was not allowed, or was written again in a later round.
+    if (entry.kind === "PUBLIC_DIG" && ((await contributions.readContribution(entry.run_id))?.outcome !== "ALLOWED"
+      || entries.slice(at + 1).some((later) => later.run_id === entry.run_id && later.climb_step === entry.climb_step))) continue;
+    closed.add(lower(entry.entry_id));
+  }
+  return closed;
+}
+
+/** Who owns the run now: 0037's latest ownership event, a clear id that opens nothing. Null when it has none, or when this login cannot see it. */
+export async function ownerOfRun(pool: Pool, runId: string): Promise<string | null> {
+  return (await pool.query<{ owner_ref: string }>(
+    "SELECT event.owner_ref::text AS owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = $1 ORDER BY event.at_seq DESC LIMIT 1",
+    [runId])).rows[0]?.owner_ref ?? null;
+}
+
+/**
+ * Since when the author's page stands still, as the site's reader tells it. The runner's login may not ask for "a person's own contributions", so the
+ * author's public digs on the debate are found among their own runs, each asked for its contribution. Null also on a debate that is not the author's: a
+ * dig of theirs on somebody else's page follows that page.
+ */
+async function ownPageSinceOf(pool: Pool, runId: string, contributionOf: (id: string) => Promise<PublicContributionRead | null>, ownerOf: (id: string) => Promise<string | null>): Promise<string | null> {
+  const investigations = new PostgresInvestigationRunnerRepository(pool);
+  const author = await ownerOf(runId);
+  if (author === null) return null;
+  let root = lower(runId);
+  // Two steps at most: a private dig, the public dig it hangs under, the debate, which is the root of itself.
+  for (let step = 0; ; step += 1) {
+    if (step === 4) throw new TypeError("OWN_PAGE_ROOT_UNRESOLVED");
+    const next = lower((await contributionOf(root))?.root_run_id ?? (await investigations.ofRun(root))?.root_run_id ?? root);
+    if (next === root) break;
+    root = next;
+  }
+  if (await ownerOf(root) !== author) return null;
+  const publicDigs = (await pool.query<{ run_id: string }>(
+    `SELECT lower(own.run_id::text) AS run_id FROM (SELECT DISTINCT ON (event.run_id) event.run_id, event.owner_ref FROM core.run_ownership_event AS event
+        WHERE event.run_id IN (SELECT mine.run_id FROM core.run_ownership_event AS mine WHERE mine.owner_ref = $1::uuid) ORDER BY event.run_id, event.at_seq DESC) AS own
+      WHERE own.owner_ref = $1::uuid AND lower(identity.read_public_contribution_of_run(own.run_id)->>'root_run_id') = $2`, [author, root])).rows.map((row) => row.run_id);
+  const joined = new Map<string, string>();
+  for (const debate of [root, ...publicDigs]) {
+    for (const member of (await investigations.ofRun(debate))?.members ?? []) {
+      if (member.parent_run_id !== null && await contributionOf(member.run_id) === null) joined.set(lower(member.run_id), member.joined_at);
+    }
+  }
+  if (joined.size === 0) return null;
+  const standing = (await pool.query<{ run_id: string; served: boolean; failed: boolean }>(
+    `SELECT lower(run.run_id::text) AS run_id, EXISTS (SELECT 1 FROM serve.answer AS answer WHERE answer.run_id = run.run_id) AS served,
+        EXISTS (SELECT 1 FROM core.work_item AS work WHERE work.run_id = run.run_id AND work.state = 'FAILED') AS failed
+       FROM core.run AS run WHERE run.run_id = ANY($1::uuid[])`, [[...joined.keys()]])).rows;
+  return ownPageStandsSince(standing.map((row): OwnPageDig => ({ joinedAt: joined.get(row.run_id)!, publicSide: false,
+    standing: row.served ? "SERVED" : row.failed ? "ENDED_WITHOUT_ANSWER" : "RUNNING" })));
+}

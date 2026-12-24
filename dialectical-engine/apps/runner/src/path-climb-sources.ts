@@ -8,6 +8,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import { pageLinkReaderOf } from "./end-game.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { postgresInvestigationCloseSources } from "./investigation-close-sources.js";
+import { ownPageLineOf, ownPageRowsOf } from "./own-page-rows.js";
 import type { AddedPath, MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
 import { postgresPathRewriteSources, storedDigPathsOf } from "./path-rewrite-sources.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
@@ -128,10 +129,13 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
         entry.rewrite_id!, (entry.content ?? null) as CryptoEnvelope | null, null));
       return Object.freeze({ entry, text: storedPathTextOf(opened) });
     },
+    // The author's own page: what the public page brought to it after it stood still, or never took, is not read here.
+    ownPageLineOf: (runId, entries) => ownPageLineOf(pool, runId, entries, log),
+    standingAnswerOf: async (rootRunId) => (await ownPageRowsOf(pool, rootRunId, log).versions()).at(-1)?.row ?? null,
     childOf: async (runId: string) => {
       const kept = await picks.read(runId);
       if (kept === null || kept.input === null || kept.input === undefined) return null;
-      const line = (await tree.readLine(runId)) ?? [];
+      const line = await ownPageLineOf(pool, runId, (await tree.readLine(runId)) ?? [], log);
       const digPaths = [];
       for (const path of storedDigPathsOf(kept.input.value)) {
         // Each of the debate's paths as it stands now: the one that just changed, and any an earlier dig changed.

@@ -2,7 +2,7 @@ import {
   StoryFateSchema, cutQuoteAtWordEdge, isPublicAddedPathRef, publicAddedPathPlaceOf, readingLevelOf, type PublicMaterial, type PublicMaterialPath, type StoryFate
 } from "@debateai/contract";
 import {
-  MAIN_ANSWER_UPDATE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPathResultsRepository, PUBLIC_ANSWER_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository,
+  MAIN_ANSWER_UPDATE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPathResultsRepository, PUBLIC_ANSWER_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresPublicReviewRepository,
   PostgresPublicTreeRunnerRepository, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease,
   type MainAnswerTimeRead, type MainAnswerUpdateRead, type PathLineEntry, type Pool, type PublicContributionRead, type WebSealed
 } from "@debateai/db";
@@ -18,6 +18,7 @@ import { readPublicDigChecked, readPublicDigSources } from "./public-dig-sources
 import {
   alsoSettledOf, noOwnPages, ownFindingsOf, publicEndGameBasisOf, sealedPartsOf, versionPartsOf, type EarlierAnswer, type PathTextRead, type VersionFound
 } from "./public-end-game.js";
+import { pageListsOf } from "./own-page-rows.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
 
 /**
@@ -35,7 +36,8 @@ import { readReplayBook, readTrySubjects } from "./run-replay.js";
  * key boundary. It holds in one place: `allowedTextsOf` is the only reader of those rows' text here, and it opens a row only when it is a PATH_UPDATE whose dig's contribution is ALLOWED. A 0134
  * rewrite of the author's is never opened; its id may stand as a turn's "based on", which is bookkeeping and carries no text. tests/integration/public-tree-flow.test.ts holds this.
  * THE MAIN ANSWER: while the root's key lives, 0138's row under the root's key, so its author's page shows it too. Once it is gone, 0147's row under the dig's key. Either way the API's
- * sweep copies it to the page, under the publication's key. That sweep checks it first: a version it did not let through is never opened for a later dig (`letThrough`).
+ * sweep copies it to the page, under the publication's key. That sweep checks it first: a version it did not let through is never opened for a later dig on the public page
+ * (`pageCheckReader`). The first author's own page and private digs do not go through here: ./own-page-rows.ts says what of the public page they read.
  */
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -283,9 +285,6 @@ export function withReadingLevel(input: DossierInput, readingLevel: ReadingLevel
 export const segmentsOf = (opened: unknown): readonly string[] | null => (isRecord(opened) && Array.isArray(opened.segments)
   && opened.segments.every((segment) => typeof segment === "string") ? opened.segments as readonly string[] : null);
 
-/** The most texts waiting for the page's check one read lists (0250's own bound), the oldest first. A newer one past it counts as not let through: the version before it is used. */
-const PAGE_OWED_MOST = 200;
-
 /** Whether the root's key still lives: 0138's reader answers null once it does not. */
 const rootLives = async (tree: PostgresTreeUpdateRunnerRepository, rootRunId: string): Promise<boolean> => (await tree.readMainAnswers(rootRunId)) !== null;
 
@@ -338,7 +337,7 @@ export function publicEndGameInputOf(input: Readonly<{ page: PublicMaterial; aga
 }
 
 /** What the climb reads for one public dig (`climbFrom` and `writePublicDigLevel`'s ports). The copy is read once per dig. */
-export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
+export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: string, detail: Record<string, unknown>) => void): TreeUpdatePorts {
   const publicTree = new PostgresPublicTreeRunnerRepository(pool);
   const liveTree = new PostgresTreeUpdateRunnerRepository(pool);
   const contributions = new PostgresPublicDebateRunnerRepository(pool);
@@ -395,19 +394,15 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
   /**
    * Whether a later dig may go on from a version, as far as the page's own check goes: it still waits for that check, or the page shows the
    * main answer of the same dig. Any other was not let through (refused, or never checked, opened or read), and nothing of it may be read for a dig. What waits is asked
-   * first, so a version let through between the two reads is on the page by the second. A list that cannot be read shows nothing. One of these
-   * is made for each reading of the answer, after its rows were read, and asks each list once.
+   * first, so a version let through between the two reads is on the page by the second. A list that cannot be read is logged and shows nothing, and
+   * a version waiting past the most one read lists counts as not let through. One of these is made for each reading of the answer, after its
+   * rows were read, and asks each list once.
    */
   const pageCheckReader = () => {
-    let waiting: Promise<ReadonlySet<string>> | null = null;
-    let shown: Promise<ReadonlySet<string>> | null = null;
+    const lists = pageListsOf(pool, digRunId, log);
     return async (row: MainAnswerUpdateRead, contribution: PublicContributionRead): Promise<boolean> => {
-      waiting ??= new PostgresPublicPageRepository(pool).readPageOwed(PAGE_OWED_MOST).catch(() => [])
-        .then((owed) => new Set(owed.map((one) => one.source_id.toLowerCase())));
-      if ((await waiting).has(row.update_id.toLowerCase())) return true;
-      shown ??= contributions.readPageUpdates(contribution.publication_ref).catch(() => [])
-        .then((updates) => new Set(updates.flatMap((one) => (one.kind === "MAIN_ANSWER" && one.contributed_at !== null ? [one.contributed_at] : []))));
-      return (await shown).has(contribution.contributed_at);
+      if ((await lists.waiting()).ids.has(row.update_id.toLowerCase())) return true;
+      return (await lists.shown(contribution.publication_ref)).some((one) => one.kind === "MAIN_ANSWER" && one.contributed_at === contribution.contributed_at);
     };
   };
   type LetThrough = ReturnType<typeof pageCheckReader>;

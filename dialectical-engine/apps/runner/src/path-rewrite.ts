@@ -173,15 +173,16 @@ export type PathLineBase = Readonly<{ kind: PathLineBaseKind; id: string }>;
 /**
  * Where one turn stands in its path's line, from the line as 0138 lists it (each path's turns in order): how many earlier turns hold it,
  * and the path's text it writes on (the newest finished, visible one before it), the rule identity.path_line_front keeps. Null: it is not listed.
+ * `closed`: rows listed as hidden that the store still counts (own-page-rows.ts `closedRowsOf`), when the row it is to name is asked for.
  */
-export function pathLineFrontOf(entries: readonly PathLineEntry[], positionRef: string, isOwn: (entry: PathLineEntry) => boolean):
+export function pathLineFrontOf(entries: readonly PathLineEntry[], positionRef: string, isOwn: (entry: PathLineEntry) => boolean, closed: ReadonlySet<string> = new Set()):
   Readonly<{ waiting: number; base: PathLineBase | null }> | null {
   const path = entries.filter((entry) => entry.position_ref === positionRef);
   const own = path.findIndex(isOwn);
   if (own < 0) return null;
   const before = path.slice(0, own);
-  const newest = before.filter((entry) => (entry.state === "READY" || entry.state === "READY_WITH_RESERVATION") && !entry.held && !entry.hidden
-    && entry.entry_id !== null).at(-1);
+  const newest = before.filter((entry) => (entry.state === "READY" || entry.state === "READY_WITH_RESERVATION") && !entry.held
+    && entry.entry_id !== null && (!entry.hidden || closed.has(entry.entry_id.toLowerCase()))).at(-1);
   return Object.freeze({
     waiting: before.filter((entry) => entry.state === "WRITING" || entry.held).length,
     base: newest === undefined ? null : Object.freeze({ kind: newest.source, id: newest.entry_id! })
@@ -266,6 +267,10 @@ export type PathRewriteRunnerSettings = Readonly<{
   /** How long after the dig's turn was taken a failure on our side becomes final (default `DIG_RESULT_RETRY.giveUpMs`). */
   giveUpMs?: number;
   now?: () => Date;
+  /** The rows of the line the path's words are read from, when not all of it (path-climb.ts `TreeUpdatePorts.ownPageLineOf`). Absent: the whole line. */
+  ownPageLineOf?: (runId: string, entries: readonly PathLineEntry[]) => Promise<readonly PathLineEntry[]>;
+  /** The listed-as-hidden rows the store still counts before a turn (own-page-rows.ts `closedRowsOf`). Absent: none. */
+  closedRowsOf?: (entries: readonly PathLineEntry[]) => Promise<ReadonlySet<string>>;
   /** How a turn behind another waits for the front (W3-7: 5 seconds, at most 10 minutes; then the sweep's). */
   wait?: Readonly<{ pollMs: number; maxWaitMs: number; sleep?: (ms: number) => Promise<void> }>;
   /** W3-7: shared with the sweep; absent: none kept (a test, or a runner without the sweep). */
@@ -468,9 +473,12 @@ export type PathRewriteJob = Readonly<{
   failureCode: string | null;
 }>;
 
-/** Waits until the dig's turn is at the front of the whole line (or done); null when it took none or waited past the bound. */
+/**
+ * Waits until the dig's turn is at the front of the whole line (or done); null when it took none or waited past the bound. `lineBase`: the
+ * row before it, which its own row names; `textBase`: the row whose words it starts from, on the author's own page an older one at times.
+ */
 async function frontTurn(settings: PathRewriteRunnerSettings, digRunId: string, log: Log):
-  Promise<Readonly<{ turn: RewriteTurnRead; lineBase: PathLineBase | null | undefined }> | null> {
+  Promise<Readonly<{ turn: RewriteTurnRead; lineBase: PathLineBase | null | undefined; textBase: PathLineBase | null | undefined }> | null> {
   const wait = settings.wait ?? DEFAULT_WAIT;
   const sleep = settings.wait?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const started = Date.now();
@@ -486,9 +494,12 @@ async function frontTurn(settings: PathRewriteRunnerSettings, digRunId: string, 
     // the order the turns were taken).
     const own = line === undefined || line === null ? undefined : line.filter((entry) => entry.source === "PATH_REWRITE"
       && entry.position_ref === turn.position_ref && entry.run_id.toLowerCase() === digRunId.toLowerCase()).at(-1);
-    const front = line === undefined || line === null ? null : pathLineFrontOf(line, turn.position_ref, (entry) => entry === own);
+    const front = line === undefined || line === null ? null
+      : pathLineFrontOf(line, turn.position_ref, (entry) => entry === own, await settings.closedRowsOf?.(line));
     if (turn.state !== "WAITING" && (front === null || front.waiting === 0)) {
-      return Object.freeze({ turn, lineBase: front === null ? undefined : front.base });
+      const read = line === undefined || line === null ? null
+        : pathLineFrontOf(await settings.ownPageLineOf?.(turn.parent_run_id, line) ?? line, turn.position_ref, (entry) => entry === own);
+      return Object.freeze({ turn, lineBase: front === null ? undefined : front.base, textBase: (read ?? front)?.base });
     }
     if (waited >= wait.maxWaitMs || Date.now() - started >= wait.maxWaitMs) {
       // W3-7: the turn stays taken; the sweep writes it once it reaches the front (path-rewrite-sweep.ts).
@@ -602,10 +613,10 @@ async function rewriteOnItsTurn(settings: PathRewriteRunnerSettings, job: PathRe
       log("PATH_REWRITE_ALREADY_STORED", { runId: digRunId });
       return;
     }
-    // 0134's own base names its newest row; the text is the whole line's newest, which may be a climb's (R22).
+    // 0134's own base names its newest row; the text is the newest the words are read from, which may be a climb's (R22).
     const baseRewriteId = turn.base_rewrite_id;
-    const textRewriteId = front.lineBase === undefined ? baseRewriteId : front.lineBase?.kind === "PATH_REWRITE" ? front.lineBase.id : null;
-    const textUpdateId = front.lineBase?.kind === "PATH_UPDATE" ? front.lineBase.id : null;
+    const textRewriteId = front.textBase === undefined ? baseRewriteId : front.textBase?.kind === "PATH_REWRITE" ? front.textBase.id : null;
+    const textUpdateId = front.textBase?.kind === "PATH_UPDATE" ? front.textBase.id : null;
     let record: PathRewriteRecord;
     let suggestAfter: (() => Promise<unknown>) | null = null;
     if (job.dig === null || job.digPaths === null) {

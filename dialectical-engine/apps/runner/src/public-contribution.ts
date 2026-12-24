@@ -200,7 +200,7 @@ export type PublicTreeRunnerSettings = Readonly<{
 }>;
 
 function treeSettingsOf(settings: PublicTreeRunnerSettings, digRunId: string): TreeUpdateSettings {
-  return Object.freeze({ ports: publicTreePortsOf(settings.pool, digRunId), roles: settings.roles, writerRoleRef: settings.writerRoleRef, checkerRoleRef: settings.checkerRoleRef,
+  return Object.freeze({ ports: publicTreePortsOf(settings.pool, digRunId, settings.log), roles: settings.roles, writerRoleRef: settings.writerRoleRef, checkerRoleRef: settings.checkerRoleRef,
     log: settings.log, ...(settings.inFlight === undefined ? {} : { inFlight: settings.inFlight }), ...(settings.tokenCount === undefined ? {} : { tokenCount: settings.tokenCount }),
     ...(settings.wait === undefined ? {} : { wait: settings.wait }), ...(settings.contractHash === undefined ? {} : { contractHash: settings.contractHash }),
     ...(settings.settingsVersionOf === undefined ? {} : { settingsVersionOf: settings.settingsVersionOf }),
@@ -267,7 +267,7 @@ async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, 
     checker: resolve(settings.checkSeats?.checker), offerReader: resolve(settings.checkSeats?.offerReader), primary: resolve(settings.checkerRoleRef), backups }));
   const unavailable = Object.freeze({ result: Object.freeze({ kind: "UNAVAILABLE" as const, call: input.call }), by: null });
   if (makers.length === 0) return unavailable;
-  const ports = publicTreePortsOf(settings.pool, digRunId);
+  const ports = publicTreePortsOf(settings.pool, digRunId, settings.log);
   const base = `${digCheckSubjectOf(digRunId, round)}:part-${String(part)}`;
   const earlier = ports.trySubjectsOf === undefined ? [] : await lease(() => ports.trySubjectsOf!(digRunId, base)).catch(() => []);
   const subject = trySubjectOf(base, earlier);

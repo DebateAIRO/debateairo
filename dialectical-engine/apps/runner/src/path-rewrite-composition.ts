@@ -12,6 +12,7 @@ import { createPathRewriteInFlight, owedDigSuggestions, type PathRewriteRunnerSe
 import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
 import { copyDigReader, heldDigOnSettle, sweepHeldCopies } from "./held-copy-dig.js";
 import { postgresPathRewriteSources } from "./path-rewrite-sources.js";
+import { closedRowsOf, ownPageLineOf } from "./own-page-rows.js";
 import type { PathRewriteSweepSettings } from "./path-rewrite-sweep.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
 import { configuredStepRoles, type RunSeatedModels } from "./final-step-backups.js";
@@ -138,6 +139,8 @@ export function composePathRewrite(input: Readonly<{
     refreshSuggestions,
     firstDebateSuggestions: Object.freeze({ store: suggestionStore, read: firstDebateSuggestionFacts(pool) }),
     line: new PostgresTreeUpdateRunnerRepository(pool),
+    ownPageLineOf: (runId, entries) => ownPageLineOf(pool, runId, entries, input.log),
+    closedRowsOf: (entries) => closedRowsOf(pool, entries),
     afterStored: (digRunId, lease, alongside) => advanceTree(tree, digRunId, lease, alongside),
     // V4 start step, Task 55e: a dig under the main question of a path debate updates the main answer once its story is written.
     afterStory: (runId, lease, alongside) => advanceAfterStory(tree, runId, lease, alongside)
