@@ -1,8 +1,9 @@
 import type { Pool } from "pg";
 import {
-  ANSWER_BRANCH_LIMITS, PurposeLinesSchema, RUN_PATH_LIMITS, endGamePlainTexts, mainAnswerTrustWordOf, oneCompanyMainTrustWordOf, purposeLinesHarm, startMoreOf,
+  ANSWER_BRANCH_LIMITS, PurposeLinesSchema, RUN_PATH_LIMITS, endGamePlainTexts, mainAnswerTrustWordOf, oneCompanyMainTrustWordOf, purposeLinesHarm, settledItemsOf,
+  startMoreOf,
   type Answer, type AnswerBranch, type AnswerBranches, type BranchState, type EndGame, type PathGapRound, type PathId, type PathOutcome, type PurposeLines,
-  type RunAnswerStep, type RunPathFinding, type RunPathPointState, type RunPathProgress, type RunPathSameCompanyPoint
+  type RunAnswerStep, type RunPathFinding, type RunPathPointState, type RunPathProgress, type RunPathSameCompanyPoint, type SettledItem
 } from "@debateai/contract";
 import {
   PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository,
@@ -39,17 +40,25 @@ export function branchStateOf(outcome: PathOutcome | null, rootNodeId: string | 
   return rootNodeId === null ? "FAILED" : "ARGUED";
 }
 
+/** A stored answer so far as the answer shows it: without the items only the debate's own AIs read whole, and those items as a page may show them. */
+function shownOutcomeOf(stored: PathOutcome | null): Readonly<{ outcome: PathOutcome | null; settledItems: readonly SettledItem[] | null }> {
+  if (stored?.settles === undefined) return { outcome: stored, settledItems: null };
+  const { settles, ...outcome } = stored;
+  return { outcome, settledItems: settledItemsOf(settles) };
+}
+
 /**
  * The paths of a path debate, in the person's order: each with its state, root and answer so far; "+ N more", the menu's paths none of
  * whose viewpoints was chosen (none without a menu); "also raised", the gap round's first 40 points no path took; the main trust word
- * from the paths' words (`oneCompanyPointsChecked`: as a debate one company wrote words it, `oneCompanyMainTrustWordOf`).
+ * from the paths' words (`oneCompanyPointsChecked`: as a debate one company wrote words it, `oneCompanyMainTrustWordOf`). What a path
+ * settled item by item stands beside its answer so far as the page draws it (`settled_items`), never what an item rests on or what was not taken.
  */
 export function answerBranchesOf(input: Readonly<{ set: StoredStartPathSet; roots: readonly Pick<PathRootInForce, "pathId" | "rootNodeId">[];
   outcomes: ReadonlyMap<string, PathOutcome>; gap: PathGapRound | null; phase: BranchPhase;
   oneCompanyPointsChecked?: boolean }>): AnswerBranches {
   const rootOf = new Map(input.roots.map((root) => [root.pathId as string, root.rootNodeId] as const));
   const paths = input.set.paths.map((path): AnswerBranch => {
-    const outcome = input.outcomes.get(path.pathId) ?? null;
+    const { outcome, settledItems } = shownOutcomeOf(input.outcomes.get(path.pathId) ?? null);
     const rootNodeId = rootOf.get(path.pathId) ?? null;
     return {
       path_id: path.pathId,
@@ -60,7 +69,8 @@ export function answerBranchesOf(input: Readonly<{ set: StoredStartPathSet; root
       viewpoints: path.viewpoints.map((viewpoint) => ({ title: viewpoint.title, question: viewpoint.question, own: viewpoint.own })),
       state: branchStateOf(outcome, rootNodeId, input.phase),
       root_node_id: rootNodeId,
-      outcome
+      outcome,
+      ...(settledItems === null ? {} : { settled_items: settledItems })
     };
   });
   const chosen = new Set(input.set.paths.flatMap((path) => path.viewpoints.flatMap((viewpoint) => viewpoint.viewpointId ?? [])));

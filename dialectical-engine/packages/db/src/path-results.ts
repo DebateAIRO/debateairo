@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 import {
-  EndGameSchema, NotebookSchema, type EndGame, type Notebook, type PathGapRound, type PathId, type PathOutcome
+  EndGameSchema, NotebookSchema, PathSettlesSchema, settledTextOf, type EndGame, type Notebook, type PathGapRound, type PathId, type PathOutcome,
+  type PathSettles
 } from "@debateai/contract";
 import { CryptoAuthenticationError, type CryptoEnvelope } from "@debateai/crypto";
 import { TypedDomainError } from "@debateai/kernel";
@@ -27,7 +28,9 @@ export * from "./end-game-parts.js";
  * THE WAY BACK (0280's `core.path_result_part`, bound to its part): the release before reads 0160's answer so far and 0136's report
  * strictly, so nothing it does not know is ever written there. What a result debate's path settles (`PathOutcome.settled`) is kept in
  * its own part ("settled:b1"), written in the SAME statement as the path's 0160 row, which holds the answer so far without it; every
- * read here puts it back (`readPathOutcomes`), so the code of this release reads the outcome as it was written. The end game a
+ * read here puts it back (`readPathOutcomes`), so the code of this release reads the outcome as it was written. Stage 2 keeps the same item by
+ * item (`PathOutcome.settles`) in that one part, beside its text, and only when the text is the items' own (`settledTextOf`): one thing, said
+ * once. A release that knows no items reads the part's text alone; a path without items writes the very part it always wrote. The end game a
  * private report's answer was told of is kept as the part "report:<report id>" (`writeReportWithEndGame`, `readReportEndGames`), never in the
  * report.
  */
@@ -79,6 +82,9 @@ const END_GAME_SQL = "WITH end_game AS MATERIALIZED (SELECT core.record_path_res
 /** One part by its kind and its whole name, so no other version's is handed over; no row when it is not there or the debate is erased. */
 const PART_SQL = "SELECT part.value->'content' AS content FROM jsonb_array_elements(core.read_path_result_parts($1,$2)) AS part WHERE part.value->>'part' = $3";
 
+/** What the settled part of a path holds; without items, its text alone. */
+type SettledPart = Readonly<{ settled: string; settles?: PathSettles }>;
+
 const notSealed = (): TypedDomainError =>
   new TypedDomainError("PATH_RESULTS_NOT_SEALED", "A debate without content encryption keeps no path outcome or gap round");
 
@@ -120,20 +126,25 @@ export class PostgresPathResultsRepository implements PathResultsStore {
   }
 
   async recordPathOutcome(input: Readonly<{ runId: string; pathId: PathId; outcome: PathOutcome }>): Promise<"RECORDED" | "ALREADY" | "RUN_ERASED"> {
-    const { settled, ...withoutSettled } = input.outcome;
-    if (settled !== undefined) return this.#recordOutcomeWithSettled(input.runId, input.pathId, withoutSettled, settled);
+    const { settled, settles, ...withoutSettled } = input.outcome;
+    if (settles !== undefined && settled !== settledTextOf(settles)) {
+      throw new TypedDomainError("PATH_SETTLES_TEXT_MOVED", "What a path settled is kept only with the text its own items give");
+    }
+    if (settled !== undefined) {
+      return this.#recordOutcomeWithSettled(input.runId, input.pathId, withoutSettled, { settled, ...(settles === undefined ? {} : { settles }) });
+    }
     return this.#sealed(input.runId, PATH_RESULT_CARRIERS.outcome, input.pathId, input.outcome, (content, attestation) =>
       this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "RUN_ERASED" }>("SELECT core.record_path_outcome($1,$2,$3,$4::jsonb,$5) AS outcome",
         [input.runId, input.pathId, input.outcome.state, JSON.stringify(content), attestation]));
   }
 
-  /** The 0160 row without `settled`, and the path's settled part, both sealed, written in one statement (both or neither). */
-  async #recordOutcomeWithSettled(runId: string, pathId: PathId, outcome: Omit<PathOutcome, "settled">, settled: string)
+  /** The 0160 row without what the path settles, and the path's settled part, both sealed, written in one statement (both or neither). */
+  async #recordOutcomeWithSettled(runId: string, pathId: PathId, outcome: Omit<PathOutcome, "settled" | "settles">, kept: SettledPart)
     : Promise<"RECORDED" | "ALREADY" | "RUN_ERASED"> {
     try {
       return await withRunContentLease(this.pool, [runId], async () => {
         const row = await encryptAttestedContentForRun(this.pool, runId, PATH_RESULT_CARRIERS.outcome, pathId, outcome);
-        const part = await encryptAttestedContentForRun(this.pool, runId, PATH_RESULT_CARRIERS.part, settledPartOf(pathId), { settled });
+        const part = await encryptAttestedContentForRun(this.pool, runId, PATH_RESULT_CARRIERS.part, settledPartOf(pathId), kept);
         if (row === null || part === null) throw notSealed();
         return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "RUN_ERASED" }>(OUTCOME_WITH_SETTLED_SQL, [runId, pathId, outcome.state,
           JSON.stringify(row.envelope), row.attestation, settledPartOf(pathId), JSON.stringify(part.envelope), part.attestation])).rows[0]!.outcome;
@@ -146,7 +157,8 @@ export class PostgresPathResultsRepository implements PathResultsStore {
 
   /**
    * Every path's answer so far, opened under the debate's key, each with what it settles put back from its part (a part that does not
-   * read as one is left out); empty when it keeps none or is erased.
+   * read as one is left out; items that do not read, or give another text than the one beside them, are left out alone and logged by the part's
+   * name); empty when it keeps none or is erased.
    */
   async readPathOutcomes(runId: string): Promise<ReadonlyMap<PathId, PathOutcome>> {
     const read = (await this.pool.query<{ outcomes: OutcomeRow[] | null; parts?: PartRow[] | null }>(
@@ -166,7 +178,13 @@ export class PostgresPathResultsRepository implements PathResultsStore {
         const part = settledRows.get(row.path_id);
         const kept = part === undefined ? null : decryptLeasedContentForRun<unknown>(leased, PATH_RESULT_CARRIERS.part, part.part, part.content, null);
         const settled = isObject(kept) && typeof kept.settled === "string" && kept.settled !== "" ? kept.settled : null;
-        outcomes.set(row.path_id, (settled === null || row.state === "FAILED" ? opened : { ...opened, settled }) as PathOutcome);
+        if (settled === null || row.state === "FAILED") {
+          outcomes.set(row.path_id, opened as PathOutcome);
+          continue;
+        }
+        const read = isObject(kept) && kept.settles !== undefined ? PathSettlesSchema.safeParse(kept.settles) : null;
+        const settles = read === null ? null : read.success && settledTextOf(read.data) === settled ? read.data : unreadPart(runId, settledPartOf(row.path_id));
+        outcomes.set(row.path_id, { ...opened, settled, ...(settles === null ? {} : { settles }) } as PathOutcome);
       }
       await leased.assertLive();
       return outcomes;

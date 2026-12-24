@@ -275,6 +275,15 @@ export function storyPathsPointsOfRun(authored: readonly Readonly<{ nodeId: stri
   }), disputed).points;
 }
 
+/** A path's answer so far as the story reads it: what it settled as its text, never item by item with what each rests on or what was not taken. */
+function storyOutcomeFrom({ settles: _settles, ...outcome }: PathOutcome): PathOutcome {
+  return Object.freeze({
+    ...outcome,
+    text: outcome.text === null ? null : Object.freeze({ ...outcome.text, line: withoutNodeIds(outcome.text.line), summary: withoutNodeIds(outcome.text.summary) }),
+    what_changed: outcome.what_changed.map(withoutNodeIds)
+  });
+}
+
 /**
  * Task 51: the path run's story input, with node ids cleared from what the models wrote after the debate (each path's answer so
  * far, the main answer, the gap points), as every free text here is. The paths' titles and questions were written before the
@@ -282,18 +291,7 @@ export function storyPathsPointsOfRun(authored: readonly Readonly<{ nodeId: stri
  */
 function storyPathsFrom(paths: StoryPathsInput): StoryPathsInput {
   return Object.freeze({
-    paths: Object.freeze(paths.paths.map((path) => {
-      const outcome = path.outcome;
-      return Object.freeze({
-        ...path,
-        outcome: outcome === null ? null : Object.freeze({
-          ...outcome,
-          text: outcome.text === null ? null : Object.freeze({ ...outcome.text, line: withoutNodeIds(outcome.text.line),
-            summary: withoutNodeIds(outcome.text.summary) }),
-          what_changed: outcome.what_changed.map(withoutNodeIds)
-        })
-      });
-    })),
+    paths: Object.freeze(paths.paths.map((path) => Object.freeze({ ...path, outcome: path.outcome === null ? null : storyOutcomeFrom(path.outcome) }))),
     mainAnswer: Object.freeze(paths.mainAnswer.map(withoutNodeIds)),
     mainTrust: paths.mainTrust,
     alsoRaised: Object.freeze(paths.alsoRaised.map(withoutNodeIds)),

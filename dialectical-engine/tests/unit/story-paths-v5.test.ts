@@ -41,6 +41,7 @@ import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js
 import { closingRandomBytes } from "../../apps/runner/src/investigation-close.js";
 import { buildStoryRunSnapshot, storyPathsInputOf, storyPathsPointsOfRun, type StorySnapshotSource } from "../../apps/runner/src/story-snapshot.js";
 import { fitStoryPathsToTokenLine } from "../../apps/runner/src/token-line.js";
+import { SETTLES_MEMBERS, settlingOutcomeFixture } from "../support/branchesFixture.js";
 
 const PACK = loadStoryPack(resolveStoryPackDir({ env: {}, moduleUrl: import.meta.url }));
 const SHARED = ["question_line", "main_answer", "paths", "points", "also_raised", "length"];
@@ -808,6 +809,16 @@ describe("the runner's snapshot", () => {
     const built = buildStoryRunSnapshot(source({ paths: { ...PATHS, answerAskedFor: `It rests on ${nodeId(9)}.` } }));
     expect(built.paths?.answerAskedFor).toBe("It rests on (a point).");
     expect(Object.hasOwn(buildStoryRunSnapshot(source({ paths: PATHS })).paths!, "answerAskedFor")).toBe(false);
+  });
+
+  it("the snapshot keeps what a path settled as its text alone, never its items, what they rest on or what was not taken", () => {
+    const paths = { ...PATHS, paths: PATHS.paths.map((path, at) => at === 0 ? { ...path, outcome: settlingOutcomeFixture() } : path) };
+    const built = buildStoryRunSnapshot(source({ paths }));
+    expect(built.paths!.paths[0]!.outcome!.settled).toBe("Butter: 180 g (200 g)\nYeast: 7 g (?)\nSalt: 8 g");
+    expect(built.paths!.paths[0]!.outcome).not.toHaveProperty("settles");
+    const text = JSON.stringify(built);
+    expect(text).not.toMatch(SETTLES_MEMBERS);
+    expect(text).not.toContain("settled_items");
   });
 
   it("hands the paths on with their step and fence source, node ids cleared from their texts; without paths, neither", () => {
