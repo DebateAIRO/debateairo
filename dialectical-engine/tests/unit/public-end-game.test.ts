@@ -938,6 +938,15 @@ describe("the public read merges the pieces in, and serves the page without them
     expect((await application.readPublicDebate(PUBLICATION))?.end_game).toEqual(GAME);
   });
 
+  it("which cards a row was made of is read after the rows: read before, a path that lands meanwhile would come without its cards", async () => {
+    const order: string[] = [];
+    const application = await readHarness(rows(ALL), () => ({
+      readUpdates: async () => { await new Promise((done) => setTimeout(done, 20)); order.push("rows"); return []; },
+      readCards: async () => { order.push("cards"); return { taken: new Map(), arriving: new Set<string>(), joined: new Map() }; } }));
+    expect(await application.readPublicDebate(PUBLICATION)).not.toBeNull();
+    expect(order).toEqual(["rows", "cards"]);
+  });
+
   it("rows that cannot be read, do not open, or are not pieces: the plain text, no throw, a code-only line; the debate's own mark keeps the advice line", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const other = keys();

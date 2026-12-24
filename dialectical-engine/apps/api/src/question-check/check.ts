@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { languageCheckChargeMicros } from "@debateai/budget";
 import type { PromptPacket } from "@debateai/providers";
+import type { CheckSend } from "../check-charge.js";
 import type { QuestionCheckFailureCode, QuestionCheckOutcome } from "./contract.js";
 import type { QuestionCheckAsk } from "./ask-gate.js";
 import { subjectsForAsk, type QuestionSubjects } from "./subjects.js";
@@ -123,6 +124,31 @@ export function createQuestionCheck(deps: {
       let sends = 0;
       let namedNothing = 0;
       let namedContext = 0;
+      const siteRecord = async (entry: QuestionCheckSpendEntry): Promise<void> => {
+        try {
+          await deps.spend.record(entry);
+          spendFailures = 0;
+          spendRetryAt = 0;
+        } catch (error) {
+          spendFailures++;
+          const sqlstate = typeof error === "object" && error !== null && "code" in error
+            ? String(error.code) : "";
+          if (retryingSpend || LATCH_SQLSTATES.has(sqlstate) || spendFailures >= 3)
+            spendRetryAt = startedAt.getTime() + SPEND_RETRY_MS;
+          deps.report({ event: "api.question_check.spend_unrecorded", code: "QUESTION_CHECK_SPEND_RECORD_DOWN" });
+        }
+      };
+      // With a person's bill, whose cost a call is depends on the check's end, so the calls wait for it: the person's when the text passed (as
+      // far as the vendor named its counts), else the site's. Null: the end is known, or there is no bill, and each call is the site's at once.
+      let waiting: { send: CheckSend | null; entry: QuestionCheckSpendEntry }[] | null = ask.bill === undefined ? null : [];
+      const settle = async (passed: boolean): Promise<void> => {
+        const calls = waiting ?? [];
+        waiting = null;
+        for (const { send, entry } of calls) {
+          if (passed && send !== null) await ask.bill!.count(send, () => siteRecord(entry));
+          else await siteRecord(entry);
+        }
+      };
       const deadline = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           abort.abort();
@@ -181,25 +207,10 @@ export function createQuestionCheck(deps: {
           inputTokens: packet.messages.reduce((total, message) => total + Buffer.byteLength(message.content, "utf8"), 0),
           outputTokens: MAX_OUTPUT_TOKENS
         };
-        try {
-          await deps.spend.record({
-            spendId: randomUUID(),
-            providerRef: `question-check:${to.port.providerRef}:${to.port.modelId}`,
-            chargedOn,
-            chargeMicros: languageCheckChargeMicros(usage, to.price),
-            inputTokens: usage.inputTokens,
-            outputTokens: usage.outputTokens
-          });
-          spendFailures = 0;
-          spendRetryAt = 0;
-        } catch (error) {
-          spendFailures++;
-          const sqlstate = typeof error === "object" && error !== null && "code" in error
-            ? String(error.code) : "";
-          if (retryingSpend || LATCH_SQLSTATES.has(sqlstate) || spendFailures >= 3)
-            spendRetryAt = startedAt.getTime() + SPEND_RETRY_MS;
-          deps.report({ event: "api.question_check.spend_unrecorded", code: "QUESTION_CHECK_SPEND_RECORD_DOWN" });
-        }
+        const counts = { chargeMicros: languageCheckChargeMicros(usage, to.price), inputTokens: usage.inputTokens, outputTokens: usage.outputTokens };
+        const entry: QuestionCheckSpendEntry = { spendId: randomUUID(), providerRef: `question-check:${to.port.providerRef}:${to.port.modelId}`, chargedOn, ...counts };
+        if (waiting === null) await siteRecord(entry);
+        else waiting.push({ send: completion?.usage === undefined ? null : { provider: to.port.providerRef, model: to.port.modelId, ...counts }, entry });
         const cures = failure !== null && QUESTION_CHECK_FAILURES_SENT_AGAIN.has(failure);
         return { outcome, failure, again: cures && !refused, backup: cures && !noBackup, slotsFull };
       };
@@ -265,11 +276,14 @@ export function createQuestionCheck(deps: {
         reportSecondTry(outcome.outcome !== "UNAVAILABLE" && answeredByBackup === null);
         reportBackups(outcome.outcome !== "UNAVAILABLE");
         if (outcome.outcome === "UNAVAILABLE") deps.report({ event: "api.question_check.unavailable", code: outcome.code });
+        await settle(outcome.outcome === "PASS");
         return outcome;
       } catch (error) {
         if (!abort.signal.aborted && !(error instanceof QuestionCheckFailure && error.code === "QUESTION_CHECK_DEADLINE")) throw error;
         reportSecondTry(false);
         reportBackups(false);
+        // The person's answer does not wait for what the site records of a check that ran out of time.
+        void settle(false).catch(() => undefined);
         return unavailable("QUESTION_CHECK_DEADLINE");
       } finally {
         if (timer !== undefined) clearTimeout(timer);

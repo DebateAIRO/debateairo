@@ -8,7 +8,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import { publicAddedPathRefOf, type PublicMaterial, type PublicMaterialPath, type StoryFate } from "@debateai/contract";
 import { buildInvestigationDossier } from "../../apps/runner/src/investigation-dossier.js";
 import { levelReallyChanged } from "../../apps/runner/src/path-climb.js";
-import type { PathRewriteDigPath } from "../../apps/runner/src/path-rewrite-material.js";
+import { dugPointOf, type PathRewriteDigPath } from "../../apps/runner/src/path-rewrite-material.js";
 import { addedCardPathOf, dossierFromMaterial, publicParentPathOf, publicPathBeforeOf } from "../../apps/runner/src/public-tree-sources.js";
 
 const AT = "2026-12-02T10:00:00.000Z";
@@ -53,6 +53,21 @@ describe("the path a dig on a card under the main question starts from", () => {
     // The sealed card is another card's: not this card's text, so nothing is made up (what would change the answer keeps the copy's own).
     expect(await unreadCode(startOf(publicAddedPathRefOf("more-kp08")!, { material: sealed("more-kp07", LEFT_OUT) }).parent)).toBe("PUBLIC_TREE_SOURCE_UNREAD");
     expect(await startOf("added:w", { material: sealed("o:0", "Winter storms close the pier.") }).parent).toMatchObject({ line: CHANGE });
+  });
+
+  it("several linked cards: the words of them all, a line each, as one new path that says it is of several; an allowed contribution's newer text stands instead", async () => {
+    const together: PublicMaterial = { ...MATERIAL, card: { place: "w", text: ` ${CHANGE}`, linked: [{ place: "o:0", text: "Winter storms close the pier. " }] } };
+    const both = `${CHANGE}\nWinter storms close the pier.`;
+    const parent = await startOf("added:w", { material: together }).parent;
+    expect(parent).toMatchObject({ positionRef: "added:w", line: both, newPath: true, cardsTogether: true });
+    expect(dugPointOf({ positionRef: "added:w", parent, picks: [] })).toEqual({ kind: "CARDS_TOGETHER", text: both });
+    // One card alone is as before.
+    const alone = await startOf("added:w", { material: sealed("w", CHANGE) }).parent;
+    expect(alone).not.toHaveProperty("cardsTogether");
+    expect(dugPointOf({ positionRef: "added:w", parent: alone, picks: [] })).toEqual({ kind: "WOULD_CHANGE", text: CHANGE });
+    const newer = await startOf("added:w", { material: together, newer: new Map([["added:w", { written_at: LATER, line: ADDED_LINE, summary: "S.", fate: "HELD_UP" }]]) }).parent;
+    expect(newer).toMatchObject({ line: ADDED_LINE });
+    for (const mark of ["newPath", "cardsTogether"]) expect(newer).not.toHaveProperty(mark);
   });
 
   it("without a sealed card, an objection and a path left out before Start have nothing to start from: the copy holds neither list", async () => {

@@ -6,10 +6,10 @@ import { createHmac, hkdfSync, randomBytes } from "node:crypto";
  * own parts. The key comes from a server secret every process holds, so a token given by one process, or one release, is understood by the
  * next: a page that returns after an upload is told nothing unless something changed.
  *
- *   p  a public page    d  one of the person's own debates    l  the person's own list    (c is kept for the cards' states)
+ *   p  a public page    c  which of its cards are being dug    d  one of the person's own debates    l  the person's own list
  */
 export type LiveTokenKey = Readonly<{ bytes: Uint8Array }>;
-export const LIVE_PART_KINDS = ["d", "p", "l"] as const;
+export const LIVE_PART_KINDS = ["d", "p", "c", "l"] as const;
 export type LivePartKind = (typeof LIVE_PART_KINDS)[number];
 export type LiveParts = Readonly<Partial<Record<LivePartKind, string>>>;
 

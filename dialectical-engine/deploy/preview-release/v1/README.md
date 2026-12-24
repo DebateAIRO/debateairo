@@ -5233,7 +5233,7 @@ upload says in words that results come on with it. What the operator types and r
 1. **SB3** with `ENDGAME='on'`. It prints `watched row debateShapePolicy (changed): members added [endGameAttackers],
    removed [], changed []` (SB3's text says which other members may stand among the added ones).
 2. **ENDGAMEPOLICY**, after SB3 and before SB4. It prints `results: on under the upload's version from the switch (SB13 or
-   DR6; testers per plan Free 0, Plus 2, Pro 3, Max 3, Premium 3), this release's start values; from the proposal)`. With
+   DR6; testers per plan Free 0, Plus 2, Pro 3, Max 3, Premium 3, this release's start values; from the proposal)`. With
    any other `results:` line: stop, SB3b, then SB3 again.
 3. **The check of the upload's own version,** after SB10 and before SB11: the block of SITECHECK in "The first upload with
    this change (T+1)". A debate with a result costs more, and this is the only step before the switch that asks whether
@@ -5289,6 +5289,7 @@ The points, each to be done first but for the exceptions above:
   - choosing and linking paths: `v4.pick.*`;
   - the ticked list on a new question: `v4.start.ticked.*`, `v4.start.narrowed.*`, `v4.start.ways.noRoom`;
   - several cards of a public debate, dug with one press: `v4.cards.*`;
+  - a dig on one card of a public debate, or on up to four that are linked: `v4.nest.publicQuestionNotYet`;
   - a private copy of a public debate: `v4.privateCopy.*`, `v4.home.onlyCopyDigs`;
   - why a public debate cannot be dug: `v4.public.refusal.*`;
   - a public page that follows its debate: `v4.page.changed`, `v4.page.showNow`;
@@ -5296,7 +5297,7 @@ The points, each to be done first but for the exceptions above:
   - a debate or a dig that waits or stopped: `v4.askError.aisBusyAtStart`, `v4.askError.aisBusyDig`,
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
-  - what a failed debate took of the quota: `v4.debate.failedSomeTaken`;
+  - what a failed debate took of the quota: `v4.debate.failedSomeTaken`, `v4.failed.continueCounts`;
   - taking back a debate that waits: `v4.wait.cancelledKept`, `v4.wait.cancelFailed`;
   - an answer that no AI could check: `v4.answer.uncheckedByAny`, `public.answer.uncheckedByAny`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
@@ -6592,6 +6593,7 @@ release's prestart verifies with `--database-ahead` and its proof names the file
 | SB3 | register plan and proposal, in the new release's own native-plan file; the site's numbers are the live ones, or the owner's file's where `NEWNUM` names them | up | nothing to undo (SB3b sets the plan aside) |
 | SB3b | only to run SB3 again: its plan, proposal and numbers record moved into `$S` | up | nothing to undo |
 | SB3c | only when the owner's numbers file must take numbers back from a settings version | up | the file before is in `$S` |
+| ENDGAMEPOLICY | what the upload's own settings version does with results, on or off (read-only): with `ENDGAME='on'` it must say on ("The result policy in the upload's own settings version") | up | nothing to undo (another answer than the owner's: SB3b, then SB3 again) |
 | SB4 | the release check (read-only) | up | nothing to undo |
 | SB5 | the three env files; the database-ahead file | up | nothing to undo (unused files) |
 | SB5b | only when the payment marks list changes: the list in the new release's ui file | up | nothing to undo (an unused file; the one before is in `$S`) |
@@ -6605,6 +6607,7 @@ release's prestart verifies with `--database-ahead` and its proof names the file
 | SB8 | the database-ahead pin, then the migrations (the old release keeps serving) | up | the old release serves on; WB1 once SB10 staged the new one |
 | SB9 | publish | up | WB1 (the version stays published, unused) |
 | SB10 | verify plan, first proof, launch plans, pins, instance drop-ins, stage (and the operator folder swap, when reviewed) | up | WB1 (and the folder moved back) |
+| SITECHECK | only with `ENDGAME='on'`: the check of the upload's own settings version, before SB11; it must say `verdict PASS` ("The first upload with this change (T+1)", point 4) | up | WB1 (and the folder moved back) |
 | SB11 | the new runner | up | WB1 |
 | SB12 | the new API and website, not ready | up | WB1 |
 | SB13 | the switch | up | WB2 |

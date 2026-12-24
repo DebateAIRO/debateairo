@@ -6,7 +6,9 @@ import {
 } from "./decide.js";
 import type { EldReader, EldReading } from "./eld.js";
 import { eldConfident } from "./eld-tuning.js";
+import type { CheckBill, CheckSend } from "../check-charge.js";
 import type { FastCheck, FastCheckReading } from "./fast-check.js";
+import type { FastCheckUsage } from "./transport.js";
 import { signQuestionLanguageReference, verifyQuestionLanguageChoice, type QuestionLanguageReferenceKey } from "./reference.js";
 
 /**
@@ -90,7 +92,9 @@ export class QuestionLanguageChoiceNeeded extends Error {
  * moved the decision to Next and has no whole ask yet) asks it with exactly those.
  */
 export type QuestionLanguageAsk = Pick<AskRequest, "question_line" | "site_language" | "question_language_choice">;
-export type QuestionLanguagePort = Readonly<{ decide(input: Readonly<{ ask: QuestionLanguageAsk; ownerScope: string; fastCheckAllowed: boolean }>): Promise<QuestionLanguageLock> }>;
+export type QuestionLanguagePort = Readonly<{ decide(input: Readonly<{ ask: QuestionLanguageAsk; ownerScope: string; fastCheckAllowed: boolean;
+  /** The person's quota the check's call counts on (../check-charge.ts); absent, and where the bill says no, the call is the site's. */
+  bill?: CheckBill }>): Promise<QuestionLanguageLock> }>;
 
 /**
  * The owner scope the check reference binds (Task 8) and the repeat-offer memory keys on. For a signed-in person it is
@@ -152,7 +156,7 @@ export class QuestionLanguageDecider implements QuestionLanguagePort {
     this.#memoryEntries = entries;
   }
 
-  async decide(input: Readonly<{ ask: QuestionLanguageAsk; ownerScope: string; fastCheckAllowed: boolean }>): Promise<QuestionLanguageLock> {
+  async decide(input: Parameters<QuestionLanguagePort["decide"]>[0]): Promise<QuestionLanguageLock> {
     const questionLine = input.ask.question_line;
     const choice = input.ask.question_language_choice;
     if (choice !== undefined) return this.#chosen(input.ownerScope, questionLine, choice);
@@ -176,7 +180,7 @@ export class QuestionLanguageDecider implements QuestionLanguagePort {
     }
     // L-ROUTE: only reached with a fast check on this deployment. No lock is held while it runs.
     // NV-47: the person's own count of paid checks, asked once here (the only path to #fast); spent = nothing is sent.
-    const fast = this.#budgetAllows(input.ownerScope) ? await this.#fast(fastCheck!, questionLine, site)
+    const fast = this.#budgetAllows(input.ownerScope) ? await this.#billed(fastCheck!, questionLine, site, input.bill)
       : Object.freeze({ kind: "DOWN" as const, reason: "SKIPPED_OWNER_BUDGET" as const });
     const trace = Object.freeze({ eld, fast: fastTrace(fast), contractHash: fastCheck!.contractHash });
     const offerKey = offerKeyOf(input.ownerScope, questionLine);
@@ -251,17 +255,44 @@ export class QuestionLanguageDecider implements QuestionLanguagePort {
   }
 
   /**
+   * The check, and whose cost its call is. With a person's bill each call the vendor named counts for goes to it; a call with none named, one
+   * whose price is not known (it could only be guessed), or one that ends after the check was given up, is the site's. Without a bill the transport's own recorder does it.
+   */
+  async #billed(fastCheck: FastCheck, questionLine: string, site: QuestionLanguage, bill: CheckBill | undefined): Promise<FastCheckReading> {
+    const money = fastCheck.money;
+    if (bill === undefined || money === undefined) return this.#fast(fastCheck, questionLine, site);
+    let counted: FastCheckUsage[] | null = [];
+    const reading = await this.#fast(fastCheck, questionLine, site, async (usage) => {
+      if (counted === null || usage.projected) await money.site?.(usage);
+      else counted.push(usage);
+    });
+    const calls: readonly FastCheckUsage[] = counted ?? [];
+    counted = null;
+    for (const usage of calls) {
+      const site = async (): Promise<void> => { await money.site?.(usage); };
+      let send: CheckSend | null = null;
+      try {
+        send = money.sendOf(usage);
+      } catch {
+        // no price: below
+      }
+      await (send === null ? site() : bill.count(send, site));
+    }
+    return reading;
+  }
+
+  /**
    * Never blocks: createFastCheck never throws and applies the row's limit, but any FastCheck that throws is DOWN
    * (TRANSPORT), and one still pending just past the row's limit is DOWN (TIMEOUT): the table's fallback either way.
    */
-  async #fast(fastCheck: FastCheck, questionLine: string, site: QuestionLanguage): Promise<FastCheckReading> {
+  async #fast(fastCheck: FastCheck, questionLine: string, site: QuestionLanguage, onUsage?: (usage: FastCheckUsage) => Promise<void>): Promise<FastCheckReading> {
     const rowMs = Number.isFinite(fastCheck.timeoutMs) && fastCheck.timeoutMs > 0 ? fastCheck.timeoutMs : FAST_CALL_BOUND.rowMaxMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const expired = new Promise<FastCheckReading>((resolve) => {
       timer = setTimeout(() => resolve(Object.freeze({ kind: "DOWN", reason: "TIMEOUT" })), rowMs + FAST_CALL_BOUND.marginMs);
     });
     try {
-      return await Promise.race([Promise.resolve().then(() => fastCheck.read(questionLine, site)), expired]);
+      return await Promise.race([Promise.resolve().then(() => (onUsage === undefined ? fastCheck.read(questionLine, site) : fastCheck.read(questionLine, site, onUsage))), expired]);
     } catch {
       return Object.freeze({ kind: "DOWN", reason: "TRANSPORT" });
     } finally {

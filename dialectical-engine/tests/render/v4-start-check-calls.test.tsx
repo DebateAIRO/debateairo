@@ -36,11 +36,12 @@ vi.mock("@/components/SensitiveDataConsent", () => ({
 vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
 }));
-vi.mock("@/lib/api", async () => {
+vi.mock("@/lib/api", async (importOriginal) => {
   const contractClient = new Proxy({}, { get: (_target, name) => (site.client as Record<string | symbol, unknown>)[name] });
   // The site's own wire builder over the same client.
   const { createDebate } = await import("../../apps/ui/lib/askApi.js");
-  return { COOKIE_SESSION_MARKER: "cookie", contractClient,
+  // Somebody is signed in, though this browser stand-in holds no cookie of the site's.
+  return { ...(await importOriginal<typeof import("../../apps/ui/lib/api.js")>()), holdsNoSession: () => false, COOKIE_SESSION_MARKER: "cookie", contractClient,
     createDebate: (topic: never, config: never, token: never, _client: unknown, ...rest: never[]) => createDebate(topic, config, token, contractClient as never, ...rest) };
 });
 
