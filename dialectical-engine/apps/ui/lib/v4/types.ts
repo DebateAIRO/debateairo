@@ -583,5 +583,7 @@ export type PendingDig = Readonly<{ target: DigTarget; mode: DigMode; sendsAt: n
   sharePercent?: number | null;
   /** The box "Keep this dig private" ticked on the author's map of their public debate: the dig goes on their private copy. */
   keepPrivate?: true;
+  /** The page said that this dig stays private (it holds a private dig of the author's public debate): the server never starts it publicly. */
+  staysPrivate?: true;
   /** The dig the server held because only one company's AIs can be reached, which the person chose to start anyway: sent again as it was. */
   oneCompany?: OneCompanyAsk }>;

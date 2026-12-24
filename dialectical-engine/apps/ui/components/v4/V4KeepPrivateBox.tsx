@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId } from "react";
+import Link from "next/link";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
 /** The box as a dig button's foot is given it: the page's tick for the very digs that button starts. */
@@ -32,5 +33,25 @@ export function V4KeepPrivateBox({ checked, onChange, several = false, disabled 
       </label>
       {checked ? <p className="sm t2" data-private-copy-dig-terms="">{t(catalog, several ? "v4.privateCopy.digs.terms" : "v4.privateCopy.dig.terms")}</p> : null}
     </div>
+  );
+}
+
+/**
+ * Every dig from this page stays private. `holdsPrivateDig`: because the page holds a private dig (not the page of such a dig itself);
+ * `publicHref`: the public debate, where a public dig is started (null: not known now).
+ */
+export type DigsStayPrivate = Readonly<{ holdsPrivateDig: boolean; publicHref: string | null }>;
+
+/**
+ * Under a dig button of a page that holds a private dig of its author's public debate: who will see the next one, why, and the way to the
+ * public debate. In place of the box above, which has nothing to choose here.
+ */
+export function V4OnlyYouNote({ holdsPrivateDig, publicHref, catalog }: DigsStayPrivate & Readonly<{ catalog: MessageCatalog }>) {
+  return (
+    <p className="sm t2" data-dig-only-you="">
+      {t(catalog, "v4.privateCopy.dig.onlyYou")}
+      {holdsPrivateDig ? <>{" "}{t(catalog, "v4.privateCopy.dig.fromHoldingPage")}</> : null}
+      {publicHref === null ? null : <>{" "}<Link className="link" href={publicHref}>{t(catalog, "v4.privateCopy.toPublic")}</Link></>}
+    </p>
   );
 }

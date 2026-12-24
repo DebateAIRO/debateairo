@@ -1889,6 +1889,19 @@ describe("a dig from the author's own page that holds a private dig (repair OWN-
     await close();
   }, 120_000);
 
+  it("a tab from before the upload says nothing of it (no stays_private): its digs from such a page stay private all the same", async () => {
+    const ana = await account();
+    const debate = await publishedDebate(ana, { whilePrivate: async (root, position) => { await ownDig(ana, root, position, vendors({ writeWith: "OWN-PRIVATE" })); } });
+    const { ask, close } = askSite(ana);
+    for (const plan of ["premium", "free"] as const) {
+      for (const place of [`path:${debate.position}`, "w"]) {
+        const run = await ask({ parent: { parent_run_id: debate.root, places: [place], mode: "quick" } }, { plan_tier: plan });
+        expect([await contributionOf(run), await parentInOwnInvestigation(run)], `${plan} ${place}`).toEqual([null, debate.root]);
+      }
+    }
+    await close();
+  }, 60_000);
+
   it("a page that said private never starts a public dig", async () => {
     const ana = await account();
     const debate = await publishedDebate(ana);

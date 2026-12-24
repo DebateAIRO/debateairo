@@ -1551,6 +1551,7 @@
   "v4.privateCopy.digs.terms": "These use your own quota. They go on your private copy of this debate, which only you can see. The public page does not change.",
   "v4.privateCopy.dig.cardAddsPath": "It shows on your private copy as a new path, and your copy's main answer is rewritten to take it in.",
   "v4.privateCopy.dig.onlyYou": "Only you will see this.",
+  "v4.privateCopy.dig.fromHoldingPage": "This page holds a private dig of yours, so a dig from here stays private too. To dig publicly, open the public debate.",
   "v4.privateCopy.dig.alwaysPrivate": "Digs on your private copy are always private.",
   "v4.privateCopy.refused.KEEP_PRIVATE_NEEDS_PAID_PLAN": "Keeping a dig private is for paid plans. Nothing was started.",
   "v4.privateCopy.refused.KEEP_PRIVATE_PLACE_NEWER": "This part of the debate changed after your private copy was made, so it cannot be dug on your copy. You can dig it publicly instead. Nothing was started.",

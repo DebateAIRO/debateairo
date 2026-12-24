@@ -1646,6 +1646,7 @@
   "v4.privateCopy.digs.terms": "Acestea consumă din cota dumneavoastră. Apar pe copia dumneavoastră privată a acestei dezbateri, pe care doar dumneavoastră o puteți vedea. Pagina publică nu se schimbă.",
   "v4.privateCopy.dig.cardAddsPath": "Apare pe copia dumneavoastră privată ca o cale nouă, iar răspunsul principal al copiei este rescris ca să o cuprindă.",
   "v4.privateCopy.dig.onlyYou": "Doar dumneavoastră veți vedea acest lucru.",
+  "v4.privateCopy.dig.fromHoldingPage": "Această pagină conține o aprofundare privată a dumneavoastră, așa că o aprofundare pornită de aici rămâne și ea privată. Ca să aprofundați public, deschideți dezbaterea publică.",
   "v4.privateCopy.dig.alwaysPrivate": "Aprofundările de pe copia dumneavoastră privată sunt întotdeauna private.",
   "v4.privateCopy.refused.KEEP_PRIVATE_NEEDS_PAID_PLAN": "Păstrarea privată a unei aprofundări este pentru planurile cu plată. Nu a pornit nimic.",
   "v4.privateCopy.refused.KEEP_PRIVATE_PLACE_NEWER": "Această parte a dezbaterii s-a schimbat după ce a fost făcută copia dumneavoastră privată, așa că nu poate fi aprofundată pe copie. O puteți aprofunda public. Nu a pornit nimic.",
