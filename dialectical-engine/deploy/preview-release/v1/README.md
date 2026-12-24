@@ -3629,14 +3629,27 @@ when it is not usable (not `active`, or not on this release's gate code) and the
 force seats one of its AIs:
 - the release check, `GATES_ACTIVE`: `the others active; skipped by its own switch (boot drop-in out): <gate>: <state>;
   version <v> seats none of their AIs` passes; `...; version <v> needs them: SETTINGS_GATE_UNANSWERED:<gate>` is a miss,
-  and so is `...; pin <label> first, so the check can read whether the version in force seats their AIs`;
+  and so is `...; pin <label> first, so the check can read whether the version in force seats their AIs`, unless the
+  upload's proposal answers for it before the pin (`--proposal`, SB4: `...; version <v> seats none of their AIs, and the
+  plan of <label> keeps its seats` passes);
 - a settings activation: a line `{"event":"PREVIEW_SETTINGS_GATES_SKIPPED","gates":[…],"why":…}` before the settings
   operator's line, when the operator took the version; a version that seats one of its AIs is refused
   (`SETTINGS_GATE_UNANSWERED:<gate>`);
 - the switch (forward and `--finish`): `gatesSkipped` in its result, no `GATE_<GATE>` step after the write, and the
   version it leaves in force checked live first: one that seats such a gate's AI is refused before anything is written
-  (`SETTINGS_GATE_LIVE_CHECK_FAILED`, codes `SETTINGS_GATE_UNANSWERED:<gate>`). A rollback stays strict: every gate
-  `active`. So before a rollback, run such a gate's `activate` (a gate with no key cannot spend anything).
+  (`SETTINGS_GATE_LIVE_CHECK_FAILED`, codes `SETTINGS_GATE_UNANSWERED:<gate>`);
+- the rollback (WB2, WB3): it leaves such a gate off and names it in `gatesSkipped`. Do not run the gate's `activate`
+  for a rollback. Before it touches anything it asks the release it goes back to whether the settings version it leaves
+  in force seats one of that gate's AIs. When it refuses with one of these reasons, nothing was changed:
+  - `ROLLBACK_NEEDS_GATE` (with the `gates` and the `version`): it does. Switching the gate on again is the owner's
+    decision: ask;
+  - `SETTINGS_GATES_NEEDED_UNREAD`: the answer could not be read, for example because the database did not answer for a
+    moment. Run WB2 once more; the same reason again: ask;
+  - `ROLLBACK_PRECONDITION_FAILED`, `gates`: another gate is not `active`. The tools of a release older than this one
+    give this same reason for the switched-off gate too: ask, and do not `activate` it.
+
+  The rollback does not check the Perplexity gate (web search), and neither do the live release's tools: it is not on
+  their list of gates. Read its state with MAIN-SITE.md's GATESTATE (6.2).
 A gate whose boot drop-in is in place is checked fully, as every other gate is.
 
 **At SB4.** SB4 runs the running release's tools. After a piece 1 the gates' folders and GOs differ from what the last
@@ -4453,7 +4466,7 @@ goes on without Luna, and Luna comes later, with a settings version of its own o
    platform.openai.com, the owner deletes the key (README-openai.md, "A new key", says where). With its drop-in out and no
    settings version seating `gpt-6-luna`, the release check, a settings activation and the switch leave the OpenAI gate
    out ("A gate with a switch of its own", in the Amazon section), and GATES4, GATEREADY and GATELIVE do too. A rollback
-   still asks every gate to be `active`: before one, run the OpenAI gate's `activate` (with no key it cannot spend).
+   leaves it out too, as long as the version it goes back to seats none of its AIs: do not run its `activate` for one.
 2. **LINEUPOPENAI with `WITHOUT_LUNA='yes'`**: `$ART/line-up.json` is the active line-up with NanoGPT's Luna taken out of
    both lists and the thinking table, and no Luna seated. The step checks it with this release's rules: each list keeps
    two makers (`previewRostersHonourMakerRule`, read by `parsePreviewLineUp`) and two models or more. SB3 and the
@@ -4513,8 +4526,10 @@ installed, redeployed, restarted or activated. So:
 **The way back.** The OpenAI gate can stay, `active` or stopped (its own `stop`). An older release's files never name
 its socket or its row, so it is simply not asked. After piece 1 the gates keep this release's code, so the release
 before's settings activations are refused until the next upload of this code (`SETTINGS_GATE_HELPER_DIFFERS`), as after
-any piece 1. A way back seats NanoGPT's Luna again (the old release's settings version): do not run NANOGPT_OFF then, or
-run that gate's `activate` again.
+any piece 1. On the upload that brings the OpenAI gate, a way back seats NanoGPT's Luna again (the old release's settings
+version): do not run NANOGPT_OFF after it; if it already ran, ask. On every later upload the NanoGPT gate was off already
+while the old release was live: it stays off, and nobody runs its `activate` for a way back. WB2 asks the old release
+itself whether it needs that gate, and refuses if it does ("A gate with a switch of its own", in the Amazon section).
 
 ### Taking the NanoGPT gate out of use
 
@@ -4572,8 +4587,8 @@ archive folder, `systemctl daemon-reload`, enable and start the two timers, then
 version in force seats its model, so the tools leave it out ("A gate with a switch of its own", in the Amazon section):
 the release check (`skipped by its own switch (boot drop-in out): nanogpt: halted; version <v> seats none of their AIs`),
 a settings activation and the next upload's switch; GATES4, GATEREADY, GATELIVE and `gatesok` (PWOFF1, OPENCHECK) too.
-A rollback still asks every gate to be `active`: before one, run the NanoGPT gate's `activate` (no version seats it, so it
-takes no call). A settings version that seats NanoGPT's Luna again is refused
+A rollback leaves it off too, as long as the version it goes back to does not seat its model: do not run its `activate`
+for one. A settings version that seats NanoGPT's Luna again is refused
 (`SETTINGS_GATE_UNANSWERED:nanogpt`, and this release's line-up rules refuse it anyway). Its address and socket stay in the
 release's files: the register still lists its reference.
 
@@ -5188,9 +5203,11 @@ The points, each to be done first:
     `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
     `v4.failure.oneCompanyAtPickup`, `v4.digFailed.reason.oneCompanyAtPickup`;
   - choosing and linking paths: `v4.pick.*`;
+  - the ticked list on a new question: `v4.start.ticked.*`, `v4.start.narrowed.*`, `v4.start.ways.noRoom`;
   - several cards of a public debate, dug with one press: `v4.cards.*`;
   - a private copy of a public debate: `v4.privateCopy.*`, `v4.home.onlyCopyDigs`;
   - why a public debate cannot be dug: `v4.public.refusal.*`;
+  - signing in again in the page: `v4.signInAgain.*`;
   - a debate or a dig that waits or stopped: `v4.askError.aisBusyAtStart`, `v4.askError.aisBusyDig`,
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
@@ -7168,6 +7185,32 @@ switch's settings step, read-only: before SB10 pins the new release it only name
 `N1_BASELINE` fails with `set the N-1 baseline first` when the PR of the last upload's N-1 step (TB10 after T, SB13c
 after a side-by-side upload) is not in `REV`: merge it into dev, take a `REV` after it, and start again from SB1.
 
+**While a gate is switched off** (a gate with a switch of its own: NANOGPT_OFF, OPENAI_OFF), the running release's check
+prints `BAD GATES_ACTIVE: skipped by its own switch (boot drop-in out): <gate>: <state>; pin <label> first, …`: the new
+release is pinned only at SB10 (at DR5 on the drained path), so that tool cannot say which version it will run. SB4 then
+asks once more by itself, read-only, with the new release's own copy of the check and SB3's proposal, and prints a second
+line. It asks the running release whether the settings version in force seats one of that gate's AIs, and reads in the
+proposal that the new version is made from that one and keeps every seat (the line-up and the four answer and story
+seats). Do not `activate` the gate to make the check pass.
+- `OK  GATES_ACTIVE, asked with the plan of this upload: the others active; …; version <v> seats none of their AIs,
+  and the plan of <label> keeps its seats`: SB4 does not count the first line, and goes on as it would without it. The same
+  answer says that the running release does without the gate, for a way back (WB2 asks it again before it touches
+  anything).
+- `BAD GATES_ACTIVE, asked with the plan of this upload: …`: the line says why, and SB4 stops on `GATES_ACTIVE`: no yes; ask.
+  `the plan changes which AIs can be seated` comes on an upload with a new line-up or new seats: SB4 cannot say more
+  before the pin then, and going on is the owner's decision.
+  `SETTINGS_GATES_NEEDED_UNREAD` means that the answer could not be read, for example because the database did not answer
+  for a moment: run SB4 once more; the same reason again: ask.
+
+Asking leaves one small file on the server for each run,
+`/opt/debateai-v3-preview/artifacts/lifecycle-current-<old label>/settings-rollback-<UTC>-seatable-env.json`: the gates'
+socket addresses, the scope's name and the names of the running release's AI models. It holds no key: the site itself does
+not start with anything else in that setting. It is root's, and the database account's group may read it (0640), because
+the question runs as that account.
+
+Neither line opens the way by itself: the switch asks once more, about the version it leaves in force, before it writes
+anything (SB13, DR6: `gatesSkipped` in its result).
+
 Two checks may need the owner first, and then a second run with their answer filled in at the top:
 - `GATE_ROWS_N1` fails with `no snapshot of the switch: review <sha256>` (the first upload after T: T was seeded, never
   switched to) or `changed since the switch: review <sha256>`. The owner checks the gate files (GATES2, A10's check, and
@@ -7232,7 +7275,7 @@ name is `NO_MAINTENANCE` and its detail is `reboot required`, the line ends with
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# SB4: the release check. SIDE_BY_SIDE goes on, and so does NOT_READY whose only BAD check is the restart flag, with REBOOT='later'; DRAINED_PATH and every other NOT_READY stop here.
+# SB4: the release check. SIDE_BY_SIDE goes on, and so does NOT_READY whose only BAD checks are the restart flag, with REBOOT='later', and a switched-off gate this upload does without; DRAINED_PATH and every other NOT_READY stop here.
 GRR=''                                                    # the digest GATE_ROWS_N1 printed, once the owner reviewed those gate files; else empty
 LIFE=''                                                   # yes, once the owner reviewed the LIFECYCLE_FILES change; else empty
 REBOOT=''                                                 # later, once the owner chose to go on with the restart a system update still wants; else empty
@@ -7264,7 +7307,15 @@ jq -r '.checks[] | select(.name == "LIFECYCLE_FILES") | .detail' <<<"$OUT" > "$S
 # NO_MAINTENANCE with Ubuntu's restart flag alone: with REBOOT=later the owner goes on with the restart owed, so it is not counted.
 NM=$(jq -r '.checks[] | select(.name == "NO_MAINTENANCE" and (.ok | not)) | .detail' <<<"$OUT")
 SKIP=''; if [ "$NM" = 'reboot required' ] && [ "$REBOOT" = later ]; then SKIP=NO_MAINTENANCE; echo "NO_MAINTENANCE: reboot required is not counted (REBOOT=later: the owner goes on with the restart still owed)"; fi
-OTHER=$(jq -r --arg skip "$SKIP" '[.checks[] | select(.ok | not) | .name | select(. != "N1_HEADERS" and . != $skip)] | join(" ")' <<<"$OUT")
+# GATES_ACTIVE only because a switched-off gate cannot be judged before the pin: the new release's own copy of the check asks once more, with SB3's proposal (read-only).
+SKIPG=''; GA=$(jq -r '.checks[] | select(.name == "GATES_ACTIVE" and (.ok | not)) | .detail' <<<"$OUT")
+case "$GA" in 'skipped by its own switch (boot drop-in out): '*"; pin $LABEL first, "*)
+  GO2=$(L=$CAPI/dialectical-engine/deploy/preview-lifecycle/v1; lc release-check.mjs check --label "$LABEL" --older-manifest "$OART/candidate-api-source.json" --newer-manifest "$ART/candidate-api-source.json" --proposal "$ART/register-proposal.json" 2>&1) || true
+  GL=$(jq -r 'if .event == "PREVIEW_RELEASE_CHECK" then (.checks[] | select(.name == "GATES_ACTIVE") | "\(if .ok then "OK " else "BAD" end) GATES_ACTIVE, asked with the plan of this upload: \(.detail)") else "BAD GATES_ACTIVE, asked with the plan of this upload: \(tostring)" end' <<<"$GO2" 2>/dev/null) || GL=''
+  [ -n "$GL" ] || GL="BAD GATES_ACTIVE, asked with the plan of this upload: no answer: $GO2"
+  echo "$GL"; case "$GL" in 'OK  GATES_ACTIVE, '*"seats none of their AIs, and the plan of $LABEL keeps its seats") SKIPG=GATES_ACTIVE;; esac;;
+esac
+OTHER=$(jq -r --arg skip "$SKIP" --arg skipg "$SKIPG" '[.checks[] | select(.ok | not) | .name | select(. != "N1_HEADERS" and . != $skip and . != $skipg)] | join(" ")' <<<"$OUT")
 # What the stop line says after the BAD checks. The sentence on the restart comes only when every other BAD check waits for GRR or LIFE, so a real stop never reads as a choice; with it, the line no longer says to stop and ask.
 WAIT='on the first run GATE_ROWS_N1 and LIFECYCLE_FILES wait for GRR and LIFE (above); anything else: stop and ask'
 if [ "$NM" = 'reboot required' ] && [ -z "$SKIP" ] && [ -z "$(tr ' ' '\n' <<<"$OTHER" | grep -vxE 'NO_MAINTENANCE|GATE_ROWS_N1|LIFECYCLE_FILES' || true)" ]; then
@@ -8603,7 +8654,8 @@ unfinished: nothing to undo; new questions start again by themselves once it end
 
 **WB2: after the switch.** `rollback --to <old> --from <new>` turns off the old release's stale backstop and check
 timers, stages it again, starts its runner first (in database-ahead mode, from its lock pin), then its API and its
-website (503 with only `NOT_CURRENT`), and switches with the roles reversed. The new runner keeps finishing the debates
+website (503 with only `NOT_CURRENT`), and switches with the roles reversed. A spending gate that is switched off stays
+off ("A gate with a switch of its own"). The new runner keeps finishing the debates
 it already started (O1); it retires by itself like any old release. From the release that builds results, do
 "After SB13, in this order" first: while a debate that builds a result is unfinished, the old API cannot read its cost
 record and refuses every new question until it ends.

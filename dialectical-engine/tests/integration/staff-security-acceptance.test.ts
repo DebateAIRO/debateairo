@@ -1,5 +1,6 @@
 import { readdir } from 'node:fs/promises';
 import { randomBytes, randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPool, migrate, PostgresStaffPrerequisiteProducer, prepareLeasedContentEncryptionForRun, type Pool, type StaffPrerequisiteInput } from '@debateai/db';
 import { SplitLifecycleProjection } from '@debateai/battery';
@@ -7,6 +8,7 @@ import { ownerCandidate } from '../support/ownerRecoveryFixtures.js';
 import { digest } from '../support/staffWebAuthnFixtures.js';
 import { startTestDatabase, type TestDatabase } from '../support/testDatabase.js';
 import { withLiveAuthorityCheckLimit } from '../support/authority-check-limit.js';
+import { wholeChainLimit } from '../support/whole-chain-limit.js';
 let database: TestDatabase, runtime: Pool;
 const audit = {hashSourceIp: async () => '1'.repeat(64), hashUserAgent: async () => '2'.repeat(64)};
 const pause = (ms:number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -24,11 +26,20 @@ async function noRetainedQuery(pattern:string):Promise<void> {
  }
  throw new Error('PRIVATE_QUERY_RETAINED_AFTER_ABORT');
 }
+/** The run's lock is free again. A cancelled reader's query ends first and its connection just after, and the lock goes with the connection. */
+async function lockGivenBack(client:PoolClient,runId:string):Promise<void>{
+ for(let i=0;i<150;i++){
+  const row=(await client.query("SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS acquired",['debateai:run-content-lease:v1:'+runId])).rows[0];
+  if(row?.acquired===true){await client.query("SELECT pg_advisory_unlock(hashtextextended($1,0))",['debateai:run-content-lease:v1:'+runId]);return;}
+  await pause(5);
+ }
+ throw new Error('CONTENT_LEASE_LOCK_RETAINED_AFTER_ABORT');
+}
 beforeAll(async()=>{
  database=await startTestDatabase();await migrate(database.pool);
  await database.pool.query("CREATE ROLE task9_acceptance_runtime LOGIN PASSWORD 'task9-disposable-only' IN ROLE debateai_runtime,debateai_billing_runtime");
  const url=new URL(database.connectionString);url.username='task9_acceptance_runtime';url.password='task9-disposable-only';runtime=createPool(url.toString());
-});
+},wholeChainLimit());
 afterAll(async()=>{await runtime?.end();await database?.stop();});
 describe('actual private PostgreSQL activation and cancellation acceptance',()=>{
  it('projects only the independent installation receipt and preserves inherited legacy machine rights',async()=>{
@@ -71,8 +82,7 @@ describe('actual private PostgreSQL activation and cancellation acceptance',()=>
    pending=prepareLeasedContentEncryptionForRun(runtime,runId,controller.signal).then(async value=>{await value.close();return 'completed';},()=> 'cancelled');
    await blocked('%core.run%');controller.abort();expect(await Promise.race([pending,pause(200).then(()=> 'pending')])).toBe('cancelled');
    await noRetainedQuery('%core.run%');
-   const acquired=(await barrier.query("SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS acquired",['debateai:run-content-lease:v1:'+runId])).rows[0].acquired;expect(acquired).toBe(true);
-   await barrier.query("SELECT pg_advisory_unlock(hashtextextended($1,0))",['debateai:run-content-lease:v1:'+runId]);
+   await lockGivenBack(barrier,runId);
   }finally{controller.abort();await barrier.query('ROLLBACK');barrier.release();await pending;}
  });
 });
@@ -112,7 +122,7 @@ it('bounds a held content table wait and releases its advisory lock when cancell
  try{
   await barrier.query('BEGIN');await barrier.query('LOCK TABLE core.run IN ACCESS EXCLUSIVE MODE');
   pending=prepareLeasedContentEncryptionForRun(runtime,runId,controller.signal).then(async lease=>{await lease.close();return 'completed';},()=> 'cancelled');await blocked('%core.run%');controller.abort();expect(await pending).toBe('cancelled');await noRetainedQuery('%core.run%');
-  expect((await barrier.query('SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS acquired',['debateai:run-content-lease:v1:'+runId])).rows[0].acquired).toBe(true);await barrier.query('SELECT pg_advisory_unlock(hashtextextended($1,0))',['debateai:run-content-lease:v1:'+runId]);
+  await lockGivenBack(barrier,runId);
  }finally{controller.abort();await barrier.query('ROLLBACK');barrier.release();await pending;transport.mockRestore();}
 });
 it('bounds a held prerequisite advisory wait when cancellation transport fails and retains ordinary token lineage',async()=>{

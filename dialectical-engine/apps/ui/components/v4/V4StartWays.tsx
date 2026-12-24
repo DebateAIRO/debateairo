@@ -5,7 +5,6 @@ import type { StartCard } from "@debateai/contract";
 import { I, Tile } from "@/components/ui/kit";
 import { t } from "@/lib/i18n/translate";
 import type { PathPlan, PathPlanAction, PathPlanRefusal } from "@/lib/v4/pathPlan";
-import type { StartFullRequest } from "./V4StartCard";
 import { plusWords } from "./V4StartMore";
 import type { StartPlanProps } from "./V4StartRow";
 
@@ -13,24 +12,24 @@ import type { StartPlanProps } from "./V4StartRow";
  * V4 start step, Task 74 (read-d3, choose-d2, choose-f7; spec 2026-11-03 §2 item 4; row D §4): "Another way to see it", the
  * 2-3 cards between the questions and the paths, each a different way to read the question, picked in the merge (no AI call
  * of its own). A card says what kind of surprise it is and the AI's sentence, then:
- *  - [Add to path N, no extra path] [Add as its own path] when it fits a path on the list, else [+ Look into this];
- *    once on the list, "Added to path N ✓" or "Added as a path ✓" (Undo brings the buttons back). On a full list it is never
- *    a dead end (choose-f7): the card's full-list choice opens under it;
+ *  - [+ Look into this]: the card's path is a row of the ticked list, ticked while the person's plan has room; without room the
+ *    row is there unticked, and the card says what to do. Once ticked, "Added as a path ✓", or "Added to path N ✓" when the
+ *    person linked it to others (they link it themselves; nothing here joins it to a path);
  *  - [Make this my question] when the card has a question of its own: the card's question takes the place of the person's
- *    words in the box, their words are kept as a path, and Undo puts them back; then "Your question is now this one. Your
- *    earlier question is kept as path N."
+ *    words in the box, their words are kept as the first path, and Undo puts them back; then "Your question is now this one.
+ *    Your earlier question is kept as path N."
  * The cards sit side by side and snap as they scroll; on a phone each takes most of the row (the CSS).
  * Every change goes through `dispatch`; nothing here fetches, stores or keeps anything in the browser.
  */
 
-export type V4StartWaysProps = StartPlanProps & Readonly<{
+export type V4StartWaysProps = Pick<StartPlanProps, "plan" | "catalog" | "narrow" | "dispatch" | "onRefusal"> & Readonly<{
+  /** The most paths the person's plan allows. */
+  max: number;
   /**
    * "Make this my question" (the card sends it with the line the check read, and the page then puts the card's question in
    * the box); its refusal, or null. Null: not offered.
    */
   onMakeMyQuestion: ((cardId: string) => PathPlanRefusal | null) | null;
-  /** The card's full-list choice; without it a full list's refusal goes to onRefusal. */
-  fullChoice?(request: StartFullRequest): ReactNode;
 }>;
 
 /**
@@ -62,17 +61,15 @@ function keptQuestionAt(plan: PathPlan): number | null {
 
 /** "Another way to see it"; null without cards. */
 export function V4StartWays(props: V4StartWaysProps) {
-  const { plan, catalog, dispatch, onRefusal } = props;
+  const { plan, catalog, max, dispatch, onRefusal } = props;
   const titleId = useId();
-  /** The card whose full-list choice shows, and the card whose question found no room. */
-  const [full, setFull] = useState<string | null>(null);
-  const [noRoom, setNoRoom] = useState<string | null>(null);
+  /** The card whose path, or whose question, found no room. */
+  const [full, setFull] = useState<Readonly<{ cardId: string; what: "PATH" | "QUESTION" }> | null>(null);
   const addedLines = useRef(new Map<string, HTMLElement>());
   const focusAdded = useRef<string | null>(null);
-  /** Keyboard audit 2026-11-12 (V4A-7, V4A-8): the swapped lines, the card to focus one of, and the button that opened a full-list choice. */
+  /** Keyboard audit 2026-11-12 (V4A-7): the swapped lines, and the card to focus one of. */
   const swappedLines = useRef(new Map<string, HTMLElement>());
   const focusSwapped = useRef<string | null>(null);
-  const fullFrom = useRef<HTMLElement | null>(null);
 
   // Once a card is on the list, its pressed button is gone: focus goes to the line that says where it went. The same after
   // "Make this my question": the button goes, and focus goes to the line that says the question is now this one.
@@ -87,46 +84,31 @@ export function V4StartWays(props: V4StartWaysProps) {
 
   if (plan.cards.length === 0) return null;
 
-  const use = (card: StartCard, intoPathKey: string | null, from: HTMLElement): void => {
-    const action: PathPlanAction = { type: "USE_CARD", cardId: card.card_id, intoPathKey };
-    setNoRoom(null);
+  const use = (card: StartCard): void => {
+    const action: PathPlanAction = { type: "USE_CARD", cardId: card.card_id, intoPathKey: null, max };
+    setFull(null);
     const refusal = dispatch(action);
-    if (refusal === null) {
-      setFull(null);
-      focusAdded.current = card.card_id;
-    } else if (refusal === "PATHS_FULL" && props.fullChoice !== undefined) {
-      fullFrom.current = from;
-      setFull(card.card_id);
-    } else {
-      onRefusal(refusal, action);
-    }
+    if (refusal === null) focusAdded.current = card.card_id;
+    else if (refusal === "PATHS_FULL") setFull({ cardId: card.card_id, what: "PATH" });
+    else onRefusal(refusal, action);
   };
   const makeMine = (card: StartCard): void => {
     if (props.onMakeMyQuestion === null) return;
-    setFull(null);
     const refusal = props.onMakeMyQuestion(card.card_id);
-    setNoRoom(refusal === "PATHS_FULL" ? card.card_id : null);
+    setFull(refusal === "PATHS_FULL" ? { cardId: card.card_id, what: "QUESTION" } : null);
     if (refusal === null) focusSwapped.current = card.card_id;
   };
-  const listFull = plan.paths.length >= plan.width;
+  const listFull = plan.paths.length >= max;
   const keptAt = keptQuestionAt(plan);
 
   const way = (card: StartCard): ReactNode => {
     const kind = t(catalog, `v4.start.ways.kind.${card.kind}`);
     const listed = cardOnList(plan, card.card_id);
-    const fitsAt = card.fits_path_ref === null ? -1 : plan.paths.findIndex((path) => path.key === card.fits_path_ref);
     const swapped = plan.questionSwap?.cardId === card.card_id;
     const offerMine = card.as_question !== null && !swapped && props.onMakeMyQuestion !== null;
     const buttons: ReactNode[] = [];
-    if (listed === null && fitsAt >= 0) {
-      buttons.push(
-        <button key="into" type="button" className="btn out sm" onClick={(event) => use(card, card.fits_path_ref, event.currentTarget)}>
-          {t(catalog, "v4.start.ways.addTo", { n: fitsAt + 1 })}
-        </button>,
-        <button key="own" type="button" className="btn out sm" onClick={(event) => use(card, null, event.currentTarget)}>{t(catalog, "v4.start.ways.addAsPath")}</button>
-      );
-    } else if (listed === null) {
-      buttons.push(<button key="look" type="button" className="btn out sm" onClick={(event) => use(card, null, event.currentTarget)}><I.plus />{plusWords(t(catalog, "v4.start.lookInto"))}</button>);
+    if (listed === null) {
+      buttons.push(<button key="look" type="button" className="btn out sm" onClick={() => use(card)}><I.plus />{plusWords(t(catalog, "v4.start.lookInto"))}</button>);
     }
     if (offerMine) {
       buttons.push(<button key="mine" type="button" className="btn out sm" onClick={() => makeMine(card)}>{t(catalog, "v4.start.ways.makeMine")}</button>);
@@ -156,20 +138,12 @@ export function V4StartWays(props: V4StartWaysProps) {
           </p>
         ) : null}
         {buttons.length === 0 ? null : <div className="row g8 a4StartWayActions">{buttons}</div>}
-        {noRoom === card.card_id && !swapped ? <p className="sm t2 a4StartWayNoRoom" role="status">{t(catalog, "v4.start.ways.noRoom")}</p> : null}
-        {full === card.card_id && listed === null && listFull && props.fullChoice !== undefined ? props.fullChoice({
-          make: (target) => ({ type: "USE_CARD", cardId: card.card_id, ...target }),
-          listed: (after) => cardOnList(after, card.card_id) !== null,
-          onDone: () => {
-            setFull(null);
-            focusAdded.current = card.card_id;
-          },
-          onCancel: () => {
-            setFull(null);
-            // Keyboard audit 2026-11-12 (V4A-8): Cancel goes with the choice; focus goes back to the button that opened it.
-            if (fullFrom.current?.isConnected === true) fullFrom.current.focus();
-          }
-        }) : null}
+        {listFull && full?.cardId === card.card_id && (full.what === "PATH" ? listed === null : !swapped) ? (
+          <p className="sm t2 a4StartWayNoRoom" role="status">
+            {full.what === "QUESTION" ? t(catalog, "v4.start.ways.noRoom")
+              : t(catalog, "v4.pick.full", { max, ticked: plan.paths.length, title: card.new_path.title })}
+          </p>
+        ) : null}
         </div>
       </li>
     );

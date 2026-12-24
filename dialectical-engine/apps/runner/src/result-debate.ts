@@ -50,6 +50,19 @@ export function digEndGameOfAskContract(askContract: unknown): DigEndGameMark | 
   return (version === null || typeof version === "string") && (ref === null || typeof ref === "string") ? Object.freeze({ version, ref }) : null;
 }
 
+/**
+ * Beside that mark, whether the dig goes on a public page (its own, or a private copy of one): submit's word, from what Start admitted. The
+ * run cannot tell by itself, since the page joins it a moment after it starts.
+ */
+export const DIG_ON_PAGE_ASK_CONTRACT_MEMBER = "dig_on_page";
+
+/** That word: null on a run that is no dig, and on one stored without it (before this member) or with another value. */
+export function digOnPageOfAskContract(askContract: unknown): boolean | null {
+  if (!digRunOfAskContract(askContract)) return null;
+  const said = (askContract as Readonly<Record<string, unknown>>)[DIG_ON_PAGE_ASK_CONTRACT_MEMBER];
+  return typeof said === "boolean" ? said : null;
+}
+
 /** What a run works for: FIRST writes the person's answer (a result debate); DIG is a dig in a debate that has one. */
 export type AnswerRole = "FIRST" | "DIG";
 /** The role and what the person wants of the answer, as they put it. */
@@ -76,8 +89,11 @@ const PUBLIC_PAGE_PAUSE_MS = 3_000;
 
 /**
  * WHICH ROLE A RUN HAS IN THE PERSON'S ANSWER, read once per run from what is stored, or null: a run that argues, judges and reads as before.
- * FIRST is exactly `resultDebateOf`. DIG is a dig whose stored ask holds the mark; what is wanted is the brief of its own stored lines (a
- * private dig holds its parent's), else the wish of the public page it was started on.
+ * FIRST is exactly `resultDebateOf`. DIG is a dig whose stored ask holds the mark. What is wanted: of a dig on no page, the brief of its own
+ * stored lines (its parent's, copied), and nothing is looked for or waited for; of a dig that goes on a public page (`dig_on_page`), the wish of
+ * that page alone. Its own lines never count there (Ruling 137): the author's may hold the sentence staff took off the page, and a visitor's were
+ * read by no check. A dig stored without that word (before it was written) has no role: which of the two it is cannot be told, and every copy of
+ * it answers alike.
  *
  * That page joins the run a moment after the run starts, so a dig waits for it in place (Ruling 123), until `DIG_PAGE_WAIT_MS` after
  * `startedAt`: a refusal would use up the debate's one automatic retry. After it, and for a page without a wish, the dig runs as before, with
@@ -102,7 +118,16 @@ export async function answerRoleOfRun(input: Readonly<{ pathsSource: StartPathsS
     return brief === null ? null : Object.freeze({ role: "FIRST", wanted: brief });
   }
   if (digEndGameOfAskContract(askContract) === null) return null;
-  if (brief !== null) return Object.freeze({ role: "DIG", wanted: brief });
+  const onPage = digOnPageOfAskContract(askContract);
+  if (onPage === null) {
+    input.log("DIG_END_GAME_PAGE_UNSAID", {});
+    return null;
+  }
+  if (!onPage) {
+    if (brief !== null) return Object.freeze({ role: "DIG", wanted: brief });
+    input.log("DIG_END_GAME_WITHOUT_WISH", {});
+    return null;
+  }
   const until = input.startedAt + DIG_PAGE_WAIT_MS;
   for (;;) {
     let unread = false;

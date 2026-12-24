@@ -34,7 +34,7 @@ import { RUN_STOP_CODES_NOT_OURS } from "../../apps/api/src/failed-tasks.js";
 import { PostgresLiveMarksRepository } from "../../apps/api/src/live/marks.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { purposeLinesOf } from "../../apps/runner/src/path-rewrite-sources.js";
-import { digEndGameOfAskContract } from "../../apps/runner/src/result-debate.js";
+import { digEndGameOfAskContract, digOnPageOfAskContract } from "../../apps/runner/src/result-debate.js";
 import { postgresRunnerRetirementStore } from "../../apps/runner/src/runner-retirement.js";
 import { PostgresHeldCopyRepository } from "../../packages/db/src/held-copy.js";
 import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
@@ -417,7 +417,7 @@ describe("0279: work that waits through an upload starts in the new release on t
     if (contentCipherFor(runner) === undefined) configureContentEncryption(runner, contentCipherFor(database.pool)!);
     const askOf = async (run: string) => (await new RunRepository(runner).readStoredAsk(run))!.askContract;
     const before = await askOf(marked);
-    expect(before).toMatchObject({ dig_run: true, dig_end_game: { version: null, ref: null } });
+    expect(before).toMatchObject({ dig_run: true, dig_end_game: { version: null, ref: null }, dig_on_page: false });
     expect(await askOf(other)).toMatchObject({ dig_run: true });
     expect(await askOf(other)).not.toHaveProperty("dig_end_game");
     await switchTo(NEW, OLD);
@@ -430,6 +430,7 @@ describe("0279: work that waits through an upload starts in the new release on t
     expect(await releaseNow(marked)).toBe(NEW);
     expect(await askOf(marked)).toEqual(before);
     expect(digEndGameOfAskContract(await askOf(marked))).toEqual({ version: null, ref: null });
+    expect(digOnPageOfAskContract(await askOf(marked))).toBe(false);
   }, 300_000);
 
   it("without an upload the same dig writes the same about itself, so a hand-over charges and counts nothing more", async () => {

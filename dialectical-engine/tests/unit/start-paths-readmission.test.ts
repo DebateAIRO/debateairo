@@ -568,7 +568,11 @@ describe("the waker re-admits a path debate with its paths and lines (Task 39)",
     const dig = { ...stored().askContract, dig_run: true };
     for (const mark of [{ version: null, ref: null }, { version: "first", ref: "N5" }]) {
       for (const policy of [POLICY_END_GAME, POLICY_OFF]) {
+        for (const onPage of [true, false]) {
+          expect((await wokenAskOf({ ...dig, dig_end_game: mark, dig_on_page: onPage }, policy)).dig_on_page).toBe(onPage);
+        }
         const woken = await wokenAskOf({ ...dig, dig_end_game: mark }, policy);
+        expect(woken).not.toHaveProperty("dig_on_page");
         expect(woken.dig_run).toBe(true);
         expect(woken.dig_end_game).toEqual(mark);
       }

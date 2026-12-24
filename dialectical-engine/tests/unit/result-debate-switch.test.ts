@@ -114,8 +114,8 @@ describe("a dig never becomes a result debate (review of Task 5): the run's own 
     expect(DIG_RUN_ASK_CONTRACT_MEMBER).toBe("dig_run");
     // Both ways submit writes a run (the direct path and the room) spread the mark beside the carry-on member.
     expect(API.split("...digAskContractMember(")).toHaveLength(3);
-    expect(API).toContain("...digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, policy: shapePolicy })\n          },");
-    expect(API).toContain("...digAskContractMember(runAsk, { rootHasEndGame: rootResult === true, policy: settings.debateShapePolicy ?? null })\n            },");
+    expect(API).toContain("...digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, onPage: admitted?.onPage === true, policy: shapePolicy })\n          },");
+    expect(API).toContain("...digAskContractMember(runAsk, { rootHasEndGame: rootResult === true, onPage: onPage === true, policy: settings.debateShapePolicy ?? null })\n            },");
   });
 
   it("a dig of a debate with an end game is marked for it too, only while the version it starts under writes end games", () => {
@@ -124,15 +124,18 @@ describe("a dig never becomes a result debate (review of Task 5): the run's own 
     const ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues(), endGameAttackers: END_GAME_ATTACKERS_START };
     const today = { dig_run: true };
     for (const one of [dig, publicDig]) {
-      expect(digAskContractMember(one, { rootHasEndGame: true, policy: ON })).toEqual({ ...today, dig_end_game: { version: null, ref: null } });
+      // Whether it goes on a page is the route's word, never the ask's form: the author's own map names a private parent for a public page.
+      for (const onPage of [true, false]) {
+        expect(digAskContractMember(one, { rootHasEndGame: true, onPage, policy: ON })).toEqual({ ...today, dig_end_game: { version: null, ref: null }, dig_on_page: onPage });
+      }
       // A judgement debate's dig, one of a debate that fell back on the ordinary answer, or a read that failed: no end game is known.
-      expect(digAskContractMember(one, { rootHasEndGame: false, policy: ON })).toEqual(today);
+      expect(digAskContractMember(one, { rootHasEndGame: false, onPage: true, policy: ON })).toEqual(today);
       // The owner's switch off, a version from before end games, and no version's policy at all.
       for (const policy of [{ ...ON, endGame: false } as DebateShapePolicy, debateShapePolicyStartValues(), null]) {
-        expect(digAskContractMember(one, { rootHasEndGame: true, policy })).toEqual(today);
+        expect(digAskContractMember(one, { rootHasEndGame: true, onPage: true, policy })).toEqual(today);
       }
     }
-    expect(digAskContractMember({}, { rootHasEndGame: true, policy: ON })).toEqual({});
+    expect(digAskContractMember({}, { rootHasEndGame: true, onPage: true, policy: ON })).toEqual({});
   });
 
   it("a re-admitted dig keeps its mark; a re-admitted first debate gets none", () => {

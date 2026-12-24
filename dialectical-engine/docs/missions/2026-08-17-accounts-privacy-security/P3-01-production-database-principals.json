@@ -4743,6 +4743,32 @@
       ]
     },
     {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0282_right_now_counts.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.right_now_measure(timestamptz,jsonb,text,timestamptz,integer)",
+        "EXECUTE ON FUNCTION core.right_now_usual(timestamptz,jsonb,integer)",
+        "EXECUTE ON FUNCTION core.right_now_record(timestamptz,jsonb)",
+        "EXECUTE ON FUNCTION core.right_now_mail_step(text,text,text,date,timestamptz)",
+        "EXECUTE ON FUNCTION core.right_now_retire(timestamptz)",
+        "EXECUTE ON FUNCTION core.right_now_read_internal(timestamptz,timestamptz)"
+      ]
+    },
+    {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0282_right_now_counts.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.right_now_read_internal(timestamptz,timestamptz)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0282_right_now_counts.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION staff.read_right_now(jsonb,text,timestamptz)"
+      ]
+    },
+    {
       "roleName": "debateai_billing_runtime",
       "source": "migrations/0284_public_open_point_dig.sql",
       "grants": [

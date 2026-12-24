@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { V4PathLinkPrompt, V4PathPicker } from "../../apps/ui/components/v4/V4PathPicker.js";
-import { pathPlanEmptyJoined, pathPlanFromMenu, pathPlanFromPicks, pathPlanReduce, pathPlanRows, type PathPlan, type PathPlanAction } from "../../apps/ui/lib/v4/pathPlan.js";
+import { pathPlanEmptyJoined, pathPlanFromMenu, pathPlanFromPicks, pathPlanMembersKey, pathPlanReduce, pathPlanRows, type PathPlan, type PathPlanAction } from "../../apps/ui/lib/v4/pathPlan.js";
 import { NUCLEAR_MENU } from "../support/v4-start-menu.js";
 
 /*
@@ -26,7 +26,7 @@ const AI = { title: "Hard weeks and using less", question: "How would Romania ge
 let root: Root | null = null;
 let page: { plan: PathPlan; act(action: PathPlanAction): void; checkStart(): void; actions: PathPlanAction[] };
 
-function Page({ start, max, place, locale }: Readonly<{ start: PathPlan; max: number; place: "QUESTION" | "DIG"; locale: "en" | "ro" }>) {
+function Page({ start, max, place, locale, asked }: Readonly<{ start: PathPlan; max: number; place: "QUESTION" | "DIG"; locale: "en" | "ro"; asked?: ReadonlySet<string> }>) {
   const [plan, setPlan] = useState(start);
   const [linking, setLinking] = useState<string | null>(null);
   const [empty, setEmpty] = useState<ReturnType<typeof pathPlanEmptyJoined>>(null);
@@ -42,19 +42,19 @@ function Page({ start, max, place, locale }: Readonly<{ start: PathPlan; max: nu
   page.checkStart = () => setEmpty(pathPlanEmptyJoined(page.plan));
   return (
     <>
-      <V4PathPicker plan={plan} catalog={catalog} locale={locale} max={max} place={place} dispatch={dispatch} linking={linking} onLinking={setLinking} empty={empty} />
+      <V4PathPicker plan={plan} catalog={catalog} locale={locale} max={max} place={place} dispatch={dispatch} linking={linking} onLinking={setLinking} empty={empty} {...(asked === undefined ? {} : { asked })} />
       <div id="bar"><V4PathLinkPrompt plan={plan} linking={linking} catalog={catalog} onCancel={() => setLinking(null)} /></div>
     </>
   );
 }
 
-async function show(over: Partial<{ start: PathPlan; max: number; place: "QUESTION" | "DIG"; locale: "en" | "ro" }> = {}): Promise<void> {
+async function show(over: Partial<{ start: PathPlan; max: number; place: "QUESTION" | "DIG"; locale: "en" | "ro"; asked: ReadonlySet<string> }> = {}): Promise<void> {
   const start = over.start ?? pathPlanFromMenu(NUCLEAR_MENU, 5, false);
   page = { plan: start, act: () => undefined, checkStart: () => undefined, actions: [] };
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(<Page start={start} max={over.max ?? 5} place={over.place ?? "QUESTION"} locale={over.locale ?? "en"} />));
+  await act(async () => root!.render(<Page start={start} max={over.max ?? 5} place={over.place ?? "QUESTION"} locale={over.locale ?? "en"} {...(over.asked === undefined ? {} : { asked: over.asked })} />));
 }
 
 afterEach(async () => {
@@ -224,6 +224,37 @@ describe("two paths that ask the very same", () => {
   });
 });
 
+describe("the cost beside the button", () => {
+  const linked = (plan: PathPlan): PathPlan["paths"][number] => plan.paths.find((path) => path.linked !== undefined)!;
+  const reduced = (plan: PathPlan, ...actions: PathPlanAction[]): PathPlan => actions.reduce((held, action) => pathPlanReduce(held, action).plan, plan);
+  const again = async (start: PathPlan, asked: boolean): Promise<string> => {
+    await act(async () => root?.unmount());
+    document.body.replaceChildren();
+    await show({ max: 7, start, ...(asked ? { asked: new Set([pathPlanMembersKey(linked(start))]) } : {}) });
+    return document.querySelector("[data-pick-join]")!.textContent!;
+  };
+
+  it("is said while an AI would be asked, and not where its words are here already, or on their way", async () => {
+    const one = reduced(pathPlanFromMenu(NUCLEAR_MENU, 5, false), { type: "LINK", key: "kp01", withKey: "kp02" });
+    const writing = reduced(one, { type: "WRITE_JOINED", key: linked(one).key });
+    const failed = reduced(writing, { type: "COMBINE_FAILED", key: linked(writing).key });
+    const written = reduced(writing, { type: "COMBINE_WRITTEN", key: linked(writing).key, ...AI });
+    const third = reduced(written, { type: "LINK", key: "kp03", withKey: linked(written).key });
+    const mine = reduced(written, { type: "SET_JOINED_WORDS", key: linked(written).key, title: "Mine", question: "My words?" });
+    const mineThird = reduced(mine, { type: "LINK", key: "kp03", withKey: linked(mine).key });
+    for (const [name, plan, line, free] of [["not written", one, "v4.pick.writeCost", null], ["failed", failed, "v4.pick.counts", null],
+      ["the AI's, out of date", third, "v4.pick.counts", null], ["the person's, out of date", mineThird, "v4.pick.againReplaces", "This replaces your words."]] as const) {
+      const cost = await again(plan, false);
+      expect(cost, name).toContain(EN[line]);
+      expect(cost, name).not.toContain("This replaces your words.");
+      const text = await again(plan, true);
+      expect(text, name).not.toContain("quota");
+      expect(text.includes("This replaces your words."), name).toBe(free !== null);
+      expect(document.querySelector('[data-pick-act="write"],[data-pick-act="again"]'), name).not.toBeNull();
+    }
+  });
+});
+
 describe("linking", () => {
   it("Link makes every other row one target, the overlapping one first; the rest of the list waits; the bar says what to press", async () => {
     await show();
@@ -250,6 +281,31 @@ describe("linking", () => {
     await act(async () => { const cancel = document.querySelector<HTMLElement>("#bar button")!; cancel.focus(); cancel.click(); });
     expect(focusName()).toBe(link);
     expect(page.actions).toEqual([]);
+  });
+
+  it("given up from far down the list, the row's Link is brought back into sight with the focus; a row that was pressed is not moved", async () => {
+    const shown: Element[] = [];
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element, how?: boolean | ScrollIntoViewOptions) {
+      expect(how).toMatchObject({ block: "nearest" });
+      shown.push(this);
+    };
+    try {
+      await show();
+      const link = named("button", `Link “${WINTER}” with another path`);
+      await press(link);
+      [...document.querySelectorAll<HTMLElement>("[data-pick-target]")].at(-1)!.focus();
+      shown.length = 0;
+      await key("Escape");
+      expect(focusName()).toBe(`Link “${WINTER}” with another path`);
+      expect(shown).toEqual([document.activeElement]);
+      await linkThem();
+      await press(document.querySelector<HTMLElement>('[data-pick-act="apart"]')!);
+      shown.length = 0;
+      await tick(LESS);
+      expect(shown).toEqual([]);
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
   });
 
   it("the two become one linked path, which takes the focus under a name that says so; nothing is asked of an AI", async () => {
@@ -334,6 +390,7 @@ describe("the joined words", () => {
     expect(focusName()).toBe("The joined path");
     expect(said()).toBe(`Written: ${AI.title}. ${AI.question} You can change it.`);
     expect(bandText()).toContain("Written by an AI. Check it against the paths above, and change anything you like.");
+    expect(bandText()).not.toContain("Changed by you.");
     for (const [label, value] of [["Title", AI.title], ["What the AIs will look into", AI.question]] as const) {
       const box = named("textbox", label) as HTMLTextAreaElement;
       expect([box.value, box.dataset.aiGenerated, box.getAttribute("dir")]).toEqual([value, "true", "auto"]);
@@ -350,9 +407,15 @@ describe("the joined words", () => {
     expect(document.activeElement).toBe(box);
     expect(box.dataset.aiGenerated).toBeUndefined();
     expect(bandText()).toContain("Changed by you.");
+    expect(bandText()).not.toContain("Written by an AI.");
     await button("Back to the AI's words");
+    expect(bandText()).toContain("Written by an AI.");
+    expect(bandText()).not.toContain("Changed by you.");
     expect((named("textbox", "What the AIs will look into") as HTMLTextAreaElement).value).toBe(AI.question);
     expect([focusName(), said()]).toEqual(["The joined path", "The AI's words are back."]);
+    await type(named("textbox", "Title"), "My flat in winter");
+    expect(bandText()).toContain("Changed by you.");
+    expect(bandText()).not.toContain("Written by an AI.");
   });
 
   it("a path linked after the words were written: the note says which, both ways on work, and replacing the person's words is said before the press", async () => {
@@ -362,12 +425,28 @@ describe("the joined words", () => {
     await button("Link one more");
     await button(/with “Unproven designs and risk”/u);
     expect(bandText()).toContain('“Unproven designs and risk” was linked after this was written, so these words may miss it.');
+    expect(bandText(), "out of date, they are the AI's all the same").toContain("Written by an AI.");
     expect(said()).toMatch(/The joined path is out of date\.$/u);
     expect(bandText()).toContain("That counts on your quota.");
     expect(bandText()).not.toContain("replaces your words");
     await button("Keep these words");
     expect(bandText()).not.toContain("was linked after this was written");
     expect([focusName(), said()]).toEqual(["The joined path", "Kept as your words."]);
+    // Kept, and not a letter changed: they are what the AI wrote.
+    expect(bandText()).toContain("Written by an AI.");
+    expect(bandText()).not.toContain("Changed by you.");
+    const title = named("textbox", "Title") as HTMLTextAreaElement;
+    expect(title.dataset.aiGenerated).toBe("true");
+    // A real change of a letter is theirs, and only that; the AI's very words typed back are the AI's again, and still kept.
+    await type(title, `${AI.title}!`);
+    expect(bandText()).toContain("Changed by you.");
+    expect(bandText()).not.toContain("Written by an AI.");
+    expect(title.dataset.aiGenerated).toBeUndefined();
+    await type(title, AI.title);
+    expect(bandText()).toContain("Written by an AI.");
+    expect(bandText()).not.toContain("Changed by you.");
+    expect(bandText()).not.toContain("was linked after this was written");
+    expect(title.dataset.aiGenerated).toBe("true");
     await button("Link one more");
     await button(/with “Whole-system costs”/u);
     expect(bandText()).toContain("That counts on your quota and replaces your words.");
