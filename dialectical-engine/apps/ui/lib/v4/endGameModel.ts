@@ -119,6 +119,8 @@ export type V4EndGame = {
    *  it and the page is not told). */
   buildsOn: { label: string; link: string | null }[] | null;
   harm: boolean;
+  /** No AI could check it: the pages and the PDF say so, and never how sure it is. */
+  unchecked: boolean;
   /** The debate's language (its text is marked with it); undefined when the page does not know it. */
   lang: string | undefined;
 };
@@ -126,11 +128,12 @@ export type V4EndGame = {
 /** The answer that is the thing asked for, as the page draws it; null when the answer has no such structure. */
 export function v4EndGameOf(endGame: EndGame | CorrectedEndGame | undefined, lang: string | undefined, catalog: MessageCatalog): V4EndGame | null {
   if (endGame === undefined) return null;
-  // Tested first: a corrected one holds its two texts and the warning, and no other member of the full shape.
+  // Tested first: a corrected one holds its two texts and its two marks, and no other member of the full shape.
   if ("corrected" in endGame) {
     const { answer, details } = endGame.corrected;
     return { askedFor: null, title: null, parts: [], corrected: { answer: [...answer], details: [...details] }, lineCount: answer.length, reasons: [],
-      choices: [], open: [], setAside: [], checkingChanged: null, anyUnargued: false, buildsOn: [], harm: endGame.harm, lang };
+      choices: [], open: [], setAside: [], checkingChanged: null, anyUnargued: false, buildsOn: [], harm: endGame.harm,
+      unchecked: endGame.unchecked === true, lang };
   }
   const parts = endGame.parts.map((part) => ({
     heading: part.heading,
@@ -154,6 +157,7 @@ export function v4EndGameOf(endGame: EndGame | CorrectedEndGame | undefined, lan
     buildsOn: endGame.builds_on === null ? null
       : endGame.builds_on.map((page) => ({ label: page.title ?? page.site, link: webLink(page.link) })),
     harm: endGame.harm,
+    unchecked: endGame.unchecked === true,
     lang
   };
 }

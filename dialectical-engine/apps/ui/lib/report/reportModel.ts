@@ -5,6 +5,7 @@ import { formatDate, formatNumber, t, type MessageCatalog } from "../i18n/transl
 import { contractNodesById, wayOfKnowingLabel } from "../v3/adapter.js";
 import { resolveFloor } from "../v3/floorAnswer.js";
 import { countStoryPositions, morePathsWords, storyFateWords, storyLabelWords, type StoryFateValue } from "../v3/storyWords.js";
+import { labelOfAnswer } from "../v4/trust.js";
 import { orderedPoints, type NumberedPoint } from "./pointNumbers.js";
 import { buildReportCharts, type ReportChart } from "./reportCharts.js";
 import type { ReportCatalogs } from "./reportLanguage.js";
@@ -626,7 +627,7 @@ export function buildReportModel(
   // components-only answer can have a floor; the answer's own label always wins.
   const floor = resolveFloor({ terminal: answer.terminal, verdict: answer.verdict_state, nodes: answer.nodes }, disclosure?.floor);
   const storyLabel = answer.terminal === "COMPONENTS_ONLY" ? story.verdict_basis?.label ?? null : null;
-  const label = answer.verdict_state ?? floor?.label ?? storyLabel;
+  const label = labelOfAnswer(answer, answer.verdict_state ?? floor?.label ?? storyLabel);
   const charts = buildReportCharts({
     story, answer, numbers, locale, catalog: publicCatalog, listWords: (items) => listWords(locale, items)
   });
@@ -644,7 +645,8 @@ export function buildReportModel(
       eyebrow: t(publicCatalog, "public.report.eyebrow"),
       question: answer.question_line,
       labelWords: label === null ? null : storyLabelWords(label, publicCatalog),
-      confidence: body.short.confidence,
+      // An answer no AI could check says that, in place of how sure it is.
+      confidence: answer.end_game?.unchecked === true ? t(publicCatalog, "public.answer.uncheckedByAny") : body.short.confidence,
       generatedLine: t(publicCatalog, "public.report.generated", { date: moment(locale, generatedAt) }),
       models,
       modelsLine: models.length === 0

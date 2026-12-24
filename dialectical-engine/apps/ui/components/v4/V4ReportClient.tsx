@@ -1135,6 +1135,7 @@ function FirstAnswer({ map, level, locale, catalog, language, ids, folded, mapHr
           </>
         )}
         {warn ? <p className="m4ResultWarn rp-wide" data-advice-line="">{t(catalog, "v4.result.notAdvice")}</p> : null}
+        {map.answerUnchecked === true ? <p className="sm t2 rp-wide" data-answer-unchecked="">{t(catalog, "v4.answer.uncheckedByAny")}</p> : null}
         {map.headline !== null ? <p className="q big rp-hl rp-wide" {...ai}>{map.headline}</p> : null}
         <div className="rp-text rp-col">
           {map.summary !== null ? <p {...ai}>{map.summary}</p> : null}
@@ -2157,6 +2158,9 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   // A one-company debate's version: its paths' own words withheld as on its map (lib/v4/trust.ts), whatever the stored version says.
   const version: FinishedReportVersion = oneCompany && given.paths !== undefined ? { ...given, paths: oneCompanyReportPaths(given.paths) } : given;
   const { story } = version;
+  /** Which companies' AIs took part, as the cover says it, and whether nobody of another company checked anything the answer rests on. */
+  const company = companyStateOf(oneCompany, otherCheckedOnReport([...points, ...(version.paths ?? []).flatMap((path) => path.points ?? [])], otherChecked));
+  const sameCompanyOnly = oneCompany ? company === "ONE" : answerOneCompany && !answerOtherChecked;
   const ai = aiProps(language);
   const sure = versionCounts(version);
   const shares = sure === null ? {} : { sure: sure.counts.SURE, cased: sure.counts.SURE_FOR_CASE, same: sure.sameCompanyAgreed ?? 0, argued: sure.counts.STILL_ARGUED, fell: sure.counts.DIDNT_HOLD };
@@ -2167,8 +2171,11 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   const sentence = sure === null ? "" : answerWord === null ? howSureSentence(sure.counts, catalog, sure.unchecked, oneCompany, sure.sameCompanyAgreed)
     : answerSureSentence(answerWord, catalog, sure.sameCompanyAgreed);
   const quiet = sentence.length === 0 || (answerOneCompany && answerWord === null);
-  const footed = sure !== null || webNote === "FREE" || version.shortened || oneCompany || answerOneCompany;
   const game = v4EndGameOf(version.end_game, language ?? undefined, catalog);
+  // No AI could check the thing on the cover: its card says so, and the cover says nothing of how sure it is, nor that anyone checked it.
+  const unchecked = game?.unchecked === true;
+  const measured = sure !== null && !unchecked;
+  const footed = measured || webNote === "FREE" || version.shortened || oneCompany || (answerOneCompany && !unchecked);
   const storyNotChecked = story !== null && version.story_not_checked === true
     // Migration 0259: a story served with no check, its checker never asked; our own words, so not marked as AI text.
     ? <p className="sm t2" data-report-story-not-checked="">{t(catalog, "v4.story.notChecked")}</p> : null;
@@ -2209,7 +2216,8 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
               <h2 className="sr" id="rp-answer-h">{t(catalog, "v4.investigation.heading.answer")}</h2>
               {/* The thing asked for, as a light card (22-report.css) so its page colours stay readable on the dark cover: whole, never folded. */}
               {game !== null
-                ? <V4EndGameCard game={game} catalog={catalog} locale={locale} howSure={null} folded={false} updatedAfterDig={false} whole />
+                ? <V4EndGameCard game={game} catalog={catalog} locale={locale} howSure={null} folded={false} updatedAfterDig={false} whole
+                    sameCompanyOnly={sameCompanyOnly} />
                 : story !== null
                 ? <p className="rp-covH" {...ai}>{story.short_answer}</p>
                 // N14 (approved): no story this time; the report's whole answer stands in.
@@ -2222,10 +2230,9 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
               <div className="rp-covFoot">
                 {webNote === "FREE" ? <ReportWebNote note={webNote} catalog={catalog} /> : null}
                 {version.shortened ? <p className="sm" data-report-shortened="">{t(catalog, "v4.investigation.shortened")}</p> : null}
-                {oneCompany ? <p className="sm" data-report-one-company="">{t(catalog, companyLineKey(companyStateOf(true,
-                  otherCheckedOnReport([...points, ...(version.paths ?? []).flatMap((path) => path.points ?? [])], otherChecked)), "HEAD_DONE")!)}</p> : null}
-                {answerOneCompany ? <p className="sm" data-one-company-trust="">{t(catalog, companyLineKey(answerOtherChecked ? "JOINED_ANSWER" : "ONE", "ANSWER")!)}</p> : null}
-                {sure === null ? null : (
+                {oneCompany ? <p className="sm" data-report-one-company="">{t(catalog, companyLineKey(company, "HEAD_DONE")!)}</p> : null}
+                {answerOneCompany && !unchecked ? <p className="sm" data-one-company-trust="">{t(catalog, companyLineKey(answerOtherChecked ? "JOINED_ANSWER" : "ONE", "ANSWER")!)}</p> : null}
+                {!measured ? null : (
                   <>
                     {/* Quiet: the same bar without its line; the shades are hidden from a screen reader, so nothing stands in for it. */}
                     {quiet ? <div className="howSure"><Mix {...shares} /></div>
@@ -2240,7 +2247,7 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
         {versions}
         {game === null || (game.corrected?.details.length ?? 1) === 0 ? null : (
           <div className="rp-ch rp-endGame">
-            <V4EndGameDetails game={game} catalog={catalog} sectionIds={END_GAME_IDS} whyMore={<div className="stack g8" data-report-answer-text="">{ownText}</div>} />
+            <V4EndGameDetails game={game} catalog={catalog} sectionIds={END_GAME_IDS} sameCompanyOnly={sameCompanyOnly} whyMore={<div className="stack g8" data-report-answer-text="">{ownText}</div>} />
           </div>
         )}
         {game !== null && game.corrected === null ? null : answerText}
