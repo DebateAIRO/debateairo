@@ -1224,7 +1224,10 @@ member is a stop: SB3b sets the plan aside; ask. Note the `deltaSha256`: your ye
   `GRR=''` at the top of SB4. SB4 does not know the Perplexity and OpenAI gates; GATES4 is the review of their files too.
   The first run's last line must be `SB4_NOT_DONE: DRAINED_PATH, and BAD too: <names>: …`, with `GATE_ROWS_N1` and
   `LIFECYCLE_FILES` as the only names (without piece 1, only `LIFECYCLE_FILES`; then `GRR` stays empty). Any other name
-  there: stop and ask.
+  there: stop and ask. While a gate is switched off (NANOGPT_OFF), both runs print two `GATES_ACTIVE` lines: the first is
+  `BAD` (`skipped by its own switch …; pin <label> first, …`), and the second must be `OK  GATES_ACTIVE, asked with the
+  plan of this upload: …`; then the last line does not name `GATES_ACTIVE`. A second line that begins with `BAD`: stop and
+  ask, and do not `activate` the gate for it.
 - **The second run**, with `GRR` filled in (when piece 1 ran) and `LIFE=yes`, prints `changed (reviewed): <n> files`, and its last line
   must be `SB4_NOT_DONE: DRAINED_PATH (expected on a drained upload): no other check is BAD: use "Drained upload on
   the template layout"`. That is the one expected `_NOT_DONE` of the day: go on.
