@@ -438,6 +438,8 @@ describe("a debate taken up again in the middle of its reviews", () => {
       expect(await composed.runner.executeWorkItem(debate.workItemId), name).toMatchObject({ kind: "MONTH_PAUSED" });
       // A check that was already being sent when the debate paused still reaches the gate.
       await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+      // One that waits out the second after the call before it reads its gate only then.
+      for (let tenth = 0; waiting === 0 && tenth < 40; tenth += 1) await new Promise((resolve) => { setTimeout(resolve, 100); });
       const left = reviews;
       expect(waiting, name).toBeGreaterThan(0);
       expect(await continuePausedRun({ ...personOf(debate), now: new Date(Date.now() + 7_200_000) }, new PostgresDigModelRepository(personal),
