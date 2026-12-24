@@ -29,12 +29,16 @@
  * It waits 30 s for them.
  * Upvotes (public-votes.ts): it reads the list's counts and casts and withdraws a vote twice each on the author-gone page, hides it (the list
  * leaves it out, a cast is not found, the vote is kept) and puts it back, and shows a stranger's three vote calls refused (SESSION_REQUIRED).
+ * The end game (end-game-seed.ts): it reads each debate whose answer is the thing asked for through the website's client (which parses it with
+ * the contract) and draws it in the debate's language, as the debate page does; a debate with a report reads its investigation and checks that
+ * the report's version carries the same thing.
  */
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { FAILED_DIGS } from "./failed-seed.js";
 import { MOCK_PICKUP_IDS } from "./saved-questions.js";
+import { END_GAME_FAILED, END_GAME_SCENES } from "./seed.js";
 import { mockStartListsScript, mockStartMenu } from "./start-step.js";
 
 const ROUTE = join("app", "api", "[...path]", "route.ts");
@@ -56,6 +60,8 @@ const route: any = await import(pathToFileURL(join(UI, ROUTE)).href);
 const contract: any = await import(pathToFileURL(join(UI, "..", "..", "packages", "contract", "generated", "client.ts")).href);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const mapModel: any = await import(pathToFileURL(join(UI, "lib", "v4", "mapModel.ts")).href);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const endGameModel: any = await import(pathToFileURL(join(UI, "lib", "v4", "endGameModel.ts")).href);
 
 /** What the browser does: a same-origin request to /api/<path>, answered by the proxy route handler. */
 const viaProxy = (async (input: unknown, init: RequestInit = {}) => {
@@ -943,6 +949,34 @@ await step("the Arabic debate says its language, and its report is in Arabic", a
   const read: Loose = await client.readInvestigation(ref);
   must(/[\u0600-\u06FF]/u.test(read.versions[0].story.short_answer), "the report's words");
   return read.versions[0].story.short_answer;
+}, (value: string) => value);
+
+// ---- The end game: the debates whose answer is the thing asked for, read and drawn as the debate page reads and draws them ----
+for (const scene of END_GAME_SCENES) {
+  await step(`the debate whose answer is the thing asked for (${scene.key})`, async () => {
+    const run: Loose = await client.readRun(scene.runRef);
+    const language: string | null = run.argument_language?.tag ?? null;
+    must(language === (scene.language?.tag ?? "en"), "the question's language");
+    const answer: Loose = await client.readRunAnswer(scene.runRef);
+    must(JSON.stringify(answer.end_game) === JSON.stringify(scene.endGame), "the answer carries the thing as seeded");
+    const game: Loose = endGameModel.v4EndGameOf(answer.end_game, language ?? undefined, {});
+    must(game !== null && game.lang === language && game.harm === scene.endGame.harm, "it is marked with the debate's language and holds its warning");
+    const map: Loose = mapModel.buildV4Map({ runId: scene.runRef, answer, story: await client.readAnswerStory(answer.answer_id) });
+    must(map.paths.every((path: Loose) => path.branch.decides.question === path.branch.question), "each path says what it decides");
+    must(scene.dug === null || map.paths[0].branch.decides.settled.length === 0, "a path a dig rewrote no longer says what it settled");
+    if (scene.reportAt !== null) {
+      const reports: Loose = await client.readInvestigation(scene.runRef);
+      const current = reports.versions.find((one: Loose) => one.report_version === reports.current);
+      must(JSON.stringify(current?.end_game) === JSON.stringify(scene.endGame), "its report's version carries the thing as seeded");
+    }
+    return `${game.lineCount} lines and headings, ${game.open.length} open, ${game.setAside.length} set aside, lang ${language}`;
+  }, (value: string) => value);
+}
+await step("the debate whose answer could not be written keeps its paths", async () => {
+  const run: Loose = await client.readRun(END_GAME_FAILED.runRef);
+  const paths: Loose = mapModel.v4FailedWritingPaths(run);
+  must(run.state === "FAILED" && run.continuable === true && paths?.length === END_GAME_FAILED.paths.length, "its paths, and the way on");
+  return `${paths.length} paths`;
 }, (value: string) => value);
 
 // ---- The owner's screen review (3 Nov): "Your maps" on the ask page, read by the website's own shelf reader ----

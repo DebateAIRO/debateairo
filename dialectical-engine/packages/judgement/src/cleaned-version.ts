@@ -170,6 +170,7 @@ class Work {
     const { language } = this.page;
     for (const ref of [...texts, ...sources]) this.shown.add(ref);
     const material = [...texts.map((ref) => this.textOf.get(ref)!.text), ...sources.map((ref) => sourceText(this.sourceOf(ref)))];
+    const typedSmall = material.filter((text) => isTypedSmall(text, language));
     const idOf = new Map<string, string>(this.details.map((detail) => [detail.id, detail.id]));
     /** What the AI called a detail and is none: it holds other words than a name, an address or a number. */
     const notDetails: Array<Readonly<{ form: string; why: string; reason: CleanDetailReason }>> = [];
@@ -178,7 +179,7 @@ class Work {
       const forms: string[] = [];
       for (const written of named.forms.map((one) => one.trim()).filter((one) => material.some((text) => text.includes(one)))) {
         // A name typed without capitals, which the page writes with them elsewhere.
-        const small = material.some((text) => text.includes(written) && isTypedSmall(text, language));
+        const small = typedSmall.some((text) => text.includes(written));
         const form = withItsCapitals(written, small && isPersonRole(named.role), this.words, language) ?? written;
         const why = spanProblem(form, language, this.words.ordinary, false, material.some((text) => numberIsNamed(text, form, language)));
         if (why === null) forms.push(form);
@@ -263,7 +264,7 @@ class Work {
     for (const source of this.page.sources) if (source.link !== null && links.has(source.link)) this.dropped.add(source.ref);
   }
   /** The page's own words hold a detail: no replacement of the debate's texts can take it out. */
-  heldByThePage(): boolean { return this.page.fixed.some((text) => detailHitsOf(text.text, this.details, this.page.language, this.words).some((hit) => hit.sure)); }
+  heldByThePage(): boolean { return [...new Set(this.page.fixed.map((text) => text.text))].some((text) => detailHitsOf(text, this.details, this.page.language, this.words).some((hit) => hit.sure)); }
 
   /** The places with no accepted words. `toAsk`: only those an AI may still put right. */
   openRefs(toAsk: boolean): readonly string[] {

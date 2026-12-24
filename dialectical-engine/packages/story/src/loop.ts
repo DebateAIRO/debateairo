@@ -206,13 +206,13 @@ function dependencyResultInvalid(dependency: "writeStory" | "checkStory"): Typed
 }
 
 /** What was thrown, as a stored cause: its typed code, else its class name, else UNKNOWN; never its message. */
-function storyFailureCause(error: unknown): string {
+export function storyFailureCause(error: unknown): string {
   const named = error instanceof TypedDomainError ? error.code : error instanceof Error ? error.name : null;
   return typeof named === "string" && STORY_CAUSE_SHAPE.test(named) ? named : STORY_CAUSE_UNKNOWN;
 }
 
 /** Which named failure a thrown error is. The order matters: both provider errors are TypedDomainErrors. */
-function storyFailureCode(error: unknown, stage: "WRITE" | "CHECK"): string {
+export function storyFailureCode(error: unknown, stage: "WRITE" | "CHECK"): string {
   if (error instanceof ProviderContentUnacceptedError) {
     return stage === "WRITE" ? STORY_LOOP_FAILURE_CODES.writeRejected : STORY_LOOP_FAILURE_CODES.checkUnavailable;
   }
