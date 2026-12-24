@@ -144,6 +144,8 @@ describe("0300: the one email", () => {
     const run = await waiting();
     await tick(run);
     await item(run, "FAILED", "RUN_SETUP_FAILED:CANCELLED_BY_PERSON");
+    // Taken back between the sweep's two steps, so its tick is still there: it is not claimed either.
+    expect((await system.query("SELECT wish_id FROM identity.claim_unstarted_mails(100)")).rows).toEqual([]);
     expect(await sweep()).toEqual([]);
     expect(await wish(run)).toEqual([{ outcome: "DROPPED" }]);
   }, 120_000);
