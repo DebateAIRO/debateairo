@@ -20,7 +20,7 @@ import {
 import {
   PostgresDigAttemptRunnerRepository, PostgresDigCheckRunnerRepository, PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresPathResultsRepository, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository,
   PostgresPublicFlagRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository, PostgresPublicationRepository, PostgresStartPathsStore, 
-  PUBLIC_DIG_INPUT_CARRIER, PostgresPublicTreeRunnerRepository, configureContentEncryption, contentCipherFor, createPool, encryptAttestedContentForRun, migrate, withRunContentLease, type Pool
+  PATH_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresPublicTreeRunnerRepository, configureContentEncryption, contentCipherFor, createPool, decryptContentForRun, encryptAttestedContentForRun, migrate, withRunContentLease, type Pool
 } from "@debateai/db";
 import type { PromptPacket } from "@debateai/providers";
 import { readPromptFrame } from "@debateai/providers";
@@ -1345,6 +1345,60 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     const levels = deeper.sent.filter((packet) => contractOf(packet) === LEVEL_ITEMS_WRITE);
     expect(itemsGiven(deeper, LEVEL_ITEMS_WRITE)).toEqual([["Rise: 14 h"], ["Butter: 170 g", "Yeast: 7 g"]]);
     expect(levels.map((packet) => digPathsOf(packet).map((path) => path.statement).join())).toEqual([expect.stringContaining("Shape: a ball"), expect.stringContaining("LEVEL-ITEM: 3 h")]);
+  }, 900_000);
+
+  it("the items one of the dig's own levels above hands on from under a newer text without any: that level had words the page did not show, so what is written from them has the mark too", async () => {
+    const debate = await published();
+    const placeOf = async (test: (one: NonNullable<PublicDebate["contributions"]>[number]) => boolean, run: string) =>
+      ({ run, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true && test(one))!.dig_paths![0]!.position_ref });
+    const above = await visitorDig(debate, world({ title: "The dig above", items: adds("Yeast: 7 g") }), { marked: true });
+    const under = await placeOf(() => true, above.run);
+    const between = await visitorDig(debate, world({ title: "Under it", items: adds("Rise: 14 h") }), { marked: true, under });
+    const deep = await placeOf((one) => one.on_ref !== null, between.run);
+    // A dig below: its level on the path between waits for the page's check.
+    const theirs = world({ title: "Theirs", items: adds("Shape: a ball"), levelItems: adds("Honey: 5 g") });
+    const waiting = await visitorStarts(debate, { marked: true, under: deep });
+    await settled(waiting.run, theirs);
+    await advancePublicDig(theirs.composed.publicTree, waiting.run);
+    expect(await levelsWaiting(debate)).toBeGreaterThan(0);
+    // The page takes it between the two looks a later dig's level there has at it: read as not shown, and its items handed on.
+    const mine = await visitorStarts(debate, { marked: true, under: deep });
+    const by = world({ title: "Mine", items: adds("Glaze: sugar"), levelItems: adds("Salt: 3 g") });
+    const read = PostgresPublicDebateRunnerRepository.prototype.readPageUpdates;
+    let taken = false;
+    const lateList = vi.spyOn(PostgresPublicDebateRunnerRepository.prototype, "readPageUpdates")
+      .mockImplementation(async function (this: PostgresPublicDebateRunnerRepository, ref) {
+        const before = await read.call(this, ref);
+        if (!taken) { taken = true; await pageSweep(); }
+        return before;
+      });
+    try {
+      await settled(mine.run, by);
+      await advancePublicDig(by.composed.publicTree, mine.run);
+    } finally { lateList.mockRestore(); }
+    expect(taken).toBe(true);
+    const rowsOn = async (run: string) => ((await new PostgresPublicTreeRunnerRepository(runner).readLine(run)) ?? []).filter((one) => one.position_ref === under.position && one.source === "PATH_UPDATE");
+    const contentOf = async (one: Awaited<ReturnType<typeof rowsOn>>[number]) => await withRunContentLease(runner, [one.run_id], () =>
+      decryptContentForRun<Record<string, unknown>>(runner, one.run_id, PATH_UPDATE_CARRIER, one.entry_id!, one.content!, {}));
+    const level = (await rowsOn(above.run)).find((one) => one.run_id === mine.run)!;
+    expect(await contentOf(level)).toMatchObject({ from_unshown: [expect.any(String)], settles: expect.anything() });
+    // Somebody writes that path anew as a text alone, over it, and the page has every level.
+    await sweeps(by);
+    const over = await visitorDig(debate, world({ title: "A text over it", line: "Partly: a text with no items." }), { under });
+    const newest = (await rowsOn(above.run)).at(-1)!;
+    expect([newest.run_id, (await contentOf(newest)).settles]).toEqual([over.run, undefined]);
+    // The dig goes on above, as a runner started again reads for it: the text alone is one the page shows; with the items, it is not.
+    const sealedAfter = async (items?: true) => {
+      const ports = publicTreePortsOf(runner, mine.run);
+      const child = await ports.childOf(above.run, items);
+      const id = randomUUID();
+      const content = await ports.sealUpdate(mine.run, id, { text: { line: "L", summary: "S", fate: "HELD_UP" } } as never);
+      return { said: child!.digPaths.map((one) => one.statement).join("\n"), content: await withRunContentLease(runner, [mine.run], () => decryptContentForRun<Record<string, unknown>>(runner, mine.run, PATH_UPDATE_CARRIER, id, content.envelope, {})) };
+    };
+    expect((await sealedAfter()).content).not.toHaveProperty("from_unshown");
+    const handed = await sealedAfter(true);
+    expect(handed.said).toContain("Salt: 3 g");
+    expect(handed.content.from_unshown).toEqual([level.entry_id!.toLowerCase()]);
   }, 900_000);
 
   /** Every dig here is one with nothing new to check (0250), as the page's sweep reads it. */
