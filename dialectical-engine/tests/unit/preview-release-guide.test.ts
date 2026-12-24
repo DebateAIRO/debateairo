@@ -5157,7 +5157,7 @@ describe('the OpenAI gate in place of NanoGPT: its upload section and the owner\
       // The section says what the stop means for the tools that still list the gate, and the key goes at NanoGPT later.
       const text = off.replace(/\s+/g, ' ');
       for (const part of ['right after the switch and the owner\'s test debate', 'CLAIM_PANEL_REVISED', 'apps/runner/src/run-sit-out.ts', 'apps/runner/src/late-work.ts',
-        'skipped by its own switch (boot drop-in out): nanogpt: halted; version <v> seats none of their AIs', 'before one, run the NanoGPT gate\'s `activate`',
+        'skipped by its own switch (boot drop-in out): nanogpt: halted; version <v> seats none of their AIs', 'do not run its `activate`',
         'delete the API key in the NanoGPT account', 'moves its boot drop-in `debateai-preview.target.d/50-nanogpt-gate.conf` into the archive folder `/root/preview-archive/nanogpt-off` (moved, never deleted)'])
         expect(text, part).toContain(part);
     } finally { rmSync(dir, { recursive: true, force: true }); }
