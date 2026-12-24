@@ -331,6 +331,25 @@ describe("the way back, with the page's own account", () => {
     expect(sent).toHaveLength(1);
   });
 
+  it("a part of the page that is drawn again after the way back is not given what was pressed a second time", async () => {
+    await ends();
+    await press(google);
+    await open("/social/complete", <p>…</p>);
+    signedIn(ANA);
+    await signInTripBack(contractClient, () => undefined);
+    let again: () => void = () => undefined;
+    const Drawn = () => {
+      const [turn, setTurn] = useState(0);
+      again = () => { setTurn((now) => now + 1); };
+      return <Page key={turn} />;
+    };
+    await open(PAGE, <Drawn />);
+    expect(sent).toEqual([{ words: TYPED, as: ANA }]);
+    await act(async () => { again(); });
+    await settle();
+    expect(sent).toHaveLength(1);
+  });
+
   it("the return page run twice at once sends a request by its name once", async () => {
     await ends({ again: { call: "continueRun", args: [RUN] } }, "[data-continue]");
     await press(google);
