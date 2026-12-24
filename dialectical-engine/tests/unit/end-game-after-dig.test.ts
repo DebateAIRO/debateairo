@@ -11,7 +11,10 @@ import type { EndGameParts, MainAnswerUpdateRead, MainAnswerUpdateRecord, WebSea
 import { TypedDomainError } from "@debateai/kernel";
 import { ProviderCallFailedError, readPromptFrame, type ProviderCallRequest, type ProviderCallResult } from "@debateai/providers";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
-import { answerUpdateCallSiteKey, answerUpdateCallSiteRole, endGameText } from "@debateai/story";
+import {
+  END_GAME_REPAIR_AFTER_DIG_PROMPT_CONTRACT, END_GAME_REPAIR_AFTER_DIG_V2_PROMPT_CONTRACT, END_GAME_WRITE_AFTER_DIG_PROMPT_CONTRACT,
+  END_GAME_WRITE_AFTER_DIG_V2_PROMPT_CONTRACT, answerUpdateCallSiteKey, answerUpdateCallSiteRole, endGameText
+} from "@debateai/story";
 import { notebookOfDig, endGameAfterDigCallSiteKey } from "../../apps/runner/src/end-game-after-dig.js";
 import type { EndGameBasis } from "../../apps/runner/src/investigation-close.js";
 import type { DossierDig, DossierInput, DossierPath } from "../../apps/runner/src/investigation-dossier.js";
@@ -145,7 +148,9 @@ const attemptsOf = (sent: readonly Sent[]): readonly RecordedAttempt[] => sent.m
   promptFingerprint: canonicalPromptFingerprint(request.packet.messages), contractId: contractIdOf(JSON.stringify(request.packet.messages)),
   artifact: { rawText: JSON.stringify({ id: "x", model: "m", usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
     choices: [{ message: { content }, finish_reason: "stop" }] }), provider: "openai-compatible-http", modelId: "m", maker: "x", modelVersion: "1", thinkingTokens: null, attempt: 1 } }));
-const bookOf = (sent: readonly Sent[]) => createReplayBook({ earlierNodes: [], calls: recordedCalls(attemptsOf(sent)) });
+/** The book of them; `as`: what another release's record says of a call. */
+const bookOf = (sent: readonly Sent[], as: (attempt: RecordedAttempt) => RecordedAttempt = (attempt) => attempt) =>
+  createReplayBook({ earlierNodes: [], calls: recordedCalls(attemptsOf(sent).map((attempt) => as(attempt))) });
 
 const [WRITE, CHECK, REPAIR, CHECK_AGAIN] = ["ANSWER_UPDATE:ANSWER:1", "ANSWER_UPDATE:ANSWER_CHECK:1", "ANSWER_UPDATE:ANSWER:2", "ANSWER_UPDATE:ANSWER_CHECK:2"] as const;
 
@@ -158,14 +163,14 @@ describe("a dig's calls", () => {
     expect(tree.keys()).toEqual([WRITE, CHECK]);
     expect(tree.sent.map(({ request }) => [request.runId, request.lane, request.subjectItemId, request.role, request.providerRef])).toEqual([
       [DIG, "story", mainAnswerSubjectOf(UPDATE_ID), "SYNTHESIZER", "ref-haiku"], [DIG, "story", mainAnswerSubjectOf(UPDATE_ID), "EVALUATOR", "ref-glm"]]);
-    expect(tree.sent.map(({ request }) => contractIdOf(JSON.stringify(request.packet.messages)))).toEqual(["end-game.write.after-dig.v1", "end-game.check.v1"]);
+    expect(tree.sent.map(({ request }) => contractIdOf(JSON.stringify(request.packet.messages)))).toEqual(["end-game.write.after-dig.v2", "end-game.check.v1"]);
   });
 
   it("with a gap: one repair and, on a paid plan only, one more check", async () => {
     const paid = treeOf({ script: checking([GAP]) });
     await paid.run();
     expect(paid.keys()).toEqual([WRITE, CHECK, REPAIR, CHECK_AGAIN]);
-    expect(contractIdOf(JSON.stringify(paid.callOf(REPAIR).packet.messages))).toBe("end-game.repair.after-dig.v1");
+    expect(contractIdOf(JSON.stringify(paid.callOf(REPAIR).packet.messages))).toBe("end-game.repair.after-dig.v2");
     const free = treeOf({ script: checking([GAP]), free: true });
     await free.run();
     expect(free.keys()).toEqual([WRITE, CHECK, REPAIR]);
@@ -241,12 +246,17 @@ describe("what the calls read", () => {
     expect(ordinary.parts[0]!.endGame).toMatchObject({ asked_for: "A timetable", harm: true });       // the owner's own version says what was asked
   });
 
-  it("a dig on the owner's own debate, which nobody corrects, sends and stores the very bytes it did before digs on public pages came", async () => {
+  it("a dig on the owner's own debate, which nobody corrects, sends and stores the very bytes it did before digs on public pages came, but for the form's line on what an open point would change", async () => {
     const tree = treeOf({ script: checking([GAP]) });
+    /** A packet with the writing's two new contracts put back to the ones they replace: their ids and their forms, nothing else. */
+    const underStageOne = (messages: ProviderCallRequest["packet"]["messages"]) => messages.map((message) => ({ ...message,
+      content: ([[END_GAME_WRITE_AFTER_DIG_V2_PROMPT_CONTRACT, END_GAME_WRITE_AFTER_DIG_PROMPT_CONTRACT],
+        [END_GAME_REPAIR_AFTER_DIG_V2_PROMPT_CONTRACT, END_GAME_REPAIR_AFTER_DIG_PROMPT_CONTRACT]] as const)
+        .reduce((text, [now, before]) => text.replaceAll(now.contractId, before.contractId).replace(now.answerForm, before.answerForm), message.content) }));
     await tree.run();
     const digest = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex");
     expect(tree.keys()).toEqual([WRITE, CHECK, REPAIR, CHECK_AGAIN]);
-    expect([digest(tree.sent.map(({ request }) => [request.callSiteKey, request.providerRef, canonicalPromptFingerprint(request.packet.messages)])),
+    expect([digest(tree.sent.map(({ request }) => [request.callSiteKey, request.providerRef, canonicalPromptFingerprint(underStageOne(request.packet.messages))])),
       digest(tree.parts)]).toEqual(["6b66b38282943196784db381fd7ce4726222215c187254038d150eab632b9700",
       "d22a94d28ed940c4d3b4bda8ca3cf132e58ad96f5abd486706e5d91d0d40173a"]);
   });
@@ -645,6 +655,43 @@ describe("a second copy of a dig", () => {
     const third = treeOf({ script: without(), basis: MOVED, book: bookOf([...byGlm.sent, ...backup.sent]) });
     await third.run();
     expect([third.keys(), third.parts]).toEqual([[], backup.parts]);
+  });
+
+  /**
+   * A dig whose earlier copy, of a release with another seal, got the first `answered` of its calls answered: the writing under `writeId`, and
+   * its repair in the same version. In stage 1's words a call's bytes are not today's. What this copy then ends in, and what it buys.
+   */
+  const resumedUpdateWithItsWritingOnRecord = async (writeId: string, answered = 1) => {
+    const version = writeId.slice(writeId.lastIndexOf("."));
+    const whole = treeOf({ script: checking([GAP]) });
+    await whole.run();
+    // As the record is read back, each call says which notebook it held (Task 23b): the same one, so the older writing stands.
+    const heldNotebook = (key: string): string | null => notebookHashOf(whole.callOf(key).packet.messages);
+    const book = bookOf(whole.sent.slice(0, answered), (attempt) => ({ ...attempt, contractHash: "the seal of the release before", notebookHash: heldNotebook(attempt.callSiteKey),
+      ...(/:ANSWER:/u.test(attempt.callSiteKey) && version !== ".v2"
+        ? { promptFingerprint: `other bytes: ${attempt.callSiteKey}`, contractId: attempt.contractId!.replace(/\.v2$/u, version) } : {}) }));
+    expect(book.answeredBy((key, contractId) => key === WRITE && contractId === writeId)).toEqual(["ref-haiku"]);
+    const again = treeOf({ script: checking([GAP]), book });
+    await again.run();
+    return { kind: again.parts.length === 1 ? "WRITTEN" : "NOT WRITTEN", newWritingCalls: again.keys().filter((key) => key === WRITE).length,
+      bought: again.keys(), missing: whole.keys().slice(answered), stored: [again.sealed, again.parts], wholeStored: [whole.sealed, whole.parts] };
+  };
+
+  it.each(["v1", "v2"] as const)("carries on with a writing on record under the writer's %s words, wherever the first copy stopped: no call answered is bought again", async (version) => {
+    for (let answered = 1; answered <= 4; answered += 1) {
+      const resumed = await resumedUpdateWithItsWritingOnRecord(`end-game.write.after-dig.${version}`, answered);
+      expect(resumed).toMatchObject({ kind: "WRITTEN", newWritingCalls: 0 });
+      expect(resumed.bought).toEqual(resumed.missing);
+      expect(resumed.stored).toEqual(resumed.wholeStored);
+    }
+  });
+
+  it("what the writer says an open point would change is stored nowhere yet: the version is the same bytes with it and without it", async () => {
+    const saying = { would_change: [{ entry: "N5", text: "The winter would need fewer boats." }] };
+    const [plain, told] = [treeOf({ script: checking([GAP]) }),
+      treeOf({ script: says((key) => (key === CHECK ? { gaps: [GAP] } : key === WRITE ? written(saying) : key === REPAIR ? { ...REPAIRED, ...saying } : undefined)) })];
+    for (const tree of [plain, told]) expect([await tree.run(), tree.keys()]).toEqual(["ANSWER_UPDATED", [WRITE, CHECK, REPAIR, CHECK_AGAIN]]);
+    expect([told.sealed, told.parts]).toEqual([plain.sealed, plain.parts]);
   });
 
   it("finishes an ordinary update an earlier copy got written, and buys no second writing", async () => {

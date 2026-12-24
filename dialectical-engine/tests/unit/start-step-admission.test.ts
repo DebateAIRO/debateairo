@@ -14,8 +14,9 @@ import { evaluateAskAdmission, evaluationOrRefusal, type RunCreationSettings } f
 import type { AskRequest } from "@debateai/contract";
 import type { DiscoveredPanelMember } from "@debateai/db";
 import {
-  END_GAME_ATTACKERS_START, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
-  lengthGuidancePolicyStartValues, resolveDebateShape, resolveDebateShapeV2, webSitesOf, type DebateShapePolicy, type DebateShapeV2Input
+  END_GAME_ATTACKERS_START, PATH_REWRITE_POLICY, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues,
+  engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, resolveDebateShape, resolveDebateShapeV2, webSitesOf,
+  type DebateShapePolicy, type DebateShapeV2Input
 } from "@debateai/register";
 import { admittedShapeOf, admittedShapeV2Of, expectedCallsByRoleFromBasis } from "../../apps/api/src/ask-model-picker.js";
 import {
@@ -24,7 +25,7 @@ import {
 import { digParentOfAsk, webSitesForAsk } from "../../apps/api/src/engine-ask.js";
 import { expectedPlanOf } from "../../apps/api/src/expected-room.js";
 import { expectedQuestionOf } from "../../apps/api/src/ask-room.js";
-import { startOfAsk } from "../../apps/api/src/start-paths-at-ask.js";
+import { startOfAsk, type AskStart } from "../../apps/api/src/start-paths-at-ask.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 
 const CEILING_TERMS = Object.freeze({ judgeMaxAttempts: 3, organMaxAttempts: 3, maxRecompose: 1, maxCooldownHoldsPerRun: 1,
@@ -255,6 +256,34 @@ describe("a result ask is admitted with the result's calls on its receipt", () =
       .toMatchObject({ endGameAttackers: 2 });
   });
 
+  // The end game, stage 2: the tries a debate or a dig holds for each key are stage 1's, number for number: a send-back is a second call at a
+  // key whose tries are already held. (The money held at Start does follow the figure's high member: start-step-room.)
+  it("a possible send-back adds no try to the receipt: every plan, depth and a dig hold what stage 1 held", async () => {
+    const premiumPanel = [member("development:sol", "OpenAI", "gpt-5.6-sol"), member("development:opus", "Anthropic", "claude-opus-5"),
+      member("development:grok", "xAI", "grok-4.7-build")];
+    const triesOf = async (plan: "free" | "plus", depth: number, start: AskStart["shape"]) => {
+      const asked: AskRequest = { ...ASK, plan_tier: plan === "free" ? "free" : "premium", depth_params: { depth } };
+      const ask = normaliseAskForDebateShape(asked, POLICY_RESULT, plan, LENGTH_POLICY);
+      const { envelopeBasis: basis } = await evaluateAskAdmission(settings({ engine: true, policy: POLICY_RESULT,
+        ...(plan === "free" ? {} : { panel: premiumPanel }) }), ask, null, undefined, plan, start);
+      const { path_outcome_sites: pathTexts } = basis.shape as { path_outcome_sites: number };
+      return { most: basis.max_model_attempts, each: basis.per_site_attempts, sites: basis.call_sites,
+        serve: basis.serve_leg, reserve: basis.serve_reserve_attempts, pathTexts };
+    };
+    const each = { judge: 3, organ: 3, panel_member: 3, cooldown_site: 4 };
+    const serve = { synthesis_loop_sites: 6, selected: "SYNTHESIS_LOOP" };
+    expect(await triesOf("free", 1, { ...MENU_3, result: true })).toEqual({ most: 186, each,
+      sites: { author: 18, panel: 12, reviewer: 12, serve: 6 }, serve: { ...serve, attack_sites: 0 }, reserve: 18, pathTexts: 6 });
+    expect(await triesOf("plus", 1, { paths: 5, pathsSource: "MENU", result: true })).toEqual({ most: 486, each,
+      sites: { author: 47, panel: 50, reviewer: 25, serve: 8 }, serve: { ...serve, attack_sites: 2 }, reserve: 24, pathTexts: 20 });
+    expect(await triesOf("plus", 2, { paths: 5, pathsSource: "MENU", result: true })).toEqual({ most: 766, each,
+      sites: { author: 67, panel: 90, reviewer: 45, serve: 8 }, serve: { ...serve, attack_sites: 2 }, reserve: 24, pathTexts: 20 });
+    expect(await triesOf("plus", 1, { paths: 2, pathsSource: "DIG_PICKS" })).toEqual({ most: 205, each,
+      sites: { author: 18, panel: 20, reviewer: 10, serve: 6 }, serve, reserve: 18, pathTexts: 8 });
+    // A dig's own text is written after its receipt's calls, on the rewrite's own tries.
+    expect([PATH_REWRITE_POLICY.maxRounds, PATH_REWRITE_POLICY.freeMaxRounds, PATH_REWRITE_POLICY.writerBound.maxAttempts]).toEqual([2, 1, 3]);
+  });
+
   it("the price shown before Start plans the end game's calls for an ask that asked for a thing", () => {
     const settingsClass = { planTier: "premium", depth: 1, shape: { plan: "pro", depthMode: "adaptive", scrutiny: "standard", answerLength: "standard",
       paths: 3 } } as unknown as Parameters<typeof expectedQuestionOf>[0]["settingsClass"];
@@ -263,7 +292,7 @@ describe("a result ask is admitted with the result's calls on its receipt", () =
     const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3-Flash", "XiaomiMiMo/MiMo-V2.6-Pro"];
     const kinds = (result: boolean) => expectedPlanOf({ question: room(result), shapePolicy: POLICY_RESULT, enginePolicy: ENGINE,
       panelModels: panel })!.filter((call) => call.endGame === true).map((call) => [call.kind, call.calls]);
-    expect(kinds(true)).toEqual([["COMPOSER:SYNTHESIZER", 1], ["POST_COMPOSE_R9:EVALUATOR", 1], ["ENDGAME:ATTACK", 3]]);
+    expect(kinds(true)).toEqual([["COMPOSER:SYNTHESIZER", 1], ["POST_COMPOSE_R9:EVALUATOR", 1], ["ENDGAME:ATTACK", 3], ["PATH_OUTCOME:WRITER", 3]]);
     expect(kinds(false)).toEqual([]);
   });
 });

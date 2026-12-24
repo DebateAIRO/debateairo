@@ -80,6 +80,12 @@ const CHECK_LINES = "gaps is empty when you found none. entry is the notebook en
 const ATTACK_MEMBERS = "\"found\": string | null, \"why\": string | null, \"fix\": string | null, \"line\": ref | null";
 const ATTACK_LINES = "When you find nothing that would make the answer fail, all four are null. line is the line of the answer the problem is "
   + "in, copied exactly, or null when it is not in one line. Write in the question's language.";
+/** L29, stage 2: what each point that is not settled would change. In the writer's four forms of version 2 alone. */
+// OWNER WORDING — APPROVED 23 Dec 2026; sealed.
+const WOULD_CHANGE_MEMBERS = "\"would_change\": [{ \"entry\": <the ref of an entry>, \"text\": string | null }, ...]";
+const WOULD_CHANGE_LINES = "would_change has one entry for every entry of the notebook that is still open or not argued. text says in one plain "
+  + "sentence what could be different in the answer if this were looked into: what the other choice would change, or what the missing part would "
+  + "add; null when nothing would change.";
 const REPAIR_MEMBERS = "\"checking_changed\": non-empty string";
 const REPAIR_LINES = "The answer you wrote is in your_answer and what was found is in findings.";
 const AFTER_DIG_MEMBERS = "\"moved\", \"settled\", \"still_open\": { \"text\", \"would_settle\" } | null";
@@ -104,6 +110,11 @@ export const END_GAME_CHECK_CONTRACT_ID = "end-game.check.v1" as const;
 export const END_GAME_ATTACK_CONTRACT_ID = "end-game.attack.v1" as const;
 export const END_GAME_REPAIR_CONTRACT_ID = "end-game.repair.v1" as const;
 export const END_GAME_REPAIR_AFTER_DIG_CONTRACT_ID = "end-game.repair.after-dig.v1" as const;
+/** Stage 2: the writer's four, which also say what an open point would change. */
+export const END_GAME_WRITE_V2_CONTRACT_ID = "end-game.write.v2" as const;
+export const END_GAME_WRITE_AFTER_DIG_V2_CONTRACT_ID = "end-game.write.after-dig.v2" as const;
+export const END_GAME_REPAIR_V2_CONTRACT_ID = "end-game.repair.v2" as const;
+export const END_GAME_REPAIR_AFTER_DIG_V2_CONTRACT_ID = "end-game.repair.after-dig.v2" as const;
 export const STORY_PATHS_END_GAME_CONTRACT_ID = "story.paths.end-game.v1" as const;
 export const REPORT_ANSWER_END_GAME_CONTRACT_ID = "report.answer.end-game.v1" as const;
 export const REPORT_ANSWER_FOLLOW_UPS_END_GAME_CONTRACT_ID = "report.answer.follow-ups.end-game.v1" as const;
@@ -129,6 +140,18 @@ export const END_GAME_REPAIR_PROMPT_CONTRACT = contract(END_GAME_REPAIR_CONTRACT
 export const END_GAME_REPAIR_AFTER_DIG_PROMPT_CONTRACT = contract(END_GAME_REPAIR_AFTER_DIG_CONTRACT_ID, [WORDING_K],
   formOf([WRITE_MEMBERS, REPAIR_MEMBERS, AFTER_DIG_MEMBERS], [WRITE_LINES, REPAIR_LINES, AFTER_DIG_LINES]));
 
+/** Stage 2: each the instruction of its version 1, byte for byte, and L29 in the form, after the answer's own members. */
+export const END_GAME_WRITE_V2_PROMPT_CONTRACT = contract(END_GAME_WRITE_V2_CONTRACT_ID, [END_GAME_WRITE_PROMPT_CONTRACT.instruction],
+  formOf([WRITE_MEMBERS, WOULD_CHANGE_MEMBERS], [WRITE_LINES, WOULD_CHANGE_LINES]));
+export const END_GAME_WRITE_AFTER_DIG_V2_PROMPT_CONTRACT = contract(END_GAME_WRITE_AFTER_DIG_V2_CONTRACT_ID,
+  [END_GAME_WRITE_AFTER_DIG_PROMPT_CONTRACT.instruction],
+  formOf([WRITE_MEMBERS, WOULD_CHANGE_MEMBERS, AFTER_DIG_MEMBERS], [WRITE_LINES, WOULD_CHANGE_LINES, AFTER_DIG_LINES]));
+export const END_GAME_REPAIR_V2_PROMPT_CONTRACT = contract(END_GAME_REPAIR_V2_CONTRACT_ID, [END_GAME_REPAIR_PROMPT_CONTRACT.instruction],
+  formOf([WRITE_MEMBERS, WOULD_CHANGE_MEMBERS, REPAIR_MEMBERS], [WRITE_LINES, WOULD_CHANGE_LINES, REPAIR_LINES]));
+export const END_GAME_REPAIR_AFTER_DIG_V2_PROMPT_CONTRACT = contract(END_GAME_REPAIR_AFTER_DIG_V2_CONTRACT_ID,
+  [END_GAME_REPAIR_AFTER_DIG_PROMPT_CONTRACT.instruction],
+  formOf([WRITE_MEMBERS, WOULD_CHANGE_MEMBERS, REPAIR_MEMBERS, AFTER_DIG_MEMBERS], [WRITE_LINES, WOULD_CHANGE_LINES, REPAIR_LINES, AFTER_DIG_LINES]));
+
 /** Story v7's words, then M; v5's form, as v7 has. */
 export const STORY_PATHS_END_GAME_PROMPT_CONTRACT = contract(STORY_PATHS_END_GAME_CONTRACT_ID, [STORY_PATHS_V7_INSTRUCTION, WORDING_M],
   STORY_PATHS_V5_ANSWER_FORM);
@@ -151,13 +174,22 @@ export const END_GAME_SEALED_CONTRACTS: readonly PromptContract[] = Object.freez
   REPORT_ANSWER_LATER_FOLLOW_UPS_END_GAME_PROMPT_CONTRACT, REPORT_ANSWER_CHECK_END_GAME_PROMPT_CONTRACT
 ]);
 
-/** The four a writing asks. After a dig the writer and its repair also say what moved; the check and the attack stay the same. */
+/** Stage 2's four, in the order the engine seal will append them. Version 1 of each stays in the seal above: recorded calls name it. */
+export const END_GAME_WRITING_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
+  END_GAME_WRITE_V2_PROMPT_CONTRACT, END_GAME_WRITE_AFTER_DIG_V2_PROMPT_CONTRACT, END_GAME_REPAIR_V2_PROMPT_CONTRACT,
+  END_GAME_REPAIR_AFTER_DIG_V2_PROMPT_CONTRACT
+]);
+
+/**
+ * The four a writing asks. After a dig the writer and its repair also say what moved; the check and the attack stay the same. The one place
+ * that says which version of the writer's words a debate is asked in: version 2, always.
+ */
 export function endGameContractsOf(input: Readonly<{ afterDig: boolean }>): EndGameContracts {
   return Object.freeze({
-    write: input.afterDig ? END_GAME_WRITE_AFTER_DIG_PROMPT_CONTRACT : END_GAME_WRITE_PROMPT_CONTRACT,
+    write: input.afterDig ? END_GAME_WRITE_AFTER_DIG_V2_PROMPT_CONTRACT : END_GAME_WRITE_V2_PROMPT_CONTRACT,
     check: END_GAME_CHECK_PROMPT_CONTRACT,
     attack: END_GAME_ATTACK_PROMPT_CONTRACT,
-    repair: input.afterDig ? END_GAME_REPAIR_AFTER_DIG_PROMPT_CONTRACT : END_GAME_REPAIR_PROMPT_CONTRACT
+    repair: input.afterDig ? END_GAME_REPAIR_AFTER_DIG_V2_PROMPT_CONTRACT : END_GAME_REPAIR_V2_PROMPT_CONTRACT
   });
 }
 
@@ -308,10 +340,10 @@ export function endGameText(answer: EndGame | EndGameDraft | CorrectedEndGame): 
     ...(answer.checking_changed === null ? [] : [answer.checking_changed])].map(onOneLine)].join("\n\n");
 }
 
-// L9 and L10, OWNER WORDING — APPROVED 22 Dec 2026.
+// L9 and L10, OWNER WORDING — APPROVED 22 Dec 2026; the word for CONFLICT and the names of `boxesOf` below: L28, approved 23 Dec 2026.
 const KIND_WORDS: Readonly<Record<NotebookEntry["kind"], string>> = Object.freeze({
   BRIEF: "asked for", SETTLED: "settled by a path", ATTACK: "attack and its fix", EXAMPLE: "example found on a page", GAP: "still missing",
-  PATH_FAILED: "path without an answer"
+  PATH_FAILED: "path without an answer", CONFLICT: "two paths settled this differently"
 });
 const STATUS_WORDS: Readonly<Record<NotebookEntry["status"], string>> = Object.freeze({
   FOUND: "found", ARGUED: "argued", SETTLED: "settled", OPEN: "still open", SET_ASIDE: "set aside", NOT_ARGUED: "not argued"
@@ -320,11 +352,25 @@ const ATTACK_WORDS: Readonly<Record<NonNullable<NotebookEntry["attack"]>, string
   ANSWERED: "answered", DISPUTED: "disputed", UNANSWERED: "unanswered"
 });
 
-/** The notebook as every AI reads it: its entries whole, under L17's names. No point's id, no address, nothing of the writing. */
+/**
+ * L28's boxes, each only on an entry that has it, so an entry without any is told in the bytes it always was. `belongs_to` is the path's
+ * title, as the notebook's entries of that path give it; without one the box is left out: a path's id tells an AI nothing.
+ */
+function boxesOf({ other, argument, reply, belongs_to }: NotebookEntry, titleOf: ReadonlyMap<string, string>): Readonly<Record<string, string>> {
+  const path = belongs_to === undefined ? undefined : titleOf.get(belongs_to);
+  return { ...(other === undefined ? {} : { other }), ...(argument === undefined ? {} : { argument }), ...(reply === undefined ? {} : { reply }),
+    ...(path === undefined ? {} : { belongs_to: path }) };
+}
+
+/**
+ * The notebook as every AI reads it: its entries whole, under L17's names and L28's. No point's id, no address, nothing of the writing, and
+ * nothing only code reads (`leftover`, `about`, `what`, `extract`).
+ */
 export function notebookForAi(notebook: Notebook): string {
+  const titleOf = new Map(notebook.entries.flatMap(({ path_id, path }) => (path_id === null || path === null ? [] : [[path_id, path] as const])));
   return JSON.stringify(notebook.entries.map((entry) => ({
     ref: entry.ref, kind: KIND_WORDS[entry.kind], status: STATUS_WORDS[entry.status], path: entry.path, text: entry.text,
     attack: entry.attack === null ? null : ATTACK_WORDS[entry.attack],
-    page: entry.page === null ? null : { title: entry.page.title, site: entry.page.site }, reason: entry.reason
+    page: entry.page === null ? null : { title: entry.page.title, site: entry.page.site }, reason: entry.reason, ...boxesOf(entry, titleOf)
   })));
 }

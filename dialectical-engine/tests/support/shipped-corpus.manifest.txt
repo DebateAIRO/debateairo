@@ -2094,11 +2094,13 @@ packages/story/src/charts.ts
 packages/story/src/contracts.ts
 packages/story/src/dig-result-text.ts
 packages/story/src/end-game-prompts.ts
+packages/story/src/end-game-reply.ts
 packages/story/src/end-game.ts
 packages/story/src/enrichment.ts
 packages/story/src/forms.ts
 packages/story/src/index.ts
 packages/story/src/investigation-report.ts
+packages/story/src/leftover.ts
 packages/story/src/length.ts
 packages/story/src/loop.ts
 packages/story/src/material.ts

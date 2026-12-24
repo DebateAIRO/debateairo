@@ -74,6 +74,11 @@ const SITES: readonly { readonly key: string; readonly family: string }[] = [
   { key: "COMPOSER:SYNTHESIZER:RETRY:2:seat:runnerUp", family: "COMPOSER:SYNTHESIZER" },
   { key: "POST_COMPOSE_R9:EVALUATOR:1", family: "POST_COMPOSE_R9:EVALUATOR" },
   { key: "POST_COMPOSE_R9:EVALUATOR:1:BACKUP", family: "POST_COMPOSE_R9:EVALUATOR" },
+  // The end game: an attacker's call is one step, whichever its seat and turn; so is each of the two calls on what the debate left open.
+  { key: "ENDGAME:ATTACK:1", family: "ENDGAME:ATTACK" },
+  { key: "ENDGAME:ATTACK:9", family: "ENDGAME:ATTACK" },
+  { key: "LEFTOVER:ATTACK:1", family: "LEFTOVER:ATTACK" },
+  { key: "LEFTOVER:REPLY:12", family: "LEFTOVER:REPLY" },
   { key: "REPAIR:STRUCTURE:JUDGE:root:0", family: "REPAIR:STRUCTURE" },
   { key: "WEB:plan:seat:runnerUp", family: "WEB:plan" },
   { key: "STORY:STORYTELLER:8", family: "STORY:STORYTELLER" },
@@ -133,11 +138,14 @@ describe("the cost read-out names a step from what the ledger records about a ca
     for (const key of ["PANEL:path:b1:r1:preview:m", "PANEL:path:b1:r1:preview:m:part1"]) expect(callSiteFamily(key), key).toBe("PANEL");
   });
 
-  // The end game, stage 1: an attacker's call is one step, whichever its seat and turn. Its words and short name wait for the owner's
-  // approval (no debate makes the call before the runner's step does), so the case below does not name it yet.
-  it.each(["ENDGAME:ATTACK:1", "ENDGAME:ATTACK:9"])("reads the family of '%s' as ENDGAME:ATTACK", (key) => {
-    expect(callSiteFamily(key)).toBe("ENDGAME:ATTACK");
-    expect(costStepCode({ spendSource: "RUN", callSiteKey: key, providerRef: "provider:a" })).toBe("ENDGAME:ATTACK");
+  // OWNER WORDING — APPROVED 23 Dec 2026 (L30, its second short name shortened) and 24 Dec 2026 (question 7).
+  it.each([
+    ["ENDGAME:ATTACK:9", "looking for weak points in the main answer", "Main answer: attack"],
+    ["LEFTOVER:ATTACK:1", "arguing what the debate left open", "Main answer: open points"],
+    ["LEFTOVER:REPLY:12", "answering on what the debate left open", "Main answer: open replies"]
+  ])("says '%s' in the approved words", (key, words, name) => {
+    const code = costStepCode({ spendSource: "RUN", callSiteKey: key, providerRef: "provider:a" });
+    expect([COST_STEP_WORDS[code], costStepName(code)]).toEqual([words, name]);
   });
 
   it("has words for every step the engine's call sites produce today, and for every source of a charge", () => {

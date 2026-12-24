@@ -17,6 +17,7 @@ import { TypedPathIdSchema } from "./path-outcome.js";
  *    the writing and on every public copy.
  *
  * Stage 2, each absent where there is nothing to say:
+ *  - the kind CONFLICT: two paths settled the same thing differently;
  *  - `other`: the other side of a disputed item, or of a leftover the two AIs did not agree on;
  *  - `leftover`: what the arguing left over, by its kind; `argument` and `reply`: what the extra step's two AIs said of it; `about`: the two
  *    entries of a CONFLICT, by ref; `belongs_to`: the path a MISPLACED entry belongs to;
@@ -24,7 +25,7 @@ import { TypedPathIdSchema } from "./path-outcome.js";
  *  - `extract`: where an EXAMPLE stands in the pages' packs: the run of the dig that read it (null: the first debate), the path and its label.
  *    It may name a run because the notebook is private: no AI and no public copy gets it.
  */
-const NotebookKindSchema = z.enum(["BRIEF", "SETTLED", "ATTACK", "EXAMPLE", "GAP", "PATH_FAILED"]);
+const NotebookKindSchema = z.enum(["BRIEF", "SETTLED", "ATTACK", "EXAMPLE", "GAP", "PATH_FAILED", "CONFLICT"]);
 export type NotebookKind = z.infer<typeof NotebookKindSchema>;
 const NotebookStatusSchema = z.enum(["FOUND", "ARGUED", "SETTLED", "OPEN", "SET_ASIDE", "NOT_ARGUED"]);
 export type NotebookStatus = z.infer<typeof NotebookStatusSchema>;

@@ -170,6 +170,7 @@ describe("the first figure's plan answers to the runner and the gates", () => {
               for (const endGame of origin === "START" ? [null, { attackers: plan === "free" ? 0 : 2, attackerModels: panel }] : [null]) {
                 // Task 11: a dig of a debate that has an end game writes the whole answer again.
                 for (const endGameUpdate of origin === "DIG" ? [false, true] : [false]) {
+                  // A send-back (stage 2) adds no kind: its two lines are proved in expected-estimate.test.ts and expected-room.test.ts.
                   const debate: PlannedDebate = { shape: shape(3, pathsSource, plan), depth, panelModels: panel, comparingJudges: 2, investigations: 3,
                     web: web === null ? null : webSitesOf({ kind: "PATHS", depth: web, paths: 3, origin }), origin, digLevel: 3,
                     ...(endGame === null ? {} : { endGame }), ...(endGameUpdate ? { endGameUpdate: true as const } : {}) };

@@ -3,6 +3,8 @@
 // stands here a second time as a literal copied from the approved source, so an edit of a constant fails here before it moves a seal; then
 // what each of the twelve contracts is made of, its form against the schema that reads its reply, its hash, and the seal of every contract
 // before them, unmoved. Then what code writes for the AIs: the gaps' sentences, the answer as they read it, the notebook as they read it.
+// Stage 2, Task 29: the four writing contracts that also ask what an open point would change (L29), in a list of their own; and the
+// notebook's kind and boxes of stage 2 (L28).
 // Data made up.
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
@@ -11,8 +13,9 @@ import { TypedDomainError } from "@debateai/kernel";
 import { promptContractFingerprintText, type PromptContract } from "@debateai/providers";
 import {
   ANSWER_UPDATE_FORM, ANSWER_UPDATE_MOVED_LINES, DIG_RESULT_FIRMNESS_SENTENCE, END_GAME_ATTACK_PROMPT_CONTRACT, END_GAME_CHECK_PROMPT_CONTRACT,
-  END_GAME_REPAIR_AFTER_DIG_PROMPT_CONTRACT, END_GAME_REPAIR_PROMPT_CONTRACT, END_GAME_SEALED_CONTRACTS, END_GAME_WRITE_AFTER_DIG_PROMPT_CONTRACT,
-  END_GAME_WRITE_PROMPT_CONTRACT, EndGameAttackReplySchema, EndGameCheckReplySchema, EndGameRepairAfterDigReplySchema, EndGameRepairReplySchema,
+  END_GAME_REPAIR_AFTER_DIG_PROMPT_CONTRACT, END_GAME_REPAIR_AFTER_DIG_V2_PROMPT_CONTRACT, END_GAME_REPAIR_PROMPT_CONTRACT, END_GAME_REPAIR_V2_PROMPT_CONTRACT,
+  END_GAME_SEALED_CONTRACTS, END_GAME_WRITE_AFTER_DIG_PROMPT_CONTRACT, END_GAME_WRITE_AFTER_DIG_V2_PROMPT_CONTRACT, END_GAME_WRITE_PROMPT_CONTRACT,
+  END_GAME_WRITE_V2_PROMPT_CONTRACT, END_GAME_WRITING_SEALED_CONTRACTS, EndGameAttackReplySchema, EndGameCheckReplySchema, EndGameRepairAfterDigReplySchema, EndGameRepairReplySchema,
   EndGameWriteAfterDigReplySchema, EndGameWriteReplySchema, REPORT_ANSWER_CHECK_END_GAME_PARAGRAPH, REPORT_ANSWER_CHECK_END_GAME_PROMPT_CONTRACT,
   REPORT_ANSWER_CHECK_FORM, REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT, REPORT_ANSWER_END_GAME_PARAGRAPH, REPORT_ANSWER_V3_FORM,
   REPORT_WRITER_LATER_VERSION_V2_LINE, REPORT_WRITER_OWN_VIEW_LINE, STORY_PATHS_END_GAME_PROMPT_CONTRACT, STORY_PATHS_V5_ANSWER_FORM, STRICT_FORM_LINE,
@@ -45,6 +48,12 @@ const L2_LINES = "gaps is empty when you found none. entry is the notebook entry
 const L3_LINES = "When you find nothing that would make the answer fail, all four are null. line is the line of the answer the problem is in, copied exactly, or null when it is not in one line. Write in the question's language.";
 const L4_LINES = "The answer you wrote is in your_answer and what was found is in findings.";
 const L5_LINES = "moved is \"What moved\", one plain sentence. When this_dig is marked adds_path, settled is \"What this dig settled\", at most 2 sentences or \"\" when it settled nothing, and still_open is \"Still open\": text is the narrower point left open and would_settle what would settle it, or null when nothing narrower is left open; otherwise settled is \"\" and still_open is null.";
+
+// Stage 2, L29: the form's member, then what it means.
+const L29_MEMBER = "\"would_change\": [{ \"entry\": <the ref of an entry>, \"text\": string | null }, ...]";
+const L29_LINES = "would_change has one entry for every entry of the notebook that is still open or not argued. text says in one plain sentence what could be different in the answer if this were looked into: what the other choice would change, or what the missing part would add; null when nothing would change.";
+/** A stage 1 schema with L29's member after the answer's own. */
+const withL29 = (schema: string): string => schema.replace("\"what_next\"", `"what_next", ${L29_MEMBER}`);
 
 /** The twelve, in the table's order, each with the sha256 of its own fingerprint text. */
 const TWELVE: readonly (readonly [id: string, hash: string])[] = [
@@ -150,12 +159,17 @@ describe("the twelve contracts", () => {
     expect(END_GAME_WRITE_PROMPT_CONTRACT.answerForm).not.toContain("never a heading or a label");
   });
 
-  it("each form names the members its schema reads, in the same order", () => {
-    for (const [contract, schema] of [[END_GAME_WRITE_PROMPT_CONTRACT, EndGameWriteReplySchema],
-      [END_GAME_WRITE_AFTER_DIG_PROMPT_CONTRACT, EndGameWriteAfterDigReplySchema], [END_GAME_REPAIR_PROMPT_CONTRACT, EndGameRepairReplySchema],
-      [END_GAME_REPAIR_AFTER_DIG_PROMPT_CONTRACT, EndGameRepairAfterDigReplySchema], [END_GAME_CHECK_PROMPT_CONTRACT, EndGameCheckReplySchema],
+  it("each form names the members its schema reads, in the same order; stage 1's four writing forms, all but what an open point would change", () => {
+    for (const [contract, schema] of [[END_GAME_WRITE_V2_PROMPT_CONTRACT, EndGameWriteReplySchema],
+      [END_GAME_WRITE_AFTER_DIG_V2_PROMPT_CONTRACT, EndGameWriteAfterDigReplySchema], [END_GAME_REPAIR_V2_PROMPT_CONTRACT, EndGameRepairReplySchema],
+      [END_GAME_REPAIR_AFTER_DIG_V2_PROMPT_CONTRACT, EndGameRepairAfterDigReplySchema], [END_GAME_CHECK_PROMPT_CONTRACT, EndGameCheckReplySchema],
       [END_GAME_ATTACK_PROMPT_CONTRACT, EndGameAttackReplySchema]] as const) {
       expect(formMembers(contract.answerForm), contract.contractId).toEqual(Object.keys(schema.shape));
+    }
+    for (const [contract, schema] of [[END_GAME_WRITE_PROMPT_CONTRACT, EndGameWriteReplySchema],
+      [END_GAME_WRITE_AFTER_DIG_PROMPT_CONTRACT, EndGameWriteAfterDigReplySchema], [END_GAME_REPAIR_PROMPT_CONTRACT, EndGameRepairReplySchema],
+      [END_GAME_REPAIR_AFTER_DIG_PROMPT_CONTRACT, EndGameRepairAfterDigReplySchema]] as const) {
+      expect(formMembers(contract.answerForm), contract.contractId).toEqual(Object.keys(schema.shape).filter((name) => name !== "would_change"));
     }
   });
 
@@ -191,10 +205,32 @@ describe("the twelve contracts", () => {
   });
 
   it("a writing asks four of them; after a dig only the writer and the repair change", () => {
-    expect(endGameContractsOf({ afterDig: false })).toEqual({ write: END_GAME_WRITE_PROMPT_CONTRACT, check: END_GAME_CHECK_PROMPT_CONTRACT,
-      attack: END_GAME_ATTACK_PROMPT_CONTRACT, repair: END_GAME_REPAIR_PROMPT_CONTRACT });
-    expect(endGameContractsOf({ afterDig: true })).toEqual({ write: END_GAME_WRITE_AFTER_DIG_PROMPT_CONTRACT, check: END_GAME_CHECK_PROMPT_CONTRACT,
-      attack: END_GAME_ATTACK_PROMPT_CONTRACT, repair: END_GAME_REPAIR_AFTER_DIG_PROMPT_CONTRACT });
+    expect(endGameContractsOf({ afterDig: false })).toEqual({ write: END_GAME_WRITE_V2_PROMPT_CONTRACT, check: END_GAME_CHECK_PROMPT_CONTRACT,
+      attack: END_GAME_ATTACK_PROMPT_CONTRACT, repair: END_GAME_REPAIR_V2_PROMPT_CONTRACT });
+    expect(endGameContractsOf({ afterDig: true })).toEqual({ write: END_GAME_WRITE_AFTER_DIG_V2_PROMPT_CONTRACT, check: END_GAME_CHECK_PROMPT_CONTRACT,
+      attack: END_GAME_ATTACK_PROMPT_CONTRACT, repair: END_GAME_REPAIR_AFTER_DIG_V2_PROMPT_CONTRACT });
+  });
+});
+
+describe("the four that also ask what an open point would change (stage 2, L29)", () => {
+  const PAIRS = [["end-game.write.v2", END_GAME_WRITE_V2_PROMPT_CONTRACT, END_GAME_WRITE_PROMPT_CONTRACT, [WRITE_SCHEMA, L1_LINES, L29_LINES]],
+    ["end-game.write.after-dig.v2", END_GAME_WRITE_AFTER_DIG_V2_PROMPT_CONTRACT, END_GAME_WRITE_AFTER_DIG_PROMPT_CONTRACT, [WRITE_AFTER_DIG_SCHEMA, L1_LINES, L29_LINES, L5_LINES]],
+    ["end-game.repair.v2", END_GAME_REPAIR_V2_PROMPT_CONTRACT, END_GAME_REPAIR_PROMPT_CONTRACT, [REPAIR_SCHEMA, L1_LINES, L29_LINES, L4_LINES]],
+    ["end-game.repair.after-dig.v2", END_GAME_REPAIR_AFTER_DIG_V2_PROMPT_CONTRACT, END_GAME_REPAIR_AFTER_DIG_PROMPT_CONTRACT,
+      [REPAIR_AFTER_DIG_SCHEMA, L1_LINES, L29_LINES, L4_LINES, L5_LINES]]] as const;
+
+  it.each(PAIRS)("%s: the instruction of its v1, byte for byte, and L29 in the form", (id, contract, before, [schema, ...lines]) => {
+    expect(contract).toEqual({ contractId: id, instruction: before.instruction, answerForm: formOf(withL29(schema), ...lines) });
+    expect(contract.answerForm).toContain("\"would_change\"");
+    expect(contract.answerForm.replace(`, ${L29_MEMBER}`, "").replace(`\n${L29_LINES}`, "")).toBe(before.answerForm);
+  });
+
+  it("stand in a frozen list of their own, and the engine's seal does not know them yet", () => {
+    expect(END_GAME_WRITING_SEALED_CONTRACTS).toEqual(PAIRS.map(([, contract]) => contract));
+    for (const held of [END_GAME_WRITING_SEALED_CONTRACTS, ...END_GAME_WRITING_SEALED_CONTRACTS]) expect(Object.isFrozen(held)).toBe(true);
+    const sealed = new Set(engineSealedContracts().map((contract) => contract.contractId));
+    expect(END_GAME_WRITING_SEALED_CONTRACTS.filter((contract) => sealed.has(contract.contractId))).toEqual([]);
+    expect([sealed.size, engineContractHash()]).toEqual([169, "64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e"]);
   });
 });
 
@@ -222,7 +258,7 @@ const line = (text: string, over: Partial<DraftLine> = {}): DraftLine => ({ text
 const DRAFT: EndGameDraft = { title: "One large panettone", parts: [{ heading: "Dough", lines: [line("Butter: 180 g"), line("Eggs: 3")] },
   { heading: null, lines: [line("Bake for 45 minutes")] }], choices: [{ choice: "A cold rise", why: "It keeps the crumb soft.", rests_on: ["N3"] }],
 entries: [{ entry: "N4", used: false, why: "It is for a small tin." }], why_this_version: "It stays soft the longest.", stands_against: "It takes two days.",
-what_next: "Buy strong flour.", checking_changed: null };
+what_next: "Buy strong flour.", would_change: [], checking_changed: null };
 const withLine = (one: DraftLine): EndGameDraft => ({ ...DRAFT, parts: [{ heading: "Dough", lines: [one] }] });
 
 describe("the answer as other AIs read it (L7, L15)", () => {
@@ -361,5 +397,46 @@ describe("the notebook as every AI reads it (L9, L10, L17)", () => {
   it("holds every entry whole, and no point's id, no path's id, no address, no code word and nothing of the writing", () => {
     expect(read.map((item) => item.text)).toEqual(BOOK.entries.map((item) => item.text));
     expect(notebookForAi(BOOK)).not.toMatch(/node_id|path-7|https?:|SETTLED|artifact|rests_on|written/u);
+  });
+});
+
+describe("the notebook's kind and boxes of stage 2 (L28)", () => {
+  type Item = Record<string, unknown>;
+  const bookWith = (...entries: Notebook["entries"]): Notebook => NotebookSchema.parse({ v: 1, entries, rests_on: [], written: null });
+  const boxesOf = (book: Notebook): Item => (JSON.parse(notebookForAi(book)) as Item[]).at(-1)!;
+  const elsewhere = entry("N1", { path_id: "b2", path: "The schedule" });
+  const misplaced = entry("N2", { kind: "ATTACK", status: "NOT_ARGUED", attack: "UNANSWERED", path_id: "b1", path: "The dough", leftover: "MISPLACED", belongs_to: "b2" });
+
+  it("a conflict of two paths has its word, and the item's other side, what was argued and what was answered their boxes, after today's", () => {
+    const conflict = entry("N3", { kind: "CONFLICT", status: "OPEN", path_id: null, path: null, text: "The dough — Butter: 180 g / The baking — Butter: 200 g",
+      other: "Butter: 200 g", leftover: "CONFLICT", about: ["N1", "N2"], argument: "Take 180 g: the crumb holds.", reply: "I take it: 180 g." });
+    const item = boxesOf(bookWith(elsewhere, entry("N2", {}), conflict));
+    expect(item).toMatchObject({ kind: "two paths settled this differently", status: "still open", other: "Butter: 200 g",
+      argument: "Take 180 g: the crumb holds.", reply: "I take it: 180 g." });
+    expect(Object.keys(item)).toEqual([...L17_ENTRY_NAMES, "other", "argument", "reply"]);
+  });
+
+  it("a point raised on the wrong path names the path it belongs to by its title, never by its id; where no entry has the title, the box is left out", () => {
+    expect(boxesOf(bookWith(elsewhere, misplaced))).toMatchObject({ belongs_to: "The schedule" });
+    expect(Object.keys(boxesOf(bookWith(elsewhere, misplaced)))).toEqual([...L17_ENTRY_NAMES, "belongs_to"]);
+    expect(boxesOf(bookWith(misplaced))).not.toHaveProperty("belongs_to");
+    expect(notebookForAi(bookWith(misplaced))).not.toMatch(/"b[12]"/u);
+  });
+
+  it("what only code reads reaches no AI: the leftover's kind, the two entries it is about, the words of an objection not taken, an example's place", () => {
+    const everything = bookWith(elsewhere, misplaced,
+      entry("N3", { kind: "CONFLICT", status: "OPEN", leftover: "CONFLICT", about: ["N1", "N2"], other: "The other", argument: "One side", reply: "The answer" }),
+      entry("N4", { kind: "ATTACK", status: "SET_ASIDE", attack: "ANSWERED", reason: "It needs a proofing chamber.", what: "The contest formula" }),
+      entry("N5", { kind: "EXAMPLE", status: "FOUND", page: { title: "A page", site: "example.org", link: null }, extract: { dig: null, path_id: "b1", label: "S1-1" } }));
+    expect(notebookForAi(everything)).not.toMatch(/leftover|about|"what"|extract|contest|S1-1|CONFLICT|MISPLACED/u);
+  });
+
+  it("a notebook of stage 1 is read byte for byte as before", () => {
+    const names = ["ref", "kind", "status", "path", "text", "attack", "page", "reason"] as const;
+    const told = [["N1", "asked for", "found", null], ["N2", "settled by a path", "settled", "The dough"]] as const;
+    const today = `[${told.map(([ref, kind, status, path]) => `{${names.map((name) => `"${name}":${JSON.stringify(
+      { ref, kind, status, path, text: `Text of ${ref}`, attack: null, page: null, reason: null }[name])}`).join(",")}}`).join(",")}]`;
+    expect(notebookForAi(bookWith(BOOK.entries[0]!, BOOK.entries[1]!))).toBe(today);
+    expect(createHash("sha256").update(notebookForAi(BOOK)).digest("hex")).toBe("0f4827d868f56527e3489c387000c0a399d23a02d0b69dd9c3a11211d209cb63");
   });
 });

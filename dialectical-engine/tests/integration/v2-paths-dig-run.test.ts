@@ -400,7 +400,7 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect([await receiptShapeOf(parentId), await receiptShapeOf(digId)].map((shape) => "end_game_attackers" in shape)).toEqual([true, false]);
     expect(await keysOf(digId)).toEqual(UPDATE_KEYS);
     const asked = dig.gates.requests.filter((request) => request.kind.startsWith("END_GAME_"));
-    expect(asked.map((request) => materialOf(request).contractId)).toEqual(["end-game.write.after-dig.v1", "end-game.check.v1"]);
+    expect(asked.map((request) => materialOf(request).contractId)).toEqual(["end-game.write.after-dig.v2", "end-game.check.v1"]);
     expect(contractsOf(dig).filter((id) => /^(?:answer-update|result\.|end-game\.attack)/u.test(id))).toEqual([]);
     expect([fieldOf(asked[0]!, "wanted"), fieldOf(asked[0]!, "earlier_answer")]).toEqual(["A plan for the quay with each step in order.", endGameText(first!)]);
     const [version, ...others] = await versionOf(parentId, digId);
@@ -636,7 +636,7 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     const dig = await runOnFive("v2-dig-again-private", { plan: "plus", count: 2, set: digSet, dig: { parentRunId: parentId, positionRef: "b2" },
       before: (request, chat) => answerAs("After the private dig")(request) ?? leavingOpen(request, chat) });
     expect(await keysOf(dig.debate.runId)).toEqual(UPDATE_KEYS);
-    expect(contractsOf(dig).filter((id) => /^(?:answer-update|end-game)\./u.test(id))).toEqual(["end-game.write.after-dig.v1", "end-game.check.v1"]);
+    expect(contractsOf(dig).filter((id) => /^(?:answer-update|end-game)\./u.test(id))).toEqual(["end-game.write.after-dig.v2", "end-game.check.v1"]);
     const [version, ...others] = (await versionsOf(parentId)).filter((row) => row.trigger_run_id.toLowerCase() === dig.debate.runId.toLowerCase());
     expect([version!.trigger_kind, version!.outcome, others]).toEqual(["PATH_REWRITE", "READY", []]);
     const [endGame, bookAgain] = [(await results().readEndGame(parentId, version!.update_id))!, (await results().readNotebook(parentId, version!.update_id))!];

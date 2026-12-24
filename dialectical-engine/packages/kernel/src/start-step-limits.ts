@@ -69,3 +69,11 @@ export const START_CARD_KINDS = Object.freeze(["CHOICE_NOT_WEIGHED", "EITHER_OR"
 export const PATH_RESULT_LIMITS = Object.freeze({ whatChangedMax: 3, restsOnMax: 120, gapPointsMax: 40, gapPointMaxChars: 400, moreMax: 54,
   settledMaxChars: 6000, settlesMaxBytes: 180_000, settlesItemsMax: 60, settlesItemMaxChars: 400, settlesNotTakenMax: 120, settlesWhatMaxChars: 200,
   settlesWhyMaxChars: 600, settlesNothingMaxChars: 2000 });
+
+/**
+ * The end game, stage 2: of a path debate's extra scrutiny rounds, how many wait until the notebook says what is left open, so they argue that
+ * and not a point twice: half, rounded up. The one place the runner and the price before Start read it.
+ */
+export function heldScrutinyRoundsOf(rounds: number): number {
+  return Math.ceil(rounds / 2);
+}

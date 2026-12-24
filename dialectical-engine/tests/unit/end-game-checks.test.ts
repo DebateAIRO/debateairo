@@ -62,7 +62,7 @@ function caseWith(settled: string, text: string, more: More = {}): Finish {
         ...(more.lines === undefined ? [] : [{ heading: "More", lines: more.lines }])],
       choices: more.choices ?? [],
       entries: [...named.values()].filter((item) => !gone.has(item.entry)),
-      why_this_version: "It holds up at home.", stands_against: "", what_next: "Buy the tin.", checking_changed: null
+      why_this_version: "It holds up at home.", stands_against: "", what_next: "Buy the tin.", would_change: [], checking_changed: null
     },
     notebook,
     textsOfRef: new Map(notebook.entries.map((item) => [item.ref, [item.text]])),

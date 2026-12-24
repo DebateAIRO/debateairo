@@ -177,23 +177,30 @@ describe("final review B-I1: a result debate only under a settings version that 
     const kinds = (policy: DebateShapePolicy) => (expectedPlanOf({ question, shapePolicy: policy, enginePolicy: ENGINE, panelModels: panel }) ?? [])
       .filter((call) => call.endGame === true).map((call) => call.kind);
     expect(kinds(OLD_VERSION)).toEqual([]);
-    expect(kinds(NEW_VERSION)).toEqual(["COMPOSER:SYNTHESIZER", "POST_COMPOSE_R9:EVALUATOR", "ENDGAME:ATTACK"]);
+    expect(kinds(NEW_VERSION)).toEqual(["COMPOSER:SYNTHESIZER", "POST_COMPOSE_R9:EVALUATOR", "ENDGAME:ATTACK", "PATH_OUTCOME:WRITER"]);
     // Final review E2: the owner's off switch prices as a version before this release.
     expect(kinds({ ...NEW_VERSION, endGame: false })).toEqual([]);
   });
 
-  it("a dig is priced by the debate it digs into, never by the switch: with an end game there it plans the whole answer again, also once the switch is off", () => {
-    const settingsClass = { planTier: "premium", depth: 1, shape: { plan: "pro", depthMode: "adaptive", scrutiny: "standard", answerLength: "standard",
-      paths: 2 } } as unknown as Parameters<typeof expectedQuestionOf>[0]["settingsClass"];
+  it("a dig's update is priced by the debate it digs into, never by the switch: with an end game there it plans the whole answer again, also once the switch is off; the switch takes away one line, the send-back", () => {
     const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3-Flash"];
-    const planOf = (policy: DebateShapePolicy, rootResult: boolean) => expectedPlanOf({ shapePolicy: policy, enginePolicy: ENGINE, panelModels: panel,
-      question: expectedQuestionOf({ access: { ownerRef: "o", legacyAskerId: null }, settingsClass,
-        expected: { origin: "DIG", web: null, pathsSource: "DIG_PICKS", digLevel: 1, ...(rootResult ? { rootResult: true } : {}) } }, 2)! })!;
     const OFF: DebateShapePolicy = { ...NEW_VERSION, endGame: false };
-    expect(planOf(OFF, true)).toEqual(planOf(NEW_VERSION, true));
-    expect(planOf(OFF, true).some((call) => call.endGame === true)).toBe(true);
-    expect(planOf(NEW_VERSION, false)).toEqual(planOf(OFF, false));
-    expect(planOf(NEW_VERSION, false).some((call) => call.endGame === true)).toBe(false);
+    const sendBack = { kind: "PATH_REWRITE:WRITER", calls: 1, models: [], endGame: true, possible: true };
+    // On Free the update's own repair is only possible too, and it stays when the switch is off.
+    const repair = { kind: "ANSWER_UPDATE:ANSWER", calls: 1, models: [], endGame: true, possible: true };
+    for (const [plan, stays] of [["pro", []], ["free", [repair]]] as const) {
+      const settingsClass = { planTier: plan === "free" ? "free" : "premium", depth: 1, shape: { plan, depthMode: "adaptive", scrutiny: "standard",
+        answerLength: "standard", paths: 2 } } as unknown as Parameters<typeof expectedQuestionOf>[0]["settingsClass"];
+      const planOf = (policy: DebateShapePolicy, rootResult: boolean) => expectedPlanOf({ shapePolicy: policy, enginePolicy: ENGINE, panelModels: panel,
+        question: expectedQuestionOf({ access: { ownerRef: "o", legacyAskerId: null }, settingsClass,
+          expected: { origin: "DIG", web: null, pathsSource: "DIG_PICKS", digLevel: 1, ...(rootResult ? { rootResult: true } : {}) } }, 2)! })!;
+      expect(planOf(NEW_VERSION, true).filter((call) => call.possible === true), plan).toEqual([...stays, sendBack]);
+      expect(planOf(OFF, true).filter((call) => call.possible === true), plan).toEqual(stays);
+      expect(planOf(OFF, true), plan).toEqual(planOf(NEW_VERSION, true).filter((call) => call.kind !== sendBack.kind || call.possible !== true));
+      expect(planOf(OFF, true).some((call) => call.endGame === true), plan).toBe(true);
+      expect(planOf(NEW_VERSION, false), plan).toEqual(planOf(OFF, false));
+      expect(planOf(NEW_VERSION, false).some((call) => call.endGame === true), plan).toBe(false);
+    }
   });
 
   it("a readmission keeps the side the debate started on, whatever the version it is planned with writes", async () => {

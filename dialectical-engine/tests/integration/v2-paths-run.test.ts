@@ -1335,7 +1335,7 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     for (const request of [...of("END_GAME_ATTACK"), ...of("END_GAME_CHECK")]) expect(request.model).not.toBe(writer);
     expect(of("END_GAME_REPAIR").map((request) => request.model)).toEqual([writer]);
     expect([...of("END_GAME_WRITE"), ...of("END_GAME_CHECK"), ...of("END_GAME_ATTACK"), ...of("END_GAME_REPAIR")].map((request) => materialOf(request).contractId))
-      .toEqual(["end-game.write.v1", "end-game.check.v1", "end-game.check.v1", "end-game.attack.v1", "end-game.attack.v1", "end-game.repair.v1"]);
+      .toEqual(["end-game.write.v2", "end-game.check.v1", "end-game.check.v1", "end-game.attack.v1", "end-game.attack.v1", "end-game.repair.v2"]);
     // The one repair is given everything found together: the entry left out (code), the checker's gap and the attacker's finding.
     const findings = findingsOf(of("END_GAME_REPAIR")[0]!);
     expect(findings.some((finding) => finding.found.startsWith("The notebook settled this and the answer leaves it out: "))).toBe(true);

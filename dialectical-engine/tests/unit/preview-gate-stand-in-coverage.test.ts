@@ -18,7 +18,8 @@ import {
   ReportAnswerCheckReplySchema, ReportStoryCheckReplySchema, answerUpdateCallSiteKey, classifyAnswerUpdateContent, classifyPathRewriteCheckerContent, classifyPathRewriteContent,
   classifyReportAnswerContent, classifyReportGraphicContent, classifyReportStoryContent, classifyStoryChartsContent, investigationReportCallSiteKey, pathRewriteCallSiteKey,
   END_GAME_PROSE, EndGameAttackReplySchema, EndGameCheckReplySchema, EndGameRepairAfterDigReplySchema, EndGameRepairReplySchema,
-  EndGameWriteAfterDigReplySchema, EndGameWriteReplySchema, endGameAttackKey, pathRewriteSuggestCallSiteKey, publicReportCallSiteKey
+  EndGameWriteAfterDigReplySchema, EndGameWriteReplySchema, LEFTOVER_ATTACK_CALL_SITE_PREFIX, LEFTOVER_PROSE, LEFTOVER_REPLY_CALL_SITE_PREFIX,
+  LeftoverAttackReplySchema, LeftoverReplyReplySchema, endGameAttackKey, pathRewriteSuggestCallSiteKey, publicReportCallSiteKey
 } from "@debateai/story";
 // V4 start step (Task 52): the path steps after Start, read by their own readers.
 import { PATH_GAP_LIMITS, pathGapCallSiteKey, pathGapSpec } from "@debateai/map";
@@ -224,6 +225,19 @@ const endGameIssues = (schema: Readonly<{ safeParse: (value: unknown) => Readonl
       ...(reply.entries === undefined || reply.entries.map((one) => one.entry).join() === [...END_GAME_REFS].join() ? [] : ["ENTRIES"])];
   };
 const END_GAME_NOTEBOOK = field("notebook", [{ ref: "N1" }, { ref: "N2" }]);
+/** Stage 2: N1 is settled and N2 still open, so the writer says what N2 would change, in the question's language, and nothing of N1. */
+const END_GAME_NOTEBOOK_WITH_OPEN = field("notebook", [{ ref: "N1", status: "settled" }, { ref: "N2", status: "still open" }]);
+const endGameV2Issues = (schema: Parameters<typeof endGameIssues>[0]) => (content: string, language: StubLanguage): readonly string[] => {
+  const said = (JSON.parse(content) as { would_change?: { entry: string; text: string | null }[] }).would_change ?? [];
+  return [...endGameIssues(schema)(content, language), ...(said.length === 1 && said[0]!.entry === "N2" && (said[0]!.text ?? "") !== "" ? [] : ["WOULD_CHANGE"])];
+};
+/** The two calls on what the debate left open: each by its own schema, then its texts as the end game's are. */
+const leftoverIssues = (schema: Parameters<typeof endGameIssues>[0]) => (content: string, language: StubLanguage): readonly string[] => {
+  const reply: unknown = JSON.parse(content);
+  if (!schema.safeParse(reply).success) return ["SCHEMA"];
+  return [...processTalkIssues(reply, LEFTOVER_PROSE), ...replyLanguageCheckFor(START_QUESTIONS[language], PATH_LOCK(language), LEFTOVER_PROSE)(reply)]
+    .map((issue) => issue.message);
+};
 type Row = Readonly<{ kind: LaterGateKind; id: string; material: readonly FramedMaterialField[]; accept: (content: string, language: StubLanguage) => readonly string[] }>;
 const ROWS: readonly Row[] = [
   { kind: "STORY_CHARTS", id: "story.charts.v2", material: [], accept: (content) => issuesOf(classifyStoryChartsContent(content)) },
@@ -255,6 +269,14 @@ const ROWS: readonly Row[] = [
   { kind: "END_GAME_ATTACK", id: "end-game.attack.v1", material: [], accept: endGameIssues(EndGameAttackReplySchema) },
   { kind: "END_GAME_REPAIR", id: "end-game.repair.v1", material: [END_GAME_NOTEBOOK], accept: endGameIssues(EndGameRepairReplySchema) },
   { kind: "END_GAME_REPAIR", id: "end-game.repair.after-dig.v1", material: [END_GAME_NOTEBOOK], accept: endGameIssues(EndGameRepairAfterDigReplySchema) },
+  // Stage 2: the same four, which also say what each entry still open or not argued would change.
+  { kind: "END_GAME_WRITE", id: "end-game.write.v2", material: [END_GAME_NOTEBOOK_WITH_OPEN], accept: endGameV2Issues(EndGameWriteReplySchema) },
+  { kind: "END_GAME_WRITE", id: "end-game.write.after-dig.v2", material: [END_GAME_NOTEBOOK_WITH_OPEN], accept: endGameV2Issues(EndGameWriteAfterDigReplySchema) },
+  { kind: "END_GAME_REPAIR", id: "end-game.repair.v2", material: [END_GAME_NOTEBOOK_WITH_OPEN], accept: endGameV2Issues(EndGameRepairReplySchema) },
+  { kind: "END_GAME_REPAIR", id: "end-game.repair.after-dig.v2", material: [END_GAME_NOTEBOOK_WITH_OPEN], accept: endGameV2Issues(EndGameRepairAfterDigReplySchema) },
+  { kind: "LEFTOVER_ATTACK", id: "leftover.attack.v1", material: [field("open_point", "Q")], accept: leftoverIssues(LeftoverAttackReplySchema) },
+  { kind: "LEFTOVER_REPLY", id: "leftover.reply.v1", material: [field("open_point", "Q"), field("proposal", { change: null, why: "Q" })],
+    accept: leftoverIssues(LeftoverReplyReplySchema) },
   { kind: "CONTRIBUTION_CHECK", id: "public.contribution-check.v1", material: [], accept: (content) => zodIssues(PublicContributionCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "DIG_CHECK", id: "public.dig-check.v1", material: [], accept: (content) => zodIssues(PublicDigCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "PUBLIC_REPORT_CHECK", id: "public.report-check.v1", material: [], accept: (content) => zodIssues(PublicReportCheckReplySchema.safeParse(JSON.parse(content))) },
@@ -361,7 +383,7 @@ describe("the stand-in's default replies pass the code's own readers", () => {
   });
 
   // V4 start step (Task 52): not vacuous: the path rows read the reply's language, so the English reply to a Romanian question is refused.
-  it.each(["PATH_GAP", "PATH_OUTCOME_WRITER", "STORY_PATHS", "END_GAME_WRITE", "END_GAME_REPAIR"] as const)("%s: the English reply to a Romanian question is refused", (kind) => {
+  it.each(["PATH_GAP", "PATH_OUTCOME_WRITER", "STORY_PATHS", "END_GAME_WRITE", "END_GAME_REPAIR", "LEFTOVER_ATTACK", "LEFTOVER_REPLY"] as const)("%s: the English reply to a Romanian question is refused", (kind) => {
     const row = ROWS.find((candidate) => candidate.kind === kind)!;
     const chat = chatOf(contractOf(row.id), [...row.material, field("question_line", "Q")]);
     expect(row.accept(laterStepContent(kind, chat, "en"), "ro")).not.toEqual([]);
@@ -400,7 +422,9 @@ const SITES: readonly (readonly [string, string, LaterGateKind | null])[] = [
   // The end game: an attacker's call; the answer's own writer, repair and check, on the main answer's keys.
   [endGameAttackKey(1, 0), "ENDGAME", "END_GAME_ATTACK"], [endGameAttackKey(2, 2), "ENDGAME", "END_GAME_ATTACK"],
   ["COMPOSER:SYNTHESIZER:INITIAL:1", "SYNTHESIZER", "END_GAME_WRITE"], ["COMPOSER:SYNTHESIZER:RETRY:2", "SYNTHESIZER", "END_GAME_REPAIR"],
-  ["POST_COMPOSE_R9:EVALUATOR:1", "EVALUATOR", "END_GAME_CHECK"]
+  ["POST_COMPOSE_R9:EVALUATOR:1", "EVALUATOR", "END_GAME_CHECK"],
+  // Its stage 2: the two calls on one thing the debate left open.
+  [`${LEFTOVER_ATTACK_CALL_SITE_PREFIX}1`, "LEFTOVER", "LEFTOVER_ATTACK"], [`${LEFTOVER_REPLY_CALL_SITE_PREFIX}12`, "LEFTOVER", "LEFTOVER_REPLY"]
 ];
 const SITE_CHAT = (kind: LaterGateKind): string => {
   const row = ROWS.find((candidate) => candidate.kind === kind)!;
@@ -421,7 +445,9 @@ describe("the practice's report names every call site", () => {
       // V4 start step (Task 23).
       "START:",
       // The end game, stage 1.
-      "ENDGAME:ATTACK:"]));
+      "ENDGAME:ATTACK:",
+      // Its stage 2.
+      "LEFTOVER:ATTACK:", "LEFTOVER:REPLY:"]));
     expect(patterns).toEqual(expect.arrayContaining(["PATH_REWRITE:", "PUBLIC_REPORT:"]));
   });
 
@@ -469,6 +495,13 @@ describe("the practice's report names every call site", () => {
     for (const key of [endGameAttackKey(1, 0), endGameAttackKey(2, 2)]) {
       expect(callFamilyOf(key)).toBe("ENDGAME");
       expect(practiceStepOf(key)).toBe("answer_checker");
+    }
+  });
+
+  it("the two calls on what the debate left open share a family and run at the step of a point for or against", () => {
+    for (const key of [`${LEFTOVER_ATTACK_CALL_SITE_PREFIX}1`, `${LEFTOVER_REPLY_CALL_SITE_PREFIX}1`]) {
+      expect(callFamilyOf(key)).toBe("LEFTOVER");
+      expect(practiceStepOf(key)).toBe("pros_cons");
     }
   });
 

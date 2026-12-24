@@ -79,7 +79,8 @@ import {
 } from "@debateai/story";
 // Intent first, part 3a: the result's build, testers and repairs (a family of their own).
 import {
-  END_GAME_ATTACK_PREFIX, EndGameAttackReplySchema, EndGameCheckReplySchema, EndGameRepairReplySchema, EndGameWriteReplySchema
+  END_GAME_ATTACK_PREFIX, EndGameAttackReplySchema, EndGameCheckReplySchema, EndGameRepairReplySchema, EndGameWriteReplySchema,
+  LEFTOVER_ATTACK_CALL_SITE_PREFIX, LEFTOVER_REPLY_CALL_SITE_PREFIX, LeftoverAttackReplySchema, LeftoverReplyReplySchema
 } from "@debateai/story";
 import {
   PREVIEW_PROVIDER_REF_MODELS,
@@ -231,7 +232,9 @@ export type PracticeLaterFamily = "WEB" | "WEB_RESEARCHED" | "STORY_CHARTS" | "S
   // V4 start step (Task 52): each path's answer so far (PATH_OUTCOME:<WRITER|CHECKER>:<path>:<round>), its writer and its checker.
   | "PATH_OUTCOME"
   // The end game: an attacker's call (ENDGAME:ATTACK:<n>).
-  | "ENDGAME";
+  | "ENDGAME"
+  // Its stage 2: one of the two calls on one thing the debate left open (LEFTOVER:<ATTACK|REPLY>:<n>).
+  | "LEFTOVER";
 
 /** R2 (INTERFACE §15.4): the engine-2 verdict calls' key prefixes (A2's `pointInvestigationCallSiteKey`, `comparingJudgeCallSiteKey`). */
 const PRACTICE_VERDICT_KEY_PREFIXES = Object.freeze({ investigate: "VERDICT:investigate:", judge: "VERDICT:judge:" } as const);
@@ -250,6 +253,7 @@ export function callFamilyOf(callSiteKey: string): PracticeCallFamily {
   if (callSiteKey.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)) return "PATH_OUTCOME";
   // The end game, stage 1: the family; its step is the answer checker's (`lengthCallStepOf`), its reply's form the attack's.
   if (callSiteKey.startsWith(END_GAME_ATTACK_PREFIX)) return "ENDGAME";
+  if (callSiteKey.startsWith(LEFTOVER_ATTACK_CALL_SITE_PREFIX) || callSiteKey.startsWith(LEFTOVER_REPLY_CALL_SITE_PREFIX)) return "LEFTOVER";
   if (callSiteKey.startsWith("STORY:STORYTELLER:")) return "STORYTELLER";
   if (callSiteKey.startsWith("STORY:CHECKER:")) return "STORY_CHECKER";
   if (callSiteKey.startsWith("STORY:CHARTS:")) return "STORY_CHARTS";
@@ -299,8 +303,8 @@ const PRACTICE_LATER_FAMILIES: ReadonlySet<PracticeCallFamily> = new Set<Practic
   "START",
   // V4 start step (Task 52).
   "PATH_OUTCOME",
-  // The end game, stage 1.
-  "ENDGAME"]);
+  // The end game, stage 1, then stage 2.
+  "ENDGAME", "LEFTOVER"]);
 export function practiceStepOf(callSiteKey: string): PracticeStep {
   const step = lengthCallStepOf(callSiteKey);
   if (step !== null) return step;
@@ -650,6 +654,8 @@ function practiceLaterReplySchema(key: string): z.ZodType | null {
     : z.union([PathOutcomeCheckerReplySchema, PathOutcomeEndGameCheckerReplySchema]);
   // The end game's attackers (the answer's own writer and checker calls: `endGameAnswerIssues`).
   if (site.startsWith(END_GAME_ATTACK_PREFIX)) return EndGameAttackReplySchema;
+  if (site.startsWith(LEFTOVER_ATTACK_CALL_SITE_PREFIX)) return LeftoverAttackReplySchema;
+  if (site.startsWith(LEFTOVER_REPLY_CALL_SITE_PREFIX)) return LeftoverReplyReplySchema;
   const report = /^(?:INVESTIGATION_REPORT|ANSWER_UPDATE|PUBLIC_REPORT):(ANSWER|ANSWER_ASKED|ANSWER_CHECK|STORY|STORY_CHECK):/u.exec(site);
   // The report's graphics (report.graphic.v1): the outer shape; what each graphic says is read by code at the call.
   if (site.startsWith("INVESTIGATION_REPORT:GRAPHIC:")) return ReportGraphicReplySchema;

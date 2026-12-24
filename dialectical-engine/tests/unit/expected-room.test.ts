@@ -432,7 +432,11 @@ describe("a question that asks for a thing plans its end game", () => {
     expect(calls({ plan: "free", wantsThing: true }).answer).toBe(calls({ plan: "free" }).answer);
     const free = planOf({ plan: "free", wantsThing: true })!;
     expect(free.filter((call) => call.possible !== true)).toEqual(planOf({ plan: "free" }));
-    expect(free.filter((call) => call.possible === true).map((call) => [call.kind, call.calls])).toEqual([["COMPOSER:SYNTHESIZER", 1]]);
+    expect(free.filter((call) => call.possible === true).map((call) => [call.kind, call.calls])).toEqual([["COMPOSER:SYNTHESIZER", 1], ["PATH_OUTCOME:WRITER", 3]]);
+    // A path's text that code may send back once: on a paid plan the one call that is only possible.
+    for (const plan of ["plus", "pro"] as const) {
+      expect(planOf({ plan, wantsThing: true })!.filter((call) => call.possible === true).map((call) => [call.kind, call.calls])).toEqual([["PATH_OUTCOME:WRITER", 3]]);
+    }
   });
 
   it("the attackers are priced on the panel's AIs of companies other than the writer's, never more than those companies", () => {
@@ -464,21 +468,23 @@ describe("a question that asks for a thing plans its end game", () => {
 });
 
 describe("the end game, stage 1, Task 11: a dig of a debate that has an end game plans the whole answer written again", () => {
-  const policy = debateShapePolicyStartValues();
+  const policy = withEndGamePolicy(debateShapePolicyStartValues());
   const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017"];
-  const planOf = (question: RoomQuestion) => expectedPlanOf({ question: expectedQuestionOf(question, ownPathsOf(question)!)!, shapePolicy: policy,
+  const planOf = (question: RoomQuestion, shapePolicy = policy) => expectedPlanOf({ question: expectedQuestionOf(question, ownPathsOf(question)!)!, shapePolicy,
     enginePolicy: engineVersionPolicyStartValues(), panelModels: panel });
   const rebuilds = (question: RoomQuestion) => planOf(question)?.filter((call) => call.endGame === true) ?? [];
   const REPAIR = [{ kind: "ANSWER_UPDATE:ANSWER", calls: 1, models: [], endGame: true }, { kind: "ANSWER_UPDATE:ANSWER_CHECK", calls: 1, models: [], endGame: true }];
+  /** Stage 2: the dug path's text may be sent back once. */
+  const SEND_BACK = { kind: "PATH_REWRITE:WRITER", calls: 1, models: [], endGame: true, possible: true };
   const digAsk = (rootResult?: true): RoomQuestion => ({ access: ACCESS, settingsClass: { ...PLUS_CLASS, shape: { ...SHAPE, paths: 2 } },
     expected: expectedChoicesOfAsk({}, { depth_params: { depth: 1 }, parent: { parent_run_id: DIG_PARENT, mode: "quick", places: [] } } as never,
       "plus", { shape: { paths: 2, pathsSource: "DIG_PICKS" } }, true, 2, rootResult) });
   const digRead = (rootResult?: true): RoomQuestion => ({ ...DIG_READ, dig: { ...DIG_READ.dig!, level: 2, paths: { maxPaths: 3, web: null },
     ...(rootResult === undefined ? {} : { rootResult }) } });
 
-  it("the ask and the read of such a dig plan one repair of it and one check of the repair, and agree", () => {
-    expect(rebuilds(digAsk(true))).toEqual(REPAIR);
-    expect(rebuilds(digRead(true))).toEqual(REPAIR);
+  it("the ask and the read of such a dig plan one repair of it, one check of the repair and one possible send-back, and agree", () => {
+    expect(rebuilds(digAsk(true))).toEqual([...REPAIR, SEND_BACK]);
+    expect(rebuilds(digRead(true))).toEqual([...REPAIR, SEND_BACK]);
     expect(planOf(digAsk(true))).toEqual(planOf(digRead(true)));
     expect(expectedQuestionOf(digAsk(true), 2)).toMatchObject({ origin: "DIG", rootResult: true });
   });
@@ -487,7 +493,9 @@ describe("the end game, stage 1, Task 11: a dig of a debate that has an end game
     const today = planOf(digAsk());
     expect(rebuilds(digAsk())).toEqual([]);
     expect(JSON.stringify(planOf(digRead()))).toBe(JSON.stringify(today));
-    // The plan of a dig with the mark is today's plus those two calls, nothing else.
+    // On a version that writes no end game the dig works for none, so its path is never sent back; the answer it updates is still written whole.
+    expect(planOf(digAsk(true), debateShapePolicyStartValues())).toEqual(planOf(digAsk(true))!.filter((call) => call.possible !== true));
+    // The plan of a dig with the mark is today's plus those three calls, nothing else.
     expect(planOf(digAsk(true))!.filter((call) => call.endGame !== true)).toEqual(today);
     expect(expectedQuestionOf(digAsk(), 2)).not.toHaveProperty("rootResult");
     expect(expectedChoicesOfAsk({}, { depth_params: { depth: 1 }, parent: { parent_run_id: DIG_PARENT, mode: "quick", places: [] } } as never,

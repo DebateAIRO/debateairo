@@ -299,7 +299,7 @@ function vendors(script: Script = {}) {
         : /^(?:report\.answer-check|answer-update-check)/u.test(contract) && script.answerCheckUnusable?.() === true ? "not json"
         : contract === "end-game.check.v1" ? JSON.stringify({ gaps: [] })
         // A dig on a page with an end game has the whole answer written again.
-        : contract === "end-game.write.after-dig.v1" ? endGameReply(fieldsOf(packet).get("notebook")!, `Version ${String(++texts)}`)
+        : contract === "end-game.write.after-dig.v2" ? endGameReply(fieldsOf(packet).get("notebook")!, `Version ${String(++texts)}`)
         : contract.includes("check") || isChecker(packet) ? SATISFIED
         : contract.startsWith("report.") ? JSON.stringify({ segments: [{ text: `The whole debate now points to version ${String(++texts)}.`, rests_on: [] }] })
         // The main-answer update's own writer: the answer, and what moved in it.

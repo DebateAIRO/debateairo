@@ -211,3 +211,5 @@ export * from "./path-settles.js";
 export * from "./end-game.js";
 // The end game, stage 1: its approved words, their twelve contracts, and what code writes for the AIs.
 export * from "./end-game-prompts.js";
+// The end game, stage 2: one thing the debate left open, argued by two calls.
+export * from "./leftover.js";

@@ -53,6 +53,9 @@ describe("each call site's kind and path", () => {
     // The end game: an attacker's call is the answer's, and so is its broken reply put back into its form.
     ["ENDGAME:ATTACK:1", "ANSWER", null],
     ["REPAIR:STRUCTURE:ENDGAME:ATTACK:4", "ANSWER", null],
+    // What the debate left open is argued for the answer too, on no path's count: the number is the leftover's, never a path's.
+    ["LEFTOVER:ATTACK:1", "ANSWER", null],
+    ["LEFTOVER:REPLY:2", "ANSWER", null],
     ["STORY:STORYTELLER:1", "STORY", null],
     ["VERDICT:investigate:2", "OTHER", null],
     ["MAP:gap-paths:1", "OTHER", null],
