@@ -9,8 +9,8 @@
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question and figure is made up.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CostEnvelopeGuard, MonthWallReachedError, PostgresModelSpendStore } from "@debateai/budget";
-import { trustOfPoint } from "@debateai/contract";
-import { PostgresDigModelRepository, PostgresDigModelRunnerRepository, ProviderProbeRepository, createPool, migrate, type Pool } from "@debateai/db";
+import { trustOfPoint, type PurposeLines } from "@debateai/contract";
+import { PostgresDigModelRepository, PostgresDigModelRunnerRepository, PostgresPathResultsRepository, ProviderProbeRepository, createPool, migrate, type Pool } from "@debateai/db";
 import { firstCheckerKeyOfBackup } from "@debateai/kernel";
 import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { ServeRepository } from "@debateai/serve";
@@ -247,6 +247,34 @@ describe("a company that can be reached again while the debate runs", () => {
       expect([byOther, asked, one.probed], name).toEqual([4, 5, [HAIKU]]);
       expect(answersCheckedBy(calls), name).toEqual([DS_OLDER, DS_OLDER, DS_OLDER, DS_OLDER, DS_OLDER]);
       expect(gates.unreached("anthropic") - before, name).toBe(unreached);
+    }
+  }, 1_800_000);
+});
+
+const ASKED_FOR: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
+  result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
+
+describe("a returned company that fails its check of the thing a person asked for", () => {
+  it("the company's own other model checks it, and the writer's own when that one fails too: it is never left unchecked while one of them can", async () => {
+    for (const [name, failure, alsoTheOther] of [["not-reached", NOT_REACHED, false], ["unusable", { content: "I cannot say." }, false],
+      ["both", { content: "I cannot say." }, true]] as const) {
+      const now = new Now();
+      now.away.delete(HAIKU);
+      const one = runner(now);
+      let writer: string | null = null;
+      const run = await runPathsDebate(harness, database.pool, optionsOf(`asked-for-${name}`, one, { ...SLOWLY, endGameAttackers: 1, purposeLines: ASKED_FOR,
+        before: counted(now, (request) => {
+          if (request.kind === "END_GAME_WRITE") writer ??= request.model;
+          return request.kind === "END_GAME_CHECK" && (request.model === HAIKU || (alsoTheOther && request.model !== writer)) ? failure : null;
+        }) }));
+      const calls = await callsOf(run.debate.runId);
+      const wrote = calls.find((call) => call.key === "COMPOSER:SYNTHESIZER:INITIAL:1")!.actor;
+      const checks = calls.filter((call) => call.key.startsWith("POST_COMPOSE_R9:EVALUATOR:"));
+      expect(checks[0]!.actor, name).toBe(HAIKU_REF);
+      expect(new Set(checks.filter((call) => call.ok).map((call) => call.actor)), name).toEqual(new Set([alsoTheOther ? wrote : otherOf(wrote)]));
+      expect((await new PostgresPathResultsRepository(database.pool).readEndGame(run.debate.runId, "first"))!.unchecked, name).toBeUndefined();
+      expect((await pageOf(run.debate.runId)).state, name).not.toBe("SUPPORTED");
+      expect(gates.unreached("anthropic"), name).toBeLessThan(3);
     }
   }, 1_800_000);
 });
