@@ -2177,7 +2177,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.confirm_account_age_with_audit(uuid,uuid,boolean,smallint,text,text,timestamp with time zone,jsonb)",
     "identity.continue_paused_run_in_release(uuid,uuid,text,bigint)", "identity.join_investigation_nested(uuid,uuid,uuid,text[],text)",
     "identity.join_public_tree(uuid,uuid,uuid,uuid,text)", "identity.open_investigation(uuid,uuid)",
-    // 0294: Start's hold of the cards a public dig is about, the dig's join with every one of them, and the release of a hold no run came of;
+    // 0297: Start's hold of the cards a public dig is about, the dig's join with every one of them, and the release of a hold no run came of;
     // each asks identity.request_owner_matches before anything else, as 0147's join does.
     "identity.hold_public_cards(uuid,uuid,uuid,text[])", "identity.join_public_cards(uuid,uuid,uuid,uuid,text[])", "identity.release_public_cards(uuid,uuid)",
     "identity.open_public_flag(uuid,uuid,uuid,jsonb,integer,integer,integer)", "identity.open_public_report(uuid,uuid,uuid,boolean)",
@@ -2509,7 +2509,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_public_flag_target(uuid)", "identity.read_public_review_overlay(uuid)", "identity.read_public_tree_of_run(uuid)",
     // 0202: whether a card under a public debate's main question is free, being dug or dug; no run, account or text.
     "identity.read_public_card_state(uuid,text)",
-    // 0294: which of a public debate's cards are being dug and which one path is made of; card references alone, no run, account or text.
+    // 0297: which of a public debate's cards are being dug and which one path is made of; card references alone, no run, account or text.
     "identity.read_public_cards(uuid)",
     "identity.run_release_now(uuid)", "identity.run_settings_version_now(uuid)", "register.read_active_settings_version()",
     "register.read_passed_settings_versions(text)", "register.read_support_configuration_status()", "register.settings_version_passed(text,bigint)",

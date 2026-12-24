@@ -4,15 +4,15 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0294, several cards of a public debate in one dig, and which cards are being dug (expand; migrations/lineage/README.md "Several cards of
- * a public debate in one dig, and which cards are being dug (0294)"): two tables, the cards a Start holds until its dig has joined
+ * 0297, several cards of a public debate in one dig, and which cards are being dug (expand; migrations/lineage/README.md "Several cards of
+ * a public debate in one dig, and which cards are being dug (0297)"): two tables, the cards a Start holds until its dig has joined
  * (identity.public_card_hold) and the other cards of a dig made of several (identity.public_dig_also_card); the hold, the join and the
  * release on the API's billing role; what a page shows of the cards, on debateai_runtime; their mark for open pages, on the cross-account
  * marker; the other cards of a person's own digs, on the export worker; and four helpers no login runs. No earlier object, column or grant changes. It keeps 0130's verifier and amends no earlier step.
  */
-const NAME = "0294_linked_public_cards.sql";
-const VERSION = "linked-public-cards-forward0294-v1";
-const MANIFEST_PATH = "lineage/linked-public-cards-forward0294.json";
+const NAME = "0297_linked_public_cards.sql";
+const VERSION = "linked-public-cards-forward0297-v1";
+const MANIFEST_PATH = "lineage/linked-public-cards-forward0297.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0282_right_now_counts.sql";
 const TABLES: readonly string[] = ["identity.public_card_hold", "identity.public_dig_also_card"];
@@ -29,7 +29,7 @@ const FUNCTIONS: readonly string[] = [
   "identity.read_data_export_linked_cards(uuid,uuid)"
 ];
 const AMENDS: readonly never[] = [];
-const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0294_${detail}`); };
+const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0297_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -56,7 +56,7 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
   return sha(JSON.stringify({ tables, functions }));
 }
 
-export async function loadForward0294(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
+export async function loadForward0297(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
   const directory = new URL("../../../migrations/", import.meta.url);
   const bytes = await readFile(new URL(MANIFEST_PATH, directory));
   const raw: unknown = JSON.parse(bytes.toString("utf8"));

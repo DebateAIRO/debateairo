@@ -386,9 +386,9 @@ tests/integration/same-company-review-0275.test.ts
 # What an open page is told by (0276): which change moves an account's list, its open debate or neither, and never another account's;
 # somebody else's debate is the same nothing as one that never was; a sign-in read without using it; the step only adds four functions.
 tests/integration/live-marks-0276.test.ts
-# Several cards of a public debate in one dig (0294): the cards a Start holds, who wins two presses in one instant, the join of all of them,
+# Several cards of a public debate in one dig (0297): the cards a Start holds, who wins two presses in one instant, the join of all of them,
 # what frees them, what a page and its mark say of them, and who may call it. Through the API's own asks route: public-tree-flow.test.ts.
-tests/integration/linked-public-cards-0294.test.ts
+tests/integration/linked-public-cards-0297.test.ts
 # The line an open page keeps, over the API's own routes on a real socket: what each change says and to whom, the gap between a page's
 # read and its line, sleep, two API processes, the end of a sign-in, the limits, what a look costs, and the way through a proxy.
 tests/integration/live-line-http.test.ts

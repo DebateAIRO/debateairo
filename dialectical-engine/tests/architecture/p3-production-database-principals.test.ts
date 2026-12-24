@@ -2619,28 +2619,28 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0282_right_now_counts.sql",
   "grants": ["EXECUTE ON FUNCTION staff.read_right_now(jsonb,text,timestamptz)"]
 },
-// 0294: several cards of a public debate in one dig: Start's hold, its join and its release, on the API's request login inside the
+// 0297: several cards of a public debate in one dig: Start's hold, its join and its release, on the API's request login inside the
 // person's own request, as 0147's join; which cards are being dug, on the public page's own login; their mark on the system login alone;
 // the other cards of a person's own digs, on the export worker.
 {
   "roleName": "debateai_billing_runtime",
-  "source": "migrations/0294_linked_public_cards.sql",
+  "source": "migrations/0297_linked_public_cards.sql",
   "grants": ["EXECUTE ON FUNCTION identity.hold_public_cards(uuid,uuid,uuid,text[])",
     "EXECUTE ON FUNCTION identity.join_public_cards(uuid,uuid,uuid,uuid,text[])", "EXECUTE ON FUNCTION identity.release_public_cards(uuid,uuid)"]
 },
 {
   "roleName": "debateai_runtime",
-  "source": "migrations/0294_linked_public_cards.sql",
+  "source": "migrations/0297_linked_public_cards.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_public_cards(uuid)"]
 },
 {
   "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0294_linked_public_cards.sql",
+  "source": "migrations/0297_linked_public_cards.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_live_card_marks(uuid[])"]
 },
 {
   "roleName": "debateai_data_export_worker",
-  "source": "migrations/0294_linked_public_cards.sql",
+  "source": "migrations/0297_linked_public_cards.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_data_export_linked_cards(uuid,uuid)"]
 }
 ]);
@@ -4649,8 +4649,8 @@ it("discloses exactly 0282's grants and takes none back: the counts' writer to t
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0294's grants and takes none back: the cards' hold, join and release to the billing role, their read to the page's login, their mark to the marker, the export's read to its worker", async () => {
-  const SOURCE = "migrations/0294_linked_public_cards.sql";
+it("discloses exactly 0297's grants and takes none back: the cards' hold, join and release to the billing role, their read to the page's login, their mark to the marker, the export's read to its worker", async () => {
+  const SOURCE = "migrations/0297_linked_public_cards.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();

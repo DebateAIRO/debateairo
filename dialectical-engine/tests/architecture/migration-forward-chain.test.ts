@@ -5654,18 +5654,18 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
-  it("chains several cards of a public debate in one dig 0294 after 0282 as an expand step that adds two tables and ten functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains several cards of a public debate in one dig 0297 after 0282 as an expand step that adds two tables and ten functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    const at = names.indexOf("0294_linked_public_cards.sql");
-    expect(names.slice(at - 1, at + 1)).toEqual(["0282_right_now_counts.sql", "0294_linked_public_cards.sql"]);
+    const at = names.indexOf("0297_linked_public_cards.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0282_right_now_counts.sql", "0297_linked_public_cards.sql"]);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
-    expect(JSON.parse((await bytesOf("lineage/linked-public-cards-forward0294.json")).toString("utf8"))).toEqual({
-      version: "linked-public-cards-forward0294-v1",
+    expect(JSON.parse((await bytesOf("lineage/linked-public-cards-forward0297.json")).toString("utf8"))).toEqual({
+      version: "linked-public-cards-forward0297-v1",
       baseRecipeSha256: plan.recipeSha256,
       previous: { name: "0282_right_now_counts.sql", manifestSha256: sha256(await bytesOf("lineage/right-now-counts-forward0282.json")),
         verifierSha256: previous.verifierSha256 },
-      migration: { name: "0294_linked_public_cards.sql", sha256: sha256(await bytesOf("0294_linked_public_cards.sql")) },
+      migration: { name: "0297_linked_public_cards.sql", sha256: sha256(await bytesOf("0297_linked_public_cards.sql")) },
       verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
       amendsPostconditionsOf: []
     });
@@ -5693,24 +5693,24 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     // Start's three steps each ask whose request it is, and the join is 0147's own, never a copy of it.
     expect(step.sql.match(/IF NOT identity\.request_owner_matches\(p_owner_ref\) THEN/gu)).toHaveLength(START.length);
     expect(step.sql).toContain("identity.join_public_tree(p_owner_ref, p_publication_ref, p_parent_run_id, p_child_run_id, p_position_refs[1])");
-    const loader = await readFile(new URL("migration-forward0294.ts", DB_SOURCE), "utf8");
+    const loader = await readFile(new URL("migration-forward0297.ts", DB_SOURCE), "utf8");
     expect(loader).toContain('const PREVIOUS = "0282_right_now_counts.sql";');
     for (const name of [...TABLES, ...START, ...READS, ...HELPERS]) expect(loader, name).toContain(`"${name}"`);
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
-    const TITLE = "## Several cards of a public debate in one dig, and which cards are being dug (0294)";
+    const TITLE = "## Several cards of a public debate in one dig, and which cards are being dug (0297)";
     const section = readme.slice(readme.indexOf(TITLE));
     expect(section.startsWith(TITLE)).toBe(true);
-    for (const needle of ["0282", "right-now-counts-forward0282.json", "0294_linked_public_cards.sql", "linked-public-cards-forward0294.json",
-      "packages/db/src/migration-forward0294.ts", "MIGRATION_FORWARD0294_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
+    for (const needle of ["0282", "right-now-counts-forward0282.json", "0297_linked_public_cards.sql", "linked-public-cards-forward0297.json",
+      "packages/db/src/migration-forward0297.ts", "MIGRATION_FORWARD0297_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
       "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber",
-      "LINKED_PUBLIC_CARDS_OFFERED", "tests/integration/linked-public-cards-0294.test.ts", ...TABLES, ...START, ...READS, ...HELPERS
+      "LINKED_PUBLIC_CARDS_OFFERED", "tests/integration/linked-public-cards-0297.test.ts", ...TABLES, ...START, ...READS, ...HELPERS
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/and several cards of a public debate in one dig, and which cards are being dug \(0294, below\) the one hundred and seventy-first[.,]/u);
+    expect(flat).toMatch(/and several cards of a public debate in one dig, and which cards are being dug \(0297, below\) the one hundred and seventy-first[.,]/u);
     // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
-    if (names.at(-1) === "0294_linked_public_cards.sql") {
-      expect(flat).toContain("(0294, below) the one hundred and seventy-first. A step is added");
-      for (const needle of ["(after 0294: 0294, `linked-public-cards-forward0294.json`, and", "0131 to 0294 keep 0130's"]) expect(flat, needle).toContain(needle);
+    if (names.at(-1) === "0297_linked_public_cards.sql") {
+      expect(flat).toContain("(0297, below) the one hundred and seventy-first. A step is added");
+      for (const needle of ["(after 0297: 0297, `linked-public-cards-forward0297.json`, and", "0131 to 0297 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
 

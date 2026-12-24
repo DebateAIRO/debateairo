@@ -236,7 +236,7 @@ type MergedPublicPageInput = Readonly<{
    * (`story_not_checked`, `answer_not_checked`), which the page and its PDF then say; a row without them says nothing of them.
    */
   reportOutcomes?: readonly PublicReportOutcomeRead[];
-  /** Migration 0294: by the row's reference, the cards of the dig that wrote it, where they were several, the one that names its path first. */
+  /** Migration 0297: by the row's reference, the cards of the dig that wrote it, where they were several, the one that names its path first. */
   joinedCards?: ReadonlyMap<string, readonly string[]>;
   /**
    * Migration 0281: the pieces beside the page's copies, opened, each by its name: "first" (the end game of the first copy's text, with what

@@ -142,11 +142,11 @@ describe("0202: one dig per card under a public debate's main question", () => {
     expect(contract).toContain("const PUBLIC_STORED_REF = /^[\\x21\\x23-\\x5b\\x5d-\\x7e]{1,150}$/u;");
   });
 
-  it("C-J has no join of its own: a card dig's row is written by 0147's join, as any dig's; 0294 calls it under its hold of the cards", () => {
+  it("C-J has no join of its own: a card dig's row is written by 0147's join, as any dig's; 0297 calls it under its hold of the cards", () => {
     const sql = code(read(SQL_PATH));
     expect(sql).not.toMatch(/join_public_card_dig|join_public_tree|pg_advisory_xact_lock|\b(?:INSERT|UPDATE|DELETE)\b/u);
     expect(read("packages/db/src/public-tree.ts")).not.toMatch(/join_public_card_dig/u);
-    const cards = code(read("migrations/0294_linked_public_cards.sql"));
+    const cards = code(read("migrations/0297_linked_public_cards.sql"));
     expect(cards.match(/identity\.join_public_tree\(p_owner_ref, p_publication_ref, p_parent_run_id, p_child_run_id, p_position_refs\[1\]\)/gu)).toHaveLength(1);
     expect(cards).not.toMatch(/INSERT INTO identity\.public_contribution/u);
   });

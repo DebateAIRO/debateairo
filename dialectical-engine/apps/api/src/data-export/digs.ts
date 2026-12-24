@@ -66,7 +66,7 @@ export const DIG_KEEP_COLUMNS = {
     reopens: ["run_id", "round", "reopened_at"],
     strays: ["run_id", "publication_ref", "reason", "recorded_at"],
   },
-  // The second to fourth card of a dig made of several cards of a public debate (0294's identity.read_data_export_linked_cards): the
+  // The second to fourth card of a dig made of several cards of a public debate (0297's identity.read_data_export_linked_cards): the
   // contribution itself names the first.
   linked_cards: {
     also_cards: ["dig_run_id", "card_no", "position_ref"],

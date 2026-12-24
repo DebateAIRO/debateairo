@@ -611,7 +611,7 @@ export type PublicPageReader = Readonly<{
   readReports(publicationRef: string): Promise<readonly PublicReportCopyRead[]>;
   /** Migration 0206: the outcome of each report the page shows (its reservation). Absent, or a read that fails: the reports read as their copies say. */
   readReportOutcomes?(publicationRef: string): Promise<readonly PublicReportOutcomeRead[]>;
-  /** Migration 0294: which cards are being dug, and which rows a dig of several wrote. Read with the page's copies: one that fails is a page not read. Absent: none. */
+  /** Migration 0297: which cards are being dug, and which rows a dig of several wrote. Read with the page's copies: one that fails is a page not read. Absent: none. */
   readCards?(publicationRef: string): Promise<PublicCardsRead | null>;
   /** Decision 33: what the review changed. Null: not public now. */
   readOverlay?(publicationRef: string): Promise<PublicReviewOverlay | null>;
