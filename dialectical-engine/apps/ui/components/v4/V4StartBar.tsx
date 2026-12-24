@@ -16,7 +16,8 @@ import { DIG_MODES, type DigMode, type ReadingLevel } from "@/lib/v4/types";
  *    move; with reduced motion it changes at once, with the 1-second highlight), and the change shows in grey for
  *    SHARE_DELTA_SHOW_MS ("+4%", never red). Never a price, never what would be left (r2-2).
  *  - How wide (only with more than one width) and Quick look / Thorough, neither on Free (N13).
- *  - Start waits for the paths (chat answer): "Paths coming…" until the list, "Start investigating" once it can go. Under it
+ *  - Start waits for the paths (chat answer): "Show me the paths" while nobody has asked for them, "Paths coming…" from then until
+ *    the list, "Start investigating" once it can go. Under it
  *    "Just answer it" (answer Q9: the page hides it after the first change; answer Q10: greyed like Start until the list).
  *  - ask-f3 (4 Nov night): with crisis words (`helpFirst`) Start and the link stay pressable whatever the state, with their
  *    READY words; the page then opens only the help screen (Task 76b rule 1).
@@ -36,9 +37,10 @@ import { DIG_MODES, type DigMode, type ReadingLevel } from "@/lib/v4/types";
 
 /**
  * Task 76b (read-f3, 4 Nov night): CHECKING_PLAN while a press waits for one more read of a plan still unknown ("Checking
- * your plan…", busy; nothing waits or is sent meanwhile).
+ * your plan…", busy; nothing waits or is sent meanwhile). SHOW_PATHS: no paths are on their way, because nobody has asked for them;
+ * the button asks (`onStart`). SHOW_PATHS_WAIT: the same, while they cannot be asked for yet.
  */
-export type StartBarState = "PATHS_COMING" | "READY" | "WRITING_WAIT" | "PENDING" | "SENDING" | "CHECKING_PLAN" | "OFFLINE" | "BLOCKED";
+export type StartBarState = "PATHS_COMING" | "SHOW_PATHS" | "SHOW_PATHS_WAIT" | "READY" | "WRITING_WAIT" | "PENDING" | "SENDING" | "CHECKING_PLAN" | "OFFLINE" | "BLOCKED";
 
 /** One press of the bar's "Just answer it". */
 export type StartBarJustAnswer = Readonly<{
@@ -266,9 +268,10 @@ function StartBar(props: V4StartBarProps) {
     </span>
   );
 
-  const pressable = helpFirst || state === "READY";
+  const pressable = helpFirst || state === "READY" || state === "SHOW_PATHS";
   const startWords = helpFirst ? t(catalog, "v4.start.start")
     : state === "PATHS_COMING" ? t(catalog, "v4.start.pathsComing")
+      : state === "SHOW_PATHS" || state === "SHOW_PATHS_WAIT" ? t(catalog, "v4.read.showPaths")
       : state === "WRITING_WAIT" ? t(catalog, "v4.start.writingWait")
         : state === "SENDING" ? t(catalog, "v4.ask.starting")
           : state === "CHECKING_PLAN" ? t(catalog, "v4.ask.checkingPlan")
