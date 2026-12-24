@@ -223,6 +223,42 @@ describe("the public notebook: only what the page itself holds", () => {
   });
 });
 
+describe("what is read of a page: the AI that judges a report, and staff's pieces (stage 1 repairs, Task 7)", () => {
+  const pointers = (value: unknown): string[] => textPiecesOf(value).map((piece) => piece.pointer);
+
+  it("the AI that judges a report reads the names, sites and links of the pages the answer builds on", async () => {
+    const pieces = textPiecesOf(merged(await firstCopy(), { pieces: ALL }));
+    const [page] = GAME.builds_on!;
+    expect(pieces.filter((piece) => piece.pointer.startsWith("/end_game/builds_on/"))).toEqual([
+      { pointer: "/end_game/builds_on/0/title", text: page!.title }, { pointer: "/end_game/builds_on/0/site", text: page!.site },
+      { pointer: "/end_game/builds_on/0/link", text: page!.link }]);
+    // The reason is read once already, as the opening of the answer's second plain text: its own key stays out.
+    expect(pieces.filter((piece) => piece.text.includes(GAME.reasons.why_this_version)).map((piece) => piece.pointer)).toEqual(["/answer/summary_segments/1/text"]);
+  });
+
+  it("staff's pieces of the stored copy, the update and the report are the same as before", async () => {
+    const page = merged(await firstCopy(), { pieces: ALL });
+    expect(pointers(storedPublicCopyOf(page))).toEqual([
+      "/question", "/answer/terminal", "/answer/summary_segments/0/text", "/answer/summary_segments/1/text", "/answer/badges/0",
+      "/answer/residual_objections/0", "/answer/reversal_point", "/answer/as_of", "/answer/nodes/0/claim", "/answer/nodes/0/way_of_knowing",
+      "/answer/nodes/0/base_score/source", "/answer/nodes/0/base_score/producer", "/answer/nodes/0/base_score/replay_handle",
+      "/answer/nodes/0/final_strength/source", "/answer/nodes/0/final_strength/producer", "/answer/nodes/0/final_strength/replay_handle",
+      "/answer/nodes/0/review/reasons/0", "/answer/nodes/0/relevant_as_of", "/answer/nodes/1/claim", "/answer/nodes/1/way_of_knowing",
+      "/answer/nodes/1/base_score/source", "/answer/nodes/1/base_score/producer", "/answer/nodes/1/base_score/replay_handle",
+      "/answer/nodes/1/final_strength/source", "/answer/nodes/1/final_strength/producer", "/answer/nodes/1/final_strength/replay_handle",
+      "/answer/nodes/1/review/reasons/0", "/answer/nodes/1/condition_marks/0", "/answer/nodes/1/relevant_as_of", "/answer/edges/0/strength/status",
+      "/answer/edges/0/strength/number/source", "/answer/edges/0/strength/number/producer", "/answer/edges/0/strength/number/replay_handle",
+      "/branches/source", "/branches/paths/0/title", "/branches/paths/0/question", "/branches/paths/0/author", "/branches/paths/0/viewpoints/0/title",
+      "/branches/paths/0/viewpoints/0/question", "/branches/paths/1/title", "/branches/paths/1/question", "/branches/paths/1/author",
+      "/branches/paths/1/viewpoints/0/title", "/branches/paths/1/viewpoints/0/question", "/branches/main_trust"
+    ]);
+    expect(pointers(answerCopy())).toEqual(["/segments/0", "/segments/1"]);
+    expect(pointers(pathRow(1, "node:position").content)).toEqual(["/line", "/summary", "/what_changed/0"]);
+    expect(pointers(REPORT_COPY)).toEqual(["/answer/segments/0"]);
+    expect(pointers({ depends_on: "x", contract_version: "y" })).toEqual([]);
+  });
+});
+
 describe("mergedPublicDebate: the end game of the version whose text the page shows", () => {
   it("is the first piece's under the first text, with each path's settled lines; none without it, and a piece that is not one is none", async () => {
     const snapshot = await firstCopy();

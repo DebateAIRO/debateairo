@@ -141,12 +141,18 @@ export type PublicReviewOverlay = Readonly<{ changed: boolean; corrections: read
 
 /** Keys that hold words a person reads. An id, a code, a date, a model or a level (Task 75d's `reading_level`) is no piece of text. */
 const NOT_TEXT = /(_ref|_refs|_id|_ids|_at|_on|_sha256|^v$|^kind$|state|fate|relation|outcome|verdict|language|confidence|band|lineage|model|provider|contract|version|mode|target|lane|^reading_level$)/iu;
+/**
+ * Keys that hold words though NOT_TEXT's endings would shut them out: `builds_on`, the end game's web pages, whose names, sites and links
+ * the page shows. Asked first, by the whole name. The end game's `why_this_version` stays out: its text is read as the opening of the answer's
+ * second plain text.
+ */
+const TEXT_KEYS: ReadonlySet<string> = new Set(["builds_on"]);
 /** Every string a person reads in a piece, by its pointer. Only these can be corrected. */
 export function textPiecesOf(value: unknown, at = ""): readonly Readonly<{ pointer: string; text: string }>[] {
   if (typeof value === "string") return at === "" ? [] : [{ pointer: at, text: value }];
   if (Array.isArray(value)) return value.flatMap((item, index) => textPiecesOf(item, `${at}/${String(index)}`));
   if (!isRecord(value)) return [];
-  return Object.entries(value).flatMap(([key, item]) => NOT_TEXT.test(key) || !/^[A-Za-z0-9_]{1,64}$/u.test(key) ? [] : textPiecesOf(item, `${at}/${key}`));
+  return Object.entries(value).flatMap(([key, item]) => (!TEXT_KEYS.has(key) && NOT_TEXT.test(key)) || !/^[A-Za-z0-9_]{1,64}$/u.test(key) ? [] : textPiecesOf(item, `${at}/${key}`));
 }
 /** The piece with its corrections. A pointer that no longer lands on a string is an error: the caller fails shut. */
 export function correctedPiece<T>(value: T, corrections: readonly Readonly<{ pointer: string; text: string }>[]): T {
