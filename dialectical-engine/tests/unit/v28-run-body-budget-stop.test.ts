@@ -154,7 +154,7 @@ describe("C1 — the node-review catch tells three outcomes apart", () => {
       "if (refusedEarlier !== null) return refusedEarlier;",
       "const outcome = reviewFailureOutcome(error);", "if (outcome.kind === \"RETHROW\") throw error;",
       "if (outcome.kind === \"BUDGET_STOP\") {",
-      "if (error instanceof NodeReviewContentRefusedError) return afterRefusedReview(authoredNode, error, asked.member?.maker ?? reviewer.maker);",
+      "if (error instanceof NodeReviewContentRefusedError) return afterRefusedReview(authoredNode, error, asked.member ?? reviewer.seat.main);",
       "throw reviewUnavailable(authoredNode);"];
     let cursor = 0;
     for (const line of order) {
@@ -170,7 +170,7 @@ describe("C1 — the node-review catch tells three outcomes apart", () => {
     // Given up as a halted review is: its halt recorded, a FAILED outcome naming the refused reply's row, the node hidden; with no
     // run-death policy, today's failure, as a reviewer that cannot be reached fails there.
     const givenUp = between("const reviewGivenUp = async (", "/** How one node's review call ended");
-    expect(givenUp).toContain("if (policy === undefined || refused === undefined) throw reviewUnavailable(authoredNode);");
+    expect(givenUp).toContain("if (policy === undefined || (refused === undefined && !oneCompany)) throw reviewUnavailable(authoredNode);");
     expect(givenUp).toContain("state: \"REVIEW_HALTED\",");
     expect(givenUp).toContain("lastLedgerEntryRef: refused.ledgerEntryRef, haltedBy: \"CONTENT_REFUSED\" as const");
     expect(givenUp).toContain("return { kind: \"HIDDEN\", record };");
@@ -178,11 +178,11 @@ describe("C1 — the node-review catch tells three outcomes apart", () => {
     const earlier = between("const refusedInAnEarlierCopy = async (", "/** How one node's review call ended");
     expect(earlier).toContain("if (!(error instanceof TypedDomainError && error.code === \"CALL_BUDGET_EXHAUSTED\") || member === null) return null;");
     expect(earlier).toContain("if (spent.refusedReplies === 0 || spent.refusedReplies !== spent.attempts || spent.latestRefusedLedgerEntryRef === null) return null;");
-    expect(earlier).toContain("return offeredToAnotherReviewer(authoredNode, member.maker) ? { kind: \"GIVEN_BACK\" } : reviewGivenUp(authoredNode);");
+    expect(earlier).toContain("return offeredToAnotherReviewer(authoredNode, member) ? { kind: \"GIVEN_BACK\" } : reviewGivenUp(authoredNode);");
     // Its disclosure is built from the halt's own record, so a review given up over refused replies gets its own words.
     expect(source).toContain("...unreviewedPointWords(record.haltedBy)");
     // A refused reply goes to another reviewer while one may take it; only then is the review given up.
-    expect(givenUp).toContain("return offeredToAnotherReviewer(authoredNode, refusedMaker) ? { kind: \"GIVEN_BACK\" } : reviewGivenUp(authoredNode);");
+    expect(givenUp).toContain("return offeredToAnotherReviewer(authoredNode, refusedReviewer) ? { kind: \"GIVEN_BACK\" } : reviewGivenUp(authoredNode);");
   });
 });
 

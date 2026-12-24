@@ -1,8 +1,8 @@
 // A path debate admitted on the AIs of one company (its receipt's `one_company` member) runs as a path debate with that company's
 // AIs in every seat. On real PostgreSQL, with the REAL runner composed as main.ts composes it on the preview and scripted gates, for
 // one encrypted owner (tests/support/paths-run-harness.ts):
-//  1. one model: every path argued (roots and legs by the one model), no grader, no review, no investigation asked of anyone; each
-//     path's answer so far and the main answer written and checked by the same model; no word "Sure", the label never "Clear
+//  1. one model: every path argued (roots and legs by the one model), each point reviewed once by the company (who reviews what is
+//     tests/integration/one-company-reviews.test.ts), no grader and no investigation asked of anyone; each path's answer so far and the main answer written and checked by the same model; no word "Sure", the label never "Clear
 //     answer", at the run's own readers; the story told from the paths by the same seats;
 //  2. two models of one company: the answers' writer and checker are two different models of it;
 //  3. the off-panel register roles: a sealed role whose probe fails ends a debate of several companies at the claim (as before), and
@@ -26,7 +26,8 @@ import { StoryRepository, endGameText } from "@debateai/story";
 import { postgresPublicDigCheckedReads } from "../../apps/runner/src/public-dig-sources.js";
 import { runReceiptRefusesStructureRepair } from "../../apps/runner/src/structure-repair-choice.js";
 import { postgresTrustWordReads, trustWordsOf } from "../../apps/runner/src/trust-words.js";
-import { withPointsChecked } from "../support/one-company-checks.js";
+import { pointChecks } from "../support/one-company-checks.js";
+import { gateStateFor, ownCompanyChecksOf } from "../support/other-company-gates.js";
 import { DEEPSEEK, GLM, HAIKU, MIMO, QWEN, previewDebateHarness } from "../support/preview-debate-harness.js";
 import {
   admittedPathsRun, composedPathsRunner, materialOf, refusedPathsRun, runPathsDebate, type PathsDebateOptions
@@ -58,16 +59,19 @@ const DS_OLDER_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash";
 const MIMO_REF = "preview:mimo-v2-6-pro";
 /** The gates serve DeepSeek's older model too (the stubs' default serves the five reviewed ones). */
 const WITH_OLDER_DEEPSEEK = Object.freeze({ deepinfra: [GLM, DEEPSEEK, DS_OLDER_MODEL, MIMO, QWEN], anthropic: [HAIKU] });
+/** An AI of another company. */
+const MIMO_AI = Object.freeze({ providerRef: "preview:mimo-v2-6-pro", maker: "Xiaomi", model: MIMO });
 const STRONG = new Set(["SURE", "SURE_FOR_CASE"]);
 
 const q = (pool: Pool, sql: string, id: string) => pool.query(sql, [id]).then((result) => result.rows);
 const options = (label: string, extra: Partial<PathsDebateOptions> = {}): PathsDebateOptions =>
   ({ label, owner: owner!, question: `preview-one-company-${label}`, oneCompany: true, ...extra });
 
-/** What the run wrote that only another company's check would write: grades, reviews, investigations. */
+/** The reviews of the points in force (a copy taken up again sets the earlier copy's points aside, their reviews with them), and the investigations. */
 async function checksOf(runId: string) {
   const [reviews, investigations] = await Promise.all([
-    q(database.pool, "SELECT count(*)::int AS n FROM ledger.node_review WHERE run_id = $1", runId),
+    q(database.pool, `SELECT count(*)::int AS n FROM ledger.node_review AS review
+      JOIN core.node AS node ON node.node_id = review.node_id WHERE review.run_id = $1 AND node.generation_status <> 'stale'`, runId),
     q(database.pool, "SELECT count(*)::int AS n FROM ledger.point_investigation WHERE run_id = $1", runId).catch(() => [{ n: 0 }])
   ]);
   return { reviews: Number(reviews[0]!.n), investigations: Number(investigations[0]!.n) };
@@ -79,12 +83,14 @@ async function expectOneCompanyDebate(run: Awaited<ReturnType<typeof runPathsDeb
   // The receipt says one company and has no grader.
   const basis = parseCostEnvelopeBasis((await q(database.pool, "SELECT envelope_basis FROM core.run WHERE run_id=$1", runId))[0]!.envelope_basis);
   expect([basis.wire[ONE_COMPANY_RECEIPT_MEMBER], basis.shapeV2?.graders]).toEqual([true, 0]);
-  // Every call went to the company's own members; none was a grade, a review or an investigation.
+  // Every call went to the company's own members; none was a grade or an investigation.
   expect(new Set(run.calls.map((call) => call.actor_ref))).toEqual(new Set(members));
   const kinds = new Set(run.gates.requests.filter((request) => request.kind !== "PROBE").map((request) => request.kind));
-  for (const kind of ["PANEL", "REVIEW", "INVESTIGATE", "VERDICT_JUDGE"] as const) expect(kinds.has(kind), kind).toBe(false);
-  expect(run.calls.filter((call) => /^(PANEL:|JUDGE:review:)/u.test(call.call_site_key))).toEqual([]);
-  expect(await checksOf(runId)).toEqual({ reviews: 0, investigations: 0 });
+  for (const kind of ["PANEL", "INVESTIGATE", "VERDICT_JUDGE"] as const) expect(kinds.has(kind), kind).toBe(false);
+  expect(run.calls.filter((call) => /^PANEL:/u.test(call.call_site_key))).toEqual([]);
+  // Each point in force has its one review.
+  const inForce = Number((await q(database.pool, "SELECT count(*)::int AS n FROM core.node WHERE run_id=$1 AND generation_status <> 'stale'", runId))[0]!.n);
+  expect(await checksOf(runId)).toEqual({ reviews: inForce, investigations: 0 });
   // Every path argued: its root and its legs.
   const outcomes = await new PostgresPathResultsRepository(database.pool).readPathOutcomes(runId);
   expect([...outcomes.keys()]).toEqual(["b1", "b2", "b3"]);
@@ -95,8 +101,9 @@ async function expectOneCompanyDebate(run: Awaited<ReturnType<typeof runPathsDeb
   expect(points.length).toBeGreaterThan(3);
   const read = await trustWordsOf(database.pool, runId, false, points);
   for (const word of read.words.values()) expect(STRONG.has(word), word).toBe(false);
-  // Nobody checked a point, so none carries the grey mark of a same-company check.
-  expect([...read.sameCompanyAgreed]).toEqual([]);
+  // Only the company checked each point: a point is still argued, or carries the grey mark of a check that agreed.
+  expect([...read.words.values()].filter((word) => word !== "STILL_ARGUED")).toEqual([]);
+  expect(read.words.size + read.sameCompanyAgreed.size).toBe(points.length);
   const found = await q(database.pool, "SELECT trust FROM core.path_point_mark WHERE run_id=$1 AND mark='FOUND'", runId);
   for (const mark of found) expect(STRONG.has(String(mark.trust))).toBe(false);
   // The label is never "Clear answer".
@@ -127,7 +134,7 @@ function finalSeats(calls: Awaited<ReturnType<typeof runPathsDebate>>["calls"]) 
 }
 
 describe("a one-company path debate runs with that company's AIs in every seat", () => {
-  it("one model: every path argued, nothing graded, reviewed or looked up, the answers written and checked by it, never Sure", async () => {
+  it("one model: every path argued, nothing graded or looked up, the answers written and checked by it, never Sure", async () => {
     const run = await runPathsDebate(harness, database.pool, options("one-model", { panelRefs: [DS] }));
     const { outcomes } = await expectOneCompanyDebate(run, [DS]);
     expect([...outcomes.values()].map((outcome) => outcome.state)).toEqual(["READY", "READY", "READY"]);
@@ -269,6 +276,62 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
     expect(await new PostgresPathResultsRepository(database.pool).readEndGame(run.debate.runId, "first")).not.toBeNull();
   }, 900_000);
 
+  const attacksOf = (run: Awaited<ReturnType<typeof runPathsDebate>>) => run.calls.filter((call) => call.call_site_key.startsWith("ENDGAME:"))
+    .map((call) => [call.call_site_key, call.actor_ref, call.outcome]);
+  const writerOf = (run: Awaited<ReturnType<typeof runPathsDebate>>) => run.calls.find((call) => call.outcome === "OK" && call.call_site_key.startsWith("COMPOSER:SYNTHESIZER:"))!.actor_ref;
+  const neverSure = async (run: Awaited<ReturnType<typeof runPathsDebate>>): Promise<void> => {
+    const answer = await new ServeRepository(database.pool).readAnswerProjection(run.result.answerId, { ownerRef: owner!.ownerRef, legacyAskerId: null });
+    expect(answer!.composed_text.length).toBeGreaterThan(0);
+    expect(answer!.verdict_state).not.toBe("SUPPORTED");
+    expect(STRONG.has(String(answer!.branches?.main_trust))).toBe(false);
+  };
+  const TWO_MODELS = { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK, endGameAttackers: 3, purposeLines: RESULT_LINES };
+
+  it.each([[1, { panelRefs: [DS], endGameAttackers: 3, purposeLines: RESULT_LINES }], [2, TWO_MODELS]] as const)(
+    "another company can be asked, %i model(s) in the debate: its AI checks and attacks first, in one of the places the price counts; the writer's own model attacks nothing", async (models, extra) => {
+      const run = await runPathsDebate(harness, database.pool, options(`result-other-${String(models)}`, { ...extra, otherCheckers: () => [MIMO_AI] }));
+      const writer = writerOf(run);
+      expect(attacksOf(run)).toEqual([["ENDGAME:ATTACK:1", MIMO_AI.providerRef, "OK"],
+        ["ENDGAME:ATTACK:2", writer === DS ? DS_OLDER : DS, "OK"]].slice(0, models));
+      expect(run.calls.filter((call) => call.call_site_key.startsWith("POST_COMPOSE_R9:")).map((call) => call.actor_ref)).toContain(MIMO_AI.providerRef);
+      await neverSure(run);
+    }, 900_000);
+
+  it("a backup writer wrote it: that one's model attacks last, and the writer that failed not at all", async () => {
+    let planned: string | null = null;
+    const run = await runPathsDebate(harness, database.pool, options("result-backup-writer", { ...TWO_MODELS, otherCheckers: () => [MIMO_AI],
+      // The company's gate counts one undelivered call: only a check of a model's own words is still sent there.
+      ownChecks: ownCompanyChecksOf(async (gate) => gateStateFor(gate, { unsent: planned === null ? 0 : 1 })),
+      before: (request) => {
+        if (request.kind !== "END_GAME_WRITE") return null;
+        planned ??= request.model;
+        return request.model === planned ? { content: "not an answer" } : null;
+      } }));
+    expect(attacksOf(run)).toEqual([["ENDGAME:ATTACK:1", MIMO_AI.providerRef, "OK"], ["ENDGAME:ATTACK:2", writerOf(run), "OK"]]);
+    await neverSure(run);
+  }, 900_000);
+
+  it.each([[1, 1], [4, 0]])("its gate counts %i undelivered call(s) when the attacks start: %i sent, never another model's, and the answer is served", async (unsent, sent) => {
+    let counted = 0;
+    const run = await runPathsDebate(harness, database.pool, options(`result-gate-at-${String(unsent)}`, { ...TWO_MODELS,
+      ownChecks: ownCompanyChecksOf(async (gate) => gateStateFor(gate, { unsent: counted })),
+      before: (request) => { if (request.kind === "END_GAME_CHECK") counted = unsent; return null; } }));
+    expect(attacksOf(run)).toEqual([["ENDGAME:ATTACK:2", writerOf(run), "OK"]].slice(0, sent));
+    expect(await new PostgresPathResultsRepository(database.pool).readEndGame(run.debate.runId, "first")).not.toBeNull();
+    await neverSure(run);
+  }, 900_000);
+
+  it("the new kind of answer switched off (a receipt without it): none of its calls is made, the ordinary answer is written, checked by the other company, and never sure", async () => {
+    const { endGameAttackers: _off, ...off } = TWO_MODELS;
+    const run = await runPathsDebate(harness, database.pool, options("result-off", { ...off, otherCheckers: () => [MIMO_AI] }));
+    expect(attacksOf(run)).toEqual([]);
+    expect(endGameRequests(run.gates.requests)).toEqual([]);
+    expect(run.gates.requests.filter((request) => request.kind === "REPORT_ANSWER").length).toBeGreaterThan(0);
+    expect(run.calls.filter((call) => call.call_site_key.startsWith("POST_COMPOSE_R9:")).map((call) => call.actor_ref)).toEqual([MIMO_AI.providerRef]);
+    expect(await new PostgresPathResultsRepository(database.pool).readEndGame(run.debate.runId, "first")).toBeNull();
+    await neverSure(run);
+  }, 900_000);
+
   it("its writer fails, the automatic retry too: nothing served; carried on, the third turn's keys answer and nothing answered is bought again", async () => {
     let down = true;
     const all = options("result-carried-on", { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK, endGameAttackers: 3, purposeLines: RESULT_LINES,
@@ -365,17 +428,18 @@ describe("a one-company debate whose points were checked, beside a path that fel
   it.each([
     // Who checked, the paths' stored words, the FOUND marks' words, the served answer's word, its label, what a checked point, and the
     // story's paths and answer, may say at most.
-    { by: "the writer's own company", makerOf: (writer: string) => writer, found: [], main: null, label: "CONTESTED", point: "STILL_ARGUED",
+    { by: "the writer's own company", who: "OWN" as const, found: [], main: null, label: "CONTESTED", point: "STILL_ARGUED",
       told: ["STILL_ARGUED", "DIDNT_HOLD", "STILL_ARGUED"], toldMain: "STILL_ARGUED" },
-    { by: "another company", makerOf: () => "another-house", found: ["SURE_FOR_CASE"], main: null, label: "CONTESTED", point: "STILL_ARGUED",
+    { by: "another company", who: "ANOTHER" as const, found: ["SURE_FOR_CASE"], main: null, label: "CONTESTED", point: "STILL_ARGUED",
       told: ["STILL_ARGUED", "DIDNT_HOLD", "STILL_ARGUED"], toldMain: "STILL_ARGUED" },
-    { by: "nobody", makerOf: null, found: [], main: "DIDNT_HOLD", label: "UNSUPPORTED", point: null, told: [null, "DIDNT_HOLD", null], toldMain: "DIDNT_HOLD" }
-  ])("checked by $by", async ({ by, makerOf, found, main, label, point, told, toldMain }) => {
-    const run = await withPointsChecked(database.pool, makerOf, () => runPathsDebate(harness, database.pool,
-      options(`checked-by-${by.replace(/[^a-z]/gu, "-")}`, { panelRefs: [DS], before: secondFell })));
+    { by: "nobody", who: "NOBODY" as const, found: [], main: "DIDNT_HOLD", label: "UNSUPPORTED", point: null, told: [null, "DIDNT_HOLD", null], toldMain: "DIDNT_HOLD" }
+  ])("checked by $by", async ({ by, who, found, main, label, point, told, toldMain }) => {
+    const checks = pointChecks(who);
+    const run = await runPathsDebate(harness, database.pool, options(`checked-by-${by.replace(/[^a-z]/gu, "-")}`, { panelRefs: [DS],
+      before: (request, chat) => checks.before(request, chat) ?? secondFell(request, chat), otherCheckers: checks.otherCheckers }));
     const runId = run.debate.runId;
     const reviews = Number((await q(database.pool, "SELECT count(*)::int AS n FROM ledger.node_review WHERE run_id = $1", runId))[0]!.n);
-    expect(reviews > 3).toBe(makerOf !== null);
+    expect(reviews > 3).toBe(who !== "NOBODY");
     // The stored words: withheld on a path whose points were agreed with, whoever agreed.
     const outcomes = await new PostgresPathResultsRepository(database.pool).readPathOutcomes(runId);
     expect([...outcomes.values()].map((outcome) => outcome.trust)).toEqual([null, "DIDNT_HOLD", null]);
@@ -399,15 +463,16 @@ describe("a one-company debate whose points were checked, beside a path that fel
 
   // The end game stands in the main answer's place, so its calls read the main answer's limit; its answer is the debate's all the same.
   it.each([
-    { by: "the writer's own company", makerOf: (writer: string) => writer },
-    { by: "another company", makerOf: () => "another-house" }
-  ])("a debate that asked for a thing, checked by $by: the calls that write, check, attack and repair the answer are never told they may sound sure", async ({ by, makerOf }) => {
+    { by: "the writer's own company", who: "OWN" as const },
+    { by: "another company", who: "ANOTHER" as const }
+  ])("a debate that asked for a thing, checked by $by: the calls that write, check, attack and repair the answer are never told they may sound sure", async ({ by, who }) => {
+    const pointsChecked = pointChecks(who);
     // The first check names one gap, so the answer is repaired and checked again.
     let checks = 0;
     const oneGap: typeof secondFell = (request, chat) => request.kind !== "END_GAME_CHECK" || (checks += 1) > 1 ? secondFell(request, chat)
       : { content: JSON.stringify({ gaps: [{ gap: "The answer never says how hot the oven should be.", entry: null, line: "L1", change: "Give the oven's heat." }] }) };
-    const run = await withPointsChecked(database.pool, makerOf, () => runPathsDebate(harness, database.pool,
-      options(`result-checked-by-${by.replace(/[^a-z]/gu, "-")}`, { panelRefs: [DS], before: oneGap, endGameAttackers: 3, purposeLines: RESULT_LINES })));
+    const run = await runPathsDebate(harness, database.pool, options(`result-checked-by-${by.replace(/[^a-z]/gu, "-")}`, { panelRefs: [DS],
+      before: (request, chat) => pointsChecked.before(request, chat) ?? oneGap(request, chat), otherCheckers: pointsChecked.otherCheckers, endGameAttackers: 3, purposeLines: RESULT_LINES }));
     const runId = run.debate.runId;
     expect(await new PostgresPathResultsRepository(database.pool).readEndGame(runId, "first")).not.toBeNull();
     const outcomes = await new PostgresPathResultsRepository(database.pool).readPathOutcomes(runId);

@@ -15,6 +15,9 @@ import {
 import { createTeamAlarmRowWriter, startTeamAlarmRetirement } from "@debateai/db";
 import { MemoryRepository } from "@debateai/memory";
 import { MonthPause, monthPaused } from "./month-pause.js";
+import { createChecksSpareGates } from "./checks-spare-gates.js";
+import { createGateBook } from "./gate-book.js";
+import { createOwnCompanyChecks } from "./own-company-checks.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { composeInvestigationClose } from "./investigation-close-sources.js";
 import { runSeatedModelsOf } from "./final-step-backups.js";
@@ -55,7 +58,7 @@ import {
 } from "@debateai/story";
 import { buildProviderPriceMap, createPostgresProviderGateway, declareHatchetWalkingSkeletonTask, logBodyCostFallback, logServeDisclosure, WalkingSkeletonRunner } from "./index.js";
 import { createCallScheduler, type CallSubject } from "./call-scheduler.js";
-import { applyPreviewGateCapacities, previewCallSubjects, previewGateRemainingReaders, structureRepairThroughLane, targetCallSubjects } from "./call-lane-gateway.js";
+import { applyPreviewGateCapacities, previewCallSubjects, previewGateRemainingReaders, previewGateStateReader, structureRepairThroughLane, targetCallSubjects } from "./call-lane-gateway.js";
 import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "./structure-repair-choice.js";
 import { createRunInFlight } from "./run-in-flight.js";
 import { createRunFinalWriterTerms, createRunnerSettingsCache, createRunSettingsVersions, finalWriterTermsResolver, loadRunnerVersionSettings, preloadRunnerSettings, readRunnerSiteContext, readRunSettingsVersionNow, createSwitchedOnSettingsReader, runCostEnvelopeGuardOf, runnerSettingsLine, runnerWebSearchSettings, runnerSettingsOfVersion, runPreviewThinkingLevelsOf, runVersionMapper, staleReadyDayAdmission } from "./run-settings.js";
@@ -359,6 +362,10 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
     finalWriterTermsOf: finalWriterTermsResolver(runFinalWriterTerms)
   });
 }
+// Preview only: ONE count of each gate for the whole process, and every check of every debate and of the work after it held to it.
+const gateBook = previewGate === undefined ? null : createGateBook({ readGate: previewGateStateReader(previewGate) });
+const checksSpareGates = previewGate === undefined || gateBook === null ? null
+  : createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook });
 /**
  * LG-A (spec 2026-10-15, L32; controller ruling 1, ruling R10): every target's gateway first, so the structure-repair
  * route can name the repair model's own (Haiku's, through its own gate); then every target's gateway is wrapped by
@@ -367,7 +374,8 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
  * wrapped gateway is the gateway itself, byte for byte: today's follow-ups. The route's repair calls ask the debate's lane
  * for the repair model's slots the original call does not hold (`structureRepairThroughLane`): the owner's limits hold.
  */
-const targetGateways = new Map(providerTargets.map((target) => [target.providerRef, targetGateway(target)] as const));
+const targetGateways = new Map(providerTargets.map((target) => [target.providerRef,
+  checksSpareGates === null ? targetGateway(target) : checksSpareGates.gateway(target.providerRef, targetGateway(target))] as const));
 // A run admitted with no structure repair (its receipt says so) never reaches the route, before any lane slot is asked.
 const structureRepairRoute = previewGate === undefined ? null : runStructureRepairChoice(structureRepairThroughLane(
   previewStructureRepairRoute(providerTargets, (providerRef) => targetGateways.get(providerRef)), previewCallSubjects(previewGate)),
@@ -647,6 +655,11 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
   webSearch: runnerWebSearchSettings({ pool, previewGate, fetch: previewFetch,
     guardOf: runnerSite.money === null ? null : runCostEnvelopeGuard, pause: monthPause }),
   callSubjects: previewGate === undefined ? targetCallSubjects(providerTargets) : previewCallSubjects(previewGate),
+  // Preview only: a one-company debate's checks by its own AIs never close the gate it stands on (own-company-checks.ts).
+  ...(previewGate === undefined || gateBook === null ? {} : {
+    checksSpareTheirGates: true as const,
+    oneCompanyOwnChecks: createOwnCompanyChecks({ subjects: previewCallSubjects(previewGate), book: gateBook })
+  }),
   // The targets whose calls have the vendor's own count (Anthropic's wire): a path story's checker the 100K line kept from its draft asks
   // a backup checker among these before the draft is served not checked.
   countedProviderRefs: Object.freeze(providerTargets.filter(targetCountsTokens).map((target) => target.providerRef)),
