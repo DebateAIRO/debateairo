@@ -2117,13 +2117,19 @@ describe("a stop is never stored as a result (repairs of stage 1, Tasks 21 and 3
     const options: PathsDebateOptions = { label, owner: own(), paths: 1, money: money() };
     return { options, debate: (await admittedPathsRun(harness, database.pool, options)).debate };
   };
-  /** A first copy lost at its first call whose site starts with `site`: what it got answered before stays on record. */
+  /** A first copy lost at its first call whose site starts with `site`: what it got answered before stays on record, and so does what it had sent. */
   const lostAt = async (debate: AdmittedRun, options: PathsDebateOptions, site: string) => {
     const copy = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
       if (request.callSiteKey.startsWith(site)) throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
       return request;
     } });
     expect(await ended(copy, debate), "the first copy was lost").toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    // A lost copy leaves the calls it sent running: they land before the next copy reads the record, as `lostPathsCopy` waits for them.
+    for (const until = Date.now() + 30_000; !copy.gates.arrivals.every((arrival) => arrival.answeredAt !== null);) {
+      if (Date.now() > until) throw new Error("test: the lost copy's calls did not settle within 30 s");
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+    }
+    await new Promise((resolve) => { setTimeout(resolve, 1_000); });
     await lapse(debate.workItemId);
   };
   const outcomeRows = async (runId: string) => (await q(database.pool, `SELECT path_id, state FROM core.path_outcome WHERE run_id=$1 ORDER BY path_id`, runId))
