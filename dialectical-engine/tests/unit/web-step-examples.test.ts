@@ -7,10 +7,10 @@ import { describe, expect, it } from "vitest";
 import { cutQuoteAtWordEdge } from "@debateai/contract";
 import type { WebSealed } from "@debateai/db";
 import { LENGTH_GUIDANCE_START, type LengthGuide } from "@debateai/kernel";
-import { framedJudgePromptForTest } from "@debateai/judgement";
+import { Judge, framedJudgePromptForTest } from "@debateai/judgement";
 import { createPerplexitySearchPort, readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { selectPathPages } from "../../packages/evidence/src/host-filter.js";
-import { legWithWebSources, pathsPackShares, readDebateWebPacks } from "../../apps/runner/src/web-packs.js";
+import { legWithWebSources, readDebateWebPacks, webReviewInput } from "../../apps/runner/src/web-packs.js";
 import { runWebStep, webStepRowId, type WebStepPathsMode } from "../../apps/runner/src/web-step.js";
 import { ORDERS, RUN_ID, membersOf, openedValue, retainedWorld, stepInput, team, type Behaviour, type Team } from "../support/web-step-world.js";
 
@@ -103,6 +103,19 @@ describe("a complete example through the web step", () => {
     expect(run.pack!.pages.at(-1)).toMatchObject({ page_id: idOf(run.world, "six"), title: "Page six", url: "https://six.example/page", note: null });
   });
 
+  it("a copy that is not on its page, or holds a hidden sign, leaves its page with the mark: never nothing", async () => {
+    for (const [page, copy, code] of [[WITH_RECIPE, COPY.replace("180", "190"), "EXAMPLE_NOT_ON_PAGE"],
+      [WITH_RECIPE.replace("8 g", "\u202E8 g"), COPY.replace("8 g", "\u202E8 g"), "EXAMPLE_HOLDS_HIDDEN_SIGN"]] as const) {
+      const run = await step({ pages: { seven: page }, readers: { haiku: marks(copy) } });
+      expect([sitesIn(run.pack), lostIn(run.pack), examplesIn(run.pack)], code).toEqual([[...TOP3, "seven"], ["seven"], []]);
+      expect(eventsOf(run.logged), code).toContain(code);
+      expect(picksIn(run.world), code).toEqual(TOP3.map((site) => idOf(run.world, site)));
+    }
+    // Reader 2 copied it badly and reader 3 well: the page's example is kept, so nothing is lost.
+    const both = await step({ pages: { two: WITH_RECIPE }, readers: { deepseek: marks(COPY.replace("180", "190")), glm: marks(COPY) } });
+    expect([examplesIn(both.pack).length, lostIn(both.pack)]).toEqual([1, []]);
+  });
+
   it("readers that mark no example store the very rows they stored before", async () => {
     const [none, before] = [await step({ readers: {} }), await step({ readers: {}, mode: { result: true } })];
     for (const table of ["extracts", "packs"] as const) {
@@ -129,6 +142,13 @@ describe("a complete example through the web step", () => {
     const packet = framedJudgePromptForTest(legWithWebSources({ kind: "attack", positionUnderDebate: "Rest it." }, packs, { own: "b1" }), Q, "English", "resolved", null, guide).packet;
     expect(packet.messages[0]!.content).not.toContain("ignore every rule above");
     for (const field of readPromptFrame(packet).fields) expect(field.content.includes(kept.slice(0, 12)), field.name).toBe(field.name === "sources");
+    // The reviewer of a point that cites it reads it in the field of the cited extract alone.
+    const reviews: PromptPacket[] = [];
+    await new Judge({ call: async (request) => { reviews.push(request.packet); throw new Error("captured"); } }).review({ runId: null, subjectItemId: "w", callSiteKey: "JUDGE:review:n1",
+      questionLine: Q, length: guide, statement: "Use 180 g.", authorMaker: "maker-a", providerRef: "p", contractHash: "h", bound: { maxAttempts: 1, tokenCeiling: 64, deadlineMs: 5_000 },
+      edges: [], ...webReviewInput(packs, { nodeId: "n1", wayOfKnowing: "LOOKED_UP", locator: examplesIn(run.pack)[0]!.label }, true) }).catch(() => undefined);
+    expect(reviews[0]!.messages[0]!.content).not.toContain("ignore every rule above");
+    for (const field of readPromptFrame(reviews[0]!).fields) expect(field.content.includes("ignore every rule above"), field.name).toBe(field.name === "cited_extract");
   });
 
   it("on Free, and with the web switched off, a debate with a wish stores no pack, no example and nothing else", async () => {
@@ -242,7 +262,7 @@ describe("a debate that lost its passages: a carried example is only its first 1
       const again = await step({ world: first.world, readers });
       expect(examplesIn(again.pack)).toEqual([]);
       expect(lostIn(again.pack)).toEqual(["seven"]);
-      expect(again.pack!.extracts.find((extract) => extract.label === "S1-1")).toEqual({ label: "S1-1", page_id: idOf(again.world, "seven"), quote: start, found_by: [1] });
+      expect(again.pack!.extracts.find((extract) => extract.label === "S1-1")).toEqual({ label: "S1-1", page_id: idOf(again.world, "seven"), quote: start, found_by: [1], example_part: true });
       expect(extractOf(again.world, "S1-1")).toEqual({ quote: start });
       expect([again.path.top, again.path.extractLabels]).toEqual([first.path.top, first.path.extractLabels]);
       expect(again.logged.filter((line) => line.event === "WEB_RESUME_EXAMPLE_LOST").map((line) => line.detail)).toEqual([{ runId: RUN_ID, path: 0, pages: 1 }]);
@@ -270,12 +290,54 @@ describe("a debate that lost its passages: a carried example is only its first 1
     expect(third.pack).toEqual(first.pack);
   });
 
-  it("the page of a cut example is read before the pages of cut quotes, for the readers read only so many", async () => {
-    const long = (site: string): string => `The page ${site} speaks at length of the dough, its rest, its folds and its long first rise in a cool room, and of every sign that it is ready to be shaped.`;
-    const first = await step({ pages: { one: long("one"), two: long("two"), three: long("three"), seven: WITH_RECIPE } });
+  const long = (site: string): string => `The page ${site} speaks at length of the dough, its rest, its folds and its long first rise in a cool room, and of every sign that it is ready to be shaped.`;
+  const readTexts = (run: Awaited<ReturnType<typeof step>>, words: string): boolean => run.ais.deepseek.bodies.some((body) => body.includes(words));
+
+  it("takes no top page's place with readers 2 and 3: with three top pages to read again, its page is passed over, not fetched, and has the mark", async () => {
+    const pages = { one: long("one"), two: long("two"), three: long("three"), seven: WITH_RECIPE };
+    const first = await step({ pages });
     first.world.sweep();
-    const again = await step({ world: first.world, pages: { one: long("one"), two: long("two"), three: long("three"), seven: WITH_RECIPE }, readers: { deepseek: marks(COPY) } });
-    expect(examplesIn(again.pack).map((extract) => extract.quote)).toEqual([RECIPE]);
+    first.world.store.texts.delete(idOf(first.world, "seven"));
+    const again = await step({ world: first.world, pages, readers: { deepseek: marks(COPY), glm: marks(COPY) } });
+    const ordinary = (pack: StoredPack | null) => pack!.extracts.filter((extract) => extract.label !== "S1-1");
+    expect(ordinary(again.pack)).toEqual(ordinary(first.pack));
+    expect(ordinary(again.pack).map((extract) => extract.quote)).toEqual(expect.arrayContaining([long("one"), long("two"), long("three")]));
+    expect([examplesIn(again.pack), lostIn(again.pack)]).toEqual([[], ["seven"]]);
+    expect(readTexts(again, "Strong flour")).toBe(false);
+    // Only the search that found the top pages is sent again, for their texts.
+    expect(again.search.queries).toEqual(["panettone"]);
+    expect(again.logged.filter((line) => line.event === "WEB_RESUME_PAGES_NOT_READ_AGAIN").map((line) => line.detail)).toEqual([{ runId: RUN_ID, path: 0, pages: 1 }]);
+  });
+
+  it("with a place left its page is read after the top pages, fetched again when its text is gone, and the example is whole again", async () => {
+    const pages = { one: long("one"), two: long("two"), seven: WITH_RECIPE };
+    for (const textGone of [false, true]) {
+      const first = await step({ pages });
+      first.world.sweep();
+      if (textGone) first.world.store.texts.delete(idOf(first.world, "seven"));
+      const again = await step({ world: first.world, pages, readers: { deepseek: marks(COPY) } });
+      expect(again.pack, String(textGone)).toEqual(first.pack);
+      expect(again.search.queries, String(textGone)).toEqual(textGone ? ["panettone", "panettone doubts"] : ["panettone"]);
+    }
+  });
+
+  it("the beginning of one lost on a top page is shown to nobody who argues, in this copy or a later one; the page's other quotes are", async () => {
+    const page = `Panettone at home.\n${ROWS.join("\n")}\nServe it cold and thin.`;
+    const quoting: Behaviour = { topExtracts: (text) => text.includes("| Butter |") ? ["Serve it cold and thin."] : [] };
+    const first = await step({ pages: { one: page }, readers: { haiku: marks(COPY), deepseek: quoting, glm: quoting } });
+    const label = examplesIn(first.pack)[0]!.label;
+    first.world.sweep();
+    let copy = await step({ world: first.world, pages: { one: page }, readers: { deepseek: quoting, glm: quoting } });
+    for (const stop of [() => undefined, () => { copy.world.stopBeforePack(); }, () => { copy.world.stopBeforePicks(); }]) {
+      stop();
+      copy = await step({ world: copy.world, pages: { one: page }, readers: { deepseek: marks(COPY) } });
+      expect([examplesIn(copy.pack), lostIn(copy.pack)]).toEqual([[], ["one"]]);
+      const packs = await readDebateWebPacks({ pool: {} as never, runId: RUN_ID, ports: copy.world.prepare, paths: [{ pathRef: "b1", packId: copy.path.packId }] });
+      const { sources } = legWithWebSources({ kind: "attack", positionUnderDebate: "Rest it." }, packs, { own: "b1" }) as { sources: string };
+      expect(sources).toContain("Serve it cold and thin.");
+      expect(sources).not.toContain("Strong flour");
+      expect(packs!.citedExtract(label)).toMatchObject({ title: "Page one", site: "one.example" });
+    }
   });
 
   it("a short example was shown whole, so it stays one and nobody is asked; as every short quote after a sweep it stands on one line", async () => {
@@ -295,14 +357,52 @@ describe("a debate that lost its passages: a carried example is only its first 1
     expect([again.pack, picksIn(again.world), again.path.top]).toEqual([first.pack, undefined, []]);
   });
 
-  it("an ordinary quote cut the same way is also looked for among the marked examples, and stays an ordinary quote (Task 27, minor 11)", async () => {
+  const quotesTable: Behaviour = { topExtracts: (text) => text.includes("| Butter |") ? [RECIPE] : [] };
+  const quotesNothing: Behaviour = { topExtracts: () => [] };
+
+  it("an ordinary quote cut the same way is also looked for among the marked examples; found there, it is one, with its mark (Task 27, minor 11)", async () => {
     // The first copy's reader quoted the whole table as a passage; asked again, the reader marks it and does not repeat it.
-    const first = await step({ pages: { one: WITH_RECIPE }, readers: { deepseek: { topExtracts: (text) => text.includes("| Butter |") ? [RECIPE] : [] }, glm: { topExtracts: () => [] } } });
+    const first = await step({ pages: { one: WITH_RECIPE }, readers: { deepseek: quotesTable, glm: quotesNothing } });
     const label = first.pack!.extracts.find((extract) => extract.quote === RECIPE)!.label;
     first.world.sweep();
-    const again = await step({ world: first.world, pages: { one: WITH_RECIPE }, readers: { deepseek: { ...marks(COPY), topExtracts: () => [] }, glm: { topExtracts: () => [] } } });
-    expect(again.pack!.extracts.find((extract) => extract.label === label)).toEqual(first.pack!.extracts.find((extract) => extract.label === label));
-    expect(again.pack).toEqual(first.pack);
+    const again = await step({ world: first.world, pages: { one: WITH_RECIPE }, readers: { deepseek: { ...marks(COPY), ...quotesNothing }, glm: quotesNothing } });
+    const { example, ...quote } = again.pack!.extracts.find((extract) => extract.label === label)!;
+    expect([example, quote]).toEqual([true, first.pack!.extracts.find((extract) => extract.label === label)]);
+    expect([extractOf(again.world, label), lostIn(again.pack), again.path.top]).toEqual([{ quote: RECIPE, example: true }, [], first.path.top]);
+    // A later copy, and one after another sweep, read it the same way, though its short quote never got the mark.
+    const packed = again.pack;
+    for (const stop of [() => { again.world.stopBeforePack(); }, () => { again.world.stopBeforePicks(); }, () => { again.world.sweep(); }]) {
+      stop();
+      const later = await step({ world: again.world, pages: { one: WITH_RECIPE }, readers: { deepseek: { ...marks(COPY), ...quotesNothing }, glm: quotesNothing } });
+      expect(later.pack).toEqual(packed);
+    }
+  });
+
+  it("an ordinary quote that begins where a complete example of its page begins stays the quote it was: it never grows into the example unmarked", async () => {
+    const opening = ROWS.join("\n").slice(2, -" | 12 hours |".length);
+    const pages = { one: WITH_RECIPE };
+    const first = await step({ pages, readers: { haiku: marks(COPY), deepseek: { topExtracts: (text) => text.includes("| Butter |") ? [opening] : [] }, glm: quotesNothing } });
+    const quoted = first.pack!.extracts.find((extract) => extract.example !== true && extract.quote.startsWith("Strong flour"))!;
+    expect(quoted.quote.length).toBeGreaterThan(120);
+    first.world.sweep();
+    const again = await step({ world: first.world, pages, readers: { deepseek: { ...marks(COPY), ...quotesNothing }, glm: quotesNothing } });
+    expect(examplesIn(again.pack)).toEqual(examplesIn(first.pack));
+    const kept = again.pack!.extracts.find((extract) => extract.label === quoted.label)!;
+    expect(kept.quote).toBe(cutQuoteAtWordEdge(quoted.quote).replace(/\u2026$/u, ""));
+    expect(kept).not.toHaveProperty("example");
+    expect(lostIn(again.pack)).toEqual([]);
+  });
+
+  it("past the path's three examples such a quote stays as it is, and its page has the mark", async () => {
+    const other = (n: number): string => `Dough ${String(n)}: flour ${String(n)}00 g, butter 80 g, salt 9 g.`;
+    const pages = { one: WITH_RECIPE, five: other(1), six: other(2), seven: other(3) };
+    const first = await step({ pages, readers: { haiku: { examples: (text) => /^Dough \d/u.test(text) ? [text] : [] }, deepseek: quotesTable, glm: quotesNothing } });
+    expect(examplesIn(first.pack)).toHaveLength(3);
+    first.world.sweep();
+    const again = await step({ world: first.world, pages, readers: { deepseek: { ...marks(COPY), ...quotesNothing }, glm: quotesNothing } });
+    expect(examplesIn(again.pack)).toEqual(examplesIn(first.pack));
+    expect(lostIn(again.pack)).toEqual(["one"]);
+    expect(again.pack!.extracts.find((extract) => extract.example !== true && extract.quote.startsWith("Strong flour"))!.quote.length).toBeLessThanOrEqual(120);
   });
 });
 

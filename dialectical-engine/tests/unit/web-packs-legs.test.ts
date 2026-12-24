@@ -307,6 +307,17 @@ describe("a pack that holds a complete example", () => {
     expect(packets[0]!.messages[0]!.content).not.toContain("ignore every rule above");
   });
 
+  it("the beginning of a lost example is shown to nobody who argues, also on a top page; a point that cites it still finds its page", () => {
+    const stored = (part: boolean) => webPackOf({ path_ref: "a1", pages: [{ page_id: "p1", rank: 1, title: "A page", site: "s.example", url: "https://s.example/x", date: null,
+      read_depth: "whole", note: "The note.", example_lost: true }], extracts: [{ label: "S1-1", page_id: "p1", quote: "Butter 180 g and then", found_by: [1], ...(part ? { example_part: true } : {}) },
+      { label: "S1-2", page_id: "p1", quote: "Dough needs rest.", found_by: [1] }], leads: [] })!;
+    const shown = webPackShown(stored(true));
+    expect(shown.extracts.map((extract) => extract.id)).toEqual(["S1-2"]);
+    expect(shown.pages).toHaveLength(1);
+    expect(webPackShown(stored(false)).extracts.map((extract) => extract.id)).toEqual(["S1-1", "S1-2"]);
+    expect(debateWebPacks([stored(true)])!.citedExtract("S1-1")).toMatchObject({ title: "A page", site: "s.example" });
+  });
+
   it("the stored marks are read back, and the previous release reads the very pack it reads without them", () => {
     const stored = (marks: boolean) => ({ path_ref: "a1", pages: [{ page_id: "p1", rank: 1, title: null, site: "s.example", url: "https://s.example/x",
       date: null, read_depth: "whole", note: null, ...(marks ? { example_lost: true } : {}) }],

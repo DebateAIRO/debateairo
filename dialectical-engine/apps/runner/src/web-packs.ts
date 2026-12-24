@@ -80,7 +80,9 @@ const storedPackSchema = z.object({
   })),
   extracts: z.array(z.object({ label: z.string().regex(/^S[1-9][0-9]*-[1-9][0-9]*$/u), page_id: text, quote: text,
     /** Stage 2, Task 28: the extract is a complete example of what the person asked for; absent on every other extract. */
-    example: z.boolean().optional() }))
+    example: z.boolean().optional(),
+    /** Stage 2, Task 28: the extract is only the beginning of a complete example a sweep cut and nobody found whole again; absent on every other. */
+    example_part: z.boolean().optional() }))
 });
 
 export type WebPackPage = Readonly<{
@@ -91,8 +93,11 @@ export type WebPackPage = Readonly<{
   /** The page is none of the path's recorded picks: it stands in the pack only for its example. Told by `readDebateWebPacks`, never stored. */
   forExample?: true;
 }>;
-/** `example`: the extract is a complete example of what the person asked for, whole, in its page's own words. */
-export type WebPackExtract = Readonly<{ label: string; pageId: string; quote: string; example?: true }>;
+/**
+ * `example`: the extract is a complete example of what the person asked for, whole, in its page's own words. `examplePart`: only the beginning of
+ * one that is lost; it stands here so that a point citing it still names its page, and no pack shows it.
+ */
+export type WebPackExtract = Readonly<{ label: string; pageId: string; quote: string; example?: true; examplePart?: true }>;
 /** One path's pack: its top pages, best first, then the pages that stand there for an example, and its checked extracts in the pack's own order. */
 export type WebPack = Readonly<{ pathRef: string; pages: readonly WebPackPage[]; extracts: readonly WebPackExtract[] }>;
 
@@ -110,7 +115,7 @@ export function webPackOf(value: unknown): WebPack | null {
     // An extract of a page the pack does not list has no page to name: left out.
     extracts: Object.freeze(parsed.data.extracts.filter((extract) => known.has(extract.page_id))
       .map((extract) => Object.freeze({ label: extract.label, pageId: extract.page_id, quote: extract.quote,
-        ...(extract.example === true ? { example: true as const } : {}) })))
+        ...(extract.example === true ? { example: true as const } : {}), ...(extract.example_part === true ? { examplePart: true as const } : {}) })))
   });
 }
 
@@ -146,13 +151,14 @@ export function insideExamples(examples: readonly WebPackExtract[]): (quote: Web
  *     A page that stands in the pack only for its example is listed with that example, or not at all; so one with only the lost mark never is.
  *     A quote that lies inside an example shown here is passed over: it is read there. Inside one that is not shown, it stays.
  *  3. Then the notes again, in rank order, and the quotes still left out, each while it fits.
+ * The beginning of a lost example (`examplePart`) is never shown: it would read as a quote of its own.
  * The examples stand before the quotes. No mark is shown: the AIs' instructions name none. Pure: the same pack gives the same bytes every time.
  */
 export function webPackShown(pack: WebPack, limit: number = WEB_PACK_LIMITS.bytes): ShownPack {
   const rankOf = new Map(pack.pages.map((page) => [page.pageId, page.rank] as const));
   const byRank = (extracts: readonly WebPackExtract[]): readonly WebPackExtract[] => extracts.map((extract, order) => ({ extract, order }))
     .sort((left, right) => rankOf.get(left.extract.pageId)! - rankOf.get(right.extract.pageId)! || left.order - right.order).map(({ extract }) => extract);
-  const known = pack.extracts.filter((extract) => rankOf.has(extract.pageId));
+  const known = pack.extracts.filter((extract) => rankOf.has(extract.pageId) && extract.examplePart !== true);
   const allQuotes = byRank(known.filter((extract) => extract.example !== true));
 
   const listed = new Set<string>();

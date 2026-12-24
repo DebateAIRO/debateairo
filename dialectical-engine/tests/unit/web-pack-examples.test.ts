@@ -175,20 +175,45 @@ describe("the limits: nothing is cut, and nothing goes in silence", () => {
     expect(lostIn(pack)).toEqual(["p7"]);
   });
 
-  it("one that is not on its page is logged by its code, with ids only, and shown nowhere", async () => {
+  it("one that is not on its page is logged by its code, with ids only, and shown nowhere; its page, which keeps no other, has the mark", async () => {
     const run = await stored([...top(), { ...onP7, examples: { 1: ["Strong flour 500 g\nButter 190 g\nSalt 8 g"] } }]);
-    expect(run.pack!.pages.map((page) => page.pageId)).toEqual([...TOP]);
+    expect(run.pack!.pages.map((page) => page.pageId)).toEqual([...TOP, "p7"]);
     expect(run.pack!.extracts).toEqual([]);
-    expect(lostIn(run.pack!)).toEqual([]);
+    expect(lostIn(run.pack!)).toEqual(["p7"]);
     expect(run.logged).toEqual([{ event: "EXAMPLE_NOT_ON_PAGE", detail: { runId: RUN_ID, path: 0, pageId: "p7", readers: [1] } }]);
   });
 
-  it("one whose words hold a sign that hides or turns text is logged by its own code, never as missing from its page, and shown nowhere", async () => {
+  it("one whose words hold a sign that hides or turns text is logged by its own code, never as missing from its page, and shown nowhere; its page has the mark", async () => {
     for (const sign of ["\u202E", "\u{E0041}"]) {
       const text = `Butter 180 g, ${sign}salt 8 g.`;
       const run = await stored([...top(), { id: "p7", text, examples: { 1: [text], 2: [text] } }]);
-      expect([run.pack!.extracts, lostIn(run.pack!)]).toEqual([[], []]);
+      expect([run.pack!.extracts, lostIn(run.pack!)]).toEqual([[], ["p7"]]);
       expect(run.logged).toEqual([{ event: "EXAMPLE_HOLDS_HIDDEN_SIGN", detail: { runId: RUN_ID, path: 0, pageId: "p7", readers: [1, 2] } }]);
+    }
+  });
+
+  it("a copy that could not be used beside one that is kept leaves no mark: the page's example was taken in whole", async () => {
+    const bad = "Strong flour 500 g\nButter 190 g\nSalt 8 g";
+    const hidden = "Or butter \u202E180 g.";
+    const text = `${RECIPE}\n${hidden}`;
+    for (const examples of [{ 1: [bad], 2: [COPY] }, { 1: [COPY, bad] }, { 1: [COPY], 3: [hidden] }]) {
+      for (const page of [{ id: "p2", text, examples }, { id: "p7", text, examples }]) {
+        const run = await stored([...top().filter((one) => one.id !== page.id), page]);
+        expect(examplesIn(run.pack!).map((extract) => extract.pageId)).toEqual([page.id]);
+        expect(lostIn(run.pack!)).toEqual([]);
+        expect(run.logged).toHaveLength(1);
+      }
+    }
+  });
+
+  it("a copy that begins in the middle of a line, right behind a number, may be refused: its page then has the mark, never nothing", async () => {
+    for (const [text, copy] of [["Serves 4 \u2013 500 g flour, 180 g butter, 8 g salt.", "500 g flour, 180 g butter, 8 g salt."],
+      ["Panettone 2026 \u2013 500 g flour, 180 g butter.", "500 g flour, 180 g butter."], ["Flour W350 500 g, butter 180 g.", "500 g, butter 180 g."],
+      ["Day 1 \u2013 8:00 mix, 12:00 bake.", "8:00 mix, 12:00 bake."]] as const) {
+      const run = await stored([...top(), { id: "p7", text, examples: { 1: [copy] } }]);
+      expect([lostIn(run.pack!), run.pack!.extracts], copy).toEqual([["p7"], []]);
+      // The whole line is found.
+      expect(examplesIn(await packAfter([...top(), { id: "p7", text, examples: { 1: [text] } }]))).toHaveLength(1);
     }
   });
 
