@@ -444,3 +444,10 @@ tests/integration/unsaved-answer-run.test.ts
 # logins, the upload undone before and after the start, two processes at once, and a public debate hidden or taken back meanwhile.
 # No AI is asked anything (no network, no keys). About one minute alone on the Mac.
 tests/integration/waiting-run-handover-0279.test.ts
+# Never paid twice, a debate claimed again: a copy lost partway and the copy that takes it over, which reads every answered call back
+# from the record, buys none again and argues to the same answer; the same for a dig's version of the answer. On real migrations behind
+# stand-in gates on local sockets (no network, no keys). About 75 s alone on the Mac.
+tests/integration/reclaim-resume.test.ts
+# Never paid twice, a waiting debate started under a newer release: one new run in the old one's place, with one hold, its paths and its
+# lines; a start that failed halfway closed and tried again. No AI is asked anything (no network, no keys). About 25 s alone on the Mac.
+tests/integration/side-by-side-readmission.test.ts
