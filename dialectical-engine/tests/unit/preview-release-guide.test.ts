@@ -4325,11 +4325,15 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(LEFTOVER_SEALED_CONTRACTS.map(contract => contract.contractId).filter(id => ENGINE_SEALED_CONTRACT_IDS.includes(id)), 'the leftovers are sealed now: correct point (k)').toEqual([]);
     for (const file of ['apps/api/src/preview-budget-estimate.ts', 'apps/api/src/settings-check.ts']) expect(read(file), `${file} counts the examples now: correct point (k)`).not.toMatch(/own_?examples/iu);
     expect(read('apps/runner/src/public-contribution.ts'), 'every public dig is checked now: correct point (k)').toContain('if (!rewriteInItems && nothingNewCameIn(');
-    for (const sentence of ['What this first part does not do yet:', 'a point that nobody answered is not argued before the answer is written', 'two paths that settled the same thing differently are not found',
-      'the last check reads all that the debate found, but does not report on each entry', 'is asked what each open point would change, but the page does not show it']) expect(flat(stopPoint('k')), sentence).toContain(sentence);
+    for (const sentence of ['What this first part does not do yet:', 'a point that nobody answered is not argued before the answer is written. The page lists it as not checked',
+      'two paths that settled the same thing differently are found and listed, but nobody argues which one holds', 'the last check reads all that the debate found, but does not report on each entry',
+      'What an open point would change is shown beside it', 'no AI of the answer reads that line again before its person does']) expect(flat(stopPoint('k')), sentence).toContain(sentence);
     expect(JSON.parse(read('apps/ui/messages/en/v4.json'))).toMatchObject({ 'v4.endGame.setAside': 'Set aside, and why', 'v4.endGame.notReadInFull': 'not read in full' });
     expect(read('apps/runner/src/end-game.ts'), 'the leftovers are argued now: correct point (k)').not.toContain('argueLeftover');
-    expect(read('apps/runner/src/end-game-checks.ts'), 'what it would change is kept now: correct point (k)').toContain('({ text, mark, would_change: null })');
+    expect(flat(stopPoint('k')), 'the page shows it, and two paths that differ are found: both sentences left the guide').not.toMatch(/the page does not show it|differently are not found/u);
+    expect(read('apps/runner/src/end-game-checks.ts'), 'what it would change is not kept any more: correct point (k)').toContain('would_change: wouldChange.get(entry.ref) ?? null');
+    expect(read('apps/runner/src/notebook.ts'), 'two paths that differ are not found any more: correct point (k)').toContain('leftover: "CONFLICT"');
+    expect(read('apps/api/src/publication-check/material.ts'), 'the page\'s check does not read that line any more: correct point (k)').toContain('"open[].would_change"');
     // The ledger is named by its folder's name alone: no path of one computer.
     expect(stopList).not.toMatch(/\/Users\/|\/home\/|~\//u);
   });

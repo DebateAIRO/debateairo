@@ -5419,10 +5419,13 @@ The points, each to be done first but for the exceptions above:
     commit that shows the button without the rule: do not upload it, ask.
 
   This is the FIRST PART of stage 2, and the owner's yes for the upload says so. What this first part does not do yet:
-  - a point that nobody answered is not argued before the answer is written;
-  - two paths that settled the same thing differently are not found;
-  - the last check reads all that the debate found, but does not report on each entry;
-  - the AI that writes the answer is asked what each open point would change, but the page does not show it.
+  - a point that nobody answered is not argued before the answer is written. The page lists it as not checked;
+  - two paths that settled the same thing differently are found and listed, but nobody argues which one holds;
+  - the last check reads all that the debate found, but does not report on each entry.
+
+  What an open point would change is shown beside it, when the AI that writes the answer said so. Code alone checks that
+  line first: no AI of the answer reads that line again before its person does. On a public page it stands only once the
+  page's own check has read it with the answer.
 
 **One setting that waits: `askClarifyPolicy`,** how long the clarifying call may run (start value 120,000 ms) and after how
 long the person may go on without it (start value 15,000 ms). The brief before a dig may run as long as that call, and at
