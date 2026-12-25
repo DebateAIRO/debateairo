@@ -453,12 +453,33 @@ describe("a failed reader is read again once by the next seat of another company
     expect(webTopReaderCandidates([nanogpt, glm, openai, deepseek])).toEqual([deepseek, openai, glm]);
     // No OpenAI address: the readers go without Luna, as they did without NanoGPT's.
     expect(webTopReaderCandidates([nanogpt, glm, deepseek])).toEqual([deepseek, glm]);
-    // A copy resumed after the upload whose record holds an answer of NanoGPT's Luna keeps it in Luna's place, so its answers are handed back.
-    expect(webTopReaderCandidates([nanogpt, glm, openai, deepseek], [nanogpt.providerRef])).toEqual([deepseek, nanogpt, glm]);
+    // A copy resumed after the upload whose record holds an answer of NanoGPT's Luna keeps it in Luna's place, so its answers are handed back;
+    // OpenAI's Luna comes right behind it, as nothing new is asked of NanoGPT, which the Provider Register does not list.
+    expect(webTopReaderCandidates([nanogpt, glm, openai, deepseek], [nanogpt.providerRef])).toEqual([deepseek, nanogpt, openai, glm]);
+    expect(webTopReaderCandidates([nanogpt, glm, deepseek], [nanogpt.providerRef])).toEqual([deepseek, nanogpt, glm]);
     // Only while the server still has NanoGPT's address; without it, OpenAI's Luna reads the place again.
     expect(webTopReaderCandidates([glm, openai, deepseek], [nanogpt.providerRef])).toEqual([deepseek, openai, glm]);
     expect([isWebTopReaderCallSiteKey("WEB:read-top:0:2"), isWebTopReaderCallSiteKey("WEB:read-top:1:3:seat:runnerUp"),
       isWebTopReaderCallSiteKey("WEB:read1:0")]).toEqual([true, true, false]);
+  });
+});
+
+describe("a web search that began on a model of a company the Provider Register does not list", () => {
+  it("a page with a recorded answer is read from it; the next one goes to the place's own model, and nothing leaves for the unlisted one", async () => {
+    const seat = (maker: string, model: string, providerRef: string) => ({ maker, model, providerRef });
+    const candidates = webTopReaderCandidates([seat("OpenAI", "openai/gpt-6-luna", "preview:gpt-6-luna-nanogpt"), seat("OpenAI", "gpt-6-luna", "preview:gpt-6-luna-openai"),
+      seat("DeepSeek", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "preview:deepseek-v4-1-flash-1017"), seat("Z.AI", "zai-org/GLM-5.3-Flash", "preview:fixture-a")],
+    ["preview:gpt-6-luna-nanogpt"]);
+    const page = replyOf([{ id: "p1", grade: 2, extracts: [] }, { id: "p2", grade: 1, extracts: [] }, { id: "p3", grade: 1, extracts: [] }]);
+    // The first path's answer is on record: the call is handed it back before anything is sent.
+    const recorded = run({ replies: { "WEB:read-top:0:2": page, "WEB:read-top:0:3": page }, candidates });
+    expect((await recorded.result).readers.map((reader) => [reader.providerRef, reader.outcome])).toEqual([
+      ["preview:deepseek-v4-1-flash-1017", "READ"], ["preview:gpt-6-luna-nanogpt", "READ"]]);
+    // The second path's is not: refused unsent, and OpenAI's Luna reads those pages instead.
+    const next = run({ replies: { "WEB:read-top:1:2": "UNAVAILABLE", "WEB:read-top:1:2:seat:runnerUp": page, "WEB:read-top:1:3": page }, pathIndex: 1, candidates });
+    expect((await next.result).readers.map((reader) => [reader.providerRef, reader.outcome])).toEqual([
+      ["preview:gpt-6-luna-openai", "READ"], ["preview:deepseek-v4-1-flash-1017", "READ"]]);
+    expect((await next.result).readings.every((reading) => reading.outcome === "READ")).toBe(true);
   });
 });
 

@@ -48,6 +48,7 @@ import {
   assertPreviewRostersServed,
   assertPreviewTargetSet,
   assertPricedProviderTargets,
+  assertReviewedProviderCompanies,
   createPerplexitySearchPort,
   parseProviderDiscoveryTargets,
   previewGateSocket,
@@ -197,6 +198,8 @@ export async function readRunnerSiteContext(input: Readonly<{
   // billed against the per-run and daily envelopes. Separate from the rule above
   // because the support chat's target shares that one and keeps its own accounting.
   assertPricedProviderTargets(declaredProviderTargets, environment.DEPLOYMENT_MODE);
+  // And its company must be one somebody reviewed.
+  assertReviewedProviderCompanies(declaredProviderTargets, environment.DEPLOYMENT_MODE);
   // Addition D16: on the preview the declared targets must be one of the reviewed provider sets, each equal to its row.
   // That half needs no line-up, so it runs once, here; the rosters, roles and scorecard are each version's (the loader).
   if (previewGate !== undefined) {

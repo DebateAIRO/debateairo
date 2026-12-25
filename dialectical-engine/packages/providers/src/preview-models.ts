@@ -148,23 +148,22 @@ export type PreviewModelRow = Readonly<{
   /**
    * Present on a row whose provider does not run the model itself but forwards each request to another company: DeepInfra
    * marks such a model "Partner" on its model page ("This model is served by a partner. Your requests are forwarded to
-   * them. Their privacy policy applies") and does not name the company. The Privacy Policy, the Terms and the Provider
-   * Register name every company that receives debate text, and they name no such partner, so no new settings version may
-   * seat a partner-served model (`previewModelSeatable`). The row itself stays: debates already recorded with the model
-   * keep their model row, maker and badges, and a debate admitted on an older version still finishes on it. App only: the
-   * gate's row and the parity files do not carry it. tests/unit/partner-served-line-up.test.ts pins the set of marked
-   * models: taking the mark off one needs its provider's facts checked and its Register entry filled first.
+   * them. Their privacy policy applies") and does not name the company. The Provider Register must list a company,
+   * confirmed, before it is asked, and it cannot list a partner nobody names, so no new settings version may seat a
+   * partner-served model (`previewModelSeatable`) and nothing is sent to one (register-companies.ts). The row itself
+   * stays: debates already recorded with the model keep their model row, maker, badges and answers, and a debate that still
+   * names it goes on with its other AIs. App only: the gate's row and the parity files do not carry it.
+   * tests/unit/partner-served-line-up.test.ts pins the set of marked models: taking the mark off one needs its provider's
+   * facts checked and its Register entry filled first.
    */
   partnerServed?: true;
   /**
    * Present on a row whose provider the site does not use for the model: it does not serve the model to our account, or
-   * the site reaches the model another way (NanoGPT's GPT-6 Luna, now called at OpenAI itself). The Privacy Policy, the
-   * Terms and the Provider Register do not name that provider for the model, so no new settings version may seat it
-   * (`previewModelSeatable`), and the companies the API answers for the providers page leave it out
-   * (`providerCompaniesOfTargets`). The row, its reference and its price parity stay, so the server's register, the
-   * records already made and the gate keep resolving, and a debate admitted on an older version still finishes. App only,
-   * like `partnerServed`: the gate's row and the parity files do not carry it. tests/unit/partner-served-line-up.test.ts
-   * pins the set of marked models.
+   * the site reaches the model another way (NanoGPT's GPT-6 Luna, now called at OpenAI itself). No new settings version may
+   * seat it (`previewModelSeatable`). Whether the provider may be asked at all is the Provider Register's list to say, not
+   * this mark (register-companies.ts). The row, its reference and its price parity stay, so the server's settings, the
+   * records already made and the gate keep resolving. App only, like `partnerServed`: the gate's row and the parity files
+   * do not carry it. tests/unit/partner-served-line-up.test.ts pins the set of marked models.
    */
   notServedToUs?: true;
   /**
@@ -423,7 +422,7 @@ export const PREVIEW_MODEL_ROWS_BY_PROVIDER: Readonly<Record<PreviewProviderName
     // Thinking levels (spec 2026-10-12 §2): Alibaba documents low, medium and xhigh (its default); "high" is not a Qwen value.
     // L26: DeepInfra's max_output_tokens 131,072 (…/Qwen/Qwen3.8-Flash, read 2026-10-15).
     // DeepInfra forwards this model's requests to a partner company it does not name (its "Partner" tag), so no new
-    // settings version may seat it (`partnerServed`); the row stays for the debates already recorded with it.
+    // settings version may seat it and nothing is sent to it (`partnerServed`); the row stays for the debates already recorded with it.
     row("deepinfra", { model: "Qwen/Qwen3.8-Flash", maker: "Alibaba", inputUsdPerM: "0.113", outputUsdPerM: "0.382",
       outputBound: PREVIEW_ANSWER_CAP_TOKENS, finalWriterOutputBound: 128 * 1024, storytellerTokenCeiling: PREVIEW_SLOW_STORY_TOKENS, efforts: ["default", "low", "medium", "none"],
       effortsByStrength: ["default", "medium", "low", "none"], jsonObject: false,
@@ -455,10 +454,10 @@ export const PREVIEW_MODEL_ROWS_BY_PROVIDER: Readonly<Record<PreviewProviderName
   // Thinking levels: OpenAI documents none, low, medium (its default), high, xhigh and max; the menu is the four words
   // the app knows.
   // NanoGPT passes each request on to a company it does not name, as DeepInfra does for a partner-served model.
-  // The site now calls the same model at OpenAI itself (the row below), so no new settings version may seat this one and
-  // the providers page no longer names NanoGPT (`notServedToUs`). The row, its reference, its gate and its price parity
-  // stay: a debate admitted on an older version still finishes on it, a server whose list of addresses still names it
-  // still starts, and the records already made keep their model row.
+  // The site now calls the same model at OpenAI itself (the row below), so no new settings version may seat this one
+  // (`notServedToUs`), and the Provider Register does not list NanoGPT, so nothing is sent to it (register-companies.ts).
+  // The row, its reference, its gate and its price parity stay: a debate that still names it goes on with its other AIs, a
+  // server whose list of addresses still names it still starts, and the records already made keep their model row.
   // The row carries no prompt-cache switch: whether NanoGPT passes the cache options on was never measured.
   nanogpt: Object.freeze([
     row("nanogpt", { model: "openai/gpt-6-luna", maker: "OpenAI", inputUsdPerM: "0.125", outputUsdPerM: "0.50",
@@ -662,8 +661,8 @@ export function previewRowUnseatableReason(reviewed: PreviewModelRow | undefined
 /**
  * Whether a new settings version may seat this model: one of the reviewed rows, with neither mark
  * (`previewModelUnseatableReason`). Asked where a version is sealed (the line-up row, the answer seats) and by
- * check-version's condition 6, never where a sealed version is read, so a debate admitted on an older version runs to
- * its end.
+ * check-version's condition 6, never where a sealed version is read: a debate admitted on an older version still opens and runs,
+ * without the AIs whose company the Provider Register does not list (`previewRowMayBeAsked`).
  */
 export function previewModelSeatable(model: unknown): boolean {
   return previewModelRow(model) !== undefined && previewModelUnseatableReason(model) === null;

@@ -14,6 +14,7 @@ import {
   PREVIEW_REVIEWED_PROVIDER_REFS,
   PROVIDER_COMPANY_HOSTS,
   assertPreviewTargetSet,
+  createRegisterOnlyFetch,
   parseProviderDiscoveryTargets,
   previewModelRowForRef,
   previewTargetJsonRow,
@@ -29,9 +30,9 @@ function reviewedTargets(refs: readonly string[]): readonly ProviderDiscoveryTar
   }));
 }
 
-/** A bare declared target at `baseUrl` (the function reads only the base URL). */
-const at = (baseUrl: string, providerRef = "test:target"): ProviderDiscoveryTarget =>
-  Object.freeze({ providerRef, maker: "Maker", baseUrl, model: "test-model" });
+/** A bare declared target at `baseUrl` (the function reads only the address and the model), with a model DeepInfra runs itself. */
+const at = (baseUrl: string, model = "zai-org/GLM-5.3-Flash"): ProviderDiscoveryTarget =>
+  Object.freeze({ providerRef: "test:target", maker: "Maker", baseUrl, model });
 
 describe("providerCompaniesOfTargets (addition D24)", () => {
   it("the preview's eight reviewed models, through their refs, reach Anthropic, DeepInfra and OpenAI; NanoGPT's no longer counts", () => {
@@ -46,17 +47,36 @@ describe("providerCompaniesOfTargets (addition D24)", () => {
     expect(providerCompaniesOfTargets(reviewedTargets(["preview:fixture-a", "preview:fixture-b"]))).toEqual(["deepinfra"]);
   });
 
-  it("one row carries the notServedToUs mark, NanoGPT's GPT-6 Luna, which counts no more; a partner-served row still counts", () => {
+  it("one row carries the notServedToUs mark, NanoGPT's GPT-6 Luna, which counts no more; nor does a partner-served row", () => {
     expect(PREVIEW_MODEL_ROWS.filter((row) => row.notServedToUs === true).map((row) => row.model)).toEqual(["openai/gpt-6-luna"]);
     expect(providerCompaniesOfTargets(reviewedTargets(["preview:gpt-6-luna-nanogpt"]))).toEqual([]);
     expect(providerCompaniesOfTargets(reviewedTargets(["preview:gpt-6-luna-openai"]))).toEqual(["openai"]);
-    // Qwen's partner-served mark changes nothing here.
-    expect(providerCompaniesOfTargets(reviewedTargets(["preview:qwen-3-8-flash"]))).toEqual(["deepinfra"]);
+    // DeepInfra is on the page for the models it runs itself, never for one it passes on.
+    expect(providerCompaniesOfTargets(reviewedTargets(["preview:qwen-3-8-flash"]))).toEqual([]);
+    expect(providerCompaniesOfTargets(reviewedTargets(["preview:qwen-3-8-flash", "preview:fixture-a"]))).toEqual(["deepinfra"]);
     // Amazon's address is no reviewed connection any more: a target there is an unchecked host, never a reviewed company.
     const bedrock = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1";
     expect(providerCompaniesOfTargets([at(bedrock)])).toEqual(["host:bedrock-runtime.us-east-1.amazonaws.com"]);
     expect(providerCompaniesOfTargets([Object.freeze({ ...at(`${bedrock}/`), model: "us.openai.gpt-6-luna" })]))
       .toEqual(["host:bedrock-runtime.us-east-1.amazonaws.com"]);
+  });
+
+  it("at every company of the table, a target is named exactly when a call to it is sent: any reviewed model, and one nobody reviewed", async () => {
+    const seen: string[] = [];
+    for (const [host, company] of Object.entries(PROVIDER_COMPANY_HOSTS)) {
+      for (const model of [...PREVIEW_MODEL_ROWS.map((row) => row.model), "a-model-nobody-reviewed"]) {
+        for (const spelled of [host, host.toUpperCase(), `${host}.`]) {
+          const target = at(`https://${spelled}/v1`, model);
+          let sent = 0;
+          const guarded = createRegisterOnlyFetch(async () => { sent += 1; return new Response("{}"); });
+          await guarded(`${target.baseUrl}/chat/completions`, { method: "POST", body: JSON.stringify({ model }) }).catch(() => undefined);
+          expect(providerCompaniesOfTargets([target]), `${spelled} ${model}`).toEqual(sent === 1 ? [company] : []);
+          seen.push(`${company}:${sent === 1 ? "named" : "left out"}`);
+        }
+      }
+    }
+    // Both answers were met where both are possible.
+    expect([...new Set(seen)].sort()).toEqual(["anthropic:named", "deepinfra:left out", "deepinfra:named", "nanogpt:left out", "openai:named"]);
   });
 
   it("a host written with upper case or a trailing dot is the same company", () => {
@@ -65,7 +85,7 @@ describe("providerCompaniesOfTargets (addition D24)", () => {
     expect(providerCompaniesOfTargets([at("https://Api.DeepInfra.com./v1/openai")])).toEqual(["deepinfra"]);
     // And the parsed form of such a spelling (the parser lowercases the host and keeps the dot).
     const parsed = parseProviderDiscoveryTargets(
-      JSON.stringify([{ provider_ref: "x:glm", base_url: "https://API.DEEPINFRA.COM./v1", model: "m" }]),
+      JSON.stringify([{ provider_ref: "x:glm", base_url: "https://API.DEEPINFRA.COM./v1", model: "zai-org/GLM-5.3-Flash" }]),
       [{ providerRef: "x:glm", maker: "Z.AI" }]
     );
     expect(new URL(parsed[0]!.baseUrl).hostname).toBe("api.deepinfra.com.");

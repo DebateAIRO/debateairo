@@ -52,6 +52,7 @@ import {
   type ProviderDiscoveryTarget,
   type ProviderGateway
 } from "@debateai/providers";
+import { letKeptModelsPass } from "../../packages/providers/src/kept-model-pass.js";
 import {
   CLAIM_TYPE_COMPOSITION_MAP_ROW_KEY,
   buildStoryRegisterRows,
@@ -287,7 +288,9 @@ export function previewDebateHarness(input: Readonly<{
     /** Side-by-side spec §13 (Task S19): the tokens each answered request reports (default 100 in, 50 out). */
     usage?: (request: GateRequest, chat: string) => StubUsage | null,
     /** What each gate says it serves (the stubs' default: the five reviewed models by their gate). */
-    enabledModels?: Parameters<typeof startPreviewGateStubs>[0]["enabledModels"]
+    enabledModels?: Parameters<typeof startPreviewGateStubs>[0]["enabledModels"],
+    /** The Provider Register's list as the server has it. Otherwise Qwen, which it keeps from text, answers as any fifth company's AI would. */
+    registerList = false
   ) {
     const stubs = await startPreviewGateStubs({
       storyDefaultShape: PACK.defaultShape, probeScripts,
@@ -304,7 +307,7 @@ export function previewDebateHarness(input: Readonly<{
     return {
       requests: stubs.requests, arrivals: stubs.arrivals, remainingReads: stubs.remainingReads, halt: stubs.halt,
       cooling: stubs.cooling, concurrency: stubs.concurrency, sockets: stubs.sockets,
-      deepinfraPort: deepinfra, guardedFetch: createPreviewGuardedFetch({ deepinfra, anthropic })
+      deepinfraPort: deepinfra, guardedFetch: createPreviewGuardedFetch(registerList ? { deepinfra, anthropic } : letKeptModelsPass({ deepinfra, anthropic }))
     };
   }
 
@@ -471,6 +474,8 @@ export function previewDebateHarness(input: Readonly<{
        * main.ts and the practice runner switch it on; absent, off, as this harness has always composed its story writer.
        */
       charts?: boolean;
+      /** The answer writer the settings version names, for a debate without a rotation; absent, SEALED_WRITER_REF. */
+      sealedWriterRef?: string;
       /** Grouped panel scoring: the panelScoringPolicy row's mode, as main.ts passes the version's; absent, PER_ARGUMENT. */
       panelScoring?: "PER_ARGUMENT" | "PER_PATH";
     }> = {}
@@ -621,7 +626,7 @@ export function previewDebateHarness(input: Readonly<{
       return { state: observation.state, modelId: observation.modelId, failureCode: observation.failureCode };
     };
     const synthesisRolePolicy = {
-      registerVersion: 11, synthesizerRoleRef: SEALED_WRITER_REF, evaluatorRoleRef: SEALED_CHECKER_REF,
+      registerVersion: 11, synthesizerRoleRef: options.sealedWriterRef ?? SEALED_WRITER_REF, evaluatorRoleRef: SEALED_CHECKER_REF,
       evaluatorLoopMaxRounds: 3, identicalRoleRefs: false,
       synthesizerBound: POLICY.synthesisRolePolicy.synthesizerBound, evaluatorBound: POLICY.synthesisRolePolicy.evaluatorBound,
       sourceRefs: { synthesizerRoleRef: "test-layer:v11", evaluatorRoleRef: "test-layer:v11", evaluatorLoopMaxRounds: "test-layer:v11" }
