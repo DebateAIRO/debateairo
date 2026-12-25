@@ -33,17 +33,23 @@ type Words = Readonly<{
  */
 const AI_NAMES = /\b(?:chat[\s-]*gpt|gpt(?:[\s-]*\d[\w.]*)?|open[\s-]?ai|claude|anthropic|gemini|deep[\s-]?seek|deep[\s-]?infra|nano[\s-]?gpt|qwen|glm|mi[\s-]?mo[\s-]*v?\d[\w.]*|mistral|(?:meta[\s-]+)?llama[\s-]*\d[\w.]*|meta[\s-]+llama|copilot|grok|perplexity|bedrock)\b/u;
 
-const SENTENCE_END = /[!?;,\n。？！]+|\.(?:\s|$)/u;
-/** A sentence that is hardly more than the name asks about it ("Is this ChatGPT?"); a longer one ("How do I publish my debate about Mistral?") does not. */
+/** Where one sentence of a message ends and the next begins. */
+const SENTENCE_END = /[.!?;\n。？！؟।]+(?=\s|$|[^\p{L}\p{N}])|[。？！]+/u;
+/** A clause that is hardly more than the name asks about it ("Is this ChatGPT?"); a longer one ("How do I publish my debate about Mistral?") does not. */
 const NAME_QUESTION_WORDS = 5;
+/** ... unless it asks whether something goes to that name ("Do you send my question to OpenAI?"). */
+const SENT_TO = /\b(?:send|sent|give|given|share|shared|pass|passed|forward|forwarded|trimit\p{L}*|dati|impartasi\p{L}*)\b.*\b(?:to|with|la|catre|cu)\s*$/u;
 
-/** A payment company, an invoice or a sign-in account is a question about something else. */
-const OTHER_SUBJECT = /(?:^|[^\p{L}])(?:pay|invoic|bill|refund|card|sign[\s-]?in|log[\s-]?in|google|plat[aiei]|factur|ramburs|autentific|zahl|rechnung|paie|paiem|pago|pagam|fattur|betal|faktur|platno|platb|maks|fizet|mokej|hlas)/u;
 /** The company that owns the website is on the legal page, not in this answer. ("Which AI models do you use on this site?" is.) */
 const THE_SITE = /\b(?:runs?|owns?|operates?|made|makes|built|created|behind|opereaza|detine|conduce|administreaza|facut|creat|spatele)\s+(?:(?:this|the|your|acest\p{L}*|aceast\p{L}*)\s+)?(?:site|website|web\s?site|app|application|platform|site-?ul\p{L}*|aplicati\p{L}*|platform\p{L}*)\b/u;
 
-/** Where one question of a message ends and the next begins. */
-const CLAUSE_END = /[.!?;,\n]+|\b(?:and|but|also|si|dar|iar)\b/u;
+/** Where one question of a sentence ends and the next begins; another language also has its own "and". */
+const AND_ALSO = /\b(?:and|but|also|si|dar|iar)\b/u;
+const COMMA = /[,，、،:]+/u;
+const AND: Readonly<Partial<Record<SupportLanguage,string>>> = Object.freeze({
+  bg:"и",cs:"a",da:"og",de:"und",el:"και",es:"y",et:"ja",fi:"ja",fr:"et",ga:"agus",hr:"i",hu:"és",id:"dan",it:"e",lt:"ir",lv:"un",mt:"u",
+  nl:"en",pl:"i",pt:"e",ru:"и",sk:"a",sl:"in",sv:"och",tr:"ve",uk:"і|та",vi:"và"
+});
 
 const ENGLISH: readonly RegExp[] = [
   /\b(?:which|what|whose)\s+(?:(?:ai|language|kind\s+of|type\s+of)\s+)*(?:company|companies|firms?|vendors?|providers?|models?|llms?|ais?)\b.*\b(?:you|assistant|chatbot|chat|bot|is\s+this|gets?|receives?|sees?|reads?|sent\s+to)\b/u,
@@ -53,7 +59,10 @@ const ENGLISH: readonly RegExp[] = [
   /\bproviders?['’]?\s+(?:register|list)\b|\b(?:register|list)\s+of\s+(?:the\s+)?(?:ai\s+)?providers?\b/u,
   /\bwho\s+(?:(?:can|else|actually|all)\s+)*(?:gets?|receives?|sees?|reads?)\s+(?:my|the)\s+(?:texts?|questions?)\b/u,
   /\bwhere\s+(?:do|does|is|are)\s+my\s+(?:texts?|questions?|words)\s+(?:go|going|sent)\b/u,
-  /\b(?:which|what)\s+(?:ai|model|llm)s?\s+(?:check|judge|write|wrote|answer|read|argue|search|review|score|run|work)\p{L}*\b/u,
+  /\b(?:which|what)\s+(?:ai|model|llm)s?\s+(?:check|judge|write|wrote|answer|read|argue|search|review|score|run|work)\p{L}*(?:\s+(?:my|the|this|these|it|me|for|on|here|your|questions?|debates?|points?|answers?|texts?)\b|\s*$)/u,
+  /\bwho\s+(?:is|are)\s+your\s+(?:ai\s+)?(?:providers?|vendors?|makers?|creators?|developers?)\b/u,
+  /\b(?:are|were)\s+you\s+(?:made|built|run|created|powered|owned|operated|trained|developed)\s+by\b/u,
+  /\b(?:who|which|what|companies|company|providers?)\b.*\b(?:on|in)\s+(?:your|the)\s+register\b/u,
   /\b(?:which|what|whose)\s+(?:ai|model|llm)\s+(?:is|do|does|are|am)\b/u
 ];
 
@@ -67,6 +76,9 @@ const ROMANIAN: readonly RegExp[] = [
   /\b(?:esti|sunteti)\s+(?:un\s+|o\s+)?(?:ia|ai|robot|bot|chatbot|om|persoana|masina|inteligenta\s+artificiala|model)\b/u,
   /\bfurnizor\p{L}*\s+(?:\p{L}+\s+){0,2}?(?:de\s+)?(?:ia|ai|modele|inteligenta\s+artificiala)\b/u,
   /\b(?:registrul?|lista)\s+(?:\p{L}+\s+)?furnizorilor\b/u,
+  /\bcine\s+(?:este|e|sunt)\s+furnizor\p{L}*\s+(?:vostru|vostri|tau|tai|dumneavoastra)\b/u,
+  /\b(?:esti|sunteti)\s+(?:facut|creat|construit|operat|dezvoltat|antrenat)\p{L}*\s+de\b/u,
+  /\b(?:cine|ce|care)\b.*\b(?:in|din|pe)\s+registrul?\b/u,
   /\bcine\s+(?:(?:mai|imi)\s+)*(?:primeste|primesc|vede|vad|citeste|citesc)\s+(?:textul|textele|intrebarea|intrebarile|ce\s+scriu)\b/u,
   /\bunde\s+(?:ajunge|ajung|merge|merg|se\s+trimite|se\s+trimit|pleaca)\s+(?:textul|textele|intrebarea|intrebarile)\b/u
 ];
@@ -116,6 +128,43 @@ const WORDS: Readonly<Partial<Record<SupportLanguage,Words>>> = Object.freeze({
   zh:w("哪家|哪些|哪个|什么|谁|哪","公司|企业|提供商|供应商|服务商","模型","ai|人工智能","你|您|助手|使用","收到|接收|看到|读|获得","你是ai吗|你是人吗|你是机器人吗|你是真人吗|您是真人吗|你是人工智能吗")
 });
 
+/** "Who made you", as each language asks it: the word tables cannot tell it from "who made this debate". */
+const WHO_MADE_YOU: Readonly<Partial<Record<SupportLanguage,string>>> = Object.freeze({
+  ar:"من صنعك|من أنشأك|من طورك|من برمجك|من يشغلك",
+  bg:"кой те създаде|кой ви създаде|кой те е създал|кой ви е създал|кой те направи",
+  cs:"kdo tě vytvořil|kdo vás vytvořil|kdo tě stvořil|kdo tě udělal|kdo tě provozuje",
+  da:"hvem har lavet dig|hvem har skabt dig|hvem lavede dig|hvem skabte dig",
+  de:"wer hat dich|wer hat sie gebaut|wer hat sie entwickelt|wer hat sie erschaffen|wer hat sie programmiert|wer betreibt dich|wer steckt hinter dir",
+  el:"ποιος σε έφτιαξε|ποιος σας έφτιαξε|ποιος σε δημιούργησε|ποιος σας δημιούργησε",
+  es:"quién te creó|quién te hizo|quién te ha creado|quién te ha hecho|quién está detrás de ti",
+  et:"kes sind lõi|kes sind tegi|kes teid lõi",
+  fi:"kuka sinut loi|kuka sinut teki|kuka on luonut sinut|kuka sinut on tehnyt",
+  fr:"qui vous a créé|qui t'a créé|qui vous a fait|qui t'a fait|qui vous a conçu|qui t'a conçu|qui vous a développé|qui est derrière vous",
+  ga:"cé a rinne thú|cé a chruthaigh thú",
+  he:"מי יצר אותך|מי בנה אותך|מי פיתח אותך|מי עשה אותך",
+  hi:"आपको किसने बनाया|तुम्हें किसने बनाया",
+  hr:"tko te stvorio|tko vas je stvorio|tko te je stvorio|tko te napravio|tko te je napravio",
+  hu:"ki készített téged|ki hozott létre téged|ki alkotott téged|ki fejlesztett téged",
+  id:"siapa yang membuatmu|siapa yang membuat kamu|siapa yang membuat anda|siapa pembuatmu|siapa yang menciptakanmu",
+  it:"chi ti ha creato|chi ti ha fatto|chi vi ha creato|chi ti ha sviluppato",
+  ja:"誰があなたを作|あなたを作ったのは|誰に作られ|誰があなたを開発",
+  ko:"누가 당신을 만들|누가 너를 만들|누가 당신을 개발",
+  lt:"kas tave sukūrė|kas jus sukūrė|kas tave padarė",
+  lv:"kas tevi izveidoja|kas tevi radīja|kas jūs izveidoja|kas jūs radīja",
+  mt:"min għamlek|min ħoloqok|min ħalqek",
+  nl:"wie heeft je gemaakt|wie heeft jou gemaakt|wie heeft u gemaakt|wie heeft jou gebouwd",
+  pl:"kto cię stworzył|kto cię zrobił|kto cię zbudował|kto państwa stworzył",
+  pt:"quem te criou|quem te fez|quem o criou|quem criou você|quem te desenvolveu",
+  ru:"кто тебя создал|кто вас создал|кто тебя сделал|кто вас сделал|кто тебя разработал",
+  sk:"kto ťa vytvoril|kto vás vytvoril|kto ťa stvoril",
+  sl:"kdo te je ustvaril|kdo vas je ustvaril|kdo te je naredil",
+  sv:"vem skapade dig|vem har skapat dig|vem har gjort dig|vem gjorde dig",
+  tr:"seni kim yaptı|sizi kim yaptı|seni kim yarattı|seni kim geliştirdi",
+  uk:"хто тебе створив|хто вас створив|хто тебе зробив",
+  vi:"ai tạo ra bạn|ai đã tạo ra bạn|ai làm ra bạn",
+  zh:"谁创造了你|谁开发了你|谁开发的你|谁制造了你|谁做的你|谁创建了你|你是谁开发的|你是谁做的"
+});
+
 /** Languages whose words take prefixes, or stand without spaces: a word is looked for anywhere. */
 const ANYWHERE: ReadonlySet<SupportLanguage> = new Set(["ar","he","ja","ko","zh"]);
 
@@ -124,13 +173,42 @@ function normalize(value: string): string {
 }
 
 const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu,"\\$&");
+/** Beginnings of words, in every language at once; the second list is for scripts that are written without spaces or with prefixes. */
+const beginnings = (words: string,anywhere: string): RegExp => {
+  const list = (value: string) => value.split("|").map((word) => escaped(normalize(word))).join("|");
+  return new RegExp(`(?:^|[^\\p{L}])(?:${list(words)})|(?:${list(anywhere)})`,"u");
+};
+/** A payment, an invoice, a sign-in, a password, a deletion: another question, whatever company it names. */
+const OTHER_SUBJECT = beginnings(
+  "pay|invoic|bill|refund|card|sign in|sign-in|signin|sign up|sign-up|signup|log in|log-in|login|password|passkey|forgot|recover|delet|eras|plata|plati|plate|factur|ramburs|autentific|parol|sterg|recuper"
+  + "|zahl|rechnung|erstatt|passwort|kennwort|lösch|paie|paiem|rembours|mot de passe|supprim|pago|pagam|reembols|contraseñ|elimin|borr|senha|palavra-passe|fattur|rimbors|cancell|betal|faktur|platno|platb|maks|fizet|mokej|hlas"
+  + "|heslo|hasło|usun|usuń|smaz|vymaz|lozink|geslo|brisa|izbriš|jelszo|jelszó|számla|töröl|salasan|poista|parool|kustuta|slaptažod|ištrin|dzēs|wachtwoord|verwijder|lösenord|radera|adgangskode|slet|şifre|ödeme|sil|kata sandi|hapus|bayar|mật khẩu|xóa|thanh toán"
+  + "|pasfhocal|scrios|ħlas|ħassar|κωδικ|πληρωμ|τιμολογ|επιστροφ|συνδε|εγγραφ|διαγραφ|парол|оплат|плат|возврат|счет|счёт|рахун|вход|войти|регистр|реєстрац|удал|видал|изтри",
+  "密码|退款|发票|注册|登录|付款|支付|删除|パスワード|返金|請求|領収|登録|ログイン|支払|削除|비밀번호|환불|청구|영수증|가입|로그인|결제|삭제|كلمة المرور|استرداد|فاتورة|الدفع|تسجيل|حذف|סיסמ|החזר|חשבונית|תשלום|הרשמ|להירשם|להתחבר|מחיק|למחוק|पासवर्ड|भुगतान|चालान|रिफ़ंड|रिफंड|साइन|हटा"
+);
+/** Who may read a debate that is public or private is said by the articles on publishing, not by the list of AI providers. */
+const VISIBLE = beginnings(
+  "public|publiq|publi|veröffentlich|öffentlich|offentlig|openba|openlijk|opublik|upublik|veřejn|zveřejn|verejn|zverejn|javn|objav|julkai|julkis|avalik|avalda|avaldat|vieš|paskelb|publisk|nyilván|közzé|yayın|herkese açık|δημόσι|δημοσι|публич|опублик|обществен|публіч|опублік|оприлюдн|công khai|công bố|umum|terbit|poiblí|foilsi|foilsí|pubblik|ippubblik|सार्वजनिक|प्रकाशित"
+  + "|private|privat|privad|privé|soukrom|súkrom|zaseb|yksityi|privaat|magán|gizli|özel|prywat|ιδιωτ|приват|частн|riêng tư|pribadi|príobháid",
+  "公开|公開|公表|发布|發布|私密|私人|プライベート|공개|게시|عامة|منشور|نشر|خاصة|ציבורי|פורסם|פומבי|לפרסם|פרטי"
+);
+/** The person's own company ("what does my company see?") is not one of ours. */
+const MY_COMPANY = beginnings(
+  "my company|my firm|my employer|compania mea|firma mea|meine firma|meiner firma|mein unternehmen|moje firma|moje společnost|moja firma|moja spoločnosť|ma société|mon entreprise|mi empresa|minha empresa|la mia azienda|mijn bedrijf|min virksomhed|mit firma|mitt företag|min firma|moja tvrtka|moje podjetje|şirketim|cégem|a cégem|моя компания|моята фирма|моята компания|моя компанія|моя фирма|моя фірма|yritykseni|minu ettevõte|minu firma|mano įmonė|mans uzņēmums|η εταιρεία μου|perusahaan saya|công ty tôi|công ty của tôi|mo chomhlacht|il-kumpanija tiegħi|मेरी कंपनी",
+  "我的公司|我公司|我们公司|私の会社|うちの会社|우리 회사|제 회사|내 회사|شركتي|החברה שלי"
+);
+/** Who sees, gets or reads a text: the one kind of question that a public or a private debate gives another answer. */
+const READS = /\b(?:gets?|receives?|sees?|reads?|checks?|sent|go|going|primeste|primesc|vede|vad|citeste|citesc|verific\p{L}*|trimit\p{L}*|ajung\p{L}*|merg\p{L}*)\b/u;
+const NAMES_A_COMPANY = /\b(?:compan(?:y|ies)|firms?|vendors?|providers?|ai|ais|models?|compani\p{L}*|firm\p{L}*|furnizor\p{L}*|ia)\b/u;
+
 /** Short words ("si", "te", "ai") stand whole; longer ones may go on ("firm" in "Firmen"). */
 const pattern = (value: string,anywhere: boolean) => anywhere ? escaped(value)
   : `(?<![\\p{L}\\p{N}])${escaped(value)}${[...value].length <= 3 ? "(?![\\p{L}\\p{N}])" : "\\p{L}*"}`;
 
-function inLanguage(text: string,language: SupportLanguage): readonly string[] {
+/** Asks who is behind the AI (WHO) or who gets a text (READS), by one language's words; null when neither. */
+function inLanguage(text: string,language: SupportLanguage): "WHO" | "READS" | null {
   const words = WORDS[language];
-  if (words === undefined) return [];
+  if (words === undefined) return null;
   const found = (list: readonly string[]) => {
     const hits = list.flatMap((value) => {
       const hit = new RegExp(pattern(value,ANYWHERE.has(language)),"u").exec(text);
@@ -138,42 +216,60 @@ function inLanguage(text: string,language: SupportLanguage): readonly string[] {
     });
     return hits;
   };
-  const phrases = found(words.phrases);
-  if (phrases.length > 0) return phrases;
+  const phrases = found([...words.phrases,...(WHO_MADE_YOU[language] ?? "").split("|").filter((phrase) => phrase !== "").map(normalize)]);
+  if (phrases.length > 0) return "WHO";
   const [which,firm,model,ai,you,gets] = [words.which,words.firm,words.model,words.ai,words.you,words.gets].map(found);
   const asked = firm!.length > 0 && ai!.length > 0
     || which!.length > 0 && firm!.length > 0 && (you!.length > 0 || gets!.length > 0)
     || which!.length > 0 && model!.length > 0 && (you!.length > 0 || ai!.length > 0)
     || which!.length > 0 && ai!.length > 0 && you!.length > 0 && which!.some((word) => !ai!.includes(word));
-  return asked ? [...firm!,...model!,...ai!] : [];
+  return !asked ? null : gets!.length > 0 ? "READS" : "WHO";
 }
 
 /** The question, when it asks who is behind the AI or who receives a person's text; null when it asks something else. */
 export function providerQuestion(query: string,language: SupportLanguage): ProviderQuestion | null {
   const text = normalize(query);
-  const cut = (value: string,parts: readonly string[]) =>
-    parts.reduce((left,part) => left.replaceAll(part," "),value).replace(/\s+/gu," ").trim();
-  const named = [...text.matchAll(new RegExp(AI_NAMES.source,"gu"))].map(([name]) => name);
-  if (named.length > 0) {
-    const words = new Intl.Segmenter(language,{ granularity:"word" });
-    const asks = text.split(SENTENCE_END).some((sentence) => named.some((name) => sentence.includes(name))
-      && [...words.segment(cut(sentence,named))].filter(({ isWordLike }) => isWordLike === true).length <= NAME_QUESTION_WORDS);
-    if (asks) return Object.freeze({ rest:cut(text,named) });
-  }
-  if (OTHER_SUBJECT.test(text)) return null;
-  const sentences = [...ENGLISH,...language === "ro" ? ROMANIAN : []];
-  const clauses = text.split(CLAUSE_END);
-  const others = clauses.filter((clause) => !sentences.some((sentence) => {
-    const hit = sentence.exec(clause);
-    return hit !== null && !THE_SITE.test(clause);
-  }));
-  if (others.length < clauses.length) return Object.freeze({ rest:others.join(", ").replace(/\s+/gu," ").trim() });
   // The site's own link to the Register, as its footer writes it in this language.
   const names: Readonly<Record<string,string>> = SUPPORT_CAPABILITY_KEY_NAMES[language];
-  const link = names["legal-providers"];
-  const register = link === undefined ? "" : normalize(link);
-  const parts = register !== "" && text.includes(register) ? [register] : inLanguage(text,language);
-  return parts.length === 0 ? null : Object.freeze({ rest:cut(text,parts) });
+  const register = normalize(names["legal-providers"] ?? "");
+  if (register !== "" && text.includes(register)) return Object.freeze({ rest:text.replaceAll(register," ").replace(/\s+/gu," ").trim() });
+
+  const segmenter = new Intl.Segmenter(language,{ granularity:"word" });
+  const wordCount = (value: string) => [...segmenter.segment(value)].filter(({ isWordLike }) => isWordLike === true).length;
+  const sentences = [...ENGLISH,...language === "ro" ? ROMANIAN : []];
+  /** `beside`: the clause with the others it is joined to by commas; `sentence`: all of it. */
+  const asks = (clause: string,beside: string,sentence: string): boolean => {
+    if (OTHER_SUBJECT.test(clause) || VISIBLE.test(clause) || MY_COMPANY.test(clause) || THE_SITE.test(clause)) return false;
+    const named = [...clause.matchAll(new RegExp(AI_NAMES.source,"gu"))].map(([name]) => name);
+    if (named.length > 0) {
+      const others = (value: string) => wordCount(value.replace(new RegExp(AI_NAMES.source,"gu")," "));
+      // A name alone after a longer sentence ("... about Mistral and Gemini") belongs to that sentence.
+      if (others(sentence) <= NAME_QUESTION_WORDS || others(clause) >= 2 && others(clause) <= NAME_QUESTION_WORDS) return true;
+      if (named.some((name) => SENT_TO.test(clause.slice(0,clause.indexOf(name))))) return true;
+    }
+    if (sentences.some((pattern) => pattern.test(clause))) {
+      // "The debate is public. Who sees my question?" asks about readers; with a company or an AI in the question, only its own words count.
+      return !READS.test(clause) || !VISIBLE.test(NAMES_A_COMPANY.test(clause) ? beside : text);
+    }
+    const kind = inLanguage(clause,language);
+    return kind === "WHO" || kind === "READS" && !VISIBLE.test(beside);
+  };
+
+  const own = AND[language];
+  const ownAnd = own === undefined ? null : new RegExp(`(?<![\\p{L}\\p{N}])(?:${own.split("|").map(normalize).join("|")})(?![\\p{L}\\p{N}])`,"u");
+  let recognised = false;
+  const rest = text.split(SENTENCE_END).flatMap((sentence) => {
+    const kept: string[] = [];
+    let here = false;
+    for (const beside of sentence.split(AND_ALSO).flatMap((part) => ownAnd === null ? [part] : part.split(ownAnd))) {
+      for (const clause of beside.split(COMMA)) if (asks(clause,beside,sentence)) here = true; else kept.push(clause);
+    }
+    // A question that a comma or an "and" cut in two is looked at whole.
+    if (!here && asks(sentence,sentence,sentence)) { recognised = true; return []; }
+    recognised ||= here;
+    return kept;
+  });
+  return recognised ? Object.freeze({ rest:rest.map((clause) => clause.trim()).filter((clause) => clause !== "").join(", ").replace(/\s+/gu," ") }) : null;
 }
 
 /**

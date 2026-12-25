@@ -100,7 +100,35 @@ describe("who is behind the AI: the question finds the product-identity article"
   });
 });
 
+describe("a question about who sees a public debate keeps the articles on publishing", () => {
+  it.each([
+    ["en", "Who sees my question when the debate is public?", "publish-a-debate"], ["en", "who can see my question after it is public?", "publish-a-debate"],
+    ["en", "Which companies see my published debate?", "publish-a-debate"], ["en", "Who reads my text before it is published?", "public-answer-disclosure"],
+    ["en", "Which AI checks my debate before it goes public?", "publish-a-debate"], ["en", "The debate is public. Who sees my question?", "publish-a-debate"],
+    ["en", "When the debate is public, which companies see my text?", "publish-a-debate"],
+    ["ro", "Cine vede întrebarea mea după ce e publică?", "publish-a-debate"], ["ro", "Ce companii văd dezbaterea mea publică?", "view-public-debate"]
+  ] as const)("%s: %s", (language, query, best) => {
+    const { sourceIds } = found(language, query);
+    expect(sourceIds[0]).toBe(best);
+    expect(sourceIds).not.toContain("product-identity");
+  });
+
+  it("in other languages too, and a debate that is private", () => {
+    for (const [language, query] of [
+      ["de", "Welche Firmen sehen meine Debatte, wenn sie öffentlich ist?"], ["fr", "Quelles entreprises voient mon débat public ?"], ["cs", "Které firmy vidí moji veřejnou debatu?"],
+      ["ru", "Какие компании видят мои публичные дебаты?"], ["ja", "どの会社が公開された討論を見ますか?"], ["ar", "ما الشركات التي ترى المناقشة العامة؟"], ["en", "Who can see my question if the debate is private?"]
+    ] as const) expect(providerQuestion(query, language), query).toBeNull();
+  });
+});
+
 describe("other ways to ask", () => {
+  it("who made it, whose provider, what is sent where", () => {
+    for (const [language, query] of [
+      ["en", "Who is your provider?"], ["en", "Do you send my question to OpenAI?"], ["en", "Are you made by Google?"], ["en", "Which companies are on your Register?"], ["ro", "Cine este furnizorul vostru?"],
+      ["ro", "Trimiteți întrebarea mea la OpenAI?"], ["fr", "Qui vous a créé ?"], ["de", "Wer hat dich gebaut?"], ["cs", "Kdo tě vytvořil?"], ["ja", "誰があなたを作りましたか"], ["ar", "من صنعك"]
+    ] as const) expect(found(language, query), query).toMatchObject({ sourceIds: ["product-identity"], recoverySourceIds: ["product-identity"] });
+  });
+
   it("the footer's own name for the Register, in every language", () => {
     for (const language of SUPPORT_LOCALES) {
       const { "chrome.legal.providers": label } = JSON.parse(readFileSync(`apps/ui/messages/${language}/chrome.json`, "utf8")) as Record<string, string>;
@@ -128,6 +156,8 @@ describe("a question about something else is left alone", () => {
       ["en", "What does my plan include?"], ["en", "Where does my data go?"],
       ["ro", "Ce firmă emite factura?"], ["ro", "Cine este în spatele site-ului?"], ["ro", "Cine vede dezbaterea mea privată?"], ["ro", "Vreau să vorbesc cu o persoană"], ["ro", "Ce plan am?"],
       ["es", "¿Cómo se llama mi plan?"], ["cs", "Co je mimo můj plán?"], ["de", "Wer kann meine Debatte sehen?"], ["de", "Welcher Zahlungsanbieter wird genutzt, Ihr Anbieter?"],
+      ["en", "Which AI answer was sure?"], ["en", "What AI wrote in my debate is wrong, how do I report it?"], ["en", "What does my company see?"], ["de", "Was sieht meine Firma?"], ["cs", "Co vidí moje firma?"],
+      ["es", "¿Qué ve mi empresa?"], ["zh", "哪家公司给我退款？"], ["ko", "어떤 회사가 청구서를 보내나요?"], ["ja", "どの会社が請求書を送りますか?"],
       ["it", "Come chiedo ai vostri fornitori una fattura?"], ["fr", "Qui peut voir mon débat ?"], ["hu", "Mi a cég neve?"]
     ] as const) expect(providerQuestion(query, language), query).toBeNull();
   });

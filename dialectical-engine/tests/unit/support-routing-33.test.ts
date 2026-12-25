@@ -172,6 +172,12 @@ describe("S05 33-locale routing pin (SPEC-v5 R10, R13)", () => {
       const [, actionsBefore, recoveryBefore, policyBefore] = beforeProviderNames[key]!.split("|");
       expect([actions, recovery, policy], key).toEqual([actionsBefore, key === "nl|out|24" ? "" : recoveryBefore, policyBefore]);
     }
+    // Whoever asks about signing in, publishing, a debate's privacy, payment or deletion still finds the article that answered best before.
+    const NEEDS = /^(?:account-|settings-|support-cases|privacy-|publish-|unpublish-|delete-|public-|view-public|browse-public)/u;
+    for (const [key,value] of Object.entries(providerNames).filter(([key]) => !asked.some(([other]) => other === key))) {
+      const best = beforeProviderNames[key]!.split("|")[0]!.split(",")[0]!;
+      if (NEEDS.test(best)) expect(value.split("|")[0]!.split(","), key).toContain(best);
+    }
     expect(now).toEqual({...beforeProviderNames,...providerNames});
   });
 });
