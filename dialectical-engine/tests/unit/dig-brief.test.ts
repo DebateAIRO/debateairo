@@ -729,7 +729,7 @@ describe("POST /v1/asks/dig-brief", () => {
     expect((await post(api, { parent_run_id: PARENT, place: "w", reads_words_ref: true })).json()).not.toHaveProperty("words_ref");
     await api.close();
   });
-  it("the one setting: a brief's references name the run itself unless the site writes them keyed; keyed, nobody reads the run, in the clear or inside a reference", async () => {
+  it("the one setting: a brief's references hide the run, so nobody reads it, in the clear or inside a reference; written in the clear they are what the release before gave", async () => {
     const key = newStartStepKey();
     const ownerScope = `owner:${IDENTITY.authenticated.ownerRef}`;
     const PUBLIC_RUN = "44444444-4444-4444-8444-444444444444";
@@ -741,18 +741,18 @@ describe("POST /v1/asks/dig-brief", () => {
       if (answer.source !== "AI" || answer.words_ref === undefined || answer.candidate_paths === undefined) throw new Error("a signed brief was expected");
       return { readable: readableIn(response.body), refs: [...answer.candidate_paths.map((path) => path.ref), answer.words_ref], words: answer.words_ref };
     };
-    expect(BRIEF_RUN_WRITING).toBe("IN_CLEAR");
-    for (const written of [await briefOf(), await briefOf("IN_CLEAR")]) {
-      // The very text a release that reads only this shape compares with.
-      expect(written.refs.map(contextOfRef)).toEqual([...BRIEF.candidates.map(() => `{"kind":"BRIEF","parentRunId":"${PUBLIC_RUN}","place":"w"}`),
-        `{"kind":"BRIEF_WORDS","parentRunId":"${PUBLIC_RUN}","place":"w","publicationRef":"${READS_REF}"}`]);
-      expect(written.readable).toContain(PUBLIC_RUN);
-    }
-    const keyed = await briefOf("KEYED");
+    expect(BRIEF_RUN_WRITING).toBe("KEYED");
+    const written = await briefOf("IN_CLEAR");
+    // The very text a release that reads only this shape compares with.
+    expect(written.refs.map(contextOfRef)).toEqual([...BRIEF.candidates.map(() => `{"kind":"BRIEF","parentRunId":"${PUBLIC_RUN}","place":"w"}`),
+      `{"kind":"BRIEF_WORDS","parentRunId":"${PUBLIC_RUN}","place":"w","publicationRef":"${READS_REF}"}`]);
+    expect(written.readable).toContain(PUBLIC_RUN);
     const run = briefRunOf(key, { ownerScope, parentRunId: PUBLIC_RUN });
-    expect(keyed.refs.map(contextOfRef)).toEqual([...BRIEF.candidates.map(() => `{"kind":"BRIEF","place":"w","run":"${run}"}`),
-      `{"kind":"BRIEF_WORDS","place":"w","publicationRef":"${READS_REF}","run":"${run}"}`]);
-    for (const form of [PUBLIC_RUN, PUBLIC_RUN.replaceAll("-", "")]) expect(keyed.readable).not.toContain(form);
+    for (const keyed of [await briefOf(), await briefOf("KEYED")]) {
+      expect(keyed.refs.map(contextOfRef)).toEqual([...BRIEF.candidates.map(() => `{"kind":"BRIEF","place":"w","run":"${run}"}`),
+        `{"kind":"BRIEF_WORDS","place":"w","publicationRef":"${READS_REF}","run":"${run}"}`]);
+      for (const form of [PUBLIC_RUN, PUBLIC_RUN.replaceAll("-", "")]) expect(keyed.readable).not.toContain(form);
+    }
     // Nor a value anybody could work out from a run they guess: another key, another person or another debate gives another.
     expect(new Set([run, briefRunOf(newStartStepKey(), { ownerScope, parentRunId: PUBLIC_RUN }), briefRunOf(key, { ownerScope: `owner:${OWNER}`, parentRunId: PUBLIC_RUN }),
       briefRunOf(key, { ownerScope, parentRunId: PARENT })]).size).toBe(4);

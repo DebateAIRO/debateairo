@@ -18,7 +18,7 @@ import type { PrivateCopyDig, PrivateCopyPorts } from "../../apps/api/src/privat
 import { signBriefCandidatePaths, type AskStartHandOver } from "../../apps/api/src/start-paths-at-ask.js";
 import { readableIn } from "../support/startReferences.js";
 import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.js";
-import { briefLineHash, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, signDigBriefWords, type BriefRunWriting } from "../../apps/api/src/start-step/signing.js";
+import { BRIEF_RUN_WRITING, briefLineHash, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, signDigBriefWords, type BriefRunWriting } from "../../apps/api/src/start-step/signing.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 import { pageForDigOver } from "../support/page-for-dig.js";
 
@@ -109,7 +109,7 @@ type Setup = Readonly<{ offered?: boolean; wired?: false; plan?: PlanId; hidden?
   copies?: readonly Copy[] }>;
 
 /** How the site writes the run in a brief's references. */
-let writing: BriefRunWriting = "IN_CLEAR";
+let writing: BriefRunWriting = BRIEF_RUN_WRITING;
 function apiOver(setup: Setup = {}) {
   const seen: DigBriefMaterial[] = [];
   const checked: unknown[] = [];
@@ -347,7 +347,7 @@ describe("the order of the brief's reads: no copy text older than the revision i
 
 describe.each(["IN_CLEAR", "KEYED"] as const)("the copy's brief is signed for the copy (the run written %s)", (written) => {
   beforeAll(() => { writing = written; });
-  afterAll(() => { writing = "IN_CLEAR"; });
+  afterAll(() => { writing = BRIEF_RUN_WRITING; });
   const copyBinding = { copyId: COPY_ID, version: 1, restsOnSeq: 3, textRevision: 4 };
   const payloadOf = (ref: string): Record<string, unknown> => JSON.parse(Buffer.from(ref.split(".")[0]!, "base64url").toString("utf8")) as Record<string, unknown>;
 

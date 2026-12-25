@@ -66,12 +66,13 @@ export type BriefContextInClear = Readonly<{ kind: "BRIEF"; parentRunId: string;
  * How a dig brief's two references (its signed candidates and its signed lines) name the debate the dig digs. Whoever holds a reference can
  * read its payload, so IN_CLEAR tells the run behind a public page; KEYED tells nobody.
  *
- * Start reads both, always. What is WRITTEN is this one setting. It stays IN_CLEAR while a release that reads only IN_CLEAR can still be put
- * back: that release refuses the digs of every page that holds a KEYED reference. Turn it to KEYED once no such release can come back; one
- * release after that no page holds an IN_CLEAR reference any more, and that shape can go.
+ * Start reads both, always: a page left open while the site changes over holds the shape of the release that gave it. What is WRITTEN is this
+ * one setting. A release that reads only IN_CLEAR, when it is put back, refuses one path per candidate from a brief written KEYED (nothing
+ * starts, and a new brief starts), and takes such a brief's lines as the person's own words. Once no release that writes IN_CLEAR can come
+ * back and no page of one is open, that shape can go.
  */
 export type BriefRunWriting = "IN_CLEAR" | "KEYED";
-export const BRIEF_RUN_WRITING: BriefRunWriting = "IN_CLEAR";
+export const BRIEF_RUN_WRITING: BriefRunWriting = "KEYED";
 
 type Kind = "CHECK" | "LIST" | "MENU" | "COMBINE";
 type LockWithoutOriginal = Omit<QuestionLanguageLock, "originalQuestionLine">;
