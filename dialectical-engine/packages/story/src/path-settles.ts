@@ -85,7 +85,7 @@ export type PathSettlesIndex = Readonly<{ refs: ReadonlyMap<string, string>; not
 /**
  * Set for a rewrite whose AI may say why an item the path held goes, and which one a new one replaces (the owner's rows 74 to 77); absent, the
  * rewrite is asked in the words before those, and every rule is as it was. `earlier`: the texts of the items the path held. `sameWords`: whether
- * two texts are one, word for word; `sameItem`: that, or one name with the same amounts, as a refusal names an item; `namedBy`: the earlier items a
+ * two texts are one, word for word; `sameItem`: that, or one name with the same amounts and signs, as a refusal names an item; `namedBy`: the earlier items a
  * refusal's words are about, a long one's beginning included, which may begin several; `notProven`: the reply's items that take an earlier one's place
  * with nothing of the dig behind it, its doubt included: where each stands in the reply, which earlier item it is (`at`), and that one as it stays;
  * `respelt`: it is the same words written a little differently, no reason to ask again. `prior`: the reply it revises. The runner's to say.

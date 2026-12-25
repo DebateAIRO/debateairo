@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { NotebookSchema, PathSettlesSchema, type Notebook, type NotebookEntry, type PathSettles } from "@debateai/contract";
 import { wellFormedText } from "@debateai/kernel";
 import * as story from "@debateai/story";
-import { earlierItemsIn, finishEndGame, itemsOfAVersion, replacementsNotProven, saidAgain } from "../../apps/runner/src/end-game-checks.js";
+import { earlierItemsIn, finishEndGame, isSaidAs, itemsNamedBy, itemsOfAVersion, replacementsNotProven, saidAgain } from "../../apps/runner/src/end-game-checks.js";
 import { notebookAfterDig } from "../../apps/runner/src/notebook.js";
 import { settlesChanged } from "../../apps/runner/src/path-change.js";
 import { settlesOfRewrite, type PathRewritePoint } from "../../apps/runner/src/path-rewrite-material.js";
@@ -310,6 +310,25 @@ describe("what the dig changed, and what an AI only said again", () => {
   it("a refused item is a change also beside a new one with its amounts, and an old reason for another item hides nothing", () => {
     expect(changed([step, item("Margarine: 180 g"), yeast], [refusal("new-1", "Butter: 180 g")])).toBe(true);
     expect(changed([step, butter, yeast], [refusal("new-1", "Use lard")])).toBe(false);
+  });
+
+  // Above the dug path a level's reply names no point of the dig, so the sign is all that tells it.
+  it.each([["Yeast: 5 g", "Yeast: .5 g"], ["Salt: 8 g", "Salt: < 8 g"], ["Salt: 8 g", "Salt: <8 g"], ["Hydration: 65", "Hydration: 65%"], ["Hydration: 65 %", "Hydration: 65"], ["Tip: 5 %", "Tip: 5 €"], ["Budget: 500 $", "Budget: 500 €"],
+    ["Budget: $500", "Budget: €500"]])("a sign alone tells two amounts apart, %s and %s: a change on every level, and the reason the old one went is kept", (was, now) => {
+    const [earlier, after] = [settlesOf([item(was, { rests_on: ["old-1"] })]), settlesOf([item(now)], [refusal("new-1", was)])];
+    expect([settlesChanged(earlier, settlesOf([item(now)])), settlesChanged(earlier, after)]).toEqual([true, true]);
+    // The reply's own reason, once code has put back what it left out, and the notebook's.
+    const mayGo: story.ItemsThatMayGo = { earlier: [was], sameWords: (one, other) => one === other, sameItem: isSaidAs, namedBy: (what) => itemsNamedBy(what, [was]), notProven: () => [] };
+    expect(story.withItemsThatWent(draftOf([now], [{ point: "P3", what: was }]), mayGo, DIG).not_taken.map((one) => one.what)).toEqual([was]);
+    const book: Notebook = NotebookSchema.parse({ v: 1, rests_on: [], written: null, entries: [{ ref: "N1", kind: "SETTLED", status: "SETTLED", text: was, path_id: "b1", path: "Dough", attack: null, page: null, reason: null, node_ids: [] }] });
+    const told = notebookAfterDig(book, { pathId: "b1", path: "Dough", settled: [], stillOpen: null, nodeIds: [], settles: after, order: ["b1"] });
+    expect(told.entries.map((one) => [one.kind, one.status, one.text])).toEqual([["SETTLED", "SETTLED", now], ["ATTACK", "SET_ASIDE", was]]);
+  });
+
+  it("the same amount written a little differently, or with more words after it, is no change still", () => {
+    for (const [was, now] of [["Butter: 180 g", "Butter: 180 g, melted"], ["Butter: 180 g", "Butter ... 180g"], ["Salt: <8 g", "salt ... <8g"], ["Hydration: 65%", "Hydration: 65 %"], ["1. Butter: 180 g", "Butter: 180 g"]] as const) {
+      expect([was, now, settlesChanged(settlesOf([item(was)]), settlesOf([item(now)]))]).toEqual([was, now, false]);
+    }
   });
 
   it("borderline: `replaces` without a point that held up left the old item standing, disputed, and the new one beside it: no change the dig made", () => {

@@ -186,6 +186,17 @@ function signedFormOf(text: string): string {
  * capital. "€500" is not "$500", ".5 g" not "5 g". In doubt they are not: that costs one ask at most, and a correction is never lost.
  */
 const isRespelt = (one: string, other: string): boolean => textWordsOf(one).length > 0 && signedFormOf(one) === signedFormOf(other);
+/**
+ * `sameNameAndAmounts`, each amount with its signs too: ".5 g" is not "5 g", "<8 g" not "8 g", "5 %" not "5 €". The one amount may still have more words
+ * after it ("180 g, melted"). So a correction of a sign alone is told as one.
+ */
+export function sameNameAmountsAndSigns(one: string, other: string): boolean {
+  if (!sameNameAndAmounts(one, other)) return false;
+  const [short, long] = [one, other].map((text) => signedFormOf(sidesOf(text)!.tail)).sort((a, b) => a.length - b.length) as [string, string];
+  return long === short || long.startsWith(`${short} `);
+}
+/** Whether two texts say one item: `namesItem`, signs included. */
+export const isSaidAs = (one: string, other: string): boolean => itemForm(one) === itemForm(other) || sameNameAmountsAndSigns(one, other);
 const amountWordsOf = (text: string): readonly string[] => {
   const words = partedWordsOf(leadOf(text).rest);
   return words.slice(words.findIndex((word) => /\p{Nd}/u.test(word)));

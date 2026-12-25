@@ -5,7 +5,7 @@ import {
   ordinaryRefWordsOf, pathRewriteContractsOf, pathSettlesOf, pathSettlesOfDraft, withoutStoryNodeIds, type PathRewriteCallMaterial, type PathRewriteDraft,
   type PathRewritePickMark, type PathRewriteRunCall, type PathRewriteVersion, type StoryNodeEnrichment, type StoryWriteInput
 } from "@debateai/story";
-import { earlierItemsIn, isBackAs, itemForm, itemsNamedBy, namesItem, replacementsNotProven, type ItemsMayGo } from "./end-game-checks.js";
+import { earlierItemsIn, isBackAs, isSaidAs, itemForm, itemsNamedBy, replacementsNotProven, type ItemsMayGo } from "./end-game-checks.js";
 
 /**
  * THE PATH REWRITE'S MATERIAL (dig-model revision 2026-10-30, task W3-5), built by code from what the runner and the store
@@ -446,7 +446,7 @@ function endGameIndexOf(input: PathRewriteMaterialInput, refs: Refs, kept: Reado
   return Object.freeze({
     refs: idsOfRefs,
     notTaken,
-    ...(mayGo === undefined ? {} : { mayGo: { earlier: texts, sameWords: (one: string, other: string) => itemForm(one) === itemForm(other), sameItem: namesItem,
+    ...(mayGo === undefined ? {} : { mayGo: { earlier: texts, sameWords: (one: string, other: string) => itemForm(one) === itemForm(other), sameItem: isSaidAs,
       namedBy: (what: string) => itemsNamedBy(what, texts), notProven: (draft: Parameters<typeof earlierItemsIn>[1], prior?: Parameters<typeof replacementsNotProven>[3]) => replacementsNotProven(draft, notTaken, mayGo, prior) } }),
     otherPaths: new Set(otherPaths.map((path) => path.id)),
     direct: input.version === "v4" ? refsOfPoints(digPoints.filter((point) => point.onId === null && point.side === "against")) : new Set<string>(),
