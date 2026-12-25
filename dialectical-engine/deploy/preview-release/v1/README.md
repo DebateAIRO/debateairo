@@ -8951,12 +8951,16 @@ answer recorded before never stands for other points, and what is asked anew is 
 
 **A way back from stage 2 to stage 1.** Stage 1 is the release with results from before step 0302. It refuses a stored
 piece that holds something only stage 2 writes. Nothing is deleted, but people meet this while stage 1 serves:
-- *A public page that stage 2 made shows its answer as plain paragraphs.* Ana's finished recipe loses its parts, its
-  open points and what each path settled. The text stays, and so does the advice line. It happens where stage 2 stored
-  what the paths settled as a list, or an answer that says the debate was too long to be read whole, or an answer
-  written after a dig that has an open point a person can dig, which is nearly every one, or an answer written after a
-  dig whose path has a point the AIs did not agree on. Nothing is lost and nothing is charged again. All of it is back
-  when stage 2 serves again, unless somebody dug there meanwhile (next line).
+- *A public page that stage 2 made shows its answer without its form.* Ana's finished recipe loses its parts, its list
+  of open points and what each path settled. The text stays, as plain paragraphs: a first answer with a short summary
+  shows the summary, with the whole text one press away under "Read the whole answer"; any other shows the whole text at
+  once. The advice line stays too. It happens where stage 2 stored what the paths settled as a list, or an answer that
+  says the debate was too long to be read whole, or an answer written after a dig that has an open point a person can
+  dig, which is nearly every one, or an answer written after a dig whose path has a point the AIs did not agree on, or
+  whose notes stage 1 cannot read (they are named below). Nothing of the stored answer is lost and nothing is charged
+  again. All of it is back when stage 2 serves again, unless somebody dug there meanwhile (next line). But what goes
+  onto a public page while stage 1 serves keeps this plain form afterwards: a debate with such an answer that is
+  published then, or a version that a dig wrote under stage 2 and that reaches the page only then.
 - *What a dig changes on such a page meanwhile, stays.* Bogdan digs on Ana's page while stage 1 serves. The answer is
   written again from the plain paragraphs, without what the paths settled and what was open. That answer still stands
   when stage 2 is back.
@@ -8974,13 +8978,15 @@ piece that holds something only stage 2 writes. Nothing is deleted, but people m
   whole. Such an answer loses its parts, its marks and its list of open points. When a dig has written it again, or
   when the debate has no short summary, its whole text stands on the page as plain paragraphs, the open points as
   sentences. Otherwise the page shows the short summary, and Bogdan's finished recipe itself is not on it; his report
-  shows its own text without the recipe. The advice line stays. Nothing is lost and nothing is charged again. An answer
-  nobody dug into meanwhile is whole again when stage 2 serves again. Stage 1 cannot read most of the notes stage 2 kept
-  either: those with a page's example, an objection a path refused, or anything the debate left over. A new dig there
-  builds on older notes. With none it can read, what the dig itself found is kept, and the new answer is tried for 24
-  hours; when that does not help either, the answer stays as it was. A dig on a private copy that
-  waits or runs at the moment of going back can be lost for good (`HELD_COPY_MATERIAL_MALFORMED`), when the old
-  release's runner file switches copies on.
+  shows its own text without the recipe. The advice line stays. Nothing of the stored answer is lost and nothing is
+  charged again. An answer nobody dug into meanwhile is whole again when stage 2 serves again. But a report written
+  while stage 1 serves stays without the recipe afterwards, and so does the public page of a debate that is published
+  then. Stage 1 cannot read most of the notes stage 2 kept either: those with a page's example, an objection a path
+  refused, a point with a second option ("180 g, or 200 g"), or anything the debate left over. A new dig there builds on
+  older notes. With none it can read, what the dig itself found is kept, and the new answer is tried for 24 hours; when
+  that does not help either, the answer stays as it was. A dig on a private copy that waits or runs at the moment of
+  going back can be lost for good (`HELD_COPY_MATERIAL_MALFORMED`), when the old release's runner file switches copies
+  on.
 - *A dig on a public page that waits at the moment of going back* may wait until stage 2 serves again: stage 1 cannot
   read what it starts from when somebody dug on that debate before. It cannot at the first dig there either, when the
   page has a point the AIs did not agree on, or an answer that says the debate was too long to be read whole. Nothing of

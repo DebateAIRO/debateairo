@@ -4484,7 +4484,7 @@ describe('the end game in the guide: the way back, what people and the team see'
     const begin = wayBackSection.indexOf('**A way back from stage 2 to stage 1.**');
     expect(begin).toBeGreaterThan(wayBackSection.indexOf('**From a later stage.**'));
     const told = flat(wayBackSection.slice(begin, wayBackSection.indexOf('**The settings each way back activates')));
-    for (const sentence of ['*A public page that stage 2 made shows its answer as plain paragraphs.*', 'All of it is back when stage 2 serves again, unless somebody dug there meanwhile',
+    for (const sentence of ['*A public page that stage 2 made shows its answer without its form.*', 'All of it is back when stage 2 serves again, unless somebody dug there meanwhile',
       '*What a dig changes on such a page meanwhile, stays.*', 'That answer still stands when stage 2 is back.',
       '*A corrected version of a dig may not be sendable.*', 'shows no proposal and takes no corrected version until stage 2 serves again',
       '*An unfinished debate that began under stage 2 is argued again after its openings* if stage 1 goes on with it.', 'The site pays for what is asked again, not the person.',
@@ -4495,7 +4495,13 @@ describe('the end game in the guide: the way back, what people and the team see'
       'or an answer written after a dig that has an open point a person can dig, which is nearly every one',
       'Stage 1 cannot read an answer that has an open point a person can dig, which is nearly every finished answer that stage 2 wrote there, nor one that says the debate was too long to be read whole.',
       'When a dig has written it again, or when the debate has no short summary, its whole text stands on the page as plain paragraphs, the open points as sentences. Otherwise the page shows the short summary, and Bogdan\'s finished recipe itself is not on it; his report shows its own text without the recipe.',
-      'Nothing is lost and nothing is charged again.', 'An answer nobody dug into meanwhile is whole again when stage 2 serves again.',
+      'The text stays, as plain paragraphs: a first answer with a short summary shows the summary, with the whole text one press away under "Read the whole answer"; any other shows the whole text at once.',
+      'The advice line stays too.', 'The advice line stays.', 'or whose notes stage 1 cannot read (they are named below)',
+      // The form goes on a page, and into a report, at one moment alone: what stage 1 publishes or writes never gets it later.
+      'But what goes onto a public page while stage 1 serves keeps this plain form afterwards: a debate with such an answer that is published then, or a version that a dig wrote under stage 2 and that reaches the page only then.',
+      'But a report written while stage 1 serves stays without the recipe afterwards, and so does the public page of a debate that is published then.',
+      'Stage 1 cannot read most of the notes stage 2 kept either: those with a page\'s example, an objection a path refused, a point with a second option ("180 g, or 200 g"), or anything the debate left over.',
+      'Nothing of the stored answer is lost and nothing is charged again.', 'An answer nobody dug into meanwhile is whole again when stage 2 serves again.',
       'While it waits, later digs on the same path can wait behind it.', '*While both releases run side by side,*', '(`page_items`), and stage 1 cannot read it', 'Stage 2 reads the copies that stage 1 made.',
       '**So, before a way back from stage 2:** let the running debates and digs end, count the unfinished ones that began under stage 2, and continue none of them while stage 1 serves',
       'WBCOUNT counts the debates', 'WBCOUNT does not count digs']) expect(told, sentence).toContain(sentence);
@@ -4505,6 +4511,8 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(read('packages/contract/src/public-notebook.ts')).toContain('settled_items: z.record(PathIdSchema, SettledItemsSchema).optional()');
     expect(read('packages/contract/src/web.ts')).toContain('export const DIG_CHECK_POINTER = /^(?:line|summary|settled|items\\/');
     expect(read('packages/contract/src/end-game.ts')).toContain('shortened: z.literal(true).optional()');
+    expect(read('migrations/0281_public_debate_result.sql').split('ON CONFLICT (publication_ref, piece) DO NOTHING;')).toHaveLength(3);
+    for (const member of ['other', 'leftover', 'what', 'extract']) expect(read('packages/contract/src/notebook.ts')).toMatch(new RegExp(`^  ${member}: .*\\.optional\\(\\)`, 'mu'));
     expect(read('packages/contract/src/end-game.ts')).toContain('dig: z.object({ ref: NotebookEntryRefSchema.nullable(), path_id: PathIdSchema.nullable()');
     expect(read('packages/contract/src/public-material.ts')).toContain('page_items: z.record(');
     expect(read('packages/contract/src/notebook.ts')).toContain('other: wholeText.max(NOTEBOOK_LIMITS.otherMaxChars).optional()');
