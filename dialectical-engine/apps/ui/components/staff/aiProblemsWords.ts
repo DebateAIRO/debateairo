@@ -1,4 +1,4 @@
-import type { AiProblemLine, AiProblemRow } from "@debateai/contract";
+import type { AiProblemLine, AiProblemRow, AiRescuedLine } from "@debateai/contract";
 import { t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import { formatCount, formatShare, shownStepName } from "./aiCostWords";
 
@@ -49,6 +49,11 @@ export function refusedLine(locale: string, catalog: MessageCatalog, refused: No
   const parts = refused.issues.map((rule) => t(catalog, `${K}.ruleTimes`, { rule: ruleWords(catalog, rule), count: formatCount(locale, rule.count) }));
   if (refused.unrecorded > 0) parts.push(t(catalog, `${K}.unrecorded`, { count: formatCount(locale, refused.unrecorded) }));
   return parts.join(" · ");
+}
+
+/** What the site put right in a step's replies: each code with how many replies carry it. */
+export function rescuedLine(locale: string, catalog: MessageCatalog, line: Pick<AiRescuedLine, "issues">): string {
+  return line.issues.map(({ code, count }) => t(catalog, `${K}.ruleTimes`, { rule: code, count: formatCount(locale, count) })).join(" · ");
 }
 
 /** One send's rules: each rule, or "not recorded" for a refused reply with none on record. */

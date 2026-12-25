@@ -647,6 +647,16 @@ export const AiProblemLineSchema = z.object({
 }).strict();
 export type AiProblemLine = z.infer<typeof AiProblemLineSchema>;
 /**
+ * One "Rescued" line, after the problems' lines and counted among none of them: `count` of the step's `sends` by that AI came back in another
+ * form than asked and were put right by code and used, with nobody asked again. `issues`: the codes of what was put right, the most first.
+ */
+export const AiRescuedLineSchema = z.object({
+    step: AiProblemStepSchema, name: AiCostStepNameSchema, words: z.string().max(200).nullable(), model: AiProblemModelSchema, kind: z.literal("RESCUED"),
+    levels: z.array(z.string().min(1).max(40)).max(16), count: AiProblemCountSchema, sends: AiProblemCountSchema,
+    issues: z.array(z.object({ code: z.string().regex(/^[A-Za-z0-9_]{1,64}$/u), count: AiProblemCountSchema }).strict()).max(8)
+}).strict();
+export type AiRescuedLine = z.infer<typeof AiRescuedLineSchema>;
+/**
  * One of "Latest problems": one problem send. Its debate is the root of the run it was sent for (a dig's run names its debate);
  * `site` the call site's key with each id in it read as '#'; `issues` null when no rule is on record; `reply_ref` the id of the
  * stored reply, for a later look at it, never the reply itself.
@@ -666,6 +676,8 @@ export const AiProblemsPageSchema = z.object({
     days: z.number().int().min(1).max(30), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
     sends: AiProblemCountSchema, problems: AiProblemCountSchema,
     lines_total: AiProblemCountSchema, lines: z.array(AiProblemLineSchema).max(300), latest: z.array(AiProblemRowSchema).max(200),
+    // Absent: the server that answered is of the release before.
+    rescued: z.array(AiRescuedLineSchema).max(300).optional(),
     tasks: z.object({
         reports: aiProblemTasks(z.object({ report_id: z.uuid(), root_run_id: z.uuid(), version: z.number().int().min(1).max(1_000_000),
             failure_code: AiProblemCodeSchema.nullable(), at: AiProblemInstantSchema }).strict()),

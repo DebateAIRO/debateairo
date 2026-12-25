@@ -1,10 +1,11 @@
 /**
- * THE OWNER'S AI PROBLEMS PAGE: the database's answer (migration 0234's read, through migration 0240's next version and its door
- * staff.read_ai_problems_v3, which also know three more backups) turned into what the Team page's "AI problems" tab shows.
+ * THE OWNER'S AI PROBLEMS PAGE: the database's answer (migration 0234's read, through migrations 0240's and 0302's next versions and the
+ * door staff.read_ai_problems_v4) turned into what the Team page's "AI problems" tab shows.
  *
  * Plain words: every send of every AI call is one row of the ledger. The database counts the sends of a span of days by call site
  * and AI, adds up the problem sends (cut off at the output limit, refused by the step's own check, not answered by the vendor, a
- * backup asked) with how each ended, lists the newest problem sends one by one and the tasks that ended failed. This file names
+ * backup asked) with how each ended, lists the newest problem sends one by one and the tasks that ended failed, and counts apart the
+ * replies the site put right before it read them, which are no problem sends. This file names
  * each call site's step by its short name and its plain words, with the one mapping the cost read-out uses (`callSiteFamily`,
  * `COST_STEP_NAMES` and `COST_STEP_WORDS`),
  * adds the call sites of one step together, and puts the worst lines first. Pure: it reads nothing and writes nothing.
@@ -16,6 +17,8 @@ import { COST_STEP_NAMES, COST_STEP_WORDS, callSiteFamily } from "./cost-readout
 /** What went wrong with one send. */
 export const AI_PROBLEM_KINDS = Object.freeze(["CUT_OFF", "FORM_REFUSED", "NO_ANSWER", "BACKUP_ASKED"] as const);
 export type AiProblemKind = typeof AI_PROBLEM_KINDS[number];
+/** A reply that came back in another form than asked and was put right by code before it was read: a line of its own, never a problem. */
+export const AI_RESCUED_KIND = "RESCUED" as const;
 /** How a problem send ended: the same AI asked again, the repair AI, a backup AI, never answered, or not known. */
 export const AI_PROBLEM_ENDINGS = Object.freeze(["ASKED_AGAIN", "REPAIRED", "BACKUP", "NOT_ANSWERED", "UNKNOWN"] as const);
 export type AiProblemEnding = typeof AI_PROBLEM_ENDINGS[number];
@@ -25,6 +28,8 @@ export const AI_PROBLEM_NO_CALL_SITE = "NO_CALL_SITE" as const;
 /** How many summary lines the page shows at most (the worst first), how many rules of a refused step, and the longest site shown. */
 export const AI_PROBLEM_LINES_SHOWN = 300 as const;
 export const AI_PROBLEM_RULES_SHOWN = 5 as const;
+/** The most codes of a "Rescued" line. */
+export const AI_RESCUED_CODES_SHOWN = 8 as const;
 const SITE_CHARS = 400;
 
 /** One summary line as the database adds it up: one call site, one AI, one kind. */
@@ -75,7 +80,10 @@ export type AiProblemsReportAnswer = Readonly<{ report_id: string; root_run_id: 
 export type AiProblemsStoryAnswer = Readonly<{ story_id: string; run_id: string; failure_code: string | null; at: string }>;
 export type AiProblemsDebateAnswer = Readonly<{ work_item_id: string; run_id: string; reason: string | null; started_at: string | null }>;
 
-/** staff.read_ai_problems_v3's answer: 0234's read's, through 0240's next version. */
+/** The accepted replies of one call site by one AI that the site put right, and how many carry each code of what was put right. */
+export type AiRescuedAnswer = Readonly<{ site: string; model: string; times: number; levels: readonly string[]; issues: readonly Readonly<{ entry: string; times: number }>[] }>;
+
+/** staff.read_ai_problems_v4's answer: 0234's read's, through 0240's and 0302's next versions. */
 export interface AiProblemsSpanAnswer {
   from: string;
   to: string;
@@ -84,6 +92,7 @@ export interface AiProblemsSpanAnswer {
   calls: readonly Readonly<{ site: string; model: string; sends: number }>[];
   lines: readonly AiProblemsLineAnswer[];
   latest: readonly AiProblemsRowAnswer[];
+  rescued: readonly AiRescuedAnswer[];
   tasks: Readonly<{ reports: TaskList<AiProblemsReportAnswer>; stories: TaskList<AiProblemsStoryAnswer>; debates: TaskList<AiProblemsDebateAnswer> }>;
 }
 
@@ -105,6 +114,19 @@ export interface AiProblemLine {
   charge_micros: number;
   cut_off: Readonly<{ limit: number | null; most_thinking: Readonly<{ thinking_tokens: number; limit: number }> | null }> | null;
   refused: Readonly<{ issues: readonly AiProblemRule[]; unrecorded: number }> | null;
+}
+
+/** One "Rescued" line: one step and one AI. `count` of the step's `sends` by that AI came back in another form than asked and were used. */
+export interface AiRescuedLine {
+  step: string;
+  name: string | null;
+  words: string | null;
+  model: string;
+  kind: typeof AI_RESCUED_KIND;
+  levels: readonly string[];
+  count: number;
+  sends: number;
+  issues: readonly Readonly<{ code: string; count: number }>[];
 }
 
 /** One of "Latest problems". `issues` null: no rule on record (a reply refused before rules were kept, or a kind with none). */
@@ -142,6 +164,7 @@ export interface AiProblemsPageView {
   lines_total: number;
   lines: readonly AiProblemLine[];
   latest: readonly AiProblemRow[];
+  rescued: readonly AiRescuedLine[];
   tasks: AiProblemsSpanAnswer["tasks"];
 }
 
@@ -206,6 +229,29 @@ type Accumulated = {
 };
 
 const ENDED_ZERO = (): Record<Lowercase<AiProblemEnding>, number> => ({ asked_again: 0, repaired: 0, backup: 0, not_answered: 0, unknown: 0 });
+
+/** The rescued replies' lines, the call sites of one step added together by AI, the most first; at most `AI_PROBLEM_LINES_SHOWN`. */
+function rescuedLines(rescued: readonly AiRescuedAnswer[], sends: ReadonlyMap<string, number>): readonly AiRescuedLine[] {
+  const lines = new Map<string, Readonly<{ of: ReturnType<typeof aiProblemStepOf>; model: string; levels: Set<string>; codes: Map<string, number> }> & { count: number }>();
+  for (const line of rescued) {
+    const of = aiProblemStepOf(String(line.site));
+    const model = String(line.model);
+    const key = JSON.stringify([of.step, model]);
+    const into = lines.get(key) ?? { of, model, levels: new Set<string>(), codes: new Map<string, number>(), count: 0 };
+    lines.set(key, into);
+    into.count = whole(into.count + whole(line.times, "times"), "times");
+    for (const level of line.levels) if (typeof level === "string" && level !== "") into.levels.add(level);
+    for (const issue of line.issues) {
+      const rule = ruleOf(issue.entry);
+      if (rule !== null) into.codes.set(rule.code, whole((into.codes.get(rule.code) ?? 0) + whole(issue.times, "times"), "times"));
+    }
+  }
+  return Object.freeze([...lines].map(([key, { of, model, levels, codes, count }]): AiRescuedLine => Object.freeze({
+    ...of, model, kind: AI_RESCUED_KIND, levels: Object.freeze([...levels].sort(byText)), count, sends: sends.get(key) ?? 0,
+    issues: Object.freeze([...codes].map(([code, times]) => Object.freeze({ code, count: times }))
+      .sort((left, right) => right.count - left.count || byText(left.code, right.code)).slice(0, AI_RESCUED_CODES_SHOWN))
+  })).sort((left, right) => right.count - left.count || byText(left.step, right.step) || byText(left.model, right.model)).slice(0, AI_PROBLEM_LINES_SHOWN));
+}
 
 /**
  * A span of days arranged for the page.
@@ -288,6 +334,7 @@ export function buildAiProblemsPage(answer: AiProblemsSpanAnswer, days: number):
   return Object.freeze({
     days, from: answer.from, to: answer.to, sends: whole(answer.sends, "sends"), problems: whole(answer.problems, "problems"),
     lines_total: arranged.length, lines: Object.freeze(arranged.slice(0, AI_PROBLEM_LINES_SHOWN)), latest: Object.freeze(latest),
+    rescued: rescuedLines(answer.rescued, sends),
     tasks: answer.tasks
   });
 }

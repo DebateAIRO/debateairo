@@ -34,6 +34,16 @@ function lines(scale: number) {
   ];
 }
 
+/** Replies that came back in another form than asked, put right and used: no problems. */
+function rescued(scale: number) {
+  return [
+    { step: "ENDGAME:ATTACK", name: "Main answer: attack", words: "attacking the main answer, to find where it would fail", model: "practice:checker-g", kind: "RESCUED",
+      levels: ["high"], count: 5 * scale, sends: 12 * scale, issues: [{ code: "LINE_COPY_MATCHED", count: 4 * scale }, { code: "MARK_IN_TEXT_TOLD", count: 2 * scale }] },
+    { step: "STORY:CHECKER", name: "Story: check", words: "checking the story", model: "practice:checker-q", kind: "RESCUED", levels: ["none"], count: scale, sends: 40 * scale,
+      issues: [{ code: "INNER_QUOTE", count: scale }] }
+  ];
+}
+
 function row(offset: number, overrides: Record<string, unknown>) {
   return {
     at: at(offset), run_id: DEBATE, root_run_id: DEBATE, started_at: at(offset + 0.1), plan_tier: "premium", publication_ref: null,
@@ -50,7 +60,7 @@ export function aiProblemsPage(days: number) {
   const empty = days === 1;
   const shown = empty ? [] : lines(scale);
   return {
-    days, from: dayOf(days - 1), to: dayOf(0), sends: (empty ? 120 : 1_400) * scale, problems: empty ? 0 : 11 * scale, lines_total: shown.length, lines: shown, reading: true, money: true as const,
+    days, from: dayOf(days - 1), to: dayOf(0), sends: (empty ? 120 : 1_400) * scale, problems: empty ? 0 : 11 * scale, lines_total: shown.length, lines: shown, rescued: empty ? [] : rescued(scale), reading: true, money: true as const,
     latest: empty ? [] : [
       row(0.2, {}),
       row(0.21, { model: "practice:checker-d", kind: "CUT_OFF", backup: true, issues: null, site: "INVESTIGATION_REPORT:ANSWER_CHECK:1:BACKUP",

@@ -154,6 +154,7 @@ export const COST_STEP_WORDS: Readonly<Record<string, string>> = Object.freeze({
   "PATH_OUTCOME:CHECKER": "checking each path's answer so far",
   "COMPOSER:SYNTHESIZER": "writing the main answer",
   "POST_COMPOSE_R9:EVALUATOR": "checking the main answer",
+  "ENDGAME:ATTACK": "attacking the main answer, to find where it would fail",
   "REPAIR:STRUCTURE": "putting a broken reply back into its form",
   [COST_STEP_RUN_WITHOUT_CALL]: "inside a debate, with no call on record",
   // A call that was sent and never answered is charged under a source of its own, with no call on record.
@@ -227,6 +228,7 @@ export const COST_STEP_NAMES: Readonly<Record<string, string>> = Object.freeze({
   "PATH_OUTCOME:CHECKER": "Path: answer check",
   "COMPOSER:SYNTHESIZER": "Main answer: writing",
   "POST_COMPOSE_R9:EVALUATOR": "Main answer: check",
+  "ENDGAME:ATTACK": "Main answer: attack",
   "REPAIR:STRUCTURE": "Repair: reply form",
   [COST_STEP_RUN_WITHOUT_CALL]: "Debate: unrecorded call",
   "RUN_UNANSWERED": "Debate: never answered",
