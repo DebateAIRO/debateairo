@@ -382,12 +382,12 @@ function spelledAsExpectedThroughout(tag: string, words: readonly string[]): boo
  * stands above every list that can be picked from 65 everyday words of any other language, even one by one for looking most
  * like the expected one; Lithuanian words for Latvian need `SISTER_MARGIN` too. A lower limit lets such lists through.
  */
-const ENOUGH_EVIDENCE: Readonly<Record<string, number>> = Object.freeze({ de: 15.5, et: 15.5, hu: 11, lt: 12, lv: 15, pl: 12, ro: 11 });
+export const ENOUGH_EVIDENCE: Readonly<Record<string, number>> = Object.freeze({ de: 15.5, et: 15.5, hu: 11, lt: 12, lv: 15, pl: 12, ro: 11 });
 /**
  * Lithuanian is spelled so much like Latvian that a list of its words can pass any limit good Latvian lines reach. The words must
  * therefore also speak for Latvian by this much more than for Lithuanian: good lines do, no list of those Lithuanian words does.
  */
-const SISTER_MARGIN: Readonly<Record<string, { readonly sister: string; readonly margin: number }>> = Object.freeze({ lv: { sister: "lt", margin: 22 } });
+export const SISTER_MARGIN: Readonly<Record<string, { readonly sister: string; readonly margin: number }>> = Object.freeze({ lv: { sister: "lt", margin: 22 } });
 
 /** How strongly the different words speak for `tag`'s language together; a word repeated says nothing new. */
 function spellingEvidence(tag: string, words: readonly string[]): number {

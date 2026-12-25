@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  OWN_ABBREVIATIONS, REPLY_LETTER_PATTERNS, letterPatternScore, replyLanguageIssues, replyTextHasForeignQuote, replyTextLanguageVerdict,
-  type ReplyLanguageExpectation
+  ENOUGH_EVIDENCE, OWN_ABBREVIATIONS, REPLY_LETTER_PATTERNS, SISTER_MARGIN, letterPatternScore, replyLanguageIssues,
+  replyTextHasForeignQuote, replyTextLanguageVerdict, type ReplyLanguageExpectation
 } from "@debateai/kernel";
 
 /**
@@ -35,6 +35,13 @@ describe("the letter tables", () => {
     // with them verdicts and the limits in reply-language.ts. Do it only on purpose, measure the good and the wrong-language
     // sets again, live against new, and only then change this line.
     expect(createHash("sha256").update(JSON.stringify(REPLY_LETTER_PATTERNS)).digest("hex")).toBe("63c88039abb271f641315fb3227dd41da81887376fa62206f6612a2e7732da3f");
+  });
+
+  it("are trusted from exactly the limits the counts were measured with", () => {
+    // Lower lets lists in a close language through, higher refuses more good replies, and the texts in this file show it only for
+    // some languages. Change a limit only with the good and the wrong-language sets measured again.
+    expect(ENOUGH_EVIDENCE).toEqual({ de: 15.5, et: 15.5, hu: 11, lt: 12, lv: 15, pl: 12, ro: 11 });
+    expect(SISTER_MARGIN).toEqual({ lv: { sister: "lt", margin: 22 } });
   });
 
   it("score a word by its spelling, and a language without a table scores nothing", () => {
@@ -179,6 +186,9 @@ describe("headings, lists and table rows of a few words", () => {
     expect(refused("lt", "DI etiketė ant vaizdo, DI etiketė ant garso, DI etiketė ant teksto.".replaceAll("DI", "ES"))).toBe(true);
     // The three "ES" have no such neighbours; the three "DI" beside them excuse nothing but themselves.
     expect(refused("lt", "DI etiketė ant vaizdo, DI etiketė ant garso, DI etiketė ant teksto. ES, ES, ES")).toBe(true);
+    // One use in such a clause may stand without those letters; with two, half a clause of Italian would pass.
+    expect(refused("lt", "DI etiketė ant vaizdo, DI etiketė ant DI modelio")).toBe(false);
+    expect(refused("lt", "Mūsų DI etiketė ant DI modello ant DI lavoro")).toBe(true);
   });
 });
 
