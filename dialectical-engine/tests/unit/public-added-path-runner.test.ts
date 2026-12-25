@@ -5,10 +5,14 @@
 // after the dig's copy of the page was made. The database side runs in tests/integration/public-tree-flow.test.ts. Every text here is made up.
 import { describe, expect, it } from "vitest";
 import { TypedDomainError } from "@debateai/kernel";
-import { publicAddedPathRefOf, type PublicMaterial, type PublicMaterialPath, type StoryFate } from "@debateai/contract";
+import { publicAddedPathRefOf, type NotebookEntry, type PublicMaterial, type PublicMaterialPath, type StoryFate } from "@debateai/contract";
+import { DIG_BRIEF_POINT_KINDS } from "@debateai/judgement";
+import { publicOpenPointPlaceOf } from "@debateai/serve";
 import { buildInvestigationDossier } from "../../apps/runner/src/investigation-dossier.js";
 import { levelReallyChanged } from "../../apps/runner/src/path-climb.js";
-import { dugPointOf, type PathRewriteDigPath } from "../../apps/runner/src/path-rewrite-material.js";
+import {
+  DUG_POINT_KINDS, buildPathRewriteMaterial, cardKindWordsOf, dugPointOf, endGameOf, isCardPlace, type PathRewriteDigPath, type PathRewriteParentPath, type PathRewritePick
+} from "../../apps/runner/src/path-rewrite-material.js";
 import { addedCardPathOf, dossierFromMaterial, publicParentPathOf, publicPathBeforeOf } from "../../apps/runner/src/public-tree-sources.js";
 
 const AT = "2026-12-02T10:00:00.000Z";
@@ -159,5 +163,87 @@ describe("the main answer's writer weighs a path added after the dig's copy was 
     expect(input.first.paths.map((one) => one.ref)).toEqual(["b1", "added:w"]);
     expect(input.first.paths[1]!.current).toEqual({ line: ADDED_LINE, summary: "Winter ridership decides it.", fate: "PARTLY_HELD" });
     expect(dossierFromMaterial(MATERIAL, { earlier: null }).first.paths.map((one) => one.ref)).toEqual(["b1"]);
+  });
+});
+
+/* Stage 2, Task 31e: a dug open point is called what it is, and every other kind keeps its words. */
+describe("what a place under the main question is, in the words the AIs read", () => {
+  const POINT_WORDS = "a point the answer left open";
+  const LEFT_OUT_WORDS = "a path left out before the debate started";
+  const OPEN_TEXT = "Butter: 180 g / Butter: 200 g";
+  const POINT_PLACE = publicOpenPointPlaceOf(OPEN_TEXT);
+  const PICK: PathRewritePick = { text: "Which butter?", by: "AI_SUGGESTION" };
+  const question = { line: MATERIAL.question, place: null, time: null, purpose: null, readingLevel: null, language: null };
+  const entry = (over: Partial<NotebookEntry>): NotebookEntry => ({ ref: "N1", kind: "GAP", status: "OPEN", path_id: null, path: null, text: OPEN_TEXT, attack: null, page: null, reason: null, node_ids: [], ...over });
+  /** The rewrite's boxes as its writer gets them, for the dig the two runners build: `dugPointOf`, then the material. */
+  const boxesOf = (positionRef: string, parent: PathRewriteParentPath, picks: readonly PathRewritePick[], dug?: NotebookEntry | null): ReadonlyMap<string, string> => {
+    const inItems = endGameOf(dug === undefined ? {} : { endGame: { dug } }, parent);
+    const built = buildPathRewriteMaterial({ question, parent, picks, digPaths: [], version: "v4", dug: dugPointOf({ positionRef, parent, picks, ...inItems }), ...inItems });
+    if (built.kind !== "BUILT") throw new Error("not built");
+    return new Map(built.material.writer.map((field) => [field.name, field.content]));
+  };
+
+  it("an open point has the owner's words, the brief's own, by its name on a public page or a private copy and by its place on a person's map", () => {
+    expect(DUG_POINT_KINDS.OPEN_POINT).toBe(POINT_WORDS);
+    expect(DUG_POINT_KINDS.OPEN_POINT).toBe(DIG_BRIEF_POINT_KINDS.OPEN_POINT);
+    for (const place of [POINT_PLACE, "eg:first:1", "eg:99999999-9999-4999-8999-999999999999:0"]) {
+      expect(cardKindWordsOf(place), place).toBe(POINT_WORDS);
+      expect(isCardPlace(place), place).toBe(true);
+    }
+  });
+
+  it("the other kinds keep their words; the place of a path, of a point or of an open question is no card, nor is a name no server makes", () => {
+    for (const [place, words] of [["w", "what would change the answer"], ["o:2", "an objection still standing against the answer"], ["more-kp07", LEFT_OUT_WORDS]] as const) {
+      expect(cardKindWordsOf(place), place).toBe(words);
+      expect(isCardPlace(place), place).toBe(true);
+    }
+    for (const place of ["open:b1", "path:b1", "p:abc", "b1", "o:01", "op:abc", "eg:first:03", "eg:x:1"]) expect(isCardPlace(place), place).toBe(false);
+  });
+
+  it("a public dig from an open point: the writer of its new path is told so, in the page's own words, and nowhere that a path was left out", async () => {
+    const positionRef = publicAddedPathRefOf(POINT_PLACE)!;
+    const parent = await startOf(positionRef, { material: sealed(POINT_PLACE, OPEN_TEXT) }).parent;
+    expect(dugPointOf({ positionRef, parent, picks: [] })).toEqual({ kind: "OPEN_POINT", text: OPEN_TEXT });
+    for (const dug of [undefined, null]) {
+      const boxes = boxesOf(positionRef, dug === undefined ? parent : { ...parent, settles: null }, [], dug);
+      expect(boxes.get("dug")).toBe(JSON.stringify({ kind: POINT_WORDS, text: OPEN_TEXT }));
+      expect([...boxes.values()].join("\n")).not.toContain(LEFT_OUT_WORDS);
+    }
+  });
+
+  const parent: PathRewriteParentPath = { positionRef: "b1", answerVersion: 1, line: "The dough holds.", summary: null, fate: "HELD_UP", points: [], extracts: [], settles: null };
+  it("a dig from an entry of the notebook that belongs to no path is one from an open point, before its picks or its place are asked", () => {
+    const conflict = entry({ kind: "CONFLICT", status: "NOT_ARGUED", leftover: "CONFLICT", about: ["N2", "N3"] });
+    for (const dug of [conflict, entry({})]) {
+      expect(boxesOf("b1", parent, [PICK], dug).get("dug")).toBe(JSON.stringify({ kind: POINT_WORDS, text: OPEN_TEXT }));
+      expect(boxesOf("added:w", { ...parent, newPath: true }, [], dug).get("dug")).toBe(JSON.stringify({ kind: POINT_WORDS, text: OPEN_TEXT }));
+    }
+  });
+
+  it("a dig from an entry that belongs to a path is one from a point under it, whatever the entry, the picks and the place: the box is byte for byte what it was", () => {
+    const TODAY = JSON.stringify({ kind: "a point under a path", text: OPEN_TEXT });
+    for (const over of [{ path_id: "b1", path: "The dough" }, { path_id: "more-kp07", path: "Left out" }, { path_id: "b2", belongs_to: "b1", leftover: "MISPLACED" }, { belongs_to: "b1", leftover: "MISPLACED" },
+      { path_id: "b1", kind: "EXAMPLE", status: "SET_ASIDE" }, { path_id: "b1", kind: "ATTACK", status: "OPEN", attack: "DISPUTED" }] satisfies readonly Partial<NotebookEntry>[]) {
+      for (const picks of [[], [PICK], [PICK, PICK]]) {
+        expect(boxesOf("b1", parent, picks, entry(over)).get("dug"), JSON.stringify(over)).toBe(TODAY);
+        expect(boxesOf("added:w", { ...parent, newPath: true }, picks, entry(over)).get("dug"), JSON.stringify(over)).toBe(TODAY);
+      }
+    }
+  });
+
+  it("every other dig: the box is byte for byte what it was", async () => {
+    const box = (kind: string, text: string): string => JSON.stringify({ kind, text });
+    const onCard = async (place: string, text: string): Promise<string | undefined> => {
+      const positionRef = publicAddedPathRefOf(place)!;
+      return boxesOf(positionRef, await startOf(positionRef, { material: sealed(place, text) }).parent, []).get("dug");
+    };
+    expect(await onCard("w", CHANGE)).toBe(box("what would change the answer", CHANGE));
+    expect(await onCard("o:0", "Winter storms.")).toBe(box("an objection still standing against the answer", "Winter storms."));
+    expect(await onCard("more-kp07", LEFT_OUT)).toBe(box(LEFT_OUT_WORDS, LEFT_OUT));
+    const together = await startOf("added:w", { material: { ...MATERIAL, card: { place: "w", text: CHANGE, linked: [{ place: "o:0", text: "Winter storms." }] } } }).parent;
+    expect(boxesOf("added:w", together, []).get("dug")).toBe(box("several open points looked at together, one on each line", `${CHANGE}\nWinter storms.`));
+    const onPath = await startOf("b1").parent;
+    expect(boxesOf("b1", onPath, [PICK]).get("dug")).toBe(box("a point under a path", PICK.text));
+    expect(boxesOf("b1", onPath, []).get("dug")).toBe(box("a whole path", onPath.line));
   });
 });

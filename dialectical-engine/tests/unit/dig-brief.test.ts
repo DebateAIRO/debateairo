@@ -34,7 +34,7 @@ import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 // The end game, stage 2: its seven sealed lists, one block at the end of the seal.
 import { ANSWER_JUDGE_SEALED_CONTRACTS, ANSWER_LEG_SEALED_CONTRACTS, WEB_EXAMPLE_READER_SEALED_CONTRACTS } from "@debateai/judgement";
 import { PATH_GAP_END_GAME_SEALED_CONTRACTS } from "@debateai/map";
-import { END_GAME_WRITING_SEALED_CONTRACTS, LEFTOVER_SEALED_CONTRACTS, PATH_OUTCOME_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_SEALED_CONTRACTS } from "@debateai/story";
+import { END_GAME_WRITING_SEALED_CONTRACTS, LEFTOVER_SEALED_CONTRACTS, PATH_OUTCOME_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_V2_SEALED_CONTRACTS } from "@debateai/story";
 import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
 import { briefLineHash, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, startTryRefOfId, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.js";
@@ -102,9 +102,9 @@ describe("the sealed contract", () => {
       ...START_LIST_RESULT_SEALED_CONTRACTS, ...RESULT_LEG_SEALED_CONTRACTS, ...WEB_RESULT_SEALED_CONTRACTS, ...PATH_OUTCOME_RESULT_SEALED_CONTRACTS,
       // The end game's twelve (stage 1).
       ...END_GAME_SEALED_CONTRACTS,
-      // The end game, stage 2: its forty-five, last.
+      // The end game, stage 2: its forty-nine, last.
       ...ANSWER_LEG_SEALED_CONTRACTS, ...ANSWER_JUDGE_SEALED_CONTRACTS, ...PATH_GAP_END_GAME_SEALED_CONTRACTS, ...PATH_OUTCOME_END_GAME_SEALED_CONTRACTS,
-      ...PATH_REWRITE_END_GAME_SEALED_CONTRACTS, ...WEB_EXAMPLE_READER_SEALED_CONTRACTS, ...END_GAME_WRITING_SEALED_CONTRACTS, ...LEFTOVER_SEALED_CONTRACTS];
+      ...PATH_REWRITE_END_GAME_SEALED_CONTRACTS, ...WEB_EXAMPLE_READER_SEALED_CONTRACTS, ...END_GAME_WRITING_SEALED_CONTRACTS, ...LEFTOVER_SEALED_CONTRACTS, ...PATH_REWRITE_END_GAME_V2_SEALED_CONTRACTS];
     expect(sealed.at(-after.length - 1)).toBe(DIG_BRIEF_V1_PROMPT_CONTRACT);
     expect(sealed.slice(-after.length)).toEqual(after);
     expect(sealed.filter((contract) => contract.contractId === DIG_BRIEF_CONTRACT_ID)).toHaveLength(1);

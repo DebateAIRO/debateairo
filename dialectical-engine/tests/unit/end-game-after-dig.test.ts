@@ -408,6 +408,22 @@ describe("the notebook a dig's version is written from", () => {
     expect(ordinary.sealed[0]).toMatchObject({ position_ref: "more-kp07", dig_result: { place: "more-kp07", result: "UNMOVED" } });
   });
 
+  // Stage 2, Task 31e.
+  it.each([["op:0123456789abcdef0123456789abcdef", "a point the answer left open"], ["eg:first:1", "a point the answer left open"], ["w", "what would change the answer"],
+    ["o:0", "an objection still standing against the answer"], ["more-kp07", "a path left out before the debate started"]])(
+    "a path dug from %s: the writer of the answer, whole or as an update, is told that it was %s", async (place, words) => {
+      const card = { place, text: "Butter: 180 g / Butter: 200 g" };
+      const paths = [...ELSEWHERE, answeredPath("b1@dig", { added: added(DIG, "b1", { name: "b1@dig", places: [place], card }) })];
+      const over = { addedPathOf: async () => ({ rootRunId: ROOT, positionRef: "b1@dig", free: false, card }) };
+      const whole = treeOf({ paths, over });
+      const ordinary = treeOf({ paths, over, basis: null,
+        script: says((key) => (key.includes("CHECK") ? { satisfied: true, problem: null, part: null } : { segments: [{ text: "Five boats an hour.", rests_on: ["A1"] }], moved: "", ...NOTHING_OPEN })) });
+      for (const tree of [whole, ordinary]) {
+        expect(await tree.run()).toBe("ANSWER_UPDATED");
+        expect(JSON.parse(fieldsOf(tree.callOf(WRITE)).get("this_dig")!)).toMatchObject({ adds_path: true, dug: { kind: words, text: card.text } });
+      }
+    });
+
   /** A dig of two left-out items, one path a pick; `answers`: which of the two has an answer so far. */
   const [KP07, KP08] = [Object.freeze({ place: "more-kp07", text: "Would b1 help?" }), Object.freeze({ place: "more-kp08", text: "Would a second pier help?" })];
   const twoPicks = (...answers: readonly [boolean, boolean]): readonly DossierPath[] => [...ELSEWHERE, ...[KP07, KP08].map((card, at) =>

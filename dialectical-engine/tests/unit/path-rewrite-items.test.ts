@@ -20,10 +20,10 @@ import {
 } from "../../apps/runner/src/path-rewrite-material.js";
 import { runDigPathRewrite, type PathRewriteContent, type PathRewriteDig } from "../../apps/runner/src/path-rewrite.js";
 import { settlesOnTheLine } from "../../apps/runner/src/path-rewrite-sources.js";
-import { createReplayBook, recordedCalls, replayingGateway } from "../../apps/runner/src/run-replay.js";
+import { createReplayBook, recordedCallWordsOf, recordedCalls, replayingGateway } from "../../apps/runner/src/run-replay.js";
 import { fitRewriteToTokenLine } from "../../apps/runner/src/token-line.js";
 import {
-  AI_PICK, DIG_A, DIG_B, DIG_NODES, PARENT_POINTS, SATISFIED, butterTo, contractIdOf, dig, digPathsOf, digSnapshot, fieldsOf, fittingRewrite, inTheSameWords, memoryStore, membersOf,
+  AI_PICK, DIG_A, DIG_B, DIG_NODES, OBJECTION, PARENT_POINTS, SATISFIED, butterTo, contractIdOf, dig, digPathsOf, digSnapshot, fieldsOf, fittingRewrite, inTheSameWords, memoryStore, membersOf,
   pathOf, recorded, settingsOver, storyParentPath, team,
   type Logged, type Script
 } from "../support/path-rewrite-world.js";
@@ -70,20 +70,25 @@ function pathWorld(outcome: Stored | null = { settled: settledTextOf(BEFORE), se
 }
 
 /** One dig on b1 through the real step; what each AI was sent, what the row keeps, what was logged. */
-async function digOn(world: ReturnType<typeof pathWorld>, input: Readonly<{ write?: Script; runId?: string; over?: Partial<PathRewriteDig>;
-  extra?: Parameters<typeof settingsOver>[0]["extra"]; wrap?: Parameters<typeof membersOf>[1]; points?: readonly Readonly<Record<string, unknown>>[] }> = {}) {
+async function digOn(world: ReturnType<typeof pathWorld>, input: Readonly<{ write?: Script; check?: Script; runId?: string; over?: Partial<PathRewriteDig>;
+  extra?: Parameters<typeof settingsOver>[0]["extra"]; wrap?: Parameters<typeof membersOf>[1]; onQueues?: Readonly<{ by: string; polarity: "attack" | "support" }> }> = {}) {
   const runId = input.runId ?? DIG_A;
-  const vendors = team({ haiku: writing(input.write ?? ((packet) => inTheSameWords(packet, butterTo("170 g")))), glm: writing(() => SATISFIED) });
+  const vendors = team({ haiku: writing(input.write ?? ((packet) => inTheSameWords(packet, butterTo("170 g")))), glm: input.check ?? writing(() => SATISFIED) });
   const logged: Logged = [];
   const settings = settingsOver({ store: world.store, digs: new Map([[runId, dig({ positionRef: "b1", ...MARKED, ...input.over })]]), parent: world.parent, logged,
     ...(input.extra === undefined ? {} : { extra: input.extra }) });
-  await runDigPathRewrite(settings, digSnapshot(runId, membersOf(vendors, input.wrap)));
+  const snapshot = digSnapshot(runId, membersOf(vendors, input.wrap));
+  // `onQueues`: one more point, which stands on "Winter queues are short." (P3), or the point the dig left disputed moved there.
+  const { by, polarity } = input.onQueues ?? { by: "", polarity: "attack" as const };
+  await runDigPathRewrite(settings, input.onQueues === undefined ? snapshot : { ...snapshot,
+    nodes: snapshot.nodes.some((one) => one.nodeId === by) ? snapshot.nodes : [...snapshot.nodes, { ...snapshot.nodes[2]!, nodeId: by, claim: "Not on market days." }],
+    arrows: [...snapshot.arrows.filter((one) => one.sourceNodeId !== by), { sourceNodeId: by, targetNodeId: DIG_NODES.queues, polarity }] });
   const row = world.store.rewrites.find((one) => one.digRunId === runId)!;
   const writer = packetsOf(vendors.haiku.bodies);
   return { row, content: world.store.contents.get(row.rewriteId), writer, checker: packetsOf(vendors.glm.bodies), vendors, logged,
     contracts: [...writer, ...packetsOf(vendors.glm.bodies)].map(contractIdOf) };
 }
-const IN_ITEMS = ["path-rewrite.writer.end-game.v1", "path-rewrite.checker.end-game.v1"];
+const IN_ITEMS = ["path-rewrite.writer.end-game.v2", "path-rewrite.checker.end-game.v2"];
 const TODAY = ["path-rewrite.writer.v5", "path-rewrite.checker.v4"];
 
 describe("a marked dig rewrites its path as items", () => {
@@ -379,12 +384,16 @@ const ROOT_RUN = "70000000-0000-4000-8000-000000000000";
 const DEBATE = (depth: number): string => (depth === 0 ? ROOT_RUN : `7000000${String(depth)}-0000-4000-8000-000000000000`);
 
 /** A dig three debates down (root ← 1 ← 2 ← 3 ← the dig), each on path b1 of the one above; its rewrite, then its climb, on the real steps. */
-async function climbed(write: Script, input: Readonly<{ marked?: boolean; wrap?: Parameters<typeof membersOf>[1]; itemsPerPath?: PathSettles }> = {}) {
+async function climbed(write: Script, input: Readonly<{ marked?: boolean; wrap?: Parameters<typeof membersOf>[1]; itemsPerPath?: PathSettles;
+  /** In every debate above the dig, its one point for the path is answered by its other one. */
+  answered?: true;
+  replayBookOf?: NonNullable<TreeUpdatePorts["replayBookOf"]> }> = {}) {
   const marked = input.marked ?? true;
   const held = input.itemsPerPath ?? BEFORE;
   const outcome: Stored = { settled: settledTextOf(held), settles: held };
   const own = { point: (depth: number, at: number): PathRewritePoint => ({ id: `${DEBATE(depth).slice(0, 8)}-aaaa-4000-8000-00000000000${String(at)}`,
-    text: at === 0 ? "Less butter holds the shape." : "It tastes flat.", onId: null, side: at === 0 ? "for" : "against", trust: null, disputed: false }) };
+    text: at === 0 ? "Less butter holds the shape." : "It tastes flat.", onId: at === 1 && input.answered === true ? `${DEBATE(depth).slice(0, 8)}-aaaa-4000-8000-000000000000` : null,
+    side: at === 0 ? "for" : "against", trust: null, disputed: false }) };
   type Row = Readonly<{ source: "PATH_REWRITE" | "PATH_UPDATE"; id: string; runId: string; content: unknown; state: string; changed: boolean | null }>;
   const rows = new Map<string, Row[]>([0, 1, 2, 3].map((depth) => [DEBATE(depth), []]));
   const sealedContents = new Map<string, unknown>();
@@ -403,13 +412,14 @@ async function climbed(write: Script, input: Readonly<{ marked?: boolean; wrap?:
   const theDig = dig({ parentRunId: DEBATE(3), positionRef: "b1", level: 4, ...(marked ? MARKED : {}) });
   const vendors = team({ haiku: writing(write), glm: writing(() => SATISFIED) });
   const members = membersOf(vendors, input.wrap);
-  const settings = settingsOver({ store, digs: new Map([[DIG_A, theDig]]), parent: { asked: [], parentPathOf } as never });
+  const books = input.replayBookOf === undefined ? {} : { replayBookOf: input.replayBookOf };
+  const settings = settingsOver({ store, digs: new Map([[DIG_A, theDig]]), parent: { asked: [], parentPathOf } as never, extra: books });
   await runDigPathRewrite(settings, digSnapshot(DIG_A, members));
   const rewrite = store.rewrites[0]!;
   const rewritten = store.contents.get(rewrite.rewriteId);
   rows.get(DEBATE(3))!.push({ source: "PATH_REWRITE", id: rewrite.rewriteId, runId: DIG_A, content: rewritten, state: rewrite.outcome, changed: null });
   const turns = new Map<string, string>();
-  const ports = { digOf: async () => theDig, parentPathOf, payerOf: async () => null, answerSpentMicros: async () => 0,
+  const ports = { ...books, digOf: async () => theDig, parentPathOf, payerOf: async () => null, answerSpentMicros: async () => 0,
     ownRewriteOf: async () => ({ entry: { run_id: DIG_A, parent_run_id: DEBATE(3), position_ref: "b1", state: rewrite.outcome, rewrite_id: rewrite.rewriteId } as never,
       text: storedPathTextOf(rewritten) }),
     childOf: async (runId: string, withItems?: true) => {
@@ -451,8 +461,8 @@ describe("and every path above it", () => {
 
   it("an amount alone goes all the way up: three levels, each with the climb's end-game pair, each told the items below", async () => {
     const run = await climbed(amountOnly);
-    expect(run.contracts).toEqual(["path-rewrite.writer.end-game.v1", ...Array.from({ length: 3 }, () => "path-rewrite.climb-writer.end-game.v1")]);
-    expect(run.checker.map(contractIdOf)).toEqual(["path-rewrite.checker.end-game.v1", ...Array.from({ length: 3 }, () => "path-rewrite.climb-checker.end-game.v1")]);
+    expect(run.contracts).toEqual(["path-rewrite.writer.end-game.v2", ...Array.from({ length: 3 }, () => "path-rewrite.climb-writer.end-game.v2")]);
+    expect(run.checker.map(contractIdOf)).toEqual(["path-rewrite.checker.end-game.v2", ...Array.from({ length: 3 }, () => "path-rewrite.climb-checker.end-game.v2")]);
     for (const packet of run.writer.slice(1)) expect(digPathsOf(packet)[0]!.statement).toContain("Butter: 170 g");
     for (const content of run.contents) {
       expect(content!.settles!.items.map((one) => one.item)).toEqual(["Butter: 170 g", "Salt: 8 g", "Yeast: 7 g"]);
@@ -494,6 +504,425 @@ describe("and every path above it", () => {
     const each = (run: typeof today) => [run.vendors.haiku, run.vendors.glm].map((one) => one.bodies.map((body) => Buffer.byteLength(body, "utf8")));
     console.info(JSON.stringify({ kind: "S2_T26B_GROWTH", today: { calls: calls(today), bytes: today.bytes, each: each(today) }, now: { calls: calls(now), bytes: now.bytes, each: each(now) } }));
     expect(calls(now)).toBe(calls(today));
+  });
+});
+
+/* ----------------------------------------------------------------- an item goes, or another takes its place (Task 26d) */
+
+describe("an AI says why an item goes, and which item another one replaces", () => {
+  const BUTTER = "Butter: 180 g";
+  const OIL = "Oil: 90 ml";
+  /** The dig's points as the material names them: P3 and P5 held up (P5 is its direct objection), P4 is left disputed; P1 is the path's own. */
+  const refusesButter = (point: string, items: readonly unknown[] = [], objections: readonly unknown[] = [{ point: "P5", what: "Take the bus", why: "It does not hold at home.", path: null }]): Script => (packet) =>
+    inTheSameWords(packet, (held) => [...items, ...held.slice(1).map((one) => ({ ...one, rests_on: [], replaces: null }))],
+      { not_taken: [{ point, what: BUTTER, why: "It burns at this heat.", path: null }, ...objections] });
+  const writesInstead = (now: Readonly<Record<string, unknown>>): Script => (packet) =>
+    inTheSameWords(packet, (held) => [{ rests_on: [], disputed: false, other: null, ...now }, ...held.slice(1).map((one) => ({ ...one, rests_on: [], replaces: null }))]);
+  const itemsOf = (run: Awaited<ReturnType<typeof digOn>>) => run.content!.settles!.items.map((one) => [one.item, one.disputed]);
+  const REST = [["Salt: 8 g", false], ["Yeast: 7 g", true]];
+  const eventsOf = (run: Awaited<ReturnType<typeof digOn>>, event: string) => run.logged.filter((one) => one.event === event);
+
+  it("refused with a point of this dig that held up: not put back, neither settled nor disputed, its reason kept; the oil in its place is one line", async () => {
+    const run = await digOn(pathWorld(), { write: refusesButter("P3", [{ item: OIL, rests_on: ["P3"], disputed: false, other: null, replaces: BUTTER }]) });
+    expect(run.vendors.haiku.bodies).toHaveLength(1);
+    expect(itemsOf(run)).toEqual([[OIL, false], ...REST]);
+    expect(run.content!.settles!.not_taken.at(-2)).toEqual({ point: DIG_NODES.queues, what: BUTTER, why: "It burns at this heat.", path_id: null });
+    expect(PathSettlesSchema.parse(run.content!.settles)).toEqual(run.content!.settles);
+    expect(eventsOf(run, "PATH_REWRITE_ITEM_PUT_BACK")).toEqual([]);
+    expect(run.content!.result).toBe("NARROWED");
+    // Nothing takes its place: it is gone all the same. The point that shows it may be the dig's own objection, which is then not asked for again.
+    const alone = await digOn(pathWorld(), { write: refusesButter("P5", [], []) });
+    expect([alone.vendors.haiku.bodies.length, itemsOf(alone)]).toEqual([1, REST]);
+    expect(alone.content!.settles!.not_taken.slice(1)).toEqual([{ point: DIG_NODES.buses, what: BUTTER, why: "It burns at this heat.", path_id: null }]);
+  });
+
+  it.each([["left disputed", "P4"], ["of the path itself", "P1"], ["that is nowhere", "P99"], ["not named", ""]])("refused with a point %s: sent back once in the approved words, then put back, disputed, and not set aside", async (_name, point) => {
+    const run = await digOn(pathWorld(), { write: refusesButter(point) });
+    expect(run.vendors.haiku.bodies).toHaveLength(2);
+    expect(run.writer[1]!.messages.at(-1)!.content).toContain(JSON.stringify(`Left out: "${BUTTER}".`).slice(1, -1));
+    expect(run.writer[1]!.messages[0]!.content).not.toContain("Left out:");
+    expect(itemsOf(run)).toEqual([[BUTTER, true], ...REST]);
+    expect(run.content!.settles!.not_taken.map((one) => one.what)).toEqual([...BEFORE.not_taken.map((one) => one.what), "Take the bus"]);
+    expect(eventsOf(run, "PATH_REWRITE_ITEM_PUT_BACK")).toHaveLength(1);
+    expect(run.content!.result).toBe("UNMOVED");
+  });
+
+  it("`replaces` with a point of this dig that held up: one item, no double, and the dig changed it", async () => {
+    const run = await digOn(pathWorld(), { write: writesInstead({ item: OIL, rests_on: ["P3"], replaces: BUTTER }) });
+    expect([run.vendors.haiku.bodies.length, itemsOf(run), run.content!.result]).toEqual([1, [[OIL, false], ...REST], "NARROWED"]);
+    expect(run.content!.settles!.items[0]!.rests_on).toEqual([DIG_NODES.queues]);
+    expect(JSON.stringify(run.content)).not.toContain("replaces");
+  });
+
+  it.each([[BUTTER, "180 g of butter"], [BUTTER, "Margarine: 180 g"], ["Warning: contains nuts", "Warning: enjoy it fresh"],
+    ["Never leave the oven on overnight", "Leave the oven on overnight"]])("%s, written as \"%s\" with no point behind it: asked for once more, then one item, in its own words, on what it rested on; nothing narrowed, and the log says so", async (was, now) => {
+      const held = settlesOf([item(was, { rests_on: ["old-1"] }), ...BEFORE.items.slice(1)], BEFORE.not_taken);
+      const run = await digOn(pathWorld({ settled: settledTextOf(held), settles: held }), { write: writesInstead({ item: now, replaces: was }) });
+      expect([run.vendors.haiku.bodies.length, itemsOf(run), run.content!.result]).toEqual([2, [[was, false], ...REST], "UNMOVED"]);
+      expect(run.content!.settles!.items[0]).toEqual(held.items[0]);
+      // Neither the check nor a reader meets the new wording, and the line that tells it holds no word of it.
+      for (const seen of [run.checker, run.content]) expect(JSON.stringify(seen)).not.toContain(now);
+      expect(eventsOf(run, "PATH_REWRITE_REPLACEMENT_NOT_TAKEN").map((one) => one.detail)).toEqual([{ runId: DIG_A, round: 1, path: "b1", item: 1 }]);
+      expect(eventsOf(run, "PATH_REWRITE_ITEM_PUT_BACK")).toEqual([]);
+    });
+
+  it("the same amount in another thing's words counts with a point of this dig that held up, under it or under the reason the old one went", async () => {
+    const [margarine, under] = [{ item: "Margarine: 180 g", disputed: false, other: null, replaces: BUTTER }, [["Margarine: 180 g", false], ...REST]];
+    for (const write of [writesInstead({ ...margarine, rests_on: ["P3"] }), refusesButter("P3", [{ ...margarine, rests_on: [] }])]) {
+      const run = await digOn(pathWorld(), { write });
+      expect([itemsOf(run), run.content!.result, eventsOf(run, "PATH_REWRITE_REPLACEMENT_NOT_TAKEN")]).toEqual([under, "NARROWED", []]);
+    }
+  });
+
+  it("above the dug path too: the old words stay, and nothing goes on up", async () => {
+    const run = await climbed((packet, call) => (contractIdOf(packet).includes("climb") ? writesInstead({ item: "Margarine: 180 g", replaces: BUTTER })(packet, call) : refusesButter("P3")(packet, call)));
+    expect(run.contents[1]!.settles!.items).toEqual(BEFORE.items);
+    expect(run.logged.filter((one) => one.event === "PATH_REWRITE_REPLACEMENT_NOT_TAKEN")).toHaveLength(1);
+    expect(run.writer).toHaveLength(2);
+  });
+
+  // The coordinator's ruling of 25 December 2026: what the dig itself answered shows nothing.
+  it.each([["answered by a point nobody disputes", { by: "aaaaaaaa-0000-4000-8000-000000000006", polarity: "attack" as const }, false],
+    ["answered only by a point the dig left disputed", { by: DIG_NODES.bridge, polarity: "attack" as const }, true],
+    ["backed by another point", { by: "aaaaaaaa-0000-4000-8000-000000000006", polarity: "support" as const }, true]])(
+    "the point that shows it %s", async (_name, onQueues, goes) => {
+      const objections: readonly unknown[] = [];
+      const [refused, replaced] = [await digOn(pathWorld(), { onQueues, write: refusesButter("P3", [], objections) }),
+        await digOn(pathWorld(), { onQueues, write: writesInstead({ item: OIL, rests_on: ["P3"], replaces: BUTTER }) })];
+      expect(itemsOf(refused)).toEqual(goes ? REST : [[BUTTER, true], ...REST]);
+      expect(itemsOf(replaced)).toEqual(goes ? [[OIL, false], ...REST] : [[BUTTER, false], ...REST]);
+      expect(refused.content!.settles!.not_taken.some((one) => one.what === BUTTER)).toBe(goes);
+    });
+
+  describe("an item longer than a refusal's 200 characters", () => {
+    const TAIL = " and let it rest on the open shelf by the window until the crust is dry and no drop is left on the tin";
+    const HEAD = "Bake the first loaf on the lowest shelf with the fan off, turn it once after the crust has set, take it out when a needle comes out clean, then leave the oven door open for a while";
+    const LONG = `${HEAD}${TAIL}, and cut it only the next day.`;
+    const world = (...more: readonly string[]) => { const held = settlesOf([item(LONG), ...more.map((text) => item(text)), item("Salt: 8 g")]); return pathWorld({ settled: settledTextOf(held), settles: held }); };
+    /** The items named in `keeps` stand; the long one is refused as `what`. */
+    const refusing = (what: string, ...gone: readonly string[]): Script => (packet) => inTheSameWords(packet, (held) => held.filter((one) => !gone.includes(one.item)).map((one) => ({ ...one, rests_on: [], replaces: null })),
+      { not_taken: [{ point: "P5", what, why: "It dries out.", path: null }] });
+
+    it.each([["in its own words, whole", LONG], ["by its own beginning, within the 200 of the form", HEAD], ["by its beginning, cut with an ellipsis", `${HEAD.slice(0, 150)}…`]])("refused %s: it goes, and its reason stands within today's limits", async (_name, what) => {
+      expect([LONG.length > 200, LONG.length <= 400, HEAD.length < 200]).toEqual([true, true, true]);
+      const run = await digOn(world(), { write: refusing(what, LONG) });
+      expect([run.vendors.haiku.bodies.length, itemsOf(run)]).toEqual([1, [["Salt: 8 g", false]]]);
+      const [reasoned, ...none] = run.content!.settles!.not_taken;
+      expect([none, reasoned!.point, reasoned!.why]).toEqual([[], DIG_NODES.buses, "It dries out."]);
+      expect(reasoned!.what.length).toBeLessThan(200);
+      // Cut at a word, with the mark every cut text of the site ends with.
+      if (what === LONG) expect([reasoned!.what.endsWith("…"), LONG.startsWith(`${reasoned!.what.slice(0, -1)} `)]).toEqual([true, true]);
+      expect(PathSettlesSchema.parse(run.content!.settles)).toEqual(run.content!.settles);
+      // The check reads the reason as its writer gave it.
+      expect((JSON.parse(fieldsOf(run.checker[0]!).get("rewrite")!) as PathRewriteDraft).not_taken![0]!.what).toBe(what);
+    });
+
+    it("a beginning that fits two items names neither: both are put back, and neither is set aside; the whole of one names that one", async () => {
+      const OTHER = `${HEAD}${TAIL}, and freeze the half you do not eat.`;
+      const both = await digOn(world(OTHER), { write: refusing(HEAD, LONG, OTHER) });
+      expect(itemsOf(both)).toEqual([[LONG, true], [OTHER, true], ["Salt: 8 g", false]]);
+      expect(both.content!.settles!.not_taken).toEqual([]);
+      const one = await digOn(world(OTHER), { write: refusing(LONG, LONG) });
+      expect(itemsOf(one)).toEqual([[OTHER, false], ["Salt: 8 g", false]]);
+      expect(one.content!.settles!.not_taken).toHaveLength(1);
+    });
+
+    it("the rule on the point stays, a few words are no beginning, and any other text over 200 is refused by the form as before", async () => {
+      for (const [point, what] of [["P4", LONG], ["P5", "Bake the first loaf"]] as const) {
+        const run = await digOn(world(), { write: (packet, call) => refusing(what, LONG)(packet, call).toString().replace('"point":"P5"', `"point":"${point}"`) });
+        expect(itemsOf(run), what).toEqual([[LONG, true], ["Salt: 8 g", false]]);
+      }
+      const run = await digOn(world(), { write: (packet, call) => refusing(call === 1 ? "Take the bus and never mind the bread. ".repeat(6).trim() : "Take the bus")(packet, call) });
+      expect(run.vendors.haiku.bodies).toHaveLength(2);
+      expect(run.writer[1]!.messages.at(-1)!.content).toContain("not_taken.0.what");
+    });
+
+    it.each([["an item's beginning, over 200", `${LONG.slice(0, 220)} and more`], ["an objection, over 200", "Take the bus and never mind the bread. ".repeat(6).trim()], ["longer than any item", "Take the bus and never mind the bread. ".repeat(12).trim()]])(
+      "too long a `what` (%s) is sent back with its limit, 200", async (_name, what) => {
+        const run = await digOn(world(), { write: (packet, call) => refusing(call === 1 ? what : "Take the bus")(packet, call) });
+        expect(run.vendors.haiku.bodies).toHaveLength(2);
+        expect(run.writer[1]!.messages.at(-1)!.content).toContain("not_taken.0.what: at most 200 characters");
+      });
+
+    it("one reason lets one item go: the whole of a short one is that one, and a beginning that fits a short one too names none", async () => {
+      const [short, middle] = [HEAD.slice(0, 80).trim(), `${HEAD.slice(0, 80).trim()} on the lowest shelf only.`];
+      expect([short.length > 60, LONG.startsWith(short), middle.length < 200]).toEqual([true, true, true]);
+      const whole = await digOn(world(short), { write: refusing(short, short, LONG) });
+      expect([itemsOf(whole), whole.content!.settles!.not_taken.map((one) => one.what)]).toEqual([[[LONG, true], ["Salt: 8 g", false]], [short]]);
+      const begun = await digOn(world(middle), { write: refusing(short, middle, LONG) });
+      expect([itemsOf(begun), begun.content!.settles!.not_taken]).toEqual([[[LONG, true], [middle, true], ["Salt: 8 g", false]], []]);
+      const [cold, soft] = ["Butter: 180 g", "Butter: 180 g, melted"];
+      const named = await digOn(world(cold, soft), { write: refusing(cold, cold, soft) });
+      expect([itemsOf(named), named.content!.settles!.not_taken.map((one) => one.what)]).toEqual([[[LONG, false], [soft, true], ["Salt: 8 g", false]], [cold]]);
+    });
+  });
+
+  it("`replaces` that names no item the path had is ignored: the old one is asked for, then put back beside the new one", async () => {
+    const run = await digOn(pathWorld(), { write: writesInstead({ item: OIL, rests_on: ["P3"], replaces: "Lard: 60 g" }) });
+    expect([run.vendors.haiku.bodies.length, itemsOf(run)]).toEqual([2, [[BUTTER, true], [OIL, false], ...REST]]);
+    // Too long, on two lines or not there at all it is no reason to refuse the reply either.
+    for (const replaces of ["x".repeat(900), "Lard:\n60 g", undefined]) {
+      expect((await digOn(pathWorld(), { write: writesInstead({ item: "Butter: 170 g", rests_on: ["P3"], replaces }) })).vendors.haiku.bodies, String(replaces).slice(0, 9)).toHaveLength(1);
+    }
+  });
+
+  // The coordinator's second ruling of 25 December 2026: `replaces` only finds the pair, the proof decides.
+  it.each([["another amount", { item: OIL }], ["another dispute", { item: "180 g of butter", disputed: true }]])(
+    "`replaces` with %s and no point of this dig: asked for once more, then the old one stands alone, as it was, and nothing is told as changed", async (_name, now) => {
+      const run = await digOn(pathWorld(), { write: writesInstead({ ...now, replaces: BUTTER }) });
+      expect([run.vendors.haiku.bodies.length, itemsOf(run), run.content!.result]).toEqual([2, [[BUTTER, false], ...REST], "UNMOVED"]);
+      expect(eventsOf(run, "PATH_REWRITE_REPLACEMENT_NOT_TAKEN")).toHaveLength(1);
+    });
+
+  it("the next dig brings a refused item back on another point: it stands, and the row sets it aside no more", async () => {
+    const world = pathWorld();
+    const first = await digOn(world, { write: refusesButter("P5", [], []) });
+    expect(first.content!.settles!.not_taken.map((one) => one.what)).toContain(BUTTER);
+    const second = await digOn(world, { runId: DIG_B, write: (packet) => inTheSameWords(packet, (held) => [{ item: BUTTER, rests_on: ["P3"], disputed: false, other: null, replaces: null },
+      ...held.map((one) => ({ ...one, rests_on: [], replaces: null }))]) });
+    expect([itemsOf(second), second.content!.settles!.not_taken.map((one) => one.what)]).toEqual([[[BUTTER, false], ...REST], ["Baking it in a wood oven", "Objection 5 of the dig"]]);
+  });
+
+  it("above the dug path nothing is asked twice: a refusal without a point is put back at once, one with a point goes, all the way up", async () => {
+    const refusing = (point: (packet: PromptPacket) => string): Script => (packet, call) => (contractIdOf(packet).includes("climb")
+      ? inTheSameWords(packet, (held) => held.slice(1).map((one) => ({ ...one, rests_on: [], replaces: null })), { not_taken: [{ point: point(packet), what: BUTTER, why: "It burns at this heat.", path: null }] })
+      : refusesButter("P3")(packet, call));
+    const goes = await climbed(refusing((packet) => digPathsOf(packet)[0]!.points[0]!.ref));
+    expect([goes.writer.length, goes.checker.length]).toEqual([4, 4]);
+    for (const content of goes.contents) {
+      expect(content!.settles!.items.map((one) => one.item)).toEqual(["Salt: 8 g", "Yeast: 7 g"]);
+      expect(content!.settles!.not_taken.filter((one) => one.what === BUTTER)).toHaveLength(1);
+    }
+    const stays = await climbed(refusing(() => "P99"));
+    expect(stays.contents[1]!.settles!.items.map((one) => one.item)).toEqual([BUTTER, "Salt: 8 g", "Yeast: 7 g"]);
+    expect(stays.contents[1]!.settles!.not_taken.map((one) => one.what)).not.toContain(BUTTER);
+    // The level above the dig said nothing changed, so the climb ended there.
+    expect(stays.writer).toHaveLength(2);
+  });
+
+  it("the check is asked with row 76 and sees the item, its reason and its point; what it objects to is written again", async () => {
+    const run = await digOn(pathWorld(), { write: refusesButter("P3", [{ item: OIL, rests_on: ["P3"], disputed: false, other: null, replaces: BUTTER }]) });
+    expect(run.checker[0]!.messages[0]!.content).toContain("or is named in not_taken with a point in dig_paths that held up and shows that it no longer belongs");
+    const candidate = JSON.parse(fieldsOf(run.checker[0]!).get("rewrite")!) as PathRewriteDraft;
+    expect(candidate.not_taken![0]).toEqual({ point: "P3", what: BUTTER, why: "It burns at this heat.", path: null });
+    expect(candidate.items![0]).toMatchObject({ item: OIL, replaces: BUTTER });
+    // One it does not allow never reaches a checker as gone: code has put it back.
+    const refused = await digOn(pathWorld(), { write: refusesButter("P4") });
+    const back = JSON.parse(fieldsOf(refused.checker[0]!).get("rewrite")!) as PathRewriteDraft;
+    expect([back.items![0]!.item, back.items![0]!.disputed, back.not_taken!.map((one) => one.what)]).toEqual([BUTTER, true, ["Take the bus"]]);
+  });
+
+  // Fix round 2, the coordinator's ruling of 25 December 2026: whatever found the pair, another wording or amount needs a proof.
+  describe("another wording or amount found by the item's own name or words", () => {
+    const OVEN = "Never leave the oven on overnight";
+    const ANSWERED = { by: "aaaaaaaa-0000-4000-8000-000000000006", polarity: "attack" as const };
+    const holding = (first: string) => { const held = settlesOf([item(first, { rests_on: ["old-1"] }), ...BEFORE.items.slice(1)], BEFORE.not_taken); return { held, world: pathWorld({ settled: settledTextOf(held), settles: held }) }; };
+
+    it.each<readonly [string, string, Readonly<Record<string, unknown>>, boolean, boolean]>([
+      ["with no point", BUTTER, { item: "Butter: 120 g" }, false, false], ["as \"none\", with no point", BUTTER, { item: "Butter: none" }, false, false],
+      ["with no point, saying what it replaces", BUTTER, { item: "Butter: 120 g", replaces: BUTTER }, false, false], ["on a point of the path itself", BUTTER, { item: "Butter: 120 g", rests_on: ["P1"] }, false, false],
+      ["on a point the dig left disputed", BUTTER, { item: "Butter: 120 g", rests_on: ["P4"] }, false, true], ["on a point the dig answered", BUTTER, { item: "Butter: 120 g", rests_on: ["P3"] }, true, false],
+      ["disputed, with another side that is not the old one", BUTTER, { item: "Butter: 120 g", rests_on: ["P4"], disputed: true, other: "200 g" }, false, true],
+      ["turned round on a point the dig left disputed", OVEN, { item: "Leave the oven on overnight", rests_on: ["P4"] }, false, true], ["turned round on a point the dig answered", OVEN, { item: "Leave the oven on overnight", rests_on: ["P3"] }, true, false]
+    ])("%s (%s): asked for once more in the approved words, then the old words stay, on what they rested on; nothing narrowed, and the log says so", async (_name, was, now, answered, disputed) => {
+      const { held, world } = holding(was);
+      const run = await digOn(world, { write: writesInstead(now), ...(answered ? { onQueues: ANSWERED } : {}) });
+      expect(run.vendors.haiku.bodies).toHaveLength(2);
+      expect(run.writer[1]!.messages.at(-1)!.content).toContain(JSON.stringify(`Left out: "${was}".`).slice(1, -1));
+      expect(run.content!.settles!.items).toEqual([{ ...held.items[0]!, disputed }, ...held.items.slice(1)]);
+      expect(run.content!.result).toBe("UNMOVED");
+      for (const seen of [run.checker, run.content]) expect(JSON.stringify(seen)).not.toContain(now.item);
+      expect(eventsOf(run, "PATH_REWRITE_REPLACEMENT_NOT_TAKEN").map((one) => one.detail)).toEqual([{ runId: DIG_A, round: 1, path: "b1", item: 1 }]);
+      expect([eventsOf(run, "PATH_REWRITE_SENT_BACK").length, eventsOf(run, "PATH_REWRITE_ITEM_PUT_BACK").length]).toEqual([1, 0]);
+    });
+
+    it.each<readonly [string, Readonly<Record<string, unknown>>]>([["on a point that held up", { rests_on: ["P3"] }],
+      ["disputed on a point of the dig, the other side being the old amount", { rests_on: ["P4"], disputed: true, other: "180g" }], ["disputed on a point of the dig, the other side being the old item", { rests_on: ["P4"], disputed: true, other: BUTTER }]])(
+      "an amount corrected %s goes through at once, as before", async (_name, over) => {
+        const run = await digOn(pathWorld(), { write: writesInstead({ item: "Butter: 120 g", ...over }) });
+        expect([run.vendors.haiku.bodies.length, itemsOf(run), run.content!.result, eventsOf(run, "PATH_REWRITE_REPLACEMENT_NOT_TAKEN")])
+          .toEqual([1, [["Butter: 120 g", "disputed" in over], ...REST], "NARROWED", []]);
+      });
+
+    it("an amount whose point was forgotten gets its chance: asked once more it names the point, and stands", async () => {
+      const run = await digOn(pathWorld(), { write: (packet, call) => writesInstead({ item: "Butter: 120 g", ...(call === 1 ? {} : { rests_on: ["P3"] }) })(packet, call) });
+      expect([run.vendors.haiku.bodies.length, itemsOf(run), run.content!.result, eventsOf(run, "PATH_REWRITE_REPLACEMENT_NOT_TAKEN")]).toEqual([2, [["Butter: 120 g", false], ...REST], "NARROWED", []]);
+    });
+
+    it("it is the one send-back there is: with an objection left out too, one more call, at the writer's own key; a second copy buys neither again", async () => {
+      const write: Script = (packet) => inTheSameWords(packet, (held) => [{ item: "Butter: 120 g", rests_on: [], disputed: false, other: null }, ...held.slice(1).map((one) => ({ ...one, rests_on: [], replaces: null }))], { not_taken: [] });
+      const first = await digOn(pathWorld(), { write });
+      expect(first.vendors.haiku.requests.map((one) => one.callSiteKey)).toEqual(["PATH_REWRITE:WRITER:1", "PATH_REWRITE:WRITER:1"]);
+      expect(first.vendors.glm.bodies).toHaveLength(1);
+      for (const told of ["leaves out an objection or fix", "leaves out something the path had settled"]) expect(first.writer[1]!.messages.at(-1)!.content).toContain(told);
+      const book = createReplayBook({ calls: recordedCalls(recorded(first.vendors.all)), earlierNodes: [] });
+      const again = await digOn(pathWorld(), { write: () => { throw new Error("bought again"); }, wrap: (gateway) => replayingGateway(book, gateway) });
+      expect([again.vendors.haiku.bodies.length, again.vendors.glm.bodies.length, again.content]).toEqual([0, 0, first.content]);
+    });
+
+    it("what the checker sends back is not asked for a third time: the old words stay in the second writing too", async () => {
+      const run = await digOn(pathWorld(), { write: writesInstead({ item: "Butter: 120 g" }), check: (_packet, call) => (call === 1 ? OBJECTION : SATISFIED) });
+      expect([run.vendors.haiku.bodies.length, run.vendors.glm.bodies.length, itemsOf(run)]).toEqual([3, 2, [[BUTTER, false], ...REST]]);
+    });
+
+    /** Each level above gives the first item as the path below has it (`own`: as it says itself), on the point named, by its place below. */
+    const upWith = (rests: readonly number[], own?: string): Script => (packet, call) => {
+      if (!contractIdOf(packet).includes("climb")) return writesInstead({ item: "Butter: 120 g", rests_on: ["P3"] })(packet, call);
+      const below = digPathsOf(packet)[0]!;
+      return writesInstead({ item: own ?? below.statement.split("\n")[1]!, rests_on: rests.map((at) => below.points[at]!.ref) })(packet, call);
+    };
+    it.each([["no point", []], ["a point that debate answered", [0]]])("above the dug path it follows what the path below now settles, word for word, on %s: all the way up, and nobody is asked twice", async (_name, rests) => {
+      const run = await climbed(upWith(rests), { answered: true });
+      for (const content of run.contents) expect(content!.settles!.items.map((one) => one.item)).toEqual(["Butter: 120 g", "Salt: 8 g", "Yeast: 7 g"]);
+      expect([run.writer.length, run.checker.length, run.logged.filter((one) => one.event === "PATH_REWRITE_REPLACEMENT_NOT_TAKEN")]).toEqual([4, 4, []]);
+    });
+
+    it("another thing the path below now settles follows too, by what it says it replaces; an amount of the level's own does not, and it is not asked again", async () => {
+      const oil = await climbed((packet, call) => writesInstead({ item: OIL, replaces: BUTTER, rests_on: contractIdOf(packet).includes("climb") ? [] : ["P3"] })(packet, call), { answered: true });
+      for (const content of oil.contents) expect(content!.settles!.items.map((one) => one.item)).toEqual([OIL, "Salt: 8 g", "Yeast: 7 g"]);
+      const own = await climbed(upWith([0], "Butter: 90 g"), { answered: true });
+      expect([own.contents[1]!.settles!.items, own.writer.length]).toEqual([BEFORE.items, 2]);
+      expect(own.logged.filter((one) => one.event === "PATH_REWRITE_REPLACEMENT_NOT_TAKEN")).toHaveLength(1);
+    });
+
+    it("what still stands below was moved by nothing there: a neighbour of the same name takes no place above", async () => {
+      const itemsPerPath = settlesOf([item(BUTTER), item("Butter for the tin: 20 g"), item("Salt: 8 g")]);
+      const run = await climbed((packet) => (contractIdOf(packet).includes("climb") ? inTheSameWords(packet, (held) => [{ ...held[1]!, rests_on: [], replaces: BUTTER }, { ...held[2]!, rests_on: [] }])
+        : inTheSameWords(packet, (held) => held.map((one) => (one.item.startsWith("Salt") ? { ...one, item: "Salt: 6 g", rests_on: ["P3"] } : { ...one, rests_on: [] })))), { itemsPerPath, answered: true });
+      expect(run.contents[1]!.settles!.items.map((one) => one.item)).toContain(BUTTER);
+    });
+  });
+
+  // Fix round 3, the coordinator's rulings of 25 December 2026.
+  describe("an open doubt, a mere respelling, and what still stands below", () => {
+    const ANSWERED = { by: "aaaaaaaa-0000-4000-8000-000000000006", polarity: "attack" as const };
+    const [YEAST, OPENED] = ["Yeast: 7 g", { item: BUTTER, disputed: true, other: "200 g" }];
+    /** The items in the words they had, but for the one of that text. */
+    const withItem = (text: string, over: Readonly<Record<string, unknown>>): Script => (packet) =>
+      inTheSameWords(packet, (held) => held.map((one) => ({ ...one, rests_on: [], replaces: null, ...(one.item === text ? over : {}) })));
+
+    it.each<readonly [string, string, Readonly<Record<string, unknown>>, boolean]>([
+      ["dropped with no point", YEAST, { disputed: false, other: null }, false], ["dropped on a point the dig left disputed", YEAST, { disputed: false, other: null, rests_on: ["P4"] }, false],
+      ["dropped on a point the dig answered", YEAST, { disputed: false, other: null, rests_on: ["P3"] }, true], ["dropped, and the item spelled another way", YEAST, { item: "Yeast: 7g", disputed: false, other: null }, false],
+      ["left without its other side", YEAST, { other: null }, false], ["given another other side with no point", YEAST, { other: "6 g" }, false],
+      ["put on a settled item with no point", BUTTER, OPENED, false], ["put on a settled item on a point of the path itself", BUTTER, { ...OPENED, rests_on: ["P1"] }, false]
+    ])("a doubt %s (%s): asked for once more, then the item stays as it was, its doubt too; nothing narrowed, and the log says so", async (_name, was, over, answered) => {
+      const run = await digOn(pathWorld(), { write: withItem(was, over), ...(answered ? { onQueues: ANSWERED } : {}) });
+      expect(run.vendors.haiku.bodies).toHaveLength(2);
+      expect(run.writer[1]!.messages.at(-1)!.content).toContain(JSON.stringify(`Left out: "${was}".`).slice(1, -1));
+      expect([run.content!.settles!.items, run.content!.result]).toEqual([BEFORE.items, "UNMOVED"]);
+      expect(eventsOf(run, "PATH_REWRITE_REPLACEMENT_NOT_TAKEN").map((one) => one.detail)).toEqual([{ runId: DIG_A, round: 1, path: "b1", item: was === BUTTER ? 1 : 3 }]);
+    });
+
+    it.each<readonly [string, string, Readonly<Record<string, unknown>>]>([["settled on a point that held up", YEAST, { disputed: false, other: null, rests_on: ["P3"] }],
+      ["opened on a point the dig left disputed", BUTTER, { ...OPENED, rests_on: ["P4"] }], ["given another other side on a point of the dig", YEAST, { other: "6 g", rests_on: ["P4"] }]])(
+      "a doubt %s goes through at once", async (_name, was, over) => {
+        const run = await digOn(pathWorld(), { write: withItem(was, over) });
+        const { item: text, disputed, other } = { ...BEFORE.items.find((one) => one.item === was)!, ...over };
+        expect([run.vendors.haiku.bodies.length, run.content!.result, eventsOf(run, "PATH_REWRITE_REPLACEMENT_NOT_TAKEN")]).toEqual([1, "NARROWED", []]);
+        expect(run.content!.settles!.items.find((one) => one.item === was)).toMatchObject({ item: text, disputed, other });
+      });
+
+    it("what code itself marked open stays so when the writer gives it back, and is settled again when it gives it as it was; a second writing asks nobody", async () => {
+      for (const [second, disputed] of [[(held: readonly unknown[]) => held, true], [(held: readonly unknown[]) => held.map((one, at) => (at === 0 ? { ...one as object, disputed: false } : one)), false]] as const) {
+        const run = await digOn(pathWorld(), { check: (_packet, call) => (call === 1 ? OBJECTION : SATISFIED), write: (packet) => (packet.messages.some((one) => one.content.includes("winter fall settled"))
+          ? inTheSameWords(packet, () => second([{ item: BUTTER, rests_on: [], disputed: true, other: null, replaces: null }, ...pathOf(packet).items!.slice(1).map((one) => ({ ...one, rests_on: [], replaces: null }))]) as never)
+          : inTheSameWords(packet, (held) => held.slice(1).map((one) => ({ ...one, rests_on: [], replaces: null })))) });
+        expect([run.vendors.haiku.bodies.length, run.vendors.glm.bodies.length, itemsOf(run)]).toEqual([3, 2, [[BUTTER, disputed], ...REST]]);
+      }
+    });
+
+    it.each(["Butter: 180g", "Butter \u2013 180 g", "butter 180 g"])("\"%s\" for \"Butter: 180 g\" is the same item: no second call, its own words stay, and no change is told, whatever point it names", async (now) => {
+      for (const rests_on of [[], ["P3"]]) {
+        const run = await digOn(pathWorld(), { write: writesInstead({ item: now, rests_on }) });
+        expect([run.vendors.haiku.bodies.length, itemsOf(run), run.content!.result]).toEqual([1, [[BUTTER, false], ...REST], "UNMOVED"]);
+        expect(run.content!.settles!.items[0]!.rests_on).toEqual([...(rests_on.length === 0 ? [] : [DIG_NODES.queues]), "old-1"]);
+      }
+    });
+
+    it("a sign alone that a point corrects is a change: the new amount stands at once, on that point, and is told", async () => {
+      const [was, now] = ["Yeast: 7 g", "Yeast: .7 g"];
+      const run = await digOn(pathWorld(), { write: withItem(was, { item: now, rests_on: ["P3"] }) });
+      expect([run.vendors.haiku.bodies.length, itemsOf(run)[2], run.content!.result, eventsOf(run, "PATH_REWRITE_REPLACEMENT_NOT_TAKEN")]).toEqual([1, [now, true], "NARROWED", []]);
+    });
+
+    it("a sign alone that nothing corrects never stands beside the old one, an amount in a currency either", async () => {
+      const settles = settlesOf([item("Budget: $500", { rests_on: ["old-1"] }), ...BEFORE.items.slice(1)], [...BEFORE.not_taken]);
+      const run = await digOn(pathWorld({ settled: settledTextOf(settles), settles }), { write: withItem("Budget: $500", { item: "Budget: \u20ac500" }) });
+      expect([run.vendors.haiku.bodies.length, itemsOf(run), run.content!.result]).toEqual([2, [["Budget: $500", false], ...REST], "UNMOVED"]);
+    });
+
+    /** What the dig writes on its own path, and what each level above does with the items below it. */
+    const levels = (own: Script, above: (packet: PromptPacket, below: readonly string[]) => string): Script => (packet, call) =>
+      (contractIdOf(packet).includes("climb") ? above(packet, digPathsOf(packet)[0]!.statement.split("\n").slice(1)) : own(packet, call));
+
+    it("above the dug path a doubt goes, or comes, as the path below now has it; one that still stands below stays", async () => {
+      const closed = await climbed(levels(withItem(YEAST, { disputed: false, other: null, rests_on: ["P3"] }), (packet) => withItem(YEAST, { disputed: false, other: null })(packet, 1) as string), { answered: true });
+      for (const content of closed.contents) expect(content!.settles!.items[2]).toMatchObject({ item: YEAST, disputed: false, other: null });
+      const opened = await climbed(levels(withItem(BUTTER, { ...OPENED, rests_on: ["P4"] }), (packet) => withItem(BUTTER, OPENED)(packet, 1) as string), { answered: true });
+      for (const content of opened.contents) expect(content!.settles!.items[0]).toMatchObject(OPENED);
+      const own = await climbed(levels(writesInstead({ item: "Butter: 120 g", rests_on: ["P3"] }), (packet) => withItem(YEAST, { disputed: false, other: null })(packet, 1) as string), { answered: true });
+      expect([own.contents[1]!.settles!.items, own.writer.length]).toEqual([BEFORE.items, 2]);
+    });
+
+    it("above the dug path an item that still stands below, but open there, gives its place to nobody", async () => {
+      const run = await climbed(levels((packet) => inTheSameWords(packet, (held) => [{ ...held[0]!, ...OPENED, rests_on: ["P4"] }, { item: "Margarine: 150 g", rests_on: ["P3"], disputed: false, other: null }, ...held.slice(1).map((one) => ({ ...one, rests_on: [] }))]),
+        (packet) => writesInstead({ item: "Margarine: 150 g", replaces: BUTTER })(packet, 1) as string), { answered: true });
+      expect(run.contents[0]!.settles!.items.map((one) => one.item)).toEqual([BUTTER, "Margarine: 150 g", "Salt: 8 g", YEAST]);
+      expect(run.contents[1]!.settles!.items).toEqual(BEFORE.items);
+    });
+  });
+});
+
+describe("a rewrite begun in the first words goes on in them", () => {
+  // Captured on 3efbd52885, before any Task 26d change (fence and canary masked): a dig whose first reply drops two items, and three levels above one.
+  const FIRST_WORDS = { writer: ["76e676fb14394bc019132faf58f4dee44d51babd269e803d6f529452266c6eb0", "a0e7e47f78eebae687b0afa5b19e8a3d712d3e82d0ca597d1658a4fcd2bafd3f"],
+    checker: ["291de0a9ac9b894a075eb2d83df817148b19f05a0235c4281a38a63737e656a2"], content: "ebadf93367b27b0922dd8fc3e2065fe038516c01368cf6db19e81a168b4ef11c" };
+  const FIRST_WORDS_CLIMB = { writer: ["481bbd92b37a5bee0f90384f5b40e7d9d5c30f7c12f35ed58387f4dba4ae7914", ...Array<string>(3).fill("e3bfa067f8f5103ec0872693c7469d0e97d88c8ff8e2a4b8bd9a840c09e117c1")],
+    checker: ["27c6a1c9d93c855295846aab8be6504916fedef74d44044f72e048ff2aeb5f38", ...Array<string>(3).fill("6f87be7cdad77b12e31ce00ff8cf23b84346e6ea4880fc13c47536a45a2bc3c4")],
+    contents: "b6a8decffb2e4fea77204d4f6e113a6b0f957391b575cb010e5a2b7d412fc5b3" };
+  const prints = (packets: readonly PromptPacket[]) => packets.map((packet) => canonicalPromptFingerprint(packet.messages));
+  const printOf = (value: unknown) => canonicalPromptFingerprint([{ role: "user", content: JSON.stringify(value) }]);
+  const dropping: Script = (packet, call) => inTheSameWords(packet, (items) => items.slice(0, call === 1 ? 1 : 3).map((one) => ({ ...one, rests_on: [] })));
+  /** What each vendor was sent and answered, as the run's record gives it back, with the instruction each prompt names. */
+  const callsOf = (run: Awaited<ReturnType<typeof digOn>>) => {
+    const texts = new Map(run.vendors.all.flatMap((one) => one.prompts).map((prompt) => [prompt.attemptId, JSON.stringify(prompt.messages)] as const));
+    return recordedCalls(recorded(run.vendors.all).map((one) => ({ ...one, ...recordedCallWordsOf(one.callSiteKey, texts.get(one.ledgerEntryRef) ?? null) })));
+  };
+  /** A record in which the step's writing was answered in the first words, and nothing that can be handed back. */
+  const begunFirst = async () => { const empty = createReplayBook({ calls: [], earlierNodes: [] });
+    return { ...empty, answeredBy: ((matches) => (matches("PATH_REWRITE:WRITER:1", "path-rewrite.writer.end-game.v1") || matches("PATH_CLIMB:WRITER:1", "path-rewrite.climb-writer.end-game.v1") ? ["ref-haiku"] : [])) as typeof empty.answeredBy }; };
+
+  it("the same bytes, the first rules and the same row; what was answered is not bought again", async () => {
+    const first = await digOn(pathWorld(), { write: dropping, extra: { replayBookOf: begunFirst } });
+    expect({ writer: prints(first.writer), checker: prints(first.checker), content: printOf(first.content) }).toEqual(FIRST_WORDS);
+    // The copy that goes on reads its record: no call, the same row. And stopped before its check, that check alone, in the first words.
+    const calls = callsOf(first);
+    const bought = () => { throw new Error("bought again"); };
+    const whole = await digOn(pathWorld(), { write: bought, extra: { replayBookOf: async () => createReplayBook({ calls, earlierNodes: [] }) } });
+    expect([whole.writer.length, whole.checker.length, whole.content]).toEqual([0, 0, first.content]);
+    const checkLeft = await digOn(pathWorld(), { write: bought, extra: { replayBookOf: async () => createReplayBook({ calls: calls.filter((one) => one.callSiteKey.includes("WRITER")), earlierNodes: [] }) } });
+    expect([checkLeft.writer.length, prints(checkLeft.checker), checkLeft.content]).toEqual([0, FIRST_WORDS.checker, first.content]);
+  });
+
+  it("an amount with no point behind it is taken in them as it was, with no more calls", async () => {
+    const run = await digOn(pathWorld(), { write: (packet) => inTheSameWords(packet, (held) => held.map((one, at) => ({ ...one, ...(at === 0 ? { item: "Butter: 120 g" } : {}), rests_on: [] }))), extra: { replayBookOf: begunFirst } });
+    expect([run.contracts[0], run.writer.length, run.content!.settles!.items[0]!.item]).toEqual(["path-rewrite.writer.end-game.v1", 1, "Butter: 120 g"]);
+    // A doubt that is dropped too.
+    const settled = await digOn(pathWorld(), { write: (packet) => inTheSameWords(packet, (held) => held.map((one) => ({ ...one, disputed: false, other: null, rests_on: [] }))), extra: { replayBookOf: begunFirst } });
+    expect([settled.writer.length, settled.content!.settles!.items.map((one) => one.disputed)]).toEqual([1, [false, false, false]]);
+  });
+
+  it("every level above a dig too, each by its own record", async () => {
+    const run = await climbed((packet) => inTheSameWords(packet, butterTo("170 g")), { replayBookOf: begunFirst });
+    expect({ writer: prints(run.writer), checker: prints(run.checker), contents: printOf(run.contents) }).toEqual(FIRST_WORDS_CLIMB);
+  });
+
+  it("one begun in today's words goes on in today's", async () => {
+    const first = await digOn(pathWorld(), { write: dropping });
+    expect(first.contracts).toEqual([IN_ITEMS[0], ...IN_ITEMS]);
+    const again = await digOn(pathWorld(), { write: () => { throw new Error("bought again"); }, extra: { replayBookOf: async () => createReplayBook({ calls: callsOf(first), earlierNodes: [] }) } });
+    expect([again.writer.length, again.checker.length, again.content]).toEqual([0, 0, first.content]);
   });
 });
 

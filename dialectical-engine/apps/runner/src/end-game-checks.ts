@@ -1,7 +1,7 @@
 import {
   END_GAME_LIMITS, PATH_RESULT_LIMITS, PathIdSchema, endGamePlainTexts, oneLineText, settlesBytesOf, type EndGame, type Notebook, type NotebookEntry, type PathSettles
 } from "@debateai/contract";
-import { withEarlierItemsPutBack, type EarlierItems, type EndGameDraft, type EndGameGapKind, type PathSettlesDraft } from "@debateai/story";
+import { withEarlierItemsPutBack, type EarlierItems, type EndGameDraft, type EndGameGapKind, type ItemsThatMayGo, type PathSettlesDraft } from "@debateai/story";
 import { amountRunsOf } from "./result-amounts.js";
 
 /**
@@ -136,8 +136,58 @@ export function sameNameAndAmounts(one: string, other: string): boolean {
   const [short, long] = [amountWordsOf(one), amountWordsOf(other)].sort((a, b) => a.length - b.length) as [readonly string[], readonly string[]];
   return short.every((word, at) => word === long[at]);
 }
+/** Whether `what`, of a refusal, names a settled item: by its whole text, or by its name with the same amounts. */
+export const namesItem = (what: string, item: string): boolean => itemForm(what) === itemForm(item) || sameNameAndAmounts(what, item);
+/** From how many characters on a text is an item's beginning, and not a few words that happen to begin it. */
+const BEGINNING_LEAST_CHARS = 60;
+/** Whether `what` is the beginning of an item too long for a refusal to say whole (`settlesWhatMaxChars`): as its AI cut it, or as it is stored (`pathSettlesOf`). */
+export const beginsItem = (what: string, item: string): boolean => item.length > PATH_RESULT_LIMITS.settlesWhatMaxChars
+  && itemForm(what).length >= BEGINNING_LEAST_CHARS && itemForm(item).startsWith(itemForm(what));
+/**
+ * Those of `items` a refusal is about: the one whose whole words it says; else those it names (`namesItem`); else, where it begins one too long for a
+ * refusal (`beginsItem`), every one it begins, however short. More than one: it may be about any of them, and names none (`refusesTheItem`).
+ */
+export function itemsNamedBy(what: string, items: readonly string[]): readonly string[] {
+  const whole = items.filter((item) => itemForm(what) === itemForm(item));
+  if (whole.length > 0) return whole;
+  const named = items.filter((item) => namesItem(what, item));
+  if (named.length > 0) return named;
+  return items.some((item) => beginsItem(what, item)) ? items.filter((item) => itemForm(item).startsWith(itemForm(what))) : [];
+}
+/**
+ * Whether `item`, which stands now, is the one a refusal of an earlier dig or reply set aside, come back. By its whole words always; by its name or its
+ * beginning only where it did not stand `before`: one that did is another item, which stood beside it.
+ */
+export const isBackAs = (what: string, item: string, before: readonly string[]): boolean => itemForm(what) === itemForm(item)
+  || ((namesItem(what, item) || beginsItem(what, item)) && !before.some((text) => itemForm(text) === itemForm(item)));
+/** A text's words, a figure parted from its unit: "180g" is "180 g". */
+const partedWordsOf = (text: string): readonly string[] => textWordsOf(text.replace(/(\p{Nd})(?=\p{L})/gu, "$1 "));
+/** Whether two texts are the same words in the same order, whatever signs are among them. That finds a pair, and says nothing of whether it is one item. */
+function hasSameWords(one: string, other: string): boolean {
+  const [words, others] = [partedWordsOf(one), partedWordsOf(other)];
+  return words.length > 0 && words.length === others.length && words.every((word, at) => word === others[at]);
+}
+/** A long dash that parts a name from what follows it, no figure or colon before it: "Butter – 180 g". */
+const DASH_AFTER_NAME = /^([^\p{Nd}:]*\p{L}\)?\s+)[\u2013\u2014](?=\s)/u;
+/**
+ * A text with every sign in it but those that carry no weight (colon, comma, semicolon, full stop, bracket, dash), a figure parted from its unit. One of
+ * those counts too where it may belong to a figure: between two, a point or comma right before one, or a minus before one or before its sign ("- $5").
+ */
+function signedFormOf(text: string): string {
+  const form = itemForm(text.replace(DASH_AFTER_NAME, "$1")).replace(/(\p{Nd})(?=\p{L})/gu, "$1 ");
+  return form.replace(/[:;,.()[\]{}-]/gu, (sign: string, at: number) => {
+    const [before, after] = [form.slice(0, at), form.slice(at + 1)];
+    return (sign === "-" && /^[\s.,\p{S}]*\p{Nd}/u.test(after)) || (/[.,]/u.test(sign) && /^\p{Nd}/u.test(after))
+      || (/\p{Nd}[\s:;,.()[\]{}-]*$/u.test(before) && /^[\s:;,.()[\]{}-]*\p{Nd}/u.test(after)) ? sign : " ";
+  }).replace(/\s+/gu, " ").replace(/ ?([^\p{L}\p{M}\p{N} ]) ?/gu, "$1").trim();
+}
+/**
+ * Whether two texts are the same words and signs in the same order, written a little differently: a space, a colon or dash between name and amount, a
+ * capital. "€500" is not "$500", ".5 g" not "5 g". In doubt they are not: that costs one ask at most, and a correction is never lost.
+ */
+const isRespelt = (one: string, other: string): boolean => textWordsOf(one).length > 0 && signedFormOf(one) === signedFormOf(other);
 const amountWordsOf = (text: string): readonly string[] => {
-  const words = textWordsOf(leadOf(text).rest.replace(/(\p{Nd})(?=\p{L})/gu, "$1 "));
+  const words = partedWordsOf(leadOf(text).rest);
   return words.slice(words.findIndex((word) => /\p{Nd}/u.test(word)));
 };
 
@@ -145,7 +195,7 @@ const amountWordsOf = (text: string): readonly string[] => {
 const SHARED_WORDS_LEAST = 2 / 3;
 /** The words an item is told by: not its figures, nor the word right after one, which is mostly a unit ("180 g", "30 minutes"). */
 function tellingWordsOf(text: string): ReadonlySet<string> {
-  const words = textWordsOf(text.replace(/(\p{Nd})(?=\p{L})/gu, "$1 "));
+  const words = partedWordsOf(text);
   const isFigure = (word: string | undefined): boolean => word !== undefined && /\p{Nd}/u.test(word);
   return new Set(words.filter((word, at) => !isFigure(word) && !isFigure(words[at - 1])));
 }
@@ -157,6 +207,39 @@ function mayBeChanged(before: string, now: string): boolean {
   return sought.size > 0 && [...sought].filter((word) => held.has(word)).length >= sought.size * SHARED_WORDS_LEAST;
 }
 
+/** The figures of a text, each whole, with the word right after it (null: none, or a sign between them), which is mostly its unit. */
+const figuresOf = (text: string): readonly Readonly<{ figure: string; unit: string | null }>[] => {
+  const said = text.normalize("NFKC");
+  return [...said.matchAll(NUMBERS)].map((match) => ({ figure: amountRunsOf(match[0]).join("."),
+    unit: /^[\s\u00B0]*(\p{L}+)/u.exec(said.slice(match.index + match[0].length))?.[1]?.toLowerCase() ?? null }));
+};
+/** A unit cut short is the same one ("min", "minutes"), from three letters on: "m" is not "ml". */
+const sameUnit = (one: string | null, other: string | null): boolean => one === null || other === null || one === other
+  || (Math.min(one.length, other.length) >= 3 && (one.startsWith(other) || other.startsWith(one)));
+/** Whether two texts give the same amounts, in whatever order and words. */
+function sameAmounts(one: string, other: string): boolean {
+  const left = [...figuresOf(other)];
+  return figuresOf(one).every(({ figure, unit }) => {
+    const at = left.findIndex((held) => held.figure === figure && sameUnit(held.unit, unit));
+    if (at !== -1) left.splice(at, 1);
+    return at !== -1;
+  }) && left.length === 0;
+}
+/**
+ * Whether `now` may be `before` said again in other words: the same amounts, the same dispute with the same other side, and no point under it that was
+ * not there. So it is no finding of a dig, and nothing shows that the words say the same either: the earlier ones are kept (`replacementsNotProven`).
+ */
+export const saidAgain = (before: PathItem, now: PathItem): boolean => before.disputed === now.disputed && itemForm(before.other ?? "") === itemForm(now.other ?? "")
+  && now.rests_on.every((id) => before.rests_on.includes(id)) && sameAmounts(before.item, now.item);
+
+/**
+ * What a rewrite's AI may say of the items the path held (`ItemsThatMayGo`), as code judges it: those items, the refs of the dig's points that held up
+ * (`heldUp`: neither left disputed nor answered in the dig), those of the points the dig itself left disputed (`leftDisputed`; none on a level above it),
+ * what the path below a level settles now, one item to a line (`below`, as `settledTextOf` writes it; none on the dug path), and each ref's id.
+ */
+export type ItemsMayGo = Readonly<{ items: readonly PathItem[]; heldUp: ReadonlySet<string>; leftDisputed: ReadonlySet<string>; below: readonly string[];
+  idOf: (ref: string) => string | undefined }>;
+
 /**
  * WHERE EACH ITEM A PATH HELD STANDS IN A LATER REPLY (`EarlierItems.placesIn`), each item of the reply answering for one of them at most. An
  * item is found by its text (`itemForm`), else by its name ("Butter: 170 g" is "Butter: 180 g" changed; "Butter: none" too). One with no amount
@@ -164,29 +247,43 @@ function mayBeChanged(before: string, now: string): boolean {
  * same one changed, only when it rests on a point of the dig (`digRefs`), as a changed item must. NOT_TAKEN: a refusal says the whole item, or
  * its name with the same amounts; a refusal of the bare name, or of another amount, is about something else. Last, when one item alone is still
  * missing and one item alone that is new rests on a point of the dig, the new one is the missing one changed, if it holds most of its words.
- * Anything less sure is null, so that at worst an item stands twice and never goes unnoticed.
+ * Anything less sure is null, so that at worst an item stands twice.
+ *
+ * `mayGo`, for a rewrite whose AI may say why an item goes and what replaces it: right after an item's own text, one is found by the same words in
+ * the same order (`hasSameWords`), then by the item that says it `replaces` it, word for word: at once where that is it (`isTheReplaced`), else after
+ * every item that has its name; and a refusal answers for an item only with a point of the dig that held up, and
+ * only for the one item it names. Which item stands in an earlier one's place is all this says: whether it may is `replacementsNotProven`'s to say.
+ * `refuses`: whether a refusal's words are an item's; a stored one's may be cut.
  */
-export function earlierItemsIn(earlier: readonly Readonly<{ item: string }>[], draft: PathSettlesDraft, digRefs: ReadonlySet<string>): ReturnType<EarlierItems["placesIn"]> {
+export function earlierItemsIn(earlier: readonly Readonly<{ item: string }>[], draft: PathSettlesDraft, digRefs: ReadonlySet<string>,
+  mayGo?: ItemsMayGo, refuses: (what: string, item: string) => boolean = namesItem): ReturnType<EarlierItems["placesIn"]> {
   const places: (number | "NOT_TAKEN" | null)[] = earlier.map(() => null);
   const free = new Set(draft.items.keys());
   const restsOnTheDig = (index: number): boolean => draft.items[index]!.rests_on.some((ref) => digRefs.has(ref));
-  const find = (same: (before: string, now: string) => boolean, may: (index: number) => boolean = () => true): void => {
+  const find = (same: (before: string, now: string) => boolean, may: (index: number, at: number) => boolean = () => true): void => {
     earlier.forEach((one, at) => {
       if (places[at] !== null) return;
-      const found = [...free].find((index) => may(index) && same(one.item, draft.items[index]!.item));
+      const found = [...free].find((index) => may(index, at) && same(one.item, draft.items[index]!.item));
       if (found === undefined) return;
       free.delete(found);
       places[at] = found;
     });
   };
   const by = (form: (text: string) => string | null) => (before: string, now: string): boolean => form(before) !== null && form(before) === form(now);
+  const texts = earlier.map((one) => one.item);
+  const goes = (what: string, point: string, item: string): boolean => (mayGo === undefined ? refuses(what, item) : refusesTheItem(mayGo, texts, { what, point }, item));
   find(by(itemForm));
+  if (mayGo !== undefined) {
+    find(hasSameWords);
+    find(() => true, (index, at) => isTheReplaced(draft, digRefs, mayGo, index, at));
+  }
   find(by(numberedItemNameOf));
   find(by(itemNameOf));
   find((before, now) => (itemOf(before) !== null || itemOf(now) !== null) && by(labelOf)(before, now));
   find(by((text) => itemForm(text).replace(NUMBERS, "#")), restsOnTheDig);
+  if (mayGo !== undefined) find(() => true, (index, at) => saysItReplaces(draft, mayGo, index, at));
   earlier.forEach((one, at) => {
-    if (places[at] === null && draft.not_taken.some((refusal) => itemForm(refusal.what) === itemForm(one.item) || sameNameAndAmounts(refusal.what, one.item))) places[at] = "NOT_TAKEN";
+    if (places[at] === null && draft.not_taken.some((refusal) => goes(refusal.what, refusal.point, one.item))) places[at] = "NOT_TAKEN";
   });
   const missing = places.flatMap((place, at) => (place === null ? [at] : []));
   const changed = [...free].filter(restsOnTheDig);
@@ -194,6 +291,83 @@ export function earlierItemsIn(earlier: readonly Readonly<{ item: string }>[], d
   return Object.freeze(places);
 }
 
+/** Whether a refusal of a reply lets an item go: its point is one of the dig's that held up, and that item is the one it names (`itemsNamedBy`). */
+const refusesTheItem = (mayGo: ItemsMayGo, texts: readonly string[], refusal: Readonly<{ what: string; point: string }>, item: string): boolean =>
+  mayGo.heldUp.has(refusal.point) && (namesItem(refusal.what, item) || beginsItem(refusal.what, item))
+  && itemsNamedBy(refusal.what, texts).every((text) => itemForm(text) === itemForm(item));
+/** Whether a disputed item's other side is the earlier item: its whole text, its name with its amounts, or its amounts alone ("180 g" for "Butter: 180 g"). */
+function givesTheOldItem(other: string, item: string): boolean {
+  if (namesItem(other, item)) return true;
+  const [held, said] = [itemOf(item), partedWordsOf(other)];
+  return held !== null && said.length > 0 && said.length <= amountWordsOf(item).length && sameNameAndAmounts(`${held.name}: ${other}`, item);
+}
+/** Whether an item stands in what the path below a level settles, settled or disputed there. */
+const standsBelow = (below: readonly string[], item: string): boolean =>
+  below.some((line) => itemForm(line) === itemForm(item) || nameForm(line).startsWith(`${nameForm(item)} (`));
+/** Whether the path below a level settles an item now, word for word: as it is said, or disputed there too. */
+const settledBelow = (below: readonly string[], now: Said): boolean =>
+  now.disputed ? standsBelow(below, now.item) : below.some((line) => itemForm(line) === itemForm(now.item));
+/**
+ * Whether an item of a reply may stand in the place of the earlier one at `at` in other words or with another amount, whatever found the two: a point of
+ * the dig that held up stands under it or shows that the earlier one goes; or a point of the dig left it disputed with the earlier one as its other
+ * side; or, on a level above the dig, the path below settles it now and the earlier one stands there no more, settled or disputed: the points a level
+ * is shown are not the dig's.
+ */
+function isProven(draft: PathSettlesDraft, digRefs: ReadonlySet<string>, mayGo: ItemsMayGo, index: number, at: number): boolean {
+  const { rests_on: refs, ...now } = draft.items[index]!;
+  const [texts, before] = [mayGo.items.map((one) => one.item), mayGo.items[at]!];
+  return refs.some((ref) => mayGo.heldUp.has(ref)) || draft.not_taken.some((refusal) => refusesTheItem(mayGo, texts, refusal, before.item))
+    || (now.disputed && refs.some((ref) => digRefs.has(ref)) && now.other !== null && givesTheOldItem(now.other, before.item))
+    || (settledBelow(mayGo.below, now) && !standsBelow(mayGo.below, before.item));
+}
+/** Whether an item of a reply says that it `replaces` this earlier one, word for word. That finds the pair, and proves nothing. */
+const saysItReplaces = (draft: PathSettlesDraft, mayGo: ItemsMayGo, index: number, at: number): boolean => {
+  const [replaces, before] = [draft.items[index]!.replaces, mayGo.items[at]];
+  return before !== undefined && typeof replaces === "string" && itemForm(replaces) === itemForm(before.item);
+};
+/** Whether such an item is that earlier one before its name is looked at: proven, or it may say the same in other words (`saidAgain`). */
+function isTheReplaced(draft: PathSettlesDraft, digRefs: ReadonlySet<string>, mayGo: ItemsMayGo, index: number, at: number): boolean {
+  const { rests_on: refs, ...now } = draft.items[index]!;
+  return saysItReplaces(draft, mayGo, index, at)
+    && (isProven(draft, digRefs, mayGo, index, at) || saidAgain(mayGo.items[at]!, { ...now, rests_on: refs.map((ref) => mayGo.idOf(ref) ?? ref) }));
+}
+/** An item with its doubt, as `settledTextOf` writes it. */
+const lineOf = (one: Said): string => (one.disputed ? `${one.item} (${one.other ?? "?"})` : one.item);
+/**
+ * Whether the same item may stand with another doubt than it had (`stays`): dropped, put on it, or with another other side. A point of the dig that held
+ * up stands under it; or it is left disputed on a point of the dig; or, on a level above the dig, the path below has it so now and no more as it was.
+ */
+const isDoubtProven = (now: Said, refs: readonly string[], stays: Said, digRefs: ReadonlySet<string>, { heldUp, below }: ItemsMayGo): boolean =>
+  refs.some((ref) => heldUp.has(ref)) || (now.disputed && refs.some((ref) => digRefs.has(ref)))
+  || (!below.some((line) => itemForm(line) === itemForm(lineOf(stays)))
+    && (below.some((line) => itemForm(line) === itemForm(lineOf(now))) || (now.other === null && settledBelow(below, now))));
+/**
+ * The items of a reply that stand in an earlier one's place in other words, with another amount or with another doubt and prove nothing (`isProven`,
+ * `isDoubtProven`): `place` in the reply, `at` among the earlier ones, and that one as it stays (`own`): in its own words, on no point here (what it
+ * rested on is given back when it is stored), and disputed where all the dig has under the new words is a point it left disputed. `respelt`: it is the
+ * same item in the same words, written a little differently (`isRespelt`), on the points the reply names. `prior`: the reply this one revises, as code
+ * kept it: what code marked disputed there (the mark: no other side, no point) may stay so.
+ */
+export function replacementsNotProven(draft: PathSettlesDraft, digRefs: ReadonlySet<string>, mayGo: ItemsMayGo, prior: PathSettlesDraft | null = null): ReturnType<ItemsThatMayGo["notProven"]> {
+  return Object.freeze(earlierItemsIn(mayGo.items, draft, digRefs, mayGo).flatMap((place, at): ReturnType<ItemsThatMayGo["notProven"]> => {
+    if (typeof place !== "number") return [];
+    const { item, disputed, other } = mayGo.items[at]!;
+    const { rests_on: refs, ...now } = draft.items[place]!;
+    const sameText = itemForm(now.item) === itemForm(item);
+    const isMark = (one: PathSettlesDraft["items"][number]): boolean => !disputed && itemForm(one.item) === itemForm(item) && one.disputed && one.other === null && one.rests_on.length === 0;
+    const marked = prior?.items.some(isMark) === true;
+    const sameOther = now.disputed === disputed && itemForm(now.other ?? "") === itemForm(other ?? "");
+    if (sameText && (sameOther || (marked && isMark(draft.items[place]!)))) return [];
+    if ((sameText || isRespelt(now.item, item)) && now.disputed === disputed && (sameOther || (now.other !== null && other !== null && isRespelt(now.other, other)))) {
+      return [{ place, at, own: { item, rests_on: refs, disputed, other }, respelt: true }];
+    }
+    if (sameText || isRespelt(now.item, item) ? isDoubtProven(now, refs, { item, disputed, other }, digRefs, mayGo) : isProven(draft, digRefs, mayGo, place, at)) return [];
+    const marks = !disputed && (marked || refs.some((ref) => mayGo.leftDisputed.has(ref)));
+    return [{ place, at, own: { item, rests_on: [], ...(marks ? { disputed: true, other: null } : { disputed, other }) } }];
+  }));
+}
+
+type Said = Pick<PathItem, "item" | "disputed" | "other">;
 type PathItem = PathSettles["items"][number];
 /** What a version's `remove_texts` name that takes an item away, or the reason one went. */
 const ITEM_OR_REASON = /^(?:items\/\d+\/item|not_taken\/\d+\/(?:what|why))$/u;
@@ -202,24 +376,30 @@ const draftOf = (settles: PathSettles): PathSettlesDraft => ({ ...settles, not_t
 /**
  * A PATH'S ITEMS ONCE THE DIGGER'S VERSION TOOK A TEXT OUT: every item of `earlier` (the page's, from before the dig) still stands there. `row`: what
  * the judged row settles; `removed`: the texts the version takes out; `refused`: whether an earlier item's own words are ones the check refused, which
- * never come back; `digPoints`: the ids of the dig's own points, as the stored items name them.
+ * never come back; `digPoints`: the ids of the dig's own points, as the stored items name them; `edited`: the row's texts an earlier version changed.
+ * An item that stands nowhere in the judged row, and whose reason it may not name (`replaces` is stored nowhere), stays gone, since the dig took it
+ * out; unless the version takes out a new item or a reason, which may be the one it went for, or an earlier version changed the words of a new
+ * item, which may be the old one.
  *  - `before`: for the place of an item taken out, the earlier item that stood there, changed or not (`earlierItemsIn`); null where there is none.
  *  - `whole`: the row's items with the version applied (`applyDigVersion`, given `before`), and each earlier item that stands nowhere in them put back
  *    as it was, right after the one it followed: the digger's own words may have taken its place before, or its reason for going was refused. `back`: how
  *    many; `left`: how many could not (refused, or no room); `gone`: the places taken out where nothing stands now; `placeOf`: where an item went.
- * An item whose words the version itself changes stands where it stood. One changed so far in an earlier version that nothing tells it any more may
- * stand twice, never go unnoticed.
+ * An item whose words the version itself changes stands where it stood. Where it may be either, an item may stand twice, never go unnoticed.
  */
-export function itemsOfAVersion({ earlier, row, removed, refused, digPoints }: Readonly<{ earlier: readonly PathItem[]; row: PathSettles; removed: readonly string[];
-  refused: (one: PathItem) => boolean; digPoints: ReadonlySet<string> }>) {
+export function itemsOfAVersion({ earlier, row, removed, refused, digPoints, edited }: Readonly<{ earlier: readonly PathItem[]; row: PathSettles; removed: readonly string[];
+  refused: (one: PathItem) => boolean; digPoints: ReadonlySet<string>; edited: readonly string[] }>) {
   const out = new Set(removed.filter((pointer) => ITEM_OR_REASON.test(pointer)));
   const isOut = (place: number): boolean => out.has(`items/${String(place)}/item`);
-  const places = earlierItemsIn(earlier, draftOf({ ...row, not_taken: row.not_taken.filter((_, at) => !out.has(`not_taken/${String(at)}/what`) && !out.has(`not_taken/${String(at)}/why`)) }), digPoints);
+  const found = earlierItemsIn(earlier, draftOf({ ...row, not_taken: row.not_taken.filter((_, at) => !out.has(`not_taken/${String(at)}/what`) && !out.has(`not_taken/${String(at)}/why`)) }), digPoints,
+    undefined, (what, item) => namesItem(what, item) || beginsItem(what, item));
+  const mayBeBack = [...out].some((pointer) => pointer.startsWith("not_taken/"))
+    || row.items.some((_, place) => !found.includes(place) && (isOut(place) || edited.includes(`items/${String(place)}/item`)));
+  const places = found.map((place) => (place === null && !mayBeBack ? "NOT_TAKEN" as const : place));
   const stoodAt = (place: number): PathItem | null => earlier[places.indexOf(place)] ?? null;
   const goesBack = (one: PathItem | null): one is PathItem => one !== null && !refused(one);
   // With no item left a path says nothing in items any more, its reasons included: so the first that stands nowhere takes the first place.
   const firstOut = row.items.every((_, place) => isOut(place) && !goesBack(stoodAt(place))) && row.items.length > 0
-    ? earlier.find((one, at) => places[at] === null && goesBack(one)) ?? null : null;
+    ? earlier.find((one, at) => found[at] === null && goesBack(one)) ?? null : null;
   const before = (place: number): PathItem | null => {
     const one = place === 0 && firstOut !== null ? firstOut : stoodAt(place);
     return goesBack(one) ? one : null;

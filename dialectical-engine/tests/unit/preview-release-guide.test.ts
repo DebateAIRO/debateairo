@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { whatTheCheckReads } from '../support/legalText.js';
 import { languagesOwed, PAGE_SENTENCES_OLDER_THAN_THEIR_ENGLISH } from '../support/pageSentencesOlderThanEnglish.js';
-import { LEFTOVER_SEALED_CONTRACTS } from '@debateai/story';
+import { LEFTOVER_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_V2_SEALED_CONTRACTS } from '@debateai/story';
 import { ENGINE_SEALED_CONTRACT_IDS, engineContractHash } from '../../apps/runner/src/engine-contracts.js';
 
 const read = (path: string) => readFileSync(resolve(import.meta.dirname, '../..', path), 'utf8');
@@ -4268,7 +4268,8 @@ describe('the end game in the guide: the way back, what people and the team see'
       i: ['Upload the repairs of 24 December whole, never one of their branches alone.'],
       j: ['before any upload that sends it, the privacy policy, the Terms and the providers page must say that they get "a line saying what that is"', 'in English in 33 of the languages'],
       k: ['Stage 2 of the end game goes up only when each line below is true.', 'This is stage 2 with its second wave, and the owner\'s yes for the upload names it. A yes given for its first part (`33cc8d2e17`), where nothing left open was argued, does not cover it.', '*Its seal goes up in the same upload.*',
-        'Stage 2 adds 45 instructions to it, so 214 are sealed in all.', 'The last two are for what a thorough debate leaves open.',
+        'Stage 2 adds 49 instructions to it, so 218 are sealed in all.', 'Two of them are for what a thorough debate leaves open.',
+        'The last four are for a dig that proves an item of a path wrong: the AI may say why the item goes, and what replaces it.',
         'it is red when any sealed text, name or order changes. Run it on the commit that is uploaded. Red: do not upload, ask.',
         '*The release that serves before it is a stage 1 that holds both repairs of point (i):*', '*The estimate of the daily pots and the settings check count the reading of complete examples.* Built for every new debate and every new dig, for a dig that waits in line, and for what the site holds while a dig runs.',
           'Both count it for a new debate that asks for a thing, and for a new dig into a debate that has such an answer.',
@@ -4350,12 +4351,12 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(existsSync(join(ROOT, 'migrations/0302_public_open_point_dig.sql'))).toBe(true);
     expect(stopPoint('k')).toContain('`tests/unit/engine-contract-hash.test.ts`');
     expect(existsSync(join(ROOT, 'tests/unit/engine-contract-hash.test.ts'))).toBe(true);
-    // The seal the guide names is the code's own, and the two for leftovers are its last.
+    // The seal the guide names is the code's own; its last are the two for leftovers, then the four in which an item may go.
     expect(flat(guide)).toContain(`**Stage 2 of the end game moves the engine seal again.** A register version for this code carries \`engineContractHash\` \`${engineContractHash()}\` `
-      + `(was \`64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e\` in stage 1, and \`28d0b1cbd6a83ede052ea3de874f9a9714379e97cfaa3e98167476a3031798bd\` in stage 2 before the last two): 45 instructions of stage 2 are sealed after the 169 before them, 214 in all. `
+      + `(was \`64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e\` in stage 1, \`28d0b1cbd6a83ede052ea3de874f9a9714379e97cfaa3e98167476a3031798bd\` in stage 2 before the last six, and \`de91e3b3acb225780cc13ab999c7c32d19a443d93e4ddfb5f44a32c09b005699\` before the last four): 49 instructions of stage 2 are sealed after the 169 before them, 218 in all. `
       + 'The settings of this upload must be made from the sealed code: a runner with settings from older code refuses to start (`ENGINE_CONTRACT_HASH_MISMATCH`).');
-    expect(ENGINE_SEALED_CONTRACT_IDS).toHaveLength(214);
-    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-2), 'the leftovers are not sealed any more: correct point (k)').toEqual(LEFTOVER_SEALED_CONTRACTS.map(contract => contract.contractId));
+    expect(ENGINE_SEALED_CONTRACT_IDS).toHaveLength(218);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-6), 'the last six are others now: correct point (k)').toEqual([...LEFTOVER_SEALED_CONTRACTS, ...PATH_REWRITE_END_GAME_V2_SEALED_CONTRACTS].map(contract => contract.contractId));
     for (const file of ['apps/api/src/preview-budget-estimate.ts', 'apps/api/src/settings-check.ts']) expect(read(file), `${file} does not count the examples any more: correct point (k)`).toMatch(/digReadsOwnExamples: true/u);
     expect(read('apps/api/src/index.ts'), 'a new dig is admitted without its examples: correct point (k)').toContain('digReadsOwnExamples: true');
     expect(read('apps/api/src/waiting-for-ais.ts'), 'a dig that waits is looked at without its examples: correct point (k)').toContain('previewDigMayReadOwnExamples(receipt) ? { digReadsOwnExamples: true as const }');

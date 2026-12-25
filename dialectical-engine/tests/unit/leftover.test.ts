@@ -102,11 +102,11 @@ describe("the words of the two calls", () => {
     expect([MEMBER_MAX_CHARS, MEMBER_MAX_CHARS + 1].map((length) => LeftoverReplyReplySchema.safeParse(members(length)).success)).toEqual([true, false]);
   });
 
-  it("stand in a frozen list of their own, the last two of the engine's seal", () => {
+  it("stand in a frozen list of their own, the two of the engine's seal right before the four in which an item may go", () => {
     for (const held of [LEFTOVER_SEALED_CONTRACTS, ...LEFTOVER_SEALED_CONTRACTS]) expect(Object.isFrozen(held)).toBe(true);
     const sealed = new Set(engineSealedContracts().map((contract) => contract.contractId));
-    expect(engineSealedContracts().slice(-2)).toEqual(LEFTOVER_SEALED_CONTRACTS);
-    expect([sealed.size, engineContractHash()]).toEqual([214, "de91e3b3acb225780cc13ab999c7c32d19a443d93e4ddfb5f44a32c09b005699"]);
+    expect(engineSealedContracts().slice(-6, -4)).toEqual(LEFTOVER_SEALED_CONTRACTS);
+    expect([sealed.size, engineContractHash()]).toEqual([218, "446db6ac43408c843fabb7a2b91088bd56a9bee329032eab64a5a50118b043d2"]);
   });
 });
 

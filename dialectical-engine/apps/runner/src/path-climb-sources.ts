@@ -13,7 +13,7 @@ import type { PathTextAfter } from "./path-change.js";
 import { pathDigFindsOf } from "./path-dig-finds.js";
 import { ownPageLineOf, ownPageRowsOf } from "./own-page-rows.js";
 import type { AddedPath, MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
-import { childStatementOf } from "./path-rewrite-material.js";
+import { childStatementOf, isCardPlace } from "./path-rewrite-material.js";
 import { postgresPathRewriteSources, storedDigPathsOf } from "./path-rewrite-sources.js";
 import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
 import { readDebateWebPacks } from "./web-packs.js";
@@ -137,9 +137,9 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
     const place = path.viewpoints.map((viewpoint) => own.picks.find((pick) => pick.pickNo === viewpoint.pickNo)?.place)
       .find((candidate): candidate is string => candidate !== undefined && candidate.startsWith("more-"));
     const ask = await runs.readStoredAsk(runId);
-    // The card under the main question the dig was started from (what would change the answer, an objection, a left-out path): its
-    // first pick on one, whose words are the card's.
-    const card = own.picks.find((pick) => pick.place === "w" || /^o:(?:0|[1-9][0-9]*)$/u.test(pick.place) || pick.place.startsWith("more-"));
+    // The card under the main question the dig was started from (what would change the answer, an objection, a left-out path, an open
+    // point of the answer): its first pick on one, whose words are the card's.
+    const card = own.picks.find((pick) => isCardPlace(pick.place));
     return Object.freeze({ rootRunId: next.root_run_id, positionRef: place ?? `${path.pathId}@${runId.toLowerCase()}`, free: ask?.planTier === "free",
       ...(card === undefined ? {} : { card: Object.freeze({ place: card.place, text: card.text }) }) });
   };

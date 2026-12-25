@@ -20,7 +20,7 @@ import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 // The end game, stage 2: its seven sealed lists, one block at the end of the seal.
 import { ANSWER_JUDGE_SEALED_CONTRACTS, ANSWER_LEG_SEALED_CONTRACTS, WEB_EXAMPLE_READER_SEALED_CONTRACTS } from "@debateai/judgement";
 import { PATH_GAP_END_GAME_SEALED_CONTRACTS } from "@debateai/map";
-import { END_GAME_WRITING_SEALED_CONTRACTS, LEFTOVER_SEALED_CONTRACTS, PATH_OUTCOME_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_SEALED_CONTRACTS } from "@debateai/story";
+import { END_GAME_WRITING_SEALED_CONTRACTS, LEFTOVER_SEALED_CONTRACTS, PATH_OUTCOME_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_V2_SEALED_CONTRACTS } from "@debateai/story";
 
 const Q = "Should the town build a second pier before next summer?";
 const EN = { code: "en", name: "English" };
@@ -50,9 +50,9 @@ describe("the three drafted contracts", () => {
       ...[...START_LIST_RESULT_SEALED_CONTRACTS, ...RESULT_LEG_SEALED_CONTRACTS, ...WEB_RESULT_SEALED_CONTRACTS, ...PATH_OUTCOME_RESULT_SEALED_CONTRACTS].map((contract) => contract.contractId),
       // The end game's twelve (stage 1).
       ...END_GAME_SEALED_CONTRACTS.map((contract) => contract.contractId),
-      // The end game, stage 2: its forty-five, last.
+      // The end game, stage 2: its forty-nine, last.
       ...[...ANSWER_LEG_SEALED_CONTRACTS, ...ANSWER_JUDGE_SEALED_CONTRACTS, ...PATH_GAP_END_GAME_SEALED_CONTRACTS, ...PATH_OUTCOME_END_GAME_SEALED_CONTRACTS,
-        ...PATH_REWRITE_END_GAME_SEALED_CONTRACTS, ...WEB_EXAMPLE_READER_SEALED_CONTRACTS, ...END_GAME_WRITING_SEALED_CONTRACTS, ...LEFTOVER_SEALED_CONTRACTS].map((contract) => contract.contractId)];
+        ...PATH_REWRITE_END_GAME_SEALED_CONTRACTS, ...WEB_EXAMPLE_READER_SEALED_CONTRACTS, ...END_GAME_WRITING_SEALED_CONTRACTS, ...LEFTOVER_SEALED_CONTRACTS, ...PATH_REWRITE_END_GAME_V2_SEALED_CONTRACTS].map((contract) => contract.contractId)];
     expect(sealed.slice(-after.length - 3, -after.length)).toEqual(PANEL_PATH_SEALED_CONTRACTS.map((contract) => contract.contractId));
     expect(sealed.slice(-after.length)).toEqual(after);
     for (const contract of PANEL_PATH_SEALED_CONTRACTS) {

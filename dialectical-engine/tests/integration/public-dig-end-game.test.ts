@@ -25,7 +25,7 @@ import {
 import type { PromptPacket } from "@debateai/providers";
 import { readPromptFrame } from "@debateai/providers";
 import { createPostgresProviderGateway } from "@debateai/runner";
-import { PostgresOwnPageReader, ServeRepository, climbedTextKey } from "@debateai/serve";
+import { PostgresOwnPageReader, ServeRepository, climbedTextKey, publicOpenPointPlaceOf } from "@debateai/serve";
 import { PostgresDataExportSource } from "@debateai/db";
 import { StoryRepository, endGameText, type StoryWriteInput } from "@debateai/story";
 import { WorkItemRepository } from "@debateai/battery";
@@ -97,6 +97,9 @@ const PRIVATE_POINT = "PRIVATE-POINT: my own oven runs cold";
 const PRIVATE_FIND = "PRIVATE-DIG: the malt trick keeps it soft";
 const GAME = publicEndGame();
 const HEALTH = publicEndGame({ harm: true });
+/** A point the page's answer leaves open that belongs to no path, by its place on the page: its own words' name. */
+const POINT_TEXT = GAME.open[1]!.text;
+const POINT_PLACE = publicOpenPointPlaceOf(POINT_TEXT);
 /** Text of the recipe that is in no plain text of it: staff's page never shows it. */
 const HIDDEN = ["Two paths weigh the crumb differently.", "https://bakery.example/panettone", "A panettone recipe I can bake at home"];
 
@@ -232,7 +235,7 @@ const [WRITE, CHECK] = ["end-game.write.after-dig.v2", "end-game.check.v1"] as c
 /** The checker of a dig's own rewrite, and the writer and checker of the level above it. */
 const [OWN_CHECK, LEVEL_WRITE, LEVEL_CHECK] = ["path-rewrite.checker.v4", "path-rewrite.climb-writer.v1", "path-rewrite.checker.v3"] as const;
 /** The writers of a rewrite in items: of the path a marked dig was dug from, and of the level above it; and the writer of one in text only. */
-const [ITEMS_WRITE, LEVEL_ITEMS_WRITE, TEXT_WRITE] = ["path-rewrite.writer.end-game.v1", "path-rewrite.climb-writer.end-game.v1", "path-rewrite.writer.v5"] as const;
+const [ITEMS_WRITE, LEVEL_ITEMS_WRITE, TEXT_WRITE] = ["path-rewrite.writer.end-game.v2", "path-rewrite.climb-writer.end-game.v2", "path-rewrite.writer.v5"] as const;
 /** The ask contract of a dig in a debate with an end game, as Start marks it. */
 const MARKED = { audience: "story-test", dig_run: true, dig_end_game: { version: null, ref: null } } as const;
 /** What each dig's own rewrite says of its two paths (tests/support/path-rewrite-world.ts). */
@@ -449,7 +452,10 @@ async function visitorStarts(debate: Debate, place: Place = {}, digger?: StoryEn
   const admitted = place.pageUnread === true ? { pageAtAdmission: { page: await page(debate), mark: (await marks.readPageMark(debate.ref))! },
     readPageMark: (ref: string) => marks.readPageMark(ref), pause: async () => undefined } : {};
   const said: string[] = [];
-  expect(await joinPublicDigAtStart({ ownerRef: who.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api),
+  const tree = new PostgresPublicTreeRepository(api);
+  // Stage 2, Task 31e: the hold of a card takes no open point yet (Task 31d), so a dig on one joins without it, by the join every dig on a path has.
+  if (place.card === POINT_PLACE) tree.joinCards = async ({ positionRefs, ...joining }) => await tree.join({ ...joining, positionRef: positionRefs[0]! });
+  expect(await joinPublicDigAtStart({ ownerRef: who.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree, contributions: new PostgresPublicDebateRepository(api),
     ...admitted, ...(place.nothingTyped === true ? { startDecision: { picks: [], nothingTyped: true } } : {}), readPublicPageForDig: async (ref) => {
       if (place.pageUnread === true) throw new Error("not read");
       const read = await application().readPublicPageForDig(ref);
@@ -633,6 +639,26 @@ describe("a visitor's dig writes the whole answer again", () => {
     expect(await spentOf(run, "ANSWER_UPDATE")).toBeGreaterThan(0);
     expect(await callsOf(debate.root, "ANSWER_UPDATE")).toBe(0);
     expect(who.ownerRef).not.toBe(debate.author.ownerRef);
+  }, 300_000);
+
+  // Stage 2, Task 31e. The server does not start such a dig yet (Task 31d): the runner is given one directly (`visitorStarts`), its card in the page's own words.
+  it("a dig from a point the answer left open: the writer and the check of its new path are told so, and no AI reads that a path was left out", async () => {
+    const debate = await published();
+    const by = world({ title: "The point's panettone" });
+    const { run } = await visitorDig(debate, by, { card: POINT_PLACE });
+    expect(await versionsOf(debate)).toEqual([expect.objectContaining({ trigger_run_id: run, outcome: "READY", failure_code: null })]);
+    const told = by.sent.filter((packet) => contractOf(packet).startsWith("path-rewrite.")).map((packet) => fieldsOf(packet).get("dug"));
+    // The page's words, whatever the dig was sent with.
+    expect(told).toEqual(Array(2).fill(JSON.stringify({ kind: "a point the answer left open", text: POINT_TEXT })));
+    const read = JSON.stringify(by.sent);
+    expect(read).not.toContain("left out before the debate started");
+    expect(read).not.toContain(PRIVATE_POINT);
+    expect((await page(debate)).contributions).toEqual([expect.objectContaining({ position_ref: `added:${POINT_PLACE}`, added_path: true })]);
+    // The next dig, on the path that dug point added, is one on a whole path, as on any other.
+    const next = world({ title: "Dug again" });
+    await visitorDig(debate, next, { under: { run: debate.root, position: `added:${POINT_PLACE}` } });
+    expect(next.sent.filter((packet) => contractOf(packet).startsWith("path-rewrite.")).map((packet) => (JSON.parse(fieldsOf(packet).get("dug")!) as { kind: string }).kind)).toEqual(["a whole path", "a whole path"]);
+    expect(JSON.stringify(next.sent)).not.toContain("left out before the debate started");
   }, 300_000);
 
   // Stage 2, Task 34: no AI of the end game is sent such a line, so the page's check is the one that reads it before anybody else does.
@@ -1089,7 +1115,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     const debate = await published();
     const one = world({ title: "With yeast", items: adds("Yeast: 7 g") });
     const { run } = await visitorDig(debate, one, { marked: true, free: true });
-    expect([itemsGiven(one), rewritesOf(one).map(contractOf)]).toEqual([[[BUTTER]], [ITEMS_WRITE, "path-rewrite.checker.end-game.v1"]]);
+    expect([itemsGiven(one), rewritesOf(one).map(contractOf)]).toEqual([[[BUTTER]], [ITEMS_WRITE, "path-rewrite.checker.end-game.v2"]]);
     // The one check read the items with the path's own words.
     expect(one.sent.filter((packet) => contractOf(packet) === "public.dig-check.v1").map((packet) => packet.messages.at(-1)!.content).join()).toContain("items/1/item");
     const bought = one.sent.length;
@@ -1446,7 +1472,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
       // The answer is written once the page has the level above.
       await sweeps(by);
       const asked = by.sent.map(contractOf);
-      for (const contract of [ITEMS_WRITE, "path-rewrite.checker.end-game.v1", WRITE, CHECK, ...(below ? [LEVEL_ITEMS_WRITE, "path-rewrite.climb-checker.end-game.v1"] : [])]) expect(asked, contract).toContain(contract);
+      for (const contract of [ITEMS_WRITE, "path-rewrite.checker.end-game.v2", WRITE, CHECK, ...(below ? [LEVEL_ITEMS_WRITE, "path-rewrite.climb-checker.end-game.v2"] : [])]) expect(asked, contract).toContain(contract);
       for (const packet of by.sent) expect(JSON.stringify(packet), contractOf(packet)).not.toContain("UNREADWORD");
     }, 120_000);
 

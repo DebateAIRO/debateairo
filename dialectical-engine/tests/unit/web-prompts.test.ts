@@ -62,7 +62,7 @@ import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 // The end game, stage 2: its seven sealed lists, one block at the end of the seal.
 import { ANSWER_JUDGE_SEALED_CONTRACTS, ANSWER_LEG_SEALED_CONTRACTS, WEB_EXAMPLE_READER_SEALED_CONTRACTS } from "@debateai/judgement";
 import { PATH_GAP_END_GAME_SEALED_CONTRACTS } from "@debateai/map";
-import { END_GAME_WRITING_SEALED_CONTRACTS, LEFTOVER_SEALED_CONTRACTS, PATH_OUTCOME_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_SEALED_CONTRACTS } from "@debateai/story";
+import { END_GAME_WRITING_SEALED_CONTRACTS, LEFTOVER_SEALED_CONTRACTS, PATH_OUTCOME_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_V2_SEALED_CONTRACTS } from "@debateai/story";
 import { EVALUATOR_SOURCES_SEALED_CONTRACTS } from "../../apps/runner/src/answer-checker-sources.js";
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -430,9 +430,9 @@ describe("the seals", () => {
       ...START_LIST_RESULT_SEALED_CONTRACTS, ...RESULT_LEG_SEALED_CONTRACTS, ...WEB_RESULT_SEALED_CONTRACTS, ...PATH_OUTCOME_RESULT_SEALED_CONTRACTS,
       // The end game, stage 1: its twelve.
       ...END_GAME_SEALED_CONTRACTS,
-      // The end game, stage 2: its forty-five, last.
+      // The end game, stage 2: its forty-nine, last.
       ...ANSWER_LEG_SEALED_CONTRACTS, ...ANSWER_JUDGE_SEALED_CONTRACTS, ...PATH_GAP_END_GAME_SEALED_CONTRACTS, ...PATH_OUTCOME_END_GAME_SEALED_CONTRACTS,
-      ...PATH_REWRITE_END_GAME_SEALED_CONTRACTS, ...WEB_EXAMPLE_READER_SEALED_CONTRACTS, ...END_GAME_WRITING_SEALED_CONTRACTS, ...LEFTOVER_SEALED_CONTRACTS
+      ...PATH_REWRITE_END_GAME_SEALED_CONTRACTS, ...WEB_EXAMPLE_READER_SEALED_CONTRACTS, ...END_GAME_WRITING_SEALED_CONTRACTS, ...LEFTOVER_SEALED_CONTRACTS, ...PATH_REWRITE_END_GAME_V2_SEALED_CONTRACTS
     ];
     const sealed = engineSealedContracts();
     expect(sealed.slice(-appended.length)).toEqual(appended);
@@ -508,7 +508,8 @@ describe("the seals", () => {
       "path-rewrite.writer.end-game.v1", "path-rewrite.checker.end-game.v1", "path-rewrite.climb-writer.end-game.v1", "path-rewrite.climb-checker.end-game.v1",
       "web.read-all.result.v2", "web.read-top.result.v2",
       "end-game.write.v2", "end-game.write.after-dig.v2", "end-game.repair.v2", "end-game.repair.after-dig.v2",
-      "leftover.attack.v1", "leftover.reply.v1"
+      "leftover.attack.v1", "leftover.reply.v1",
+      "path-rewrite.writer.end-game.v2", "path-rewrite.checker.end-game.v2", "path-rewrite.climb-writer.end-game.v2", "path-rewrite.climb-checker.end-game.v2"
     ]);
     expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(ENGINE_SEALED_CONTRACT_IDS.length);
     // The review is sealed with its edge count at zero, as the judge seal seals the review.

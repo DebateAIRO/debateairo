@@ -18,8 +18,9 @@ import { closingRandomBytes, type InvestigationCloseInput } from "./investigatio
 import { investigationReportGuard, thisDigReserveBytes, withThisDig } from "./investigation-dossier.js";
 import { fitDossierToTokenLine, fitRewriteToTokenLine } from "./token-line.js";
 import {
-  dugPointOf, endGameOf, pathRewriteGuard, settlesOfRewrite, type PathRewriteDigPath, type PathRewriteParentPath, type PathRewritePick
+  cardKindWordsOf, dugPointOf, endGameOf, pathRewriteGuard, settlesOfRewrite, type PathRewriteDigPath, type PathRewriteParentPath, type PathRewritePick
 } from "./path-rewrite-material.js";
+import { itemsMayGoIn } from "./run-words.js";
 import {
   basisOf, contentOf, lineageRecord, owedSuggestionsOf, pathLineFrontOf, sourcedPointIdsOf, type PathLineBase, type PathRewriteContent, type PathRewriteDig,
   type PathRewriteInFlight, type PathRewriteRoles, type PathRewriteSources, type StepLease
@@ -829,7 +830,12 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     // from, says what it settled and left open. A climb's level above is no dig: v3, its material as before.
     const own = level.cause === null;
     const digPaths = level.round?.digPaths ?? child.digPaths;
-    const inItems = endGameOf(level.dig, parent);
+    // A round of a re-opened dig (0250) is written from another version: no earlier attempt's calls are its own.
+    const earlierAttempts = level.round !== undefined ? [] : attemptNumbers(levelAttempt - 1, settings.stepAttemptsMost).filter((other) => other < levelAttempt)
+      .map((other) => pathClimbSubjectOf(pathUpdateIdOf(runId, level.step, other)));
+    // Read before the material: its record says in which words the level began.
+    const { subject, book } = await tryOf(ports, runId, pathClimbSubjectOf(updateId), level.lease, earlierAttempts);
+    const inItems = endGameOf(level.dig, parent, itemsMayGoIn(book));
     const built = await fitRewriteToTokenLine({ question: level.dig.question, parent, picks: child.picks, digPaths,
       ...(own ? { version: "v4" as const, dug: dugPointOf({ positionRef: level.positionRef, parent, picks: child.picks, ...inItems }),
         ...(level.dig.digQuestion === undefined ? {} : { digQuestion: level.dig.digQuestion }) } : {}), ...inItems }, settings.tokenCount, log);
@@ -844,10 +850,6 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     const seats = await checkedStepSeatsOf(settings.roles, runId, level.dig.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
     const { writer } = seats;
     if (writer === null || seats.checker === null) return failed("PATH_REWRITE_ROLE_UNAVAILABLE");
-    // A round of a re-opened dig (0250) is written from another version: no earlier attempt's calls are its own.
-    const earlierAttempts = level.round !== undefined ? [] : attemptNumbers(levelAttempt - 1, settings.stepAttemptsMost).filter((other) => other < levelAttempt)
-      .map((other) => pathClimbSubjectOf(pathUpdateIdOf(runId, level.step, other)));
-    const { subject, book } = await tryOf(ports, runId, pathClimbSubjectOf(updateId), level.lease, earlierAttempts);
     const resumed = seats.resumedFrom(book);
     const checker = resumed.checker ?? seats.checker;
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
@@ -885,7 +887,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     // A v4 part the checker's reservation names was passed by no checker: it is left out.
     const body = own ? servedPathRewriteBody(outcome) : outcome.body;
     const settles = built.endGame === null ? undefined : settlesOfRewrite(body, built.endGame.refs, inItems.endGame!.before,
-      (event, detail) => log(event, { runId, step: level.step, ...detail }));
+      (event, detail) => log(event, { runId, step: level.step, ...detail }), inItems.endGame!.itemsMayGo);
     const after = { ...body, ...(settles === undefined ? {} : { settles }) };
     // Decision 13: a public dig's own rewrite also seals its paths' points: what goes on the page beside it, for a later dig to read; and beside
     // them the sources they cite, so each code in their words names a listed page.
@@ -991,9 +993,6 @@ type AnswerUpdate = Readonly<{
   dug: DugPath;
 }>;
 
-/** The kinds of card under the main question, in the plain words the update's writer reads. */
-const cardKindOf = (place: string): string => place === "w" ? "what would change the answer"
-  : place.startsWith("o:") ? "an objection still standing against the answer" : "a path left out before the debate started";
 /** The page's name for what made a version: 0138's PATH_UPDATE (a climb's level) is CHILD_PATH; the other two keep theirs. */
 const contentTriggerOf = (kind: MainAnswerTriggerKind): MainAnswerContent["trigger"] => kind === "PATH_UPDATE" ? "CHILD_PATH" : kind;
 
@@ -1097,7 +1096,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     // An answer written again whole is told by the path that has an answer, under that path's own card; an ordinary update of a debate
     // without an end game names the dig's first path and card, whatever they hold.
     const card = (told === null ? update.card : addsPath ? told.added?.card : undefined) ?? null;
-    const dug = card === null ? null : { kind: cardKindOf(card.place), text: card.text };
+    const dug = card === null ? null : { kind: cardKindWordsOf(card.place), text: card.text };
     const ordinaryDossier = async () => {
       const fitted = await fitDossierToTokenLine(read.input, settings.tokenCount, log, thisDigReserveBytes({ ref: "G1", addsPath, dug }));
       if (fitted.kind !== "TOO_LARGE") return fitted;

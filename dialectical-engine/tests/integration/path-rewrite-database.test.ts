@@ -292,7 +292,7 @@ describe("the end game, stage 2, Task 26b · a marked dig's rewrite, on the real
     const first = await settledDig(parent, "b1", { audience: "story-test", dig_run: true, dig_end_game: { version: "first", ref: "N7" } });
     expect(await runDigPathRewrite(rewrite.settings, snapshotOf(first.dig, first.workItemId, team.members))).toBe(true);
     const packet = team.sent.haiku[0]!;
-    expect([team.sent.haiku[0]!, team.sent.glm[0]!].map(contractIdOf)).toEqual(["path-rewrite.writer.end-game.v1", "path-rewrite.checker.end-game.v1"]);
+    expect([team.sent.haiku[0]!, team.sent.glm[0]!].map(contractIdOf)).toEqual(["path-rewrite.writer.end-game.v2", "path-rewrite.checker.end-game.v2"]);
     expect(pathOf(packet).items!.map((one) => one.item)).toEqual(SETTLES_FIXTURE.items.map((one) => one.item));
     expect(JSON.parse(fieldsOf(packet).get("dug")!)).toEqual({ kind: "a point under a path", text: POINT_TEXT });
     expect(JSON.parse(fieldsOf(packet).get("other_paths")!)).toEqual([{ id: "b2", title: "Oven", question: "What about the oven?" }]);
@@ -308,7 +308,7 @@ describe("the end game, stage 2, Task 26b · a marked dig's rewrite, on the real
     expect(await itemsShown(parent)).toBeUndefined();
     const next = await settledDig(parent, "b1", { audience: "story-test", dig_run: true, dig_end_game: { version: null, ref: null } });
     await runDigPathRewrite(rewrite.settings, snapshotOf(next.dig, next.workItemId, team.members));
-    const asked = team.sent.haiku.filter((one) => contractIdOf(one) === "path-rewrite.writer.end-game.v1");
+    const asked = team.sent.haiku.filter((one) => contractIdOf(one) === "path-rewrite.writer.end-game.v2");
     expect(asked).toHaveLength(2);
     expect(pathOf(asked[1]!).items!.map((one) => one.item)).toEqual(settles.items.map((one) => one.item));
   });
@@ -331,7 +331,7 @@ describe("the end game, stage 2, Task 26b · a marked dig's rewrite, on the real
       nodes: nodes.map((one) => ({ ...one, nodeId: own(one.nodeId) })),
       arrows: arrows.map((one) => ({ ...one, sourceNodeId: own(one.sourceNodeId), targetNodeId: own(one.targetNodeId!) })),
       verdictBasis: { ...verdictBasis, winner_node_id: own(DIG_NODES.no), runner_up_node_id: own(DIG_NODES.yes) } }));
-    const climb = later.sent.haiku.filter((one) => contractIdOf(one) === "path-rewrite.climb-writer.end-game.v1");
+    const climb = later.sent.haiku.filter((one) => contractIdOf(one) === "path-rewrite.climb-writer.end-game.v2");
     expect(climb, logged.join(" ")).toHaveLength(1);
     expect(pathOf(climb[0]!).items!.map((one) => one.item)).toEqual(SETTLES_FIXTURE.items.map((one) => one.item));
     expect(digPathsOf(climb[0]!).map((one) => one.statement).join("\n")).toContain("Rise: 14 h");

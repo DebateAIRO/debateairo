@@ -278,14 +278,14 @@ describe("a dig never becomes a result debate (review of Task 5): the run's own 
 });
 
 describe("the seal: the result contracts are one block near the end of the engine seal, in the plan's order", () => {
-  it("start list, the 20 legs, the web three, the outcome pair, contiguous, just before the end game's twelve and stage 2's forty-five (the last block)", () => {
+  it("start list, the 20 legs, the web three, the outcome pair, contiguous, just before the end game's twelve and stage 2's forty-nine (the last block)", () => {
     const block = [...START_LIST_RESULT_SEALED_CONTRACTS, ...RESULT_LEG_SEALED_CONTRACTS, ...WEB_RESULT_SEALED_CONTRACTS,
       ...PATH_OUTCOME_RESULT_SEALED_CONTRACTS];
     expect(block).toHaveLength(26);
-    // The end game's twelve (stage 1) are sealed after this block, then stage 2's forty-five, last.
-    const stageTwo = 45;
+    // The end game's twelve (stage 1) are sealed after this block, then stage 2's forty-nine, last.
+    const stageTwo = 49;
     const tail = END_GAME_SEALED_CONTRACTS.length + stageTwo;
-    expect(tail).toBe(57);
+    expect(tail).toBe(61);
     expect(engineSealedContracts().slice(-block.length - tail, -tail)).toEqual(block);
     expect(engineSealedContracts().slice(-tail, -stageTwo)).toEqual(END_GAME_SEALED_CONTRACTS);
     expect(ENGINE_SEALED_CONTRACT_IDS.slice(-block.length - tail, -tail)).toEqual(block.map((contract) => contract.contractId));

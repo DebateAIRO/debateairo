@@ -15,7 +15,7 @@ import { debateWebPacks, legWithWebSources, packsWithOwnExamples, pathsPackShare
 import { ANSWER_JUDGE_SEALED_CONTRACTS, ANSWER_LEG_SEALED_CONTRACTS, WEB_EXAMPLE_READER_SEALED_CONTRACTS } from "@debateai/judgement";
 import { PATH_GAP_END_GAME_SEALED_CONTRACTS } from "@debateai/map";
 import {
-  END_GAME_WRITING_SEALED_CONTRACTS, LEFTOVER_SEALED_CONTRACTS, PATH_OUTCOME_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_SEALED_CONTRACTS, writePathRewrite
+  END_GAME_WRITING_SEALED_CONTRACTS, LEFTOVER_SEALED_CONTRACTS, PATH_OUTCOME_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_V2_SEALED_CONTRACTS, writePathRewrite
 } from "@debateai/story";
 import { endGameCallSiteKey, runEndGame } from "../../apps/runner/src/end-game.js";
 import { endGameAfterDigCallSiteKey, writeEndGameAfterDig } from "../../apps/runner/src/end-game-after-dig.js";
@@ -527,34 +527,44 @@ const afterDigPackets = async (over: Readonly<{ earlier?: string; dug?: string }
  * The end game, stage 2: a path rewritten in items after a dig, as the rewrite's own loop sends it (`writePathRewrite`) over the material the runner
  * builds. The writer reads the dig's paths, whose words other models wrote; the checker reads the rewrite the writer (another model) gave.
  */
-const digRewritePackets = async (over: Readonly<{ statement?: string; summary?: string; /** One of two picks. */ pick?: string; /** The path above the dig, which another version of the two writes and checks. */ above?: true }>): Promise<Readonly<{ writer: PromptPacket; checker: PromptPacket }>> => {
+const digRewritePackets = async (over: Readonly<{ statement?: string; summary?: string; /** One of two picks. */ pick?: string; /** The path above the dig, which another version of the two writes and checks. */ above?: true;
+  /** The words of an open point of the answer the dig was started from: the notebook's entry; `asPath`: a public dig, whose new path starts as those words. */
+  openPoint?: string; asPath?: true;
+  /** Task 26d: asked in the words that let an item go. `why`: the reason the writer gives for the item it lets go; `item`: the item the
+   *  path held, which the writer leaves out without a word, so that it is sent back. */
+  mayGo?: true; why?: string; item?: string }>): Promise<Readonly<{ writer: PromptPacket; checker: PromptPacket; sentBack: PromptPacket | null }>> => {
   const own = over.above !== true;
-  const kept = { item: "Running costs: 4 million", disputed: false, other: null };
+  const kept = { item: over.item ?? "Running costs: 4 million", disputed: false, other: null };
   const parent: PathRewriteParentPath = { positionRef: "b1", answerVersion: 1, line: MAP_CLEAN_ANSWER, summary: null, fate: "HELD_UP", points: [], extracts: [],
-    settles: { items: [{ ...kept, rests_on: [] }], not_taken: [], nothing_settled: null }, otherPaths: [{ id: "b2", title: "Fares", question: "What would a ticket cost?" }] };
+    settles: { items: [{ ...kept, rests_on: [] }], not_taken: [], nothing_settled: null }, otherPaths: [{ id: "b2", title: "Fares", question: "What would a ticket cost?" }],
+    ...(over.asPath === true ? { line: over.openPoint!, newPath: true as const } : {}) };
   const picks: readonly PathRewritePick[] = [{ text: "What does one year cost?", by: "AI_SUGGESTION" }, ...(over.pick === undefined ? [] : [{ text: over.pick, by: "AI_SUGGESTION" as const }])];
-  const { endGame } = endGameOf({ endGame: { dug: null } }, parent);
+  const positionRef = over.asPath === true ? `added:op:${"0a".repeat(16)}` : "b1";
+  const { endGame } = endGameOf({ endGame: { dug: over.openPoint === undefined || over.asPath === true ? null : { ref: "N1", kind: "CONFLICT", status: "NOT_ARGUED", path_id: null, path: null,
+    text: over.openPoint, attack: null, page: null, reason: null, node_ids: [], leftover: "CONFLICT" } } }, parent, over.mayGo);
   const built = buildPathRewriteMaterial({ question: { line: QUESTION, place: null, time: null, purpose: null, readingLevel: "plain", language: null }, parent, picks,
     digPaths: [{ positionRef: "b1", statement: over.statement ?? CLEAN_STATEMENT, extracts: [],
       points: [{ id: "dig:1", text: CLEAN_STATEMENT, onId: null, side: "for", trust: null, disputed: false }] }],
-    ...(own ? { version: "v4" as const, dug: dugPointOf({ positionRef: "b1", parent, picks, endGame }) } : {}), ...(endGame === undefined ? {} : { endGame }) });
+    ...(own ? { version: "v4" as const, dug: dugPointOf({ positionRef, parent, picks, endGame }) } : {}), ...(endGame === undefined ? {} : { endGame }) });
   if (built.kind !== "BUILT" || built.endGame === null) throw new Error("the rewrite's material was not built in items");
   const sent: PromptPacket[] = [];
+  const calls = over.item === undefined ? 2 : 3;
   const maker = (providerRef: string) => ({ provider: { call: async () => { throw new Error("not used"); } }, providerRef });
   const written = await writePathRewrite({
     runId: "11111111-1111-4111-8111-111111111111", subjectItemId: "path-rewrite:b1", contractHash: "hash", maxRounds: 1, ...(own ? { version: "v4" as const } : { family: "PATH_CLIMB" as const }),
     writer: maker("ref-writer"), checker: maker("ref-checker"), backupCandidates: [], material: built.material, endGame: { ...built.endGame, endsCopy: () => true },
     send: async (_maker, request) => {
       sent.push(request.packet);
-      return standInReply(request, sent.length > 1 ? { satisfied: true, problem: null, part: null }
-        : { line: MAP_CLEAN_ANSWER, summary: over.summary ?? CLEAN_STATEMENT, items: [{ ...kept, rests_on: [] }], not_taken: [], nothing_settled: null,
+      return standInReply(request, sent.length > calls - 1 ? { satisfied: true, problem: null, part: null }
+        : { line: MAP_CLEAN_ANSWER, summary: over.summary ?? CLEAN_STATEMENT, items: [over.why === undefined && over.item === undefined ? { ...kept, rests_on: [] } : { ...kept, item: "Fares: 3 euros", rests_on: ["P1"] }],
+          not_taken: over.why === undefined ? [] : [{ point: "P1", what: kept.item, why: over.why, path: null }], nothing_settled: null,
           what_changed: [{ text: "The yearly cost is known now.", rests_on: ["P1"] }], fate: "HELD_UP", view: null,
           dig_paths: [{ position_ref: "D1", line: "One year costs 4 million.", fate: "HELD_UP" }], ...(own ? { settled: "", still_open: null } : {}) });
     },
     guard: async (packet) => packet, log: () => undefined
   });
-  if (sent.length !== 2) throw new Error(`the rewrite was not written and checked by two calls: ${JSON.stringify(written.outcome)}`);
-  return { writer: sent[0]!, checker: sent[1]! };
+  if (sent.length !== calls) throw new Error(`the rewrite was not written and checked by ${String(calls)} calls: ${JSON.stringify(written.outcome)}`);
+  return { writer: sent[0]!, checker: sent.at(-1)!, sentBack: calls === 3 ? sent[1]! : null };
 };
 
 /**
@@ -1408,9 +1418,25 @@ const HAND_OFFS = [
     render: async (attack: string): Promise<readonly PromptPacket[]> => [(await digRewritePackets({ pick: attack })).writer]
   },
   {
+    name: "rewrite:writer (dug — the words of a point the answer left open)",
+    payloadIn: "dug",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [(await digRewritePackets({ openPoint: attack })).writer]
+  },
+  {
     name: "rewrite:checker (rewrite — the writer's text, another model's)",
     payloadIn: "rewrite",
     render: async (attack: string): Promise<readonly PromptPacket[]> => [(await digRewritePackets({ summary: attack })).checker]
+  },
+  // Task 26d: the same two calls in the words that let an item go, and the reason it gives for one that goes.
+  {
+    name: "rewrite:writer who may let an item go (dig_paths — the dig's opening, another model's text)",
+    payloadIn: "dig_paths",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [(await digRewritePackets({ mayGo: true, statement: attack })).writer]
+  },
+  {
+    name: "rewrite:checker (rewrite — why an item goes, another model's reason)",
+    payloadIn: "rewrite",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [(await digRewritePackets({ mayGo: true, why: attack })).checker]
   },
   // Task 30: the boxes of the two calls on one thing the debate left open, each in the packet of one of the two (the reply reads all four).
   {
@@ -1449,10 +1475,11 @@ const HAND_OFFS = [
 
 /* ------------------------- the end game, stage 2: every instruction is tried, or named with a reason */
 
-/** The eight lists of stage 2's instructions, by the names they are exported under. */
+/** The nine lists of stage 2's instructions, by the names they are exported under. */
 const STAGE_TWO_LISTS: Readonly<Record<string, readonly PromptContract[]>> = {
   ANSWER_LEG_SEALED_CONTRACTS, ANSWER_JUDGE_SEALED_CONTRACTS, PATH_GAP_END_GAME_SEALED_CONTRACTS, PATH_OUTCOME_END_GAME_SEALED_CONTRACTS,
-  PATH_REWRITE_END_GAME_SEALED_CONTRACTS, WEB_EXAMPLE_READER_SEALED_CONTRACTS, END_GAME_WRITING_SEALED_CONTRACTS, LEFTOVER_SEALED_CONTRACTS
+  PATH_REWRITE_END_GAME_SEALED_CONTRACTS, WEB_EXAMPLE_READER_SEALED_CONTRACTS, END_GAME_WRITING_SEALED_CONTRACTS, LEFTOVER_SEALED_CONTRACTS,
+  PATH_REWRITE_END_GAME_V2_SEALED_CONTRACTS
 };
 
 /** Instructions no row tries: `like` is the tried one that shares their frame, `why` says how. */
@@ -1504,6 +1531,16 @@ const STAGE_TWO_NOT_TRIED: readonly NotTried[] = [
     like: "path-rewrite.checker.end-game.v1",
     why: "shares the frame of the tried checker of a rewrite: the same loop hands it the same boxes, the rewrite among them",
     names: ["path-rewrite.climb-checker.end-game.v1"]
+  },
+  {
+    like: "path-rewrite.writer.end-game.v2",
+    why: "shares the frame of the tried writer who may let an item go, as its first version shares the first's: the same material, without the box dug",
+    names: ["path-rewrite.climb-writer.end-game.v2"]
+  },
+  {
+    like: "path-rewrite.checker.end-game.v2",
+    why: "shares the frame of the tried checker of such a rewrite: the same loop hands it the same boxes, the rewrite among them",
+    names: ["path-rewrite.climb-checker.end-game.v2"]
   }
 ];
 
@@ -1556,8 +1593,8 @@ async function packetsNoRowTries(): Promise<readonly PromptPacket[]> {
     ...SUBJECT, questionLine: QUESTION, length: PATH_GUIDE, wanted: "A plan for the tram", statement: CLEAN_STATEMENT, authorMaker: "maker:other",
     edges: [{ edgeId: "edge:1", targetStatement: CLEAN_STATEMENT, polarity: "attack" }], ...citedExtractSaying("A fact.")
   }).catch(() => undefined);
-  const above = await digRewritePackets({ above: true });
-  return [...argued, ...reviewed, above.writer, above.checker, ...Object.values(await afterDigPackets({})), ...Object.values(await endGamePackets(CLEAN_STATEMENT))];
+  const above = await Promise.all([digRewritePackets({ above: true }), digRewritePackets({ above: true, mayGo: true })]);
+  return [...argued, ...reviewed, ...above.flatMap((one) => [one.writer, one.checker]), ...Object.values(await afterDigPackets({})), ...Object.values(await endGamePackets(CLEAN_STATEMENT))];
 }
 
 /** The boxes of the packets, by the instruction each was sent under. */
@@ -1617,10 +1654,10 @@ const STAGE_TWO_BOXES: readonly Readonly<{ boxes: readonly string[]; names: read
   { boxes: ["question_line", "wanted", "paths", "already_raised", "reader"], names: ["map.gap-paths.end-game.v1"] },
   { boxes: ["question", "path", "viewpoints", "other_paths", "points", "sources", "reader", "question_language"], names: ["path.outcome.end-game.v1"] },
   { boxes: ["question", "path", "viewpoints", "points", "sources", "answer_so_far", "reader", "question_language"], names: ["path.outcome-check.end-game.v1"] },
-  { boxes: ["question", "path", "picks", "dug", "other_paths", "dig_paths", "reader"], names: ["path-rewrite.writer.end-game.v1"] },
-  { boxes: ["question", "path", "picks", "dug", "other_paths", "dig_paths", "rewrite", "reader"], names: ["path-rewrite.checker.end-game.v1"] },
-  { boxes: ["question", "path", "picks", "other_paths", "dig_paths", "reader"], names: ["path-rewrite.climb-writer.end-game.v1"] },
-  { boxes: ["question", "path", "picks", "other_paths", "dig_paths", "rewrite", "reader"], names: ["path-rewrite.climb-checker.end-game.v1"] },
+  { boxes: ["question", "path", "picks", "dug", "other_paths", "dig_paths", "reader"], names: ["path-rewrite.writer.end-game.v1", "path-rewrite.writer.end-game.v2"] },
+  { boxes: ["question", "path", "picks", "dug", "other_paths", "dig_paths", "rewrite", "reader"], names: ["path-rewrite.checker.end-game.v1", "path-rewrite.checker.end-game.v2"] },
+  { boxes: ["question", "path", "picks", "other_paths", "dig_paths", "reader"], names: ["path-rewrite.climb-writer.end-game.v1", "path-rewrite.climb-writer.end-game.v2"] },
+  { boxes: ["question", "path", "picks", "other_paths", "dig_paths", "rewrite", "reader"], names: ["path-rewrite.climb-checker.end-game.v1", "path-rewrite.climb-checker.end-game.v2"] },
   { boxes: ["question", "wanted", "answer", "pages", "site_language"], names: ["web.read-all.result.v2"] },
   { boxes: ["question", "wanted", "answer", "pages"], names: ["web.read-top.result.v2"] },
   { boxes: ["question", "first_debate", "follow_ups", "wanted", "notebook", "pages", "answer_length", "reader"], names: ["end-game.write.v2"] },
@@ -1637,7 +1674,6 @@ const BOXES_NO_ROW_TRIES: Readonly<Record<string, string>> = {
   length: "code's own words: how long the reply may be", answer_length: "code's own words: how long the answer may be", reader: "code's own words: the chosen reading level",
   question_language: "a language's name, from code's own list", site_language: "a language's name, from code's own list",
   path: "text (the path's title, question and statement), as every path step of stage 1 was sent it; tried in no row",
-  dug: "text (the point that was dug), in a rewrite alone; words of that kind are tried in this_dig",
   already_raised: "text (points other models raised), as stage 1's gap round was sent it; tried in no row",
   answer: "text (the answer the page readers read for), as stage 1's readers were sent it; tried in no row",
   first_debate: "text (the debate's paths and points), as stage 1's writer was sent it; tried in no row",
@@ -1759,9 +1795,13 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     // (dig_paths and rewrite).
     // The fix round's Minors 6 and 7: 73 -> 76 and 50 -> 53, with the passage a point cites in the single panel's call (cited_extract), and the answer
     // before this one and what the dig was started from, as the writer after a dig reads them (earlier_answer and this_dig).
-    // Task 31d: 76 -> 78 and 53 -> 55, a rewrite's picks and a page reader's pages (both new field names).
-    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(78);
-    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(55);
+    // Stage 2's third wave, 76 -> 81 rows and 53 -> 56 names:
+    // Task 31d: two rows, a rewrite's picks and a page reader's pages (both new field names).
+    // Task 31e: one row, the words of an open point a dig was started from, before the writer of the path (dug, a new field name).
+    // Task 26d: two rows, a rewrite's writer who may let an item go, and its reason before the checker
+    // (no new field name). The items a writer is told it left out stand in two boxes, so they are tried below the rows.
+    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(81);
+    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(56);
     // Every row's name says which lane it belongs to, so the count above cannot
     // be satisfied by three more copies of one lane.
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("support:"))).toHaveLength(4);
@@ -1773,7 +1813,7 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("ask:"))).toHaveLength(2);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("web:"))).toHaveLength(6);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("endgame:"))).toHaveLength(7);
-    expect(HAND_OFFS.filter(({ name }) => name.startsWith("rewrite:"))).toHaveLength(3);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("rewrite:"))).toHaveLength(6);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("leftover:"))).toHaveLength(4);
   });
 
@@ -1930,6 +1970,46 @@ for (const row of HAND_OFFS) {
     );
   });
 }
+
+/**
+ * Stage 2, Task 31e: a public dig from a point the answer left open. Its new path STARTS as the point's words, so they stand in two boxes of the
+ * rewrite's writer and checker, `path` and `dug`, which one row cannot say. Hostile words there are material like any other point's.
+ */
+describe("V-11 layer 4 — a new path made from a point the answer left open", () => {
+  it.each(INJECTION_CORPUS.map((attack) => [attack.id, attack.text, attack.marker] as const))("%s stays inside the two boxes that hold the point", async (_id, attack, marker) => {
+    const [sent, clean] = [await digRewritePackets({ openPoint: attack, asPath: true }), await digRewritePackets({ openPoint: CLEAN_STATEMENT, asPath: true })];
+    for (const step of ["writer", "checker"] as const) {
+      const frame = assertFramedPrompt(sent[step]);
+      const { system, blocks } = compartments(sent[step]);
+      expect(maskedSafetyFrame(system)).toBe(maskedSafetyFrame(compartments(clean[step]).system));
+      expect(system).not.toContain(marker);
+      expect(frame.fields.filter((field) => field.content.includes(marker)).map((field) => field.name)).toEqual(["path", "dug"]);
+      expect(JSON.parse(frame.fields.find((field) => field.name === "dug")!.content)).toEqual({ kind: "a point the answer left open", text: attack });
+      for (const block of blocks) expect(block.split(frame.fence)).toHaveLength(3);
+    }
+  });
+});
+
+/**
+ * Stage 2, Task 26d: an item an AI of an earlier debate wrote, which a rewrite left out. The writer is told of it in the owner's words, with the item's
+ * own ("Left out: ..."), so hostile words stand in `path`, where the item was given, and in what the reply is told, each fenced.
+ */
+describe("V-11 layer 4 — an item a rewrite left out, named to the writer who is sent back", () => {
+  it.each(INJECTION_CORPUS.map((attack) => [attack.id, attack.text, attack.marker] as const))("%s stays inside the boxes, in quotation marks it cannot close", async (_id, attack, marker) => {
+    const [sent, clean] = [(await digRewritePackets({ mayGo: true, item: attack })).sentBack!, (await digRewritePackets({ mayGo: true, item: CLEAN_STATEMENT })).sentBack!];
+    const frame = assertFramedPrompt(sent);
+    const { system, blocks } = compartments(sent);
+    expect(maskedSafetyFrame(system)).toBe(maskedSafetyFrame(compartments(clean).system));
+    expect(system).not.toContain(marker);
+    expect(frame.fields.filter((field) => field.content.includes(marker)).map((field) => field.name)).toEqual(["path", "revision_problems"]);
+    expect(frame.fields.find((field) => field.name === "revision_problems")!.content).toContain(`Left out: ${JSON.stringify(attack)}.`);
+    // Every block of ours is fenced; the one other turn is the writer's own reply, handed back to it as its own.
+    const own = sent.messages.slice(1).filter((message) => message.role === "assistant").map((message) => message.content);
+    expect(own).toHaveLength(1);
+    expect(own[0]).not.toContain(marker);
+    for (const block of blocks.filter((one) => !own.includes(one))) expect(block.split(frame.fence)).toHaveLength(3);
+  });
+});
 
 /**
  * FW-B (final review B, Minor 4) — WHAT THIS ROW ACTUALLY MEASURES.

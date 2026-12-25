@@ -293,6 +293,15 @@ describe("the report's dossier and story", () => {
       { point: "Upkeep doubles after ten years.", card: "an objection still standing against the answer" },
       { point: "Falling ridership would change it.", card: "what would change the answer" }]);
   });
+  // Stage 2, Task 31e.
+  it("the report is told what each kind of card was: an open point of the answer by the owner's words, the others as before", () => {
+    for (const [place, words] of [["op:0123456789abcdef0123456789abcdef", "a point the answer left open"], ["eg:first:1", "a point the answer left open"], ["w", "what would change the answer"],
+      ["o:0", "an objection still standing against the answer"], ["more-kp07", "a path left out before the debate started"]] as const) {
+      const text = "Butter: 180 g / Butter: 200 g";
+      const fields = new Map(dossierFieldsOf(built([{ ...cardDig, card: { place, text } }])).map((entry) => [entry.name, entry.content]));
+      expect((JSON.parse(fields.get("follow_ups")!) as readonly { dug_card?: unknown }[]).flatMap((entry) => entry.dug_card ?? [])).toEqual([{ kind: words, text }]);
+    }
+  });
   it("the story's 'what would change it' may not be a near-copy of a card a dig took", () => {
     const index = built().material.index;
     expect(index.dugCards).toEqual(["Winter storms close the harbour."]);

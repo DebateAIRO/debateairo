@@ -244,9 +244,9 @@ describe("the two contracts", () => {
     for (const contract of PATH_STORY_ASKED) expect(sealed, contract.contractId).toContain(contract.contractId);
     expect(sealed).toContain("story.paths.v6");
     // The report's graphics and the report's story v4 follow it; then intent first, part 2's 26 (a result debate's wordings), then the
-    // end game's twelve (stage 1), then stage 2's forty-five, last.
-    expect(sealed.slice(-86, -83)).toEqual(["story.paths.v7", "report.graphic.v1", "report.story.v4"]);
-    expect(sealed.at(-58)).toBe("path.outcome-check.result.v1");
+    // end game's twelve (stage 1), then stage 2's forty-nine, last.
+    expect(sealed.slice(-90, -87)).toEqual(["story.paths.v7", "report.graphic.v1", "report.story.v4"]);
+    expect(sealed.at(-62)).toBe("path.outcome-check.result.v1");
     for (const id of ["story.paths.v5", "story.paths-check.v5"]) expect(sealed, id).not.toContain(id);
     expect(PATH_STORY_ASKED.map((contract) => contract.answerForm)).toEqual([STORY_PATHS_V5_ANSWER_FORM, STORY_PATHS_CHECK_V5_ANSWER_FORM]);
   });

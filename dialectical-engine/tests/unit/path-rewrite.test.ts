@@ -876,7 +876,7 @@ describe("the end game: a rewrite says what the path settles now, item by item, 
       expect([before(instruction), before(answerForm)]).toEqual([today.instruction, today.answerForm]);
       expect(engineSealedContracts().filter((one) => one.contractId === contract.contractId)).toEqual([contract]);
     }
-    expect([engineSealedContracts().length, engineContractHash()]).toEqual([214, "de91e3b3acb225780cc13ab999c7c32d19a443d93e4ddfb5f44a32c09b005699"]);
+    expect([engineSealedContracts().length, engineContractHash()]).toEqual([218, "446db6ac43408c843fabb7a2b91088bd56a9bee329032eab64a5a50118b043d2"]);
   });
 
   it("the writers' forms ask only what their own material holds, not wording L21 of a first answer; the first answer's two texts did not move", () => {

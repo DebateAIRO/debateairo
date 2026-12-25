@@ -1,4 +1,4 @@
-import type { RecordedWords } from "./run-replay.js";
+import type { RecordedWords, ReplayBook } from "./run-replay.js";
 import type { RunAnswerRole } from "./result-debate.js";
 
 /**
@@ -63,4 +63,23 @@ export function runWordsOf(input: Readonly<{ own: RunAnswerRole | null; recorded
   // The judges' text is settled once too: by the oldest judging call, null when it was asked in today's; none yet, by this copy's own wish.
   const judged = recorded.find(({ contractId }) => JUDGING.test(contractId));
   return Object.freeze({ arguing, wanted: judged === undefined ? own?.wanted ?? null : judged.wanted, from });
+}
+
+/* ----------------------------------------------------------------- the words of a rewrite in items */
+
+const REWRITE_WRITER_KEY = /^PATH_(?:REWRITE|CLIMB):WRITER:/u;
+const FIRST_REWRITE_WORDS = /^path-rewrite\.(?:climb-)?writer\.end-game\.v1$/u;
+/**
+ * The words a path is rewritten in as items (stage 2, Task 26d): whether the AI may say why an item goes and which one it replaces. A step whose
+ * writing was answered in the first words, in which it could not, goes on in them, its check and code's own rules too: nothing answered is bought
+ * again, and no reply is read by rules its AI was not told. `book`: the step's own record; its newest answered writing tells, and with none, or with
+ * a prompt nobody can read, today's words are asked.
+ */
+export function itemsMayGoIn(book: Pick<ReplayBook, "answeredBy"> | null): boolean {
+  let newest: string | null = null;
+  book?.answeredBy((callSiteKey, contractId) => {
+    if (REWRITE_WRITER_KEY.test(callSiteKey) && contractId !== null) newest = contractId;
+    return false;
+  });
+  return newest === null || !FIRST_REWRITE_WORDS.test(newest);
 }
