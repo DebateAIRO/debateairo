@@ -36,7 +36,7 @@ const row = (overrides: Record<string, unknown>) => ({
   level: "high", kind: "FORM_REFUSED", backup: false, issues: [{ code: "too_big", path: "problem" }], input_tokens: 15_400, output_tokens: 2_200,
   thinking_tokens: 2_048, limit: 32_768, charge_micros: 33, ended: "NOT_ANSWERED", reply_ref: REPLY, ...overrides
 });
-const RESCUED = Object.freeze({ step: "ENDGAME:ATTACK", name: "Main answer: attack", words: "attacking the main answer, to find where it would fail", model: GLM,
+const RESCUED = Object.freeze({ step: "ENDGAME:ATTACK", name: "Main answer: attack", words: "looking for weak points in the main answer", model: GLM,
   kind: "RESCUED", levels: ["high"], count: 3, sends: 12, issues: [{ code: "LINE_COPY_MATCHED", count: 3 }, { code: "MARK_IN_TEXT_TOLD", count: 1 }] });
 function spanPage(days: number, empty = false) {
   return {
@@ -154,7 +154,7 @@ describe("the Owner's AI problems", () => {
   });
 
   it("the replies the site put right: a line of their own after the problems', with what was put right and no charge; also when nothing went wrong", async () => {
-    const line = ["Main answer: attack (attacking the main answer, to find where it would fail)", GLM, "high", S["staff.aiProblems.kind.RESCUED"],
+    const line = ["Main answer: attack (looking for weak points in the main answer)", GLM, "high", S["staff.aiProblems.kind.RESCUED"],
       S["staff.aiProblems.rescuedEnded"], "3 of 12 (25%)", "LINE_COPY_MATCHED (3) · MARK_IN_TEXT_TOLD (1)"];
     await mount(server({ rescued: [RESCUED] }));
     expect(cells("[data-ai-problems-lines]")).toHaveLength(4);

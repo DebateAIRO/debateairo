@@ -37,7 +37,7 @@ function lines(scale: number) {
 /** Replies that came back in another form than asked, put right and used: no problems. */
 function rescued(scale: number) {
   return [
-    { step: "ENDGAME:ATTACK", name: "Main answer: attack", words: "attacking the main answer, to find where it would fail", model: "practice:checker-g", kind: "RESCUED",
+    { step: "ENDGAME:ATTACK", name: "Main answer: attack", words: "looking for weak points in the main answer", model: "practice:checker-g", kind: "RESCUED",
       levels: ["high"], count: 5 * scale, sends: 12 * scale, issues: [{ code: "LINE_COPY_MATCHED", count: 4 * scale }, { code: "MARK_IN_TEXT_TOLD", count: 2 * scale }] },
     { step: "STORY:CHECKER", name: "Story: check", words: "checking the story", model: "practice:checker-q", kind: "RESCUED", levels: ["none"], count: scale, sends: 40 * scale,
       issues: [{ code: "INNER_QUOTE", count: scale }] }
