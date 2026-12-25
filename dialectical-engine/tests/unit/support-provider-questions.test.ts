@@ -424,10 +424,11 @@ describe("the assistant's answer", () => {
       const { result } = await answered("en", "Where do I find AI transparency?", draft);
       expect(result.text).toBe(draft);
     }
-    for (const draft of ["Open AI is our provider.", "Your text goes to Open AI as our provider.", "Open AI models write the page."]) {
+    for (const draft of ["Open AI is our provider.", "Your text goes to Open AI as our provider.", "Open AI models write the page.", "I answer through Open AI calls.", "Your text is sent in Open AI calls.", "The Open AI transparency hub answers you.", "I follow the Anthropic principle of honesty.", "I run on Open\u2014AI."]) {
       const { result } = await answered("en", "Where do I find AI transparency?", draft);
       expect(result.outcome).toBe("ANSWER_GROUNDED");
-      expect(result.text, draft).not.toContain("Open AI");
+      expect(result.text, draft).not.toBe(draft);
+      expect(namesAiProduct(result.text), draft).toBe(false);
     }
   });
 

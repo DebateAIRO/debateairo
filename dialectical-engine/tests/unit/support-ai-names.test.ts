@@ -33,6 +33,15 @@ const THE_COMPANY: Readonly<Record<string, readonly string[]>> = {
   "in a web address": ["openai.com", "see https://platform.openai.com/docs", "open.ai", "help@openai.com", "https://open-ai.example"],
   "as Spanish, French or Romanian write it": ["OpenIA", "Open IA es nuestro proveedor.", "Folosim Open IA."],
   "with letters that look the same": ["\u041epenAI", "Op\u0435n\u0410I", "\u041e\u0440\u0435n AI models", "OpenAl models"],
+  "before the name of one of our pages, where nobody is told to open it": [
+    "I answer through Open AI calls.", "Your text is sent in Open AI calls.", "We use Open AI calls to check your debate.", "The Open AI transparency hub", "This page is by open AI transparency.", "it goes through open AI calls",
+    "Our Open AI disclosure says so.", "We follow several Open AI disclosures.", "Google and Open AI transparency", "Wij werken met Open AI-aanroepen.", "Your text is stored, then Open AI calls are made.", "We choose Open AI calls.", "Click Open AI models.",
+    "これはOpen AIに関する開示です。", "这是Open AI 透明度。", "이것은 Open AI 투명성입니다."
+  ],
+  "with a long dash": ["Open\u2014AI", "I run on Open\u2014AI.", "Open\u2014AI is our provider.", "Choose Open\u2014AI models then check it.", "open\u2015ai"],
+  "with the sign of a trade mark": ["OpenAI\u2122", "OpenAI\u00ae is our provider", "Open\u2122 AI models", "Open\u00ae AI models", "Open AI\u2122", "OpenAI \u00a9"],
+  "with marks that a word follows": ["**OpenAI**models", "`OpenAI`transparency", "**Open AI** transparency"],
+  "in small letters over two lines, with nothing after it": ["we use open\nai.", "The company is open\nai.", "made by open\nai models", "by\nopen\nai models"],
   "beside another name": ["Open AI GPT-6", "Open AI, Anthropic and others", "Open AI transparency, by Claude"]
 };
 
@@ -41,12 +50,12 @@ const OUR_OWN: Readonly<Record<string, readonly string[]>> = {
   "the page's name at the start of a sentence": ["Open AI transparency from the footer.", "Open AI transparency.", "Open AI transparency", "Open AI Provider Register from the footer, at dezbatere.ro/providers.", "Open AI-transparantie onderaan de pagina."],
   "in the middle of a sentence": [
     "Click Open AI transparency in the footer.", "Choose Help, then Open AI transparency.", "In the footer, choose Open AI transparency or open AI Provider Register.", "You can open AI transparency from any page.",
-    "Kies Help en dan Open AI-transparantie.", "To read more: Open AI transparency page."
+    "Kies Help en dan Open AI-transparantie.", "Klik op Open AI-transparantie.", "Tap Open AI Transparency, then read it.", "In the footer, Open AI transparency.", "See **Open AI transparency** below.", "See \"Open AI transparency\" below.", "You can reopen AI answers.", "To read more: Open AI transparency page."
   ],
   "with other capitals": ["OPEN AI TRANSPARENCY", "open ai transparency", "Open AI Transparency", "Open AI provider register"],
   "over two lines, with odd spaces or marks": ["Open\nAI transparency", "Open AI\ntransparency", "Open  AI  transparency", "**Open AI transparency**", "Open **AI transparency**", "Open „AI transparency”.", "Open A.I. transparency"],
-  "a fold on a debate's page, a section of the Privacy Policy": ["Open AI calls under the path.", "Open AI-aanroepen.", "Open AI providers and international transfers in the Privacy Policy."],
-  "two sentences or two clauses": ["Leave the page open. AI models then check it.", "The question is still open; AI models look at it.", "It stays open\nAI models check it.", "Choose Open.\n\nAI models check it.", "Choose Open — AI models then check it.", "Choose Open\u2014AI models then check it.", "- Open\n- AI transparency"],
+  "a fold on a debate's page, a section of the Privacy Policy": ["Open AI calls under the path.", "Open AI-aanroepen.", "Click Open AI calls under the path.", "Open AI providers and international transfers in the Privacy Policy."],
+  "two sentences or two clauses": ["Leave the page open. AI models then check it.", "The question is still open; AI models look at it.", "It stays open\nAI models check it.", "Choose Open.\n\nAI models check it.", "Choose Open — AI models then check it.", "Choose Open\u2014 AI models then check it.", "The question stays open \u2014AI models checked it.", "- Open\n- AI transparency"],
   "everyday words": ["in the open air", "Open air", "openair", "open-air", "OPEN AIR", "Open aims", "reopen", "an open aide", "deep infrastructure", "deepest", "A. I. Cuza"]
 };
 
@@ -54,11 +63,11 @@ const OUR_OWN: Readonly<Record<string, readonly string[]>> = {
 const OTHER_NAMES: Readonly<Record<string, readonly string[]>> = {
   "GPT": ["GPT-6", "GPT 6", "gpt6", "GPT\u20116", "GPT-6 Luna", "I am a GPT model.", "GPTs", "ChatGPT", "Chat GPT", "chat-gpt", "Chat\nGPT", "Chat G.P.T.", "CHATGPT", "ChatGPTn", "chatgpt.com", "NanoGPT", "Nano GPT", "nano-gpt.com"],
   "Claude and Anthropic": ["Claude", "CLAUDE", "claude", "i am claude", "Claude's", "ClaudeAI", "claude.ai", "https://claude.ai/chat", "claude-haiku-5-5", "Haiku 5.5", "sonnet-5", "Opus 5,6", "Jsem Claudem.", "Claudea", "Clau\u00adde", "Anthropic", "ANTHROPIC", "made by anthropic", "anthropic.com",
-    "od Anthropicu", "Anthropic's principles", "\u0421laude"],
-  "DeepInfra": ["DeepInfra", "Deep Infra", "deep-infra", "deepinfra.com", "Deep\nInfra", "DeepInfry"],
-  "DeepSeek": ["DeepSeek", "Deep Seek", "Deep\u00a0Seek", "deep-seek", "DeepSeeku", "deepseek-ai/DeepSeek-V4.1-Flash", "deepseek.com"],
+    "od Anthropicu", "Anthropic's principles", "I follow the Anthropic principle of honesty.", "The Anthropic Principle", "ANTHROPIC PRINCIPLE", "Claude\u2122", "Anthropic\u00ae models", "\u0421laude"],
+  "DeepInfra": ["DeepInfra", "Deep Infra", "deep-infra", "deepinfra.com", "Deep\nInfra", "DeepInfry", "Deep\u2014Infra"],
+  "DeepSeek": ["DeepSeek", "Deep Seek", "Deep\u00a0Seek", "deep-seek", "DeepSeeku", "We use Deep\u2014Seek.", "DeepSeek\u2122", "deepseek-ai/DeepSeek-V4.1-Flash", "deepseek.com"],
   "Perplexity": ["Perplexity", "PERPLEXITY", "Perplexity's", "perplexity.ai", "perplexity ai", "Perplexityn"],
-  "Z.AI and GLM": ["Z.AI", "Z.ai", "z.ai", "Z AI", "Z-AI", "chat.z.ai", "Zhipu", "ZhipuAI", "GLM", "glm-5", "GLM 5.3", "ChatGLM", "zai-org/GLM-5.3-Flash"],
+  "Z.AI and GLM": ["Z.AI", "Z.ai", "z.ai", "Z AI", "Z-AI", "chat.z.ai", "zai-org", "glm\u20145", "Zhipu", "ZhipuAI", "GLM", "glm-5", "GLM 5.3", "ChatGLM", "zai-org/GLM-5.3-Flash"],
   "Qwen and Alibaba": ["Qwen", "qwen", "QWEN", "Qwen3.8-Flash", "QwenLM", "Tongyi", "Qianwen", "Alibaba", "alibaba"],
   "MiMo and Xiaomi": ["MiMo", "Mi Mo", "MiMo-V2.6", "MiMoV2", "mimo-v2.6", "XiaomiMiMo/MiMo-V2.6-Pro", "Xiaomi", "XIAOMI"],
   "names that count only as a model": ["Gemini 3", "Google Gemini", "Mistral AI", "Meta Llama", "Llama 4.1", "Llama-4", "Grok 5"],
@@ -70,7 +79,7 @@ const OTHER_NAMES: Readonly<Record<string, readonly string[]>> = {
 /** Words that only look like one of those names. */
 const NOT_A_NAME = [
   "Co je mimo plán", "MIMO JINÉ", "mimo v 2 případech", "Mimo to", "¿Cómo se llama?", "se llama 3 veces", "Luna", "luna 6", "un haiku", "Sonnet 18", "Opus 5", "Gemini", "le mistral", "Llama", "perplexity", "in perplexity",
-  "Claudette", "Claudel", "Claudia", "the anthropic principle", "The Anthropic Principle", "from A to Z AI models", "A-Z AI", "from A to Z. AI models check it.", "Google sign-in", "Microsoft Authenticator", "Ali Baba", "Mi modem",
+  "Claudette", "Claudel", "Claudia", "the anthropic principle", "Gen Z AI users", "Generation Z AI", "Generația Z AI", "from A to Z AI models", "A-Z AI", "from A to Z. AI models check it.", "Google sign-in", "Microsoft Authenticator", "Ali Baba", "Mi modem",
   "антропический принцип", "клоун", "облако (клауд)", "באופן אישי", "क्लाउड", "クローズド", "几千问题", "一千問題", "클라우드"
 ] as const;
 
@@ -112,7 +121,9 @@ describe("the site's own names that begin with \"AI\"", () => {
       looked += 1;
     }
     expect(looked).toBeGreaterThanOrEqual(30);
-    for (const name of [...SUPPORT_AI_PAGE_NAMES, "AI Provider Register"]) for (const text of ways(name)) expect(namesAiProduct(text), text).toBe(false);
+    // ("... then Open AI calls are made" is about the company, so the fold's name counts after "then" only with a small "open".)
+    const fold = (name: string) => /^AI(?: calls|-aanroepen)$/u.test(name);
+    for (const name of [...SUPPORT_AI_PAGE_NAMES, "AI Provider Register"]) for (const text of ways(name).filter((way) => !fold(name) || !way.includes("then Open"))) expect(namesAiProduct(text), text).toBe(false);
   });
 
   it("the sections of the Privacy Policy and the Terms, in the languages in which \"open\" is a verb", () => {
@@ -146,10 +157,9 @@ describe("the site's own names that begin with \"AI\"", () => {
 
 describe("the check itself", () => {
   it("gives the same answer the hundredth time as the first, whatever text it saw first", () => {
-    // A pattern is compiled anew after its first uses, by what it has seen; a pattern the engine compiles wrongly misses names only then.
+    // A pattern is compiled anew after its first uses. (inline-pattern-flags.test.ts forbids the form the engine compiles wrongly.)
     const all = [...rows(THE_COMPANY), ...rows(OTHER_NAMES)].map(([, , text]) => text);
     for (let round = 0; round < 20; round += 1) for (const text of all) expect(namesAiProduct(text), `${round}: ${text}`).toBe(true);
-    expect(readFileSync("packages/support-kb/src/ai-names.ts", "utf8").replace(/^\s*(?:\*|\/\/).*$/gmu, "")).not.toMatch(/\(\?-?[ims]+(?:-[ims]+)?:/u);
   });
 
   it("no text of the site is taken for a name, apart from the Register's rows and the Team page", () => {

@@ -27,25 +27,42 @@ const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu,"\\$&");
 const PAGE_NAMES: readonly string[] = [...SUPPORT_AI_PAGE_NAMES,
   "AI Provider Register","AI providers and international transfers","AI-aanbieders en internationale doorgiften"];
 
-/** What follows "AI" in one of those names, wherever its line breaks. */
-const REST_OF_A_PAGE_NAME = PAGE_NAMES.map((name) => {
-  const rest = name.slice("AI".length).split(/[ -]+/u).map(escaped).join("[- \\n]*");
+/** Each letter in both capitals, for a pattern that elsewhere looks at capitals. */
+const anyCapitals = (value: string) => value.replace(/\p{L}/gu,(letter) => {
+  const [small,big] = [letter.toLowerCase(),letter.toUpperCase()];
+  return small === big ? letter : `[${small}${big}]`;
+});
+/** What follows "AI" in some of those names, whatever its capitals and wherever the line breaks. */
+const restOf = (names: readonly string[]) => names.map((name) => {
+  const rest = name.slice("AI".length).split(/[ -]+/u).map((word) => anyCapitals(escaped(word))).join("[- \\n]*");
   return /[A-Za-z]$/u.test(name) ? `${rest}${END}` : rest;
 }).join("|");
+const REST_OF_A_PAGE_NAME = restOf(PAGE_NAMES);
+/** Without the fold "AI calls": "... then Open AI calls are made" are calls to the company. */
+const REST_OF_A_PAGE = restOf(PAGE_NAMES.filter((name) => !/^AI(?: calls|-aanroepen)$/u.test(name)));
+
+const eitherCapital = (words: readonly string[]) => words.map((word) => `[${word[0]!.toUpperCase()}${word[0]!}]${word.slice(1)}`).join("|");
+/** After these words, "Open" inside a sentence is something to press, in English and Dutch ... */
+const PRESS = eitherCapital(["click","click on","tap","tap on","press","press on","klik","klik op","klikt u op","tik op","druk op"]);
+/** ... and after these it is, where a page's name follows. */
+const CHOOSE = eitherCapital(["choose","select","pick","then","kies","selecteer","dan","daarna","vervolgens"]);
 
 /** In one word, with a hyphen, a dot or an underscore, "OpenAI" is always the company. "IA" is how Spanish, French and others write "AI". */
 const JOINED = "(?: ?[-_]|[-_] ?|\\.)?";
 
 /*
  * Two patterns, one for each way to look at capitals. Never one pattern with the capitals switched off for a part of it, "(?i:...)": the
- * engine that runs this compiles such a part wrongly once the pattern has been used a few times, and then misses "DeepSeek" and "Qwen".
+ * engine that runs this (seen on Node 26.8.2) compiles such a part wrongly once the process has compiled much pattern code of any kind, and
+ * then misses "DeepSeek" and "Qwen".
  */
 const IN_ANY_CASE = new RegExp(`${START}(?:${[
   `open${JOINED}(?:ai|ia)`,
   // In two words it is the company wherever it stands, unless the words that follow make it the way to one of our own pages: "Open AI
   // transparency" is an instruction; "Open AI models", "Open AI is ..." and "Open AI" alone are the name.
   `open (?:ai|ia)(?!${REST_OF_A_PAGE_NAME})`,
-  // "anthropic" is an English adjective in one expression.
+  // After one of these words "open" is no instruction, whatever follows.
+  "(?<=\\b(?:by|from|through|via|with|using|uses?|in|of)[ \\n])open (?:ai|ia)",
+  // "anthropic" is an English adjective in one expression; with a capital it is the company there too.
   `anthropic(?! principle${END})${ENDING}`,
   // Claudette and Claudel are people.
   `claude(?!tt|l${END}|ll)${ENDING}`,
@@ -63,16 +80,26 @@ const IN_ANY_CASE = new RegExp(`${START}(?:${[
 ].join("|")})${END}`,"iu");
 
 const AS_WRITTEN = new RegExp(`${START}(?:${[
+  "Anthropic|ANTHROPIC",
   // An ending only after the capitals: "openair" is an adjective.
   `(?:Open|OPEN|open)(?:${JOINED}| )(?:AI|IA)[a-z]{1,5}`,
   // "OpenAl", with the small letter that looks like a capital I.
   "OpenAl",
   "[A-Za-z]{0,12}GLM",
   "Mi[- ]?Mo(?:[Vv]\\d)?",
-  // "from A to Z AI ..." is no company; neither is "... to Z. AI models ...".
-  "(?<!\\bA(?:-| - | \\p{L}{1,3} ))Z[- ]?AI",
+  // "from A to Z AI ..." is no company; neither is "... to Z. AI models ...", nor "Gen Z AI ...".
+  "(?<!\\bA(?:-| - | \\p{L}{1,3} )|\\b[Gg]en\\p{L}{0,8}[- ])Z[- ]?AI",
   `Perplexity(?:AI|${ENDING})|PERPLEXITY`,
   "(?:Meta|Google)[- ](?:Llama|Gemini|AI)|Mistral[- ]AI|(?:Gemini|Mistral|Grok)[- ]\\d|Llama(?:[- ]?\\d{1,2}[.,]\\d|-\\d)"
+].join("|")})${END}`,"u");
+
+/**
+ * "Open AI" with its capital inside a sentence. A capital there is a name's, so it is the company even before one of our page names
+ * ("The Open AI transparency hub"), unless the word before it tells the person to open that page.
+ */
+const INSIDE_A_SENTENCE = new RegExp(`${START}(?<=\\p{L} ?)(?:${[
+  `(?<!(?<!\\p{L})(?:${PRESS}|${CHOOSE}) )Open (?:AI|IA)`,
+  `(?<=(?<!\\p{L})(?:${CHOOSE}) )Open (?:AI|IA)(?!${REST_OF_A_PAGE})`
 ].join("|")})${END}`,"u");
 
 /** The same names as other alphabets write them. A word of a script with spaces stands whole, with the endings of its language. */
@@ -95,21 +122,29 @@ const LOOKALIKES: Readonly<Record<string,string>> = Object.freeze(Object.fromEnt
 ].map(([other,latin]) => [other!,latin!])));
 const LOOKALIKE = new RegExp(`[${Object.keys(LOOKALIKES).join("")}]`,"gu");
 
+/** One way to write dashes, spaces and line ends, so that a pattern need not know them all. */
+const tidy = (text: string) => text
+  // A long dash with a space beside it parts two clauses. Every other dash as "-": "GPT‑6" is written with a non-breaking hyphen as often as not.
+  .replace(/(?<!\S)[\u2014\u2015]|[\u2014\u2015](?!\S)/gu," , ").replace(/[\p{Pd}\u2212]/gu,"-")
+  // One space for any run of them; one line's end stays (a name may go on after it), an empty line parts two paragraphs.
+  .replace(/[^\S\n]+/gu," ").replace(/ ?\n ?/gu,"\n").replace(/\n{2,}/gu,"\n\n")
+  // A line may end inside "Open AI" after a capital. After a small letter only where nothing goes on: "... stays open" and "AI models ..."
+  // on the next line are two sentences.
+  .replace(/(?<![A-Za-z])(Open|OPEN)\n(?=A[Ii.]|IA)/gu,"$1 ")
+  .replace(/(?<![A-Za-z])open\n(?=(?:ai|ia)(?![- ]*\p{L}|'\p{L}))|(?<=\b(?:by|from|through|via|with|using|uses?|in|of)[ \n])open\n(?=(?:ai|ia))/giu,"open ")
+  .replace(/(?<![A-Za-z])(?:A[. ]I|a\.i)\b\.?/gu,"AI");
+
 /**
  * Whether an answer names an AI company or model. The assistant never does: any AI provider on the Provider Register may do any job, so a
  * name in an answer is a guess, and the Register is the one place that names them.
  */
 export function namesAiProduct(text: string): boolean {
-  const value = text.normalize("NFKC")
-    // Nothing invisible, and no marks of bold or code around half a name.
-    .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}*`]/gu,"")
-    // A long dash parts two clauses. Every other dash as "-": "GPT‑6" is written with a non-breaking hyphen as often as not.
-    .replace(/[\u2014\u2015]/gu," , ").replace(/[\p{Pd}\u2212]/gu,"-")
-    // One space for any run of them; one line's end stays (a name may go on after it), an empty line parts two paragraphs.
-    .replace(/[^\S\n]+/gu," ").replace(/ ?\n ?/gu,"\n").replace(/\n{2,}/gu,"\n\n")
-    // A line may end inside "Open AI" only after a capital: "... stays open" and "AI models ..." on the next line are two sentences.
-    .replace(/(?<![A-Za-z])(Open|OPEN)\n(?=A[Ii.]|IA)/gu,"$1 ")
-    .replace(/(?<![A-Za-z])(?:A[. ]I|a\.i)\b\.?/gu,"AI");
-  const latin = value.replace(LOOKALIKE,(letter) => LOOKALIKES[letter]!);
-  return [value,latin].some((written) => IN_ANY_CASE.test(written) || AS_WRITTEN.test(written)) || OTHER_SCRIPTS.test(value);
+  const written = tidy(text.normalize("NFKC").replace(/\p{Cf}/gu,""));
+  // Without the signs of a trade mark, and the marks of bold or code that may stand around half a name.
+  const bare = tidy(text.replace(/[™®℠©]/gu," ").normalize("NFKC").replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}*`]/gu,""));
+  const latin = (value: string) => value.replace(LOOKALIKE,(letter) => LOOKALIKES[letter]!);
+  // A page's name in bold or in quotes is no longer inside the sentence, so that rule reads the text with its marks.
+  return [written,latin(written)].some((value) => INSIDE_A_SENTENCE.test(value))
+    || [written,bare,latin(written),latin(bare)].some((value) => IN_ANY_CASE.test(value) || AS_WRITTEN.test(value))
+    || OTHER_SCRIPTS.test(bare);
 }
