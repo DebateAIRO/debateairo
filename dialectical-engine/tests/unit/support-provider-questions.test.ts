@@ -116,7 +116,7 @@ describe("a question about who sees a public debate keeps the articles on publis
   it("in other languages too, and a debate that is private", () => {
     for (const [language, query] of [
       ["de", "Welche Firmen sehen meine Debatte, wenn sie öffentlich ist?"], ["fr", "Quelles entreprises voient mon débat public ?"], ["cs", "Které firmy vidí moji veřejnou debatu?"],
-      ["ru", "Какие компании видят мои публичные дебаты?"], ["ja", "どの会社が公開された討論を見ますか?"], ["ar", "ما الشركات التي ترى المناقشة العامة؟"], ["en", "Who can see my question if the debate is private?"]
+      ["ru", "Какие компании видят мои публичные дебаты?"], ["ja", "どの会社が公開された討論を見ますか?"], ["ar", "ما الشركات التي ترى المناقشة العامة؟"], ["en", "Who can see my question if the debate is private?"], ["en", "Can I publish it with ChatGPT?"]
     ] as const) expect(providerQuestion(query, language), query).toBeNull();
   });
 });
@@ -336,8 +336,8 @@ describe("the assistant's answer", () => {
     const labels = new Set<string>(["AI Provider Register"]);
     for (const language of SUPPORT_LOCALES) for (const file of readdirSync(`apps/ui/messages/${language}`)) {
       for (const text of Object.values(JSON.parse(readFileSync(`apps/ui/messages/${language}/${file}`, "utf8")) as Record<string, string>)) {
-        // (The word "AI" alone is a column's heading on the team's pages, never a link.)
-        if (/^AI(?![\p{L}\p{N}])/u.test(text) && text !== "AI" && text.length <= 80 && !namesAiProduct(text)) labels.add(text);
+        // (The word "AI" alone is a column's heading on the team's pages, and a text with a figure in it is a line; neither is a link.)
+        if (/^AI(?![\p{L}\p{N}])/u.test(text) && text !== "AI" && !text.includes("{") && text.length <= 80 && !namesAiProduct(text)) labels.add(text);
       }
     }
     expect(labels.size).toBeGreaterThan(10);
