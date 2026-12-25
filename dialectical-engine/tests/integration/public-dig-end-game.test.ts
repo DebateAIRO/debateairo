@@ -1184,6 +1184,22 @@ describe("a private dig from an open point of one's own published debate runs to
       expect(await openOn(debate)).toEqual([SALT]);
     }, 300_000);
 
+    it.each([["of no path", YOLKS], ["of one of the debate's paths", CRUST]] as const)("a dig on a point %s that settles it, refused by the page's check: the page stays as it was and the point stays open, with no line marked, and somebody else settles it", async (_what, point) => {
+      const debate = await (point === YOLKS ? published({ more: gaps }) : crusted());
+      const before = (await page(debate)).end_game;
+      const { run } = await visitorDig(debate, settling("The refused loaf", { refuseOwn: true }), { pagePoint: point, marked: true });
+      expect((await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))!.outcome).toBe("REFUSED");
+      expect(await versionsOf(debate)).toEqual([]);
+      const kept = await page(debate);
+      expect([kept.end_game, kept.contributions ?? []]).toEqual([before, []]);
+      expect((await openOn(debate)).slice(0, 2)).toEqual([point, SALT]);
+      expect(JSON.stringify(kept)).not.toMatch(/"changed"|The refused loaf/u);
+      expect(JSON.stringify(kept)).not.toContain(SETTLES);
+      await visitorDig(debate, settling("The later loaf"), { pagePoint: point, marked: true });
+      expect((await page(debate)).end_game).toMatchObject({ title: "The later loaf" });
+      expect(await openOn(debate)).toEqual([SALT]);
+    }, 300_000);
+
     it("settled by the reply alone it stays open; a later dig on the whole path that dig added closes it", async () => {
       const debate = await published({ more: gaps });
       await visitorDig(debate, settling("The open loaf", { settles: undefined as never, replySettles: SETTLES }), { pagePoint: YOLKS, marked: true });
