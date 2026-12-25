@@ -527,17 +527,22 @@ const afterDigPackets = async (over: Readonly<{ earlier?: string; dug?: string }
  * The end game, stage 2: a path rewritten in items after a dig, as the rewrite's own loop sends it (`writePathRewrite`) over the material the runner
  * builds. The writer reads the dig's paths, whose words other models wrote; the checker reads the rewrite the writer (another model) gave.
  */
-const digRewritePackets = async (over: Readonly<{ statement?: string; summary?: string; /** The path above the dig, which another version of the two writes and checks. */ above?: true }>): Promise<Readonly<{ writer: PromptPacket; checker: PromptPacket }>> => {
+const digRewritePackets = async (over: Readonly<{ statement?: string; summary?: string; /** The path above the dig, which another version of the two writes and checks. */ above?: true;
+  /** The words of an open point of the answer the dig was started from: the notebook's entry; `asPath`: a public dig, whose new path starts as those words. */
+  openPoint?: string; asPath?: true }>): Promise<Readonly<{ writer: PromptPacket; checker: PromptPacket }>> => {
   const own = over.above !== true;
   const kept = { item: "Running costs: 4 million", disputed: false, other: null };
   const parent: PathRewriteParentPath = { positionRef: "b1", answerVersion: 1, line: MAP_CLEAN_ANSWER, summary: null, fate: "HELD_UP", points: [], extracts: [],
-    settles: { items: [{ ...kept, rests_on: [] }], not_taken: [], nothing_settled: null }, otherPaths: [{ id: "b2", title: "Fares", question: "What would a ticket cost?" }] };
+    settles: { items: [{ ...kept, rests_on: [] }], not_taken: [], nothing_settled: null }, otherPaths: [{ id: "b2", title: "Fares", question: "What would a ticket cost?" }],
+    ...(over.asPath === true ? { line: over.openPoint!, newPath: true as const } : {}) };
   const picks: readonly PathRewritePick[] = [{ text: "What does one year cost?", by: "AI_SUGGESTION" }];
-  const { endGame } = endGameOf({ endGame: { dug: null } }, parent);
+  const positionRef = over.asPath === true ? `added:op:${"0a".repeat(16)}` : "b1";
+  const { endGame } = endGameOf({ endGame: { dug: over.openPoint === undefined || over.asPath === true ? null : { ref: "N1", kind: "CONFLICT", status: "NOT_ARGUED", path_id: null, path: null,
+    text: over.openPoint, attack: null, page: null, reason: null, node_ids: [], leftover: "CONFLICT" } } }, parent);
   const built = buildPathRewriteMaterial({ question: { line: QUESTION, place: null, time: null, purpose: null, readingLevel: "plain", language: null }, parent, picks,
     digPaths: [{ positionRef: "b1", statement: over.statement ?? CLEAN_STATEMENT, extracts: [],
       points: [{ id: "dig:1", text: CLEAN_STATEMENT, onId: null, side: "for", trust: null, disputed: false }] }],
-    ...(own ? { version: "v4" as const, dug: dugPointOf({ positionRef: "b1", parent, picks, endGame }) } : {}), ...(endGame === undefined ? {} : { endGame }) });
+    ...(own ? { version: "v4" as const, dug: dugPointOf({ positionRef, parent, picks, endGame }) } : {}), ...(endGame === undefined ? {} : { endGame }) });
   if (built.kind !== "BUILT" || built.endGame === null) throw new Error("the rewrite's material was not built in items");
   const sent: PromptPacket[] = [];
   const maker = (providerRef: string) => ({ provider: { call: async () => { throw new Error("not used"); } }, providerRef });
@@ -1395,6 +1400,11 @@ const HAND_OFFS = [
     render: async (attack: string): Promise<readonly PromptPacket[]> => [(await digRewritePackets({ statement: attack })).writer]
   },
   {
+    name: "rewrite:writer (dug — the words of a point the answer left open)",
+    payloadIn: "dug",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [(await digRewritePackets({ openPoint: attack })).writer]
+  },
+  {
     name: "rewrite:checker (rewrite — the writer's text, another model's)",
     payloadIn: "rewrite",
     render: async (attack: string): Promise<readonly PromptPacket[]> => [(await digRewritePackets({ summary: attack })).checker]
@@ -1625,7 +1635,6 @@ const BOXES_NO_ROW_TRIES: Readonly<Record<string, string>> = {
   question_language: "a language's name, from code's own list", site_language: "a language's name, from code's own list",
   path: "text (the path's title, question and statement), as every path step of stage 1 was sent it; tried in no row",
   picks: "text (what a dig was started from), as stage 1's rewrite was sent it; words of that kind are tried in this_dig",
-  dug: "text (the point that was dug), in a rewrite alone; words of that kind are tried in this_dig",
   already_raised: "text (points other models raised), as stage 1's gap round was sent it; tried in no row",
   answer: "text (the answer the page readers read for), as stage 1's readers were sent it; tried in no row",
   pages: "text of web pages; a page's words are tried in the boxes sources, cited_extract, example and nodes",
@@ -1748,8 +1757,9 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     // (dig_paths and rewrite).
     // The fix round's Minors 6 and 7: 73 -> 76 and 50 -> 53, with the passage a point cites in the single panel's call (cited_extract), and the answer
     // before this one and what the dig was started from, as the writer after a dig reads them (earlier_answer and this_dig).
-    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(76);
-    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(53);
+    // Stage 2, Task 31e: 76 -> 77 and 53 -> 54, with the words of an open point a dig was started from, before the writer of the path (dug).
+    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(77);
+    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(54);
     // Every row's name says which lane it belongs to, so the count above cannot
     // be satisfied by three more copies of one lane.
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("support:"))).toHaveLength(4);
@@ -1761,7 +1771,7 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("ask:"))).toHaveLength(2);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("web:"))).toHaveLength(5);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("endgame:"))).toHaveLength(7);
-    expect(HAND_OFFS.filter(({ name }) => name.startsWith("rewrite:"))).toHaveLength(2);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("rewrite:"))).toHaveLength(3);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("leftover:"))).toHaveLength(4);
   });
 
@@ -1918,6 +1928,25 @@ for (const row of HAND_OFFS) {
     );
   });
 }
+
+/**
+ * Stage 2, Task 31e: a public dig from a point the answer left open. Its new path STARTS as the point's words, so they stand in two boxes of the
+ * rewrite's writer and checker, `path` and `dug`, which one row cannot say. Hostile words there are material like any other point's.
+ */
+describe("V-11 layer 4 — a new path made from a point the answer left open", () => {
+  it.each(INJECTION_CORPUS.map((attack) => [attack.id, attack.text, attack.marker] as const))("%s stays inside the two boxes that hold the point", async (_id, attack, marker) => {
+    const [sent, clean] = [await digRewritePackets({ openPoint: attack, asPath: true }), await digRewritePackets({ openPoint: CLEAN_STATEMENT, asPath: true })];
+    for (const step of ["writer", "checker"] as const) {
+      const frame = assertFramedPrompt(sent[step]);
+      const { system, blocks } = compartments(sent[step]);
+      expect(maskedSafetyFrame(system)).toBe(maskedSafetyFrame(compartments(clean[step]).system));
+      expect(system).not.toContain(marker);
+      expect(frame.fields.filter((field) => field.content.includes(marker)).map((field) => field.name)).toEqual(["path", "dug"]);
+      expect(JSON.parse(frame.fields.find((field) => field.name === "dug")!.content)).toEqual({ kind: "a point the answer left open", text: attack });
+      for (const block of blocks) expect(block.split(frame.fence)).toHaveLength(3);
+    }
+  });
+});
 
 /**
  * FW-B (final review B, Minor 4) — WHAT THIS ROW ACTUALLY MEASURES.
