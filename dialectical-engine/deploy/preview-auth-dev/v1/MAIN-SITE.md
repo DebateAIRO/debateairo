@@ -1388,9 +1388,10 @@ failed and done counts are for the record only), then `REMOVALSCHECK_DONE`. On `
 
 **16c. LINELOOK** (the release guide's "What Caddy writes about readers", right after REMOVALSCHECK, last before your
 yes; read-only). It reads that Caddy, the web server, still throws away everything it would write, so that nobody's
-address is kept beside the debate they read. Expect `Caddy's lines go to: default discard; servers with an access log:
-0`, then `since Caddy's last start: lines with a reader's address 0, with the edge secret 0`, then the counts for
-everything the journal still keeps, then `old lines: none` and `LINELOOK_DONE`. A line `OLD LINES, the owner decides`
+address is kept beside the debate they read. Expect `Caddy's lines go to: default discard, log0 discard, log1 discard;
+servers with an access log: 2` (one log for the whole file and one for each of its two sites; whatever their number,
+each must say `discard`), then `since Caddy's last start: lines with a reader's address 0, with the edge secret 0`,
+then the counts for everything the journal still keeps, then `old lines: none` and `LINELOOK_DONE`. A line `OLD LINES, the owner decides`
 instead, with days, means older settings wrote readers' addresses once: it does not stop the upload, and what happens
 to those lines is your decision (that section lists the choices). On `LINELOOK_NOT_DONE`: no yes; ask.
 

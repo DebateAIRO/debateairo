@@ -14,6 +14,8 @@ import { join, resolve } from 'node:path';
 import { LIVE_PREVIEW } from '../support/recorded-live-caddyfile.js';
 
 const slots = await import('../../deploy/' + 'preview-release/v1/caddy-slots.mjs');
+/** The live server's file has a `log` in its global options and one in each of its two sites, https and http, and each throws its lines away. */
+const withSiteLogs = (text: string, output = 'discard') => text.replaceAll(/^(?:http:\/\/)?v3-preview\.dezbatere\.ro \{$/gm, head => `${head}\n\tlog {\n\t\toutput ${output}\n\t}`);
 const KIT = readFileSync(resolve(import.meta.dirname, '../../deploy/vps/Caddyfile'), 'utf8');
 /** The live server's file as recorded, after the two changes the release guide made to it. */
 const LIVE = (slots.addPaymentMarks(slots.transformCaddyfile(LIVE_PREVIEW)) as string).replaceAll('v3-preview.dezbatere.ro', 'dezbatere.ro');
@@ -169,7 +171,17 @@ describe('the operator\'s read-only looks', () => {
     logging: { logs: { default: { writer: { output: 'discard' } } } },
     apps: { http: { servers: { srv0: { routes: [{ handle: [{ handler: 'authentication', providers: { http_basic: { accounts: [{ username: 'u', password: HASH }] } } }] }] } } } }
   };
-  const servers = (srv0: object) => ({ ...discard, apps: { http: { servers: { srv0: { ...discard.apps.http.servers.srv0, ...srv0 } } } } });
+  type Logger = Readonly<{ writer?: { output?: string; [setting: string]: unknown }; include?: string[]; exclude?: string[]; encoder?: object }>;
+  const DISCARD: Logger = { writer: { output: 'discard' } };
+  /** What Caddy reads out of a file with these loggers, whose servers (https, then http) have these `logs`; undefined for a server without. */
+  const adaptedWith = (logs: Readonly<Record<string, Logger>> | undefined, ...ofServers: ReadonlyArray<object | null | undefined>) => JSON.stringify({
+    ...(logs && { logging: { logs } }),
+    apps: { http: { servers: Object.fromEntries((ofServers.length ? ofServers : [undefined]).map((own, index) => [`srv${index}`, { ...discard.apps.http.servers.srv0, ...(own !== undefined && { logs: own }) }])) } }
+  });
+  const uses = (name: string) => ({ logger_names: { 'dezbatere.ro': [name] } });
+  const own = (name: string, logger: Logger = DISCARD): Logger => ({ ...logger, include: [`http.log.access.${name}`] });
+  /** The live file's shape: the global log and one in each of the two sites. */
+  const LIVE_LOGS = { default: { ...DISCARD, exclude: ['http.log.access.log0', 'http.log.access.log1'] }, log0: own('log0'), log1: own('log1') };
   const entry = (day: string, message: string) => `${day}T10:00:00+0200 host caddy[7]: ${message}`;
   const reader = (uri: string, headers: object = {}) => JSON.stringify({ msg: 'aborting with incomplete response', request: { remote_ip: ADDRESS, uri, headers } });
   const STARTED = '2026-12-24T09:00:00+0200 host systemd[1]: Started caddy.service - Caddy.';
@@ -204,6 +216,64 @@ describe('the operator\'s read-only looks', () => {
     expect(run({ now: '-- No entries --', all: STARTED })).toMatchObject({ status: 0, last: 'LINELOOK_DONE' });
   });
 
+  it.each<[string, string, string]>([
+    ['the live file: a log in the global options and one in each site', adaptedWith(LIVE_LOGS, uses('log0'), uses('log1')), 'default discard, log0 discard, log1 discard; servers with an access log: 2'],
+    ['only the log in the global options', JSON.stringify(discard), 'default discard; servers with an access log: 0'],
+    ['a server names its logger for every host', adaptedWith({ default: DISCARD, log0: own('log0') }, { default_logger_name: 'log0' }), 'default discard, log0 discard; servers with an access log: 1'],
+    ['a server names a logger as plain text, as older files do', adaptedWith({ default: DISCARD, log0: own('log0') }, { logger_names: { 'dezbatere.ro': 'log0' } }), 'default discard, log0 discard; servers with an access log: 1'],
+    ['a server names no logger, so the default has its lines', adaptedWith({ default: DISCARD }, {}), 'default discard; servers with an access log: 1'],
+    ['a server names a logger that is not there, so the default has its lines', adaptedWith({ default: DISCARD }, uses('gone')), 'default discard; servers with an access log: 1']
+  ])('LINELOOK passes when every log is thrown away: %s', (_name, adapted, says) => {
+    const answer = run({ adapted });
+    expect(answer).toMatchObject({ status: 0, last: 'LINELOOK_DONE' });
+    expect(answer.out).toContain(`Caddy's lines go to: ${says}\n`);
+  });
+
+  it.each<[string, string, string]>([
+    ['a site writes to a file', adaptedWith({ ...LIVE_LOGS, log1: own('log1', { writer: { output: 'file', filename: '/var/log/caddy/a.log' } }) }, uses('log0'), uses('log1')), 'log1 goes to file, server srv1 uses log1'],
+    ['a site\'s log says no writer', adaptedWith({ ...LIVE_LOGS, log0: own('log0', { encoder: { format: 'json' } }) }, uses('log0'), uses('log1')), 'log0 goes to journal, server srv0 uses log0'],
+    ...['stdout', 'stderr', 'net', 'journald', 'anything'].map((output): [string, string, string] => [
+      `a site writes to ${output}`, adaptedWith({ ...LIVE_LOGS, log0: own('log0', { writer: { output } }) }, uses('log0'), uses('log1')), `log0 goes to ${output}, server srv0 uses log0`]),
+    ['the server\'s logger for every host writes', adaptedWith({ default: DISCARD, log0: own('log0', { writer: { output: 'stdout' } }) }, { default_logger_name: 'log0' }), 'log0 goes to stdout, server srv0 uses log0'],
+    ['a logger that no server names writes', adaptedWith({ default: DISCARD, extra: { writer: { output: 'stderr' } } }), 'extra goes to stderr'],
+    ['the default one writes', adaptedWith({ ...LIVE_LOGS, default: { writer: { output: 'stderr' } } }, uses('log0'), uses('log1')), 'default goes to stderr, server srv0 uses default, server srv1 uses default'],
+    ['only the sites throw their lines away', adaptedWith({ ...LIVE_LOGS, default: { exclude: LIVE_LOGS.default.exclude } }, { default_logger_name: 'log0', ...uses('log0') }), 'default goes to journal'],
+    ['no logger is the default one, so Caddy makes its own', adaptedWith({ foo: DISCARD }), 'default goes to journal'],
+    ['no logger is there at all', adaptedWith(undefined), 'default goes to journal'],
+    ['no logger is there, and a server has a log', adaptedWith({}, {}), 'default goes to journal, server srv0 uses default'],
+    ['a server names a logger that is not there, and the default one writes', adaptedWith({ default: { writer: { output: 'file' } } }, uses('gone')), 'default goes to file, server srv0 uses default']
+  ])('LINELOOK stops and says which log and which server when %s', (_name, adapted, says) => {
+    const answer = run({ adapted });
+    expect(answer.status).toBe(1);
+    expect(answer.last).toBe(`LINELOOK_NOT_DONE: the live Caddyfile does not throw Caddy's lines away (${says}), so it would write who read which debate: ask`);
+  });
+
+  it.skipIf(!hasCaddy)('run for real, Caddy\'s own reading of the live file with its site logs passes, and stops as soon as the sites\' logs write', () => {
+    const readBy = (text: string) => {
+      const dir = mkdtempSync(join(tmpdir(), 'caddy-adapt-'));
+      cleanups.push(() => { rmSync(dir, { recursive: true, force: true }); });
+      writeFileSync(join(dir, 'Caddyfile'), text);
+      return execFileSync('caddy', ['adapt', '--config', join(dir, 'Caddyfile'), '--adapter', 'caddyfile'], {
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+        env: { PATH: process.env.PATH, HOME: dir, PREVIEW_ACME_EMAIL: 'a@example.com', PREVIEW_BASIC_AUTH_USER: 'u', PREVIEW_BASIC_AUTH_HASH: HASH }
+      });
+    };
+    const adapted = readBy(withSiteLogs(LIVE_PREVIEW));
+    expect((JSON.parse(adapted) as { logging: unknown }).logging).toEqual({ logs: LIVE_LOGS });
+    const live = run({ adapted });
+    expect(live).toMatchObject({ status: 0, last: 'LINELOOK_DONE' });
+    expect(live.out).toContain('Caddy\'s lines go to: default discard, log0 discard, log1 discard; servers with an access log: 2\n');
+    const writes = run({ adapted: readBy(withSiteLogs(LIVE_PREVIEW, 'stdout')) });
+    expect(writes.status).toBe(1);
+    expect(writes.last).toContain('(log0 goes to stdout, log1 goes to stdout, server ');
+  });
+
+  it('the guides say what the check reads: every log\'s output is discarded, the file\'s own and each site\'s', () => {
+    expect(section.replace(/\s+/g, ' ')).toContain('every log of the web server, the file\'s own and each site\'s, has its output discarded.');
+    expect(section).not.toContain('No site in the file has a `log` of its own');
+    expect(site.replace(/\s+/g, ' ')).toContain('Expect `Caddy\'s lines go to: default discard, log0 discard, log1 discard; servers with an access log: 2`');
+  });
+
   it('LINELOOK tells of old lines how many name a record, how many hold the edge secret and from which days, and does not stop on them', () => {
     const secret = { 'X-Debateai-Edge-Secret': [SECRET] };
     const old = run({
@@ -221,7 +291,6 @@ describe('the operator\'s read-only looks', () => {
   it.each<[string, Server, string]>([
     ['Caddy\'s lines go to the journal', { adapted: JSON.stringify({ apps: discard.apps }) }, 'does not throw Caddy\'s lines away'],
     ['a second logger writes', { adapted: JSON.stringify({ ...discard, logging: { logs: { ...discard.logging.logs, log0: { writer: { output: 'file' } } } } }) }, 'does not throw Caddy\'s lines away'],
-    ['a site has an access log', { adapted: JSON.stringify(servers({ logs: {} })) }, 'does not throw Caddy\'s lines away'],
     ['Caddy\'s read-out has no web server', { adapted: JSON.stringify({ logging: discard.logging, note: HASH }) }, 'not a web server\'s settings'],
     ['Caddy\'s read-out is garbage', { adapted: `{"${HASH}` }, 'not a web server\'s settings'],
     ['Caddy started before the file was written', { startedAt: 99 }, 'may run an older file'],
