@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createSupportAnswerService, structuredInstruction } from "../../apps/api/src/support/answer.js";
@@ -226,12 +226,13 @@ describe("the assistant's answer", () => {
       ["en", "How do I sign in with Google?", "Choose Log in, then Google. It works in Chrome, Safari, Firefox and Edge, on Amazon, Apple or Samsung devices."],
       ["en", "How do I export my data?", "You need a passkey, or an app such as Microsoft Authenticator or 1Password. A moment of perplexity is normal."],
       ["ro", "Cum îmi export datele?", "Alegeți „Exportați datele” luna aceasta sau luna viitoare; un sonet, un haiku sau un opus nu contează. Luna și Gemini sunt pe cer."],
-      ["cs", "Jak exportuji svá data?", "Mimo Nastavení to nejde. MIMO JINÉ zvolte Export dat; mimo to nic nepotřebujete, llama ani mistral."],
-      ["ja", "データをエクスポートするには?", "設定でデータのエクスポートを選びます。GoogleのパスワードマネージャーやiCloudキーチェーン、ルナ、俳句、ミストラルは関係ありません。"]
+      ["cs", "How do I export my data?", "Mimo Nastavení to nejde. MIMO JINÉ zvolte Export dat; mimo to nic nepotřebujete, llama ani mistral."],
+      ["ja", "How do I export my data?", "設定でデータのエクスポートを選びます。GoogleのパスワードマネージャーやiCloudキーチェーン、ルナ、俳句、ミストラルは関係ありません。"]
     ] as const) {
       expect(namesAiProduct(draft), draft).toBe(false);
       const { result } = await answered(language, asked, draft);
-      if (result.sources?.length) expect(result.text, asked).toBe(draft);
+      expect(result.sources?.length, asked).toBeGreaterThan(0);
+      expect(result.text, asked).toBe(draft);
     }
   });
 
@@ -260,6 +261,25 @@ describe("the assistant's answer", () => {
     for (const { id, lang, title, body, modelProjection, fallback } of corpus.entries) {
       for (const text of [title, body, modelProjection, fallback]) expect(namesAiProduct(text ?? ""), `${id}.${lang}`).toBe(false);
     }
+  });
+
+  it("the way to one of the site's own pages is not a company: every link and title that begins with \"AI\", after \"Open\"", async () => {
+    const labels = new Set<string>(["AI Provider Register"]);
+    for (const language of SUPPORT_LOCALES) for (const file of readdirSync(`apps/ui/messages/${language}`)) {
+      for (const text of Object.values(JSON.parse(readFileSync(`apps/ui/messages/${language}/${file}`, "utf8")) as Record<string, string>)) {
+        // (The word "AI" alone is a mark beside a text, never a link.)
+        if (/^AI(?![\p{L}\p{N}])/u.test(text) && text !== "AI" && text.length <= 80 && !namesAiProduct(text)) labels.add(text);
+      }
+    }
+    expect(labels.size).toBeGreaterThan(10);
+    for (const label of labels) for (const text of [`Open ${label} from the footer.`, `open ${label}`, `Open „${label}”.`]) expect(namesAiProduct(text), text).toBe(false);
+    for (const text of ["I am made by Open AI.", "I run on Open AI", "It comes from Open AI models.", "Open AI, a company.", "I use OpenAI transparency."]) expect(namesAiProduct(text), text).toBe(true);
+    const { result } = await answered("en", "Where do I find AI transparency?", "Open AI transparency from the footer.");
+    expect(result.text).toBe("Open AI transparency from the footer.");
+  });
+
+  it("a name written with another dash, or with something invisible in it, is the same name", () => {
+    for (const text of ["I am GPT\u20116.", "I am GPT\u20126.", "I am GPT\u22126.", "Chat\u2011GPT", "Open\u200BAI", "Clau\u00ADde", "Deep\u00A0Seek", "\u2060Anthropic"]) expect(namesAiProduct(text), JSON.stringify(text)).toBe(true);
   });
 
   it("knows the names of every company and model the site calls, and leaves everyday words alone", () => {
