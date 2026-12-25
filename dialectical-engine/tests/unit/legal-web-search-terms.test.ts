@@ -51,7 +51,8 @@ describe("web search, in the English legal texts", () => {
   it("the provider register says the same in its intro and in the Perplexity row", () => {
     const intro = registerTexts["legal.providers.intro"]!;
     expect(intro).toContain("Each entry below says whether the provider may train its models on your content");
-    expect(intro).toContain("only that phrase goes to Perplexity");
+    expect(intro).toContain("only that phrase goes to the web search provider");
+    expect(intro).not.toContain("Perplexity");
     expect(intro).toContain("use them for its own business, such as improving its search");
     expect(registerTexts["legal.providers.retentionPerplexity"]).toBe(
       "No time limit stated. Perplexity receives only the short search phrases the models write, with nothing that says who you are. Its terms let it keep those phrases and the results, and use them for its own business, such as improving its search"

@@ -186,6 +186,7 @@ apps/api/src/preview-gate-fetches.ts
 apps/api/src/preview-origin.ts
 apps/api/src/private-copy.ts
 apps/api/src/provider-discovery.ts
+apps/api/src/public-ai-providers.ts
 apps/api/src/public-flag.ts
 apps/api/src/public-key-alarm.ts
 apps/api/src/public-page-counts.ts
@@ -1203,6 +1204,7 @@ apps/ui/lib/legal/pages.ts
 apps/ui/lib/legal/pl/privacyPolicy.ts
 apps/ui/lib/legal/pl/termsOfService.ts
 apps/ui/lib/legal/providerCompanies.ts
+apps/ui/lib/legal/registerChanges.ts
 apps/ui/lib/legal/pt/privacyPolicy.ts
 apps/ui/lib/legal/pt/termsOfService.ts
 apps/ui/lib/legal/ro/privacyPolicy.ts

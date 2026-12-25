@@ -1,6 +1,6 @@
 /**
  * A model DeepInfra forwards to a partner company it does not name (its "Partner" tag) is never seated by a new settings
- * version, and the Provider Register, the Privacy Policy and the Terms name no such partner. This file pins both halves
+ * version, and the Provider Register, the Privacy Policy and the Terms mention no such partner. This file pins both halves
  * and the tie between them:
  *  1. the mark: the set of partner-served models is pinned (Qwen3.8-Flash alone); its row and maker stay, so debates
  *     already recorded with it keep their model row and read and show as before;
@@ -35,15 +35,15 @@ const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
 const QWEN_REF = "preview:qwen-3-8-flash";
 /**
- * The models a provider forwards to a company the legal texts do not name. Taking one off this list (and its row's
- * `partnerServed` mark) needs that company's facts checked and recorded under docs/legal/, and its Register entry and
- * the legal texts naming it, first; adding one takes it out of every new line-up.
+ * The models a provider forwards to a company it does not name, so the Provider Register cannot list who receives the text.
+ * Taking one off this list (and its row's `partnerServed` mark) needs that company's facts checked and recorded under
+ * docs/legal/, and its Register entry, first; adding one takes it out of every new line-up.
  */
 const PARTNER_SERVED_MODELS = Object.freeze([QWEN]);
 /**
  * The models whose provider the site does not use for them (`notServedToUs`): GPT-6 Luna through NanoGPT, now called at
  * OpenAI itself (Amazon's GPT-6 Luna was the one before, and its row is removed). A model marked so is not seatable either,
- * under a code of its own; taking one off this list needs the legal texts and the Register to name its provider for it again first.
+ * under a code of its own; taking one off this list needs its provider listed on the Register, every fact confirmed, first.
  */
 const NOT_SERVED_TO_US_MODELS: readonly string[] = Object.freeze(["openai/gpt-6-luna"]);
 /** The models a newer row of their provider replaces (`replaced`): DeepSeek's older build. */
@@ -94,7 +94,7 @@ describe("the Provider Register follows the mark", () => {
     const seatableDeepInfra = PREVIEW_MODEL_ROWS.filter((row) => row.provider === "deepinfra" && previewModelSeatable(row.model)).map((row) => row.model);
     expect(PREVIEW_DEEPINFRA_MODELS.map(([id]) => id)).toEqual(seatableDeepInfra);
     expect(DEEPINFRA_PROVIDER.models).toBe("GLM-5.3-Flash (Z.AI), DeepSeek-V4.1-Flash-1017 (DeepSeek), MiMo-V2.6-Pro (Xiaomi)");
-    expect(providerRegister(["deepinfra"]).map((entry) => entry.key)).toEqual(["deepinfra", "perplexity", "support"]);
+    expect(providerRegister(["deepinfra"]).map((entry) => entry.key)).toEqual(["deepinfra", "perplexity"]);
   });
 
   it("the English catalogue says nothing about a partner of DeepInfra", () => {
