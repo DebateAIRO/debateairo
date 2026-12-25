@@ -962,6 +962,9 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
 
     // What that dig left open stands on the path it added, and is in the list from the next version on: here one of a dig on a card.
     const [left] = entryOf(one.notebook, OPEN.text);
+    /** The narrower points the map offers. */
+    const onMap = async () => (await servedAnswer(parentId)).open_now!.flatMap((item) => (item.kind === "STILL_OPEN" ? [item.text] : []));
+    expect(await onMap()).toEqual([OPEN.text]);
     expect(left).toMatchObject({ status: "OPEN", path_id: `b1@${one.dig.debate.runId.toLowerCase()}` });
     const card = await cardDigOf(parentId, "v2-dig-point-card", answerAs("After a card"), { askContract: MARKED });
     const between = (await versionOf(parentId, card.debate.runId))[0]!.update_id;
@@ -974,6 +977,8 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect([listed(two.endGame, OPEN.text), listed(two.endGame, conflict.text)]).toEqual([false, false]);
     expect(entryOf(two.notebook, OPEN.text)).toMatchObject([{ ref: left!.ref, status: "ARGUED" }]);
     expect(same(two.notebook)).toEqual(same(one.notebook));
+    // The map offers it no more either, only what this dig left open.
+    expect(await onMap()).toEqual([NEXT.text]);
 
     // A finished dig is a path of the debate for every later writer, told by the point it was started from, and no card beside the paths.
     expect(fieldOf(wroteOn(two.dig)[0]!, "follow_ups")).toBe("[]");
@@ -989,6 +994,7 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     const three = await stored(row!.update_id);
     expect(listed(three.endGame, NEXT.text)).toBe(false);
     expect(entryOf(three.notebook, NEXT.text)).toMatchObject([{ ref: last!.ref, status: "ARGUED" }]);
+    expect(await onMap()).toEqual([]);
   }, 3_600_000);
 
   /*

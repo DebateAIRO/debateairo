@@ -460,6 +460,14 @@ describe("what would change the answer now, in the reads", () => {
     expect(read.open_now).toEqual([{ kind: "STILL_OPEN", text: OPEN.text, would_settle: OPEN.would_settle, under: "b2", place: "open:b2" }, { kind: "CARD", place: "w", text: CARD }]);
     expect(debateOpenNowOf({ pathRewrites: undefined, mainAnswer: undefined, change: CARD, objections: [] })).toEqual({});
   });
+  // Stage 2, Task 36: a dig on such a point from the answer's own list hangs under the main question, so nothing newer stands on the path itself.
+  it("a person's own debate: a narrower point the notebook of the answer in force says is argued is offered no more, on its own path alone", () => {
+    const added = version("11", "b1@run", { place: "o:0", result: "NARROWED", still_open: OPEN });
+    const read = (...argued: { path_id: string | null; text: string }[]) => debateOpenNowOf({ pathRewrites: undefined, mainAnswer: { current: added, history: [added] }, change: null, objections: [], argued }).open_now!.map((item) => item.text);
+    expect(read()).toEqual([OPEN.text]);
+    expect(read({ path_id: "b1@run", text: OPEN.text })).toEqual([]);
+    expect(read({ path_id: "b2", text: OPEN.text }, { path_id: null, text: OPEN.text }, { path_id: "b1@run", text: "Another point." })).toEqual([OPEN.text]);
+  });
   it("a person's own debate: the newest result on a path decides; an older point under it is gone once a newer dig left none", () => {
     const older = version("09", "b1@run", { place: "w", result: "NARROWED", still_open: OPEN });
     const newer = rewrite("12", { result: "SETTLED", settled: "It holds." });

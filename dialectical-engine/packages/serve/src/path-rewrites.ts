@@ -667,6 +667,8 @@ export function debateOpenNowOf(input: Readonly<{
   /** What would change the answer as the map shows it (the story's line); null: none. */
   change: string | null;
   objections: readonly string[];
+  /** What the notebook of the answer in force says is argued: a dig from the answer's own list settled it, and a narrower point with those words on that path is open no more. */
+  argued?: readonly Readonly<{ path_id: string | null; text: string }>[];
 }>): Readonly<{ open_now?: OpenNow; dug_cards?: DugCard[] }> {
   // Every result on each path, from a dig's own rewrite of it or from the main-answer version a card dig under the main question wrote
   // for the path it added: the NEWEST decides what is open there (a newer dig that left nothing open closes an older point). A rewrite or
@@ -691,7 +693,8 @@ export function debateOpenNowOf(input: Readonly<{
     note(version.position_ref, Date.parse(version.updated_at), result.still_open ?? null);
   }
   if (newest.size === 0) return {};
-  const stillOpen = [...newest].flatMap(([under, result]) => result.still_open === null ? [] : [{ under, still_open: result.still_open }]);
+  const isArgued = (under: string, text: string): boolean => input.argued?.some((entry) => entry.path_id === under && entry.text.trim() === text.trim()) === true;
+  const stillOpen = [...newest].flatMap(([under, { still_open: open }]) => open === null || isArgued(under, open.text) ? [] : [{ under, still_open: open }]);
   const cards = [...input.objections.map((text, index) => ({ place: `o:${String(index)}`, text })),
     ...(input.change === null ? [] : [{ place: "w", text: input.change }])];
   return Object.freeze({ open_now: openNowOf({ stillOpen, cards, dugPlaces: new Set(dug.keys()) }),

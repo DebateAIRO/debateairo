@@ -51,7 +51,7 @@ import {
 import { AnswerIndexSchema, ConditionMarkSchema, StoryBodySchema, ExecutionLedgerDigestSchema, PurposeLinesSchema, RunFoundPageSchema, isDigPickPathRef, type RunFoundPage, type Answer, type AnswerIndex, type ConditionMark, type DigSuggestion, type Edge, type ExecutionLedgerDigest, type RunCalls, type Inspection, type InvestigationAccepted, type Node, type VerdictState, webRanOnFree } from "@debateai/contract";
 import type { AnswerBranches, RunAnswerStep, RunPathProgress } from "@debateai/contract";
 import {
-  endGameMembersOf, postgresBranchReadPorts, postgresEndGameReadPorts, postgresPathProgressReadPorts, readAnswerBranches,
+  endGameMembersOf, postgresBranchReadPorts, postgresEndGameReadPorts, readArguedOf, postgresPathProgressReadPorts, readAnswerBranches,
   readAnswerStep as readAnswerStepOfRun, readRunPathProgress as readPathProgressOfRun,
   settledItemsNow, webPathRootsOfBranches
 } from "./branches.js";
@@ -3325,8 +3325,10 @@ export class ServeRepository {
     }
     // What would change the answer now, and the cards a dig took: only once a dig gave back a result, so the story is read only then.
     const openNow = debateOpenNowOf({ pathRewrites: digModel.path_rewrites, mainAnswer: digModel.main_answer, change: null, objections: [] });
+    // The notebook is read only where its version's own end game is served, and only for a narrower point it may say is argued by now.
+    const argued = "end_game" in endGame && openNow.open_now?.some((item) => item.kind === "STILL_OPEN") === true ? await readArguedOf(this.pool, row.run_id, updated) : [];
     const digResults = openNow.open_now === undefined ? {} : debateOpenNowOf({ pathRewrites: digModel.path_rewrites, mainAnswer: digModel.main_answer,
-      change: await this.#wouldChangeOf(row.run_id), objections: factContent.residualObjections });
+      change: await this.#wouldChangeOf(row.run_id), objections: factContent.residualObjections, argued });
     return {
       answer_id: row.answer_id,
       answer_version: row.answer_version,

@@ -238,6 +238,12 @@ export function postgresEndGameReadPorts(pool: Pool): EndGameReadPorts {
   });
 }
 
+/** What the notebook of `version` says is argued. Nothing when it is not there or cannot be read: that never costs the person the answer. */
+export async function readArguedOf(pool: Pool, runId: string, version: AnswerVersionKey): Promise<readonly Readonly<{ path_id: string | null; text: string }>[]> {
+  const notebook = await new PostgresPathResultsRepository(pool).readNotebook(runId, version).catch(erasedOr(null));
+  return notebook?.entries.filter((entry) => entry.status === "ARGUED") ?? [];
+}
+
 /**
  * Whether the answer of a debate that still runs is being written or checked (`RunProjection.answer_step`), read once every path is done.
  * Null unless the debate's receipt holds an end game (`end_game_attackers`, Free's 0 included). WRITING until a reply of the answer's writer
