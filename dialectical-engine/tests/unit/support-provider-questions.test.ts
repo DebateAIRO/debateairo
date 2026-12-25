@@ -121,6 +121,34 @@ describe("a question about who sees a public debate keeps the articles on publis
   });
 });
 
+describe("who sees my text: no company and no AI is named, so the articles on sharing and the library are found too", () => {
+  it.each([
+    ["en", "Who can read my question if I share the link?", "view-public-debate"], ["en", "Who sees my text when I share my debate?", "view-public-debate"],
+    ["en", "When I share my debate, who can see my question?", "view-public-debate"], ["en", "Who can see my question on the home page?", "app-navigation"],
+    ["en", "Who sees my question in the library?", "app-navigation"], ["en", "Who sees my text in the export?", "export-json"], ["en", "Who can see my question in my account?", "settings-help-menus"],
+    ["ro", "Cine vede întrebarea mea când distribui dezbaterea?", "view-public-debate"], ["ro", "Când distribui dezbaterea, cine citește textul meu?", "public-answer-disclosure"],
+    ["ro", "Cine vede textul meu după ce ies din cont?", "account-settings"]
+  ] as const)("%s: %s", (language, query, best) => {
+    const { sourceIds, recoverySourceIds } = found(language, query);
+    expect(sourceIds.slice(0, 2)).toEqual(["product-identity", best]);
+    expect(recoverySourceIds).toHaveLength(1);
+    expect(recoverySourceIds).not.toContain("product-identity");
+  });
+
+  it("asked alone, the answer about the providers stands in, whatever its few words find beside it", () => {
+    for (const [language, query] of [["en", "Who reads my question?"], ["en", "Who can read my text?"], ["en", "Where does my text go?"], ["ro", "Cine citește textul meu?"], ["ro", "Unde ajunge textul meu?"]] as const) {
+      expect(found(language, query), query).toMatchObject({ recoverySourceIds: ["product-identity"] });
+      expect(found(language, query).sourceIds[0], query).toBe("product-identity");
+    }
+    expect(found("en", "Who reads my question?").sourceIds.length).toBeGreaterThan(1);
+    expect(found("en", "I forgot my password. Who reads my question?").recoverySourceIds).toEqual(["account-access"]);
+  });
+
+  it("with a company or an AI in it, the question is about the providers and its words find nothing else", () => {
+    for (const query of ["Which companies receive my text when I share it?", "Which provider reads my question?", "Who reads my question, OpenAI?"]) expect(found("en", query).sourceIds, query).toEqual(["product-identity"]);
+  });
+});
+
 describe("what the person needs is not lost beside a question about the AI", () => {
   const NEEDS = {
     en: ["I forgot my password", "How do I sign in", "How do I create an account", "How do I delete my account", "How do I delete a private debate", "How do I get a refund", "How do I pay for a plan",

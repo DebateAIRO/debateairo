@@ -9,8 +9,12 @@ import { SUPPORT_CAPABILITY_KEY_NAMES } from "./ui-labels.js";
  *
  * `rest` is the question without the words that were recognised, so they cannot find another article, and a second question in the same
  * message still finds its own.
+ *
+ * "Who sees my text?" names no company and no AI, so it may be about other people as well as about the providers: it is recognised, and its
+ * words stay in `rest`, where they find the articles on sharing, publishing and the library. `alone` says that the message asks nothing
+ * more than what was recognised.
  */
-export type ProviderQuestion = Readonly<{ rest: string }>;
+export type ProviderQuestion = Readonly<{ rest: string; alone: boolean }>;
 
 /** One language's words, as people type them. A word stands for every form that begins with it. */
 type Words = Readonly<{
@@ -79,8 +83,8 @@ const ROMANIAN: readonly RegExp[] = [
   /\bcine\s+(?:este|e|sunt)\s+furnizor\p{L}*\s+(?:vostru|vostri|tau|tai|dumneavoastra)\b/u,
   /\b(?:esti|sunteti)\s+(?:facut|creat|construit|operat|dezvoltat|antrenat)\p{L}*\s+de\b/u,
   /\b(?:cine|ce|care)\b.*\b(?:in|din|pe)\s+registrul?\b/u,
-  /\bcine\s+(?:(?:mai|imi)\s+)*(?:primeste|primesc|vede|vad|citeste|citesc)\s+(?:textul|textele|intrebarea|intrebarile|ce\s+scriu)\b/u,
-  /\bunde\s+(?:ajunge|ajung|merge|merg|se\s+trimite|se\s+trimit|pleaca)\s+(?:textul|textele|intrebarea|intrebarile)\b/u
+  /\bcine\s+(?:(?:mai|imi)\s+)*(?:primeste|primesc|vede|vad|citeste|citesc)\s+(?:textul|textele|intrebarea|intrebarile|ce\s+scriu)(?:\s+(?:meu|mea|mele))?\b/u,
+  /\bunde\s+(?:ajunge|ajung|merge|merg|se\s+trimite|se\s+trimit|pleaca)\s+(?:textul|textele|intrebarea|intrebarile)(?:\s+(?:meu|mea|mele))?\b/u
 ];
 
 const w = (
@@ -232,7 +236,10 @@ export function providerQuestion(query: string,language: SupportLanguage): Provi
   // The site's own link to the Register, as its footer writes it in this language.
   const names: Readonly<Record<string,string>> = SUPPORT_CAPABILITY_KEY_NAMES[language];
   const register = normalize(names["legal-providers"] ?? "");
-  if (register !== "" && text.includes(register)) return Object.freeze({ rest:text.replaceAll(register," ").replace(/\s+/gu," ").trim() });
+  if (register !== "" && text.includes(register)) {
+    const rest = text.replaceAll(register," ").replace(/\s+/gu," ").trim();
+    return Object.freeze({ rest,alone:rest === "" });
+  }
 
   const segmenter = new Intl.Segmenter(language,{ granularity:"word" });
   const wordCount = (value: string) => [...segmenter.segment(value)].filter(({ isWordLike }) => isWordLike === true).length;
@@ -255,21 +262,34 @@ export function providerQuestion(query: string,language: SupportLanguage): Provi
     return kind === "WHO" || kind === "READS" && !VISIBLE.test(beside);
   };
 
+  /** The clause's words that must still find their articles: all of them when it asks who sees a text and names no company and no AI. */
+  const stays = (clause: string,beside: string): readonly string[] => {
+    if (NAMES_A_COMPANY.test(beside) || AI_NAMES.test(beside) || !READS.test(clause)) return [];
+    const reader = sentences.find((pattern) => pattern.test(clause));
+    if (reader === undefined) return [];
+    alone &&= !/[\p{L}\p{N}]/u.test(clause.replace(reader," "));
+    return [clause];
+  };
+
   const own = AND[language];
   const ownAnd = own === undefined ? null : new RegExp(`(?<![\\p{L}\\p{N}])(?:${own.split("|").map(normalize).join("|")})(?![\\p{L}\\p{N}])`,"u");
-  let recognised = false;
+  let recognised = false,alone = true;
   const rest = text.split(SENTENCE_END).flatMap((sentence) => {
     const kept: string[] = [];
     let here = false;
     for (const beside of sentence.split(AND_ALSO).flatMap((part) => ownAnd === null ? [part] : part.split(ownAnd))) {
-      for (const clause of beside.split(COMMA)) if (asks(clause,beside,sentence)) here = true; else kept.push(clause);
+      for (const clause of beside.split(COMMA)) {
+        if (asks(clause,beside,sentence)) { here = true; kept.push(...stays(clause,beside)); continue; }
+        if (clause.trim() !== "") alone = false;
+        kept.push(clause);
+      }
     }
     // A question that a comma or an "and" cut in two is looked at whole.
-    if (!here && asks(sentence,sentence,sentence)) { recognised = true; return []; }
+    if (!here && asks(sentence,sentence,sentence)) { recognised = true; return stays(sentence,sentence); }
     recognised ||= here;
     return kept;
   });
-  return recognised ? Object.freeze({ rest:rest.map((clause) => clause.trim()).filter((clause) => clause !== "").join(", ").replace(/\s+/gu," ") }) : null;
+  return recognised ? Object.freeze({ alone,rest:rest.map((clause) => clause.trim()).filter((clause) => clause !== "").join(", ").replace(/\s+/gu," ") }) : null;
 }
 
 /**

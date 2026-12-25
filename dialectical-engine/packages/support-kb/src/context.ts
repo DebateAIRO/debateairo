@@ -590,7 +590,8 @@ export function buildSupportKnowledgeContext(input: Readonly<{
   const unambiguousDirectGuide = highestDirectGuideScore === undefined ? []
     : directGuideCandidates.filter(([,score]) => score === highestDirectGuideScore);
   const recoverySourceIds = sourcePolicy === null
-    ? unambiguousDirectGuide.length === 1
+    ? provider?.alone === true && sourceIds.includes(PROVIDER_ARTICLE_ID) ? Object.freeze([PROVIDER_ARTICLE_ID])
+      : unambiguousDirectGuide.length === 1
       ? Object.freeze([unambiguousDirectGuide[0]![0]])
       // When the person also asked something else, that is what they need when the assistant's own answer is refused.
       : provider !== null && sourceIds.includes(PROVIDER_ARTICLE_ID)
