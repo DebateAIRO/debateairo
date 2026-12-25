@@ -123,6 +123,22 @@ describe("Accounts S8 publication architecture", () => {
     expect(contract).toContain("z.literal(true)");
   });
 
+  // Stage 2, Task 31f: what the public read answers with, and a person's own copy of the page. The stored shape, pinned below, refuses the two members.
+  it("the read of a public page is the stored shape with two places on an open point of its answer, and nothing else", async () => {
+    const [contract, endGame, api] = await Promise.all([read("packages/contract/src/index.ts"), read("packages/contract/src/end-game.ts"), read("apps/api/src/index.ts")]);
+    const between = (text: string, from: string, to: string) => {
+      expect([text.split(from).length, text.split(to).length], from).toEqual([2, 2]);
+      return text.slice(text.indexOf(from), text.indexOf(to)).replace(/\s+/gu, " ").trim();
+    };
+    expect(between(contract, "export const PublicDebatePageSchema", "export type PublicDebatePage =")).toBe(
+      "export const PublicDebatePageSchema = PublicDebateSchema.extend({ end_game: z.union([PageEndGameSchema, CorrectedEndGameSchema]).optional() }).strict();");
+    // A place (a version and a number) and a path's reference, each held to its pattern: neither can hold a text, a person or a run.
+    expect(between(endGame, "export const PageEndGameSchema", "export type PageEndGame =")).toBe(
+      "export const PageEndGameSchema = EndGameSchema.extend({ open: z.array(EndGameSchema.shape.open.element.extend({ dig_place: z.string().regex(PLACE).optional(), "
+      + "dig_lands_on: z.union([PathIdSchema, z.string().regex(/^added:op:[0-9a-f]{32}$/u)]).optional() }).strict()) }).strict();");
+    expect(api).toContain("return reply.send(PublicDebatePageSchema.parse({");
+  });
+
   it("exposes a dedicated strict public contract and no anonymous owner-only carriers", async () => {
     const [contract, story, api, disclosure, mapView] = await Promise.all([
       read("packages/contract/src/index.ts"),
