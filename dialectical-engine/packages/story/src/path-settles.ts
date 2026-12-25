@@ -48,7 +48,10 @@ export const pathSettlesMembers = Object.freeze({
 export const pathSettlesMembersThatMayGo = Object.freeze({
   ...pathSettlesMembers,
   items: z.array(pathSettlesMembers.items.element.extend({ replaces: z.string().nullable().optional() }).strict()).max(L.settlesItemsMax),
-  not_taken: z.array(pathSettlesMembers.not_taken.element.extend({ what: oneLineText(L.settlesItemMaxChars) }).strict()).max(L.settlesNotTakenMax)
+  not_taken: z.array(pathSettlesMembers.not_taken.element.extend({ what: oneLineText(Number.MAX_SAFE_INTEGER).superRefine((what, context) => {
+    // Longer than any item it is an item's no more: the limit it is told is its own, 200, and not an item's.
+    if (what.length > L.settlesItemMaxChars) context.addIssue({ code: "too_big", origin: "string", maximum: L.settlesWhatMaxChars, inclusive: true, input: what });
+  }) }).strict()).max(L.settlesNotTakenMax)
 });
 
 /* ----------------------------------------------------------------- code's checks */
@@ -63,8 +66,14 @@ export const PATH_SETTLES_REPLY_ISSUES = Object.freeze({
   nothingSettledPairing: "PATH_SETTLES_NOTHING_SETTLED_PAIRING"
 } as const);
 export type PathSettlesReplyCode = typeof PATH_SETTLES_REPLY_ISSUES[keyof typeof PATH_SETTLES_REPLY_ISSUES];
-/** An issue as zod writes one; `message` is a code above, or plain words for a limit the form's schema cannot see (a refusal of the form). */
-export type PathSettlesIssue = Readonly<{ code: "custom"; path: readonly (string | number)[]; message: string }>;
+/**
+ * An issue as zod writes one; `message` is a code above, or plain words for a limit the form's schema cannot see (a refusal of the form). A text that is
+ * too long is told as zod tells it, so that the follow-up says how long it may be (packages/providers `issueSizeLimit`).
+ */
+export type PathSettlesIssue = Readonly<{ code: "custom"; path: readonly (string | number)[]; message: string }>
+  | Readonly<{ code: "too_big"; origin: "string"; maximum: number; inclusive: true; path: readonly (string | number)[]; message: string }>;
+const WHAT_TOO_LONG = Object.freeze({ code: "too_big", origin: "string", maximum: L.settlesWhatMaxChars, inclusive: true,
+  message: `what has more than ${String(L.settlesWhatMaxChars)} characters` } as const);
 
 /**
  * What the members are checked against: the refs of the points the material kept, each with its id, and the ids of the other paths.
@@ -106,7 +115,7 @@ export function pathSettlesIssues(draft: PathSettlesDraft, index: PathSettlesInd
     if (!anItemGoes && !refusable.has(one.point)) found(PATH_SETTLES_REPLY_ISSUES.unknownRef, "not_taken", at, "point");
     else if (!anItemGoes && taken.has(one.point)) found(PATH_SETTLES_REPLY_ISSUES.pointNamedTwice, "not_taken", at, "point");
     if (one.what.length > L.settlesWhatMaxChars && index.mayGo?.earlier.some((text) => index.mayGo!.sameWords(text, one.what)) !== true) {
-      found(`what has more than ${String(L.settlesWhatMaxChars)} characters`, "not_taken", at, "what");
+      issues.push(Object.freeze({ ...WHAT_TOO_LONG, path: Object.freeze(["not_taken", at, "what"]) }));
     }
     if (one.path !== null && !index.otherPaths.has(one.path)) found(PATH_SETTLES_REPLY_ISSUES.unknownPath, "not_taken", at, "path");
   });

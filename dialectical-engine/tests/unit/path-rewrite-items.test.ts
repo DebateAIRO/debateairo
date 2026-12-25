@@ -636,6 +636,13 @@ describe("an AI says why an item goes, and which item another one replaces", () 
   });
 
   it("`replaces` that names no item the path had is ignored: the old one is asked for, then put back beside the new one", async () => {
+
+    it.each([["an item's beginning, over 200", `${LONG.slice(0, 220)} and more`], ["an objection, over 200", "Take the bus and never mind the bread. ".repeat(6).trim()], ["longer than any item", "Take the bus and never mind the bread. ".repeat(12).trim()]])(
+      "too long a `what` (%s) is sent back with its limit, 200", async (_name, what) => {
+        const run = await digOn(world(), { write: (packet, call) => refusing(call === 1 ? what : "Take the bus")(packet, call) });
+        expect(run.vendors.haiku.bodies).toHaveLength(2);
+        expect(run.writer[1]!.messages.at(-1)!.content).toContain("not_taken.0.what: at most 200 characters");
+      });
     const run = await digOn(pathWorld(), { write: writesInstead({ item: OIL, rests_on: ["P3"], replaces: "Lard: 60 g" }) });
     expect([run.vendors.haiku.bodies.length, itemsOf(run)]).toEqual([2, [[BUTTER, true], [OIL, false], ...REST]]);
     // Too long, on two lines or not there at all it is no reason to refuse the reply either.
