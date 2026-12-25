@@ -68,6 +68,7 @@ import { publicEndGame } from "../support/public-end-game-fixture.js";
 import { materialOf, pathQuestionOf, pathsMenuOf, storedPathsOf } from "../support/paths-run-harness.js";
 import type { GateOverride, GateRecord, GateRequest } from "../support/preview-gate-stubs.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
+import { reviewArtifact, withRequestDerivedBearings } from "../support/reviewBearings.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 let database: TestDatabase;
@@ -820,13 +821,17 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     const inItems = (request: GateRequest, chat: string): GateOverride | null => {
       if (request.kind !== "PATH_REWRITE_WRITER") return null;
       const usual = JSON.parse(laterStepContent("PATH_REWRITE_WRITER", chat, "en")) as { items: { item: string }[]; not_taken: { point: string }[] };
-      // A point of the dig that the same reply does not say it left aside.
-      const digPaths = JSON.parse(materialOf(request).fields.find((field) => field.name === "dig_paths")!.content) as { points: { ref: string }[] }[];
-      const ref = digPaths.flatMap((path) => path.points.map((point) => point.ref)).find((one) => !usual.not_taken.some((left) => left.point === one))!;
-      return { content: JSON.stringify({ ...usual, items: usual.items.map((one) => (one.item.startsWith("Quay") ? { ...one, item: "Quay: 45 metres", rests_on: [ref] } : one)), settled: "Forty-five metres are enough." }) };
+      // A point of the dig that held up, or the old amount stays: not disputed, with no point against it that is not disputed either.
+      const digPaths = JSON.parse(materialOf(request).fields.find((field) => field.name === "dig_paths")!.content) as { points: { ref: string; on: string; side?: string; disputed?: true }[] }[];
+      const points = digPaths.flatMap((path) => path.points);
+      const { ref } = points.find((point) => point.disputed !== true && !points.some((other) => other.on === point.ref && other.side === "against" && other.disputed !== true))!;
+      return { content: JSON.stringify({ ...usual, not_taken: usual.not_taken.filter((left) => left.point !== ref), items: usual.items.map((one) => (one.item.startsWith("Quay") ? { ...one, item: "Quay: 45 metres", rests_on: [ref] } : one)), settled: "Forty-five metres are enough." }) };
     };
+    // The usual reviews go by the run's own words, so that some runs would leave every point of the dig disputed.
+    const agreeing = (request: GateRequest, chat: string): GateOverride | null => (request.kind !== "REVIEW" ? null
+      : { content: withRequestDerivedBearings(reviewArtifact("agree", ["The point holds."], { support: 0.6, attack: 0.6 }), chat) });
     const dig = await runOnFive("v2-dig-items", { plan: "plus", count: 2, set: digSet, dig: { parentRunId: parentId, positionRef: "b2" }, web: "PLUS", pageText: longPage, purposeLines: runs.RESULT_LINES,
-      askContract: { ...MARKED, dig_end_game: { version: "first", ref: dugFrom!.ref } }, before: (request, chat) => answerAs("After the marked dig")(request) ?? inItems(request, chat) });
+      askContract: { ...MARKED, dig_end_game: { version: "first", ref: dugFrom!.ref } }, before: (request, chat) => answerAs("After the marked dig")(request) ?? inItems(request, chat) ?? agreeing(request, chat) });
     const digId = dig.debate.runId;
     expect((await new PostgresDigModelRunnerRepository(database.pool).readPathRewrites(parentId))!.paths.map((row) => [row.state, row.failure_code])).toEqual([["READY", null]]);
     // The same two calls as ever.
