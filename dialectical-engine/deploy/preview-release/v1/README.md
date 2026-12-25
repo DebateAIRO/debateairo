@@ -8953,9 +8953,9 @@ answer recorded before never stands for other points, and what is asked anew is 
 piece that holds something only stage 2 writes. Nothing is deleted, but people meet this while stage 1 serves:
 - *A public page that stage 2 made shows its answer without its form.* Ana's finished recipe loses its parts, its list
   of open points and what each path settled. The text stays, as plain paragraphs: a first answer with a short summary
-  shows the summary, with the whole text one press away under "Read the whole answer"; any other shows the whole text at
-  once. The advice line stays too. It happens where stage 2 stored what the paths settled as a list, or an answer that
-  says the debate was too long to be read whole, or an answer written after a dig that has an open point a person can
+  shows the summary, with the whole text one press away under "Read the whole answer"; any other shows the whole text, long
+  paragraphs folded. The advice line stays too. It happens where stage 2 stored what the paths settled as a list, or an
+  answer that says the debate was too long to be read whole, or an answer written after a dig that has an open point a person can
   dig, which is nearly every one, or an answer written after a dig whose path has a point the AIs did not agree on, or
   whose notes stage 1 cannot read (they are named below). Nothing of the stored answer is lost and nothing is charged
   again. All of it is back when stage 2 serves again, unless somebody dug there meanwhile (next line). But what goes
