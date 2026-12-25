@@ -440,6 +440,9 @@ tests/integration/public-dig-end-game.test.ts
 # left, then continued; and the digs that move it on. About 95, 50, 16, 20 and 40 s alone on the Mac.
 tests/integration/v2-paths-run.test.ts
 tests/integration/v2-paths-dig-run.test.ts
+# What a thorough debate leaves open, argued before its answer is written: who is asked and who pays, a stop and another copy, a hostile page, and what
+# a release without this step does with it. Same stand-ins. About 95 s alone on the Mac.
+tests/integration/leftovers-run.test.ts
 # What each arguing AI of such a debate is asked, round by round, each judge, and the round that looks for missing paths, on the same stand-ins: about 50 s alone on the Mac.
 tests/integration/answer-legs-run.test.ts
 # A path debate that stopped and goes on in another copy: the words it began with, what is asked and charged again, and stage 1's bytes. Same stand-ins.
