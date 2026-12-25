@@ -15,9 +15,12 @@ import { PublicPageNote } from "./PublicPageNote";
 /**
  * The page the server sends of a debate that is hidden for a review. It follows the debate as a page that was open when the review began
  * does, and asks the server for the debate once it can be read again; one that is no longer public after its review is said to be so.
- * `drawing`: this answer of the server's, by which one that the router kept is known.
+ * `drawing`: this answer of the server's, by which one that the router kept is known. `notPublicLine`: that last sentence, as the page it
+ * stands on says it (what can't be done there any more is not the same on the debate's page and on its report's).
  */
-export function UnderReviewNote({ drawing, v4Catalog, signedIn }: Readonly<{ drawing: Readonly<{ public_ref: string }>; v4Catalog: MessageCatalog; signedIn: boolean }>) {
+export function UnderReviewNote({ drawing, v4Catalog, signedIn, notPublicLine }: Readonly<{
+  drawing: Readonly<{ public_ref: string }>; v4Catalog: MessageCatalog; signedIn: boolean; notPublicLine: string;
+}>) {
   const router = useRouter();
   const publicRef = drawing.public_ref;
   const [kept] = useState(() => keptAs(drawing) !== "NEW");
@@ -41,5 +44,5 @@ export function UnderReviewNote({ drawing, v4Catalog, signedIn }: Readonly<{ dra
   const watch = useMemo(() => (COMES_BACK_BY_ITSELF && !notPublic ? { publicRef, token: null } : null), [notPublic, publicRef]);
   useLiveChanges(watch, again);
   return <PublicPageNote kind={notPublic ? "no-longer-public" : "under-review"} v4Catalog={v4Catalog} signedIn={signedIn}
-    line={t(v4Catalog, notPublic ? "v4.public.refusal.notPublic" : "v4.public.underReview")} />;
+    line={notPublic ? notPublicLine : t(v4Catalog, "v4.public.underReview")} />;
 }

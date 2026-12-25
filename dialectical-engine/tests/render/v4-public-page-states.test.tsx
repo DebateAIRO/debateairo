@@ -124,6 +124,11 @@ describe("a debate that cannot be shown", () => {
     expect(html).not.toContain(REF);
   });
 
+  it("under review: the note is given the debate page's own words for a debate that is no longer public after it", async () => {
+    const { element } = await pageFor(({ ContractHttpError }) => new ContractHttpError("NOT_FOUND", 410, "x", "DEBATE_UNDER_REVIEW"));
+    expect((element.props as Readonly<{ notPublicLine: string }>).notPublicLine).toBe(V4["v4.public.refusal.notPublic"]);
+  });
+
   // A signed-out visitor's "/" is the landing, which has no list of public debates: only the ask page is offered.
   it.each([
     ["under review", "under-review", ({ ContractHttpError }: typeof import("@debateai/contract")) => new ContractHttpError("NOT_FOUND", 410, "x", "DEBATE_UNDER_REVIEW")],
