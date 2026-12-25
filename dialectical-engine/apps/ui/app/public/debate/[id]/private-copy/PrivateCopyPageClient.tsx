@@ -14,6 +14,7 @@ import { signInHrefs, usePublicSignedIn, V4PublicSessionProvider } from "@/compo
 import { contractClient } from "@/lib/contractClient";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { useViewerZone } from "@/lib/i18n/viewerZone";
 import {
   copyDigHomes, PrivateCopyProvider, privateCopyHref, unfinishedDigs, readPrivateCopyDebate, readPrivateCopyPage, retryPrivateCopyDig, runOfDigRefIn, type PrivateCopyDebateRead,
   calendarDay, type CopyDeleted, type PrivateCopyLane, type PrivateCopyRead
@@ -267,6 +268,7 @@ function CopyMark({ page, underAnswer, publicRef, catalog, locale, client, onDel
   onRefused: (answer: Exclude<CopyDeleted, "DELETED" | "DELETING">) => void;
 }>) {
   const asOf = page.copy?.as_of;
+  const zone = useViewerZone();
   const running = page.page_state !== "TAKEN_DOWN" && runningIn(page);
   const unfinished = page.page_state === "OPEN" ? unfinishedDigs(page) : 0;
   return (
@@ -281,7 +283,7 @@ function CopyMark({ page, underAnswer, publicRef, catalog, locale, client, onDel
       {page.page_state !== "OPEN" ? null : (
         <p className="sm t2 row g8" data-private-copy-as-of-row="">
           {asOf === undefined ? null : (
-            <span data-private-copy-as-of="">{t(catalog, "v4.privateCopy.asOf", { date: formatDate(locale, asOf, { day: "numeric", month: "long", year: "numeric" }) })}</span>
+            <span data-private-copy-as-of="">{t(catalog, "v4.privateCopy.asOf", { date: formatDate(locale, asOf, { day: "numeric", month: "long", year: "numeric", timeZone: zone }) })}</span>
           )}
           <Link className="link" href={`/public/debate/${encodeURIComponent(publicRef)}`} data-private-copy-back="">{t(catalog, "v4.privateCopy.toPublic")}</Link>
         </p>

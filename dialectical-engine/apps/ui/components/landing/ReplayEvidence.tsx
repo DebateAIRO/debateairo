@@ -1,4 +1,5 @@
 import type { JSX } from "react";
+import { formatNumber } from "@/lib/i18n/translate";
 import type { ReplayCopy } from "./replayCopy";
 import { TWICE } from "./twice";
 
@@ -47,7 +48,7 @@ export function Scenario({ copy: c, fares, locale, value, onChange }: EvidencePr
   const busWait = 5;
   const tie = value + railMinutes - busWait;
   const gap = 7_000_000 - 2_000_000 * value / 100;
-  const usd = new Intl.NumberFormat(locale, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+  const usd = (value: number) => formatNumber(locale, value, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
   const units = fares ? value + "%" : value + " " + c.minuteUnit;
   return <div className="replayCalc">
     {fares && <p className="replayNote">{c.trialSummary}</p>}
@@ -57,7 +58,7 @@ export function Scenario({ copy: c, fares, locale, value, onChange }: EvidencePr
         aria-valuetext={units} onChange={event => onChange(event.currentTarget.valueAsNumber)}/>
     </label>
     {fares ? <>
-      <div className="replaySum">{c.gapLabel} <strong>{usd.format(gap)}</strong></div>
+      <div className="replaySum">{c.gapLabel} <strong>{usd(gap)}</strong></div>
       <output>{gap <= 5_500_000 ? c.covered : c.short}</output>
     </> : <>
       <div className="replaySum">{c.busWait} <b>{busWait} {c.minuteUnit}</b></div>

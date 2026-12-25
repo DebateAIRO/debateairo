@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { EndGame } from "@debateai/contract";
 import { debateLanguageDirection } from "@/lib/i18n/debateLanguages";
-import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { formatListParts, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { endGameShownAtFirst, resultLeadOf, type V4EndGame, type V4EndGameLine } from "@/lib/v4/endGameModel";
 import { companyLineKey } from "@/lib/v4/oneCompany";
 import type { V4Decides } from "@/lib/v4/types";
@@ -61,15 +61,8 @@ export function BuildsOn(props: Readonly<{ pages: readonly Readonly<{ label: str
       ? <span key={index} className="m4ResultSource">{one.label}</span>
       : <a key={index} className="link m4Link m4ResultSource" href={one.link} target="_blank" rel="noopener noreferrer nofollow">{one.label}</a>;
   };
-  let list: ReactNode[];
-  try {
-    let next = 0;
-    list = new Intl.ListFormat(props.locale, { style: "long", type: "conjunction" })
-      .formatToParts(props.pages.map((one) => one.label))
-      .map((part, index) => (part.type === "element" ? page(next++) : <span key={`l${index}`}>{part.value}</span>));
-  } catch {
-    list = props.pages.flatMap((_, index) => (index === 0 ? [page(index)] : [<span key={`l${index}`}>, </span>, page(index)]));
-  }
+  const list = formatListParts(props.locale, props.pages.map((one) => one.label))
+    .map((part, index) => ("item" in part ? page(part.item) : <span key={`l${index}`}>{part.between}</span>));
   return <p className="sm mut m4ResultBasis">{before}{list}{after}</p>;
 }
 

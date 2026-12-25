@@ -3,6 +3,7 @@
 import { Component, createRef, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AnswerMainAnswer, OpenNowItem, OtherCompanyChecked } from "@debateai/contract";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { useViewerZone } from "@/lib/i18n/viewerZone";
 import { teaserOf } from "@/lib/v4/answerTeasers";
 import { OPEN_NOW_SHOWN } from "@/lib/v4/digResult";
 import { cardLabel } from "@/lib/v4/mapLooks";
@@ -279,13 +280,14 @@ function VersionWords(props: VersionProps) {
 /** A rewritten version's notes: why and when it was updated, and its reservation (the design puts them beside the bar). */
 function VersionNotes(props: VersionProps) {
   const { version, catalog } = props;
+  const zone = useViewerZone();
   if (version.kind === "UPDATE") {
-    return <p className="sm mut m4AnswerNote" data-answer-updated="">{t(catalog, "v4.public.mainUpdated", { date: formatDate(props.locale, version.at, { dateStyle: "long" }) })}</p>;
+    return <p className="sm mut m4AnswerNote" data-answer-updated="">{t(catalog, "v4.public.mainUpdated", { date: formatDate(props.locale, version.at, { dateStyle: "long", timeZone: zone }) })}</p>;
   }
   if (version.kind !== "MAIN") return null;
   const name = props.pathName(version.positionRef);
   // The owner's answers of 5 Nov (question 4 A): the long form with the year, through the shared date helper.
-  const date = formatDate(props.locale, version.at, { dateStyle: "long" });
+  const date = formatDate(props.locale, version.at, { dateStyle: "long", timeZone: zone });
   // "Updated on 3 November 2026 because a dig changed “Whole-system costs”": the path's name is AI text, the rest the site's.
   const [before = "", after = ""] = t(catalog, `v4.answerCard.updated.${version.trigger}`, { date, path: SLOT }).split(SLOT);
   return (
@@ -364,9 +366,9 @@ function OpenNowList(props: Readonly<{ items: readonly OpenNowItem[]; catalog: M
   );
 }
 
-function versionTitle(version: Version, catalog: MessageCatalog, locale: string): string {
+function versionTitle(version: Version, catalog: MessageCatalog, locale: string, zone: "UTC" | undefined): string {
   // Question 4 A (5 Nov): "Version 2, 3 November 2026" and "The first answer, 28 October 2026".
-  const date = version.at === null ? null : formatDate(locale, version.at, { dateStyle: "long" });
+  const date = version.at === null ? null : formatDate(locale, version.at, { dateStyle: "long", timeZone: zone });
   if (version.kind === "MAIN") return t(catalog, "v4.mainAnswer.version", { version: version.version, date: date ?? "" });
   if (version.kind === "UPDATE") return t(catalog, "v4.public.mainUpdated", { date: date ?? "" });
   return date === null ? t(catalog, "v4.answerCard.first") : t(catalog, "v4.answerCard.firstOn", { date });
@@ -375,6 +377,7 @@ function versionTitle(version: Version, catalog: MessageCatalog, locale: string)
 /** The earlier answers' fold: each with its date and its words. */
 function EarlierVersions(props: Omit<VersionProps, "version" | "lead"> & Readonly<{ earlier: readonly Version[] }>) {
   const { earlier, ...version } = props;
+  const zone = useViewerZone();
   if (earlier.length === 0) return null;
   return (
     <div className="mp-inl sm m4AnswerMore m4AnswerEarlier">
@@ -382,7 +385,7 @@ function EarlierVersions(props: Omit<VersionProps, "version" | "lead"> & Readonl
         <div className="mp-inB">
           {earlier.map((one) => (
             <article key={one.key} className="stack g8 m4AnswerVersion">
-              <h3 className="b m4AnswerSectionTitle">{versionTitle(one, props.catalog, props.locale)}</h3>
+              <h3 className="b m4AnswerSectionTitle">{versionTitle(one, props.catalog, props.locale, zone)}</h3>
               <VersionBody {...version} version={one} lead={false} />
             </article>
           ))}

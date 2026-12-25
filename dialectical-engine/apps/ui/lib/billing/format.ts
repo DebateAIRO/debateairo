@@ -1,4 +1,5 @@
 import type { BillingCurrency, BillingPlansPlace, BillingPlansResponse, BillingPlansTax } from "@debateai/contract";
+import { bookCountryName } from "../i18n/languageBook.js";
 import { formatDate, formatNumber, isEnglishLocale, t, type MessageCatalog } from "../i18n/translate.js";
 import type { BillingPlanId } from "./plans.js";
 import { debatesADay, debatesAMonth, workTimesFreeMonth } from "./planWork.js";
@@ -155,6 +156,8 @@ export function allowanceText(catalog: MessageCatalog, locale: string, planId: B
 }
 
 export function countryName(locale: string, iso2: string): string {
+  const booked = bookCountryName(locale, iso2);
+  if (booked !== null) return booked;
   try {
     return new Intl.DisplayNames([locale], { type: "region" }).of(iso2) ?? iso2;
   } catch {

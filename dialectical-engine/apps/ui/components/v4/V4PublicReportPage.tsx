@@ -8,6 +8,7 @@ import { ReportBack } from "@/components/v4/V4ReportHeader";
 import { CheckedSection, ReportFrame, ReportToc, ReportVersion, versionToc } from "@/components/v4/V4ReportClient";
 import { V4Totals } from "@/components/v4/V4Totals";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { useViewerZone } from "@/lib/i18n/viewerZone";
 import { contributorName, reportsNewestFirst } from "@/lib/v4/publicPage";
 import { asFinishedReport, newestPublicReport, publicReportHref, publicReportOf, publicReportPdfHref, publicReportWebChecked } from "@/lib/v4/publicReport";
 import { publicPageHref } from "@/lib/v4/publicState";
@@ -37,10 +38,9 @@ type Props = Readonly<{
   locale: string;
 }>;
 
-const LONG_DATE: Intl.DateTimeFormatOptions = { dateStyle: "long" };
-
 export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publicCatalog, storyLocale, locale }: Props) {
   const ref = debate.public_ref;
+  const zone = useViewerZone();
   const newest = newestPublicReport(debate);
   const asked = version === null ? null : publicReportOf(debate, version);
   // A version the debate does not show: the newest, with a line that says so.
@@ -97,7 +97,7 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
         {all.map((report) => {
           const on = report.report_version === shown.report_version;
           const label = t(catalog, report.report_version === newest?.report_version ? "v4.investigation.versionCurrent" : "v4.investigation.version", {
-            n: report.report_version, date: formatDate(locale, report.written_at, LONG_DATE)
+            n: report.report_version, date: formatDate(locale, report.written_at, { dateStyle: "long", timeZone: zone })
           });
           const at = label.indexOf(" · ");
           return (
@@ -165,7 +165,7 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
           actions={actsRow}
           versions={phone ? versions : null}
           after={pdfOffered ? pdf ? <ReportTake acts={acts} catalog={catalog} line={t(catalog, "v4.investigation.versionWrittenLine", {
-            n: shown.report_version, date: formatDate(locale, shown.written_at, LONG_DATE)
+            n: shown.report_version, date: formatDate(locale, shown.written_at, { dateStyle: "long", timeZone: zone })
           })} /> : null : <p className="sm t2 rp-noPrint" role="status">{t(catalog, "v4.investigation.pdfUnavailable")}</p>} />
         {/* A one-company debate explains only the words this report shows (lib/v4/trust.ts). */}
         <CheckedSection free={!webChecked} oneCompany={debate.one_company === true} otherChecked={debate.other_company_checked} catalog={catalog}

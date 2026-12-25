@@ -1138,6 +1138,8 @@ apps/ui/lib/i18n/debateChrome.test.mjs
 apps/ui/lib/i18n/debateDrawers.test.mjs
 apps/ui/lib/i18n/debateLanguages.ts
 apps/ui/lib/i18n/debateViews.test.mjs
+apps/ui/lib/i18n/languageBook.ts
+apps/ui/lib/i18n/languageBookMaker.ts
 apps/ui/lib/i18n/legal.test.mjs
 apps/ui/lib/i18n/localeChoice.ts
 apps/ui/lib/i18n/locales.ts
@@ -1150,6 +1152,7 @@ apps/ui/lib/i18n/settings.test.mjs
 apps/ui/lib/i18n/support.test.mjs
 apps/ui/lib/i18n/translate.test.mjs
 apps/ui/lib/i18n/translate.ts
+apps/ui/lib/i18n/viewerZone.ts
 apps/ui/lib/lateSignIn.ts
 apps/ui/lib/legal/ar/privacyPolicy.ts
 apps/ui/lib/legal/ar/termsOfService.ts

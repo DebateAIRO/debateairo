@@ -17,6 +17,7 @@ import { COUNTRY_CODES } from "@/lib/billing/countries";
 import { countryName, formatMoney, planName, renewDayLabel, taxLabel } from "@/lib/billing/format";
 import type { PaymentMarks } from "@/lib/billing/paymentMarks";
 import type { PaidPlanId } from "@/lib/billing/plans";
+import { byCountryName } from "@/lib/i18n/languageBook";
 import { catalogLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { formatNumber, t, type MessageCatalog } from "@/lib/i18n/translate";
 import billingEnglish from "@/messages/en/billing.json";
@@ -109,7 +110,7 @@ export function CheckoutFlow({
   const postalOptional = country !== "" && postcodeOptional(country);
   const countries = useMemo(
     () => COUNTRY_CODES.map((code) => ({ code, label: countryName(locale, code) }))
-      .sort((left, right) => left.label.localeCompare(right.label, locale)),
+      .sort(byCountryName(locale)),
     [locale]
   );
   const filled = (value: string): string => value.trim();
