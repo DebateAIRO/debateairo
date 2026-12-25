@@ -187,7 +187,7 @@ describe("a dig never becomes a result debate (review of Task 5): the run's own 
     // (Task 28b: each keeps it a moment first, since the mark for its own examples reads it.)
     expect(API.split(" = digAskContractMember(")).toHaveLength(3);
     expect(API).toContain("const digMember = digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, onPage: admitted?.onPage === true, policy: shapePolicy, openPoint: admitted?.openPoint });");
-    expect(API).toContain("const digMember = digAskContractMember(runAsk, { rootHasEndGame: rootResult === true, onPage: onPage === true, policy: settings.debateShapePolicy ?? null, openPoint });");
+    expect(API).toContain("const digMember = digAskContractMember(ask, { rootHasEndGame: rootResult === true, onPage: onPage === true, policy: settings.debateShapePolicy ?? null, openPoint });");
     expect(API).toContain("...digMember,\n            ...ownExamplesAskContractMember(envelopeBasis, \"dig_end_game\" in digMember)\n          },");
     expect(API).toContain("...digMember,\n              ...ownExamplesAskContractMember(evaluated.envelopeBasis, \"dig_end_game\" in digMember)\n            },");
   });

@@ -30,6 +30,7 @@ import {
   assertPreviewBudgetAdmits, estimatePreviewGateNeeds, estimateUnfinishedRunHolds, nextBucharestMidnight, previewAdmissionFigures, PreviewDailyLimitRefusal, previewWebGateShares,
   previewWebSitesOf, type PreviewBudgetGateSettings, type PreviewGateKey, type PreviewGateNeed, type PreviewPanelMember, type PreviewUnfinishedRun
 } from "../../apps/api/src/preview-budget-estimate.js";
+import type { AskRoomPort, RoomDecision } from "../../apps/api/src/ask-room.js";
 import { ownExamplesAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 
@@ -49,14 +50,16 @@ const BEFORE = debateShapePolicyStartValues();
 const ENDS: DebateShapePolicy = { ...BEFORE, startStep: debateShapeStartStepStartValues(), endGameAttackers: END_GAME_ATTACKERS_START };
 const LOOKS = Object.freeze({ QUICK: { depth: 1, scrutiny: "standard" }, THOROUGH: { depth: 2, scrutiny: "deep" } } as const);
 type Look = keyof typeof LOOKS;
+/** `ENDS`, whose owner switched end games off: the start step runs, no answer of the kind is written. */
+const { endGameAttackers: _off, ...BEFORE_ENDS } = ENDS;
 type Receipt = Readonly<Record<string, unknown>>;
 
 /** A path debate's receipt as admission mints it; `thing`: the person asked for a thing. */
 function receiptOf(input: Readonly<{ paths: number; look?: Look; plan?: DebateShapePlanKey; source?: StartPathsSource; thing?: boolean; web?: boolean; policy?: DebateShapePolicy;
-  panel?: readonly PreviewPanelMember[]; oneCompany?: true }>): Receipt {
+  panel?: readonly PreviewPanelMember[]; oneCompany?: true; scrutiny?: "standard" | "exhaustive" }>): Receipt {
   const { paths, look = "QUICK", plan = "plus", source = "MENU", thing = true, web = true, policy = ENDS, panel = PANEL } = input;
   const makers = input.oneCompany === true ? 1 : new Set(panel.map((member) => row(member.model_id).maker)).size;
-  const { depth, scrutiny } = LOOKS[look];
+  const { depth, scrutiny } = { ...LOOKS[look], ...(input.scrutiny === undefined ? {} : { scrutiny: input.scrutiny }) };
   const shapeV2 = resolveDebateShapeV2(policy, plan, { depthMode: "adaptive", scrutiny, answerLength: "standard", paths, pathsSource: source, ...(thing ? { result: true } : {}) },
     makers, input.oneCompany === true);
   return computeStructuralCeilingBasis({ ...TERMS, panelSize: panel.length, depth, shapeV2, ...(input.oneCompany === true ? { oneCompany: true } : {}),
@@ -163,6 +166,20 @@ describe("exactly the debates that are charged for it", () => {
   });
 });
 
+describe("what one dig's hold leaves out while it runs or waits (parked), as the release guide's point (k) says it", () => {
+  const cents = (basis: Receipt, panel: readonly PreviewPanelMember[]): string =>
+    (Number(Object.values(readingOf(basis, { panel, digReadsOwnExamples: true })).reduce((sum, money) => sum! + money!, 0n)) / 1e7).toFixed(2);
+  const FOUR = [...PANEL, { provider_ref: "preview:m3", model_id: "XiaomiMiMo/MiMo-V2.6-Pro" }];
+  const FIVE = [...FOUR, { provider_ref: "preview:m4", model_id: "gpt-6-luna" }];
+  const dig = (paths: number, scrutiny: "standard" | "exhaustive", panel: readonly PreviewPanelMember[]) =>
+    cents(receiptOf({ paths, look: "THOROUGH", scrutiny, plan: "max", source: "DIG_PICKS", thing: false, panel }), panel);
+
+  it("in cents, with the reviewed prices: one path at standard scrutiny, seven at exhaustive", () => {
+    expect([dig(1, "standard", FOUR), dig(7, "exhaustive", FOUR)]).toEqual(["3.80", "64.66"]);
+    expect([dig(1, "standard", FIVE), dig(7, "exhaustive", FIVE)]).toEqual(["4.70", "79.91"]);
+  });
+});
+
 describe("a budget never stops a running debate", () => {
   it("an unfinished debate holds the same reading a new one needs; one that only writes its story holds none", () => {
     const basis = receiptOf({ paths: 5, look: "THOROUGH" });
@@ -204,13 +221,23 @@ describe("a new debate the day cannot carry", () => {
     return { connect: vi.fn(async () => Object.assign(new EventEmitter(), { query, release: vi.fn() }) as unknown as PoolClient), query } as unknown as Pool;
   };
 
-  /** The site with `left` nano-dollars in the DeepInfra pot, and what `submit` wrote. */
-  function site(left: bigint, unfinished: readonly PreviewUnfinishedRun[] = []) {
+  /** A dig that names no pick: one path. `rootResult`: its first debate has an end game, as the route found. */
+  const DIG = Object.freeze({ parent: Object.freeze({ parent_run_id: "77777777-7777-4777-8777-777777777777", places: ["path:b1"], mode: "quick" as const }) });
+  /** The person's room (the hosted site): it lets every ask start, so only the day's pots can refuse one. */
+  const START: RoomDecision = Object.freeze({ kind: "START", worst: "FITS", worstScope: null });
+  const openRoom = (): AskRoomPort => ({
+    precheck: async (): Promise<unknown> => Object.freeze({ admission: START, estimateMicros: 1, now: new Date("2026-12-25T10:00:00.000Z"), personUses: [], waitReason: Object.freeze({ waitsFor: "SITE" as const, personRecheckAt: null }) }),
+    decide: async (_question: unknown, apply: Parameters<AskRoomPort["decide"]>[1]) => apply({ admission: START, estimateMicros: 1, now: new Date("2026-12-25T10:00:00.000Z"), tx: {} as PoolClient })
+  } as unknown as AskRoomPort);
+
+  /** The site with `left` nano-dollars in the DeepInfra pot, and what `submit` wrote. `room`: behind the person's room. */
+  function site(left: bigint, unfinished: readonly PreviewUnfinishedRun[] = [], over: Readonly<{ room?: boolean; policy?: DebateShapePolicy }> = {}) {
     const written: string[] = [];
+    const contracts: Receipt[] = [];
     const receipts: Receipt[] = [];
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(LivenessRepository.prototype, "recordQuery").mockImplementation(async () => { written.push("query"); return 1; });
-    vi.spyOn(RunRepository.prototype, "startRun").mockImplementation(async () => { written.push("run"); throw new Error("FIXTURE_STOPS_HERE"); });
+    vi.spyOn(RunRepository.prototype, "startRun").mockImplementation(async (run) => { written.push("run"); contracts.push(run.askContract as Receipt); throw new Error("FIXTURE_STOPS_HERE"); });
     vi.spyOn(WorkItemRepository.prototype, "enqueue").mockImplementation(async () => { written.push("job"); return "job"; });
     const remaining = (money: bigint): PreviewGateRemaining => Object.freeze({ state: "active", windowOpen: true, remainingNanoUsd: money, remainingCalls: 1_000_000,
       maxConcurrentCalls: 0, largestReservationNanoUsd: 0n, enabledModels: [GLM, DEEPSEEK, HAIKU] });
@@ -225,9 +252,10 @@ describe("a new debate the day cannot carry", () => {
         return basis;
       },
       resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource: tierSource as never, tierProvenanceRef }),
-      debateShapePolicy: ENDS, lengthGuidancePolicy: lengthGuidancePolicyStartValues(), engineVersionPolicy: engineVersionPolicyStartValues() } as RunCreationSettings;
+      ...(over.room === true ? { room: openRoom() } : {}), debateShapePolicy: over.policy ?? ENDS, lengthGuidancePolicy: lengthGuidancePolicyStartValues(), engineVersionPolicy: engineVersionPolicyStartValues() } as RunCreationSettings;
     const application = new PostgresAskApplication(stubPool(), { dispatch: vi.fn() }, settings, { read: async () => [] }, stubPool(), { server: stubPool(), legacy: stubPool() });
-    return { gate, written, receipts, submit: (lines: PurposeLines | null = THING) => application.submit(ask(lines), session, principal).then(() => null, (error: unknown) => error) };
+    return { gate, written, receipts, contracts, submit: (lines: PurposeLines | null = THING) => application.submit(ask(lines), session, principal).then(() => null, (error: unknown) => error),
+      dig: (rootResult: boolean) => application.submit({ ...ask(null), ...DIG }, session, principal, undefined, rootResult ? { rootResult: true } : {}).then(() => null, (error: unknown) => error) };
   }
   /** What the receipt `submit` minted needs of the DeepInfra gate, as admission works it out. */
   async function minted(lines: PurposeLines | null = THING) {
@@ -282,5 +310,71 @@ describe("a new debate the day cannot carry", () => {
     expect((await short.submit() as AskRefusal).code).toBe("DAILY_COST_ENVELOPE_REACHED");
     expect(short.written).toEqual([]);
     expect(JSON.stringify(running)).toBe(before);
+  });
+
+  /** What a dig needs of the DeepInfra gate: with the reading, without it, and the reading alone; and what `submit` wrote of it on a full pot. */
+  async function mintedDig(rootResult: boolean, over: Readonly<{ room?: boolean; policy?: DebateShapePolicy }>) {
+    const one = site(10n ** 15n, [], over);
+    await one.dig(rootResult);
+    const [basis, contract] = [one.receipts[0]!, one.contracts[0]!];
+    vi.restoreAllMocks();
+    const needed = async (reads: boolean) => (await previewAdmissionFigures(one.gate, { basis, panel: PANEL, storyTier: "low", ...(reads ? { digReadsOwnExamples: true as const } : {}) }))
+      .needs.find((need) => need.gate === "deepinfra")!.callsNanoUsd;
+    return { basis, contract, plain: await needed(false), withReading: await needed(true) };
+  }
+  const ROADS = [{ road: "today's road", room: false }, { road: "the person's room", room: true }] as const;
+
+  it.each(ROADS)("a dig into a debate with such an answer ($road): counted before it starts; one short is refused by today's door, and nothing is written", async ({ room }) => {
+    const { basis, contract, plain, withReading } = await mintedDig(true, { room });
+    expect(basis).toMatchObject({ web: { kind: "PATHS", origin: "DIG" } });
+    // Its person is charged for the reading: the mark the charge goes by.
+    expect(contract).toMatchObject({ dig_run: true, dig_end_game: { version: null, ref: null }, own_examples: true });
+    expect(withReading > plain).toBe(true);
+    const enough = site(withReading, [], { room });
+    await enough.dig(true);
+    expect(enough.written).toContain("run");
+    vi.restoreAllMocks();
+    const short = site(withReading - 1n, [], { room });
+    const refusal = await short.dig(true) as AskRefusal;
+    expect(short.written).toEqual([]);
+    expect(refusal).toBeInstanceOf(AskRefusal);
+    expect(refusal.code).toBe("DAILY_COST_ENVELOPE_REACHED");
+    // Today's words, but for the figures.
+    vi.restoreAllMocks();
+    const judgement = site(plain - 1n, [], { room });
+    const today = await judgement.dig(false) as AskRefusal;
+    expect([refusal.code, refusal.message.replace(/\d+/gu, "#")]).toEqual([today.code, today.message.replace(/\d+/gu, "#")]);
+  });
+
+  it.each(ROADS.flatMap((road) => [{ ...road, who: "a debate with no such answer", rootResult: false, policy: ENDS },
+    { ...road, who: "a debate with one, on a settings version that writes none", rootResult: true, policy: BEFORE_ENDS }]))(
+    "a dig into $who ($road) is not charged for the reading, and starts on what it needs without it", async ({ room, rootResult, policy }) => {
+      const { contract, plain, withReading } = await mintedDig(rootResult, { room, policy });
+      expect(contract).toMatchObject({ dig_run: true });
+      expect(contract).not.toHaveProperty("own_examples");
+      expect(withReading > plain).toBe(true);
+      const enough = site(plain, [], { room, policy });
+      await enough.dig(rootResult);
+      expect(enough.written).toContain("run");
+    });
+
+  it("beside a running dig: only the new dig is refused; the running one is read, holds no reading, and nothing of it is written", async () => {
+    const { basis, plain, withReading } = await mintedDig(true, {});
+    const running: PreviewUnfinishedRun = Object.freeze({ basis, panel: PANEL, phase: "DEBATE", registerVersion: 5, storyTier: "low" });
+    const before = JSON.stringify(running);
+    const { held } = await previewAdmissionFigures(site(0n, [running]).gate, { basis, panel: PANEL, storyTier: "low" });
+    vi.restoreAllMocks();
+    // Parked (28e, part 2): a dig already running or waiting keeps its hold without the reading. The release guide's point (k) says so.
+    expect(readingOf(basis, { hold: true })).toEqual({ anthropic: 0n, deepinfra: 0n });
+    const both = withReading + held.get("deepinfra")!.nanoUsd;
+    const enough = site(both, [running]);
+    await enough.dig(true);
+    expect(enough.written).toContain("run");
+    vi.restoreAllMocks();
+    const short = site(both - 1n, [running]);
+    expect((await short.dig(true) as AskRefusal).code).toBe("DAILY_COST_ENVELOPE_REACHED");
+    expect(short.written).toEqual([]);
+    expect(JSON.stringify(running)).toBe(before);
+    expect(withReading > plain).toBe(true);
   });
 });

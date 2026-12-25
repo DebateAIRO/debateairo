@@ -9413,6 +9413,7 @@ const ROLE_ROTATION_UNAVAILABLE_RETRY_MS = 60_000;
  * step does not run for it. With a start and two makers or more on the admitted panel, the receipt is shape receipt v2
  * (`askShapesForPanel`); otherwise today's. The picker's path (a VALID scorecard) never reads it.
  * `waitingPanel`: the plan's AIs with no health check, for a debate that waits for them in the line. Nothing is asked of any AI or gate.
+ * `digReadsOwnExamples`: the dig's stored ask says it works for its debate's answer (`digAskContractMember`), so the pots count what it is charged.
  */
 export async function evaluateAskAdmission(
   settings: RunCreationSettings,
@@ -9421,7 +9422,8 @@ export async function evaluateAskAdmission(
   previewAdmissionLock?: PreviewAdmissionLock,
   shapePlanKey: DebateShapePlanKey | null = null,
   start: AskStartShape | null = null,
-  waitingPanel: readonly DiscoveredPanelMember[] | null = null
+  waitingPanel: readonly DiscoveredPanelMember[] | null = null,
+  digReadsOwnExamples = false
 ): Promise<AskAdmission> {
   const previewConfig=validatePreviewProviderTestConfig(settings.previewProviderTestConfig);
   if(previewConfig!==undefined&&settings.modelPicker?.scorecard.state==="VALID")
@@ -9562,7 +9564,8 @@ export async function evaluateAskAdmission(
         basis: envelopeBasis,
         panel: filteredPanel,
         storyTier: ask.composition_budget_tier,
-        rotated: roleRotation !== null
+        rotated: roleRotation !== null,
+        ...(digReadsOwnExamples ? { digReadsOwnExamples: true as const } : {})
       }, undefined, previewAdmissionLock);
     } catch (error) {
       markAskRefusal(error);
@@ -9716,7 +9719,7 @@ type AskEvaluation = Awaited<ReturnType<typeof evaluateAskAdmission>>;
 /**
  * An ask's admission with its refusal kept as a value, not thrown (B8); any other failure still throws. Side-by-side C10:
  * exported as the re-admission plan's `evaluate` (apps/api/src/readmission.ts), which the waker passes in C11.
- * V4 start step, Task 34: `start` as `evaluateAskAdmission`'s (null: today's receipt).
+ * V4 start step, Task 34: `start` as `evaluateAskAdmission`'s (null: today's receipt), and `digReadsOwnExamples` too.
  */
 export async function evaluationOrRefusal(
   settings: RunCreationSettings,
@@ -9724,10 +9727,11 @@ export async function evaluationOrRefusal(
   personRoom: PersonRoomInput | null = null,
   shapePlan: DebateShapePlanKey | null = null,
   start: AskStartShape | null = null,
-  waitingPanel: readonly DiscoveredPanelMember[] | null = null
+  waitingPanel: readonly DiscoveredPanelMember[] | null = null,
+  digReadsOwnExamples = false
 ): Promise<AskEvaluation | AskRefusal> {
   try {
-    return await evaluateAskAdmission(settings, ask, personRoom, undefined, shapePlan, start, waitingPanel);
+    return await evaluateAskAdmission(settings, ask, personRoom, undefined, shapePlan, start, waitingPanel, digReadsOwnExamples);
   } catch (error) {
     if (error instanceof AskRefusal) return error;
     throw error;
@@ -10058,7 +10062,10 @@ export class PostgresAskApplication implements AskApplication {
     const previewAdmissionLock = validatePreviewProviderTestConfig(settings.previewProviderTestConfig) === undefined
       ? undefined : settings.previewBudgetGate?.openAdmissionLock?.();
     try {
-    const { risk, envelopeBasis, discoveredPanel, criticUnavailableCap, modelAssignment, roleRotation } = await evaluateAskAdmission(settings, ask, null, previewAdmissionLock, shapePlan, start?.shape ?? null);
+    // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's); and, stage 2,
+    // whether it works for its debate's answer: made before admission, so the pots count exactly the dig that is charged for its examples.
+    const digMember = digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, onPage: admitted?.onPage === true, policy: shapePolicy, openPoint: admitted?.openPoint });
+    const { risk, envelopeBasis, discoveredPanel, criticUnavailableCap, modelAssignment, roleRotation } = await evaluateAskAdmission(settings, ask, null, previewAdmissionLock, shapePlan, start?.shape ?? null, null, "dig_end_game" in digMember);
     // Ruling L-SHAPED-ONLY (final review I2): the lock is the run's only when admission minted a shape receipt, the
     // receipt the runner locks by. A run with no shape (one maker) stores today's guess and today's ask contract.
     const storedLanguageLock = (envelopeBasis.shape ?? null) === null ? null : questionLanguageLock;
@@ -10076,9 +10083,6 @@ export class PostgresAskApplication implements AskApplication {
         await this.#liveness.recordQuery(
           ask.question_line,ownership,new Date(ask.as_of)
         );
-        // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's); and, stage 2,
-        // whether it works for its debate's answer.
-        const digMember = digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, onPage: admitted?.onPage === true, policy: shapePolicy, openPoint: admitted?.openPoint });
         createdRunId=await this.#runs.startRun({
           questionLine: ask.question_line,
           argumentLanguageTag: argumentLanguage.tag,
@@ -10335,6 +10339,9 @@ export class PostgresAskApplication implements AskApplication {
     // locked decision re-checks that this release has passed that version (SWITCHING if not); a version this API could
     // not load (`settingsUnavailable`, ruling R47) is held SWITCHING, so the ask waits in line on the site version.
     const unavailable = settingsUnavailable ? { settingsUnavailable: true as const } : {};
+    // As on the direct path (`submit`): the dig's stored member, made before admission. A swap to the Free AIs changes neither it nor the dig's parent.
+    const digMember = digAskContractMember(ask, { rootHasEndGame: rootResult === true, onPage: onPage === true, policy: settings.debateShapePolicy ?? null, openPoint });
+    const digReadsOwnExamples = "dig_end_game" in digMember;
     // The expected figure's choices for this ask, as GET /v1/asks/room derives them for the same choices: a debate's start or a dig,
     // the web depth its receipt would read at (`webSitesForAsk`, this site's search gate), and where its paths come from.
     const expectedChoices = start === null ? {} : { expected: expectedChoicesOfAsk(settings, ask, shapePlan, start, digRun, digLevel, rootResult) };
@@ -10370,10 +10377,10 @@ export class PostgresAskApplication implements AskApplication {
         let startAsk = ask;
         let swappedAt = substitutedAt;
         let decisionQuestion = question;
-        let swappedEvaluation = await evaluationOrRefusal(settings, ask, personRoomOf(preview), shapePlan, start?.shape ?? null);
+        let swappedEvaluation = await evaluationOrRefusal(settings, ask, personRoomOf(preview), shapePlan, start?.shape ?? null, null, digReadsOwnExamples);
         let plannedEvaluation = substitutedAt === null
           ? swappedEvaluation
-          : await evaluationOrRefusal(settings, plannedAsk, null, shapePlan, start?.shape ?? null);
+          : await evaluationOrRefusal(settings, plannedAsk, null, shapePlan, start?.shape ?? null, null, digReadsOwnExamples);
         if (swappedAt !== null && swappedEvaluation instanceof AskRefusal && !(plannedEvaluation instanceof AskRefusal)) {
           // Important 2: the cheaper roster cannot run, the plan's own can. Drop the swap.
           startAsk = plannedAsk;
@@ -10423,9 +10430,6 @@ export class PostgresAskApplication implements AskApplication {
           const storedLanguageLock = (evaluated.envelopeBasis.shape ?? null) === null ? null : questionLanguageLock;
           const argumentLanguage = runLanguageOf(storedLanguageLock, ask.question_line);
           await this.#liveness.recordQuery(ask.question_line, ownership, new Date(ask.as_of));
-          // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's); and, stage 2,
-          // whether it works for its debate's answer.
-          const digMember = digAskContractMember(runAsk, { rootHasEndGame: rootResult === true, onPage: onPage === true, policy: settings.debateShapePolicy ?? null, openPoint });
           const runId = await this.#runs.startRun({
             questionLine: runAsk.question_line,
             argumentLanguageTag: argumentLanguage.tag,
