@@ -287,11 +287,11 @@ describe('the runbook says what the end-of-debate check does by itself on this s
     expect(read('apps/api/src/staff/routes.ts')).toContain("{ route: 'POST /v1/admin/publication-reviews/{reviewRef}/approve', auth: 'staff', staffCapability: 'PUBLICATION_REVIEW'");
   });
 
-  it('5.1b: a Free debate waits for the end-of-debate check, a flagged one waits for a staff approval its owner is not shown, and a public one comes down and is deleted', () => {
+  it('5.1b: a Free debate waits for the end-of-debate check, a flagged one waits for a staff approval its owner can ask for on the debate\'s page, and a public one comes down and is deleted', () => {
     expect(byItself).toContain('- **Free debates go public.** On the Free plan, a finished debate goes public by itself when two AI checks allow it, in this order: the end-of-debate check (below), then the AI check for publication.');
     expect(byItself).toContain('A Free debate waits for that approval too. Its own way to the public page (the first point above) asks this check first: a clear answer, or a flag that a staff approval covers, lets it go on to the AI check for publication.');
     expect(byItself).toContain('A Free debate this check flagged is never refused for good: it stays private and waits, and once a staff member approves it, it goes public on a later try of the API (usually within a minute; longer while the checks wait after a failure or the gate is busy) if the AI check for publication allows it.');
-    expect(byItself).toContain('Its owner sees nothing of this on the debate\'s page (`/debates/<id>`): no flag, no "waiting" and no **Cereți aprobarea**. Only the older page `/debate/<id>`, which no V4 page links to, shows the flag and the button.');
+    expect(byItself).toContain('Its owner sees the flag and **Cereți aprobarea** on the debate\'s page (`/debates/<id>`), under the "Private" mark. Until the owner asks, the debate stays private.');
     expect(byItself).toContain('The API looks at the waiting Free debates 100 at a time. Each try goes on from where the one before stopped, and after the newest it starts again from the oldest.');
     expect(byItself).toContain('However many of them wait, every waiting debate is looked at once in each round of the list (one try for each 100 that wait), so a newer one is never held back by them. A flagged one a staff member approved goes public on its next turn, with nobody pressing anything.');
     expect(byItself).not.toContain('cannot look past them');
@@ -348,16 +348,15 @@ describe('the runbook says what the end-of-debate check does by itself on this s
     expect(erasure).toContain('this.log("[SYNTHESIS_CHECK_ERASURE_WAITING] " + outcome);');
     expect(erasure).toContain('"PUBLISHED", "LEGACY_PLAINTEXT_RETAINED", "OWNERSHIP_MOVED"');
     expect(read('apps/api/src/main.ts')).toContain('(line) => console.error(line), new PostgresCheckDeletedPublicPageRepository(pool)');
-    // Only the older page offers the review; the V4 debate page has none.
+    // The panel an owner asks for the approval in.
     expect(read('apps/ui/components/PublicationControl.tsx')).toContain('<PublicationReviewPanel');
-    expect(read('apps/ui/components/v4/V4DebateClient.tsx')).not.toMatch(/PublicationReview|publicationReview/u);
   });
 
   it('6b: decision 1, the AICHECK reading and the test of 6b.2 step 4 say that a Free debate waits for the end-of-debate check', () => {
     expect(decision).toContain('- On (AICHECK ends with `AICHECK_DONE`): a stranger\'s finished Free debate goes public by itself when the end-of-debate check and then the AI check for publication allow it, and anyone with its link can read it. One the end-of-debate check flagged stays private until a staff approval (5.1b).');
     expect(flat).toContain('It also counts a debate that was already public when the check asked for its deletion: its page comes down and it is deleted too, when its owner\'s account is active (5.1b).');
     expect(flat).toContain('the end-of-debate check answers first (at most two minutes after the debate finished), then the AI check for publication.');
-    expect(flat).toContain('If it does not show and AICHECK has no `UNAVAILABLE` lines, the end-of-debate check may have flagged it: that account sees the flag only on `/debate/<id>` (5.1b). Ask.');
+    expect(flat).toContain('If it does not show and AICHECK has no `UNAVAILABLE` lines, the end-of-debate check may have flagged it: that account sees the flag on `/debates/<id>` (5.1b). Ask.');
   });
 
   it('decision 1: the end-of-debate check comes with the AI check, and a used-up gate stops new questions, the debates\' Claude Haiku calls and the checks until its next day', () => {

@@ -4284,6 +4284,10 @@ export const SUPPORT_TOPIC_PROMPTS = {
 export const SUPPORT_CONTROL_NAMES = {
   "ar": [
     [
+      "Sure, for the case named",
+      "مؤكَّد، في الحالة المذكورة"
+    ],
+    [
       "How we label AI content",
       "كيف نوسم محتوى الذكاء الاصطناعي"
     ],
@@ -4292,12 +4296,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "استخدام رمز استرداد"
     ],
     [
+      "Delete this debate",
+      "حذف هذه المناظرة"
+    ],
+    [
       "Open public debate",
       "فتح المناظرة العامة"
     ],
     [
       "Cookies we store",
       "ملفات تعريف الارتباط التي نخزّنها"
+    ],
+    [
+      "Export your data",
+      "تصدير بياناتك"
     ],
     [
       "Open your debate",
@@ -4310,6 +4322,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "التحدث إلى شخص"
+    ],
+    [
+      "Write my report",
+      "اكتب تقريري"
     ],
     [
       "Ask a question",
@@ -4348,6 +4364,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "ما نخزّنه"
     ],
     [
+      "Download PDF",
+      "نزّل ملف PDF"
+    ],
+    [
       "How it works",
       "آلية العمل"
     ],
@@ -4356,12 +4376,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "الإبلاغ عن خلل"
     ],
     [
+      "Still argued",
+      "لا يزال محل نقاش"
+    ],
+    [
       "Your debates",
       "مناظراتك"
     ],
     [
+      "Didn't hold",
+      "لم يصمد"
+    ],
+    [
+      "Export data",
+      "تصدير البيانات"
+    ],
+    [
       "High stakes",
       "عالية الأهمية"
+    ],
+    [
+      "Make public",
+      "اجعلها عامة"
     ],
     [
       "Model fleet",
@@ -4390,6 +4426,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "مساحة العمل"
+    ],
+    [
+      "Dig here",
+      "تعمّق هنا"
     ],
     [
       "Settings",
@@ -4452,6 +4492,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "التسلسل"
     ],
     [
+      "Print",
+      "طباعة"
+    ],
+    [
       "Split",
       "منقسم"
     ],
@@ -4476,6 +4520,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "الرئيسية"
     ],
     [
+      "Sure",
+      "مؤكَّد"
+    ],
+    [
       "Tree",
       "الشجرة"
     ],
@@ -4490,6 +4538,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "bg": [
     [
+      "Sure, for the case named",
+      "Сигурно, за посочения случай"
+    ],
+    [
       "How we label AI content",
       "Как обозначаваме съдържанието от ИИ"
     ],
@@ -4498,12 +4550,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Използвайте код за възстановяване"
     ],
     [
+      "Delete this debate",
+      "Изтрийте този дебат"
+    ],
+    [
       "Open public debate",
       "Отворете публичен дебат"
     ],
     [
       "Cookies we store",
       "Бисквитките, които съхраняваме"
+    ],
+    [
+      "Export your data",
+      "Експортиране на данните Ви"
     ],
     [
       "Open your debate",
@@ -4516,6 +4576,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Разговор с човек"
+    ],
+    [
+      "Write my report",
+      "Напишете отчета ми"
     ],
     [
       "Ask a question",
@@ -4554,6 +4618,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Какво съхраняваме"
     ],
     [
+      "Download PDF",
+      "Изтеглете PDF"
+    ],
+    [
       "How it works",
       "Как работи"
     ],
@@ -4562,12 +4630,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Съобщете за грешка"
     ],
     [
+      "Still argued",
+      "Още спорно"
+    ],
+    [
       "Your debates",
       "Вашите дебати"
     ],
     [
+      "Didn't hold",
+      "Не издържа"
+    ],
+    [
+      "Export data",
+      "Експортиране на данни"
+    ],
+    [
       "High stakes",
       "С високи залози"
+    ],
+    [
+      "Make public",
+      "Направете публичен"
     ],
     [
       "Model fleet",
@@ -4596,6 +4680,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Работно пространство"
+    ],
+    [
+      "Dig here",
+      "Задълбочете се тук"
     ],
     [
       "Settings",
@@ -4658,6 +4746,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Нишка"
     ],
     [
+      "Print",
+      "Отпечатайте"
+    ],
+    [
       "Split",
       "Разделен изглед"
     ],
@@ -4682,6 +4774,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Начало"
     ],
     [
+      "Sure",
+      "Сигурно"
+    ],
+    [
       "Tree",
       "Дърво"
     ],
@@ -4696,6 +4792,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "cs": [
     [
+      "Sure, for the case named",
+      "Jisté, pro uvedený případ"
+    ],
+    [
       "How we label AI content",
       "Jak označujeme obsah AI"
     ],
@@ -4704,12 +4804,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Použít kód pro obnovení"
     ],
     [
+      "Delete this debate",
+      "Smazat tuto debatu"
+    ],
+    [
       "Open public debate",
       "Otevřít veřejnou debatu"
     ],
     [
       "Cookies we store",
       "Soubory cookie, které ukládáme"
+    ],
+    [
+      "Export your data",
+      "Export vašich dat"
     ],
     [
       "Open your debate",
@@ -4722,6 +4830,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Promluvit si s člověkem"
+    ],
+    [
+      "Write my report",
+      "Napsat moji zprávu"
     ],
     [
       "Ask a question",
@@ -4760,6 +4872,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Co ukládáme"
     ],
     [
+      "Download PDF",
+      "Stáhnout PDF"
+    ],
+    [
       "How it works",
       "Jak to funguje"
     ],
@@ -4768,12 +4884,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Nahlásit chybu"
     ],
     [
+      "Still argued",
+      "Stále sporné"
+    ],
+    [
       "Your debates",
       "Vaše debaty"
     ],
     [
+      "Didn't hold",
+      "Neobstálo"
+    ],
+    [
+      "Export data",
+      "Exportovat data"
+    ],
+    [
       "High stakes",
       "Vysoké sázky"
+    ],
+    [
+      "Make public",
+      "Zveřejnit"
     ],
     [
       "Model fleet",
@@ -4802,6 +4934,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Pracovní prostor"
+    ],
+    [
+      "Dig here",
+      "Zkoumat hlouběji zde"
     ],
     [
       "Settings",
@@ -4860,6 +4996,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Vlákno"
     ],
     [
+      "Print",
+      "Vytisknout"
+    ],
+    [
       "Split",
       "Rozdělit"
     ],
@@ -4884,6 +5024,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Domů"
     ],
     [
+      "Sure",
+      "Jisté"
+    ],
+    [
       "Tree",
       "Strom"
     ],
@@ -4898,6 +5042,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "da": [
     [
+      "Sure, for the case named",
+      "Sikker for det nævnte tilfælde"
+    ],
+    [
       "How we label AI content",
       "Sådan mærker vi AI-indhold"
     ],
@@ -4906,12 +5054,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Brug en gendannelseskode"
     ],
     [
+      "Delete this debate",
+      "Slet denne debat"
+    ],
+    [
       "Open public debate",
       "Åbn offentlig debat"
     ],
     [
       "Cookies we store",
       "Cookies, vi gemmer"
+    ],
+    [
+      "Export your data",
+      "Eksportér dine data"
     ],
     [
       "Open your debate",
@@ -4924,6 +5080,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Tal med et menneske"
+    ],
+    [
+      "Write my report",
+      "Skriv min rapport"
     ],
     [
       "Ask a question",
@@ -4962,6 +5122,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Det gemmer vi"
     ],
     [
+      "Download PDF",
+      "Hent PDF"
+    ],
+    [
       "How it works",
       "Hvordan det virker"
     ],
@@ -4970,12 +5134,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Rapportér en fejl"
     ],
     [
+      "Still argued",
+      "Stadig omtvistet"
+    ],
+    [
       "Your debates",
       "Dine debatter"
     ],
     [
+      "Didn't hold",
+      "Holdt ikke"
+    ],
+    [
+      "Export data",
+      "Eksportér data"
+    ],
+    [
       "High stakes",
       "Høj indsats"
+    ],
+    [
+      "Make public",
+      "Gør offentlig"
     ],
     [
       "Model fleet",
@@ -5004,6 +5184,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Arbejdsområde"
+    ],
+    [
+      "Dig here",
+      "Fordyb dig her"
     ],
     [
       "Settings",
@@ -5058,6 +5242,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Tråd"
     ],
     [
+      "Print",
+      "Udskriv"
+    ],
+    [
       "Split",
       "Dele"
     ],
@@ -5082,6 +5270,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Forside"
     ],
     [
+      "Sure",
+      "Sikker"
+    ],
+    [
       "Tree",
       "Træ"
     ],
@@ -5096,6 +5288,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "de": [
     [
+      "Sure, for the case named",
+      "Sicher, für den genannten Fall"
+    ],
+    [
       "How we label AI content",
       "So kennzeichnen wir KI-Inhalte"
     ],
@@ -5104,12 +5300,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Wiederherstellungscode verwenden"
     ],
     [
+      "Delete this debate",
+      "Diese Debatte löschen"
+    ],
+    [
       "Open public debate",
       "Öffentliche Debatte öffnen"
     ],
     [
       "Cookies we store",
       "Gespeicherte Cookies"
+    ],
+    [
+      "Export your data",
+      "Ihre Daten exportieren"
     ],
     [
       "Open your debate",
@@ -5122,6 +5326,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Mit einem Menschen sprechen"
+    ],
+    [
+      "Write my report",
+      "Meinen Bericht schreiben"
     ],
     [
       "Ask a question",
@@ -5160,6 +5368,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Was wir speichern"
     ],
     [
+      "Download PDF",
+      "PDF herunterladen"
+    ],
+    [
       "How it works",
       "Funktionsweise"
     ],
@@ -5168,12 +5380,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Fehler melden"
     ],
     [
+      "Still argued",
+      "Noch umstritten"
+    ],
+    [
       "Your debates",
       "Ihre Debatten"
     ],
     [
+      "Didn't hold",
+      "Hielt nicht stand"
+    ],
+    [
+      "Export data",
+      "Daten exportieren"
+    ],
+    [
       "High stakes",
       "Hohe Tragweite"
+    ],
+    [
+      "Make public",
+      "Öffentlich machen"
     ],
     [
       "Model fleet",
@@ -5202,6 +5430,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Arbeitsbereich"
+    ],
+    [
+      "Dig here",
+      "Hier vertiefen"
     ],
     [
       "Settings",
@@ -5256,6 +5488,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Diskussionsverlauf"
     ],
     [
+      "Print",
+      "Drucken"
+    ],
+    [
       "Split",
       "Geteilt"
     ],
@@ -5280,6 +5516,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Startseite"
     ],
     [
+      "Sure",
+      "Sicher"
+    ],
+    [
       "Tree",
       "Baum"
     ],
@@ -5294,6 +5534,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "el": [
     [
+      "Sure, for the case named",
+      "Σίγουρο, για την περίπτωση που αναφέρεται"
+    ],
+    [
       "How we label AI content",
       "Πώς επισημαίνουμε το περιεχόμενο ΤΝ"
     ],
@@ -5302,12 +5546,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Χρήση κωδικού ανάκτησης"
     ],
     [
+      "Delete this debate",
+      "Διαγραφή αυτής της αντιπαράθεσης"
+    ],
+    [
       "Open public debate",
       "Άνοιγμα δημόσιας αντιπαράθεσης"
     ],
     [
       "Cookies we store",
       "Τα cookies που αποθηκεύουμε"
+    ],
+    [
+      "Export your data",
+      "Εξαγωγή των δεδομένων σας"
     ],
     [
       "Open your debate",
@@ -5320,6 +5572,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Συνομιλία με άνθρωπο"
+    ],
+    [
+      "Write my report",
+      "Σύνταξη της αναφοράς μου"
     ],
     [
       "Ask a question",
@@ -5358,6 +5614,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Τι αποθηκεύουμε"
     ],
     [
+      "Download PDF",
+      "Λήψη PDF"
+    ],
+    [
       "How it works",
       "Πώς λειτουργεί"
     ],
@@ -5366,12 +5626,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Αναφορά σφάλματος"
     ],
     [
+      "Still argued",
+      "Ακόμη αμφισβητούμενο"
+    ],
+    [
       "Your debates",
       "Οι αντιπαραθέσεις σας"
     ],
     [
+      "Didn't hold",
+      "Δεν στάθηκε"
+    ],
+    [
+      "Export data",
+      "Εξαγωγή δεδομένων"
+    ],
+    [
       "High stakes",
       "Υψηλή"
+    ],
+    [
+      "Make public",
+      "Δημοσιοποίηση"
     ],
     [
       "Model fleet",
@@ -5400,6 +5676,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Χώρος εργασίας"
+    ],
+    [
+      "Dig here",
+      "Εμβάθυνση εδώ"
     ],
     [
       "Settings",
@@ -5458,6 +5738,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Νήμα"
     ],
     [
+      "Print",
+      "Εκτύπωση"
+    ],
+    [
       "Split",
       "Διαιρεμένη προβολή"
     ],
@@ -5482,6 +5766,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Αρχική"
     ],
     [
+      "Sure",
+      "Σίγουρο"
+    ],
+    [
       "Tree",
       "Δέντρο"
     ],
@@ -5497,6 +5785,10 @@ export const SUPPORT_CONTROL_NAMES = {
   "en": [],
   "es": [
     [
+      "Sure, for the case named",
+      "Seguro, para el caso indicado"
+    ],
+    [
       "How we label AI content",
       "Cómo etiquetamos el contenido generado por IA"
     ],
@@ -5505,12 +5797,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Usar un código de recuperación"
     ],
     [
+      "Delete this debate",
+      "Eliminar este debate"
+    ],
+    [
       "Open public debate",
       "Abrir el debate público"
     ],
     [
       "Cookies we store",
       "Cookies que guardamos"
+    ],
+    [
+      "Export your data",
+      "Exportar sus datos"
     ],
     [
       "Open your debate",
@@ -5523,6 +5823,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Hablar con una persona"
+    ],
+    [
+      "Write my report",
+      "Escribir mi informe"
     ],
     [
       "Ask a question",
@@ -5561,6 +5865,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Qué guardamos"
     ],
     [
+      "Download PDF",
+      "Descargar PDF"
+    ],
+    [
       "How it works",
       "Cómo funciona"
     ],
@@ -5569,12 +5877,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Informar de un error"
     ],
     [
+      "Still argued",
+      "Todavía en disputa"
+    ],
+    [
       "Your debates",
       "Sus debates"
     ],
     [
+      "Didn't hold",
+      "No se sostuvo"
+    ],
+    [
+      "Export data",
+      "Exportar datos"
+    ],
+    [
       "High stakes",
       "Riesgo alto"
+    ],
+    [
+      "Make public",
+      "Hacer público"
     ],
     [
       "Model fleet",
@@ -5603,6 +5927,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Espacio de trabajo"
+    ],
+    [
+      "Dig here",
+      "Indagar aquí"
     ],
     [
       "Settings",
@@ -5661,6 +5989,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Hilo"
     ],
     [
+      "Print",
+      "Imprimir"
+    ],
+    [
       "Split",
       "Dividida"
     ],
@@ -5685,6 +6017,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Inicio"
     ],
     [
+      "Sure",
+      "Seguro"
+    ],
+    [
       "Tree",
       "Árbol"
     ],
@@ -5699,6 +6035,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "et": [
     [
+      "Sure, for the case named",
+      "Kindel, nimetatud juhul"
+    ],
+    [
       "How we label AI content",
       "Kuidas märgistame tehisintellekti loodud sisu"
     ],
@@ -5707,12 +6047,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Kasutage taastekoodi"
     ],
     [
+      "Delete this debate",
+      "Kustutage see väitlus"
+    ],
+    [
       "Open public debate",
       "Avage avalik väitlus"
     ],
     [
       "Cookies we store",
       "Küpsised, mida salvestame"
+    ],
+    [
+      "Export your data",
+      "Teie andmete eksportimine"
     ],
     [
       "Open your debate",
@@ -5725,6 +6073,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Rääkige inimesega"
+    ],
+    [
+      "Write my report",
+      "Kirjutage minu aruanne"
     ],
     [
       "Ask a question",
@@ -5763,6 +6115,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Mida me salvestame"
     ],
     [
+      "Download PDF",
+      "Laadige PDF alla"
+    ],
+    [
       "How it works",
       "Kuidas see toimib"
     ],
@@ -5771,12 +6127,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Teatage veast"
     ],
     [
+      "Still argued",
+      "Endiselt vaieldav"
+    ],
+    [
       "Your debates",
       "Teie väitlused"
     ],
     [
+      "Didn't hold",
+      "Ei pidanud vastu"
+    ],
+    [
+      "Export data",
+      "Ekspordi andmed"
+    ],
+    [
       "High stakes",
       "Kaalukas"
+    ],
+    [
+      "Make public",
+      "Muutke avalikuks"
     ],
     [
       "Model fleet",
@@ -5805,6 +6177,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Tööruum"
+    ],
+    [
+      "Dig here",
+      "Süvenege siin"
     ],
     [
       "Settings",
@@ -5863,6 +6239,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Väitluslõim"
     ],
     [
+      "Print",
+      "Printige"
+    ],
+    [
       "Split",
       "Jaotus"
     ],
@@ -5887,6 +6267,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Avaleht"
     ],
     [
+      "Sure",
+      "Kindel"
+    ],
+    [
       "Tree",
       "Puu"
     ],
@@ -5901,6 +6285,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "fi": [
     [
+      "Sure, for the case named",
+      "Varma, mainitussa tapauksessa"
+    ],
+    [
       "How we label AI content",
       "Näin merkitsemme tekoälyn tuottaman sisällön"
     ],
@@ -5909,12 +6297,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Käytä palautuskoodia"
     ],
     [
+      "Delete this debate",
+      "Poista tämä väittely"
+    ],
+    [
       "Open public debate",
       "Avaa julkinen väittely"
     ],
     [
       "Cookies we store",
       "Tallentamamme evästeet"
+    ],
+    [
+      "Export your data",
+      "Vie tietosi"
     ],
     [
       "Open your debate",
@@ -5927,6 +6323,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Keskustele henkilön kanssa"
+    ],
+    [
+      "Write my report",
+      "Kirjoita raporttini"
     ],
     [
       "Ask a question",
@@ -5965,6 +6365,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Mitä tallennamme"
     ],
     [
+      "Download PDF",
+      "Lataa PDF"
+    ],
+    [
       "How it works",
       "Näin se toimii"
     ],
@@ -5973,12 +6377,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Ilmoita virheestä"
     ],
     [
+      "Still argued",
+      "Yhä kiistassa"
+    ],
+    [
       "Your debates",
       "Omat väittelysi"
     ],
     [
+      "Didn't hold",
+      "Kaatui"
+    ],
+    [
+      "Export data",
+      "Vie tiedot"
+    ],
+    [
       "High stakes",
       "Suuret panokset"
+    ],
+    [
+      "Make public",
+      "Tee julkiseksi"
     ],
     [
       "Model fleet",
@@ -6007,6 +6427,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Työtila"
+    ],
+    [
+      "Dig here",
+      "Syvennä tätä"
     ],
     [
       "Settings",
@@ -6065,6 +6489,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Ketju"
     ],
     [
+      "Print",
+      "Tulosta"
+    ],
+    [
       "Split",
       "Jaettu"
     ],
@@ -6089,6 +6517,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Etusivu"
     ],
     [
+      "Sure",
+      "Varma"
+    ],
+    [
       "Tree",
       "Puu"
     ],
@@ -6103,6 +6535,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "fr": [
     [
+      "Sure, for the case named",
+      "Sûr, pour le cas indiqué"
+    ],
+    [
       "How we label AI content",
       "Comment nous signalons le contenu généré par l’IA"
     ],
@@ -6111,12 +6547,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Utiliser un code de récupération"
     ],
     [
+      "Delete this debate",
+      "Supprimer ce débat"
+    ],
+    [
       "Open public debate",
       "Ouvrir le débat publié"
     ],
     [
       "Cookies we store",
       "Les cookies que nous stockons"
+    ],
+    [
+      "Export your data",
+      "Exporter vos données"
     ],
     [
       "Open your debate",
@@ -6129,6 +6573,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Parler à une personne"
+    ],
+    [
+      "Write my report",
+      "Rédiger mon rapport"
     ],
     [
       "Ask a question",
@@ -6167,6 +6615,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Ce que nous stockons"
     ],
     [
+      "Download PDF",
+      "Télécharger le PDF"
+    ],
+    [
       "How it works",
       "Fonctionnement"
     ],
@@ -6175,12 +6627,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Signaler un dysfonctionnement"
     ],
     [
+      "Still argued",
+      "Encore contesté"
+    ],
+    [
       "Your debates",
       "Vos débats"
     ],
     [
+      "Didn't hold",
+      "Ne tient pas"
+    ],
+    [
+      "Export data",
+      "Exporter les données"
+    ],
+    [
       "High stakes",
       "Enjeu élevé"
+    ],
+    [
+      "Make public",
+      "Rendre public"
     ],
     [
       "Model fleet",
@@ -6209,6 +6677,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Espace de travail"
+    ],
+    [
+      "Dig here",
+      "Approfondir ici"
     ],
     [
       "Settings",
@@ -6263,6 +6735,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Fil"
     ],
     [
+      "Print",
+      "Imprimer"
+    ],
+    [
       "Split",
       "Vue fractionnée"
     ],
@@ -6287,6 +6763,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Accueil"
     ],
     [
+      "Sure",
+      "Sûr"
+    ],
+    [
       "Tree",
       "Arbre"
     ],
@@ -6301,6 +6781,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "ga": [
     [
+      "Sure, for the case named",
+      "Cinnte, don chás a luaitear"
+    ],
+    [
       "How we label AI content",
       "An chaoi a lipéadaímid ábhar IS"
     ],
@@ -6309,12 +6793,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Úsáid cód athshlánaithe"
     ],
     [
+      "Delete this debate",
+      "Scrios an díospóireacht seo"
+    ],
+    [
       "Open public debate",
       "Oscail díospóireacht phoiblí"
     ],
     [
       "Cookies we store",
       "Na fianáin a stórálaimid"
+    ],
+    [
+      "Export your data",
+      "Easpórtáil do chuid sonraí"
     ],
     [
       "Open your debate",
@@ -6327,6 +6819,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Labhair le duine"
+    ],
+    [
+      "Write my report",
+      "Scríobh mo thuarascáil"
     ],
     [
       "Ask a question",
@@ -6365,6 +6861,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Cad a stórálaimid"
     ],
     [
+      "Download PDF",
+      "Íoslódáil PDF"
+    ],
+    [
       "How it works",
       "Conas a oibríonn sé"
     ],
@@ -6373,12 +6873,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Tuairiscigh fabht"
     ],
     [
+      "Still argued",
+      "Faoi argóint fós"
+    ],
+    [
       "Your debates",
       "Do chuid díospóireachtaí"
     ],
     [
+      "Didn't hold",
+      "Níor sheas"
+    ],
+    [
+      "Export data",
+      "Easpórtáil sonraí"
+    ],
+    [
       "High stakes",
       "Geallta arda"
+    ],
+    [
+      "Make public",
+      "Déan poiblí"
     ],
     [
       "Model fleet",
@@ -6407,6 +6923,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Spás oibre"
+    ],
+    [
+      "Dig here",
+      "Tochail anseo"
     ],
     [
       "Settings",
@@ -6469,6 +6989,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Snáithe"
     ],
     [
+      "Print",
+      "Priontáil"
+    ],
+    [
       "Split",
       "Scoilt"
     ],
@@ -6493,6 +7017,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Baile"
     ],
     [
+      "Sure",
+      "Cinnte"
+    ],
+    [
       "Tree",
       "Crann"
     ],
@@ -6507,6 +7035,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "he": [
     [
+      "Sure, for the case named",
+      "ודאית, למקרה שצוין"
+    ],
+    [
       "How we label AI content",
       "כיצד אנו מסמנים תוכן שנוצר בידי בינה מלאכותית"
     ],
@@ -6515,12 +7047,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "שימוש בקוד שחזור"
     ],
     [
+      "Delete this debate",
+      "מחיקת הדיון הזה"
+    ],
+    [
       "Open public debate",
       "פתיחת דיון ציבורי"
     ],
     [
       "Cookies we store",
       "העוגיות שאנחנו שומרים"
+    ],
+    [
+      "Export your data",
+      "ייצוא הנתונים שלך"
     ],
     [
       "Open your debate",
@@ -6533,6 +7073,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "שיחה עם נציג אנושי"
+    ],
+    [
+      "Write my report",
+      "כתיבת הדוח שלי"
     ],
     [
       "Ask a question",
@@ -6571,6 +7115,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "מה אנחנו שומרים"
     ],
     [
+      "Download PDF",
+      "הורדת PDF"
+    ],
+    [
       "How it works",
       "איך זה עובד"
     ],
@@ -6579,12 +7127,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "דיווח על תקלה"
     ],
     [
+      "Still argued",
+      "עדיין במחלוקת"
+    ],
+    [
       "Your debates",
       "הדיונים שלכם"
     ],
     [
+      "Didn't hold",
+      "לא החזיקה מעמד"
+    ],
+    [
+      "Export data",
+      "ייצוא נתונים"
+    ],
+    [
       "High stakes",
       "חשיבות גבוהה"
+    ],
+    [
+      "Make public",
+      "הפיכה לציבורי"
     ],
     [
       "Model fleet",
@@ -6613,6 +7177,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "סביבת עבודה"
+    ],
+    [
+      "Dig here",
+      "העמקה כאן"
     ],
     [
       "Settings",
@@ -6675,6 +7243,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "שרשור"
     ],
     [
+      "Print",
+      "הדפסה"
+    ],
+    [
       "Split",
       "תצוגה מפוצלת"
     ],
@@ -6699,6 +7271,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "דף הבית"
     ],
     [
+      "Sure",
+      "ודאית"
+    ],
+    [
       "Tree",
       "עץ"
     ],
@@ -6713,6 +7289,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "hi": [
     [
+      "Sure, for the case named",
+      "पक्का, बताए गए मामले के लिए"
+    ],
+    [
       "How we label AI content",
       "हम AI सामग्री को कैसे चिह्नित करते हैं"
     ],
@@ -6721,12 +7301,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "पुनर्प्राप्ति कोड का उपयोग करें"
     ],
     [
+      "Delete this debate",
+      "यह वाद-विवाद हटाएँ"
+    ],
+    [
       "Open public debate",
       "सार्वजनिक वाद-विवाद खोलें"
     ],
     [
       "Cookies we store",
       "हमारे द्वारा संग्रहीत कुकी"
+    ],
+    [
+      "Export your data",
+      "अपने डेटा का निर्यात करें"
     ],
     [
       "Open your debate",
@@ -6739,6 +7327,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "किसी व्यक्ति से बात करें"
+    ],
+    [
+      "Write my report",
+      "मेरी रिपोर्ट लिखें"
     ],
     [
       "Ask a question",
@@ -6777,6 +7369,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "हम क्या संग्रहीत करते हैं"
     ],
     [
+      "Download PDF",
+      "PDF डाउनलोड करें"
+    ],
+    [
       "How it works",
       "यह कैसे काम करता है"
     ],
@@ -6785,12 +7381,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "त्रुटि की रिपोर्ट करें"
     ],
     [
+      "Still argued",
+      "अब भी विवादित"
+    ],
+    [
       "Your debates",
       "आपके वाद-विवाद"
     ],
     [
+      "Didn't hold",
+      "टिका नहीं"
+    ],
+    [
+      "Export data",
+      "डेटा निर्यात करें"
+    ],
+    [
       "High stakes",
       "ऊँचा दाँव"
+    ],
+    [
+      "Make public",
+      "सार्वजनिक करें"
     ],
     [
       "Model fleet",
@@ -6819,6 +7431,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "कार्यक्षेत्र"
+    ],
+    [
+      "Dig here",
+      "यहाँ गहरी खोज करें"
     ],
     [
       "Settings",
@@ -6881,6 +7497,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "क्रम"
     ],
     [
+      "Print",
+      "प्रिंट करें"
+    ],
+    [
       "Split",
       "विभाजित"
     ],
@@ -6905,6 +7525,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "मुख्य पृष्ठ"
     ],
     [
+      "Sure",
+      "पक्का"
+    ],
+    [
       "Tree",
       "वृक्ष"
     ],
@@ -6919,6 +7543,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "hr": [
     [
+      "Sure, for the case named",
+      "Sigurno, za navedeni slučaj"
+    ],
+    [
       "How we label AI content",
       "Kako označavamo sadržaj umjetne inteligencije"
     ],
@@ -6927,12 +7555,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Upotrijebite kod za oporavak"
     ],
     [
+      "Delete this debate",
+      "Izbrišite ovu raspravu"
+    ],
+    [
       "Open public debate",
       "Otvorite javnu raspravu"
     ],
     [
       "Cookies we store",
       "Kolačići koje pohranjujemo"
+    ],
+    [
+      "Export your data",
+      "Izvoz vaših podataka"
     ],
     [
       "Open your debate",
@@ -6945,6 +7581,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Razgovor s osobom"
+    ],
+    [
+      "Write my report",
+      "Napišite moje izvješće"
     ],
     [
       "Ask a question",
@@ -6983,6 +7623,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Što pohranjujemo"
     ],
     [
+      "Download PDF",
+      "Preuzmite PDF"
+    ],
+    [
       "How it works",
       "Kako radi"
     ],
@@ -6991,12 +7635,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Prijavite pogrešku"
     ],
     [
+      "Still argued",
+      "Još sporno"
+    ],
+    [
       "Your debates",
       "Vaše rasprave"
     ],
     [
+      "Didn't hold",
+      "Nije se održalo"
+    ],
+    [
+      "Export data",
+      "Izvezi podatke"
+    ],
+    [
       "High stakes",
       "Visoki ulozi"
+    ],
+    [
+      "Make public",
+      "Objavite javno"
     ],
     [
       "Model fleet",
@@ -7025,6 +7685,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Radni prostor"
+    ],
+    [
+      "Dig here",
+      "Produbite ovdje"
     ],
     [
       "Settings",
@@ -7083,6 +7747,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Nit"
     ],
     [
+      "Print",
+      "Ispišite"
+    ],
+    [
       "Split",
       "Podijeljeni prikaz"
     ],
@@ -7107,6 +7775,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Početna"
     ],
     [
+      "Sure",
+      "Sigurno"
+    ],
+    [
       "Tree",
       "Stablo"
     ],
@@ -7121,6 +7793,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "hu": [
     [
+      "Sure, for the case named",
+      "Biztos, a megnevezett esetben"
+    ],
+    [
       "How we label AI content",
       "Hogyan jelöljük az MI-tartalmat"
     ],
@@ -7129,12 +7805,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Helyreállítási kód használata"
     ],
     [
+      "Delete this debate",
+      "A vita törlése"
+    ],
+    [
       "Open public debate",
       "Nyilvános vita megnyitása"
     ],
     [
       "Cookies we store",
       "Az általunk tárolt sütik"
+    ],
+    [
+      "Export your data",
+      "Adatai exportálása"
     ],
     [
       "Open your debate",
@@ -7147,6 +7831,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Beszélgetés munkatárssal"
+    ],
+    [
+      "Write my report",
+      "Jelentésem megírása"
     ],
     [
       "Ask a question",
@@ -7185,6 +7873,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Mit tárolunk"
     ],
     [
+      "Download PDF",
+      "PDF letöltése"
+    ],
+    [
       "How it works",
       "Hogyan működik?"
     ],
@@ -7193,12 +7885,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Hiba jelentése"
     ],
     [
+      "Still argued",
+      "Még vitatott"
+    ],
+    [
       "Your debates",
       "Saját viták"
     ],
     [
+      "Didn't hold",
+      "Nem állta meg a helyét"
+    ],
+    [
+      "Export data",
+      "Adatok exportálása"
+    ],
+    [
       "High stakes",
       "Nagy tét"
+    ],
+    [
+      "Make public",
+      "Nyilvánossá tétel"
     ],
     [
       "Model fleet",
@@ -7227,6 +7935,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Munkaterület"
+    ],
+    [
+      "Dig here",
+      "Vizsgálat indítása"
     ],
     [
       "Settings",
@@ -7289,6 +8001,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Szál"
     ],
     [
+      "Print",
+      "Nyomtatás"
+    ],
+    [
       "Split",
       "Osztott"
     ],
@@ -7313,6 +8029,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Kezdőlap"
     ],
     [
+      "Sure",
+      "Biztos"
+    ],
+    [
       "Tree",
       "Fa"
     ],
@@ -7327,6 +8047,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "id": [
     [
+      "Sure, for the case named",
+      "Yakin, untuk kasus yang disebutkan"
+    ],
+    [
       "How we label AI content",
       "Cara kami memberi label pada konten AI"
     ],
@@ -7335,12 +8059,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Gunakan kode pemulihan"
     ],
     [
+      "Delete this debate",
+      "Hapus debat ini"
+    ],
+    [
       "Open public debate",
       "Buka debat publik"
     ],
     [
       "Cookies we store",
       "Kuki yang kami simpan"
+    ],
+    [
+      "Export your data",
+      "Ekspor data Anda"
     ],
     [
       "Open your debate",
@@ -7353,6 +8085,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Bicara dengan petugas"
+    ],
+    [
+      "Write my report",
+      "Tulis laporan saya"
     ],
     [
       "Ask a question",
@@ -7391,6 +8127,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Yang kami simpan"
     ],
     [
+      "Download PDF",
+      "Unduh PDF"
+    ],
+    [
       "How it works",
       "Cara kerjanya"
     ],
@@ -7399,12 +8139,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Laporkan bug"
     ],
     [
+      "Still argued",
+      "Masih diperdebatkan"
+    ],
+    [
       "Your debates",
       "Debat Anda"
     ],
     [
+      "Didn't hold",
+      "Tidak bertahan"
+    ],
+    [
+      "Export data",
+      "Ekspor data"
+    ],
+    [
       "High stakes",
       "Berdampak besar"
+    ],
+    [
+      "Make public",
+      "Jadikan publik"
     ],
     [
       "Model fleet",
@@ -7433,6 +8189,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Ruang kerja"
+    ],
+    [
+      "Dig here",
+      "Telusuri di sini"
     ],
     [
       "Settings",
@@ -7491,6 +8251,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Utas"
     ],
     [
+      "Print",
+      "Cetak"
+    ],
+    [
       "Split",
       "Terpisah"
     ],
@@ -7515,6 +8279,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Beranda"
     ],
     [
+      "Sure",
+      "Yakin"
+    ],
+    [
       "Tree",
       "Pohon argumen"
     ],
@@ -7529,6 +8297,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "it": [
     [
+      "Sure, for the case named",
+      "Sicuro, per il caso indicato"
+    ],
+    [
       "How we label AI content",
       "Come etichettiamo i contenuti generati dall’IA"
     ],
@@ -7537,12 +8309,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Usa un codice di recupero"
     ],
     [
+      "Delete this debate",
+      "Elimina questo dibattito"
+    ],
+    [
       "Open public debate",
       "Apri dibattito pubblico"
     ],
     [
       "Cookies we store",
       "I cookie che conserviamo"
+    ],
+    [
+      "Export your data",
+      "Esporta i tuoi dati"
     ],
     [
       "Open your debate",
@@ -7555,6 +8335,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Parla con una persona"
+    ],
+    [
+      "Write my report",
+      "Scrivi il mio rapporto"
     ],
     [
       "Ask a question",
@@ -7593,6 +8377,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Cosa conserviamo"
     ],
     [
+      "Download PDF",
+      "Scarica PDF"
+    ],
+    [
       "How it works",
       "Come funziona"
     ],
@@ -7601,12 +8389,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Segnala un errore"
     ],
     [
+      "Still argued",
+      "Ancora in discussione"
+    ],
+    [
       "Your debates",
       "I tuoi dibattiti"
     ],
     [
+      "Didn't hold",
+      "Non ha retto"
+    ],
+    [
+      "Export data",
+      "Esporta dati"
+    ],
+    [
       "High stakes",
       "Posta elevata"
+    ],
+    [
+      "Make public",
+      "Rendi pubblico"
     ],
     [
       "Model fleet",
@@ -7635,6 +8439,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Area di lavoro"
+    ],
+    [
+      "Dig here",
+      "Approfondisci qui"
     ],
     [
       "Settings",
@@ -7681,6 +8489,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Discussione"
     ],
     [
+      "Print",
+      "Stampa"
+    ],
+    [
       "Split",
       "Divisa"
     ],
@@ -7705,6 +8517,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Pagina iniziale"
     ],
     [
+      "Sure",
+      "Sicuro"
+    ],
+    [
       "Tree",
       "Albero"
     ],
@@ -7719,6 +8535,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "ja": [
     [
+      "Sure, for the case named",
+      "確実（示された場合に限る）"
+    ],
+    [
       "How we label AI content",
       "AI生成コンテンツの表示方法"
     ],
@@ -7727,12 +8547,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "リカバリーコードを使用"
     ],
     [
+      "Delete this debate",
+      "このディベートを削除"
+    ],
+    [
       "Open public debate",
       "公開ディベートを開く"
     ],
     [
       "Cookies we store",
       "保存しているクッキー"
+    ],
+    [
+      "Export your data",
+      "データをエクスポート"
     ],
     [
       "Open your debate",
@@ -7745,6 +8573,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "担当者と話す"
+    ],
+    [
+      "Write my report",
+      "レポートを作成"
     ],
     [
       "Ask a question",
@@ -7783,6 +8615,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "保存している情報"
     ],
     [
+      "Download PDF",
+      "PDFをダウンロード"
+    ],
+    [
       "How it works",
       "仕組み"
     ],
@@ -7791,12 +8627,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "不具合を報告"
     ],
     [
+      "Still argued",
+      "まだ議論中"
+    ],
+    [
       "Your debates",
       "自分のディベート"
     ],
     [
+      "Didn't hold",
+      "崩れた"
+    ],
+    [
+      "Export data",
+      "データをエクスポート"
+    ],
+    [
       "High stakes",
       "重大"
+    ],
+    [
+      "Make public",
+      "公開する"
     ],
     [
       "Model fleet",
@@ -7825,6 +8677,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "ワークスペース"
+    ],
+    [
+      "Dig here",
+      "ここを掘り下げる"
     ],
     [
       "Settings",
@@ -7887,6 +8743,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "スレッド"
     ],
     [
+      "Print",
+      "印刷"
+    ],
+    [
       "Split",
       "分割"
     ],
@@ -7911,6 +8771,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "ホーム"
     ],
     [
+      "Sure",
+      "確実"
+    ],
+    [
       "Tree",
       "ツリー"
     ],
@@ -7925,6 +8789,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "ko": [
     [
+      "Sure, for the case named",
+      "제시된 경우에 한해 확실함"
+    ],
+    [
       "How we label AI content",
       "AI 콘텐츠 표시 방식"
     ],
@@ -7933,12 +8801,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "복구 코드 사용"
     ],
     [
+      "Delete this debate",
+      "이 토론 삭제"
+    ],
+    [
       "Open public debate",
       "공개 토론 열기"
     ],
     [
       "Cookies we store",
       "저장하는 쿠키"
+    ],
+    [
+      "Export your data",
+      "내 데이터 내보내기"
     ],
     [
       "Open your debate",
@@ -7951,6 +8827,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "상담원과 대화하기"
+    ],
+    [
+      "Write my report",
+      "내 보고서 쓰기"
     ],
     [
       "Ask a question",
@@ -7989,6 +8869,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "저장하는 항목"
     ],
     [
+      "Download PDF",
+      "PDF 다운로드"
+    ],
+    [
       "How it works",
       "작동 방식"
     ],
@@ -7997,12 +8881,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "버그 신고"
     ],
     [
+      "Still argued",
+      "아직 논쟁 중"
+    ],
+    [
       "Your debates",
       "내 토론"
     ],
     [
+      "Didn't hold",
+      "성립하지 않음"
+    ],
+    [
+      "Export data",
+      "데이터 내보내기"
+    ],
+    [
       "High stakes",
       "중대함"
+    ],
+    [
+      "Make public",
+      "공개하기"
     ],
     [
       "Model fleet",
@@ -8031,6 +8931,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "작업 공간"
+    ],
+    [
+      "Dig here",
+      "여기서 파고들기"
     ],
     [
       "Settings",
@@ -8093,6 +8997,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "스레드"
     ],
     [
+      "Print",
+      "인쇄"
+    ],
+    [
       "Split",
       "분할"
     ],
@@ -8117,6 +9025,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "홈"
     ],
     [
+      "Sure",
+      "확실함"
+    ],
+    [
       "Tree",
       "트리"
     ],
@@ -8131,6 +9043,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "lt": [
     [
+      "Sure, for the case named",
+      "Patikima nurodytu atveju"
+    ],
+    [
       "How we label AI content",
       "Kaip žymime DI sukurtą turinį"
     ],
@@ -8139,12 +9055,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Naudoti atkūrimo kodą"
     ],
     [
+      "Delete this debate",
+      "Ištrinti šiuos debatus"
+    ],
+    [
       "Open public debate",
       "Atverti viešus debatus"
     ],
     [
       "Cookies we store",
       "Mūsų saugomi slapukai"
+    ],
+    [
+      "Export your data",
+      "Jūsų duomenų eksportas"
     ],
     [
       "Open your debate",
@@ -8157,6 +9081,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Kalbėtis su žmogumi"
+    ],
+    [
+      "Write my report",
+      "Rašyti ataskaitą"
     ],
     [
       "Ask a question",
@@ -8195,6 +9123,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Ką saugome"
     ],
     [
+      "Download PDF",
+      "Atsisiųsti PDF"
+    ],
+    [
       "How it works",
       "Kaip tai veikia"
     ],
@@ -8203,12 +9135,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Pranešti apie klaidą"
     ],
     [
+      "Still argued",
+      "Vis dar ginčijama"
+    ],
+    [
       "Your debates",
       "Jūsų debatai"
     ],
     [
+      "Didn't hold",
+      "Neatlaikė"
+    ],
+    [
+      "Export data",
+      "Eksportuoti duomenis"
+    ],
+    [
       "High stakes",
       "Didelė rizika"
+    ],
+    [
+      "Make public",
+      "Paskelbti viešai"
     ],
     [
       "Model fleet",
@@ -8237,6 +9185,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Darbo sritis"
+    ],
+    [
+      "Dig here",
+      "Gilintis čia"
     ],
     [
       "Settings",
@@ -8295,6 +9247,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Gija"
     ],
     [
+      "Print",
+      "Spausdinti"
+    ],
+    [
       "Split",
       "Padalytas rodinys"
     ],
@@ -8319,6 +9275,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Pradžia"
     ],
     [
+      "Sure",
+      "Patikima"
+    ],
+    [
       "Tree",
       "Medis"
     ],
@@ -8333,6 +9293,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "lv": [
     [
+      "Sure, for the case named",
+      "Droši zināms minētajā gadījumā"
+    ],
+    [
       "How we label AI content",
       "Kā mēs marķējam MI saturu"
     ],
@@ -8341,12 +9305,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Izmantot atkopšanas kodu"
     ],
     [
+      "Delete this debate",
+      "Dzēst šīs debates"
+    ],
+    [
       "Open public debate",
       "Atvērt publiskās debates"
     ],
     [
       "Cookies we store",
       "Mūsu glabātās sīkdatnes"
+    ],
+    [
+      "Export your data",
+      "Jūsu datu eksportēšana"
     ],
     [
       "Open your debate",
@@ -8359,6 +9331,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Runāt ar cilvēku"
+    ],
+    [
+      "Write my report",
+      "Uzrakstīt manu pārskatu"
     ],
     [
       "Ask a question",
@@ -8397,6 +9373,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Ko mēs glabājam"
     ],
     [
+      "Download PDF",
+      "Lejupielādēt PDF"
+    ],
+    [
       "How it works",
       "Kā tas darbojas"
     ],
@@ -8405,12 +9385,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Ziņot par kļūdu"
     ],
     [
+      "Still argued",
+      "Joprojām apstrīdēts"
+    ],
+    [
       "Your debates",
       "Jūsu debates"
     ],
     [
+      "Didn't hold",
+      "Neizturēja"
+    ],
+    [
+      "Export data",
+      "Eksportēt datus"
+    ],
+    [
       "High stakes",
       "Augstas likmes"
+    ],
+    [
+      "Make public",
+      "Publiskot"
     ],
     [
       "Model fleet",
@@ -8439,6 +9435,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Darbvieta"
+    ],
+    [
+      "Dig here",
+      "Iedziļināties šeit"
     ],
     [
       "Settings",
@@ -8497,6 +9497,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Diskusija"
     ],
     [
+      "Print",
+      "Drukāt"
+    ],
+    [
       "Split",
       "Dalītais skats"
     ],
@@ -8521,6 +9525,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Sākums"
     ],
     [
+      "Sure",
+      "Droši zināms"
+    ],
+    [
       "Tree",
       "Koks"
     ],
@@ -8535,6 +9543,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "mt": [
     [
+      "Sure, for the case named",
+      "Ċert, għall-każ imsemmi"
+    ],
+    [
       "How we label AI content",
       "Kif nimmarkaw il-kontenut tal-IA"
     ],
@@ -8543,12 +9555,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Uża kodiċi ta’ rkupru"
     ],
     [
+      "Delete this debate",
+      "Ħassar dan id-dibattitu"
+    ],
+    [
       "Open public debate",
       "Iftaħ dibattitu pubbliku"
     ],
     [
       "Cookies we store",
       "Il-cookies li naħżnu"
+    ],
+    [
+      "Export your data",
+      "Esporta d-data tiegħek"
     ],
     [
       "Open your debate",
@@ -8561,6 +9581,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Tkellem ma’ persuna"
+    ],
+    [
+      "Write my report",
+      "Ikteb ir-rapport tiegħi"
     ],
     [
       "Ask a question",
@@ -8599,6 +9623,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "X’naħżnu"
     ],
     [
+      "Download PDF",
+      "Niżżel il-PDF"
+    ],
+    [
       "How it works",
       "Kif jaħdem"
     ],
@@ -8607,12 +9635,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Irrapporta żball"
     ],
     [
+      "Still argued",
+      "Għadu kontestat"
+    ],
+    [
       "Your debates",
       "Id-dibattiti tiegħek"
     ],
     [
+      "Didn't hold",
+      "Ma reġax"
+    ],
+    [
+      "Export data",
+      "Esporta d-data"
+    ],
+    [
       "High stakes",
       "Riskju għoli"
+    ],
+    [
+      "Make public",
+      "Agħmlu pubbliku"
     ],
     [
       "Model fleet",
@@ -8641,6 +9685,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Spazju tax-xogħol"
+    ],
+    [
+      "Dig here",
+      "Ħaffer hawn"
     ],
     [
       "Settings",
@@ -8695,6 +9743,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Diskussjoni"
     ],
     [
+      "Print",
+      "Ipprintja"
+    ],
+    [
       "Split",
       "Maqsuma"
     ],
@@ -8719,6 +9771,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Paġna ewlenija"
     ],
     [
+      "Sure",
+      "Ċert"
+    ],
+    [
       "Tree",
       "Siġra"
     ],
@@ -8733,6 +9789,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "nl": [
     [
+      "Sure, for the case named",
+      "Zeker, voor het genoemde geval"
+    ],
+    [
       "How we label AI content",
       "Hoe wij AI-inhoud aanduiden"
     ],
@@ -8741,12 +9801,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Een herstelcode gebruiken"
     ],
     [
+      "Delete this debate",
+      "Dit debat verwijderen"
+    ],
+    [
       "Open public debate",
       "Openbaar debat openen"
     ],
     [
       "Cookies we store",
       "Cookies die we opslaan"
+    ],
+    [
+      "Export your data",
+      "Uw gegevens exporteren"
     ],
     [
       "Open your debate",
@@ -8759,6 +9827,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Met een medewerker praten"
+    ],
+    [
+      "Write my report",
+      "Mijn rapport schrijven"
     ],
     [
       "Ask a question",
@@ -8797,6 +9869,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Wat we opslaan"
     ],
     [
+      "Download PDF",
+      "Pdf downloaden"
+    ],
+    [
       "How it works",
       "Hoe het werkt"
     ],
@@ -8805,12 +9881,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Een fout melden"
     ],
     [
+      "Still argued",
+      "Nog betwist"
+    ],
+    [
       "Your debates",
       "Uw debatten"
     ],
     [
+      "Didn't hold",
+      "Hield geen stand"
+    ],
+    [
+      "Export data",
+      "Gegevens exporteren"
+    ],
+    [
       "High stakes",
       "Hoge inzet"
+    ],
+    [
+      "Make public",
+      "Openbaar maken"
     ],
     [
       "Model fleet",
@@ -8839,6 +9931,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Werkruimte"
+    ],
+    [
+      "Dig here",
+      "Hier verdiepen"
     ],
     [
       "Settings",
@@ -8889,6 +9985,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Discussielijn"
     ],
     [
+      "Print",
+      "Afdrukken"
+    ],
+    [
       "Split",
       "Gesplitste weergave"
     ],
@@ -8913,6 +10013,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Startpagina"
     ],
     [
+      "Sure",
+      "Zeker"
+    ],
+    [
       "Tree",
       "Boom"
     ],
@@ -8927,6 +10031,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "pl": [
     [
+      "Sure, for the case named",
+      "Pewne dla wskazanego przypadku"
+    ],
+    [
       "How we label AI content",
       "Jak oznaczamy treści AI"
     ],
@@ -8935,12 +10043,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Użyj kodu odzyskiwania"
     ],
     [
+      "Delete this debate",
+      "Usuń tę debatę"
+    ],
+    [
       "Open public debate",
       "Otwórz debatę publiczną"
     ],
     [
       "Cookies we store",
       "Przechowywane pliki cookie"
+    ],
+    [
+      "Export your data",
+      "Eksport Twoich danych"
     ],
     [
       "Open your debate",
@@ -8953,6 +10069,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Porozmawiaj z człowiekiem"
+    ],
+    [
+      "Write my report",
+      "Napisz mój raport"
     ],
     [
       "Ask a question",
@@ -8991,6 +10111,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Co przechowujemy"
     ],
     [
+      "Download PDF",
+      "Pobierz PDF"
+    ],
+    [
       "How it works",
       "Jak to działa"
     ],
@@ -8999,12 +10123,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Zgłoś błąd"
     ],
     [
+      "Still argued",
+      "Wciąż sporne"
+    ],
+    [
       "Your debates",
       "Twoje debaty"
     ],
     [
+      "Didn't hold",
+      "Nie broni się"
+    ],
+    [
+      "Export data",
+      "Eksportuj dane"
+    ],
+    [
       "High stakes",
       "Wysoka stawka"
+    ],
+    [
+      "Make public",
+      "Upublicznij"
     ],
     [
       "Model fleet",
@@ -9033,6 +10173,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Obszar roboczy"
+    ],
+    [
+      "Dig here",
+      "Pogłęb tutaj"
     ],
     [
       "Settings",
@@ -9091,6 +10235,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Wątek"
     ],
     [
+      "Print",
+      "Drukuj"
+    ],
+    [
       "Split",
       "Podział"
     ],
@@ -9115,6 +10263,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Strona główna"
     ],
     [
+      "Sure",
+      "Pewne"
+    ],
+    [
       "Tree",
       "Drzewo"
     ],
@@ -9129,6 +10281,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "pt": [
     [
+      "Sure, for the case named",
+      "Seguro para o caso indicado"
+    ],
+    [
       "How we label AI content",
       "Como identificamos o conteúdo de IA"
     ],
@@ -9137,12 +10293,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Utilizar um código de recuperação"
     ],
     [
+      "Delete this debate",
+      "Eliminar este debate"
+    ],
+    [
       "Open public debate",
       "Abrir debate público"
     ],
     [
       "Cookies we store",
       "Cookies que guardamos"
+    ],
+    [
+      "Export your data",
+      "Exportar os seus dados"
     ],
     [
       "Open your debate",
@@ -9155,6 +10319,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Falar com uma pessoa"
+    ],
+    [
+      "Write my report",
+      "Escrever o meu relatório"
     ],
     [
       "Ask a question",
@@ -9193,6 +10361,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "O que guardamos"
     ],
     [
+      "Download PDF",
+      "Descarregar PDF"
+    ],
+    [
       "How it works",
       "Como funciona"
     ],
@@ -9201,12 +10373,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Comunicar um erro"
     ],
     [
+      "Still argued",
+      "Ainda em discussão"
+    ],
+    [
       "Your debates",
       "Os seus debates"
     ],
     [
+      "Didn't hold",
+      "Não se sustentou"
+    ],
+    [
+      "Export data",
+      "Exportar dados"
+    ],
+    [
       "High stakes",
       "Risco elevado"
+    ],
+    [
+      "Make public",
+      "Tornar público"
     ],
     [
       "Model fleet",
@@ -9235,6 +10423,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Área de trabalho"
+    ],
+    [
+      "Dig here",
+      "Aprofundar aqui"
     ],
     [
       "Settings",
@@ -9293,6 +10485,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Discussão"
     ],
     [
+      "Print",
+      "Imprimir"
+    ],
+    [
       "Split",
       "Dividida"
     ],
@@ -9317,6 +10513,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Início"
     ],
     [
+      "Sure",
+      "Seguro"
+    ],
+    [
       "Tree",
       "Árvore"
     ],
@@ -9332,6 +10532,10 @@ export const SUPPORT_CONTROL_NAMES = {
   "ro": [],
   "ru": [
     [
+      "Sure, for the case named",
+      "Надёжно, для названного случая"
+    ],
+    [
       "How we label AI content",
       "Как мы маркируем контент ИИ"
     ],
@@ -9340,12 +10544,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Использовать код восстановления"
     ],
     [
+      "Delete this debate",
+      "Удалить эти дебаты"
+    ],
+    [
       "Open public debate",
       "Открыть общедоступные дебаты"
     ],
     [
       "Cookies we store",
       "Файлы cookie, которые мы храним"
+    ],
+    [
+      "Export your data",
+      "Экспорт ваших данных"
     ],
     [
       "Open your debate",
@@ -9358,6 +10570,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Поговорить с человеком"
+    ],
+    [
+      "Write my report",
+      "Написать мой отчёт"
     ],
     [
       "Ask a question",
@@ -9396,6 +10612,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Что мы храним"
     ],
     [
+      "Download PDF",
+      "Скачать PDF"
+    ],
+    [
       "How it works",
       "Как это работает"
     ],
@@ -9404,12 +10624,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Сообщить об ошибке"
     ],
     [
+      "Still argued",
+      "Всё ещё спорно"
+    ],
+    [
       "Your debates",
       "Ваши дебаты"
     ],
     [
+      "Didn't hold",
+      "Не устоял"
+    ],
+    [
+      "Export data",
+      "Экспортировать данные"
+    ],
+    [
       "High stakes",
       "Высокие ставки"
+    ],
+    [
+      "Make public",
+      "Сделать публичными"
     ],
     [
       "Model fleet",
@@ -9438,6 +10674,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Рабочая область"
+    ],
+    [
+      "Dig here",
+      "Разобрать здесь"
     ],
     [
       "Settings",
@@ -9500,6 +10740,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Ветка"
     ],
     [
+      "Print",
+      "Печать"
+    ],
+    [
       "Split",
       "Раздельный вид"
     ],
@@ -9524,6 +10768,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Главная"
     ],
     [
+      "Sure",
+      "Надёжно"
+    ],
+    [
       "Tree",
       "Дерево"
     ],
@@ -9538,6 +10786,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "sk": [
     [
+      "Sure, for the case named",
+      "Isté, pre uvedený prípad"
+    ],
+    [
       "How we label AI content",
       "Ako označujeme obsah vytvorený AI"
     ],
@@ -9546,12 +10798,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Použiť obnovovací kód"
     ],
     [
+      "Delete this debate",
+      "Odstrániť túto debatu"
+    ],
+    [
       "Open public debate",
       "Otvoriť verejnú debatu"
     ],
     [
       "Cookies we store",
       "Súbory cookie, ktoré ukladáme"
+    ],
+    [
+      "Export your data",
+      "Export vašich údajov"
     ],
     [
       "Open your debate",
@@ -9564,6 +10824,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Porozprávať sa s človekom"
+    ],
+    [
+      "Write my report",
+      "Napísať moju správu"
     ],
     [
       "Ask a question",
@@ -9602,6 +10866,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Čo ukladáme"
     ],
     [
+      "Download PDF",
+      "Stiahnuť PDF"
+    ],
+    [
       "How it works",
       "Ako to funguje"
     ],
@@ -9610,12 +10878,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Nahlásiť chybu"
     ],
     [
+      "Still argued",
+      "Stále sporné"
+    ],
+    [
       "Your debates",
       "Vaše debaty"
     ],
     [
+      "Didn't hold",
+      "Neobstálo"
+    ],
+    [
+      "Export data",
+      "Exportovať údaje"
+    ],
+    [
       "High stakes",
       "Vysoká"
+    ],
+    [
+      "Make public",
+      "Zverejniť"
     ],
     [
       "Model fleet",
@@ -9644,6 +10928,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Pracovný priestor"
+    ],
+    [
+      "Dig here",
+      "Prehĺbiť tu"
     ],
     [
       "Settings",
@@ -9698,6 +10986,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Vlákno"
     ],
     [
+      "Print",
+      "Tlačiť"
+    ],
+    [
       "Split",
       "Rozdelené"
     ],
@@ -9722,6 +11014,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Domov"
     ],
     [
+      "Sure",
+      "Isté"
+    ],
+    [
       "Tree",
       "Strom"
     ],
@@ -9736,6 +11032,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "sl": [
     [
+      "Sure, for the case named",
+      "Zanesljivo, za navedeni primer"
+    ],
+    [
       "How we label AI content",
       "Kako označujemo vsebino UI"
     ],
@@ -9744,12 +11044,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Uporabi obnovitveno kodo"
     ],
     [
+      "Delete this debate",
+      "Izbriši to razpravo"
+    ],
+    [
       "Open public debate",
       "Odpri javno razpravo"
     ],
     [
       "Cookies we store",
       "Piškotki, ki jih shranjujemo"
+    ],
+    [
+      "Export your data",
+      "Izvoz vaših podatkov"
     ],
     [
       "Open your debate",
@@ -9762,6 +11070,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Pogovori se z osebo"
+    ],
+    [
+      "Write my report",
+      "Napiši moje poročilo"
     ],
     [
       "Ask a question",
@@ -9800,6 +11112,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Kaj shranjujemo"
     ],
     [
+      "Download PDF",
+      "Prenesi PDF"
+    ],
+    [
       "How it works",
       "Kako deluje"
     ],
@@ -9808,12 +11124,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Prijavi napako"
     ],
     [
+      "Still argued",
+      "Še vedno sporno"
+    ],
+    [
       "Your debates",
       "Vaše razprave"
     ],
     [
+      "Didn't hold",
+      "Ni vzdržalo"
+    ],
+    [
+      "Export data",
+      "Izvozi podatke"
+    ],
+    [
       "High stakes",
       "Veliko tveganje"
+    ],
+    [
+      "Make public",
+      "Objavi"
     ],
     [
       "Model fleet",
@@ -9842,6 +11174,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Delovni prostor"
+    ],
+    [
+      "Dig here",
+      "Poglobite se tukaj"
     ],
     [
       "Settings",
@@ -9900,6 +11236,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Nit"
     ],
     [
+      "Print",
+      "Natisni"
+    ],
+    [
       "Split",
       "Deljeni pogled"
     ],
@@ -9924,6 +11264,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Domov"
     ],
     [
+      "Sure",
+      "Zanesljivo"
+    ],
+    [
       "Tree",
       "Drevo"
     ],
@@ -9938,6 +11282,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "sv": [
     [
+      "Sure, for the case named",
+      "Säker, för det angivna fallet"
+    ],
+    [
       "How we label AI content",
       "Så märker vi AI-innehåll"
     ],
@@ -9946,12 +11294,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Använd en återställningskod"
     ],
     [
+      "Delete this debate",
+      "Radera den här debatten"
+    ],
+    [
       "Open public debate",
       "Öppna offentlig debatt"
     ],
     [
       "Cookies we store",
       "Cookies vi sparar"
+    ],
+    [
+      "Export your data",
+      "Exportera dina uppgifter"
     ],
     [
       "Open your debate",
@@ -9964,6 +11320,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Prata med en person"
+    ],
+    [
+      "Write my report",
+      "Skriv min rapport"
     ],
     [
       "Ask a question",
@@ -10002,6 +11362,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Det här sparar vi"
     ],
     [
+      "Download PDF",
+      "Ladda ner PDF"
+    ],
+    [
       "How it works",
       "Så fungerar det"
     ],
@@ -10010,12 +11374,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Rapportera ett fel"
     ],
     [
+      "Still argued",
+      "Fortfarande omstridd"
+    ],
+    [
       "Your debates",
       "Dina debatter"
     ],
     [
+      "Didn't hold",
+      "Stod sig inte"
+    ],
+    [
+      "Export data",
+      "Exportera uppgifter"
+    ],
+    [
       "High stakes",
       "Höga insatser"
+    ],
+    [
+      "Make public",
+      "Gör offentlig"
     ],
     [
       "Model fleet",
@@ -10044,6 +11424,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Arbetsyta"
+    ],
+    [
+      "Dig here",
+      "Fördjupa dig här"
     ],
     [
       "Settings",
@@ -10098,6 +11482,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Tråd"
     ],
     [
+      "Print",
+      "Skriv ut"
+    ],
+    [
       "Split",
       "Delad"
     ],
@@ -10122,6 +11510,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Startsida"
     ],
     [
+      "Sure",
+      "Säker"
+    ],
+    [
       "Tree",
       "Träd"
     ],
@@ -10136,6 +11528,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "tr": [
     [
+      "Sure, for the case named",
+      "Emin, adı geçen durum için"
+    ],
+    [
       "How we label AI content",
       "Yapay zekâ içeriğini nasıl etiketliyoruz"
     ],
@@ -10144,12 +11540,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Kurtarma kodu kullan"
     ],
     [
+      "Delete this debate",
+      "Bu tartışmayı sil"
+    ],
+    [
       "Open public debate",
       "Herkese açık tartışmayı aç"
     ],
     [
       "Cookies we store",
       "Sakladığımız çerezler"
+    ],
+    [
+      "Export your data",
+      "Verilerinizi dışa aktarın"
     ],
     [
       "Open your debate",
@@ -10162,6 +11566,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Bir yetkiliyle görüş"
+    ],
+    [
+      "Write my report",
+      "Raporumu yaz"
     ],
     [
       "Ask a question",
@@ -10200,6 +11608,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Neleri saklıyoruz"
     ],
     [
+      "Download PDF",
+      "PDF’i indir"
+    ],
+    [
       "How it works",
       "Nasıl çalışır"
     ],
@@ -10208,12 +11620,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Hata bildir"
     ],
     [
+      "Still argued",
+      "Hâlâ tartışılıyor"
+    ],
+    [
       "Your debates",
       "Tartışmalarınız"
     ],
     [
+      "Didn't hold",
+      "Ayakta kalamadı"
+    ],
+    [
+      "Export data",
+      "Verileri dışa aktar"
+    ],
+    [
       "High stakes",
       "Yüksek önem"
+    ],
+    [
+      "Make public",
+      "Herkese açık yap"
     ],
     [
       "Model fleet",
@@ -10242,6 +11670,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Çalışma alanı"
+    ],
+    [
+      "Dig here",
+      "Burada derinlemesine inceleyin"
     ],
     [
       "Settings",
@@ -10300,6 +11732,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Akış"
     ],
     [
+      "Print",
+      "Yazdır"
+    ],
+    [
       "Split",
       "Bölünmüş"
     ],
@@ -10324,6 +11760,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Ana sayfa"
     ],
     [
+      "Sure",
+      "Emin"
+    ],
+    [
       "Tree",
       "Ağaç"
     ],
@@ -10338,6 +11778,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "uk": [
     [
+      "Sure, for the case named",
+      "Упевнено, для вказаного випадку"
+    ],
+    [
       "How we label AI content",
       "Як ми позначаємо вміст ШІ"
     ],
@@ -10346,12 +11790,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Скористатися кодом відновлення"
     ],
     [
+      "Delete this debate",
+      "Видалити ці дебати"
+    ],
+    [
       "Open public debate",
       "Відкрити загальнодоступні дебати"
     ],
     [
       "Cookies we store",
       "Файли cookie, які ми зберігаємо"
+    ],
+    [
+      "Export your data",
+      "Експорт ваших даних"
     ],
     [
       "Open your debate",
@@ -10364,6 +11816,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Поговорити з людиною"
+    ],
+    [
+      "Write my report",
+      "Написати мій звіт"
     ],
     [
       "Ask a question",
@@ -10402,6 +11858,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Що ми зберігаємо"
     ],
     [
+      "Download PDF",
+      "Завантажити PDF"
+    ],
+    [
       "How it works",
       "Як це працює"
     ],
@@ -10410,12 +11870,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Повідомити про помилку"
     ],
     [
+      "Still argued",
+      "Досі спірно"
+    ],
+    [
       "Your debates",
       "Ваші дебати"
     ],
     [
+      "Didn't hold",
+      "Не витримало"
+    ],
+    [
+      "Export data",
+      "Експортувати дані"
+    ],
+    [
       "High stakes",
       "Високі ставки"
+    ],
+    [
+      "Make public",
+      "Оприлюднити"
     ],
     [
       "Model fleet",
@@ -10444,6 +11920,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Робоча область"
+    ],
+    [
+      "Dig here",
+      "Поглибити тут"
     ],
     [
       "Settings",
@@ -10506,6 +11986,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Гілка"
     ],
     [
+      "Print",
+      "Надрукувати"
+    ],
+    [
       "Split",
       "Розділене"
     ],
@@ -10530,6 +12014,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Головна"
     ],
     [
+      "Sure",
+      "Упевнено"
+    ],
+    [
       "Tree",
       "Дерево"
     ],
@@ -10544,6 +12032,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "vi": [
     [
+      "Sure, for the case named",
+      "Chắc chắn, với trường hợp đã nêu"
+    ],
+    [
       "How we label AI content",
       "Cách chúng tôi gắn nhãn nội dung AI"
     ],
@@ -10552,12 +12044,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "Dùng mã khôi phục"
     ],
     [
+      "Delete this debate",
+      "Xóa cuộc tranh luận này"
+    ],
+    [
       "Open public debate",
       "Mở cuộc tranh luận công khai"
     ],
     [
       "Cookies we store",
       "Các cookie chúng tôi lưu"
+    ],
+    [
+      "Export your data",
+      "Xuất dữ liệu của bạn"
     ],
     [
       "Open your debate",
@@ -10570,6 +12070,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "Trò chuyện với nhân viên hỗ trợ"
+    ],
+    [
+      "Write my report",
+      "Viết báo cáo của tôi"
     ],
     [
       "Ask a question",
@@ -10608,6 +12112,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Những gì chúng tôi lưu"
     ],
     [
+      "Download PDF",
+      "Tải PDF"
+    ],
+    [
       "How it works",
       "Cách hoạt động"
     ],
@@ -10616,12 +12124,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "Báo lỗi"
     ],
     [
+      "Still argued",
+      "Vẫn còn tranh cãi"
+    ],
+    [
       "Your debates",
       "Các cuộc tranh luận của bạn"
     ],
     [
+      "Didn't hold",
+      "Không đứng vững"
+    ],
+    [
+      "Export data",
+      "Xuất dữ liệu"
+    ],
+    [
       "High stakes",
       "Hệ trọng cao"
+    ],
+    [
+      "Make public",
+      "Chuyển sang công khai"
     ],
     [
       "Model fleet",
@@ -10650,6 +12174,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "Không gian làm việc"
+    ],
+    [
+      "Dig here",
+      "Đào sâu tại đây"
     ],
     [
       "Settings",
@@ -10712,6 +12240,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Luồng"
     ],
     [
+      "Print",
+      "In"
+    ],
+    [
       "Split",
       "Chia đôi"
     ],
@@ -10736,6 +12268,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "Trang chủ"
     ],
     [
+      "Sure",
+      "Chắc chắn"
+    ],
+    [
       "Tree",
       "Cây"
     ],
@@ -10750,6 +12286,10 @@ export const SUPPORT_CONTROL_NAMES = {
   ],
   "zh": [
     [
+      "Sure, for the case named",
+      "确定（限所述情形）"
+    ],
+    [
       "How we label AI content",
       "我们如何标识 AI 内容"
     ],
@@ -10758,12 +12298,20 @@ export const SUPPORT_CONTROL_NAMES = {
       "使用恢复代码"
     ],
     [
+      "Delete this debate",
+      "删除这场辩论"
+    ],
+    [
       "Open public debate",
       "打开公开辩论"
     ],
     [
       "Cookies we store",
       "我们存储的 Cookie"
+    ],
+    [
+      "Export your data",
+      "导出您的数据"
     ],
     [
       "Open your debate",
@@ -10776,6 +12324,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Talk to a human",
       "与人工客服交谈"
+    ],
+    [
+      "Write my report",
+      "撰写我的报告"
     ],
     [
       "Ask a question",
@@ -10814,6 +12366,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "我们存储的内容"
     ],
     [
+      "Download PDF",
+      "下载 PDF"
+    ],
+    [
       "How it works",
       "运作方式"
     ],
@@ -10822,12 +12378,28 @@ export const SUPPORT_CONTROL_NAMES = {
       "报告错误"
     ],
     [
+      "Still argued",
+      "仍有争议"
+    ],
+    [
       "Your debates",
       "您的辩论"
     ],
     [
+      "Didn't hold",
+      "站不住脚"
+    ],
+    [
+      "Export data",
+      "导出数据"
+    ],
+    [
       "High stakes",
       "高风险"
+    ],
+    [
+      "Make public",
+      "设为公开"
     ],
     [
       "Model fleet",
@@ -10856,6 +12428,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Workspace",
       "工作区"
+    ],
+    [
+      "Dig here",
+      "在此深挖"
     ],
     [
       "Settings",
@@ -10918,6 +12494,10 @@ export const SUPPORT_CONTROL_NAMES = {
       "脉络"
     ],
     [
+      "Print",
+      "打印"
+    ],
+    [
       "Split",
       "分栏"
     ],
@@ -10940,6 +12520,10 @@ export const SUPPORT_CONTROL_NAMES = {
     [
       "Home",
       "首页"
+    ],
+    [
+      "Sure",
+      "确定"
     ],
     [
       "Tree",

@@ -28,7 +28,7 @@ they hide the NanoGPT key folder (install step 3a, BEFORE the NanoGPT key is put
 **Where the text goes.** NanoGPT LLC, a company in the United States, receives each question. It does not run Luna
 itself: it passes the question on to another company, which it does not name, and the answer does not say which one.
 NanoGPT has an "EU only" setting, but it cannot serve GPT models, so there is no road to Luna that stays in Europe here.
-The Privacy Policy's NanoGPT entry rests on this paragraph.
+For this reason the Provider Register does not list NanoGPT, and the site sends it nothing.
 
 **Nothing is kept, as far as NanoGPT can promise it.** The key is set to "ZDR only" in NanoGPT's account (ZDR means
 zero data retention). With it, NanoGPT sends a question only to a company that declares it keeps no questions and no
@@ -454,8 +454,8 @@ NanoGPT is switched on for users.
 When (the release guide's NanoGPT section): any day after the upload, the upload day included once SB13b passed;
 never from an upload's SB3 to its switch. Do the steps in this order. Luna joins the debates through NanoGPT only at the
 last step (6), and only after all of these: the step-8 probe has passed twice (each field shows its "Good" value),
-**and** the Privacy Policy and the Terms on the live site name NanoGPT (the AI providers page lists it by itself, as soon
-as the server's settings name its address), **and** what the Privacy Policy in force asks before a new recipient
+**and** the Provider Register on the live site lists NanoGPT, confirmed (it does not today, so none of these steps is to be
+done), **and** what the Privacy Policy in force asks before a new recipient
 receives anything is done: its section on changes says whether a notice by e-mail and in the product goes out first,
 and how long people then have to object. Where it asks for one, an account outside the team is an account of anyone
 other than the owner and the team. The owner's own test sign-ups do not count; a friend's or NETOPIA's tester's do.
@@ -464,8 +464,8 @@ When unsure, ask.
 **Luna reads web pages before it debates.** Luna is also one of the two AIs that re-read a debate's best web pages
 (with DeepSeek; GLM reads when Luna cannot). It is taken from the server's list of model addresses, not from the
 line-up, so it starts reading pages, with the question and the path's answer, as soon as this gate answers its calls:
-from step 3 (the key) on, not from step 6. So everything the paragraph above asks for (the live texts naming
-NanoGPT, and the notice and its time to object where the Privacy Policy in force asks for them) is done before step 3,
+from step 3 (the key) on, not from step 6. So everything the paragraph above asks for (NanoGPT's entry in the Register,
+and the notice and its time to object where the Privacy Policy in force asks for them) is done before step 3,
 and step 3 runs while no debate is running: if a probe fails, stop the gate ("Emergency off") before any debate starts.
 Until the gate answers, GLM reads in Luna's place: a call that reaches a gate with no key is refused before anything is
 set aside, and the gate does not halt.

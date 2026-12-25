@@ -45,7 +45,7 @@ const aliasKeys = Object.freeze({
   ],
 });
 
-// cookie-compliance S05 (SPEC-v5 R03): the 53 controls of the S05 lexicon, each with the message key whose value the
+// cookie-compliance S05 (SPEC-v5 R03): the 53 controls of the S05 lexicon and those of today's debate page, each with the message key whose value the
 // control shows on the screen; start-debate takes its named exception's key (V-19/V-20). Source of SUPPORT_CONTROL_NAMES.
 const controlKeys = Object.freeze({
   "talk-to-human": ["support", "support.talkToHuman"],
@@ -99,6 +99,18 @@ const controlKeys = Object.freeze({
   "challenge": ["debateDrawers", "debateDrawers.node.challenge"],
   "open-your-debate": ["support", "support.action.openYourDebate"],
   "open-public-debate": ["support", "support.action.openPublicDebate"],
+  "export-your-data": ["settings", "settings.export.title"],
+  "export-data": ["settings", "settings.export.request"],
+  "download-pdf": ["v4", "v4.report.downloadPdf"],
+  "print": ["v4", "v4.report.print"],
+  "write-my-report": ["v4", "v4.rail.writeReport"],
+  "dig-here": ["v4", "v4.panel.dig"],
+  "make-public": ["v4", "v4.makePublic.open"],
+  "delete-this-debate": ["v4", "v4.deletePrivate.open"],
+  "sure": ["v4", "v4.trust.SURE"],
+  "sure-for-case": ["v4", "v4.trust.SURE_FOR_CASE"],
+  "still-argued": ["v4", "v4.trust.STILL_ARGUED"],
+  "didnt-hold": ["v4", "v4.trust.DIDNT_HOLD"],
 });
 
 // The KEY rows of the capability table: a product area that a page link on the screen names is called, in every other
