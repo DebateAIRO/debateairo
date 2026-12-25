@@ -1,7 +1,7 @@
 "use client";
 
 import type { OtherCompanyChecked } from "@debateai/contract";
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode, Ref, RefObject } from "react";
 import { cx, Tile, VoteArrow } from "@/components/ui/kit";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { shortVoteCount } from "@/lib/upvoteWords";
@@ -18,7 +18,8 @@ import { V4CopyLink } from "./V4PublicMark";
  * document's own order:
  *   - V4DebateHead, above the answer: the four steps (only while a debate runs); the question as the page's title; who asked it and when
  *     (with the upvote count on a public debate); the line that part of it was changed after review; the line that only AIs from one
- *     company take part, when they do. While a debate runs there is no answer yet, so the owner's own lines stand here;
+ *     company take part, when they do. While a debate runs there is no answer yet, so the owner's own lines stand here; once it has finished,
+ *     the version of a private debate that can go public is offered here (V4MakePublic draws it into `versionPlace`);
  *   - V4DebateUnderAnswer, right after the answer: the owner's own lines (the Public / Private mark, Make public, Delete), shown to the owner
  *     only; the totals line; the report's one button; "Copy link" and "Report a problem" at the end side on a public debate, for everyone.
  * Each page hands both what it reads from its own source; they only draw it, so nothing here reads the network.
@@ -67,6 +68,8 @@ export type V4DebateHeadProps = Readonly<{
   answerUnchecked?: boolean;
   /** The person's own lines that stand above the answer: the owner's while the debate runs, what a review did to a private copy. */
   owner?: ReactNode;
+  /** On the owner's own private debate: takes the element under the byline where a version that can go public is offered. */
+  versionPlace?: Ref<HTMLDivElement>;
   className?: string;
   /** The V4 catalogue, the `public` one (the byline's words) and the `home` one (the upvote count's spoken words). */
   catalog: MessageCatalog;
@@ -117,6 +120,7 @@ export function V4DebateHead(props: V4DebateHeadProps) {
           </div>
         )}
         {owner === undefined || owner === null ? null : <div className="stack g8" data-debate-owner="">{owner}</div>}
+        {props.versionPlace === undefined ? null : <div ref={props.versionPlace} className="v4VersionPlace" data-version-place="" />}
         {props.changedAfterReview === true ? <p className="sm mut" data-public-changed="">{t(props.catalog, "v4.public.changedAfterReview")}</p> : null}
         {props.detailsTakenOut === true ? <p className="sm mut" data-public-details-out="">{t(props.catalog, "v4.cleaned.detailsTakenOut")}</p> : null}
         {props.oneCompany === undefined ? null : (

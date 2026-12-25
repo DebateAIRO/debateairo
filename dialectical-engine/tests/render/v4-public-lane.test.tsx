@@ -15,7 +15,7 @@ import { ContractHttpError } from "../../packages/contract/src/client.js";
  * out offers "Create a free account · Sign in", each back to the same place (r2-21, public-f13); the places are held while the session is read (public-f13);
  * the dig's rules are two lines with the rest under "How this works" (r2-16); a dig that runs privately is a calm note with "Open it" (public-f10); extra
  * views are numbered and can be removed (public-f12); a dig on a dig's path is tagged with whose dig it came from, at the same indent (public-f23).
- * One page for everyone (2 Dec): the body is the map, so each test opens the place it reads in the side panel; "Write a report" (public-f9) says it is starting, then a
+ * One page for everyone (2 Dec): the body is the map, so each test opens the place it reads in the side panel; "Write my report" (public-f9) says it is starting, then a
  * card under the report button at the top of the page says the report is being written and the person can leave, the checks slow down and pause in a hidden tab, and after ten
  * minutes the card says it is taking longer, with "Check again"; the ready line is read out once; a report that could not be written says so.
  * The map's dig flow: nothing is sent before the site's Undo window ends, Quick look with Thorough on paid plans, the share when the room read says
@@ -123,7 +123,7 @@ const overview = (page: PublicDebate, withLane: boolean) => (withLane ? (
 ) : (
   <PublicDebateOverview debate={page} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined} />
 ));
-/** The first seeded page as it was before any report was written: the report button offers "Write a report". */
+/** The first seeded page as it was before any report was written: the report button offers "Write my report". */
 const noReport = (at = 0): PublicDebate => {
   const { reports: _reports, ...rest } = debate(at);
   return rest;
@@ -369,7 +369,7 @@ describe("what the public page shows", () => {
     expect(older[0]!.textContent).toBe(V4["v4.reportButton.older"]);
     expect(reportLinks().map((link) => [link.textContent, link.getAttribute("href")])).toEqual([[V4["v4.reportButton.readOlder"], `/public/debate/${PUBLIC_REF}/report`]]);
     expect(buttons(V4["v4.reportButton.writeNewer"]!)).toHaveLength(1);
-    expect(buttons(V4["v4.public.report.write"]!)).toEqual([]);
+    expect(buttons(V4["v4.rail.writeReport"]!)).toEqual([]);
     // The press keeps its terms line.
     expect(bar().textContent).toContain(V4["v4.public.report.terms"]);
   });
@@ -383,12 +383,12 @@ describe("what the public page shows", () => {
     expect(buttons(V4["v4.reportButton.writeNewer"]!)).toEqual([]);
   });
 
-  it("the report button, no report yet: \"Write a report\" only, and no line about an older report even when the page says so", async () => {
+  it("the report button, no report yet: \"Write my report\" only, and no line about an older report even when the page says so", async () => {
     await mount({ ...noReport(), report_older: true });
     expect(bar().getAttribute("data-public-report-bar")).toBe("NONE");
     expect(host!.querySelector("[data-public-report-older]")).toBeNull();
     expect(reportLinks()).toEqual([]);
-    expect(buttons(V4["v4.public.report.write"]!)).toHaveLength(1);
+    expect(buttons(V4["v4.rail.writeReport"]!)).toHaveLength(1);
     expect(text()).not.toContain("older than");
   });
 
@@ -396,7 +396,7 @@ describe("what the public page shows", () => {
     await mount(debate());
     expect(bar().getAttribute("data-public-report-bar")).toBe("CURRENT");
     expect(reportLinks().map((link) => [link.textContent, link.getAttribute("href")])).toEqual([[V4["v4.reportButton.read"], `/public/debate/${PUBLIC_REF}/report`]]);
-    expect(buttons(V4["v4.public.report.write"]!)).toEqual([]);
+    expect(buttons(V4["v4.rail.writeReport"]!)).toEqual([]);
     expect(buttons(V4["v4.reportButton.writeNewer"]!)).toEqual([]);
     expect(host!.querySelector("[data-public-report-older]")).toBeNull();
     expect(text()).not.toContain(V4["v4.public.report.terms"]);
@@ -541,7 +541,7 @@ describe("what the public page shows", () => {
     expect(host!.querySelector("[data-public-report-bar]")).toBeNull();
     expect(text()).not.toContain("Report written by");
     expect(buttons(V4["v4.public.dig.open"]!)).toEqual([]);
-    expect(buttons(V4["v4.public.report.write"]!)).toEqual([]);
+    expect(buttons(V4["v4.rail.writeReport"]!)).toEqual([]);
     expect(host!.querySelector("[data-public-sign-in]")).toBeNull();
     // A publication review has nothing to report either.
     expect(host!.querySelector("[data-public-flag]")).toBeNull();
@@ -1477,8 +1477,8 @@ describe("the map's dig flow on a public page (owner screen review, 3 Nov)", () 
   });
 });
 
-describe("Write a report", () => {
-  const press = (): HTMLButtonElement => buttons(V4["v4.public.report.write"]!)[0]!;
+describe("Write my report", () => {
+  const press = (): HTMLButtonElement => buttons(V4["v4.rail.writeReport"]!)[0]!;
   // Before any report, the button writes one (a current report offers only "Read the report").
   const debate = (at = 0): PublicDebate => noReport(at);
   const card = (): Element | null => host!.querySelector("[data-public-report-writing]");
@@ -1527,7 +1527,7 @@ describe("Write a report", () => {
     expect(card()!.textContent).toContain(V4["v4.wait.leave"]);
     // No time is promised that nobody measured.
     expect(card()!.textContent).not.toMatch(/minute/u);
-    expect(buttons(V4["v4.public.report.write"]!)).toEqual([]);
+    expect(buttons(V4["v4.rail.writeReport"]!)).toEqual([]);
     // The status region for the ready line is there from the start, empty, so the line is read out once when it comes.
     expect(readyLine().getAttribute("role")).toBe("status");
     expect(readyLine().textContent).toBe("");
@@ -1554,7 +1554,7 @@ describe("Write a report", () => {
     await act(async () => root!.render(overview(withVersion(page, 2), true)));
     expect(host!.querySelector("a[data-public-report-read]")!.textContent).toBe(V4["v4.reportButton.read"]);
     expect(document.activeElement).toBe(host!.querySelector("a[data-public-report-read]"));
-    expect(buttons(V4["v4.public.report.write"]!)).toEqual([]);
+    expect(buttons(V4["v4.rail.writeReport"]!)).toEqual([]);
     expect(readyLine().textContent).toBe(V4["v4.ready.report"]);
     // No more checks once it is there.
     await advance(120_000);
@@ -1758,7 +1758,7 @@ describe("Write a report", () => {
     const startedAt = new Date(Date.now() - 60_000).toISOString();
     await mount({ ...page, report_writing: { report_version: 2, state: "WRITING", started_at: startedAt } } as PublicDebate);
     expect(card()!.textContent).toContain(V4["v4.state.BEING_WRITTEN"]);
-    expect(buttons(V4["v4.public.report.write"]!)).toEqual([]);
+    expect(buttons(V4["v4.rail.writeReport"]!)).toEqual([]);
     lane.readPublicDebate = vi.fn(async () => withVersion(page, 2));
     await advance(15_000);
     expect(readyLine().textContent).toBe(V4["v4.public.report.ready"]);

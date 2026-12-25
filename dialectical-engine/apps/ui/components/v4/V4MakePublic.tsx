@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import type { CleanedVersionShown, ContractClient, PublicationPartKind, PublicationRefusalStatement, PublicationReviewState, PublishRequestState, PublishWait, RunVisibility } from "@debateai/contract";
 import { useHoldCodesCard } from "@/components/auth/useHoldCodesCard";
 import { contractClient } from "@/lib/contractClient";
@@ -41,7 +42,9 @@ import publicEnglish from "@/messages/en/public.json";
  * When the check refuses the debate's own copy, the site has a version prepared without what it refused (migration 0301): the mark says that it
  * is being prepared, then that it waits for the person's answer, and the version opens in the same dialog. "Publish this version" is their
  * yes to it, and goes on to the same warning and security check as any other press; "Keep it private" ends it. While there is one, "Make
- * public" is not offered beside it, so nobody presses for the copy that was refused.
+ * public" is not offered beside it, so nobody presses for the copy that was refused. For as long as there is one, or one is prepared, the
+ * mark with all of that stands at the top of the page, under the byline (`versionPlace`), and so does the line that none could be made;
+ * the mark with "Make public" stands under the answer.
  *
  * What is said about the debate is only what is known: before the warning opens, and after an answer that kept nothing, the visibility is
  * read again; a debate that is public by then is shown public, and "still private" is said only when that read says so.
@@ -311,13 +314,15 @@ function MakePublicDialog({ runId, phase, lost, undecided, cleans, version, penN
  * removed during the press (the page shows the removal notice instead of the debate). Until the visibility read answers, the mark's room
  * is held when `holdRoom` (nothing under the head moves then); when it is not offered, nothing is drawn.
  */
-export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, client = contractClient, onPublished, onRemoved, placeRef, holdRoom = true, round = 0 }: Readonly<{
+export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, client = contractClient, onPublished, onRemoved, placeRef, versionPlace = null, holdRoom = true, round = 0 }: Readonly<{
   runId: string; catalog: MessageCatalog; client?: Client;
   /** The `public` catalogue: the words of the older page's approval panel, which this page reuses. */
   publicCatalog?: MessageCatalog;
   onPublished: (visibility: PublishVisibility, because: MadePublicBecause) => void;
   onRemoved: () => void;
   placeRef: RefObject<HTMLDivElement | null>;
+  /** The element at the top of the page for a version that can go public; null: there is none, and everything stays in the mark's place. */
+  versionPlace?: HTMLElement | null;
   holdRoom?: boolean;
   /** Another number each time something of the debate changed elsewhere: where it stands is read once more. */
   round?: number;
@@ -695,13 +700,14 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
       onClick={() => { backToOpener.current = false; setPhase({ kind: "RESULT", result: { answer: endedAnswer, privateNow: true }, fromWait: true }); }}>
       {t(catalog, "v4.makePublic.why")}</button>
   );
+  const noneMade = !checking && !waitingNow && !outOfDate && cleaned?.state === "NOT_POSSIBLE";
   // The line under the mark: that the site cannot be reached, where the kept press stands, or how it ended.
   const under = lost ? t(catalog, "v4.publishRequest.lost") : checking ? null : off ? t(catalog, "v4.publishRequest.switchedOff")
     : words !== null ? words.line : preparing ? t(catalog, "v4.cleaned.preparing")
       : ready !== null ? (endedBesideTheVersion(endedRequest) ? endedRequestWords(endedRequest, catalog, penName) : null)
-      : outOfDate ? t(catalog, "v4.publishRequest.ended.ANSWER_CHANGED") : cleaned?.state === "NOT_POSSIBLE" ? t(catalog, "v4.cleaned.notPossible")
-        : endedRequestWords(endedRequest, catalog, penName);
-  return (
+      : outOfDate ? t(catalog, "v4.publishRequest.ended.ANSWER_CHANGED") : noneMade ? null : endedRequestWords(endedRequest, catalog, penName);
+  const atTop = (shown: ReactNode): ReactNode => versionPlace === null ? shown : createPortal(shown, versionPlace);
+  const mark = (
     <div ref={placeRef} tabIndex={-1} className="v4MarkPlace" data-mark-place="" data-make-public="">
       <div className="pd-by mp-sNoPrint v4PublicMark" data-public-stage={checking ? "BEING_CHECKED" : waitingNow ? "WAITING_FOR_CHECKS" : "PRIVATE"}
         data-cleaned={cleaned?.state} data-publish-request={asked?.state === "ENDED" ? asked.reason : asked?.state}>
@@ -746,12 +752,20 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
         {teamSaidNo ? <p className="sm t2">{whyEnded}</p> : null}
         {ended === null || preparing || ready !== null ? null : <p className="sm t2" data-make-public-wait-ended={ended.state}>{t(catalog, `v4.makePublic.waitEnded.${ended.state}`)}</p>}
       </div>
+    </div>
+  );
+  // What is said and the dialog stay where they are while the mark goes from one place to the other: a region read out, and an answer being
+  // given, outlive the move.
+  return (
+    <>
+      {preparing || version !== null ? atTop(mark) : mark}
+      {noneMade ? atTop(<p className="sm t2 mp-sNoPrint" data-cleaned-none="">{t(catalog, "v4.cleaned.notPossible")}</p>) : null}
       <span className="sr" role="status" data-make-public-said="">{said}</span>
       {dialogShown ? (
         <MakePublicDialog runId={runId} phase={phase} lost={lost} undecided={isOpen} cleans={cleaned !== null} version={version}
           onVersion={(answer) => void answerVersion(answer)} onAsked={() => void look()} penName={penName} client={client} catalog={catalog} publicCatalog={publicCatalog}
           onPress={() => setPhase({ kind: "CONFIRM" })} onClose={close} onConfirmed={(result) => void confirmed(result)} returnFocusRef={returnTo} />
       ) : null}
-    </div>
+    </>
   );
 }

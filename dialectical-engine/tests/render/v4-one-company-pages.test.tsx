@@ -156,7 +156,7 @@ describe("the approved sentences are the catalogue's, word for word", () => {
       "v4.oneCompany.head.runningJoined": "Modele de IA de la o singură companie scriu această dezbatere. Li s-au alăturat modele de IA de la altă companie, ca să o verifice.",
       "v4.oneCompany.head.doneJoined": done,
       "v4.oneCompany.trustJoined": "Modele de IA de la o singură companie au scris acest răspuns, iar un model de IA de la altă companie l-a verificat.",
-      "v4.report.word.joined.STILL_ARGUED": "Modelul de IA care l-a verificat nu a fost de acord sau nu s-a putut pronunța, așa că rămâne deschis."
+      "v4.report.word.joined.STILL_ARGUED": "Modelul de IA care l-a verificat nu a fost de acord sau nu s-a putut pronunța, așa că rămâne nelămurit."
     });
     expect(romanian("public")["public.report.investigation.otherCompanyChecked"]).toBe(done);
   });
