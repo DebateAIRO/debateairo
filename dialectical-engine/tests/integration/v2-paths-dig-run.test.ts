@@ -917,6 +917,9 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect(entryOf(two.notebook, OPEN.text)).toMatchObject([{ ref: left!.ref, status: "ARGUED" }]);
     expect(same(two.notebook)).toEqual(same(one.notebook));
 
+    // Every later writer is told what each dig was started from, and the report reads it from there.
+    expect(fieldOf(wroteOn(two.dig)[0]!, "follow_ups")).toContain(JSON.stringify({ kind: "a point the answer left open", text: conflict.text }));
+
     // A dig on that added path itself closes its point by its own new text, never by the reply of the answer.
     const [last] = entryOf(two.notebook, NEXT.text);
     const under = await runOnFive("v2-dig-point-under", { plan: "plus", count: 2, set: digSet, dig: { parentRunId: two.dig.debate.runId, positionRef: "b1", level: 2 },

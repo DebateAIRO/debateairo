@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  DigResultFields, INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type DigResult, type DigResultBasis, type DigStillOpen, type NotebookEntry, type PathId, type StoryFate,
+  DigResultFields, INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, parseEndGamePlace, type DigResult, type DigResultBasis, type DigStillOpen, type NotebookEntry, type PathId, type StoryFate,
   type TrustMark, type TrustWord, type PathSettles
 } from "@debateai/contract";
 import { TypedDomainError, withQuestionLanguageField, withReaderField } from "@debateai/kernel";
@@ -667,8 +667,9 @@ function openNowJson(input: DossierInput, cards: readonly DossierDig[], refs: Re
     if (dig.result === undefined) continue;
     newest.set(`${lower(dig.parentRunId)}\u0000${dig.positionRef ?? dig.card?.place ?? lower(dig.runId)}`, dig);
   }
-  const dugAgain = (dig: DossierDig, text: string): boolean => cards.some((other) => lower(other.parentRunId) === lower(dig.runId)
-    && other.picks.some((pick) => pick.text.trim() === text.trim()));
+  // Dug from the answer's own list of open points, such a point's dig hangs under the main question with no pick: its card has the words.
+  const dugAgain = (dig: DossierDig, text: string): boolean => cards.some((other) => (lower(other.parentRunId) === lower(dig.runId)
+    && other.picks.some((pick) => pick.text.trim() === text.trim())) || (other.card !== undefined && parseEndGamePlace(other.card.place) !== null && other.card.text.trim() === text.trim()));
   const open: unknown[] = [];
   for (const dig of newest.values()) {
     const point = dig.result?.stillOpen ?? null;

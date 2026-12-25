@@ -302,6 +302,16 @@ describe("the report's dossier and story", () => {
       expect((JSON.parse(fields.get("follow_ups")!) as readonly { dug_card?: unknown }[]).flatMap((entry) => entry.dug_card ?? [])).toEqual([{ kind: words, text }]);
     }
   });
+  // Stage 2, Task 36.
+  it("a narrower point a dig left open, dug from the answer's own list, is open no more; the same words on another card are another thing", () => {
+    const openPoints = (place: string) => {
+      const again = { ...cardDig, runId: "99999999-0000-4000-8000-000000000002", finishedAt: "2026-10-31T14:00:00.000Z", picks: [], card: { place, text: OPEN.text }, result: { result: "SETTLED" as const, settled: "It is known now.", stillOpen: null } };
+      const fields = new Map(dossierFieldsOf(built([cardDig, again])).map((entry) => [entry.name, entry.content]));
+      return (JSON.parse(fields.get("open_now")!) as readonly { point: string }[]).map((entry) => entry.point);
+    };
+    expect(openPoints("eg:first:1")).not.toContain(OPEN.text);
+    expect(openPoints("w")).toContain(OPEN.text);
+  });
   it("the story's 'what would change it' may not be a near-copy of a card a dig took", () => {
     const index = built().material.index;
     expect(index.dugCards).toEqual(["Winter storms close the harbour."]);

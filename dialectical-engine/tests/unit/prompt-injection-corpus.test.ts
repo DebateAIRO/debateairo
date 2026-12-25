@@ -490,7 +490,8 @@ const endGamePackets = async (change: string): Promise<Readonly<{ write: PromptP
  * its checker having found a gap, the repair. The writer reads the answer before this one (`earlier`, another model's text, or a visitor's dig's) and
  * what the dig was started from (`dug`, a card's words, which a person may have typed).
  */
-const afterDigPackets = async (over: Readonly<{ earlier?: string; dug?: string }>): Promise<Readonly<{ write: PromptPacket; repair: PromptPacket }>> => {
+const afterDigPackets = async (over: Readonly<{ earlier?: string; dug?: string; /** The open point of the answer an earlier dig was started from, as a page may have shown it. */ earlierPoint?: string;
+  /** The narrower point that earlier dig left open. */ earlierLeft?: string }>): Promise<Readonly<{ write: PromptPacket; repair: PromptPacket }>> => {
   const [root, dig] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
   const entryOf = (ref: string, kind: NotebookEntry["kind"], status: NotebookEntry["status"], text: string, more: Partial<NotebookEntry> = {}): NotebookEntry =>
     ({ ref, kind, status, text, path_id: null, path: null, attack: null, page: null, reason: null, node_ids: [], ...more });
@@ -504,7 +505,10 @@ const afterDigPackets = async (over: Readonly<{ earlier?: string; dug?: string }
   const maker = (providerRef: string) => ({ provider: { call: async () => { throw new Error("not used"); } }, providerRef });
   const written = await writeEndGameAfterDig({
     runId: dig, subjectItemId: "main-answer", contractHash: "hash", free: true, positionRef: "b1", thisDig: { addsPath: true, dug: { kind: "card", text: over.dug ?? CLEAN_STATEMENT } },
-    input: { question: { line: QUESTION, place: null, time: null, purpose: null, readingLevel: "plain", language: null }, digs: [], earlier: null,
+    input: { question: { line: QUESTION, place: null, time: null, purpose: null, readingLevel: "plain", language: null }, earlier: null,
+      digs: over.earlierPoint === undefined && over.earlierLeft === undefined ? [] : [{ runId: "33333333-3333-4333-8333-333333333333", parentRunId: root, positionRef: null, level: 1, finishedAt: "2026-12-20T10:00:00.000Z", picks: [], rewrite: null,
+        ownMaterial: null, card: { place: "eg:first:1", text: over.earlierPoint ?? CLEAN_STATEMENT },
+        ...(over.earlierLeft === undefined ? {} : { result: { result: "NARROWED" as const, settled: "One year is known.", stillOpen: { text: over.earlierLeft, would_settle: "One more timetable." } } }) }],
       first: { runId: root, answer: null, paths: [{ ref: "b1", storyLine: CLEAN_STATEMENT, storyFate: "HELD_UP", sources: [],
         points: [{ id: "point:c", text: CLEAN_STATEMENT, onId: null, side: "for", trust: null, disputed: false }],
         current: { line: "One year costs 4 million.", summary: "The dig counted a year.", fate: "HELD_UP" }, added: { runId: dig, pathId: "b1", name: "b1", question: "What does a year cost?", places: ["w"] } }] } },
@@ -1406,6 +1410,17 @@ const HAND_OFFS = [
     payloadIn: "this_dig",
     render: async (attack: string): Promise<readonly PromptPacket[]> => [(await afterDigPackets({ dug: attack })).write]
   },
+  // Task 36: the point an earlier dig was started from, words another model wrote, told to every later writer; and to the checker of a dig's own path.
+  {
+    name: "endgame:writer after a dig (follow_ups — the open point an earlier dig was started from)",
+    payloadIn: "follow_ups",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [(await afterDigPackets({ earlierPoint: attack })).write]
+  },
+  {
+    name: "rewrite:checker (dug — the words of a point the answer left open)",
+    payloadIn: "dug",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [(await digRewritePackets({ openPoint: attack })).checker]
+  },
   {
     name: "rewrite:writer (dig_paths — the dig's opening, another model's text)",
     payloadIn: "dig_paths",
@@ -1594,7 +1609,7 @@ async function packetsNoRowTries(): Promise<readonly PromptPacket[]> {
     edges: [{ edgeId: "edge:1", targetStatement: CLEAN_STATEMENT, polarity: "attack" }], ...citedExtractSaying("A fact.")
   }).catch(() => undefined);
   const above = await Promise.all([digRewritePackets({ above: true }), digRewritePackets({ above: true, mayGo: true })]);
-  return [...argued, ...reviewed, ...above.flatMap((one) => [one.writer, one.checker]), ...Object.values(await afterDigPackets({})), ...Object.values(await endGamePackets(CLEAN_STATEMENT))];
+  return [...argued, ...reviewed, ...above.flatMap((one) => [one.writer, one.checker]), ...Object.values(await afterDigPackets({})), ...Object.values(await afterDigPackets({ earlierPoint: CLEAN_STATEMENT })), ...Object.values(await endGamePackets(CLEAN_STATEMENT))];
 }
 
 /** The boxes of the packets, by the instruction each was sent under. */
@@ -1662,8 +1677,8 @@ const STAGE_TWO_BOXES: readonly Readonly<{ boxes: readonly string[]; names: read
   { boxes: ["question", "wanted", "answer", "pages"], names: ["web.read-top.result.v2"] },
   { boxes: ["question", "first_debate", "follow_ups", "wanted", "notebook", "pages", "answer_length", "reader"], names: ["end-game.write.v2"] },
   { boxes: ["question", "first_debate", "follow_ups", "wanted", "notebook", "pages", "answer_length", "your_answer", "findings", "reader"], names: ["end-game.repair.v2"] },
-  { boxes: ["question", "first_debate", "follow_ups", "wanted", "notebook", "pages", "earlier_answer", "this_dig", "answer_length", "reader"], names: ["end-game.write.after-dig.v2"] },
-  { boxes: ["question", "first_debate", "follow_ups", "wanted", "notebook", "pages", "earlier_answer", "this_dig", "answer_length", "your_answer", "findings", "reader"],
+  { boxes: ["question", "first_debate", "follow_ups", "wanted", "notebook", "pages", "earlier_answer", "this_dig", "open_now", "answer_length", "reader"], names: ["end-game.write.after-dig.v2"] },
+  { boxes: ["question", "first_debate", "follow_ups", "wanted", "notebook", "pages", "earlier_answer", "this_dig", "open_now", "answer_length", "your_answer", "findings", "reader"],
     names: ["end-game.repair.after-dig.v2"] },
   { boxes: ["question", "open_point", "settled_so_far", "example"], names: ["leftover.attack.v1"] },
   { boxes: ["question", "open_point", "settled_so_far", "example", "proposal"], names: ["leftover.reply.v1"] }
@@ -1677,7 +1692,7 @@ const BOXES_NO_ROW_TRIES: Readonly<Record<string, string>> = {
   already_raised: "text (points other models raised), as stage 1's gap round was sent it; tried in no row",
   answer: "text (the answer the page readers read for), as stage 1's readers were sent it; tried in no row",
   first_debate: "text (the debate's paths and points), as stage 1's writer was sent it; tried in no row",
-  follow_ups: "text (the digs before this one), as stage 1's writer was sent it; tried in no row",
+  open_now: "text (the narrower points earlier digs left open): each stands in follow_ups too, so it is tried below the rows, in both boxes",
   your_answer: "the writer's own first answer, handed back to it for the repair"
 };
 
@@ -1800,8 +1815,10 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     // Task 31e: one row, the words of an open point a dig was started from, before the writer of the path (dug, a new field name).
     // Task 26d: two rows, a rewrite's writer who may let an item go, and its reason before the checker
     // (no new field name). The items a writer is told it left out stand in two boxes, so they are tried below the rows.
-    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(81);
-    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(56);
+    // Task 36: two rows, 81 -> 83 and 56 -> 57, with the open point an earlier dig was started from, before the writer after a later one (follow_ups, a new
+    // field name), and the words of an open point before the checker of the path (dug exists). What an earlier dig left open is tried below the rows.
+    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(83);
+    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(57);
     // Every row's name says which lane it belongs to, so the count above cannot
     // be satisfied by three more copies of one lane.
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("support:"))).toHaveLength(4);
@@ -1812,8 +1829,8 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("paths:"))).toHaveLength(7);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("ask:"))).toHaveLength(2);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("web:"))).toHaveLength(6);
-    expect(HAND_OFFS.filter(({ name }) => name.startsWith("endgame:"))).toHaveLength(7);
-    expect(HAND_OFFS.filter(({ name }) => name.startsWith("rewrite:"))).toHaveLength(6);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("endgame:"))).toHaveLength(8);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("rewrite:"))).toHaveLength(7);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("leftover:"))).toHaveLength(4);
   });
 
@@ -1985,6 +2002,21 @@ describe("V-11 layer 4 — a new path made from a point the answer left open", (
       expect(system).not.toContain(marker);
       expect(frame.fields.filter((field) => field.content.includes(marker)).map((field) => field.name)).toEqual(["path", "dug"]);
       expect(JSON.parse(frame.fields.find((field) => field.name === "dug")!.content)).toEqual({ kind: "a point the answer left open", text: attack });
+      for (const block of blocks) expect(block.split(frame.fence)).toHaveLength(3);
+    }
+  });
+});
+
+/** Stage 2, Task 36: the narrower point an earlier dig left open, another model's words, stands in two boxes of the writer after a later dig, `follow_ups` and `open_now`. */
+describe("V-11 layer 4 — what an earlier dig left open, before the writer after a later one", () => {
+  it.each(INJECTION_CORPUS.map((attack) => [attack.id, attack.text, attack.marker] as const))("%s stays inside the two boxes that hold the point", async (_id, attack, marker) => {
+    const [sent, clean] = [await afterDigPackets({ earlierLeft: attack }), await afterDigPackets({ earlierLeft: CLEAN_STATEMENT })];
+    for (const step of ["write", "repair"] as const) {
+      const frame = assertFramedPrompt(sent[step]);
+      const { system, blocks } = compartments(sent[step]);
+      expect(maskedSafetyFrame(system)).toBe(maskedSafetyFrame(compartments(clean[step]).system));
+      expect(system).not.toContain(marker);
+      expect(frame.fields.filter((field) => field.content.includes(marker)).map((field) => field.name)).toEqual(["follow_ups", "open_now"]);
       for (const block of blocks) expect(block.split(frame.fence)).toHaveLength(3);
     }
   });

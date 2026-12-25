@@ -24,7 +24,8 @@ import { mergedPublicPage, publicEndGameOf, publicMaterialOf, versionPieceFrom }
 import { publishableCallsOf } from "../../apps/api/src/publications.js";
 import { finishEndGame } from "../../apps/runner/src/end-game-checks.js";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
-import { notebookAfterDig } from "../../apps/runner/src/notebook.js";
+import { withChangedLines } from "../../apps/runner/src/end-game-changes.js";
+import { notebookAfterDig, notebookWithPointClosed, notebookWithPublicDig, refsOfPoint } from "../../apps/runner/src/notebook.js";
 import { settlesOfRewrite } from "../../apps/runner/src/path-rewrite-material.js";
 import { closingOf, memoryReports, settingsOver, team } from "../support/investigation-close-world.js";
 import { SETTLES_FIXTURE, branchFixture, branchesFixture, outcomeFixture, settlingOutcomeFixture } from "../support/branchesFixture.js";
@@ -430,6 +431,40 @@ describe("the way back from notes a dig's finds came into", () => {
     const agreeing = { ...ofStageOne, entries: ofStageOne.entries.slice(0, 1) };
     for (const now of [settles, null]) expect(unknownToStageOne(notebookAfterDig(agreeing, { ...dig, settles: now }))).toEqual([]);
     expect(unknownToStageOne(notebookAfterDig(ofStageOne, dig))).toEqual([]);
+  });
+});
+
+/**
+ * Stage 2, Task 36: after a person's own dig the changed lines carry their mark, and the open point it settled is kept as argued. Both releases read the
+ * notes and the answer as rows they already know; stage 1, the notes only where they hold nothing left over (the block above).
+ */
+describe("the way back from a dig that closed an open point and marked what it changed", () => {
+  const entry = { page: null, node_ids: [], attack: null, reason: null, path_id: null, path: null };
+  const notes = NotebookSchema.parse({ v: 1, rests_on: [], written: null, entries: [{ ...entry, ref: "N1", kind: "GAP", status: "OPEN", text: "Nobody checked the salt." },
+    { ...entry, ref: "N2", kind: "CONFLICT", status: "NOT_ARGUED", text: "Butter: 180 g / 200 g", leftover: "CONFLICT" }] });
+  const reads = (value: Notebook) => expect(NotebookSchema.parse(JSON.parse(JSON.stringify(value)))).toEqual(value);
+
+  it("the first part of stage 2 (33cc8d2e17) reads the closed points, its own form of the notes; the newer release takes them back and lists neither", () => {
+    let closed: Notebook = notes;
+    for (const text of ["Nobody checked the salt.", "Butter: 180 g / 200 g"]) closed = notebookWithPointClosed(closed, new Set(refsOfPoint(closed, { path_id: null, text })), "It is settled now.");
+    expect(closed.entries.map((one) => [one.status, one.argument ?? null])).toEqual([["ARGUED", null], ["ARGUED", "It is settled now."]]);
+    reads(closed);
+  });
+
+  it("and the author's notes a visitor's dig came into, closed point and refused idea with it", () => {
+    const visitors = NotebookSchema.parse({ v: 1, rests_on: [], written: null, entries: [{ ...entry, ref: "N1", kind: "GAP", status: "ARGUED", text: "Nobody checked the salt." },
+      { ...entry, ref: "N2", kind: "ATTACK", status: "SET_ASIDE", text: "Less salt: it bakes flat.", what: "Less salt", attack: "UNANSWERED", reason: "It bakes flat.", path_id: "b1", path: "The formula" }] });
+    const taken = notebookWithPublicDig(notes, visitors, "b1");
+    expect(taken.entries.map((one) => [one.text, one.status])).toEqual([["Nobody checked the salt.", "ARGUED"], ["Butter: 180 g / 200 g", "NOT_ARGUED"], ["Less salt: it bakes flat.", "SET_ASIDE"]]);
+    reads(taken);
+  });
+
+  it("the mark on a line is a member of that release's answer, and stage 1's; the plain text both serve says nothing of it", () => {
+    const after: EndGame = { ...END_GAME, parts: [{ heading: "Ingredients", lines: [{ ...END_GAME.parts[0]!.lines[0]!, text: "Flour: 550 g" }] }] };
+    const marked = withChangedLines(after, END_GAME);
+    expect(marked.parts[0]!.lines[0]).toMatchObject({ text: "Flour: 550 g", changed: true });
+    expect(EndGameSchema.parse(JSON.parse(JSON.stringify(marked)))).toEqual(marked);
+    expect(endGamePlainTexts(marked)).toEqual(endGamePlainTexts(after));
   });
 });
 
