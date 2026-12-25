@@ -1,5 +1,5 @@
 import { randomBytes as cryptoRandomBytes } from "node:crypto";
-import { endGamePlainFits, endGamePlainTexts, type CorrectedEndGame, type EndGame, type Notebook, type NotebookEntry, type PathId } from "@debateai/contract";
+import { endGamePlainFits, endGamePlainTexts, type CorrectedEndGame, type EndGame, type Notebook, type NotebookEntry, type PathId, type PathSettles } from "@debateai/contract";
 import { TypedDomainError, backupCheckerCallSiteKey, replyLanguageCheckFor } from "@debateai/kernel";
 import type { FramedMaterialField, ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
@@ -18,7 +18,9 @@ import {
   digsInTreeOrder, dossierRefsOf, investigationReportGuard, thisDigField, withThisDig, type Dossier, type DossierDig, type DossierInput, type DossierPath,
   type DossierText, type ThisDig
 } from "./investigation-dossier.js";
-import { examplePageIdsOf, notebookAfterDig, notebookWithFailedPath, notebookWithLeftOpen, type PageLinks } from "./notebook.js";
+import {
+  examplePageIdsOf, exampleSourcesOf, holdsItems, notebookAfterDig, notebookWithFailedPath, notebookWithLeftOpen, settledTextsOn, type DigForNotebook, type DigPack, type PageLinks
+} from "./notebook.js";
 import { END_GAME_CONTRACT, replayHolds, type ReplayBook } from "./run-replay.js";
 import type { DebateWebPacks } from "./web-packs.js";
 
@@ -45,6 +47,14 @@ export const MAIN_ANSWER_INPUT_EMPTY = "MAIN_ANSWER_INPUT_EMPTY" as const;
 /** Neither the version in force nor the owner's own holds a structure that reads, so what the person asked for is not known. */
 export const END_GAME_EARLIER_ANSWER_UNREAD = "END_GAME_EARLIER_ANSWER_UNREAD" as const;
 
+/**
+ * What the digs found on one first-level path, from what is stored: its newest FINISHED rewrite or climb, whichever dig wrote it, a failed one passed over.
+ *  - `runId`: that dig; `settles`: what the text settles, item by item, null when it says it in no items; `settled`: "What this dig settled";
+ *  - `packs`: the pages the path's digs read, each under the dig that read it; `dug`: the notebook's entry that dig was started from.
+ * Of a path a dig added only `packs` is read: it has no items of its own, and its words come in as ever.
+ */
+export type PathDigFinds = Readonly<{ runId: string; settles: PathSettles | null; settled: string | null; packs: readonly DigPack[]; dug: NonNullable<DigForNotebook["dug"]> | null }>;
+
 export type EndGameAfterDigInput = Readonly<{
   /** The dig's run, which every call names. */
   runId: string;
@@ -58,6 +68,8 @@ export type EndGameAfterDigInput = Readonly<{
   /** The first-level path the dig changed, by its ref in the tree (`dugPathOf`). */
   positionRef: string;
   thisDig: Omit<ThisDig, "ref">;
+  /** By a first-level path's ref. Absent: nobody read them, and the notebook takes in a path's words as stage 1 did. A path without an entry: the same for that path. */
+  digs?: ReadonlyMap<string, PathDigFinds>;
   /** The first debate's pages; null: it kept none, or they are gone. */
   packs: DebateWebPacks | null;
   pageLinkOf: (pageId: string) => Promise<string | null>;
@@ -105,9 +117,13 @@ function ordinaryUpdateOnRecord(book: EndGameAfterDigInput["book"]): boolean {
 /* ----------------------------------------------------------------- the notebook after the dig */
 
 const lower = (text: string): string => text.toLowerCase();
-/** The newest dig of the first debate that changed the path, by the tree's own order. */
-const newestDigOn = (input: DossierInput, positionRef: string): DossierDig | null => digsInTreeOrder(input)
-  .filter((dig) => lower(dig.parentRunId) === lower(input.first.runId) && dig.positionRef === positionRef).at(-1) ?? null;
+/** The digs of the first debate on the path, by the tree's own order. */
+const digsOn = (input: DossierInput, positionRef: string): readonly DossierDig[] => digsInTreeOrder(input)
+  .filter((dig) => lower(dig.parentRunId) === lower(input.first.runId) && dig.positionRef === positionRef);
+/** The newest of them. */
+const newestDigOn = (input: DossierInput, positionRef: string): DossierDig | null => digsOn(input, positionRef).at(-1) ?? null;
+/** Every pack the digs' finds hold. */
+const digPacksOf = (digs: EndGameAfterDigInput["digs"]): readonly DigPack[] => [...digs?.values() ?? []].flatMap((finds) => finds.packs);
 
 /** What a first-level path says now, as the dossier says it; null when it has no answer (its `storyLine` is then its question). */
 function textNowOf(input: DossierInput, path: DossierPath): DossierText | null {
@@ -150,13 +166,27 @@ function answeredSince(input: DossierInput): ReadonlySet<string> {
   }));
 }
 
+/** The path's entry in `digs`, when its notebook follows it item by item: never one of a path a dig added, whose words come in as ever. */
+const findsOn = (digs: EndGameAfterDigInput["digs"], path: DossierPath): PathDigFinds | undefined => (path.added === undefined ? digs?.get(path.ref) : undefined);
+/**
+ * Whether the path's newest text says neither in items nor in a text what was settled, while the notebook still says that the path has no answer: its
+ * words then come in as stage 1's, or nothing would say that it has one now.
+ */
+const answersInWordsAlone = (notebook: Notebook, path: DossierPath, finds: PathDigFinds): boolean => finds.settles === null && said(finds.settled).length === 0
+  && settledTextsOn(notebook, path.ref).length === 0 && notebook.entries.some((entry) => entry.kind === "PATH_FAILED" && entry.path_id === path.ref);
+
 /**
  * Whether the notebook lacks what a path says: an earlier dig changed the path (or made it) and that dig's own version was never written so;
- * or the path has no answer, and no entry says that yet.
+ * or the path has no answer, and no entry says that yet. With `finds` it is told by what the path settles, since its words are no entry then (Ruling 131):
+ * its items, when the notebook does not hold exactly them; else what the dig settled, when no entry holds that text; with neither, nothing is missing.
  */
-function isMissing(notebook: Notebook, path: DossierPath, text: DossierText | null): boolean {
+function isMissing(notebook: Notebook, path: DossierPath, text: DossierText | null, finds?: PathDigFinds): boolean {
   const own = notebook.entries.filter((entry) => entry.path_id === path.ref);
   if (text === null) return path.current === null && path.storyLine.trim() !== "" && !own.some((entry) => entry.kind === "SETTLED" || entry.kind === "PATH_FAILED");
+  if (finds !== undefined) {
+    if (finds.settles !== null) return !holdsItems(notebook, path.ref, finds.settles);
+    return said(finds.settled).some((settled) => !settledTextsOn(notebook, path.ref).includes(settled)) || answersInWordsAlone(notebook, path, finds);
+  }
   const changed = path.current !== undefined && path.current !== null && (path.current.line !== path.storyLine || path.stored?.pathId === null
     || path.added !== undefined);
   return changed && !own.some((entry) => entry.kind === "SETTLED" && entry.text === text.line.trim());
@@ -167,10 +197,12 @@ function isMissing(notebook: Notebook, path: DossierPath, text: DossierText | nu
  * the notebook does not hold yet: one an earlier dig changed or added whose version could not be written, and the other paths this dig added,
  * so nothing a dig found is missing from it. A path without an answer is said to have none, once, and never settles its question; the dig that
  * gives it an answer takes that entry away, and so does a newer dig of the same thing that found one. Null when the material has no line for
- * the dug path.
+ * the dug path. With `digs` the notebook follows each path item by item (`notebookAfterDig`, its second shape); `packs`: the first debate's pages.
  */
-export function notebookOfDig(input: Pick<EndGameAfterDigInput, "runId" | "input" | "basis" | "positionRef" | "thisDig">): Notebook | null {
-  const { input: tree, basis, positionRef } = input;
+export function notebookOfDig(input: Pick<EndGameAfterDigInput, "runId" | "input" | "basis" | "positionRef" | "thisDig" | "digs"> & Partial<Pick<EndGameAfterDigInput, "packs">>): Notebook | null {
+  const { input: tree, basis, positionRef, digs } = input;
+  const digPacks = digPacksOf(digs);
+  const order = tree.first.paths.map((path) => path.ref);
   const dug = tree.first.paths.find((path) => path.ref === positionRef);
   if (dug === undefined || (textNowOf(tree, dug) === null && dug.current !== null)) return null;
   const withPath = (notebook: Notebook, path: DossierPath, dig: DossierDig | null): Notebook => {
@@ -181,15 +213,25 @@ export function notebookOfDig(input: Pick<EndGameAfterDigInput, "runId" | "input
     }
     const named = notebook.entries.find((entry) => entry.path_id === path.ref && entry.path !== null)?.path;
     const points = dig?.ownMaterial?.paths.flatMap((own) => own.points) ?? path.points;
-    // A dig always passes at least one settled text: the path's line is never empty here. So the refs keep growing, a removed ref is never
-    // given to another entry by a later dig, and a path that had no answer loses the entry that said so.
+    const nodeIds = points.map((point) => point.id);
+    const finds = findsOn(digs, path);
+    const inItems = finds !== undefined && !answersInWordsAlone(notebook, path, finds);
+    // Without `digs` a dig always passes at least one settled text: the path's line is never empty here. So the refs keep growing, a removed ref is
+    // never given to another entry by a later dig, and a path that had no answer loses the entry that said so.
     return notebookAfterDig(notebook, { pathId: path.ref, path: named ?? (path === dug ? input.thisDig.dug?.text : undefined) ?? text.line,
-      settled: said(text.line, text.summary, ...path.added?.alsoSettled ?? []),
-      ...(text.items === undefined ? {} : { items: text.items }), stillOpen: dig?.result?.stillOpen?.text ?? null, nodeIds: points.map((point) => point.id) });
+      ...(inItems ? { settled: said(finds.settled), settles: finds.settles, dug: finds.dug, objections: dig?.ownMaterial?.paths.flatMap((own) => own.points) ?? [] }
+        : { settled: said(text.line, text.summary, ...path.added?.alsoSettled ?? []), ...(text.items === undefined ? {} : { items: text.items }) }),
+      ...(digs === undefined ? {} : { order, packs: digs.get(path.ref)?.packs ?? [], exampleTexts: exampleSourcesOf(notebook, input.packs ?? null, new Map(), digPacks) }),
+      stillOpen: dig?.result?.stillOpen?.text ?? null, nodeIds });
   };
   const since = answeredSince(tree);
-  const missing = tree.first.paths.filter((path) => path !== dug && !since.has(path.ref) && isMissing(basis.notebook, path, textNowOf(tree, path)));
-  const whole = missing.reduce((notebook, path) => withPath(notebook, path, newestDigOn(tree, path.ref)), basis.notebook);
+  const missing = tree.first.paths.filter((path) => path !== dug && !since.has(path.ref) && isMissing(basis.notebook, path, textNowOf(tree, path), findsOn(digs, path)));
+  /** The dig a path's newest text is from, when it dug that path itself; else the newest one that did. */
+  const digOn = (path: DossierPath): DossierDig | null => {
+    const finds = findsOn(digs, path);
+    return (finds === undefined ? undefined : digsOn(tree, path.ref).find((dig) => lower(dig.runId) === lower(finds.runId))) ?? newestDigOn(tree, path.ref);
+  };
+  const whole = missing.reduce((notebook, path) => withPath(notebook, path, digOn(path)), basis.notebook);
   const after = withPath(whole, dug, tree.digs.find((dig) => lower(dig.runId) === lower(input.runId)) ?? null);
   // Taken away last, once the dug path's entries are numbered: no later entry is ever given one of these refs.
   return { ...after, entries: after.entries.filter((entry) => !(entry.kind === "PATH_FAILED" && entry.path_id !== null && since.has(entry.path_id))) };
@@ -244,7 +286,7 @@ const textsWithDigPaths = (texts: Map<string, readonly string[]>, refs: Iterable
 type AfterDigMaterial = EndGameMaterialBuilt & Readonly<{ dossier: Dossier }>;
 /**
  * What every call reads: the update's dossier, what the person asked for, the notebook, the text of its examples (from the first debate's own
- * pages, cut as the first answer's), the answer before this one and which dig this version is for. The answer before stands in it once: as
+ * pages, cut as the first answer's, and from the digs'), the answer before this one and which dig this version is for. The answer before stands in it once: as
  * the AIs read an answer (`earlier_answer`), not a second time as the dossier's plain texts. Null when it does not fit whatever is cut.
  */
 async function materialOf(input: EndGameAfterDigInput, notebook: Notebook, earlierAnswer: string): Promise<AfterDigMaterial | null> {
@@ -252,12 +294,13 @@ async function materialOf(input: EndGameAfterDigInput, notebook: Notebook, earli
   const tree: DossierInput = Object.freeze({ ...input.input, earlier: null });
   const pagePaths = tree.first.paths.map((path) => Object.freeze({ pathId: path.ref as PathId }));
   const linkOf: PageLinks = new Map(await Promise.all(examplePageIdsOf(pagePaths, input.packs).map(async (pageId) => [pageId, await input.pageLinkOf(pageId)] as const)));
-  // An example set aside because its text did not fit an earlier answer is read again when it fits this one.
+  // An example set aside because its text did not fit an earlier answer is read again when it fits this one. One that was lost has no text
+  // anywhere, so it is set aside again (`endGameMaterialWithin`).
   const whole: Notebook = { ...notebook, entries: notebook.entries.map((entry) =>
     (entry.kind === "EXAMPLE" && entry.status === "SET_ASIDE" ? { ...entry, status: "FOUND" } : entry)) };
   const cards = digsInTreeOrder(tree);
   const refs = dossierRefsOf(tree, cards);
-  const { sourceOf, examples } = endGameExamplesOf(whole, input.packs, linkOf, tree.first.paths);
+  const { sourceOf, examples } = endGameExamplesOf(whole, input.packs, linkOf, tree.first.paths, digPacksOf(input.digs));
   const told: readonly FramedMaterialField[] = [materialField("earlier_answer", earlierAnswer),
     thisDigField({ ...input.thisDig, ref: refs.cardRef.get(lower(input.runId)) ?? null })];
   return endGameMaterialWithin({ afterDig: true, dossierInput: tree, refs, whole, wanted: brief, packs: input.packs, pagePaths, sourceOf, examples,
@@ -352,7 +395,7 @@ export async function writeEndGameAfterDig(input: EndGameAfterDigInput): Promise
   const update = objected || written.update === null ? NO_UPDATE : keptUpdateOf(written.update, index);
   // What a dig that added a path left open is said by this writing alone: the next dig reads it from the notebook this version is kept with.
   const kept = update.still_open === null ? finished.notebook : notebookWithLeftOpen(finished.notebook, { pathId: input.positionRef, text: update.still_open.text,
-    nodeIds: tree.first.paths.find((path) => path.ref === input.positionRef)!.points.map((point) => point.id) });
+    nodeIds: tree.first.paths.find((path) => path.ref === input.positionRef)!.points.map((point) => point.id), byForm: input.digs !== undefined });
   const sourced = built.dossier.digSourcedRefs.get(lower(input.runId)) ?? new Set<string>();
   const pointRef = dossierRefsOf(tree, digsInTreeOrder(tree)).pointRef;
   const restsOnSource = (ref: string): boolean => sourced.has(ref) || (built.nodesOfRef.get(ref) ?? []).some((id) => sourced.has(pointRef.get(lower(id)) ?? ""));

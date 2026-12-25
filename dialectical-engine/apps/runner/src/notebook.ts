@@ -1,7 +1,6 @@
 import {
   END_GAME_LIMITS, EndGameSourceSchema, NOTEBOOK_LEFTOVER_ORDER, type Notebook, type NotebookEntry, type PathGapRound, type PathSettles
 } from "@debateai/contract";
-import { TypedDomainError } from "@debateai/kernel";
 import type { LeftoverArgued } from "@debateai/story";
 import { itemNumbersOf, nameForm, namedItemsOf } from "./end-game-checks.js";
 import type { PathRewritePoint } from "./path-rewrite-material.js";
@@ -26,7 +25,7 @@ import type { DebateWebPacks, WebPack, WebPackExtract, WebPackPage } from "./web
  *
  * THE POINTS BEHIND AN ENTRY (`node_ids`): what a path settled, the points the item rests on, or, when it names none, those the path's outcome
  * rests on; an attack, its own point, then the points that answer it; a path without an answer, its root, when it has one; the brief, an
- * example and a gap point, none; a conflict, those of its two items. After a dig, every new entry holds the dig's points.
+ * example and a gap point, none; a conflict, those of its two items. After a dig, a new entry that names no points of its own holds the dig's.
  *
  * WHAT IS LEFT OVER (`leftover`, Ruling 53) is told by code alone, by facts it can see: a CONFLICT, two paths' items of one name with other
  * amounts; a MISSING_PART, a path without an answer or that settled nothing, or a missing point of the whole question; an UNTAKEN_FIX, an
@@ -69,13 +68,15 @@ const saysNothingSettled = (entry: NotebookEntry): boolean => entry.kind === "GA
 
 const sameId = (one: string, other: string): boolean => one.toLowerCase() === other.toLowerCase();
 
+/** What a path says of itself, item by item, as its objections are read; `settles` null: it does not say it so. */
+type PathSays = Readonly<{ pathId: string; settles: PathSettles | null }>;
 /**
  * The path's own reasons for not taking a point, with the point in a few words, and the other path of the debate it belongs to, when it named
  * one; null when it gave no reason.
  */
-function refusalOf(path: PathsDossierPath, pointId: string, pathIds: ReadonlySet<string>)
+function refusalOf(path: PathSays, pointId: string, pathIds: ReadonlySet<string>)
   : Readonly<{ said: Pick<NewEntry, "reason" | "what">; belongsTo: NewEntry["belongs_to"] }> | null {
-  const refusals = (path.outcome?.settles?.not_taken ?? []).filter((one) => sameId(one.point, pointId));
+  const refusals = (path.settles?.not_taken ?? []).filter((one) => sameId(one.point, pointId));
   if (refusals.length === 0) return null;
   return { said: { what: refusals[0]!.what, reason: refusals.map((one) => one.why).join(" ").slice(0, END_GAME_LIMITS.entryTextMaxChars) },
     belongsTo: refusals.find((one) => one.path_id !== null && one.path_id !== path.pathId && pathIds.has(one.path_id))?.path_id ?? undefined };
@@ -85,9 +86,9 @@ function refusalOf(path: PathsDossierPath, pointId: string, pathIds: ReadonlySet
  * How an objection stands in the notebook (Ruling 51), first by what its path did with it, then by the arguing on it. One nobody answered that
  * gives an amount none of the path's items holds is a fix the path did not take, also when the path said why.
  */
-function objectionEndOf(attack: PathRewritePoint, standingOnIt: readonly PathRewritePoint[], path: PathsDossierPath, held: ReadonlySet<string>, pathIds: ReadonlySet<string>)
+function objectionEndOf(attack: PathRewritePoint, standingOnIt: readonly PathRewritePoint[], path: PathSays, held: ReadonlySet<string>, pathIds: ReadonlySet<string>)
   : Pick<NewEntry, "attack" | "status"> & Partial<NewEntry> {
-  if (path.outcome?.settles?.items.some((item) => item.rests_on.some((id) => sameId(id, attack.id))) === true) return attack.disputed ? attackEndOf(attack, []) : { attack: null, status: "ARGUED" };
+  if (path.settles?.items.some((item) => item.rests_on.some((id) => sameId(id, attack.id))) === true) return attack.disputed ? attackEndOf(attack, []) : { attack: null, status: "ARGUED" };
   const end = attackEndOf(attack, standingOnIt.filter((point) => point.side === "against"));
   const refusal = refusalOf(path, attack.id, pathIds);
   if (refusal?.belongsTo !== undefined) return { attack: end.attack, status: "NOT_ARGUED", ...refusal.said, leftover: "MISPLACED", belongs_to: refusal.belongsTo };
@@ -95,10 +96,20 @@ function objectionEndOf(attack: PathRewritePoint, standingOnIt: readonly PathRew
   return refusal === null ? { ...end, ...fix } : { attack: end.attack, status: attack.disputed ? "OPEN" : "SET_ASIDE", ...refusal.said, ...fix };
 }
 
+/** The objections among `points` to the path's own answer, and every point it refused with a reason, wherever that one stands in the arguing. `answer`: what the path settles. */
+function objectionEntriesOf(from: PathOf, path: PathSays, points: readonly PathRewritePoint[], answer: readonly NewEntry[], pathIds: ReadonlySet<string>): NewEntry[] {
+  const held = new Set(answer.filter((entry) => entry.kind === "SETTLED").flatMap((entry) => [entry.text, entry.other ?? ""]).flatMap(amountRunsOf));
+  return points.flatMap((attack) => {
+    if (refusalOf(path, attack.id, pathIds) === null && (attack.onId !== null || attack.side !== "against")) return [];
+    const standingOnIt = points.filter((point) => point.onId !== null && sameId(point.onId, attack.id));
+    return [entryOf({ ...from, kind: "ATTACK", text: attack.text, node_ids: [attack.id, ...standingOnIt.map((point) => point.id)],
+      ...objectionEndOf(attack, standingOnIt, path, held, pathIds) })];
+  });
+}
+
 /**
  * One path's entries. A path whose stored answer says nothing on what it settled (`settled` absent) has neither a settled entry nor one
- * without an answer: it has an answer, and what it settled was not kept. Its attacks are listed as any other path's; a point it refused with
- * a reason is one too, wherever it stands in the arguing. With none of these either, the path would have no entry and nothing would give its
+ * without an answer: it has an answer, and what it settled was not kept. Its attacks are listed as any other path's. With none of these either, the path would have no entry and nothing would give its
  * title: its answer's own line stands for what it settled then. `pathIds`: the debate's paths, one of which an objection may belong to.
  */
 function pathEntriesOf(path: PathsDossierPath, pathIds: ReadonlySet<string>): NewEntry[] {
@@ -110,14 +121,7 @@ function pathEntriesOf(path: PathsDossierPath, pathIds: ReadonlySet<string>): Ne
     : outcome.settles !== undefined ? itemEntriesOf(from, outcome.settles, outcome.rests_on)
     : said((outcome.settled ?? "").split(LINE_BREAKS))
       .map((text) => entryOf({ ...from, kind: "SETTLED", status: "SETTLED", text, node_ids: [...outcome.rests_on] }));
-  const held = new Set(answer.filter((entry) => entry.kind === "SETTLED").flatMap((entry) => [entry.text, entry.other ?? ""]).flatMap(amountRunsOf));
-  const attacks = path.points.flatMap((attack) => {
-    if (refusalOf(path, attack.id, pathIds) === null && (attack.onId !== null || attack.side !== "against")) return [];
-    const standingOnIt = path.points.filter((point) => point.onId !== null && sameId(point.onId, attack.id));
-    return [entryOf({ ...from, kind: "ATTACK", text: attack.text, node_ids: [attack.id, ...standingOnIt.map((point) => point.id)],
-      ...objectionEndOf(attack, standingOnIt, path, held, pathIds) })];
-  });
-  const entries = [...answer, ...attacks];
+  const entries = [...answer, ...objectionEntriesOf(from, { pathId: path.pathId, settles: outcome?.settles ?? null }, path.points, answer, pathIds)];
   return entries.length > 0 ? entries : said([outcome?.text?.line ?? ""])
     .map((text) => entryOf({ ...from, kind: "SETTLED", status: "SETTLED", text, node_ids: [...outcome!.rests_on] }));
 }
@@ -137,7 +141,7 @@ const agree = (one: Settling, other: Settling): boolean => {
   return same || begins(one.numbers, other.numbers) || other.amounts.every((amount) => one.other.includes(amount)) || one.amounts.every((amount) => other.other.includes(amount));
 };
 /** L32, OWNER WORDING — approved 24 Dec 2026 as shown: `{path title} — {item} / {path title} — {item}`, each half keeping its own direction (U+2068, U+2069). */
-const halfOf = ({ entry }: Settling): string => `\u2068${entry.path ?? ""} — ${entry.text}\u2069`;
+const halfOf = ({ entry }: Pick<Settling, "entry">): string => `\u2068${entry.path ?? ""} — ${entry.text}\u2069`;
 
 /**
  * What two paths settled differently (Rulings 53 and 60): items of one name (`nameForm`) with other amounts, one entry for each differing pair
@@ -221,27 +225,41 @@ export function examplePageIdsOf(paths: readonly Readonly<{ pathId: string }>[],
 }
 
 /**
+ * A pack a dig read (`dig`: that dig's run), the addresses of its pages that hold an example or lost it, and the labels its saved points cite. Its
+ * examples are told under the first-level path the dig changed, which its own path ids (`pack.pathRef`) do not name.
+ */
+export type DigPack = Readonly<{ dig: string; pack: WebPack; links: PageLinks; cited: ReadonlySet<string> }>;
+/** A pack as its examples are read: the path they are told under, and which dig read it (null: the first debate). */
+type PackRead = Readonly<{ path: PathOf; pack: WebPack; dig: string | null; cited: ReadonlySet<string> }>;
+/** The examples a notebook holds already: their texts and their pages; `lost`: the pages of those that were lost. */
+type ExamplesHeld = Readonly<{ texts: readonly string[]; pages: readonly EntryPage[]; lost: readonly EntryPage[] }>;
+type EntryPage = NonNullable<NotebookEntry["page"]>;
+/** Whether an entry's page is this one: by its site and title, unless their addresses differ (`samePage`; an entry keeps no date). */
+const isEntryPage = (held: EntryPage, page: EntryPage): boolean => held.title !== null && held.title.trim() === page.title?.trim() && held.site.trim() === page.site.trim()
+  && (held.link === null || page.link === null || held.link === page.link);
+
+/**
  * Every example a page reader marked, each under the first path whose pack keeps it, the same text once (Ruling 53); of a page nobody marked,
  * the one that stands for it (`longestOf`), the page once across the paths (`samePage`). The entry is named by the page's title (its site when
  * it has none) and holds the example's place; the text itself travels with the page in the writer's material (`exampleSourcesOf`). One whose
  * text no saved point cites, at any of its places, is left over. After them, the pages whose only example was found and could not be kept,
- * set aside as one not read in full (`withExamplesNotRead`): nobody reads its text, and it is not lost without a word.
+ * set aside as one not read in full (`withExamplesNotRead`): nobody reads its text, and it is not lost without a word. `held`: what an earlier
+ * notebook lists already, after a dig: none of it is listed again.
  */
-function exampleEntriesOf(paths: readonly PathsDossierPath[], packs: DebateWebPacks | null, linkOf: PageLinks, citedExtracts: ReadonlySet<string>): NewEntry[] {
-  const packsRead = paths.flatMap((path) => { const pack = packs?.packOf(path.pathId); return pack === undefined ? [] : [{ path, pack }]; });
-  const citedTexts = new Set(packsRead.flatMap(({ pack }) => pack.extracts).filter((extract) => citedExtracts.has(extract.label)).map((extract) => extract.quote));
+function exampleEntriesOf(packsRead: readonly PackRead[], linkOf: PageLinks, held: ExamplesHeld = { texts: [], pages: [], lost: [] }): NewEntry[] {
+  const citedTexts = new Set(packsRead.flatMap(({ pack, cited }) => pack.extracts.filter((extract) => cited.has(extract.label))).map((extract) => extract.quote));
   const listed: WebPackPage[] = [];
-  const told = new Set<string>();
+  const told = new Set<string>(held.texts);
+  const pageOf = (page: WebPackPage): EntryPage => ({ title: page.title, site: page.site, link: linkIn(linkOf, page.pageId) });
   /** Whether the page stands in the notebook already; it does from now on. */
   const isListed = (page: WebPackPage): boolean => {
-    if (listed.some((kept) => samePage(kept, page, linkOf))) return true;
+    if (listed.some((kept) => samePage(kept, page, linkOf)) || held.pages.some((one) => isEntryPage(one, pageOf(page)))) return true;
     listed.push(page);
     return false;
   };
-  const entryOn = (path: PathsDossierPath, page: WebPackPage, more: Pick<NewEntry, "status"> & Partial<NewEntry>): NewEntry =>
-    entryOf({ kind: "EXAMPLE", path_id: path.pathId, path: path.title, text: page.title ?? page.site,
-      page: { title: page.title, site: page.site, link: linkIn(linkOf, page.pageId) }, ...more });
-  const found = packsRead.flatMap(({ path, pack }) => examplePagesOf(pack).flatMap((page) => {
+  const entryOn = (path: PathOf, page: WebPackPage, more: Pick<NewEntry, "status"> & Partial<NewEntry>): NewEntry =>
+    entryOf({ kind: "EXAMPLE", ...path, text: page.title ?? page.site, page: pageOf(page), ...more });
+  const found = packsRead.flatMap(({ path, pack, dig }) => examplePagesOf(pack).flatMap((page) => {
     const examples = examplesOn(pack, page.pageId);
     const marked = examples[0]!.example === true;
     const again = isListed(page);
@@ -250,25 +268,30 @@ function exampleEntriesOf(paths: readonly PathsDossierPath[], packs: DebateWebPa
       if (marked && told.has(example.quote)) return [];
       told.add(example.quote);
       const used = (marked ? [example] : examples).some((one) => citedTexts.has(one.quote));
-      return [entryOn(path, page, { status: "FOUND", extract: { dig: null, path_id: path.pathId, label: example.label }, ...(used ? {} : { leftover: "UNUSED_EXAMPLE" as const }) })];
+      return [entryOn(path, page, { status: "FOUND", extract: { dig, path_id: pack.pathRef, label: example.label }, ...(used ? {} : { leftover: "UNUSED_EXAMPLE" as const }) })];
     });
   }));
-  const lost = packsRead.flatMap(({ path, pack }) => lostExamplePagesOf(pack).flatMap((page) => (isListed(page) ? [] : [entryOn(path, page, { status: "SET_ASIDE" })])));
+  const lost = packsRead.flatMap(({ path, pack }) => lostExamplePagesOf(pack)
+    .flatMap((page) => (held.lost.some((one) => isEntryPage(one, pageOf(page))) || isListed(page) ? [] : [entryOn(path, page, { status: "SET_ASIDE" })])));
   return [...found, ...lost];
 }
 
+/** The pack an example's place names: the first debate's, or, when a dig read it, that dig's own. */
+export const packOfExample = (extract: NonNullable<NotebookEntry["extract"]>, packs: DebateWebPacks | null, digPacks: readonly DigPack[]): WebPack | undefined =>
+  (extract.dig === null ? packs?.packOf(extract.path_id)
+    : digPacks.find(({ dig, pack }) => sameId(dig, extract.dig!) && pack.pathRef === extract.path_id)?.pack);
 /**
- * Where each EXAMPLE entry's text is: its page and its text, at the place the entry holds (`extract`) in the first debate's packs; none when
- * that pack is not there, or when a dig read it. An entry without a place is one that was lost, which has no text, or one of a notebook
- * written before the places were kept (`exampleSourcesByPage`).
+ * Where each EXAMPLE entry's text is: its page and its text, at the place the entry holds (`extract`) in the first debate's packs or in a dig's
+ * (`digPacks`); none when that pack is not there. An entry without a place is one that was lost, which has no text, or one of a notebook
+ * written before the places were kept (`exampleSourcesByPage`): no entry of such a one has a place in the first debate's packs.
  */
-export function exampleSourcesOf(notebook: Notebook, packs: DebateWebPacks | null, linkOf: PageLinks)
+export function exampleSourcesOf(notebook: Notebook, packs: DebateWebPacks | null, linkOf: PageLinks, digPacks: readonly DigPack[] = [])
   : ReadonlyMap<string, Readonly<{ pageId: string; quote: string }>> {
-  if (!notebook.entries.some((entry) => entry.extract !== undefined)) return exampleSourcesByPage(notebook, packs, linkOf);
-  return new Map(notebook.entries.flatMap(({ ref, extract }): (readonly [string, Readonly<{ pageId: string; quote: string }>])[] => {
-    const held = extract === undefined || extract.dig !== null ? undefined : packs?.packOf(extract.path_id)?.extracts.find((one) => one.label === extract.label);
+  const older = notebook.entries.some((entry) => entry.extract?.dig === null) ? [] : [...exampleSourcesByPage(notebook, packs, linkOf)];
+  return new Map([...older, ...notebook.entries.flatMap(({ ref, extract }): (readonly [string, Readonly<{ pageId: string; quote: string }>])[] => {
+    const held = extract === undefined ? undefined : packOfExample(extract, packs, digPacks)?.extracts.find((one) => one.label === extract.label);
     return held === undefined ? [] : [[ref, Object.freeze({ pageId: held.pageId, quote: held.quote })]];
-  }));
+  })]);
 }
 
 /**
@@ -279,7 +302,7 @@ export function exampleSourcesOf(notebook: Notebook, packs: DebateWebPacks | nul
 function exampleSourcesByPage(notebook: Notebook, packs: DebateWebPacks | null, linkOf: PageLinks): ReturnType<typeof exampleSourcesOf> {
   const taken: WebPackPage[] = [];
   return new Map(notebook.entries.flatMap((entry): (readonly [string, Readonly<{ pageId: string; quote: string }>])[] => {
-    const named = entry.kind === "EXAMPLE" ? entry.page : null;
+    const named = entry.kind === "EXAMPLE" && entry.extract === undefined ? entry.page : null;
     const pack = named === null || entry.path_id === null ? undefined : packs?.packOf(entry.path_id);
     const page = examplePagesOf(pack).find((candidate) => candidate.title?.trim() === named!.title?.trim() && candidate.site.trim() === named!.site.trim()
       && (named!.link === null || linkIn(linkOf, candidate.pageId) === named!.link) && !taken.some((kept) => samePage(kept, candidate, linkOf)));
@@ -304,7 +327,8 @@ export function notebookOf(input: Readonly<{ brief: string; paths: readonly Path
   return {
     v: 1,
     entries: [...ofPaths, ...numberedAfter(ofPaths.length, [...conflictEntriesOf(ofPaths),
-      ...exampleEntriesOf(input.paths, input.packs, input.linkOf ?? NO_LINKS, input.citedExtracts), ...gaps])],
+      ...exampleEntriesOf(input.paths.flatMap((path): PackRead[] => { const pack = input.packs?.packOf(path.pathId);
+        return pack === undefined ? [] : [{ path: { path_id: path.pathId, path: path.title }, pack, dig: null, cited: input.citedExtracts }]; }), input.linkOf ?? NO_LINKS), ...gaps])],
     rests_on: [],
     written: null
   };
@@ -355,30 +379,115 @@ function withPathEntries(previous: Notebook, pathId: string, added: readonly New
   };
 }
 
-/** A dig that settles nothing: the highest ref could be among those removed and be given again at the next dig, so none is ever put in. */
-export const END_GAME_DIG_SETTLES_NOTHING = "END_GAME_DIG_SETTLES_NOTHING" as const;
+/** What a notebook's path holds as settled, or its word that it settled nothing. */
+export const settledTextsOn = (notebook: Notebook, pathId: string): readonly string[] => settledOn(notebook.entries, pathId).map((entry) => entry.text);
+const settledOn = (entries: readonly NotebookEntry[], pathId: string): readonly NotebookEntry[] =>
+  entries.filter((entry) => entry.path_id === pathId && (entry.kind === "SETTLED" || saysNothingSettled(entry)));
+/** Whether a notebook's path holds exactly what `settles` says, each item with its other side, in whatever order. */
+export function holdsItems(notebook: Notebook, pathId: string, settles: PathSettles): boolean {
+  const formOf = (entries: readonly (NotebookEntry | NewEntry)[]): string => JSON.stringify(entries.map((entry) => JSON.stringify([entry.text, entry.other ?? null])).sort());
+  return formOf(settledOn(notebook.entries, pathId)) === formOf(itemEntriesOf({ path_id: pathId, path: "" }, settles, []));
+}
 
 /**
- * The notebook the answer is written from again after a dig (Ruling 22): the dug path's settled entries give way to what it settles now, one
- * entry a text, and what the dig left open is added as an open gap. A path that had no answer has one now, so the entry that said it had
- * none goes too. Every other entry keeps its ref, and the new ones are numbered after the highest, the removed ones counted, so a ref never
- * names two things. Its lines and its writing are those to come: none yet.
- *
- * `items`: what the path settles now, item by item, when the dig rewrote it so: entries of their own after its words, as a path of the first
- * debate has them (`itemEntriesOf`).
- *
- * PRECONDITION: a dig always brings at least one settled text; one that brings none is refused with END_GAME_DIG_SETTLES_NOTHING.
+ * What two paths settled differently, looked for again after a dig by the same rule (`conflictEntriesOf`). `before`: the notebook's conflicts so far;
+ * `order`: the paths in the person's order, since what a dig brought stands last. A conflict that is still there keeps its entry, so its ref, its status
+ * and what was argued of it, and is about the items as they stand now; one that is not there any more goes (`kept` has none of it); `added`: the new ones.
  */
-export function notebookAfterDig(previous: Notebook, dig: Readonly<{ pathId: string; path: string; settled: readonly string[];
-  items?: PathSettles["items"]; stillOpen: string | null; nodeIds: readonly string[] }>): Notebook {
-  const settled = said(dig.settled);
-  if (settled.length === 0) throw new TypedDomainError(END_GAME_DIG_SETTLES_NOTHING, "A dig brings what its path settles now");
-  const from = { path_id: dig.pathId, path: dig.path, node_ids: [...dig.nodeIds] };
-  return withPathEntries(previous, dig.pathId, [
-    ...settled.map((text) => entryOf({ ...from, kind: "SETTLED", status: "SETTLED", text })),
-    ...itemEntriesOf(from, { items: dig.items ?? [], nothing_settled: null }, dig.nodeIds),
-    ...said(dig.stillOpen === null ? [] : [dig.stillOpen]).map((text) => entryOf({ ...from, kind: "GAP", status: "OPEN", text }))
-  ]);
+function conflictsAgain(before: readonly NotebookEntry[], entries: readonly NotebookEntry[], order: readonly string[])
+  : Readonly<{ kept: ReadonlyMap<string, NotebookEntry>; added: readonly NewEntry[] }> {
+  const placeOf = (entry: NotebookEntry): number => { const at = order.indexOf(entry.path_id ?? ""); return at === -1 ? order.length : at; };
+  const found = conflictEntriesOf(entries.filter((entry) => entry.path_id !== null).sort((one, other) => placeOf(one) - placeOf(other)));
+  const kept = new Map<string, NotebookEntry>();
+  const added = found.filter((conflict) => {
+    const [one, other] = conflict.about!.map((ref) => halfOf({ entry: entries.find((entry) => entry.ref === ref)! })) as [string, string];
+    const same = before.find((entry) => !kept.has(entry.ref) && (entry.text === `${one} / ${other}` || entry.text === `${other} / ${one}`));
+    if (same === undefined) return true;
+    kept.set(same.ref, { ...same, about: same.text === conflict.text ? conflict.about! : [...conflict.about!].reverse(), node_ids: conflict.node_ids });
+    return false;
+  });
+  return { kept, added };
+}
+
+/** What a dig brings the notebook. Without `settles` and `order` only the first six are read, as stage 1 reads them. */
+export type DigForNotebook = Readonly<{
+  pathId: string;
+  path: string;
+  /** The texts the path settles now, an entry each; with `settles`, what this dig settled in a text of its own, one or none. A blank one is none. */
+  settled: readonly string[];
+  /** What the path settles now, item by item, as entries of their own after those texts. Read only without `settles`. */
+  items?: PathSettles["items"];
+  stillOpen: string | null;
+  nodeIds: readonly string[];
+  /** What the path's newest text settles, item by item, and did not take. Null: that text says it in no items. Absent: nobody read it for this path. */
+  settles?: PathSettles | null;
+  /** The dig's own points: its objections, with what stands on them. */
+  objections?: readonly PathRewritePoint[];
+  packs?: readonly DigPack[];
+  /** The entry the dig was started from, by its path and its text. Null: none, or not known. */
+  dug?: Readonly<{ path_id: string | null; text: string }> | null;
+  /** The debate's paths, in the person's order. Given: the notebook follows the dig as with `settles`, also for a path without. */
+  order?: readonly string[];
+  /** The texts of the examples the notebook holds so far, by their refs (`exampleSourcesOf`). */
+  exampleTexts?: ReturnType<typeof exampleSourcesOf>;
+}>;
+
+/**
+ * The notebook the answer is written from again after a dig (Ruling 22). A path that had no answer has one now, so the entry that said it had none
+ * goes, and the one that said it settled nothing. Every other entry keeps its ref, and the new ones are numbered after the highest, the removed ones
+ * counted, so a ref never names two things: whatever takes an entry away brings one. Its lines and its writing are those to come: none yet.
+ *
+ * TWO SHAPES, told by `settles`:
+ *  - absent, as stage 1 built it: the path's settled entries give way to its words now, an entry a text, with its items beside them, and what the dig
+ *    left open is added as an open gap;
+ *  - given: the notebook follows the path ITEM BY ITEM. Its items take the place of what it settled before, and its words are no entry any more: the
+ *    items say them, and the writer reads the words themselves in the path. Null (Ruling 95): the path's items stay, and what the dig settled is one
+ *    more settled entry.
+ *
+ * With `settles` or `order` also: the entry the dig was started from goes once the dig settled something (Ruling 68); the dig's own objections come in as
+ * a first debate's do (`objectionEntriesOf`), and the examples of its pages, found or lost (`exampleEntriesOf`), so a lost one whose page is now read
+ * whole goes; what two paths settled differently is looked for again (`conflictsAgain`); and what the dig left open comes last, once a text.
+ */
+export function notebookAfterDig(previous: Notebook, dig: DigForNotebook): Notebook {
+  const place = { path_id: dig.pathId, path: dig.path };
+  const from = { ...place, node_ids: [...dig.nodeIds] };
+  const words = said(dig.settled).map((text) => entryOf({ ...from, kind: "SETTLED", status: "SETTLED", text }));
+  const now = dig.settles === undefined ? [...words, ...itemEntriesOf(place, { items: dig.items ?? [], nothing_settled: null }, dig.nodeIds)]
+    : dig.settles === null ? words.filter((entry) => !settledTextsOn(previous, dig.pathId).includes(entry.text)) : itemEntriesOf(place, dig.settles, dig.nodeIds);
+  const open = said(dig.stillOpen === null ? [] : [dig.stillOpen]).map((text) => entryOf({ ...from, kind: "GAP", status: "OPEN", text }));
+  if (dig.settles === undefined && dig.order === undefined) return withPathEntries(previous, dig.pathId, [...now, ...open]);
+
+  const isDug = (entry: Pick<NotebookEntry, "path_id" | "text">): boolean => words.length > 0 && now.length > 0 && dig.dug !== undefined && dig.dug !== null
+    && entry.path_id === dig.dug.path_id && entry.text === dig.dug.text.trim();
+  const givesWay = (entry: NotebookEntry): boolean => now.length > 0 && entry.path_id === dig.pathId
+    && (entry.kind === "PATH_FAILED" || saysNothingSettled(entry) || (entry.kind === "SETTLED" && dig.settles !== null));
+  const staying = previous.entries.filter((entry) => !isDug(entry) && !givesWay(entry));
+
+  const settledNow = numberedAfter(highestRefOf(previous), now);
+  const answer = [...staying.filter((entry) => entry.path_id === dig.pathId), ...settledNow];
+  const known = new Set(staying.filter((entry) => entry.kind === "ATTACK").flatMap((entry) => entry.node_ids.slice(0, 1)).map((id) => id.toLowerCase()));
+  const pathIds = new Set([...staying, ...settledNow].flatMap((entry) => entry.path_id ?? []));
+  const objections = objectionEntriesOf(place, { pathId: dig.pathId, settles: dig.settles ?? null }, dig.objections ?? [], answer, pathIds)
+    .filter((entry) => !known.has(entry.node_ids[0]!.toLowerCase()));
+
+  const conflicts = staying.filter((entry) => entry.kind === "CONFLICT");
+  const order = [...new Set([...dig.order ?? [], ...previous.entries.flatMap((entry) => entry.path_id ?? [])])];
+  // With nothing new settled there is no other disagreement than before.
+  const again = now.length === 0 ? { kept: new Map(conflicts.map((entry) => [entry.ref, entry] as const)), added: [] }
+    : conflictsAgain(conflicts, [...staying, ...settledNow], order);
+
+  const listed = staying.filter((entry) => entry.kind === "EXAMPLE" && entry.page !== null);
+  const textOf = (entry: NotebookEntry): string | undefined => dig.exampleTexts?.get(entry.ref)?.quote;
+  const wasLost = (entry: NotebookEntry): boolean => entry.kind === "EXAMPLE" && entry.status === "SET_ASIDE" && entry.extract === undefined && textOf(entry) === undefined;
+  const examples = exampleEntriesOf((dig.packs ?? []).map(({ dig: run, pack, cited }) => ({ path: place, pack, dig: run, cited })),
+    new Map((dig.packs ?? []).flatMap(({ links }) => [...links])), { texts: listed.flatMap((entry) => textOf(entry) ?? []),
+      pages: listed.filter((entry) => !wasLost(entry)).map((entry) => entry.page!), lost: listed.filter(wasLost).map((entry) => entry.page!) });
+  const isReadNow = (entry: NotebookEntry): boolean => wasLost(entry) && examples.some((one) => one.extract !== undefined && isEntryPage(one.page!, entry.page!));
+
+  const stays = staying.flatMap((entry) => (entry.kind === "CONFLICT" ? again.kept.get(entry.ref) ?? [] : isReadNow(entry) ? [] : [entry]));
+  const isListed = (entry: NewEntry): boolean => stays.some((one) => one.kind === "GAP" && one.status !== "FOUND" && nameForm(one.text) === nameForm(entry.text));
+  return { v: 1, rests_on: [], written: null, entries: [...stays, ...settledNow, ...numberedAfter(highestRefOf({ ...previous, entries: [...previous.entries, ...settledNow] }),
+    [...objections, ...again.added.filter((entry) => !isDug(entry)), ...examples, ...open.filter((entry) => !isListed(entry))])] };
 }
 
 /** A path a dig added that has no answer: what such a path of the first debate has (`pathEntriesOf`), its question, its points kept. */
@@ -390,11 +499,13 @@ export function notebookWithFailedPath(previous: Notebook, path: Readonly<{ path
 /**
  * The notebook of a version just written, with what its writing says the dig left open: an open gap of the dug path, once a text, under the
  * next free ref. The answer's own lines and writing stay as they are: the next dig's writing reads this entry, this one named it itself.
+ * `byForm`: the notebook follows its digs item by item, so two texts are one as `notebookAfterDig` has it there (`nameForm`), not letter for letter.
  */
-export function notebookWithLeftOpen(written: Notebook, open: Readonly<{ pathId: string; text: string; nodeIds: readonly string[] }>): Notebook {
+export function notebookWithLeftOpen(written: Notebook, open: Readonly<{ pathId: string; text: string; nodeIds: readonly string[]; byForm?: boolean }>): Notebook {
   const text = open.text.trim();
   const ofPath = written.entries.filter((entry) => entry.path_id === open.pathId);
-  if (text === "" || ofPath.some((entry) => entry.kind === "GAP" && entry.text === text)) return written;
+  const formOf = open.byForm === true ? nameForm : (one: string): string => one;
+  if (text === "" || ofPath.some((entry) => entry.kind === "GAP" && formOf(entry.text) === formOf(text))) return written;
   return { ...written, entries: [...written.entries, ...numberedAfter(highestRefOf(written), [entryOf({ kind: "GAP", status: "OPEN", path_id: open.pathId,
     path: ofPath.find((entry) => entry.path !== null)?.path ?? null, text, node_ids: [...open.nodeIds] })])] };
 }

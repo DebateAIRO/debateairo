@@ -22,7 +22,7 @@ import { endsThisCopy } from "./engine-judging.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { closingRandomBytes } from "./investigation-close.js";
 import { dossierFieldsWith, dossierRefsOf, investigationReportGuard, type Dossier, type DossierInput } from "./investigation-dossier.js";
-import { examplePageIdsOf, exampleSourcesOf, notebookOf, withExamplesNotRead, type PageLinks } from "./notebook.js";
+import { examplePageIdsOf, exampleSourcesOf, notebookOf, packOfExample, withExamplesNotRead, type DigPack, type PageLinks } from "./notebook.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsDossierInput, refToNodeOf, type PathsDossierPath, type PathsMainAnswerInput } from "./paths-main-answer.js";
 import { passageRecordedPacket } from "./passage-record.js";
 import { END_GAME_CONTRACT, notebookHashOf, type EndGameNow, type ReplayBook } from "./run-replay.js";
@@ -246,8 +246,8 @@ export const materialField = (name: string, content: string): FramedMaterialFiel
 const bytesOf = (text: string): number => Buffer.byteLength(JSON.stringify(text), "utf8");
 export const said = (...texts: readonly (string | null | undefined)[]): string[] => texts.filter((text): text is string => typeof text === "string" && text.trim() !== "");
 
-/** An example as `pages` may hold it: the page and the text to keep whole, and whether the debate cites it, or a path of it cites that page. */
-export type EndGameExample = Readonly<{ pathId: string; pageId: string; quote: string; cited: boolean }>;
+/** An example as `pages` may hold it: the page and the text to keep whole, and whether the debate cites it, or a path of it cites that page. `dig`: the pack of a dig that read it. */
+export type EndGameExample = Readonly<{ pathId: string; pageId: string; quote: string; cited: boolean; dig?: DigPack }>;
 /** How much of the pages goes: every text a pack shows and every example; the examples alone; the examples a path cites. */
 type PageTexts = "ALL" | "EXAMPLES" | "CITED_EXAMPLES";
 
@@ -261,27 +261,31 @@ function citesPage(path: Pick<PathsDossierPath, "sources">, page: WebPackPage, p
 
 /**
  * The pages, under the path whose pack holds them, each page one ref `W<n>` numbered from `firstRef`: what a pack shows within the packs'
- * shared size, and every example whole, also one that size left out. Null when no path kept a pack.
+ * shared size, and every example whole, also one that size left out. Of a dig's packs the examples alone, after its path's own pages: they take no
+ * room from the first debate's, and what else a dig quotes stands beside its points. Null when no path kept a pack and no dig an example.
  */
 function pagesOf(input: Readonly<{ paths: readonly Readonly<{ pathId: string }>[]; packs: DebateWebPacks | null; pathRefOf: ReadonlyMap<string, string>;
   firstRef: number; examples: readonly EndGameExample[]; texts: PageTexts }>)
   : Readonly<{ json: string; sources: ReadonlyMap<string, AnswerSourceRef>; textsOf: ReadonlyMap<string, readonly string[]> }> | null {
-  const kept = input.paths.flatMap((path): { ref: string; pathId: string; pack: WebPack }[] => {
+  const kept = input.paths.flatMap((path): { ref: string; pathId: string; pack: WebPack; dig?: DigPack }[] => {
     const pack = input.packs?.packOf(path.pathId);
     const ref = input.pathRefOf.get(path.pathId);
-    return pack === undefined || ref === undefined ? [] : [{ ref, pathId: path.pathId, pack }];
+    if (ref === undefined) return [];
+    const digs = new Set(input.examples.flatMap((example) => (example.dig !== undefined && example.pathId === path.pathId ? [example.dig] : [])));
+    return [...(pack === undefined ? [] : [{ ref, pathId: path.pathId, pack }]), ...[...digs].map((dig) => ({ ref, pathId: path.pathId, pack: dig.pack, dig }))];
   });
   if (kept.length === 0) return null;
   const refOfPage = new Map<string, string>();
   const sources = new Map<string, AnswerSourceRef>();
   const textsOf = new Map<string, readonly string[]>();
   // A pack that shows nothing takes no share; its page stands here only when an example of it is handed on whole.
-  const shownOf = new Map(webPacksShown(kept).map(({ read, shown }) => [read.pathId, shown] as const));
-  const entries = kept.flatMap(({ ref: pathRef, pathId, pack }) => {
-    const shown = shownOf.get(pathId) ?? { pages: [], extracts: [] };
+  const shownOf = new Map(webPacksShown(kept.filter(({ dig }) => dig === undefined)).map(({ read, shown }) => [read.pack, shown] as const));
+  const entries: { path: string; pages: unknown[] }[] = [];
+  for (const { ref: pathRef, pathId, pack, dig } of kept) {
+    const shown = shownOf.get(pack) ?? { pages: [], extracts: [] };
     const shownPages = new Set(shown.pages.map((page) => page.page));
     const shownExtracts = new Set(shown.extracts.map((extract) => extract.id));
-    const examples = input.examples.filter((example) => example.pathId === pathId);
+    const examples = input.examples.filter((example) => example.pathId === pathId && example.dig === dig);
     const pages = pack.pages.flatMap((page) => {
       const whole = examples.filter((example) => example.pageId === page.pageId);
       if (!shownPages.has(page.rank) && whole.length === 0) return [];
@@ -293,12 +297,15 @@ function pagesOf(input: Readonly<{ paths: readonly Readonly<{ pathId: string }>[
       }).map((extract) => extract.quote);
       const ref = refOfPage.get(page.pageId) ?? `W${String(input.firstRef + refOfPage.size)}`;
       refOfPage.set(page.pageId, ref);
-      sources.set(ref, Object.freeze({ pageId: page.pageId, title: page.title, site: page.site, link: null }));
+      sources.set(ref, Object.freeze({ pageId: page.pageId, title: page.title, site: page.site, link: dig?.links.get(page.pageId) ?? null }));
       textsOf.set(ref, [...new Set([...textsOf.get(ref) ?? said(page.title), ...extracts])]);
       return [{ ref, title: page.title, site: page.site, date: page.date, ...(extracts.length === 0 ? {} : { extracts }) }];
     });
-    return pages.length === 0 && !shownOf.has(pathId) ? [] : [{ path: pathRef, pages }];
-  });
+    if (pages.length === 0 && !shownOf.has(pack)) continue;
+    const before = entries.at(-1);
+    if (before?.path === pathRef) before.pages.push(...pages);
+    else entries.push({ path: pathRef, pages });
+  }
   return entries.length === 0 ? null : Object.freeze({ json: JSON.stringify(entries), sources, textsOf });
 }
 
@@ -375,15 +382,17 @@ function textsOfRefs(input: EndGameRunInput, notebook: Notebook, exampleTexts: (
 }
 
 /** The notebook's examples whose text the packs hold: the page of each, and whether it is used: a saved point cites it (its entry is no leftover), or a path cites its page. */
-export function endGameExamplesOf(notebook: Notebook, packs: DebateWebPacks | null, linkOf: PageLinks, paths: readonly Pick<PathsDossierPath, "sources">[])
+export function endGameExamplesOf(notebook: Notebook, packs: DebateWebPacks | null, linkOf: PageLinks, paths: readonly Pick<PathsDossierPath, "sources">[], digPacks: readonly DigPack[] = [])
   : Readonly<{ sourceOf: ReturnType<typeof exampleSourcesOf>; examples: readonly EndGameExample[] }> {
-  const sourceOf = exampleSourcesOf(notebook, packs, linkOf);
+  const sourceOf = exampleSourcesOf(notebook, packs, linkOf, digPacks);
   return Object.freeze({ sourceOf, examples: notebook.entries.flatMap((entry): EndGameExample[] => {
     const source = sourceOf.get(entry.ref);
-    const pack = entry.path_id === null ? undefined : packs?.packOf(entry.path_id);
+    const pack = entry.path_id === null ? undefined : entry.extract === undefined ? packs?.packOf(entry.path_id) : packOfExample(entry.extract, packs, digPacks);
+    const dig = digPacks.find((one) => one.pack === pack);
     const page = pack?.pages.find((candidate) => candidate.pageId === source?.pageId);
     return source === undefined || pack === undefined || page === undefined ? []
-      : [{ pathId: entry.path_id!, ...source, cited: (entry.extract !== undefined && entry.leftover !== "UNUSED_EXAMPLE") || paths.some((path) => citesPage(path, page, pack)) }];
+      : [{ pathId: entry.path_id!, ...source, cited: (entry.extract !== undefined && entry.leftover !== "UNUSED_EXAMPLE") || paths.some((path) => citesPage(path, page, pack)),
+        ...(dig === undefined ? {} : { dig }) }];
   }) });
 }
 

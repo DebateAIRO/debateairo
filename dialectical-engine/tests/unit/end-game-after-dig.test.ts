@@ -1,11 +1,11 @@
 // tests/unit/end-game-after-dig.test.ts
 // The end game, stage 1, Task 11 (design 2026-12-22): A DIG WRITES THE WHOLE ANSWER AGAIN. The calls it makes and what each reads; the notebook
 // it is written from; what the version stores and what it reads back as; what a second copy buys; and what the person has when the version
-// cannot be written. The instructions are the sealed ones, the AIs are stand-ins. Data made up.
+// cannot be written. Stage 2, Task 33b: the notebook follows its digs item by item. The instructions are the sealed ones, the AIs are stand-ins. Data made up.
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
-  EndGameSchema, NotebookSchema, endGamePlainTexts, type CorrectedEndGame, type EndGame, type Notebook, type NotebookEntry, type PathId
+  EndGameSchema, NotebookSchema, PathSettlesSchema, endGamePlainTexts, type CorrectedEndGame, type EndGame, type Notebook, type NotebookEntry, type PathId, type PathSettles
 } from "@debateai/contract";
 import type { EndGameParts, MainAnswerUpdateRead, MainAnswerUpdateRecord, WebSealed } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
@@ -15,7 +15,7 @@ import {
   END_GAME_REPAIR_AFTER_DIG_PROMPT_CONTRACT, END_GAME_REPAIR_AFTER_DIG_V2_PROMPT_CONTRACT, END_GAME_WRITE_AFTER_DIG_PROMPT_CONTRACT,
   END_GAME_WRITE_AFTER_DIG_V2_PROMPT_CONTRACT, answerUpdateCallSiteKey, answerUpdateCallSiteRole, endGameText
 } from "@debateai/story";
-import { END_GAME_AFTER_DIG_ORDINARY, notebookOfDig, endGameAfterDigCallSiteKey } from "../../apps/runner/src/end-game-after-dig.js";
+import { END_GAME_AFTER_DIG_ORDINARY, notebookOfDig, endGameAfterDigCallSiteKey, writeEndGameAfterDig, type PathDigFinds } from "../../apps/runner/src/end-game-after-dig.js";
 import type { EndGameBasis } from "../../apps/runner/src/investigation-close.js";
 import type { DossierDig, DossierInput, DossierPath } from "../../apps/runner/src/investigation-dossier.js";
 import {
@@ -544,6 +544,171 @@ describe("the notebook a dig's version is written from", () => {
     expect(tree.recorded).toMatchObject([{ outcome: "FAILED", failureCode: "MAIN_ANSWER_INPUT_EMPTY", content: null }]);
     expect(tree.logged.some((said) => said.includes("DIG_RESULT_NEEDS_A_PERSON"))).toBe(true);
     expect(tree.parts).toEqual([]);
+  });
+});
+
+/* ----------------------------------------------------------------- item by item (stage 2, Task 33b) */
+
+describe("the notebook a dig's version is written from, once the digs' finds are read", () => {
+  const LATER_DIG = "77777777-7777-4777-8777-777777777777";
+  const settles = (items: readonly (string | Partial<PathSettles["items"][number]>)[], over: Partial<PathSettles> = {}): PathSettles => PathSettlesSchema.parse({ not_taken: [], nothing_settled: null, ...over,
+    items: items.map((one) => ({ item: "", rests_on: [], disputed: false, other: null, ...(typeof one === "string" ? { item: one } : one) })) });
+  const RECIPE = `Boats: 5 an hour, 80 people a boat, 23 the last. ${"The harbour office wrote it down. ".repeat(40)}`;
+  /** A pack the dig read: one page with an example it kept, or, `null`, one it found and could not keep. */
+  const digPack = (quote: string | null = RECIPE, dig = DIG): PathDigFinds["packs"][number] => ({ dig, links: new Map([["page-9", "https://harbour.example/five"]]), cited: new Set(),
+    pack: { pathRef: "b3", pages: [{ pageId: "page-9", rank: 1, title: "Five boats", site: "harbour.example", date: null, readDepth: "whole", ...(quote === null ? { exampleLost: true as const } : {}) }],
+      extracts: quote === null ? [] : [{ label: "S3-1", pageId: "page-9", quote, example: true }] } });
+  const finds = (over: Partial<PathDigFinds> = {}): PathDigFinds => ({ runId: DIG, settles: settles(["Boats: 5 an hour"]), settled: "Five boats an hour carry the morning.", packs: [], dug: null, ...over });
+  /** The debate's own two paths, both dug by now. */
+  const OWN: readonly DossierPath[] = PATHS.map(({ added: _added, ...path }) => path);
+  const BUSES: DossierPath = { ...OWN[1]!, current: { line: "Buses: 9 an hour now.", summary: null, fate: "HELD_UP" } };
+  const after = (digs: Readonly<Record<string, PathDigFinds>>, over: Partial<Parameters<typeof notebookOfDig>[0]> = {}): Notebook => notebookOfDig({ runId: DIG, input: treeInput(OWN), basis: basisOf(), positionRef: "b1",
+    thisDig: { addsPath: false, dug: null }, digs: new Map(Object.entries(digs)), packs: PACKS, ...over })!;
+  const on = (notebook: Notebook, pathId: string) => notebook.entries.filter((one) => one.path_id === pathId).map((one) => [one.ref, one.kind, one.text]);
+  const texts = (notebook: Notebook, pathId: string) => on(notebook, pathId).filter(([, kind]) => kind !== "EXAMPLE").map(([, , text]) => text);
+
+  it("holds the dug path's items and not its words; without the finds, its words as before", () => {
+    expect(texts(after({ b1: finds() }), "b1")).toEqual(["Boats: 5 an hour"]);
+    expect(texts(notebookOfDig({ runId: DIG, input: treeInput(OWN), basis: basisOf(), positionRef: "b1", thisDig: { addsPath: false, dug: null } })!, "b1")).toEqual([NOW.line, NOW.summary]);
+    // A dug path nobody read finds of keeps its words too: a dig on a public page.
+    expect(texts(after({}), "b1")).toEqual([NOW.line, NOW.summary]);
+  });
+
+  it("a path whose items it holds is not taken in twice at a dig on another path, however often; one whose version was never written is", () => {
+    const first = after({ b1: finds() });
+    const digs = { b1: finds(), b2: finds({ runId: LATER_DIG, settles: settles(["Buses: 9 an hour"]) }) };
+    const second = after(digs, { runId: LATER_DIG, positionRef: "b2", input: treeInput([OWN[0]!, BUSES]), basis: basisOf({ notebook: first }) });
+    expect(on(second, "b1")).toEqual(on(first, "b1"));
+    expect(texts(second, "b2")).toEqual(["Buses: 9 an hour"]);
+    // The version of the dig on b1 was never written: the notebook is the one before it, and its items come in now.
+    const missed = after(digs, { runId: LATER_DIG, positionRef: "b2", input: treeInput([OWN[0]!, BUSES]) });
+    expect(texts(missed, "b1")).toEqual(["Boats: 5 an hour"]);
+    // The same words, and the judges now dispute one: that is news as well.
+    const disputed = { ...digs, b1: finds({ settles: settles([{ item: "Boats: 5 an hour", disputed: true, other: "4 an hour" }]) }) };
+    expect(after(disputed, { runId: LATER_DIG, positionRef: "b2", input: treeInput([OWN[0]!, BUSES]), basis: basisOf({ notebook: first }) }).entries.filter((one) => one.path_id === "b1")).toMatchObject([{ status: "OPEN", other: "4 an hour" }]);
+  });
+
+  it("a dig whose text has no items keeps the path's items and adds what it settled, once: not again at the second and the third dig after it (Ruling 131)", () => {
+    const digs = { b1: finds({ settles: null }), b2: finds({ runId: LATER_DIG, settles: settles(["Buses: 9 an hour"]) }) };
+    const books = [after({ b1: digs.b1 })];
+    expect(texts(books[0]!, "b1")).toEqual(["Boats: 4 an hour", "Five boats an hour carry the morning."]);
+    for (const _ of [2, 3]) books.push(after(digs, { runId: LATER_DIG, positionRef: "b2", input: treeInput([OWN[0]!, BUSES]), basis: basisOf({ notebook: books.at(-1)! }) }));
+    for (const book of books) expect(on(book, "b1")).toEqual(on(books[0]!, "b1"));
+    // Neither in items nor in a text: the path's old items stand, and it is not missing at any later dig.
+    const silent = after({ b1: finds({ settles: null, settled: null }) });
+    expect(silent.entries).toEqual(BOOK.entries);
+  });
+
+  it("a path that had no answer and has one now, in words alone, is given those words: nothing says any more that it has none", () => {
+    const failed: Notebook = { ...BOOK, entries: BOOK.entries.map((one) => (one.ref === "N2" ? { ...one, kind: "PATH_FAILED" as const, status: "NOT_ARGUED" as const } : one)) };
+    expect(on(after({ b1: finds({ settles: null, settled: null }) }, { basis: basisOf({ notebook: failed }) }), "b1").map(([, kind, text]) => [kind, text])).toEqual([["SETTLED", NOW.line], ["SETTLED", NOW.summary]]);
+  });
+
+  it("a path a dig added keeps its words, whatever stands for it in the finds; of the dig's paths without an answer each is said once", () => {
+    const paths: readonly DossierPath[] = [{ ...OWN[0]!, current: null }, OWN[1]!, { ...PATHS[0]!, ref: `b1@${DIG}`, storyLine: NOW.line, added: added(DIG, "b1") },
+      { ...secondPath!, ref: `b2@${DIG}`, storyLine: "Would b2 help?", storyFate: "SET_ASIDE", sources: [], current: null, stored: { pathId: null, trust: null, ownWords: [], view: null } as never, added: added(DIG, "b2") }];
+    const book = after({ [`b1@${DIG}`]: finds({ packs: [digPack()] }) }, { input: treeInput(paths), positionRef: `b1@${DIG}`, thisDig: { addsPath: true, dug: null } });
+    expect(texts(book, `b1@${DIG}`)).toEqual([NOW.line, NOW.summary]);
+    expect(book.entries.filter((one) => one.kind === "PATH_FAILED").map((one) => one.path_id)).toEqual([`b2@${DIG}`]);
+    expect(book.entries.filter((one) => one.extract?.dig === DIG)).toMatchObject([{ path_id: `b1@${DIG}`, text: "Five boats" }]);
+  });
+
+  /** One whole writing over `book`: what its writer read, what is stored, and the calls it made. */
+  async function writing(digs: Readonly<Record<string, PathDigFinds>> | null, over: Readonly<{ book?: Notebook; runId?: string; positionRef?: string; paths?: readonly DossierPath[] }> = {}) {
+    const tree = treeOf();
+    const [writer, checker] = tree.settings.roles.backupCandidates!;
+    const common = { runId: over.runId ?? DIG, input: treeInput(over.paths ?? OWN), basis: basisOf(over.book === undefined ? {} : { notebook: over.book }), positionRef: over.positionRef ?? "b1",
+      thisDig: { addsPath: false, dug: null }, ...(digs === null ? {} : { digs: new Map(Object.entries(digs)) }), packs: PACKS };
+    const from = notebookOfDig(common)!;
+    const settled = from.entries.filter((one) => one.kind === "SETTLED" && one.path_id === common.positionRef);
+    const reply = written({ parts: [{ heading: null, lines: settled.map((one) => ({ text: one.text, state: "settled", other: null, why: null, rests_on: [one.ref] })) }],
+      entries: from.entries.map((one) => ({ entry: one.ref, used: true, why: null })) });
+    const calls: ProviderCallRequest[] = [];
+    const after = await writeEndGameAfterDig({ ...common, subjectItemId: "subject", contractHash: "contract", free: false, pageLinkOf: async () => PAGE.link, writer: writer!, checker: checker!,
+      writerBackups: { candidates: [], makers: [] }, checkerBackups: { candidates: [], makers: [] }, tokenCount: undefined, book: null, log: () => undefined,
+      send: async (_maker, request) => {
+        const content = JSON.stringify(request.callSiteKey.includes("CHECK") ? NO_GAP : reply);
+        calls.push(request);
+        expect(request.classifyContent!(content, { finishReason: "stop" }).parseStatus).toBe("PARSED");
+        return { rawArtifactRef: `raw:${request.callSiteKey}`, ledgerEntryRef: "ledger", content, provider: "openai-compatible-http", model: "m", maker: "x", modelVersion: "1" };
+      } });
+    if (after.kind !== "WRITTEN") throw new Error(`test: ${after.kind}`);
+    const fields = fieldsOf(calls[0]!);
+    return { after, keys: calls.map((call) => call.callSiteKey), pages: fields.get("pages") ?? "", told: fields.get("notebook")!, bytes: Buffer.byteLength(JSON.stringify(calls[0]!.packet.messages)) };
+  }
+  const onExamples = (notebook: Notebook) => notebook.entries.filter((one) => one.kind === "EXAMPLE").map((one) => [one.text, one.status]);
+
+  it("an example the dig found reaches the writer whole, after that dig and after a later one on another path, under the path's own name and beside the first debate's", async () => {
+    const own = await writing({ b1: finds({ packs: [digPack()] }) });
+    for (const text of [JSON.stringify(RECIPE).slice(1, -1), "Cook the caramel to 174 degrees"]) expect(own.pages).toContain(text);
+    expect(onExamples(own.after.notebook)).toEqual([["A harbour that did it.", "FOUND"], ["Five boats", "FOUND"]]);
+    expect(own.after.endGame.builds_on).toContainEqual({ title: "Five boats", site: "harbour.example", link: "https://harbour.example/five" });
+    const later = await writing({ b1: finds({ packs: [digPack()] }), b2: finds({ runId: LATER_DIG, settles: settles(["Buses: 9 an hour"]) }) },
+      { book: own.after.notebook, runId: LATER_DIG, positionRef: "b2", paths: [OWN[0]!, BUSES] });
+    expect(later.pages).toContain(JSON.stringify(RECIPE).slice(1, -1));
+    expect(onExamples(later.after.notebook)).toEqual(onExamples(own.after.notebook));
+    // Its pages gone since: the example is said not to be read in full.
+    const gone = await writing({ b1: finds(), b2: finds({ runId: LATER_DIG, settles: settles(["Buses: 9 an hour"]) }) }, { book: own.after.notebook, runId: LATER_DIG, positionRef: "b2", paths: [OWN[0]!, BUSES] });
+    expect(onExamples(gone.after.notebook)).toEqual([["A harbour that did it.", "FOUND"], ["Five boats", "SET_ASIDE"]]);
+  });
+
+  it("an example the dig found and could not keep is said not to be read in full, and never comes back as found at a later dig", async () => {
+    const own = await writing({ b1: finds({ packs: [digPack(null)] }) });
+    expect(onExamples(own.after.notebook)).toEqual([["A harbour that did it.", "FOUND"], ["Five boats", "SET_ASIDE"]]);
+    expect(own.after.endGame.set_aside).toContainEqual(expect.objectContaining({ what: "Five boats", reason: "NOT_READ_IN_FULL" }));
+    const later = await writing({ b1: finds({ packs: [digPack(null)] }), b2: finds({ runId: LATER_DIG, settles: settles(["Buses: 9 an hour"]) }) },
+      { book: own.after.notebook, runId: LATER_DIG, positionRef: "b2", paths: [OWN[0]!, BUSES] });
+    expect(onExamples(later.after.notebook)).toEqual(onExamples(own.after.notebook));
+    expect(later.pages).not.toContain("Five boats");
+  });
+
+  it("on a debate that holds a lost example and an argued disagreement: a dig that settles the same amount takes the disagreement away, any other leaves both as they were", async () => {
+    const both: Notebook = NotebookSchema.parse({ ...BOOK, entries: [...BOOK.entries, entry("N6", "SETTLED", "SETTLED", "Tickets: 3 euros", { path_id: "b1", path: "The timetable" }),
+      entry("N7", "SETTLED", "SETTLED", "Tickets: 4 euros", { path_id: "b2", path: "Buses instead" }),
+      entry("N8", "CONFLICT", "ARGUED", "\u2068The timetable — Tickets: 3 euros\u2069 / \u2068Buses instead — Tickets: 4 euros\u2069", { leftover: "CONFLICT", about: ["N6", "N7"], argument: "Three is too few.", reply: "Four pays the crew." }),
+      entry("N9", "EXAMPLE", "SET_ASIDE", "A lost page", { path_id: "b1", path: "The timetable", page: { title: "A lost page", site: "lost.example", link: null } })] });
+    const left = await writing({ b1: finds({ settles: settles(["Boats: 5 an hour", "Tickets: 3 euros"]) }) }, { book: both });
+    expect(left.after.notebook.entries.find((one) => one.ref === "N8")).toMatchObject({ status: "ARGUED", argument: "Three is too few.", reply: "Four pays the crew.", about: [expect.stringMatching(/^N1\d$/u), "N7"] });
+    expect(left.told).toContain("Three is too few.");
+    const closed = await writing({ b1: finds({ settles: settles(["Boats: 5 an hour", "Tickets: 4 euros"]) }) }, { book: both });
+    expect(closed.after.notebook.entries.filter((one) => one.kind === "CONFLICT")).toEqual([]);
+    expect(closed.told).not.toContain("Three is too few.");
+    for (const { after: { notebook } } of [left, closed]) expect(notebook.entries.find((one) => one.ref === "N9")).toEqual(both.entries.at(-1));
+  });
+
+  it("without the finds, the notebook and the packet are letter for letter those of the release before, on every kind of notebook stored so far", async () => {
+    const [bare, items] = [{ rests_on: [], disputed: false, other: null }, (text: string) => [{ item: text, rests_on: ["p-9"], disputed: true, other: "7 an hour" }]];
+    const dug = readyDig({ runId: DIG, positionRef: "b1", result: { result: "NARROWED", basis: "REASONING", stillOpen: { text: " Whether five boats fit the quay.", would_settle: "A measure." } } as never });
+    const stageTwo: Notebook = NotebookSchema.parse({ ...BOOK, entries: [...BOOK.entries, entry("N6", "SETTLED", "SETTLED", "Boats: 6 an hour", { path_id: "b2", path: "Buses instead" }),
+      entry("N7", "CONFLICT", "ARGUED", "Boats: 4 an hour / Boats: 6 an hour", { leftover: "CONFLICT", about: ["N2", "N6"], argument: "A", reply: "B" }),
+      entry("N8", "EXAMPLE", "SET_ASIDE", "A lost page", { path_id: "b1", path: "The timetable", page: { title: "A lost page", site: "lost.example", link: null } }),
+      entry("N9", "GAP", "OPEN", "Whether five boats fit the quay", { path_id: "b1", path: "The timetable" }),
+      entry("N10", "PATH_FAILED", "NOT_ARGUED", "Would trams help?", { path_id: "b3", path: "Would trams help?", leftover: "MISSING_PART" })] });
+    const trees: readonly DossierInput[] = [treeInput(OWN), treeInput(PATHS, [dug]), treeInput([{ ...OWN[0]!, current: { ...NOW, items: items("Boats: 5 an hour") } }, { ...BUSES, current: { ...BUSES.current!, items: [{ ...bare, item: "Buses: 9 an hour" }] } }], [dug]),
+      treeInput([{ ...PATHS[0]!, added: added(DIG, "b1", { alsoSettled: ["Two piers hold.", " "] }) }, BUSES], [dug])];
+    const books = [BOOK, stageTwo].flatMap((notebook) => trees.map((input) => notebookOfDig({ runId: DIG, input, basis: basisOf({ notebook }), positionRef: "b1", thisDig: { addsPath: false, dug: null } })));
+    expect(createHash("sha256").update(JSON.stringify(books)).digest("hex")).toBe("b218acdbd7850ce640141001cb9d16a6afa3b21243b7b254509ca78dd8b6c36d");
+    const told = await Promise.all([undefined, stageTwo].map(async (book) => { const { pages, told: notebook, after: { notebook: stored } } = await writing(null, book === undefined ? {} : { book }); return [pages, notebook, stored]; }));
+    expect(createHash("sha256").update(JSON.stringify(told)).digest("hex")).toBe("8780ab7cb7941e877def5580b454e5e0d0594343141966980e02486cd334e843");
+  });
+
+  it("asks no AI once more for it: the same calls as without the finds; the packet grows by the example and its line, no more", async () => {
+    const [before, now] = [await writing(null), await writing({ b1: finds({ packs: [digPack()] }) })];
+    expect(now.keys).toEqual(before.keys);
+    const grown = now.bytes - before.bytes;
+    expect(grown).toBeGreaterThan(RECIPE.length);
+    expect(grown).toBeLessThan(RECIPE.length + 1_000);
+  });
+
+  it("a notebook the first part of stage 2 wrote reads on after a dig: a refused objection keeps its older form, whichever path is dug", async () => {
+    const refused = entry("N6", "ATTACK", "ARGUED", "Boats at night would pay.", { path_id: "b1", path: "The timetable", attack: "ANSWERED", what: "Night boats", reason: "Nobody rides at night.", node_ids: ["n-6", "n-7"] });
+    const older: Notebook = NotebookSchema.parse({ ...BOOK, entries: [...BOOK.entries, refused] });
+    for (const [positionRef, paths] of [["b1", OWN], ["b2", [OWN[0]!, BUSES]]] as const) {
+      const { after: { notebook, endGame } } = await writing({ [positionRef]: finds() }, { book: older, positionRef, paths });
+      expect(notebook.entries.find((one) => one.ref === "N6")).toEqual(refused);
+      expect(endGame.open.map((one) => one.text)).not.toContain("Boats at night would pay.");
+      expect(NotebookSchema.parse(notebook)).toEqual(notebook);
+    }
   });
 });
 
