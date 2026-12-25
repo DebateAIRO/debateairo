@@ -56,6 +56,10 @@ describe("what a path of a public page settles before a dig", () => {
     const { endGame } = finishEndGame({ draft: { title: "Panettone", parts: [{ heading: null, lines: [{ text: "Bake it.", state: "NOT_ARGUED", other: null, why: null, rests_on: [] }] }], choices: [], entries: [],
       would_change: [], would_change_refused: [], why_this_version: "It holds up.", stands_against: "", what_next: "Bake it once.", checking_changed: null }, notebook: book, standing: [], askedFor: "A recipe", harm: false, buildsOn: null,
       textsOfRef: new Map(), alwaysArgued: [] });
+    // That list, by hand: were it built wrong, the page's notebook, which is made from it, would agree with it all the same.
+    expect(endGame.open.map((held) => [held.text, held.mark, held.dig?.path_id])).toEqual([["Butter: 180 g", "SETTLED_LEFT_OUT", undefined], ["Less butter.", "SETTLED_LEFT_OUT", undefined],
+      ["The rise is short.", "NOT_CHECKED", "b2"], ["Use 7 eggs.", "NOT_CHECKED", "b1"], ["Butter: 200 g", "SETTLED_LEFT_OUT", undefined],
+      ["\u2068The dough — Butter: 180 g\u2069 / \u2068The oven — Butter: 200 g\u2069 (CHANGE)", "STILL_OPEN", null], ["A home panettone", "FOUND_LEFT_OUT", "b1"], ["How is it stored?", "NOT_CHECKED", null]]);
     const page = { question: "Which panettone?", answer: {}, branches: { paths: [{ path_id: "b1", title: "The dough" }, { path_id: "b2", title: "The oven" }] } } as unknown as PublicDebate;
     const shown = publicNotebookOf(page, endGame, { b1: settledTextOf(one), b2: settledTextOf(two) }, { b1: settledItemsOf(one), b2: settledItemsOf(two) });
     expect(NotebookSchema.parse(shown)).toEqual(shown);
