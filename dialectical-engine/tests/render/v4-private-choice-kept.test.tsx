@@ -4,7 +4,7 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnswerSchema, ContractHttpError, type Answer, type AnswerBranch, type AnswerBranches, type AskParent } from "@debateai/contract";
 import { resetDigBoxIds } from "../../apps/ui/lib/v4/beforeStartId.js";
-import { digKeptLeaves, resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
+import { digKeptLeaves, openDigKept, resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
 import { DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { resetTabKept, TAB_KEPT_ITEM, tabKeptReady } from "../../apps/ui/lib/v4/tabKept.js";
 import type { V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
@@ -282,6 +282,67 @@ describe("the page is loaded again", () => {
     await mount({ reload: true });
     await advance(400);
     expect(named()).toBe(false);
+  });
+
+  /** The page is loaded anew at `address` while the server is slow to say who is signed in; the answer returned lets it say so. */
+  async function slowly(address: string, more: Readonly<{ privateCopyOn?: boolean }> = {}): Promise<() => Promise<void>> {
+    await act(async () => { digKeptLeaves(); });
+    await gone();
+    window.history.replaceState(null, "", address);
+    let answer = (): void => undefined;
+    site.holdSession = new Promise((resolve) => { answer = resolve; });
+    await mountMap(1600, runId, null, "background", null, undefined, { privateCopyOn: true, goTo, reload: true, ...more });
+    return async () => {
+      answer();
+      site.holdSession = null;
+      await settle();
+      await advance(400);
+    };
+  }
+
+  it("an older step of the history, and a server slower than the page waits: the card does not come back before its box can", async () => {
+    await open();
+    await tick(NAMED);
+    const before = window.location.href;
+    await click(keepBoxes()[0]!);
+    const answers = await slowly(before);
+    await advance(6_000);
+    expect([named(), kept()]).toStrictEqual([false, []]);
+    await answers();
+    expect([named(), kept()]).toStrictEqual([true, [true]]);
+  });
+
+  it.each([["the same person", "maria"], ["another person", "ion"]] as const)("without the choice, a slow server, and %s: the ticks come back when it has answered", async (_name, who) => {
+    await open();
+    await tick(NAMED);
+    site.who = who;
+    const answers = await slowly(window.location.href);
+    await advance(6_000);
+    expect(named()).toBe(false);
+    await answers();
+    expect([named(), kept()]).toStrictEqual([true, [false]]);
+  });
+
+  it("without private copies the ticks of the address are there at once, however slow the server is", async () => {
+    await open();
+    await tick(NAMED);
+    const answers = await slowly(window.location.href, { privateCopyOn: false });
+    expect([named(), kept()]).toStrictEqual([true, []]);
+    await answers();
+    expect([named(), kept()]).toStrictEqual([true, []]);
+  });
+
+  it("a path's box is still ticked after many other dig boxes were opened in the tab", async () => {
+    await open();
+    await openPath(2);
+    await click(inPanel()!);
+    for (let n = 0; n < 14; n += 1) {
+      await advance(1_000);
+      openDigKept(`other|${String(n)}`);
+    }
+    await reload();
+    await openPath(2);
+    expect(inPanel()!.checked).toBe(true);
   });
 
   it("without the choice, an address alone still brings its ticks back", async () => {

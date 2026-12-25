@@ -196,6 +196,7 @@ import { PublicReportHidItContext, V4ReportHidIt } from "@/components/v4/V4Publi
 import { usePicksUndo } from "@/lib/v4/usePicksUndo";
 import { useAddressPicks, useQuestionAddress } from "@/lib/v4/useQuestionAddress";
 import { digsTheDraft, privateChoiceMade, privateDigWaits, privatePlaceOf, usePrivatePlaces, withPrivateChoice } from "@/lib/v4/digPrivate";
+import { useTabRead } from "@/lib/v4/tabKept";
 import { useSheetFocusReturn } from "@/lib/v4/useSheetFocusReturn";
 
 /*
@@ -1058,8 +1059,10 @@ function V4Debate({
     ready: servedMap !== null,
     putBack: (data) => wordsKept.keep(data as readonly DigTypedWords[])
   });
-  const digsKeptHere = useDigKeptVersion() !== null;
-  const addressTicksAllowed = useMemo(() => (!digsKeptHere ? null : () => servedRunId === null || !privateChoiceMade(servedRunId)), [digsKeptHere, servedRunId]);
+  // With private copies, the ticks an address names wait until the page knows of a choice to keep digs private, however slow that is.
+  const [digsKeptHere, tabRead] = [useDigKeptVersion() !== null, useTabRead()];
+  const choiceKnown = !privateCopyOn || (digsKeptHere && tabRead);
+  const addressTicksAllowed = useMemo(() => (!choiceKnown ? null : () => servedRunId === null || !privateChoiceMade(servedRunId)), [choiceKnown, servedRunId]);
   const addressPicks = useAddressPicks({ map: servedMap, canDig, draft, commit: commitDraft, allowed: addressTicksAllowed });
   const picksUndo = usePicksUndo({ draft, current: draftRef, commit: commitDraft });
   const { clear: clearPicks, dismiss: dismissPicksUndo } = picksUndo;

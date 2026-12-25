@@ -17,6 +17,12 @@ import { boxesKeptInTab, joinBoxesWith, keepBoxesInTab, tabKeepsAnything, tabKep
 /** The boxes kept at once, the newest; and the most characters they take (a browser gives a tab's storage a bound of its own). */
 const KEPT_MAX = 12;
 const KEPT_MAX_CHARS = 400_000;
+/**
+ * What this debate's digs are kept private for (digPrivate.ts), by the debate: a few short names, and forgetting them would send a dig to a
+ * public page, so no number of newer boxes puts them out.
+ */
+export const PRIVATE_PLACES = "private|";
+const stays = (key: string): boolean => key.startsWith(PRIVATE_PLACES);
 /** Changes a moment apart (typing) go into the item together. */
 const WRITE_PAUSE_MS = 300;
 
@@ -54,7 +60,8 @@ const recordOf = (value: unknown): Json | null => (value !== null && typeof valu
 
 /** What memory holds, as the tab's item holds it: the newest boxes there is room for; null: none. */
 function partOfTab(): Json | null {
-  const newest = [...kept.entries()].sort((one, other) => other[1].at - one[1].at).slice(0, KEPT_MAX)
+  const byAge = [...kept.entries()].sort((one, other) => other[1].at - one[1].at);
+  const newest = [...byAge.filter(([key]) => stays(key)), ...byAge.filter(([key]) => !stays(key)).slice(0, KEPT_MAX)]
     .map(([key, { asked: _before, ...one }]): [string, Kept] => [key, askedDigBoxId(key) === undefined ? one : { ...one, asked: true }]);
   while (newest.length > 0 && JSON.stringify(newest).length > KEPT_MAX_CHARS) newest.pop();
   return newest.length === 0 ? null : { kept: newest };
@@ -75,8 +82,9 @@ function writeSoon(): void {
 function set(key: string, next: Kept): void {
   if (closed) return;
   kept.set(key, next);
-  if (kept.size > KEPT_MAX) {
-    const oldest = [...kept.entries()].reduce((one, other) => (other[1].at < one[1].at ? other : one));
+  const boxes = [...kept.entries()].filter(([one]) => !stays(one));
+  if (boxes.length > KEPT_MAX) {
+    const oldest = boxes.reduce((one, other) => (other[1].at < one[1].at ? other : one));
     kept.delete(oldest[0]);
   }
   writeSoon();

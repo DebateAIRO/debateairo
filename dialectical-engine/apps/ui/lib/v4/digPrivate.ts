@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { digKeptLeaves, digWordsLate, digWordsOf, keepDigWords, openDigKept, useDigKeptLate, useDigKeptVersion } from "./digKept.js";
+import { digKeptLeaves, digWordsLate, digWordsOf, keepDigWords, openDigKept, PRIVATE_PLACES, useDigKeptLate, useDigKeptVersion } from "./digKept.js";
 import { digTargetKey, readDigUndo, rootCardsOf } from "./digUndo.js";
 import { isPointDigTarget } from "./suggestions.js";
 import type { DigTarget, V4DigDraft } from "./types.js";
@@ -51,7 +51,7 @@ export function privateDigWaits(runId: string | null, such: (target: DigTarget) 
     && (entry.phase === "COUNTING" || entry.phase === "SENDING") && such(entry.dig.target));
 }
 
-const privateKey = (runId: string): string => `private|${runId}`;
+const privateKey = (runId: string): string => `${PRIVATE_PLACES}${runId}`;
 const placesIn = (words: Readonly<Record<string, unknown>> | null): readonly string[] =>
   (Array.isArray(words?.places) ? words.places.filter((one): one is string => typeof one === "string") : []);
 

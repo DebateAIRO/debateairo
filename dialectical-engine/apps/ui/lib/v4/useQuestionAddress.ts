@@ -168,7 +168,7 @@ export function useAddressPicks(input: Readonly<{
   draft: V4DigDraft;
   commit: (draft: V4DigDraft) => void;
   /**
-   * Whether the ticks an address names may come back, once what this tab keeps is here (null before that): not on a debate where the person
+   * Whether the ticks an address names may come back (null: it is not known yet): not on a debate where the person
    * chose to keep digs private, as an older step of the history may name the ticks as they were before that choice.
    */
   allowed?: (() => boolean) | null;
