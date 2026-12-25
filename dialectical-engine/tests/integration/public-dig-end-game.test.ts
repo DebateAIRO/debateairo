@@ -345,7 +345,7 @@ function world(script: Script) {
       if (script.wouldChange === undefined) return reply;
       const said = JSON.parse(reply) as { parts: Array<{ lines: unknown[] }>; entries: Array<{ entry: string }> };
       const { entry } = said.entries[1]!;
-      said.parts[0]!.lines.push({ text: "Rest it as long as it needs", state: "still_open", other: null, why: null, rests_on: [entry] });
+      said.parts[0]!.lines.push({ text: "Rest it as long as it needs", state: "still_open", other: null, why: "Nobody timed it.", rests_on: [entry] });
       return JSON.stringify({ ...said, would_change: [{ entry, text: script.wouldChange }] });
     }
     if (contract === "answer-update-check.v1" && script.checkEndGame === false) return "not json";

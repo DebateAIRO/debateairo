@@ -621,6 +621,8 @@ describe("the report of a debate that asks for a thing (the end game, stage 1, T
     return { log: (event: string, detail: Record<string, unknown>) => { logged.push({ event, detail }); },
       detailsOf: (event: string) => logged.filter((entry) => entry.event === event).map((entry) => entry.detail) };
   };
+  /** An end game as a report hands it out: where a dig from a point starts is for its owner's own page alone, so no report says it (stage 2, Task 34). */
+  const inAReport = (game: EndGame): EndGame => ({ ...game, open: game.open.map(({ dig: _dig, ...point }) => point) });
   const endGamesOf = (versions: Awaited<ReturnType<typeof reportsOf>>) => versions.map((version) => "end_game" in version ? version.end_game : null);
   const opened = async (root: string): Promise<string> => (await investigations().open(own().ownerRef, root))!;
   const askedFor = (report: Awaited<ReturnType<typeof writeReport>>) => [...report.vendors.haiku.requests, ...report.vendors.glm.requests]
@@ -636,7 +638,8 @@ describe("the report of a debate that asks for a thing (the end game, stage 1, T
     expect(contractsOf(report.vendors)).toEqual(["report.answer.end-game.v1", "report.story.v4", "report.answer-check.end-game.v1", "report.story-check.v3"]);
     expect(askedFor(report)).toEqual([endGameText(first), endGameText(first)]);
     expect(report.content).not.toHaveProperty("end_game");
-    expect((await reportsOf(root)).map((version) => "end_game" in version ? version.end_game : null)).toEqual([first]);
+    expect((await reportsOf(root)).map((version) => "end_game" in version ? version.end_game : null)).toEqual([inAReport(first)]);
+    expect(first.open.some((point) => point.dig !== undefined)).toBe(true);
 
     // A dig writes the answer again: the next report is told the new one, and the first version keeps the one it was told of.
     await investigations().reopen(own().ownerRef, investigationId);
@@ -648,7 +651,7 @@ describe("the report of a debate that asks for a thing (the end game, stage 1, T
     expect(contractsOf(again.vendors)).toEqual(["report.answer.later.end-game.v1", "report.story.v4", "report.answer-check.end-game.v1", "report.story-check.v3"]);
     expect(askedFor(again)).toEqual([endGameText(second), endGameText(second)]);
     const both = await reportsOf(root);
-    expect(both.map((version) => "end_game" in version ? version.end_game : null)).toEqual([first, second]);
+    expect(both.map((version) => "end_game" in version ? version.end_game : null)).toEqual([inAReport(first), inAReport(second)]);
     for (const version of both) expect(version).not.toHaveProperty("advice_line");
 
     // A report needs no notebook: with every one of them gone it is told the same answer.
@@ -669,7 +672,7 @@ describe("the report of a debate that asks for a thing (the end game, stage 1, T
     expect(askedFor(without)).toEqual([undefined, undefined]);
     expect(unread.detailsOf("INVESTIGATION_REPORT_END_GAME_UNREAD")).toEqual([{ runId: root, version: inForce }]);
     const versions = await reportsOf(root);
-    expect(endGamesOf(versions)).toEqual([first, second, second, null]);
+    expect(endGamesOf(versions)).toEqual([inAReport(first), inAReport(second), inAReport(second), null]);
     expect(versions.map((version) => "advice_line" in version)).toEqual([false, false, false, true]);
   }, 3_600_000);
 
@@ -701,7 +704,7 @@ describe("the report of a debate that asks for a thing (the end game, stage 1, T
     expect(await storedVersions()).toEqual([1]);
     await removed(root, part);
     expect(askedFor(await writeReport(root, investigationId))).toEqual([endGameText(first), endGameText(first)]);
-    expect([await storedVersions(), endGamesOf(await reportsOf(root))]).toEqual([[1, 2], [null, first]]);
+    expect([await storedVersions(), endGamesOf(await reportsOf(root))]).toEqual([[1, 2], [null, inAReport(first)]]);
 
     // A passing refusal of the database is no answer about the end game: the closing waits for its next try.
     await closeAgain(investigationId);
@@ -751,7 +754,7 @@ describe("the report of a debate that asks for a thing (the end game, stage 1, T
     expect(second.title).toBe("The quay plan, again");
     await closeAgain(investigationId);
     expect(askedFor(await writeReport(root, investigationId))).toEqual([endGameText(second), endGameText(second)]);
-    expect(endGamesOf(await reportsOf(root))).toEqual([null, second]);
+    expect(endGamesOf(await reportsOf(root))).toEqual([null, inAReport(second)]);
   }, 2_400_000);
 
   it("a debate whose lines name no harm says no line on a version told of none; the page's served answer is not touched by its reports", async () => {
