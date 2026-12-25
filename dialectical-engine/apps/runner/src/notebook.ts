@@ -572,7 +572,7 @@ export function notebookWithPointClosed(notebook: Notebook, refs: ReadonlySet<st
  * An open point the visitor's dig closed is closed here too. Their notebook says it as argued, in the page's words (`notebookWithPointClosed`: nothing else
  * makes a gap or a disputed item argued there); `listed`, the open points of the owner's own answer, says which entry of this notebook stood behind those words.
  */
-export function notebookWithPublicDig(previous: Notebook, publicNotebook: Notebook, positionRef: string, 
+export function notebookWithPublicDig(previous: Notebook, publicNotebook: Notebook, positionRef: string,
   listed: readonly Readonly<{ text: string; dig?: Readonly<{ ref: string | null }> | undefined }>[] = []): Notebook {
   const closed = publicNotebook.entries.filter((entry) => entry.status === "ARGUED" && (entry.kind === "GAP" || entry.kind === "SETTLED")).map((entry) => entry.text);
   const refs = closed.flatMap((text) => [...refsOfPoint(previous, { text }), ...listed.filter((item) => item.text.trim() === text.trim()).flatMap((item) => item.dig?.ref ?? [])]);
