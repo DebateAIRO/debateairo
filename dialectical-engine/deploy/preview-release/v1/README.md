@@ -5423,7 +5423,12 @@ The points, each to be done first but for the exceptions above:
     public page wrote.
   - *The button "Dig into this" beside an open point waits for the rule that every dig on a public debate is checked.*
     Today some digs in which the person typed nothing and no page was read go onto the public page without that check. A
-    commit that shows the button without the rule: do not upload it, ask.
+    commit that shows the button without the rule: do not upload it, ask. Once this release is uploaded, the server
+    already takes a dig on an open point of a public debate, from anybody signed in who sends the request by hand, button
+    or not. That first dig is always checked before the page shows it. A later dig on the path it added (its name begins
+    with `path:added:op:`) follows the ordinary rule: with nothing typed and no page read, it goes onto the public page
+    without that check. Two pieces of work must be in before the button: Task 31e, which checks every dig, and Task 36,
+    which takes an open point off the list once a dig has settled it.
   - *The rounds a thorough debate holds back are used.* A thorough debate that writes an answer holds back half of its
     extra rounds, for what it leaves open (`held_rounds` in `apps/runner/src/result-debate.ts`). Two different AIs argue
     those points before the answer is written, with the instructions `leftover.attack.v1` and `leftover.reply.v1`. A
