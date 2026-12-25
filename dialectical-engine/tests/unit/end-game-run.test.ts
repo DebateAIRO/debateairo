@@ -2,6 +2,7 @@
 // The end game, stage 1, Task 9 (design 2026-12-22): THE RUN WRITES ONE ANSWER. Its calls' keys and turns; who may attack; the material every
 // call reads, what is cut from it over the size line and what never is; an example read whole or said not to be; what is stored, once, and
 // read back; and what a failure leaves. The instructions are the sealed ones, the AIs are stand-ins. Data made up.
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { EndGameSchema, NotebookSchema, endGamePlainTexts, type EndGame, type Notebook, type NotebookEntry, type PathOutcome } from "@debateai/contract";
 import { webExtractTextRef } from "@debateai/db";
@@ -15,8 +16,8 @@ import {
   END_GAME_WRITE_V2_CONTRACT_ID, endGameAttackKey, type StoryBackupCandidate
 } from "@debateai/story";
 import {
-  END_GAME_WRITE_FAILED, buildsOnOf, endGameAnsweredBy, endGameAttackersFor, endGameLastAttackerFor, endGameCallSiteKey, endGameKeysOfTurn, endGameLastTryOf, endGameMaterialOf, endGameNotebookHash,
-  endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame, type EndGameRunInput, type EndGameServed
+  END_GAME_WRITE_FAILED, buildsOnOf, endGameAnsweredBy, endGameAttackersFor, endGameLastAttackerFor, endGameCallSiteKey, endGameKeysOfTurn, endGameLastTryOf, endGameMaterialOf, endGameMaterialWithin,
+  endGameNotebookHash, endGameNotebookOf, endGamePartsOf, endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame, type EndGameRunInput, type EndGameServed
 } from "../../apps/runner/src/end-game.js";
 import {
   callCreditsOf, contractIdOf, createReplayBook, endGameTurnAt, notebookHashOf, recordedCallWordsOf, recordedCalls, replayingGateway, waiveOlderEndGame, type RecordedAttempt, type ReplayBook
@@ -441,6 +442,38 @@ describe("endGameMaterialOf", () => {
     expect(built.cuts).toEqual([]);
     expect([built.nodesOfRef.get("A1"), built.nodesOfRef.get("P2"), built.nodesOfRef.get("N4"), built.nodesOfRef.get("W1")])
       .toEqual([["root-1"], ["a-1"], ["a-1", "r-1"], undefined]);
+  });
+
+  // Stage 2, Task 33a: the material is made in three steps, so the extra step can ask for a notebook and measure it before the answer is written.
+  const STAGE_ONE: Partial<EndGameRunInput> = {
+    paths: [path(1, { outcome: settling("Butter: 180 g\nCold rise: 12 hours"), points: [point("p-1", "Butter in three additions.", { side: "for" }),
+      point("a-1", "The rise is too short."), point("r-1", "Give it 14 hours then.", { onId: "a-1" })] }), PATHS[1]!],
+    packs: debateWebPacks([pack("b1", [[page("p1"), [example("One", 600), "Butter keeps it soft."]]])]), rootStatements: new Map([["b1", "The root says 38 hours."]])
+  };
+  const STAGE_ONE_DIGEST = "4d474930b153d45d5204891ecd9519de646a9804578fdc79256130e98f2bd140";
+  const digestOf = (built: Awaited<ReturnType<typeof endGameMaterialOf>>): string => createHash("sha256").update(JSON.stringify([built!.material.shared, built!.material.closing,
+    [...built!.material.refs], built!.material.questionLine, built!.material.ordinaryRefWords, [...built!.textsOfRef], [...built!.nodesOfRef], [...built!.sources], built!.cuts])).digest("hex");
+
+  it("made in three steps, it is what one step made, byte for byte: a debate of stage 1 reads as at 33cc8d2e17", async () => {
+    expect(digestOf(await materialOf(STAGE_ONE))).toBe(STAGE_ONE_DIGEST);
+    const input = { ...copyOf().input, ...STAGE_ONE };
+    const { notebook, linkOf } = await endGameNotebookOf(input);
+    expect(digestOf(await endGameMaterialWithin(endGamePartsOf(input, notebook, linkOf)))).toBe(STAGE_ONE_DIGEST);
+  });
+
+  it("counts room the caller asks for beside its own fields, in every try; none asked for is none counted", async () => {
+    const input = { ...copyOf().input, ...STAGE_ONE };
+    const { notebook, linkOf } = await endGameNotebookOf(input);
+    const parts = endGamePartsOf(input, notebook, linkOf);
+    expect(await endGameMaterialWithin({ ...parts, spareBytes: 1_000_000 })).toBeNull();
+    expect(digestOf(await endGameMaterialWithin({ ...parts, spareBytes: 0 }))).toBe(STAGE_ONE_DIGEST);
+    expect(digestOf(await endGameMaterialWithin({ ...parts, spareBytes: 1_000 }))).toBe(STAGE_ONE_DIGEST);
+    // The last try gives up code's room, never the caller's.
+    const wideInput = { ...copyOf().input, paths: wide(7, LATIN, 3, 900) };
+    const made = await endGameNotebookOf(wideInput);
+    const wideParts = endGamePartsOf(wideInput, made.notebook, made.linkOf);
+    expect(await endGameMaterialWithin(wideParts)).not.toBeNull();
+    expect(await endGameMaterialWithin({ ...wideParts, spareBytes: 60_000 })).toBeNull();
   });
 
   it("has no pages field in a debate that kept none", async () => {

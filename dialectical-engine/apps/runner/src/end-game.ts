@@ -395,13 +395,16 @@ export type EndGameMaterialParts = Readonly<{
   lineNumbered: readonly string[];
   textsOfRefs: (notebook: Notebook, exampleText: (entry: NotebookEntry) => string | null) => Map<string, readonly string[]>;
   nodesOfRefs: (notebook: Notebook) => ReadonlyMap<string, readonly string[]>;
+  /** Room to leave free beside the material's own fields, in bytes: what the caller may still add. None when absent. */
+  spareBytes?: number;
   tokenCount: EndGameRunInput["tokenCount"];
   log: EndGameRunInput["log"];
 }>;
 
 /**
  * The parts within the size line. Over it they are cut (`EndGameCut`), the notebook never: an example whose text had to go is marked as not
- * read in full, so no example is said to be read that was not. Null when it is too large at every try (`MATERIAL_TRIES`), the sizes logged.
+ * read in full, so no example is said to be read that was not. Null when it is too large at every try (`MATERIAL_TRIES`), the sizes logged;
+ * so whether the parts fit with room for something more is asked by `spareBytes`.
  */
 export async function endGameMaterialWithin(input: EndGameMaterialParts): Promise<(EndGameMaterialBuilt & Readonly<{ dossier: Dossier }>) | null> {
   const { dossierInput, refs, whole, sourceOf, examples } = input;
@@ -423,7 +426,7 @@ export async function endGameMaterialWithin(input: EndGameMaterialParts): Promis
     const extra = [materialField("wanted", input.wanted), materialField("notebook", notebookForAi(notebook)),
       ...(pages === null ? [] : [materialField("pages", pages.json)]), ...input.told];
     const addedBytes = fieldBytes(extra) + instructionRoomBytes(input.afterDig);
-    const built = await fitDossierToTokenLine(dossierInput, input.tokenCount, input.log, addedBytes + (gapRoom ? gapRoomBytes(notebook) : 0));
+    const built = await fitDossierToTokenLine(dossierInput, input.tokenCount, input.log, addedBytes + (input.spareBytes ?? 0) + (gapRoom ? gapRoomBytes(notebook) : 0));
     if (built.kind === "TOO_LARGE") {
       sizes = { bodyBytes: built.bodyBytes, addedBytes };
       continue;
@@ -457,19 +460,30 @@ export async function endGameMaterialWithin(input: EndGameMaterialParts): Promis
   return null;
 }
 
-/**
- * What every call of the first answer reads: the main answer's dossier, what the person asked for, the notebook, the pages and the length
- * line, with the examples whole; cut and refused as `endGameMaterialWithin` says.
- */
-export async function endGameMaterialOf(input: EndGameRunInput): Promise<EndGameMaterialBuilt | null> {
+/** The first answer's notebook, before anything is cut, and the addresses its examples were told apart by. */
+export async function endGameNotebookOf(input: EndGameRunInput): Promise<Readonly<{ notebook: Notebook; linkOf: PageLinks }>> {
   const linkOf: PageLinks = new Map(await Promise.all(examplePageIdsOf(input.paths, input.packs).map(async (pageId) =>
     [pageId, await input.pageLinkOf(pageId)] as const)));
-  const whole = notebookOf({ brief: input.brief, paths: input.paths, gap: input.gap, packs: input.packs, linkOf });
+  return Object.freeze({ notebook: notebookOf({ brief: input.brief, paths: input.paths, gap: input.gap, packs: input.packs, linkOf }), linkOf });
+}
+
+/** What the first answer's material is made of, from its notebook: the main answer's dossier, what the person asked for, the pages and the examples. */
+export function endGamePartsOf(input: EndGameRunInput, notebook: Notebook, linkOf: PageLinks): EndGameMaterialParts {
   const dossierInput = pathsDossierInput(input);
-  return endGameMaterialWithin({ afterDig: false, dossierInput, refs: dossierRefsOf(dossierInput, []), whole, wanted: input.brief, packs: input.packs,
-    pagePaths: input.paths, ...endGameExamplesOf(whole, input.packs, linkOf, input.paths), told: [], lineNumbered: [],
-    textsOfRefs: (notebook, exampleText) => textsOfRefs(input, notebook, exampleText), nodesOfRefs: (notebook) => nodesOfRefs(input, notebook),
+  return Object.freeze({ afterDig: false, dossierInput, refs: dossierRefsOf(dossierInput, []), whole: notebook, wanted: input.brief, packs: input.packs,
+    pagePaths: input.paths, ...endGameExamplesOf(notebook, input.packs, linkOf, input.paths), told: [], lineNumbered: [],
+    textsOfRefs: (read, exampleText) => textsOfRefs(input, read, exampleText), nodesOfRefs: (read) => nodesOfRefs(input, read),
     tokenCount: input.tokenCount, log: input.log });
+}
+
+/**
+ * What every call of the first answer reads: the main answer's dossier, what the person asked for, the notebook, the pages and the length
+ * line, with the examples whole; cut and refused as `endGameMaterialWithin` says. Its three steps stand apart, since the notebook may be
+ * asked about, and the room beside it measured, before the answer is written.
+ */
+export async function endGameMaterialOf(input: EndGameRunInput): Promise<EndGameMaterialBuilt | null> {
+  const { notebook, linkOf } = await endGameNotebookOf(input);
+  return endGameMaterialWithin(endGamePartsOf(input, notebook, linkOf));
 }
 
 /* ----------------------------------------------------------------- the pages the answer names */
