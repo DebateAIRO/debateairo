@@ -116,7 +116,40 @@ const APPROVED: Readonly<Record<WordForWord, ApprovedPlaces>> = {
  */
 const CHECK_PROVIDER_WORDS: Readonly<Record<string, string>> = {
   en: "one of our AI providers",
-  ro: "unul dintre furnizorii noștri de IA"
+  ro: "unul dintre furnizorii noștri de IA",
+  ar: "أحد مزودي خدمات الذكاء الاصطناعي لدينا",
+  bg: "един от нашите доставчици на ИИ",
+  cs: "jedním z našich poskytovatelů AI",
+  da: "en af vores AI-udbydere",
+  de: "einem unserer KI-Anbieter",
+  el: "ένας από τους παρόχους ΤΝ μας",
+  es: "uno de nuestros proveedores de IA",
+  et: "ühe meie tehisintellekti pakkuja",
+  fi: "jonkin tekoälypalveluntarjoajamme",
+  fr: "l’un de nos fournisseurs d’IA",
+  ga: "ceann dár soláthraithe IS",
+  he: "אחד מספקי הבינה המלאכותית שלנו",
+  hi: "हमारे AI प्रदाताओं में से किसी एक",
+  hr: "jedan od naših pružatelja usluga umjetne inteligencije",
+  hu: "egyik MI-szolgáltatónk",
+  id: "salah satu penyedia AI kami",
+  it: "uno dei nostri fornitori di IA",
+  ja: "当社のAIプロバイダーの一つ",
+  ko: "당사의 AI 제공업체 중 하나",
+  lt: "vieno iš mūsų DI paslaugų teikėjų",
+  lv: "viena no mūsu MI pakalpojumu sniedzējiem",
+  mt: "wieħed mill-fornituri tal-IA tagħna",
+  nl: "een van onze AI-aanbieders",
+  pl: "jednego z naszych dostawców AI",
+  pt: "um dos nossos fornecedores de IA",
+  ru: "одного из наших поставщиков ИИ",
+  sk: "jedným z našich poskytovateľov umelej inteligencie",
+  sl: "enega od naših ponudnikov umetne inteligence",
+  sv: "en av våra AI-leverantörer",
+  tr: "yapay zekâ sağlayıcılarımızdan birinin",
+  uk: "одного з наших постачальників ШІ",
+  vi: "một trong các nhà cung cấp AI của chúng tôi",
+  zh: "我们的 AI 提供商之一"
 };
 export const checkProviderWords = (code: string): string => {
   const words = CHECK_PROVIDER_WORDS[code];
