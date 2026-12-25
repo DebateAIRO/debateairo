@@ -431,14 +431,17 @@ describe("what Start holds for an end game: stage 1's amount and the possible se
     : [{ ...PAID_DAY, limitMicros: DAY }, { ...FREE_MONTH, limitMicros: MONTH.plus }];
   const policy = withEndGamePolicy(POLICY_ON);
 
-  type Asked = Readonly<{ plan: "free" | "plus"; depth: number; paths: number; dig?: true; scrutiny?: "deep" | "exhaustive"; judged?: true; finished?: readonly number[] }>;
+  type Asked = Readonly<{ plan: "free" | "plus"; depth: number; paths: number; dig?: true; scrutiny?: "deep" | "exhaustive"; judged?: true; finished?: readonly number[];
+    resultsOff?: true; dear?: number }>;
   /** The amount Start holds for the ask, and the high share the room read shows before it, in tenths of a percent of the day (Free: the month). */
   async function startOf(asked: Asked): Promise<Readonly<{ held: number; shown: number }>> {
     const held: number[] = [];
-    const version = expectedRoomEstimatorOf({ shapePolicy: policy, enginePolicy: engineVersionPolicyStartValues(),
+    const version = expectedRoomEstimatorOf({ shapePolicy: asked.resultsOff === true ? POLICY_ON : policy, enginePolicy: engineVersionPolicyStartValues(),
       previewConfig: { free_model_ids: PANEL, premium_model_ids: PANEL } as unknown as PreviewProviderTestConfig,
       estimator: new RecentChargesExpectedEstimator({ samples: { readExpectedRunSamples: async () => new Map(asked.finished === undefined ? [] : [[asked.paths, asked.finished]]) },
-        calls: { readCallCharges: async () => CHARGES }, maximumMicros: 50_000_000 }) });
+        // `dear`: one call in three costs so many times the middle one.
+        calls: { readCallCharges: async () => CHARGES.map((call, at) => asked.dear !== undefined && at % 3 === 2 ? { ...call, chargeMicros: Math.round(call.chargeMicros * asked.dear) } : call) },
+        maximumMicros: 50_000_000 }) });
     const room = roomWith({ windows: windowsOf(asked.plan), held, expected: version });
     const settingsClass: RunSettingsClass = { planTier: asked.plan === "free" ? "free" : "premium", compositionBudgetTier: "low", makerCount: PANEL.length,
       depth: asked.depth, shape: { ...SHAPE, plan: asked.plan, paths: asked.paths, ...(asked.scrutiny === undefined ? {} : { scrutiny: asked.scrutiny }) } };
@@ -486,21 +489,30 @@ describe("what Start holds for an end game: stage 1's amount and the possible se
     expect(shown).toBeLessThanOrEqual(sharePermille(before, DAY));
   });
 
-  // Fix round 1: once five debates of the kind have finished, the hold is measured from them, and the kind does not say which held a round.
-  it.each([["deep", 3], ["deep", 5], ["exhaustive", 3]] as const)("a thorough debate measured from finished ones, %s, %i paths", async (scrutiny, paths) => {
-    const asked = { plan: "plus", depth: 2, paths, scrutiny } as const;
-    const first = { asks: (await startOf(asked)).held, judged: (await startOf({ ...asked, judged: true })).held };
-    // A first figure's hold is 1.8 times its usual one; five debates that each cost the usual one of a debate that asks (its possible calls among it).
-    const finished = Array.from({ length: 5 }, () => Math.round(first.asks / 1.8));
-    const judged = await startOf({ ...asked, judged: true, finished });
-    // One that writes no answer holds what its own rounds cost, with the measured spread, and never more than with no finished debate.
-    expect(judged.held).toBeGreaterThanOrEqual(Math.floor((first.judged / 1.8) * 1.25));
-    expect(judged.held).toBeLessThanOrEqual(first.judged);
-    // Where the finished debates argued every round, as before the holding, it holds what it held then: no more.
-    const argued = Array.from({ length: 5 }, () => Math.ceil(first.judged / 1.8));
-    expect((await startOf({ ...asked, judged: true, finished: argued })).held).toBe(Math.round(argued[0]! * 1.25));
-    // One that asks never holds more than from the finished debates alone and its own end-game calls: no floor is put under it.
-    const cheap = (await startOf({ ...asked, finished: finished.map((cost) => Math.round(cost / 2)) })).held;
-    expect(cheap).toBeLessThan((await startOf({ ...asked, finished })).held);
+  // Fix round 2: once five debates of the kind have finished, the hold is measured from them, and the kind does not say which held a round.
+  const FIVE = [300_000, 320_000, 350_000, 380_000, 400_000];
+  const same = (cost: number) => Array.from({ length: 5 }, () => cost);
+
+  // `first` and `measured`: what the same ask held at 41e3d8d810, the commit before the rounds were held.
+  it.each([
+    ["deep", 3, 1.5, 788_981, 437_500], ["deep", 3, 2, 876_646, 437_500], ["deep", 5, 2, 1_183_710, 437_500], ["exhaustive", 3, 2, 1_946_506, 437_500]
+  ] as const)("results off, a thorough debate, %s, %i paths, a dear call %d times the middle one: held as before", async (scrutiny, paths, dear, first, measured) => {
+    const asked = { plan: "plus", depth: 2, paths, scrutiny, dear, judged: true, resultsOff: true } as const;
+    expect([(await startOf(asked)).held, (await startOf({ ...asked, finished: FIVE })).held]).toEqual([first, measured]);
   });
+
+  it.each([["deep", 3, 1.5], ["deep", 3, 2], ["deep", 5, 2], ["exhaustive", 3, 2]] as const)(
+    "results on, a thorough debate that writes no answer, %s, %i paths, a dear call %d times the middle one", async (scrutiny, paths, dear) => {
+      const asked = { plan: "plus", depth: 2, paths, scrutiny, dear, judged: true } as const;
+      // With every call of a kind at one price, a first figure's hold is 1.8 times what its plan costs.
+      const plan = Math.ceil((await startOf({ plan: "plus", depth: 2, paths, scrutiny, judged: true })).held / 1.8);
+      // Finished debates that argued every round and cost their plan: held as with results off, no more.
+      expect(await startOf({ ...asked, finished: same(plan) })).toEqual(await startOf({ ...asked, resultsOff: true, finished: same(plan) }));
+      expect((await startOf({ ...asked, finished: same(plan) })).held).toBe(Math.round(plan * 1.25));
+      // Finished debates a tenth cheaper, as where some held a round: the hold goes up by that tenth and no more.
+      const cheaper = Math.round(plan * 0.9);
+      const lifted = (await startOf({ ...asked, finished: same(cheaper) })).held - (await startOf({ ...asked, resultsOff: true, finished: same(cheaper) })).held;
+      expect(lifted).toBeGreaterThanOrEqual(plan - cheaper - 2);
+      expect(lifted).toBeLessThanOrEqual(plan - cheaper);
+    });
 });

@@ -103,7 +103,8 @@ export function expectedWebSitesOf(question: ExpectedQuestion, shapePolicy: Deba
  * attackers among them (`endGameOf`); a dig of a debate that has one (`question.rootResult`) plans the calls that write it
  * again. Such a dig works for the end game itself (`digEndGame`) only where the version writes end games, as its ask decides it
  * (start-paths-at-ask.ts `digAskContractMember`): its path's text may then be sent back once. Stage 2, Task 35a: a start with an end game
- * leaves out the extra rounds it holds back, unless one model alone takes part (start-paths-at-ask.ts `heldRoundsAskContractMember`).
+ * leaves out the extra rounds it holds back, unless one model alone takes part (start-paths-at-ask.ts `heldRoundsAskContractMember`). Where the
+ * version writes end games, one without an end game is told that the others hold them (`answersHoldRounds`): finished ones may have cost less.
  */
 export function expectedPlanOf(input: Readonly<{
   question: ExpectedQuestion;
@@ -136,6 +137,7 @@ export function expectedPlanOf(input: Readonly<{
     ...(shape.endGameAttackers === undefined ? {} : { endGame: endGameOf(shape.endGameAttackers, input.panelModels, oneCompany),
       // Stage 2, Task 35a: the run holds half of its extra rounds by the same rule (`heldRoundsAskContractMember`): never with one model alone.
       ...(new Set(input.panelModels).size > 1 ? {} : { arguesEveryRound: true as const }) }),
+    ...(policyWritesEndGame(input.shapePolicy) ? { answersHoldRounds: true as const } : {}),
     ...(question.origin === "DIG" && question.rootResult === true ? { endGameUpdate: true as const } : {}),
     ...(question.origin === "DIG" && question.rootResult === true && policyWritesEndGame(input.shapePolicy) ? { digEndGame: true as const } : {})
   });

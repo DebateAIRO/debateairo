@@ -5460,7 +5460,8 @@ the release before can no longer come back (SB15): that release does not know it
   models first, then the one that wrote it, asked afresh.
 - **What Start shows for a thorough debate that writes an answer** can be a little too high for a while, never too low:
   once five such debates have finished, the figure comes from finished debates, and the older ones among them argued every
-  extra round.
+  extra round. If results are switched off again, a thorough debate without an answer part can be shown a price a little
+  too low for up to 60 days: some of the finished debates its figure comes from held rounds back.
 - **A page that was open before the switch** does not know the new answers. It cannot read a debate that has one, and
   keeps what it last showed until the page is loaded again. It says so itself: "The site was updated. Please reload the
   page." Nothing is lost.

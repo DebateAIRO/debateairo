@@ -4225,7 +4225,8 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(flat(stopPoint('k'))).toContain('*The rounds a thorough debate holds back go up only together with what uses them.* A thorough debate that writes an answer holds back half of its extra rounds, for the points it leaves open. A commit that holds them back (`held_rounds` in `apps/runner/src/result-debate.ts`) and does not argue those points: do not upload it, ask.');
     expect(read('apps/runner/src/result-debate.ts')).toContain('HELD_ROUNDS_ASK_CONTRACT_MEMBER = "held_rounds"');
     const seen = flat(policy.slice(policy.indexOf('\n### What people see after the switch\n'), policy.indexOf('\n### What the team can meet: the codes\n')));
-    expect(seen).toContain('**What Start shows for a thorough debate that writes an answer** can be a little too high for a while, never too low: once five such debates have finished, the figure comes from finished debates, and the older ones among them argued every extra round.');
+    expect(seen).toContain('**What Start shows for a thorough debate that writes an answer** can be a little too high for a while, never too low: once five such debates have finished, the figure comes from finished debates, and the older ones among them argued every extra round. If results are switched off again, a thorough debate without an answer part can be shown a price a little too low for up to 60 days: some of the finished debates its figure comes from held rounds back.');
+    expect(read('packages/budget/src/expected-estimate.ts')).toContain('const RUN_LOOKBACK_MS = 60 * 24 * 60 * 60 * 1_000;');
   });
 
   it('names every point to finish before that yes, (a) to (k), each true to the code', () => {
