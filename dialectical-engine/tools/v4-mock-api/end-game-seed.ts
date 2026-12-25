@@ -9,6 +9,7 @@ import {
   endGamePlainTexts, mainAnswerTrustWordOf, parseEndGamePlace, pathIdOf, type AnswerBranches, type AnswerWeb, type EndGame, type EndGameLineState, type RunProjection,
   type TrustWord
 } from "../../packages/contract/src/index.js";
+import { publicOpenPointPlaceOf } from "../../packages/serve/src/open-point-place.js";
 import { webOfPaths } from "./branches.js";
 import type { WebCase } from "./web-seed.js";
 
@@ -265,6 +266,15 @@ export function endGameAnswerOf(seed: Readonly<{ answer(input: any): any }>, sce
 export function openPointOfAnswer(answer: Readonly<{ end_game?: EndGame | undefined; end_game_version?: string | undefined }> | null | undefined, place: string): Readonly<{ path_id: string | null }> | null {
   const named = parseEndGamePlace(place);
   return named === null || named.version !== answer?.end_game_version ? null : answer.end_game?.open[named.index]?.dig ?? null;
+}
+
+/**
+ * The name under which an open point of no path is taken on the debate's public page ("op:…", made from its words, as the API makes it); null for
+ * a point of a path, one no dig starts from, and every other place.
+ */
+export function openPointCardOf(answer: Parameters<typeof openPointOfAnswer>[0], place: string): string | null {
+  const text = openPointOfAnswer(answer, place)?.path_id === null ? answer?.end_game?.open[parseEndGamePlace(place)!.index]?.text : undefined;
+  return text === undefined ? null : publicOpenPointPlaceOf(text);
 }
 
 /** What the failed debate's run read carries beside a failed run's: its paths, done, with what each settled. */

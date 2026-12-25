@@ -9,9 +9,12 @@ import { OwnerPublicChangesSchema, PublicDebateSchema, PublicMaterialSchema, REA
 import type { PublicCardsRead } from "@debateai/db";
 import { publicOpenPointPlaceOf } from "@debateai/serve";
 import type { OpenPoint } from "../../apps/api/src/dig-admission.js";
+import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
 import { admitPublicDig, heldCardsOf, ownerPublicChangesOf, pageWithoutOpenPoints, publicDigResultsOf, publicMaterialOf, publicOpenPointOf } from "../../apps/api/src/public-tree.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { mockDigBriefAnswer, serverMadePlaceRefusal } from "../../tools/v4-mock-api/dig-brief.js";
+import { END_GAME_SCENES, endGameAnswerOf, openPointCardOf, openPointOfAnswer } from "../../tools/v4-mock-api/end-game-seed.js";
+import { createSeed } from "../../tools/v4-mock-api/seed.js";
 import { publicEndGame } from "../support/public-end-game-fixture.js";
 
 const { contributions: _c, main_answer_update: _m, reports: _r, dug_cards: _d, open_now: _o, ...snapshot } = PublicDebateSchema.parse(seedPublicDebates()[0]);
@@ -148,9 +151,26 @@ describe("the mock server the click test runs on", () => {
     expect(mockDigBriefAnswer({ public_ref: PAGE.public_ref, place: PLACE }, "AI")).toMatchObject(REFUSED);
     expect(mockDigBriefAnswer({ parent_run_id: ROOT, place: "eg:first:0" }, "AI")).toMatchObject({ status: 200, body: { source: "AI" } });
   });
+  it("names an open point of no path after its words, as the API does, and no other place", () => {
+    const seed = createSeed(fixture);
+    const answers = END_GAME_SCENES.map((scene) => endGameAnswerOf(seed, scene));
+    const named = answers.flatMap((answer) => (answer.end_game.open as EndGame["open"]).map((item, at) => ({ answer, item, place: `eg:${String(answer.end_game_version)}:${String(at)}` })));
+    const free = named.filter((one) => openPointOfAnswer(one.answer, one.place)?.path_id === null);
+    expect(free.length).toBeGreaterThan(0);
+    for (const one of free) expect(openPointCardOf(one.answer, one.place)).toBe(publicOpenPointPlaceOf(one.item.text));
+    for (const one of named.filter((other) => !free.includes(other))) expect(openPointCardOf(one.answer, one.place), one.item.text).toBeNull();
+    for (const place of ["w", "o:0", "eg:first:99", PLACE]) expect(openPointCardOf(free[0]!.answer, place), place).toBeNull();
+  });
+  it("tells which of them somebody digs only to a page that says it knows them, on both reads, and refuses the second press", () => {
+    const server = readFileSync(join(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    expect(server.match(/held_cards: heldPublicCards\([a-z]+, readsPoints\)/gu)).toHaveLength(2);
+    const ask = server.slice(server.indexOf("async function postAsk("), server.indexOf("function sendProgress("));
+    expect(ask).toContain("openPointCardOf(runs.get(parent!.parent_run_id)?.answer, named[0]!)");
+    expect(ask.indexOf("openPointCardOf(")).toBeLessThan(ask.indexOf("const runRef = randomUUID();\n  if (ask.saved_question_id"));
+  });
   it("asks at Start too, and tells an owner's page of the paths of open points only when it says it knows them", () => {
     const server = readFileSync(join(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
     expect(server.slice(server.indexOf("async function postAsk("), server.indexOf("function sendProgress(")).split("serverMadePlaceRefusal(")).toHaveLength(2);
-    expect(server).toContain('query.get(C.READS_OPEN_POINTS_QUERY) === "1" ? reviewed : pageWithoutOpenPoints(C.PublicDebateSchema.parse(reviewed))');
+    expect(server).toContain('readsPoints ? reviewed : pageWithoutOpenPoints(C.PublicDebateSchema.parse(reviewed))');
   });
 });

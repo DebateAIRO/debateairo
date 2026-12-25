@@ -23,7 +23,7 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, endGameSceneInvestigation, openPointOfAnswer, UNCHECKED_MODES, uncheckedBody, type UncheckedMode,
+  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, endGameSceneInvestigation, openPointCardOf, openPointOfAnswer, UNCHECKED_MODES, uncheckedBody, type UncheckedMode,
   SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus
 } from "./seed.js";
 import {
@@ -2022,11 +2022,12 @@ function publicCardIsDug(debate: any, card: string): boolean {
 }
 
 /** The cards of a page somebody is digging: those the mock admitted a dig on, and, in the `publiccards=DIGGING` scene, its second objection. */
+// `points`: with the open points of no path too, which a page is told of only when it says it knows them.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function heldPublicCards(debate: any): readonly string[] {
+function heldPublicCards(debate: any, points = true): readonly string[] {
   const mine = [...publicCardsDug].flatMap((one) => (one.startsWith(`${String(debate.public_ref)}|`) ? [one.slice(one.indexOf("|") + 1)] : []));
   const theirs = publicCardsMode === "DIGGING" && debate.answer?.residual_objections?.[1] !== undefined ? ["o:1"] : [];
-  return [...new Set([...mine, ...theirs])].filter((card) => !publicCardIsDug(debate, card));
+  return [...new Set([...mine, ...theirs])].filter((card) => !publicCardIsDug(debate, card) && (points || !C.PUBLIC_OPEN_POINT_PLACE.test(card)));
 }
 
 /** The cards under the main question the mock admitted a dig on, by page and place. */
@@ -2267,6 +2268,18 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
     log(error, null);
     sendJson(req, res, 400, { error, message: error }, openPoint === null ? C.DigOpenPointGoneSchema : C.DigPicksOnePathSchema);
     return;
+  }
+  // One of no path, on the person's own map of their public debate, is taken by its first dig as a card is: a second press starts nothing.
+  const ownPage = ownMapPublicRef(parent?.parent_run_id);
+  const pointsPage = ownPage === null ? undefined : publicDebates.get(ownPage);
+  const pointCard = openPoint === undefined || pointsPage === undefined ? null : openPointCardOf(runs.get(parent!.parent_run_id)?.answer, named[0]!);
+  if (pointCard !== null) {
+    if (heldPublicCards(pointsPage).includes(pointCard)) {
+      log("REFUSED_PUBLIC_DIG_CARD_DIGGING", null);
+      sendJson(req, res, 409, { error: "PUBLIC_DIG_CARD_DIGGING", message: "PUBLIC_DIG_CARD_DIGGING" });
+      return;
+    }
+    publicCardsDug.add(`${ownPage!}|${pointCard}`);
   }
   // The question check, once the dig is admitted as the API admits it (start-step.ts startAskPersonalRefusal): `#personal` plays its
   // refusal for an ask whose text will be public, with the wording in brackets after it when there is one.
@@ -2889,8 +2902,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       ...(reservationMode === "ON" && Array.isArray(reviewed.reports) ? { reports: reviewed.reports.map((report: object) => ({ ...report, state: "READY_WITH_RESERVATION" })) } : {}),
       ...mockEditedPart(reviewed) };
     // Which cards are being dug, and that they may be linked, only for a page that says it reads them, as the API does.
-    if (new URL(req.url ?? "/", "http://mock").searchParams.get(C.READS_CARDS_QUERY) === "1") {
-      Object.assign(page, { held_cards: heldPublicCards(debate) }, publicCardsMode === "NO_LINK" ? {} : { cards_link: true });
+    const query = new URL(req.url ?? "/", "http://mock").searchParams;
+    if (query.get(C.READS_CARDS_QUERY) === "1") {
+      const readsPoints = query.get(C.READS_OPEN_POINTS_QUERY) === "1";
+      Object.assign(page, { held_cards: heldPublicCards(debate, readsPoints) }, publicCardsMode === "NO_LINK" ? {} : { cards_link: true });
     }
     const liveToken = liveLine.publicToken(parts[3]!);
     if (liveToken !== null) res.setHeader(LIVE_LINE_TOKEN_HEADER, liveToken);
@@ -3291,7 +3306,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const reviewed = mockReviewed(seeded);
       const query = new URL(req.url ?? "/", "http://mock").searchParams;
       // A path dug from an open point of the answer only for a page that says it knows such places, as the API does.
-      const shown = query.get(C.READS_OPEN_POINTS_QUERY) === "1" ? reviewed : pageWithoutOpenPoints(C.PublicDebateSchema.parse(reviewed));
+      const readsPoints = query.get(C.READS_OPEN_POINTS_QUERY) === "1";
+      const shown = readsPoints ? reviewed : pageWithoutOpenPoints(C.PublicDebateSchema.parse(reviewed));
       const changes = ownerPublicChangesOf(C.PublicDebateSchema.parse(shown));
       // Which cards are taken, and that they may be linked, only for a page that says it reads them, as on the public read.
       if (query.get(C.READS_CARDS_QUERY) !== "1") return sendJson(req, res, 200, changes, C.OwnerPublicChangesSchema);
@@ -3299,7 +3315,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const joined = (ref: string): any => (shown.contributions ?? []).find((one: any) => one.position_ref === ref && one.joined_cards !== undefined)?.joined_cards;
       return sendJson(req, res, 200, { ...changes,
         added_paths: changes.added_paths.map((path) => (joined(path.position_ref) === undefined ? path : { ...path, joined_cards: joined(path.position_ref), joined_count: joined(path.position_ref).length })),
-        ...(shown.dug_cards === undefined ? {} : { dug_cards: shown.dug_cards }), held_cards: heldPublicCards(shown),
+        ...(shown.dug_cards === undefined ? {} : { dug_cards: shown.dug_cards }), held_cards: heldPublicCards(shown, readsPoints),
         ...(publicCardsMode === "NO_LINK" ? {} : { cards_link: true }) }, C.OwnerPublicChangesSchema);
     }
   }
