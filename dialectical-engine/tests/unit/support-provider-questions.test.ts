@@ -336,7 +336,7 @@ describe("the assistant's answer", () => {
     const labels = new Set<string>(["AI Provider Register"]);
     for (const language of SUPPORT_LOCALES) for (const file of readdirSync(`apps/ui/messages/${language}`)) {
       for (const text of Object.values(JSON.parse(readFileSync(`apps/ui/messages/${language}/${file}`, "utf8")) as Record<string, string>)) {
-        // (The word "AI" alone is a mark beside a text, never a link.)
+        // (The word "AI" alone is a column's heading on the team's pages, never a link.)
         if (/^AI(?![\p{L}\p{N}])/u.test(text) && text !== "AI" && text.length <= 80 && !namesAiProduct(text)) labels.add(text);
       }
     }

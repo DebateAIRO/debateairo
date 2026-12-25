@@ -348,7 +348,7 @@ describe('the runbook says what the end-of-debate check does by itself on this s
     expect(erasure).toContain('this.log("[SYNTHESIS_CHECK_ERASURE_WAITING] " + outcome);');
     expect(erasure).toContain('"PUBLISHED", "LEGACY_PLAINTEXT_RETAINED", "OWNERSHIP_MOVED"');
     expect(read('apps/api/src/main.ts')).toContain('(line) => console.error(line), new PostgresCheckDeletedPublicPageRepository(pool)');
-    // Only the older page offers the review; the V4 debate page has none.
+    // The panel an owner asks for the approval in.
     expect(read('apps/ui/components/PublicationControl.tsx')).toContain('<PublicationReviewPanel');
   });
 

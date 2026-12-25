@@ -5194,6 +5194,23 @@ describe('the upload that seats a model\'s newer build (DeepSeek\'s -1017): its 
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }, 30_000);
 
+  it('a company receives nothing before the Register lists it, confirmed, and the older page\'s address is tried once', () => {
+    const flat = (path: string) => read(path).replace(/\s+/g, ' ');
+    const site = flat('deploy/preview-auth-dev/v1/MAIN-SITE.md');
+    expect(site).toContain('Open `/debate/<id>` with the id of an older debate of yours, signed in. The address must change to `/debates/<id>` and the debate must open.');
+    expect(site).toContain('with the new release, whose Provider Register must list OpenAI, confirmed; before it, only your probe and the practice do.');
+    expect(flat('deploy/preview-gate/v3/README-openai.md')).toContain('with the new release, whose Provider Register must list OpenAI, confirmed; before the switch only the probe and the practice do.');
+    const nano = flat('deploy/preview-gate/v3/README-nanogpt.md');
+    for (const text of ['For this reason the Provider Register does not list NanoGPT, and the site sends it nothing.',
+      '**and** the Provider Register on the live site lists NanoGPT, confirmed (it does not today, so none of these steps is to be done)',
+      '(NanoGPT\'s entry in the Register, and the notice and its time to object where the Privacy Policy in force asks for them) is done before step 3']) expect(nano, text).toContain(text);
+    const release = guide.replace(/\s+/g, ' ');
+    for (const text of ['and so is NanoGPT\'s own entry in the Provider Register, confirmed. It has none today, so the code sends it nothing and the key does not go in.',
+      'Part 2, the key at NanoGPT, is the owner\'s.', 'with the new release, whose Provider Register must list OpenAI, confirmed.',
+      'so the code refuses every new settings version that seats Qwen, in a list of AIs or in an answer seat, and sends it nothing.',
+      'and a debate admitted on an older version goes on with its other AIs.', 'and that debate would lose its Qwen seat in the middle.']) expect(release, text).toContain(text);
+  });
+
   it('the NanoGPT guide, the owner\'s runbook and the switch\'s watcher say what holds now', () => {
     const nano = read('deploy/preview-gate/v3/README-nanogpt.md').replace(/\s+/g, ' ');
     for (const text of ['**The key goes in right before the first probe, never inside an upload.**', 'on the upload day itself it may follow once SB13b passed',
