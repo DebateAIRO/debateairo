@@ -10,6 +10,7 @@ import {
   HELD_COPY_ANSWER_CARRIER, HELD_COPY_FRESH_MATERIAL_CARRIER, HELD_COPY_INPUT_CARRIER, HELD_COPY_LINE_CARRIER, HELD_COPY_MATERIAL_CARRIER, PostgresHeldCopyRunnerRepository,
   type HeldCopyDigForRunner, type HeldCopyLineEntry
 } from "../../../packages/db/src/held-copy.js";
+import { MAIN_ANSWER_COPY_OUTDATED } from "./dig-retry.js";
 import type { CopyDigFacts } from "./empty-dig.js";
 import { settlesOpenPoint } from "./end-game-after-dig.js";
 import type { InvestigationCloseInput } from "./investigation-close.js";
@@ -429,7 +430,11 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
     settlesDugPoint: async (content) => {
       const dig = await theDig();
       const stored = await inputOf(digRunId);
-      const again = stored === null || !same(dig.parent_run_id, dig.root_run_id) ? null : await endGameBasisOf();
+      const again = stored === null || !same(dig.parent_run_id, dig.root_run_id) ? null : await endGameBasisOf().catch((error: unknown) => {
+        // Material without the end game its debate has: no answer is ever written from it. The dig's own text is stored all the same.
+        if (codeOf(error) === MAIN_ANSWER_COPY_OUTDATED) return null;
+        throw error;
+      });
       if (again === null) return false;
       return settlesOpenPoint(publicPointDugOf(await material(), again.basis, { rootPath: dig.position_ref, onRoot: true, picks: (await picks.read(digRunId))?.picks ?? [] },
         ownFindingsOf(content, stored!.digPaths).result?.settled ?? null));

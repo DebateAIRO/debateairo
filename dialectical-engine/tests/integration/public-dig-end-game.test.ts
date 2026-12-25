@@ -4920,6 +4920,18 @@ describe("a dig on a person's private copy writes the copy's whole answer again"
     expect((await copyOf(bo, debate)).end_game).toMatchObject({ title: GAME.title });
   }, 300_000);
 
+  // The look at join step 4 (J-2), the twin of F-1.
+  it("such a copy and a dig that settles its point by confirming its path: its own text is stored, it ends as written, no answer is written, and the point stays open", async () => {
+    const [debate, bo] = [await published(CRUSTED), await account()];
+    const by = confirming("Never written");
+    const { run, material } = await copyDig(bo, debate, by, { point: CRUST, marked: true, copyOfTheReleaseBefore: true });
+    expect(material).not.toHaveProperty("end_game_base");
+    expect((await endsOf(run)).map((end) => [end.outcome, end.failure_code])).toEqual([["WRITTEN", null]]);
+    expect(await rowsOf("SELECT outcome, changed FROM held_copy.line_update WHERE run_id=$1", [run])).toEqual([{ outcome: "READY", changed: false }]);
+    expect([by.answerCalls(), await answerOf(run)]).toEqual([[], []]);
+    expect(openOf(await copyShown(bo, debate)).map((item) => item.text)).toEqual([CRUST, SALT]);
+  }, 300_000);
+
   it("a check that gives nothing usable: the writing is paid once, and a later pass stores one version", async () => {
     const [debate, bo] = [await published(), await account()];
     const by = world({ title: "Written once, privately", checkEndGame: false });
