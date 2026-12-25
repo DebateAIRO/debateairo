@@ -127,6 +127,8 @@ export type PathsDebateOptions = Readonly<{
    * ask that wants a thing; absent, a receipt without an end game (today's).
    */
   endGameAttackers?: number;
+  /** Sizes of the receipt in place of the plan's own, for a receipt no plan of today mints (Free with a thorough debate's rounds); absent, the plan's. */
+  sizes?: Pick<DebateShapeV2Input, "scrutiny" | "scrutinyRoundsPerPoint" | "scrutinyPointsPerDebate">;
   depth?: number;
   /** The run's shape settings in place of `PATHS_SETTINGS` (a fixed depth, a deeper scrutiny). */
   settings?: DebateShapeSettings;
@@ -237,7 +239,7 @@ export async function admittedPathsRun(harness: PathsHarness, pool: Pool, option
   // One company: the sizes as two companies' less the grading (`oneCompanyShape`), as `resolveDebateShapeV2` gives for one company.
   // The end game's attackers as given (an ask that wants a thing), on the shape as minted.
   const minted: DebateShapeV2Input = Object.freeze({ ...pathsShapeOf(plan, count, source, options.oneCompany === true ? 2 : makers, settings),
-    ...(options.endGameAttackers === undefined ? {} : { endGameAttackers: options.endGameAttackers }) });
+    ...(options.endGameAttackers === undefined ? {} : { endGameAttackers: options.endGameAttackers }), ...options.sizes });
   const shape: DebateShapeV2Input = options.oneCompany === true ? Object.freeze({ ...minted, graders: 0, closeCallExtraGraders: 0 }) : minted;
   const { length, engine } = newGradingReceipt({ makers, mapOpening: false, plan, answerLength: settings.answerLength });
   const debate = options.debate ?? await harness.admittedRun(options.label, {

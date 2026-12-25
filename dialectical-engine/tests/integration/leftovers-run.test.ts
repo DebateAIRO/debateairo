@@ -19,7 +19,7 @@ import { monthPausedStop } from "../../apps/runner/src/month-pause.js";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { createRunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
 import { laterStepContent, settlesOfLines } from "../support/gate-later-steps.js";
-import { PATHS_SETTINGS, admittedPathsRun, composedPathsRunner, materialOf, readEveryPage, type PathsDebateOptions } from "../support/paths-run-harness.js";
+import { PATHS_SETTINGS, admittedPathsRun, composedPathsRunner, materialOf, pathsShapeOf, readEveryPage, type PathsDebateOptions } from "../support/paths-run-harness.js";
 import { DEEPSEEK, GLM, HAIKU, MIMO, OLDER_RELEASE_HASH, OWNER_CALL_CONCURRENCY, QWEN, TARGETS, olderReleaseWording, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney } from "../support/preview-debate-harness.js";
 import type { GateOverride, GateRecord, GateRequest } from "../support/preview-gate-stubs.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
@@ -223,9 +223,14 @@ describe("a thorough debate argues what it left over before its answer is writte
 
   it("a failing first AI, a failing second one, or an unreadable reply: the disagreement stays not checked, and the answer is written", async () => {
     for (const [label, broken, argued] of [["attack", "LEFTOVER_ATTACK", 0], ["reply", "LEFTOVER_REPLY", 0]] as const) {
+      const [first, second] = [KEYS(1, 2, 3, 4, 5, 6).slice(0, 6), KEYS(1, 2, 3, 4, 5, 6).slice(6)];
+      const tries = (label === "attack" ? [...first, ...first] : [...first, ...second, ...second]).sort();
       const done = await run(optionsOf(`failing-${label}`, { before: scripted((request) => (request.kind === broken ? { content: "not an answer" } : null)) }));
       const { endGame, notebook } = await stored(done.runId);
       expect([label, argumentsIn(notebook)]).toEqual([label, argued]);
+      // Each AI that was asked is paid for once a try, also the first of a pair that came to nothing; the second is never asked once the first failed.
+      const paid = await leftoverCharges(done.runId);
+      expect([label, paid.map((charge) => charge.key).sort(), paidByPerson(paid).length]).toEqual([label, tries, tries.length]);
       expect(conflictsOf(notebook).map((entry) => entry.status)).toEqual(Array.from({ length: 7 }, () => "NOT_ARGUED"));
       expect(endGame!.open.filter((one) => one.mark === "NOT_CHECKED").length).toBeGreaterThanOrEqual(7);
       expect((await rows<{ state: string }>(`SELECT state FROM core.work_item WHERE run_id=$1`, done.runId)).map((row) => row.state)).toEqual(["DONE"]);
@@ -236,7 +241,7 @@ describe("a thorough debate argues what it left over before its answer is writte
     let reached = false;
     const month = await run(optionsOf("month", { money: money(() => reached), pathResults: beforeTheAnswer(() => { reached = true; }) }));
     expect(argumentsIn((await stored(month.runId)).notebook)).toBe(6);
-    expect(await rows(`SELECT 1 FROM core.run_pause WHERE run_id=$1`, month.runId).catch(() => [])).toEqual([]);
+    expect(await rows(`SELECT kind FROM identity.run_pause_event WHERE run_id=$1`, month.runId)).toEqual([]);
     let answering = false;
     const allowed = BudgetRepository.prototype.assertModelAttemptAllowed;
     vi.spyOn(BudgetRepository.prototype, "assertModelAttemptAllowed").mockImplementation(async function (this: BudgetRepository, ...asked) {
@@ -250,7 +255,11 @@ describe("a thorough debate argues what it left over before its answer is writte
 
   it("an unmarked debate, a Free one, a quick look and a debate with no thing to give argue nothing", async () => {
     const quick = Object.freeze({ depth: 1, settings: PATHS_SETTINGS });
-    for (const [label, over] of [["unmarked", { askContract: Object.freeze({}) }], ["free", { plan: "free" as const, ...quick }], ["quick", quick]] as const) {
+    const { scrutiny, scrutinyRoundsPerPoint, scrutinyPointsPerDebate } = pathsShapeOf("plus", 2, "MENU", 4, { ...PATHS_SETTINGS, scrutiny: "deep" });
+    expect(scrutinyRoundsPerPoint).toBeGreaterThan(0);
+    for (const [label, over] of [["unmarked", { askContract: Object.freeze({}) }], ["free", { plan: "free" as const, ...quick }], ["quick", quick],
+      // With the rounds of a thorough debate and the mark that holds them, so with places to argue in: the plan alone decides it.
+      ["free-thorough", { plan: "free" as const, settings: PATHS_SETTINGS, sizes: { scrutiny, scrutinyRoundsPerPoint, scrutinyPointsPerDebate } }]] as const) {
       const done = await run(optionsOf(`none-${label}`, over));
       expect([label, askedLeftovers(done.gates.requests), (await stored(done.runId)).endGame === null]).toEqual([label, 0, false]);
     }
