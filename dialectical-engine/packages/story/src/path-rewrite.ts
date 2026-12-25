@@ -42,7 +42,7 @@ import { storyCheckerWatch } from "./path-final.js";
 import { pathSettlesOfDraft } from "./path-outcome.js";
 import {
   PATH_SETTLES_FRESH_PROSE, PATH_SETTLES_PROSE, PATH_SETTLES_REPLY_ISSUES, earlierItemsLeftOut, earlierItemsLeftOutProblem, objectionsLeftOut,
-  pathSettlesIssues, pathSettlesMembers, pathSettlesMembersThatMayGo, pathSettlesTexts, rewriteObjectionLeftOutProblem, withEarlierItemsPutBack, withItemsThatWent,
+  pathSettlesIssues, pathSettlesMembers, pathSettlesMembersThatMayGo, pathSettlesTexts, rewriteObjectionLeftOutProblem, withEarlierItemsPutBack, withEarlierWordsKept, withItemsThatWent,
   withOneSendBack, withPathSettles, withPathSettlesCheck, type EarlierItems, type PathSettlesDraft, type PathSettlesIndex, type PathSettlesIssue, type PathSettlesReplyCode
 } from "./path-settles.js";
 import type { StoryRoleMaker } from "./writer.js";
@@ -1059,10 +1059,16 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
     const items = earlier === null ? [] : earlierItemsLeftOut(settles, earlier).map((at) => earlier.items[at]!.item);
     return { objections, items, all: objections.length + items.length };
   };
-  /** The draft with every earlier item still left out put back, as many as it can hold; the log says which were, and which had no room. */
+  /**
+   * The draft with every earlier item in its own words where nothing of the dig stands behind other ones, and with every one still left out put back,
+   * as many as it can hold; the log says which were, and which had no room.
+   */
   const keepingItems = (draft: PathRewriteDraft, round: number): PathRewriteDraft => {
-    const settles = pathSettlesOfDraft(draft);
-    if (settles === null || endGame === undefined) return draft;
+    const given = pathSettlesOfDraft(draft);
+    if (given === null || endGame === undefined) return draft;
+    const ownWords = mayGo === undefined ? { draft: given, kept: [] } : withEarlierWordsKept(given, mayGo, (ref) => endGame.refs.get(ref));
+    for (const at of ownWords.kept) call.log("PATH_REWRITE_REPLACEMENT_NOT_TAKEN", { round, path: endGame.earlier?.path ?? "", item: at + 1 });
+    const settles = ownWords.draft;
     const whole = <D extends PathSettlesDraft>(one: D): D => (mayGo === undefined ? one : withItemsThatWent(one, mayGo, endGame.notTaken));
     const { earlier } = endGame;
     if (earlier === null) return mayGo === undefined ? draft : Object.freeze({ ...draft, ...whole(settles) });

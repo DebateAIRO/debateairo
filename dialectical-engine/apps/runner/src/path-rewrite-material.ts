@@ -5,7 +5,7 @@ import {
   ordinaryRefWordsOf, pathRewriteContractsOf, pathSettlesOf, pathSettlesOfDraft, withoutStoryNodeIds, type PathRewriteCallMaterial, type PathRewriteDraft,
   type PathRewritePickMark, type PathRewriteRunCall, type PathRewriteVersion, type StoryNodeEnrichment, type StoryWriteInput
 } from "@debateai/story";
-import { earlierItemsIn, itemForm, namesItem, saidAgain, type ItemsMayGo } from "./end-game-checks.js";
+import { beginsItem, earlierItemsIn, itemForm, itemsNamedBy, namesItem, replacementsNotProven, type ItemsMayGo } from "./end-game-checks.js";
 
 /**
  * THE PATH REWRITE'S MATERIAL (dig-model revision 2026-10-30, task W3-5), built by code from what the runner and the store
@@ -434,13 +434,17 @@ function endGameIndexOf(input: PathRewriteMaterialInput, refs: Refs, kept: Reado
   const backAs = (one: PathSettles["items"][number]) => (!one.disputed && (input.version === "v4" || one.rests_on.some((id) => digIds.has(id)))
     ? { ...one, disputed: true, other: null } : one);
   const idsOfRefs = new Map([...refs.pointRef].flatMap(([id, ref]) => (kept.has(ref) ? [[ref, id] as const] : [])));
-  // A point held up unless the dig left it disputed: what each AI is shown of it, and all code knows of one point alone.
+  // A point held up unless the dig left it disputed or answered it: a point against it stands on it that is not disputed itself, read from the input
+  // before the packet is cut. An item then stays.
+  const answered = new Set(digPoints.flatMap((point) => (point.side === "against" && !point.disputed && point.onId !== null ? [point.onId] : [])));
   const mayGo: ItemsMayGo | undefined = input.endGame!.itemsMayGo === undefined ? undefined : { items, idOf: (ref) => idsOfRefs.get(ref),
-    heldUp: new Set([...refsOfPoints(digPoints.filter((point) => !point.disputed))].filter((ref) => kept.has(ref))) };
+    heldUp: new Set([...refsOfPoints(digPoints.filter((point) => !point.disputed && !answered.has(point.id)))].filter((ref) => kept.has(ref))) };
+  const texts = items.map((one) => one.item);
   return Object.freeze({
     refs: idsOfRefs,
     notTaken,
-    ...(mayGo === undefined ? {} : { mayGo: { earlier: items.map((one) => one.item), sameWords: (one: string, other: string) => itemForm(one) === itemForm(other), sameItem: namesItem } }),
+    ...(mayGo === undefined ? {} : { mayGo: { earlier: texts, sameWords: (one: string, other: string) => itemForm(one) === itemForm(other), sameItem: namesItem,
+      namedBy: (what: string) => itemsNamedBy(what, texts), notProven: (draft: Parameters<typeof earlierItemsIn>[1]) => replacementsNotProven(draft, notTaken, mayGo) } }),
     otherPaths: new Set(otherPaths.map((path) => path.id)),
     direct: input.version === "v4" ? refsOfPoints(digPoints.filter((point) => point.onId === null && point.side === "against")) : new Set<string>(),
     earlier: items.length === 0 ? null : Object.freeze({ path: input.parent.positionRef, items: Object.freeze(items.map(backAs)),
@@ -513,9 +517,9 @@ export const isPutBack = (earlier: Settled, one: Settled): boolean => !earlier.d
  *    the reply's. Each stands in the notebook as an entry of its own.
  * `refs`: the reply's index. Undefined when the draft is no reply in items.
  *
- * `itemsMayGo`: the AI could say why an item goes and what replaces it. An item that says it replaces one and only says it again (`saidAgain`) keeps
- * that one's points. A point that shows an item must go was taken, not refused, so another item keeps it; and the reason such an item went, which
- * names a point an item may rest on, stays as long as the item is gone.
+ * `itemsMayGo`: the AI could say why an item goes and what replaces it. A point that shows an item must go was taken, not refused, so another item
+ * keeps it; and the reason such an item went, which names a point an item may rest on, stays as long as the item is gone: what a later dig settled
+ * is set aside no more, whatever point either names.
  */
 export function settlesOfRewrite(draft: PathRewriteDraft, refs: ReadonlyMap<string, string>, before: ItemsBefore,
   log: (event: string, detail: Record<string, unknown>) => void, itemsMayGo = false): PathSettles | undefined {
@@ -525,14 +529,12 @@ export function settlesOfRewrite(draft: PathRewriteDraft, refs: ReadonlyMap<stri
   if (before.kind !== "ITEMS") return reply;
   const shown = new Set(refs.values());
   const old = [...before.settles.items];
-  const wentFor = (what: string): boolean => itemsMayGo && before.settles.items.some((one) => namesItem(what, one.item));
-  const refused = new Set(reply.not_taken.filter((one) => !wentFor(one.what)).map((one) => one.point));
-  const givenAgain = new Set(reply.items.map((one) => itemForm(one.item)));
-  const items = reply.items.map((one, index) => {
+  const wentFor = (what: string): boolean => itemsMayGo && itemsNamedBy(what, before.settles.items.map((one) => one.item)).length > 0;
+  // By the reply's own words: what is stored of an item too long for a refusal is its beginning.
+  const refused = new Set(given.not_taken.filter((one) => !wentFor(one.what)).flatMap((one) => refs.get(one.point) ?? []));
+  const items = reply.items.map((one) => {
     const same = old.findIndex((earlier) => settledItemForm(earlier) === settledItemForm(one));
-    const replaces = itemsMayGo ? given.items[index]!.replaces ?? null : null;
-    const at = same !== -1 ? same : one.rests_on.length === 0 && old.some((earlier) => isPutBack(earlier, one)) ? old.findIndex((earlier) => isPutBack(earlier, one))
-      : replaces === null ? -1 : old.findIndex((earlier) => itemForm(earlier.item) === itemForm(replaces) && !givenAgain.has(itemForm(earlier.item)) && saidAgain(earlier, one));
+    const at = same !== -1 ? same : one.rests_on.length === 0 ? old.findIndex((earlier) => isPutBack(earlier, one)) : -1;
     if (at === -1) return one;
     const back = old.splice(at, 1)[0]!.rests_on.filter((id) => !refused.has(id) && (one.rests_on.length === 0 || !shown.has(id)));
     return { ...one, rests_on: [...new Set([...one.rests_on, ...back])] };
@@ -546,9 +548,12 @@ export function settlesOfRewrite(draft: PathRewriteDraft, refs: ReadonlyMap<stri
   const rested = new Set(kept.items.flatMap((one) => one.rests_on));
   // Only the reason an item went names a point that an item of the same row rests on (`pathSettlesIssues`).
   const restedBefore = new Set(before.settles.items.flatMap((one) => one.rests_on));
-  const isBack = (what: string): boolean => kept.items.some((one) => namesItem(what, one.item));
-  const reasons = before.settles.not_taken.filter((one) => !refused.has(one.point)
-    && (itemsMayGo && restedBefore.has(one.point) ? !isBack(one.what) : !rested.has(one.point)));
+  // A reason that was cut begins another item too, where that one stood beside it: only an item that has come since is the one it names.
+  const stoodBeside = new Set(before.settles.items.map((one) => itemForm(one.item)));
+  const isBack = (what: string): boolean => itemsMayGo
+    && kept.items.some((one) => namesItem(what, one.item) || (beginsItem(what, one.item) && !stoodBeside.has(itemForm(one.item))));
+  const reasons = before.settles.not_taken.filter((one) => !refused.has(one.point) && !isBack(one.what)
+    && ((itemsMayGo && restedBefore.has(one.point)) || !rested.has(one.point)));
   const withReasonsFrom = (at: number): PathSettles => ({ ...kept, not_taken: [...reasons.slice(at), ...reply.not_taken] });
   let from = Math.max(0, reasons.length + reply.not_taken.length - PATH_RESULT_LIMITS.settlesNotTakenMax);
   while (from < reasons.length && !fits(withReasonsFrom(from))) from += 1;

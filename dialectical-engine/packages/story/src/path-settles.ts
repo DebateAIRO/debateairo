@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { oneLineText, settledTextOf, settlesBytesOf, wholeText, type PathSettles } from "@debateai/contract";
-import { PATH_RESULT_LIMITS, TypedDomainError, type PathId } from "@debateai/kernel";
+import { cutQuoteAtWordEdge, oneLineText, settledTextOf, settlesBytesOf, wholeText, type PathSettles } from "@debateai/contract";
+import { PATH_RESULT_LIMITS, TypedDomainError, cutPathText, type PathId } from "@debateai/kernel";
 import type { PromptContract } from "@debateai/providers";
 
 /**
@@ -42,11 +42,13 @@ export const pathSettlesMembers = Object.freeze({
 });
 /**
  * The same members of a rewrite whose AI may say why an item goes and which one it replaces (rows 75 and 77). `replaces` is read loosely, absent
- * too: code reads it only as the words of an earlier item (`withItemsThatWent`), so nothing that stands there is a reason to ask again.
+ * too: code reads it only as the words of an earlier item (`withItemsThatWent`), so nothing that stands there is a reason to ask again. `what` may be
+ * an item as it was, so it has an item's room; past its own, any other text is refused as before (`pathSettlesIssues`).
  */
 export const pathSettlesMembersThatMayGo = Object.freeze({
   ...pathSettlesMembers,
-  items: z.array(pathSettlesMembers.items.element.extend({ replaces: z.string().nullable().optional() }).strict()).max(L.settlesItemsMax)
+  items: z.array(pathSettlesMembers.items.element.extend({ replaces: z.string().nullable().optional() }).strict()).max(L.settlesItemsMax),
+  not_taken: z.array(pathSettlesMembers.not_taken.element.extend({ what: oneLineText(L.settlesItemMaxChars) }).strict()).max(L.settlesNotTakenMax)
 });
 
 /* ----------------------------------------------------------------- code's checks */
@@ -74,11 +76,14 @@ export type PathSettlesIndex = Readonly<{ refs: ReadonlyMap<string, string>; not
 /**
  * Set for a rewrite whose AI may say why an item the path held goes, and which one a new one replaces (the owner's rows 74 to 77); absent, the
  * rewrite is asked in the words before those, and every rule is as it was. `earlier`: the texts of the items the path held. `sameWords`: whether
- * two texts are one, word for word; `sameItem`: that, or one name with the same amounts, as a refusal names an item. The runner's to say.
+ * two texts are one, word for word; `sameItem`: that, or one name with the same amounts, as a refusal names an item; `namedBy`: the earlier items a
+ * refusal's words are about, a long one's beginning included, which may begin several; `notProven`: the reply's items that take an earlier one's place
+ * with nothing of the dig behind it: where each stands in the reply, which earlier item it is (`at`), and that one as it was. The runner's to say.
  */
-export type ItemsThatMayGo = Readonly<{ earlier: readonly string[]; sameWords: (one: string, other: string) => boolean; sameItem: (one: string, other: string) => boolean }>;
+export type ItemsThatMayGo = Readonly<{ earlier: readonly string[]; sameWords: (one: string, other: string) => boolean; sameItem: (one: string, other: string) => boolean;
+  namedBy: (what: string) => readonly string[]; notProven: (draft: PathSettlesDraft) => readonly Readonly<{ place: number; at: number; own: KeptItem }>[] }>;
 /** Whether a refusal is the reason an item goes, not one of an objection. */
-const namesAnItem = (mayGo: ItemsThatMayGo, what: string): boolean => mayGo.earlier.some((text) => mayGo.sameItem(what, text));
+const namesAnItem = (mayGo: ItemsThatMayGo, what: string): boolean => mayGo.namedBy(what).length > 0;
 
 /**
  * Code's checks of an accepted form, in the members' order. The two sizes come last and only for a reply right in every other way, since they
@@ -100,6 +105,9 @@ export function pathSettlesIssues(draft: PathSettlesDraft, index: PathSettlesInd
     const anItemGoes = index.mayGo !== undefined && namesAnItem(index.mayGo, one.what);
     if (!anItemGoes && !refusable.has(one.point)) found(PATH_SETTLES_REPLY_ISSUES.unknownRef, "not_taken", at, "point");
     else if (!anItemGoes && taken.has(one.point)) found(PATH_SETTLES_REPLY_ISSUES.pointNamedTwice, "not_taken", at, "point");
+    if (one.what.length > L.settlesWhatMaxChars && index.mayGo?.earlier.some((text) => index.mayGo!.sameWords(text, one.what)) !== true) {
+      found(`what has more than ${String(L.settlesWhatMaxChars)} characters`, "not_taken", at, "what");
+    }
     if (one.path !== null && !index.otherPaths.has(one.path)) found(PATH_SETTLES_REPLY_ISSUES.unknownPath, "not_taken", at, "path");
   });
   if ((draft.items.length === 0) !== (draft.nothing_settled !== null)) found(PATH_SETTLES_REPLY_ISSUES.nothingSettledPairing, "nothing_settled");
@@ -153,11 +161,37 @@ export function earlierItemsLeftOut(draft: PathSettlesDraft, earlier: EarlierIte
   return Object.freeze(earlier.placesIn(draft).flatMap((place, at) => (place === null ? [at] : [])));
 }
 
+/** Whether the members stay within the limits a path is stored under (`idOf`: each ref's id, which counts there). */
+function fitsStored(draft: PathSettlesDraft, idOf: (ref: string) => string | undefined): boolean {
+  const stored = pathSettlesOf(draft, idOf);
+  return stored.items.length <= L.settlesItemsMax && settledTextOf(stored).length <= L.settledMaxChars && settlesBytesOf(stored) <= L.settlesMaxBytes;
+}
+
+/**
+ * The reply with an earlier item's own words wherever one takes its place with nothing of the dig behind it: one item, as it was, on the points the
+ * reply names. `kept`: which earlier items, by their place. One whose own words have no room any more gives its place up, never to the new wording:
+ * it is then left out, and put back as any other (`withEarlierItemsPutBack`). The same object when there is none.
+ */
+export function withEarlierWordsKept<D extends PathSettlesDraft>(draft: D, mayGo: ItemsThatMayGo, idOf: (ref: string) => string | undefined): Readonly<{ draft: D; kept: readonly number[] }> {
+  const notProven = mayGo.notProven(draft);
+  if (notProven.length === 0) return Object.freeze({ draft, kept: [] });
+  let now = draft;
+  const noRoom = new Set<number>();
+  for (const { place, own: { item, disputed, other } } of notProven) {
+    const whole: D = { ...now, items: now.items.map((one, at) => (at === place ? { item, rests_on: one.rests_on, disputed, other, replaces: null } : one)) };
+    if (fitsStored(whole, idOf)) now = whole;
+    else noRoom.add(place);
+  }
+  const items = now.items.filter((_, place) => !noRoom.has(place));
+  // A path is never left with no item at all, which its form cannot say here: it cannot happen while the refusals are of any sensible size.
+  return Object.freeze({ draft: items.length === 0 ? draft : Object.freeze({ ...now, items }), kept: items.length === 0 ? [] : notProven.map((one) => one.at) });
+}
+
 /**
  * The reply with the items it left out put back, each right after the earlier item it followed: a path never loses an item because an AI forgot
  * it. A put back item rests on nothing here (after a dig, what it rested on before is the runner's to give back), or on what `restsOn` gives by its
  * place, where the earlier reply named its points as this one does. They are put back in their order as long as
- * the whole stays within the limits a path is stored under (`idOf`: each ref's id, which counts there); `noRoom`: the ones that did not fit, by
+ * the whole stays within the limits a path is stored under (`fitsStored`); `noRoom`: the ones that did not fit, by
  * their place. Never a refusal: a rewrite somebody paid for is not lost over it. The same object when nothing was put back.
  */
 export function withEarlierItemsPutBack<D extends PathSettlesDraft>(draft: D, earlier: EarlierItems, idOf: (ref: string) => string | undefined,
@@ -177,17 +211,13 @@ export function withEarlierItemsPutBack<D extends PathSettlesDraft>(draft: D, ea
     const again = (at: number): PathSettlesDraft["items"] => after.get(at) ?? [];
     return Object.freeze({ ...draft, items: [...again(-1), ...draft.items.flatMap((one, at) => [one, ...again(at)])], nothing_settled: null });
   };
-  const fits = (whole: D): boolean => {
-    const stored = pathSettlesOf(whole, idOf);
-    return stored.items.length <= L.settlesItemsMax && settledTextOf(stored).length <= L.settledMaxChars && settlesBytesOf(stored) <= L.settlesMaxBytes;
-  };
   let kept: Readonly<{ draft: D; putBack: readonly number[] }> = { draft, putBack: [] };
   const noRoom: number[] = [];
   places.forEach((place, at) => {
     if (place !== null) return;
     const putBack = [...kept.putBack, at];
     const whole = wholeWith(putBack);
-    if (fits(whole)) kept = { draft: whole, putBack };
+    if (fitsStored(whole, idOf)) kept = { draft: whole, putBack };
     else noRoom.push(at);
   });
   return Object.freeze({ ...kept, noRoom });
@@ -208,15 +238,28 @@ export function withItemsOfEarlierReply<D extends PathSettlesDraft>(draft: D, be
 
 /**
  * The members once every earlier item left out is put back, where an item may go: no item both stands and is set aside. A refusal of an item goes
- * when the item stands, or when its point is none of the dig's (`digRefs`); an objection's stays. `replaces` says an earlier item that stands no
- * more, or null, as the form has it.
+ * when the item stands, or when its point is none of the dig's (`digRefs`); an objection's stays. One that begins several items names none, and
+ * they stand. `replaces` says an earlier item that stands no more, or null, as the form has it.
  */
 export function withItemsThatWent<D extends PathSettlesDraft>(draft: D, mayGo: ItemsThatMayGo, digRefs: ReadonlySet<string>): D {
   const stands = (text: string, same: ItemsThatMayGo["sameItem"]): boolean => draft.items.some((one) => same(one.item, text));
   const isGone = (text: string): boolean => mayGo.earlier.some((one) => mayGo.sameWords(one, text)) && !stands(text, mayGo.sameWords);
   return Object.freeze({ ...draft,
     items: draft.items.map((one) => ({ ...one, replaces: typeof one.replaces === "string" && isGone(one.replaces) ? one.replaces : null })),
-    not_taken: draft.not_taken.filter((one) => !namesAnItem(mayGo, one.what) || (digRefs.has(one.point) && !stands(one.what, mayGo.sameItem))) });
+    not_taken: draft.not_taken.filter((one) => !namesAnItem(mayGo, one.what)
+      || (digRefs.has(one.point) && !stands(one.what, mayGo.sameItem) && !mayGo.namedBy(one.what).some((text) => stands(text, mayGo.sameWords)))) });
+}
+
+/**
+ * What a refusal is stored under, within its limit whatever the reply's form took: an item too long for it is cut after a word and ends in the mark every
+ * cut text has ("…"). A text with no space near its end is cut between two characters.
+ */
+function storedWhatOf(what: string): string {
+  if (what.length <= L.settlesWhatMaxChars) return what;
+  const most = L.settlesWhatMaxChars - 1;
+  // The cut counts characters, the limit counts code units: an emoji is two.
+  const [atAWord, anywhere] = [cutQuoteAtWordEdge(cutPathText(what, most + 1), most), cutPathText(what, most)];
+  return atAWord.length <= most && atAWord.length > most / 2 ? atAWord : anywhere;
 }
 
 /** The members as they are stored: each point by its id (`idOf`, each once in an item), and the path a refusal belongs to as `path_id`. */
@@ -224,7 +267,7 @@ export function pathSettlesOf(draft: PathSettlesDraft, idOf: (ref: string) => st
   const idsOf = (refs: readonly string[]): readonly string[] => [...new Set(refs.flatMap((ref) => idOf(ref) ?? []))];
   return {
     items: draft.items.map((one) => ({ item: one.item, rests_on: idsOf(one.rests_on), disputed: one.disputed, other: one.other })),
-    not_taken: draft.not_taken.flatMap((one) => idsOf([one.point]).map((point) => ({ point, what: one.what, why: one.why, path_id: one.path as PathId | null }))),
+    not_taken: draft.not_taken.flatMap((one) => idsOf([one.point]).map((point) => ({ point, what: storedWhatOf(one.what), why: one.why, path_id: one.path as PathId | null }))),
     nothing_settled: draft.nothing_settled
   };
 }

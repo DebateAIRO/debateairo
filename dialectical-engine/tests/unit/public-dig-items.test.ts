@@ -172,7 +172,7 @@ const versionThatRemoves = (...pointers: string[]) => version({ remove_texts: po
 /** The runner's finder for a row: the earlier item that stands at a place of its items. `d1` and `d2` are the dig's points. */
 const earlier = (items: readonly Item[], judged: Readonly<{ settles: PathSettles }> = ROW) => (at: number) => ofVersion(items, judged.settles, [`items/${String(at)}/item`]).before(at);
 const ofVersion = (items: readonly Item[], judged: PathSettles, removed: readonly string[], refused: readonly string[] = []) =>
-  itemsOfAVersion({ earlier: items, row: judged, removed, refused: (one) => refused.includes(one.item), digPoints: new Set(["d1", "d2"]) });
+  itemsOfAVersion({ earlier: items, row: judged, removed, refused: (one) => refused.includes(one.item), digPoints: new Set(["d1", "d2"]), edited: [] });
 /** The items as the runner leaves them once a version took texts out, and what it logs of them. */
 const after = (items: readonly Item[], judged: PathSettles, removed: readonly string[], refused: readonly string[] = []) => {
   const found = ofVersion(items, judged, removed, refused);

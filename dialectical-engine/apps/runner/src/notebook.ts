@@ -2,7 +2,7 @@ import {
   END_GAME_LIMITS, EndGameSourceSchema, NOTEBOOK_LEFTOVER_ORDER, type Notebook, type NotebookEntry, type PathGapRound, type PathSettles
 } from "@debateai/contract";
 import type { LeftoverArgued } from "@debateai/story";
-import { isRefusedExample, itemNumbersOf, nameForm, namedItemsOf, namesItem } from "./end-game-checks.js";
+import { beginsItem, isRefusedExample, itemForm, itemNumbersOf, itemsNamedBy, nameForm, namedItemsOf, namesItem } from "./end-game-checks.js";
 import type { PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathsDossierPath } from "./paths-main-answer.js";
 import { amountRunsOf } from "./result-amounts.js";
@@ -113,9 +113,14 @@ function objectionEntriesOf(from: PathOf, path: PathSays, points: readonly PathR
   });
 }
 
+/** Whether an item stands among `items`, word for word. */
+const standsIn = (items: PathSettles["items"], text: string): boolean => items.some((one) => itemForm(one.item) === itemForm(text));
 /** Of what a path did not take after a dig, the reasons an item it settled `before` went: the refusals that name one, which stands no more. */
 const refusedItemsOf = (settles: PathSettles, before: readonly string[]): readonly Refusal[] => settles.not_taken.filter(({ what }) =>
-  before.some((text) => namesItem(what, text)) && !settles.items.some((one) => namesItem(what, one.item)));
+  itemsNamedBy(what, before).some((text) => !standsIn(settles.items, text)) && !settles.items.some((one) => namesItem(what, one.item)));
+/** Whether an item set aside is back among `items`: what the later dig settled counts. A reason that was cut names only an item that did not stand `before`. */
+const isBackIn = (items: PathSettles["items"], what: string, before: readonly string[]): boolean => items.some((one) => namesItem(what, one.item)
+  || (beginsItem(what, one.item) && !before.some((text) => itemForm(text) === itemForm(one.item))));
 /** Each such item as what it is, an item the path set aside with its reason, never as the point that shows it, which held up. */
 const wentEntriesOf = (from: PathOf, went: readonly Refusal[]): NewEntry[] => went.map(({ what, why, point }) =>
   entryOf({ ...from, kind: "ATTACK", status: "SET_ASIDE", text: what, what, reason: why, node_ids: [point] }));
@@ -464,7 +469,7 @@ export type DigForNotebook = Readonly<{
  *    more settled entry.
  *
  * With `settles` or `order` also: the entry the dig was started from goes once the dig settled something (Ruling 68); the dig's own objections come in as
- * a first debate's do (`objectionEntriesOf`), with each item the path says went and why (`refusedItemsOf`), and the examples of its pages, found or
+ * a first debate's do (`objectionEntriesOf`), with each item the path says went and why (`refusedItemsOf`); one that is back is set aside no more; and the examples of its pages, found or
  * lost (`exampleEntriesOf`), so a lost one whose page is now read whole goes; what two paths settled differently is looked for again (`conflictsAgain`); and what the dig left open comes last, once a text.
  */
 export function notebookAfterDig(previous: Notebook, dig: DigForNotebook): Notebook {
@@ -478,15 +483,17 @@ export function notebookAfterDig(previous: Notebook, dig: DigForNotebook): Noteb
 
   const isDug = (entry: Pick<NotebookEntry, "path_id" | "text">): boolean => words.length > 0 && now.length > 0 && dig.dug !== undefined && dig.dug !== null
     && entry.path_id === dig.dug.path_id && entry.text === dig.dug.text.trim();
+  const before = settledTextsOn(previous, dig.pathId);
   const givesWay = (entry: NotebookEntry): boolean => now.length > 0 && entry.path_id === dig.pathId
-    && (entry.kind === "PATH_FAILED" || saysNothingSettled(entry) || (entry.kind === "SETTLED" && dig.settles !== null));
+    && (entry.kind === "PATH_FAILED" || saysNothingSettled(entry) || (entry.kind === "SETTLED" && dig.settles !== null)
+      || (entry.status === "SET_ASIDE" && entry.what !== undefined && isBackIn(dig.settles?.items ?? [], entry.what, before)));
   const staying = previous.entries.filter((entry) => !isDug(entry) && !givesWay(entry));
 
   const settledNow = numberedAfter(highestRefOf(previous), now);
   const answer = [...staying.filter((entry) => entry.path_id === dig.pathId), ...settledNow];
   const known = new Set(staying.filter((entry) => entry.kind === "ATTACK").flatMap((entry) => entry.node_ids.slice(0, 1)).map((id) => id.toLowerCase()));
   const pathIds = new Set([...staying, ...settledNow].flatMap((entry) => entry.path_id ?? []));
-  const went = dig.settles === undefined || dig.settles === null ? [] : refusedItemsOf(dig.settles, settledTextsOn(previous, dig.pathId));
+  const went = dig.settles === undefined || dig.settles === null ? [] : refusedItemsOf(dig.settles, before);
   const objections = [...objectionEntriesOf(place, { pathId: dig.pathId, settles: dig.settles ?? null, went }, dig.objections ?? [], answer, pathIds)
     .filter((entry) => !known.has(entry.node_ids[0]!.toLowerCase())), ...wentEntriesOf(place, went)];
 

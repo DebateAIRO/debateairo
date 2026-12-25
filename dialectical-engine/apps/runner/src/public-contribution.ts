@@ -514,7 +514,7 @@ async function roundVersionOf(settings: PublicTreeRunnerSettings, digRunId: stri
   }
   const items = row.settles === undefined ? null : itemsOfAVersion({ earlier: parent?.settles?.items ?? [], row: row.settles, removed: held.version.remove_texts,
     refused: (one) => [one.item, one.other ?? ""].map(comparableText).some((text) => named.some((refusal) => text === refusal.text || (refusal.item && text.includes(refusal.text)))),
-    digPoints: new Set((row.public_points ?? []).flatMap((path) => path.points.map((point) => point.id))) });
+    digPoints: new Set((row.public_points ?? []).flatMap((path) => path.points.map((point) => point.id))), edited: digTextEditsOf(content).map((edit) => edit.pointer) });
   let applied = applyDigVersion(content, held.version, held.edits, resultOf, items?.before) as unknown as PathRewriteContent;
   if (items?.takesOut === true) {
     const whole = items.whole(applied.settles ?? { items: [], not_taken: [], nothing_settled: null });

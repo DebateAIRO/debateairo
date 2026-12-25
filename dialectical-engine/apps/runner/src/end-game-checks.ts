@@ -1,7 +1,7 @@
 import {
   END_GAME_LIMITS, PATH_RESULT_LIMITS, PathIdSchema, endGamePlainTexts, oneLineText, settlesBytesOf, type EndGame, type Notebook, type NotebookEntry, type PathSettles
 } from "@debateai/contract";
-import { withEarlierItemsPutBack, type EarlierItems, type EndGameDraft, type EndGameGapKind, type PathSettlesDraft } from "@debateai/story";
+import { withEarlierItemsPutBack, type EarlierItems, type EndGameDraft, type EndGameGapKind, type ItemsThatMayGo, type PathSettlesDraft } from "@debateai/story";
 import { amountRunsOf } from "./result-amounts.js";
 
 /**
@@ -138,6 +138,16 @@ export function sameNameAndAmounts(one: string, other: string): boolean {
 }
 /** Whether `what`, of a refusal, names a settled item: by its whole text, or by its name with the same amounts. */
 export const namesItem = (what: string, item: string): boolean => itemForm(what) === itemForm(item) || sameNameAndAmounts(what, item);
+/** From how many characters on a text is an item's beginning, and not a few words that happen to begin it. */
+const BEGINNING_LEAST_CHARS = 60;
+/** Whether `what` is the beginning of an item too long for a refusal to say whole (`settlesWhatMaxChars`): as its AI cut it, or as it is stored (`pathSettlesOf`). */
+export const beginsItem = (what: string, item: string): boolean => item.length > PATH_RESULT_LIMITS.settlesWhatMaxChars
+  && itemForm(what).length >= BEGINNING_LEAST_CHARS && itemForm(item).startsWith(itemForm(what));
+/** Those of `items` a refusal is about: the ones it names (`namesItem`); else every one it begins, of which it names one only when it begins no other. */
+export function itemsNamedBy(what: string, items: readonly string[]): readonly string[] {
+  const named = items.filter((item) => namesItem(what, item));
+  return named.length > 0 ? named : items.filter((item) => beginsItem(what, item));
+}
 const amountWordsOf = (text: string): readonly string[] => {
   const words = textWordsOf(leadOf(text).rest.replace(/(\p{Nd})(?=\p{L})/gu, "$1 "));
   return words.slice(words.findIndex((word) => /\p{Nd}/u.test(word)));
@@ -179,14 +189,14 @@ function sameAmounts(one: string, other: string): boolean {
 }
 /**
  * Whether `now` may be `before` said again in other words: the same amounts, the same dispute with the same other side, and no point under it that was
- * not there. So it is no finding of a dig, whatever its words are; whether the words say the same is the AI's to say (`replaces`) and its checker's.
+ * not there. So it is no finding of a dig, and nothing shows that the words say the same either: the earlier ones are kept (`replacementsNotProven`).
  */
 export const saidAgain = (before: PathItem, now: PathItem): boolean => before.disputed === now.disputed && itemForm(before.other ?? "") === itemForm(now.other ?? "")
   && now.rests_on.every((id) => before.rests_on.includes(id)) && sameAmounts(before.item, now.item);
 
 /**
  * What a rewrite's AI may say of the items the path held (`ItemsThatMayGo`), as code judges it: those items, the refs of the dig's points that held up
- * (the ones the dig did not leave disputed), and each ref's id.
+ * (`heldUp`: neither left disputed nor answered in the dig), and each ref's id.
  */
 export type ItemsMayGo = Readonly<{ items: readonly PathItem[]; heldUp: ReadonlySet<string>; idOf: (ref: string) => string | undefined }>;
 
@@ -200,11 +210,11 @@ export type ItemsMayGo = Readonly<{ items: readonly PathItem[]; heldUp: Readonly
  * Anything less sure is null, so that at worst an item stands twice and never goes unnoticed.
  *
  * `mayGo`, for a rewrite whose AI may say why an item goes and what replaces it: right after an item's own text, one is found by the item that says
- * it `replaces` it, word for word, and that a point of the dig that held up stands under, or that a point left disputed with the old one as its
- * other side, or that only says it again (`saidAgain`); and a refusal answers for an item only with a point of the dig that held up.
+ * it `replaces` it, word for word, and that may (`replacementOf`); and a refusal answers for an item only with a point of the dig that held up, and
+ * one that only begins an item only where it begins no other. `refuses`: whether a refusal's words are an item's; a stored one's may be cut.
  */
 export function earlierItemsIn(earlier: readonly Readonly<{ item: string }>[], draft: PathSettlesDraft, digRefs: ReadonlySet<string>,
-  mayGo?: ItemsMayGo): ReturnType<EarlierItems["placesIn"]> {
+  mayGo?: ItemsMayGo, refuses: (what: string, item: string) => boolean = namesItem): ReturnType<EarlierItems["placesIn"]> {
   const places: (number | "NOT_TAKEN" | null)[] = earlier.map(() => null);
   const free = new Set(draft.items.keys());
   const restsOnTheDig = (index: number): boolean => draft.items[index]!.rests_on.some((ref) => digRefs.has(ref));
@@ -218,27 +228,46 @@ export function earlierItemsIn(earlier: readonly Readonly<{ item: string }>[], d
     });
   };
   const by = (form: (text: string) => string | null) => (before: string, now: string): boolean => form(before) !== null && form(before) === form(now);
-  /** Whether the new item says it replaces the earlier one, and code may believe it. */
-  const replaces = (index: number, at: number): boolean => {
-    const { replaces: named, rests_on: refs, ...now } = draft.items[index]!;
-    const before = mayGo?.items[at];
-    if (mayGo === undefined || before === undefined || typeof named !== "string" || itemForm(named) !== itemForm(before.item)) return false;
-    return refs.some((ref) => mayGo.heldUp.has(ref)) || (now.disputed && restsOnTheDig(index) && now.other !== null && namesItem(now.other, before.item))
-      || saidAgain(before, { ...now, rests_on: refs.map((ref) => mayGo.idOf(ref) ?? ref) });
-  };
+  const texts = earlier.map((one) => one.item);
+  const goes = (what: string, point: string, item: string): boolean => (mayGo === undefined ? refuses(what, item) : refusesTheItem(mayGo, texts, { what, point }, item));
   find(by(itemForm));
-  if (mayGo !== undefined) find(() => true, replaces);
+  if (mayGo !== undefined) find(() => true, (index, at) => replacementOf(draft, digRefs, mayGo, index, at) !== null);
   find(by(numberedItemNameOf));
   find(by(itemNameOf));
   find((before, now) => (itemOf(before) !== null || itemOf(now) !== null) && by(labelOf)(before, now));
   find(by((text) => itemForm(text).replace(NUMBERS, "#")), restsOnTheDig);
   earlier.forEach((one, at) => {
-    if (places[at] === null && draft.not_taken.some((refusal) => namesItem(refusal.what, one.item) && (mayGo === undefined || mayGo.heldUp.has(refusal.point)))) places[at] = "NOT_TAKEN";
+    if (places[at] === null && draft.not_taken.some((refusal) => goes(refusal.what, refusal.point, one.item))) places[at] = "NOT_TAKEN";
   });
   const missing = places.flatMap((place, at) => (place === null ? [at] : []));
   const changed = [...free].filter(restsOnTheDig);
   if (missing.length === 1 && changed.length === 1 && mayBeChanged(earlier[missing[0]!]!.item, draft.items[changed[0]!]!.item)) places[missing[0]!] = changed[0]!;
   return Object.freeze(places);
+}
+
+/** Whether a refusal of a reply lets an item go: its point is one of the dig's that held up, and its words are that item's alone. */
+const refusesTheItem = (mayGo: ItemsMayGo, texts: readonly string[], refusal: Readonly<{ what: string; point: string }>, item: string): boolean =>
+  mayGo.heldUp.has(refusal.point) && (namesItem(refusal.what, item) || (beginsItem(refusal.what, item) && itemsNamedBy(refusal.what, texts).length === 1));
+/**
+ * What an item of a reply is to the earlier one it says it `replaces`, word for word; null where it says no such thing or code may not believe it.
+ * PROVEN: a point of the dig that held up stands under it or shows that the earlier one goes, or a point left it disputed with the earlier one as
+ * its other side. SAID_AGAIN: nothing of these, but it may say the same (`saidAgain`).
+ */
+function replacementOf(draft: PathSettlesDraft, digRefs: ReadonlySet<string>, mayGo: ItemsMayGo, index: number, at: number): "PROVEN" | "SAID_AGAIN" | null {
+  const { replaces, rests_on: refs, ...now } = draft.items[index]!;
+  const before = mayGo.items[at];
+  if (before === undefined || typeof replaces !== "string" || itemForm(replaces) !== itemForm(before.item)) return null;
+  const texts = mayGo.items.map((one) => one.item);
+  if (refs.some((ref) => mayGo.heldUp.has(ref)) || draft.not_taken.some((refusal) => refusesTheItem(mayGo, texts, refusal, before.item))
+    || (now.disputed && refs.some((ref) => digRefs.has(ref)) && now.other !== null && namesItem(now.other, before.item))) return "PROVEN";
+  return saidAgain(before, { ...now, rests_on: refs.map((ref) => mayGo.idOf(ref) ?? ref) }) ? "SAID_AGAIN" : null;
+}
+/** The items of a reply that take an earlier one's place with nothing of the dig behind it: `place` in the reply, `at` among the earlier ones, whose words (`own`) stay. */
+export function replacementsNotProven(draft: PathSettlesDraft, digRefs: ReadonlySet<string>, mayGo: ItemsMayGo): ReturnType<ItemsThatMayGo["notProven"]> {
+  return Object.freeze(earlierItemsIn(mayGo.items, draft, digRefs, mayGo).flatMap((place, at) => {
+    const own = mayGo.items[at]!;
+    return typeof place === "number" && itemForm(draft.items[place]!.item) !== itemForm(own.item) && replacementOf(draft, digRefs, mayGo, place, at) === "SAID_AGAIN" ? [{ place, at, own }] : [];
+  }));
 }
 
 type PathItem = PathSettles["items"][number];
@@ -249,24 +278,30 @@ const draftOf = (settles: PathSettles): PathSettlesDraft => ({ ...settles, not_t
 /**
  * A PATH'S ITEMS ONCE THE DIGGER'S VERSION TOOK A TEXT OUT: every item of `earlier` (the page's, from before the dig) still stands there. `row`: what
  * the judged row settles; `removed`: the texts the version takes out; `refused`: whether an earlier item's own words are ones the check refused, which
- * never come back; `digPoints`: the ids of the dig's own points, as the stored items name them.
+ * never come back; `digPoints`: the ids of the dig's own points, as the stored items name them; `edited`: the row's texts an earlier version changed.
+ * An item that stands nowhere in the judged row, and whose reason it may not name (`replaces` is stored nowhere), stays gone, since the dig took it
+ * out; unless the version takes out a new item or a reason, which may be the one it went for, or an earlier version changed the words of a new
+ * item, which may be the old one.
  *  - `before`: for the place of an item taken out, the earlier item that stood there, changed or not (`earlierItemsIn`); null where there is none.
  *  - `whole`: the row's items with the version applied (`applyDigVersion`, given `before`), and each earlier item that stands nowhere in them put back
  *    as it was, right after the one it followed: the digger's own words may have taken its place before, or its reason for going was refused. `back`: how
  *    many; `left`: how many could not (refused, or no room); `gone`: the places taken out where nothing stands now; `placeOf`: where an item went.
- * An item whose words the version itself changes stands where it stood. One changed so far in an earlier version that nothing tells it any more may
- * stand twice, never go unnoticed.
+ * An item whose words the version itself changes stands where it stood. Where it may be either, an item may stand twice, never go unnoticed.
  */
-export function itemsOfAVersion({ earlier, row, removed, refused, digPoints }: Readonly<{ earlier: readonly PathItem[]; row: PathSettles; removed: readonly string[];
-  refused: (one: PathItem) => boolean; digPoints: ReadonlySet<string> }>) {
+export function itemsOfAVersion({ earlier, row, removed, refused, digPoints, edited }: Readonly<{ earlier: readonly PathItem[]; row: PathSettles; removed: readonly string[];
+  refused: (one: PathItem) => boolean; digPoints: ReadonlySet<string>; edited: readonly string[] }>) {
   const out = new Set(removed.filter((pointer) => ITEM_OR_REASON.test(pointer)));
   const isOut = (place: number): boolean => out.has(`items/${String(place)}/item`);
-  const places = earlierItemsIn(earlier, draftOf({ ...row, not_taken: row.not_taken.filter((_, at) => !out.has(`not_taken/${String(at)}/what`) && !out.has(`not_taken/${String(at)}/why`)) }), digPoints);
+  const found = earlierItemsIn(earlier, draftOf({ ...row, not_taken: row.not_taken.filter((_, at) => !out.has(`not_taken/${String(at)}/what`) && !out.has(`not_taken/${String(at)}/why`)) }), digPoints,
+    undefined, (what, item) => namesItem(what, item) || beginsItem(what, item));
+  const mayBeBack = [...out].some((pointer) => pointer.startsWith("not_taken/"))
+    || row.items.some((_, place) => !found.includes(place) && (isOut(place) || edited.includes(`items/${String(place)}/item`)));
+  const places = found.map((place) => (place === null && !mayBeBack ? "NOT_TAKEN" as const : place));
   const stoodAt = (place: number): PathItem | null => earlier[places.indexOf(place)] ?? null;
   const goesBack = (one: PathItem | null): one is PathItem => one !== null && !refused(one);
   // With no item left a path says nothing in items any more, its reasons included: so the first that stands nowhere takes the first place.
   const firstOut = row.items.every((_, place) => isOut(place) && !goesBack(stoodAt(place))) && row.items.length > 0
-    ? earlier.find((one, at) => places[at] === null && goesBack(one)) ?? null : null;
+    ? earlier.find((one, at) => found[at] === null && goesBack(one)) ?? null : null;
   const before = (place: number): PathItem | null => {
     const one = place === 0 && firstOut !== null ? firstOut : stoodAt(place);
     return goesBack(one) ? one : null;

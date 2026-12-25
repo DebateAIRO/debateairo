@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   AnswerLengthSchema, DIG_MODEL_LIMITS, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema,
-  InvestigationReportSourceSchema, InvestigationReportStorySchema, PathIdSchema, PathOutcomeSchema, PathTextSchema, PointOfViewVerdictSchema,
+  InvestigationReportSourceSchema, InvestigationReportStorySchema, PathIdSchema, PathOutcomeSchema, PathSettlesSchema, PathTextSchema, PointOfViewVerdictSchema,
   NotebookSchema, PurposeLinesSchema, ScrutinySchema, StoryBodySchema, TrustWordSchema, EndGameSchema, endGamePlainTexts, type AnswerStory, type EndGame, type Notebook
 } from "@debateai/contract";
 import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS } from "@debateai/kernel";
@@ -25,6 +25,7 @@ import { publishableCallsOf } from "../../apps/api/src/publications.js";
 import { finishEndGame } from "../../apps/runner/src/end-game-checks.js";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
 import { notebookAfterDig } from "../../apps/runner/src/notebook.js";
+import { settlesOfRewrite } from "../../apps/runner/src/path-rewrite-material.js";
 import { closingOf, memoryReports, settingsOver, team } from "../support/investigation-close-world.js";
 import { SETTLES_FIXTURE, branchFixture, branchesFixture, outcomeFixture, settlingOutcomeFixture } from "../support/branchesFixture.js";
 import { heldRoundsAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
@@ -407,6 +408,21 @@ describe("the way back from notes a dig's finds came into", () => {
     expect(unknownToStageOne(notes)).toEqual(["CONFLICT", "about", "extract", "leftover"]);
     // The notes before it are untouched, and stage 1's own.
     expect(unknownToStageOne(ofStageOne)).toEqual([]);
+  });
+
+  // Task 26d: an AI may give a refused item of up to 400 characters whole; what is kept of it is what every release before reads.
+  it("an item over 200 characters that went is kept within the form of the first part of stage 2 (33cc8d2e17), in the row and in the notes", () => {
+    // That release's own form: its file and the limits it reads are the same there, byte for byte.
+    expect(digestOf(PathSettlesSchema)).toBe("1f3d06b8e0d95845");
+    const long = `${"Bake the loaf slowly on the lowest shelf of the oven ".repeat(5)}until it is dry.`;
+    const before = PathSettlesSchema.parse({ items: [{ item: long, rests_on: [], disputed: false, other: null }, settles.items[0]!], not_taken: [], nothing_settled: null });
+    const row = settlesOfRewrite({ items: [settles.items[0]!], not_taken: [{ point: "P3", what: long, why: "It dries out.", path: null }], nothing_settled: null } as never, new Map([["P3", "d-1"]]),
+      { kind: "ITEMS", settles: before }, () => undefined, true)!;
+    expect(PathSettlesSchema.parse(JSON.parse(JSON.stringify(row)))).toEqual(row);
+    expect([row.items.length, row.not_taken.length, row.not_taken[0]!.what.length < 200]).toEqual([1, 1, true]);
+    const notes = notebookAfterDig({ ...ofStageOne, entries: [{ ...ofStageOne.entries[0]!, text: long }, ofStageOne.entries[1]!] }, { ...dig, settles: row });
+    expect(NotebookSchema.parse(JSON.parse(JSON.stringify(notes)))).toEqual(notes);
+    expect(notes.entries.filter((one) => one.status === "SET_ASIDE").map((one) => [one.what, one.reason])).toEqual([[row.not_taken[0]!.what, "It dries out."]]);
   });
 
   it("where the dig brought nothing of these, stage 1 reads them as ever", () => {

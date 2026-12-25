@@ -128,7 +128,7 @@ const sameText = (one: string, other: string): boolean => one === other;
 const itemsRewriteIssues = (version: "v3" | "v4", mayGo = false) => (content: string): readonly string[] => {
   const index = { ...REWRITE_INDEX, version,
     settles: { refs: new Map([["P1", "n1"], ["P2", "n2"]]), notTaken: new Set(["P2"]), otherPaths: new Set<string>(),
-      ...(mayGo ? { mayGo: { earlier: ["Salt: 8 g"], sameWords: sameText, sameItem: sameText } } : {}) } };
+      ...(mayGo ? { mayGo: { earlier: ["Salt: 8 g"], sameWords: sameText, sameItem: sameText, namedBy: (what: string) => (what === "Salt: 8 g" ? [what] : []), notProven: () => [] } } : {}) } };
   const issues = issuesOf(classifyPathRewriteContent(content, index));
   if (issues.length > 0) return issues;
   const draft = parsePathRewriteDraft(content, index);

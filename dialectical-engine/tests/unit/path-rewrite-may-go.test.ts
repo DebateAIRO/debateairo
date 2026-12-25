@@ -4,8 +4,9 @@
 // says on its own; the same through the real step in tests/unit/path-rewrite-items.test.ts. Every item and point here is made up.
 import { describe, expect, it } from "vitest";
 import { NotebookSchema, PathSettlesSchema, type Notebook, type NotebookEntry, type PathSettles } from "@debateai/contract";
+import { wellFormedText } from "@debateai/kernel";
 import * as story from "@debateai/story";
-import { earlierItemsIn, finishEndGame, itemsOfAVersion, saidAgain } from "../../apps/runner/src/end-game-checks.js";
+import { earlierItemsIn, finishEndGame, itemsOfAVersion, replacementsNotProven, saidAgain } from "../../apps/runner/src/end-game-checks.js";
 import { notebookAfterDig } from "../../apps/runner/src/notebook.js";
 import { settlesChanged } from "../../apps/runner/src/path-change.js";
 import { settlesOfRewrite, type PathRewritePoint } from "../../apps/runner/src/path-rewrite-material.js";
@@ -137,7 +138,8 @@ describe("the same amounts", () => {
 
 describe("what a reply may say", () => {
   const index = { refs: new Map(["P1", "P3", "P4", "P5"].map((ref) => [ref, `id-${ref}`] as const)), notTaken: DIG, otherPaths: new Set<string>() };
-  const mayGo = { earlier: ["Butter: 180 g"], sameWords: (one: string, other: string) => one === other, sameItem: (one: string, other: string) => one === other };
+  const mayGo: story.ItemsThatMayGo = { earlier: ["Butter: 180 g"], sameWords: (one, other) => one === other, sameItem: (one, other) => one === other,
+    namedBy: (what) => (what === "Butter: 180 g" ? [what] : []), notProven: () => [] };
 
   it("the point that shows an item must go may also stand under the item that takes its place; an objection is still named once", () => {
     const oil = { item: "Oil: 90 ml", rests_on: ["P3"], replaces: "Butter: 180 g" };
@@ -173,6 +175,45 @@ describe("what a reply may say", () => {
   });
 });
 
+/* ----------------------------------------------------------------- a new wording with nothing behind it, and a refusal of a long item */
+
+describe("a new wording with nothing of the dig behind it", () => {
+  const swapped = (own: string, more: readonly string[] = []) => {
+    const mayGo: story.ItemsThatMayGo = { earlier: [own], sameWords: () => false, sameItem: () => false, namedBy: () => [], notProven: () => [{ place: 0, at: 0, own: item(own) }] };
+    return story.withEarlierWordsKept(draftOf([{ item: "Oil", replaces: own }, ...more]), mayGo, (ref) => ref);
+  };
+  it("gives way to the item's own words; where those have no room any more it gives way all the same, and the item is left out, to be put back or logged", () => {
+    expect(swapped("Butter", ["Salt"]).draft.items.map((one) => [one.item, one.replaces])).toEqual([["Butter", null], ["Salt", null]]);
+    // 6,000 characters in all: with the long one's own words there is no room.
+    const full = Array.from({ length: 15 }, (_, at) => `${String(at)} ${"x".repeat(390)}`);
+    const none = swapped("y".repeat(200), full);
+    expect([none.draft.items.map((one) => one.item), none.kept]).toEqual([full, [0]]);
+  });
+});
+
+describe("a refusal of an item longer than its own room", () => {
+  const whatOf = (what: string): string => story.pathSettlesOf(draftOf(["Salt"], [{ point: "P3", what }]), (ref) => ref).not_taken[0]!.what;
+  it("is stored under 200 code units in every script, cut after a word where there is one, and any other is stored as it is", () => {
+    const [words, spaceless, mixed, emoji] = ["Bake it slowly on the lowest shelf. ".repeat(10).trim(), "慢慢地在最低的架子上烤面包".repeat(20), `第一 ${"慢慢地在最低的架子上烤面包".repeat(20)}`, "🍞 ".repeat(130).trim()];
+    for (const text of [words, spaceless, mixed, emoji]) {
+      const stored = whatOf(text);
+      expect(stored.length).toBeLessThan(200);
+      expect(stored.length).toBeGreaterThan(100);
+      expect(stored.endsWith("…")).toBe(true);
+      expect(text.startsWith(stored.slice(0, -1))).toBe(true);
+      expect(wellFormedText(stored)).toBe(stored);
+    }
+    expect([whatOf("x".repeat(200)), whatOf("Butter: 180 g")]).toEqual(["x".repeat(200), "Butter: 180 g"]);
+  });
+
+  it("in the first words the form is as it was: 200, for whatever it names", () => {
+    const refused = [{ point: "P3", what: "x".repeat(201), why: "No.", path: null }];
+    expect(story.pathSettlesMembers.not_taken.safeParse(refused).success).toBe(false);
+    expect(story.pathSettlesMembersThatMayGo.not_taken.safeParse(refused).success).toBe(true);
+    expect(story.pathSettlesMembersThatMayGo.not_taken.safeParse([{ ...refused[0], what: "x".repeat(401) }]).success).toBe(false);
+  });
+});
+
 /* ----------------------------------------------------------------- what is a change, and what is kept */
 
 describe("what the dig changed, and what an AI only said again", () => {
@@ -181,9 +222,19 @@ describe("what the dig changed, and what an AI only said again", () => {
   const [, butter, yeast] = before.items as [Item, Item, Item];
   const changed = (items: readonly Item[], not_taken: readonly Refusal[] = []) => settlesChanged(before, settlesOf(items, not_taken));
 
+  /** The items of a reply as code keeps them, before the check and the row read them. */
+  const keptIn = (items: readonly (string | Said)[]): readonly Item[] => {
+    const mayGo = { items: before.items, heldUp: HELD_UP, idOf: (ref: string) => ref };
+    return story.withEarlierWordsKept(draftOf(items), { earlier: [], sameWords: () => false, sameItem: () => false, namedBy: () => [], notProven: (draft) => replacementsNotProven(draft, DIG, mayGo) }, (ref) => ref)
+      .draft.items.map(({ replaces: _replaces, ...one }) => one);
+  };
+
   it("(1) an item said again in other words is no change; (2) nor is one code put back; (3) one refused or replaced on a point of the dig is", () => {
-    expect(changed([item("At 230 °C, bake it for 30 min", { rests_on: ["old-1"] }), butter, yeast])).toBe(false);
-    expect(changed([step, item("180 g of butter"), item("7 g of yeast", { disputed: true, other: "5 g" })])).toBe(false);
+    // Said again it stands in its own words before anything is compared; a row that did hold the new wording would be told as changed.
+    const again = keptIn([{ item: "At 230 °C, bake it for 30 min", rests_on: ["old-1"], replaces: step.item }, { item: "180 g of butter", replaces: butter.item }, { ...yeast, item: "7 g of yeast", replaces: yeast.item }]);
+    expect(again).toEqual(before.items);
+    expect(changed(again)).toBe(false);
+    expect(changed([step, item("180 g of butter"), yeast])).toBe(true);
     expect(changed([step, { ...butter, disputed: true }, yeast])).toBe(false);
     expect(changed([step, yeast], [refusal("new-1", "Butter: 180 g")])).toBe(true);
     expect(changed([step, item("Oil: 90 ml", { rests_on: ["new-1"] }), yeast])).toBe(true);
@@ -193,7 +244,7 @@ describe("what the dig changed, and what an AI only said again", () => {
 
   it("a refused item is a change also beside a new one with its amounts, and an old reason for another item hides nothing", () => {
     expect(changed([step, item("Margarine: 180 g"), yeast], [refusal("new-1", "Butter: 180 g")])).toBe(true);
-    expect(changed([step, item("180 g of butter"), yeast], [refusal("new-1", "Use lard")])).toBe(false);
+    expect(changed([step, butter, yeast], [refusal("new-1", "Use lard")])).toBe(false);
   });
 
   it("borderline: `replaces` without a point that held up left the old item standing, disputed, and the new one beside it: no change the dig made", () => {
@@ -213,9 +264,10 @@ describe("what is stored of a rewrite whose AI may let an item go", () => {
     expect(kept).toEqual({ items: [item("Oil: 90 ml", { rests_on: ["id-P3"] }), item("Salt: 8 g", { rests_on: ["old-2"] })], nothing_settled: null, not_taken: [refusal("id-P3", "Butter: 180 g")] });
   });
 
-  it("an item said again keeps the points it rested on; one that changed does not", () => {
+  it("an item in its own words keeps the points it rested on; one that changed does not, whatever it says it replaces", () => {
     const before = settlesOf([item("Bake 30 minutes at 230 °C", { rests_on: ["old-1"] })]);
-    expect(stored(before, [{ item: "At 230 °C, bake it for 30 min", replaces: "Bake 30 minutes at 230 °C" }]).items[0]!.rests_on).toEqual(["old-1"]);
+    expect(stored(before, ["Bake 30 minutes at 230 °C"]).items[0]!.rests_on).toEqual(["old-1"]);
+    expect(stored(before, [{ item: "At 230 °C, bake it for 30 min", replaces: "Bake 30 minutes at 230 °C" }]).items[0]!.rests_on).toEqual([]);
     expect(stored(before, [{ item: "Bake 45 minutes at 200 °C", rests_on: ["P3"], replaces: "Bake 30 minutes at 230 °C" }]).items[0]!.rests_on).toEqual(["id-P3"]);
     // The first words know no `replaces`.
     expect(stored(before, [{ item: "At 230 °C, bake it for 30 min", replaces: "Bake 30 minutes at 230 °C" }], [], false).items[0]!.rests_on).toEqual([]);
@@ -232,6 +284,28 @@ describe("what is stored of a rewrite whose AI may let an item go", () => {
     const before = settlesOf([item("Oil: 90 ml", { rests_on: ["id-P1"] })], [refusal("id-P1", "Butter: 180 g")]);
     expect(stored(before, ["Oil: 90 ml"]).not_taken).toEqual([refusal("id-P1", "Butter: 180 g")]);
     expect(stored(before, [{ item: "Butter: 180 g", rests_on: ["P3"], replaces: "Oil: 90 ml" }]).not_taken).toEqual([]);
+  });
+
+  it("back on whatever point, settled or disputed, it is set aside no more, also where nothing had taken its place; the other reasons stay", () => {
+    const other = refusal("gone-1", "Use margarine");
+    for (const [items, point] of [[[item("Salt: 8 g")], "gone-2"], [[item("Oil: 90 ml", { rests_on: ["old-1"] })], "gone-2"], [[item("Oil: 90 ml", { rests_on: ["gone-2"] })], "gone-2"]] as const) {
+      const before = settlesOf(items, [refusal(point, "Butter: 180 g"), other]);
+      const same = items.map((one) => one.item);
+      for (const back of [{ item: "Butter: 180 g", rests_on: ["P3"] }, { item: "butter: 180g.", rests_on: ["P3"], disputed: true, other: "200 g" }, { item: "Butter: 180 g" }]) {
+        expect(stored(before, [back, ...same]).not_taken, JSON.stringify([items[0]!.item, back])).toEqual([other]);
+      }
+      expect(stored(before, same).not_taken).toEqual(before.not_taken);
+      // In the first words the row is as it was.
+      expect(stored(before, [{ item: "Butter: 180 g", rests_on: ["P3"] }, ...same], [], false).not_taken).toContainEqual(other);
+    }
+  });
+
+  it("an item over 200 characters whose reason was cut: its reason stays while it is gone, beside another that begins alike, and goes when it is back", () => {
+    const [long, alike] = ["dry.", "gold."].map((end) => item(`${"Bake the loaf slowly on the lowest shelf of the oven ".repeat(5)}until it is ${end}`));
+    const cut = refusal("gone-2", `${"Bake the loaf slowly on the lowest shelf of the oven ".repeat(3).trim()}…`);
+    const before = settlesOf([alike!], [cut]);
+    expect(stored(before, [alike!.item]).not_taken).toEqual([cut]);
+    expect(stored(before, [alike!.item, { item: long!.item, rests_on: ["P3"] }]).not_taken).toEqual([]);
   });
 });
 
@@ -273,6 +347,36 @@ describe("the main answer learns of it", () => {
     expect(setAside(after([item("Butter: 180 g"), item("Salt: 8 g")], [refusal("d-9", "Butter: 180 g")]))).toEqual([]);
   });
 
+  it("a later dig brings it back: it stands as settled and is set aside no more, whatever its point; another path's stays", () => {
+    const others = { ...entry("N3", "Butter: 180 g", { kind: "ATTACK", status: "SET_ASIDE", what: "Butter: 180 g", reason: "Too rich.", path_id: "b2", path: "The oven", node_ids: ["e-1"] }) };
+    const later = (first: Notebook, settles: PathSettles | null, over: Readonly<Record<string, unknown>> = {}) => notebookAfterDig({ ...first, entries: [...first.entries, { ...others, ref: "N90" }] },
+      { pathId: "b1", path: "The dough", settled: ["It holds after all."], settles, stillOpen: null, nodeIds: ["d-7"], objections: [], packs: [], dug: null, order: ["b1", "b2"], ...over });
+    const asideOf = (notebook: Notebook) => notebook.entries.filter((one) => one.status === "SET_ASIDE").map((one) => [one.path_id, one.what]);
+    for (const first of [after([item("Salt: 8 g")], [BUTTER]), after([OIL, item("Salt: 8 g")], [BUTTER])]) {
+      for (const back of [item("Butter: 180 g", { rests_on: ["d-7"] }), item("Butter: 180 g"), item("Butter: 180 g", { disputed: true, other: "200 g" })]) {
+        const now = later(first, settlesOf([back, item("Salt: 8 g")]));
+        expect(NotebookSchema.parse(now)).toEqual(now);
+        expect(now.entries.filter((one) => one.text === "Butter: 180 g" && one.path_id === "b1").map((one) => one.kind)).toEqual(["SETTLED"]);
+        expect(asideOf(now)).toEqual([["b2", "Butter: 180 g"]]);
+      }
+      // Still gone, or the dig says nothing in items: it stays where it was.
+      for (const settles of [settlesOf([item("Salt: 8 g")], [BUTTER]), null]) expect(asideOf(later(first, settles))).toEqual([["b1", "Butter: 180 g"], ["b2", "Butter: 180 g"]]);
+    }
+    expect(setAside(later(after([item("Salt: 8 g")], [BUTTER]), settlesOf([item("Butter: 180 g"), item("Salt: 8 g")]))).map((one) => one.why)).toEqual(["Too rich."]);
+  });
+
+  it("an item over 200 characters is told by its beginning, once, and gives way when it is back", () => {
+    const long = `${"Bake the loaf slowly on the lowest shelf of the oven ".repeat(5)}until it is dry.`;
+    const cut = refusal("d-1", `${"Bake the loaf slowly on the lowest shelf of the oven ".repeat(3).trim()}…`);
+    const held: Notebook = NotebookSchema.parse({ ...book, entries: [entry("N1", long), entry("N2", "Salt: 8 g")] });
+    const dug = (notebook: Notebook, settles: PathSettles, points: readonly PathRewritePoint[]) => notebookAfterDig(notebook, { pathId: "b1", path: "The dough", settled: ["It dries."], settles, stillOpen: null,
+      nodeIds: ["d-1"], objections: points, packs: [], dug: null, order: ["b1"] });
+    const gone = dug(held, settlesOf([item("Salt: 8 g")], [cut]), objections);
+    expect(gone.entries.filter((one) => one.status === "SET_ASIDE")).toMatchObject([{ text: cut.what, what: cut.what, reason: cut.why }]);
+    expect(setAside(gone).map((one) => one.what)).toEqual([cut.what]);
+    expect(dug(gone, settlesOf([item(long), item("Salt: 8 g")]), []).entries.filter((one) => one.status === "SET_ASIDE")).toEqual([]);
+  });
+
   it("read a second time, the item is told once", () => {
     const once = after([OIL, item("Salt: 8 g")], [BUTTER]);
     const twice = notebookAfterDig(once, { pathId: "b1", path: "The dough", settled: [], settles: settlesOf([OIL, item("Salt: 8 g")], [BUTTER]), stillOpen: null, nodeIds: ["d-1"], objections, packs: [], dug: null, order: ["b1"] });
@@ -283,12 +387,45 @@ describe("the main answer learns of it", () => {
 describe("a digger's own version of such a row", () => {
   const earlier = [item("Butter: 180 g", { rests_on: ["old"] }), item("Salt: 8 g")];
   const row = settlesOf([item("Oil: 90 ml", { rests_on: ["d1"] }), item("Salt: 8 g")], [refusal("d1", "Butter: 180 g")]);
-  const without = (...removed: string[]) => itemsOfAVersion({ earlier, row, removed, refused: () => false, digPoints: new Set(["d1"]) });
+  const versionOf = (judged: PathSettles, removed: readonly string[], edited: readonly string[] = []) =>
+    itemsOfAVersion({ earlier, row: judged, removed, refused: () => false, digPoints: new Set(["d1"]), edited });
+  const without = (...removed: string[]) => versionOf(row, removed);
 
   it("a refused item whose reason stands does not come back when another text is taken out; its reason taken out, it does", () => {
     const salt = without("items/1/item");
     expect(salt.whole({ ...row, items: [row.items[0]!, salt.before(1)!] }).settles.items.map((one) => one.item)).toEqual(["Oil: 90 ml", "Salt: 8 g"]);
     expect(without("not_taken/0/why").whole({ ...row, not_taken: [] }).settles.items.map((one) => one.item)).toEqual(["Butter: 180 g", "Oil: 90 ml", "Salt: 8 g"]);
+  });
+
+  // The row names no reason: row 77 asks an AI for none where another item takes the place.
+  describe("whose AI replaced an item and gave no reason", () => {
+    const replaced = settlesOf([item("Oil: 90 ml", { rests_on: ["d1"] }), item("Salt: 8 g"), item("Malt: 5 g")], [refusal("d2", "Use lard")]);
+    const left = (removed: readonly string[], edited: readonly string[] = []) => {
+      const version = versionOf(replaced, removed, edited);
+      const places = replaced.items.map((_, place) => place).filter((place) => !removed.includes(`items/${String(place)}/item`) || version.before(place) !== null);
+      const { settles, back, left: noRoom } = version.whole({ ...replaced, items: places.map((place) => (removed.includes(`items/${String(place)}/item`) ? version.before(place)! : replaced.items[place]!)),
+        not_taken: removed.some((pointer) => pointer.startsWith("not_taken/")) ? [] : replaced.not_taken });
+      return [settles.items.map((one) => one.item), back, noRoom];
+    };
+    it("an item the page had taken out: the replaced one does not come back beside the new one", () => {
+      expect(left(["items/1/item"])).toEqual([["Oil: 90 ml", "Salt: 8 g", "Malt: 5 g"], 0, 0]);
+    });
+    it("the new item, or a reason, taken out: it comes back", () => {
+      expect(left(["items/0/item"])).toEqual([["Butter: 180 g", "Salt: 8 g", "Malt: 5 g"], 1, 0]);
+      expect(left(["not_taken/0/what"])).toEqual([["Butter: 180 g", "Oil: 90 ml", "Salt: 8 g", "Malt: 5 g"], 1, 0]);
+    });
+    it("a new item in the digger's own words from an earlier version may be the old one said otherwise: it comes back; a mark on any other text says nothing", () => {
+      expect(left(["items/1/item"], ["items/2/item"])).toEqual([["Butter: 180 g", "Oil: 90 ml", "Salt: 8 g", "Malt: 5 g"], 1, 0]);
+      for (const mark of ["items/1/item", "items/0/other", "summary", "not_taken/0/why"]) expect(left(["items/1/item"], [mark]), mark).toEqual([["Oil: 90 ml", "Salt: 8 g", "Malt: 5 g"], 0, 0]);
+    });
+  });
+
+  it("an item over 200 characters whose reason was cut stays gone too, and comes back with its reason taken out", () => {
+    const long = item(`${"Bake the loaf slowly on the lowest shelf of the oven ".repeat(5)}until it is dry.`);
+    const judged = settlesOf([item("Salt: 8 g")], [refusal("d1", `${"Bake the loaf slowly on the lowest shelf of the oven ".repeat(3).trim()}…`)]);
+    const version = (removed: string) => itemsOfAVersion({ earlier: [long, item("Salt: 8 g")], row: judged, removed: [removed], refused: () => false, digPoints: new Set(["d1"]), edited: ["items/0/item"] });
+    expect(version("items/0/item").whole({ ...judged, items: [item("Salt: 8 g")] }).back).toBe(0);
+    expect(version("not_taken/0/what").whole({ ...judged, not_taken: [] }).settles.items).toEqual([long, item("Salt: 8 g")]);
   });
 });
 
