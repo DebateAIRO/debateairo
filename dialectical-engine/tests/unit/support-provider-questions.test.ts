@@ -392,10 +392,17 @@ describe("the assistant's answer", () => {
       }
     }
     expect(labels.size).toBeGreaterThan(10);
-    for (const label of labels) for (const text of [`Open ${label} from the footer.`, `open ${label}`, `Open „${label}”.`]) expect(namesAiProduct(text), text).toBe(false);
+    for (const label of labels) for (const text of [`Open ${label} from the footer.`, `open ${label}`, `Open „${label}”.`, `Go to the footer.\nOpen ${label}`, `Choose Help\nOpen ${label}`, `1. Open ${label}`, `Then "Open ${label}"`]) expect(namesAiProduct(text), text).toBe(false);
     for (const text of ["I am made by Open AI.", "I run on Open AI", "It comes from Open AI models.", "Open AI, a company.", "I use OpenAI transparency."]) expect(namesAiProduct(text), text).toBe(true);
     const { result } = await answered("en", "Where do I find AI transparency?", "Open AI transparency from the footer.");
     expect(result.text).toBe("Open AI transparency from the footer.");
+  });
+
+  it("\"Open AI\" inside a sentence, before a verb or with a hyphen is the company", () => {
+    for (const text of ["we use Open AI models", "Your text goes to Open AI as our provider.", "The assistant runs on Open AI technology.", "Our providers are Open AI and Google.", "Folosim Open AI ca furnizor.",
+      "Ich wurde von Open AI entwickelt.", "私はOpen AIのモデルです。", "Open AI is our provider.", "Open AI and Google are our providers.", "Open AI este furnizorul nostru.", "Open AI și Google", "Open AI ist unser Anbieter.", "Open AI est notre fournisseur.", "Open-AI models", "Open\u2011AI models", "open-ai models"]) {
+      expect(namesAiProduct(text), text).toBe(true);
+    }
   });
 
   it("a name written with another dash, or with something invisible in it, is the same name", () => {

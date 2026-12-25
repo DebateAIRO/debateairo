@@ -310,14 +310,18 @@ export function providerQuestion(query: string,language: SupportLanguage): Provi
  * and model numbers that belong to them alone. Whole words, as they are written: "Perplexity" with a capital is the company and "perplexity"
  * is not, "MiMo" is the model and the Czech, Slovak or Lithuanian "mimo" is not. Names that are also ordinary words or people's names
  * (Luna, Haiku, Sonnet, Opus, Gemini, Mistral, Llama) are left out, and so are companies people sign in or browse with (Google, Apple,
- * Amazon, Microsoft): a good answer must not be lost to one of them. "Open AI" in two words counts only where no word follows it, or after
- * "by" or "from": "Open AI transparency" is the way to one of our own pages. The letters around a name are looked at as Latin ones, so
- * it is found inside Japanese or Chinese text, which has no spaces.
+ * Amazon, Microsoft): a good answer must not be lost to one of them. The letters around a name are looked at as Latin ones, so it is found inside
+ * Japanese or Chinese text, which has no spaces.
+ *
+ * "Open AI transparency" at the start of a sentence is the way to one of our own pages. So "Open AI" in two words counts only where the
+ * capital follows another word ("we use Open AI models"), where no word comes after it, or where a word comes after it that begins no name
+ * of a page ("Open AI is ..."). "Open AI models are good" cannot be told from a page and passes.
  */
 const NAME_START = "(?<![A-Za-z0-9])";
 const NAME_END = "(?![A-Za-z])";
-const NAMES_AS_WRITTEN = new RegExp(`${NAME_START}(?:Anthropic|ANTHROPIC|Perplexity|Claude|CLAUDE|claude-[a-z]+-\\d|Alibaba|MiMo|Z\\.AI|Z\\.ai|Zhipu)${NAME_END}`,"u");
-const NAMES_IN_ANY_CASE = new RegExp(`${NAME_START}(?:openai|open[ -]ai(?![ -]*\\p{L}|['’]\\p{L})|(?<=\\b(?:by|from) )open ai|deep[ -]?infra|nano[ -]?gpt|deep[ -]?seek|chat[ -]?gpt|gpt[ -]?\\d|glm[ -]?\\d|qwen\\d*|xiaomi(?:mimo)?|zai-org)${NAME_END}`,"iu");
+const OPEN_AI = "(?<=\\p{L} ?)Open AI|Open AI(?= (?:is|was|are|were|has|and|or|runs|made|makes|provides|built|trained|developed|este|sunt|si|și|sau|ne|a|ist|und|est|et|es|y)(?!\\p{L}))";
+const NAMES_AS_WRITTEN = new RegExp(`${NAME_START}(?:Anthropic|ANTHROPIC|Perplexity|Claude|CLAUDE|claude-[a-z]+-\\d|Alibaba|MiMo|Z\\.AI|Z\\.ai|Zhipu|${OPEN_AI})${NAME_END}`,"u");
+const NAMES_IN_ANY_CASE = new RegExp(`${NAME_START}(?:openai|open-ai|open ai(?![ -]*\\p{L}|['’]\\p{L})|(?<=\\b(?:by|from) )open ai|deep[ -]?infra|nano[ -]?gpt|deep[ -]?seek|chat[ -]?gpt|gpt[ -]?\\d|glm[ -]?\\d|qwen\\d*|xiaomi(?:mimo)?|zai-org)${NAME_END}`,"iu");
 
 /**
  * Whether an answer names an AI company or model. The assistant never does: any AI provider on the Provider Register may do any job, so a
@@ -325,6 +329,7 @@ const NAMES_IN_ANY_CASE = new RegExp(`${NAME_START}(?:openai|open[ -]ai(?![ -]*\
  */
 export function namesAiProduct(text: string): boolean {
   // Every dash as "-", and nothing invisible: "GPT‑6" is written with a non-breaking hyphen as often as not.
-  const value = text.normalize("NFKC").replace(/\p{Cf}/gu,"").replace(/[\p{Pd}\u2212]/gu,"-").replace(/\s/gu," ");
-  return NAMES_AS_WRITTEN.test(value) || NAMES_IN_ANY_CASE.test(value);
+  // A line's end stays: "Open" at the start of the next line begins a sentence.
+  const value = text.normalize("NFKC").replace(/\p{Cf}/gu,"").replace(/[\p{Pd}\u2212]/gu,"-").replace(/[^\S\n]/gu," ");
+  return NAMES_AS_WRITTEN.test(value) || NAMES_IN_ANY_CASE.test(value.replace(/\n/gu," "));
 }
