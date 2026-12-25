@@ -1049,14 +1049,15 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
   const index: PathRewriteIndex = endGame === undefined ? call.material.index : Object.freeze({ ...call.material.index, settles: endGame });
   /**
    * What a draft leaves out: the dig's direct objections it neither rests an item on nor refuses (one the material left out cannot be named, so it
-   * is not asked for), and the earlier items it neither gives again nor gives the reason of.
+   * is not asked for), and the earlier items it neither gives again nor gives the reason of, or gives in other words or amounts with nothing of the
+   * dig behind them.
    */
   const leftOutOf = (draft: PathRewriteDraft): Readonly<{ objections: readonly string[]; items: readonly string[]; all: number }> => {
     const settles = pathSettlesOfDraft(draft);
     if (endGame === undefined || settles === null) return { objections: [], items: [], all: 0 };
     const objections = objectionsLeftOut(settles, endGame.direct).filter((ref) => endGame.notTaken.has(ref));
     const { earlier } = endGame;
-    const items = earlier === null ? [] : earlierItemsLeftOut(settles, earlier).map((at) => earlier.items[at]!.item);
+    const items = earlier === null ? [] : earlierItemsLeftOut(settles, earlier, mayGo).map((at) => earlier.items[at]!.item);
     return { objections, items, all: objections.length + items.length };
   };
   /**

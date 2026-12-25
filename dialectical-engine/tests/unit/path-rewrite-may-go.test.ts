@@ -68,7 +68,7 @@ const draftOf = (items: readonly (string | Said)[], not_taken: readonly Readonly
   not_taken: not_taken.map((one) => ({ why: "It burns at this heat.", path: null, ...one })), nothing_settled: items.length === 0 ? "Nothing." : null });
 const placesOf = (earlier: readonly (string | Item)[], items: readonly (string | Said)[], not_taken: Parameters<typeof draftOf>[1] = []) => {
   const held = earlier.map((one) => (typeof one === "string" ? item(one) : one));
-  return earlierItemsIn(held, draftOf(items, not_taken), DIG, { items: held, heldUp: HELD_UP, idOf: (ref) => `id-${ref}` });
+  return earlierItemsIn(held, draftOf(items, not_taken), DIG, { items: held, heldUp: HELD_UP, leftDisputed: new Set(["P4"]), below: [], idOf: (ref) => `id-${ref}` });
 };
 
 describe("where each earlier item is, once an AI may say why it goes and what replaces it", () => {
@@ -179,7 +179,7 @@ describe("what a reply may say", () => {
 
 describe("a new wording with nothing of the dig behind it", () => {
   const swapped = (own: string, more: readonly string[] = []) => {
-    const mayGo: story.ItemsThatMayGo = { earlier: [own], sameWords: () => false, sameItem: () => false, namedBy: () => [], notProven: () => [{ place: 0, at: 0, own: item(own) }] };
+    const mayGo: story.ItemsThatMayGo = { earlier: [own], sameWords: () => false, sameItem: () => false, namedBy: () => [], notProven: (draft) => (draft.items[0]?.replaces === own ? [{ place: 0, at: 0, own: item(own) }] : []) };
     return story.withEarlierWordsKept(draftOf([{ item: "Oil", replaces: own }, ...more]), mayGo, (ref) => ref);
   };
   it("gives way to the item's own words; where those have no room any more it gives way all the same, and the item is left out, to be put back or logged", () => {
@@ -188,6 +188,31 @@ describe("a new wording with nothing of the dig behind it", () => {
     const full = Array.from({ length: 15 }, (_, at) => `${String(at)} ${"x".repeat(390)}`);
     const none = swapped("y".repeat(200), full);
     expect([none.draft.items.map((one) => one.item), none.kept]).toEqual([full, [0]]);
+  });
+
+  it("an item that gave its place up is not found again in another new wording of its name: that one gives way too", () => {
+    // Its own words have no room beside the rest while the second one stands, and have it once that one is gone.
+    const long = item("Butter: 180 g", { disputed: true, other: "y".repeat(380) });
+    const filling = Array.from({ length: 14 }, (_, at) => `${String(at)} ${"x".repeat(390)}`);
+    const mayGo = { items: [long], heldUp: HELD_UP, leftDisputed: new Set<string>(), below: [], idOf: (ref: string) => ref };
+    const kept = story.withEarlierWordsKept(draftOf(["Butter: 120 g", { item: "Butter: 130 g", disputed: true, other: "z".repeat(300) }, ...filling]),
+      { earlier: [long.item], sameWords: () => false, sameItem: () => false, namedBy: () => [], notProven: (draft) => replacementsNotProven(draft, DIG, mayGo) }, (ref) => ref);
+    expect([kept.draft.items.map((one) => one.item), kept.kept]).toEqual([[long.item, ...filling], [0]]);
+  });
+
+  it("says which: the same words are nobody's change; a disputed point marks the item only on the dug path, and one that was disputed stays as it was", () => {
+    const held = [item("Butter: 180 g", { rests_on: ["old-1"] }), item("Yeast: 7 g", { disputed: true, other: "5 g" })];
+    const said = draftOf([{ item: "Butter: 120 g", rests_on: ["P4"] }, { item: "Yeast: 6 g", rests_on: ["P4"] }]);
+    const notProven = (leftDisputed: readonly string[], below: readonly string[] = [], draft = said) =>
+      replacementsNotProven(draft, DIG, { items: held, heldUp: HELD_UP, leftDisputed: new Set(leftDisputed), below, idOf: (ref) => ref });
+    expect(notProven(["P4"])).toEqual([{ place: 0, at: 0, own: item("Butter: 180 g", { disputed: true }) }, { place: 1, at: 1, own: item("Yeast: 7 g", { disputed: true, other: "5 g" }) }]);
+    expect(notProven([]).map((one) => one.own)).toEqual([item("Butter: 180 g"), item("Yeast: 7 g", { disputed: true, other: "5 g" })]);
+    expect(notProven(["P4"], [], draftOf(["butter: 180 g.", "Yeast: 7 g"]))).toEqual([]);
+    // What the path below settles now, firm or disputed there; what it leaves disputed is said no more firmly here, and what still stands there was not moved.
+    expect(notProven([], ["Butter: 120 g", "Yeast: 7 g (5 g)"]).map((one) => one.at)).toEqual([1]);
+    expect(notProven([], ["Butter: 120 g (180 g)"]).map((one) => one.at)).toEqual([0, 1]);
+    expect(notProven([], ["Butter: 120 g (180 g)"], draftOf([{ item: "Butter: 120 g", disputed: true }, "Yeast: 7 g"]))).toEqual([]);
+    expect(notProven([], ["Butter: 180 g", "Butter: 120 g"]).map((one) => one.at)).toEqual([0, 1]);
   });
 });
 
@@ -224,7 +249,7 @@ describe("what the dig changed, and what an AI only said again", () => {
 
   /** The items of a reply as code keeps them, before the check and the row read them. */
   const keptIn = (items: readonly (string | Said)[]): readonly Item[] => {
-    const mayGo = { items: before.items, heldUp: HELD_UP, idOf: (ref: string) => ref };
+    const mayGo = { items: before.items, heldUp: HELD_UP, leftDisputed: new Set(["P4"]), below: [], idOf: (ref: string) => ref };
     return story.withEarlierWordsKept(draftOf(items), { earlier: [], sameWords: () => false, sameItem: () => false, namedBy: () => [], notProven: (draft) => replacementsNotProven(draft, DIG, mayGo) }, (ref) => ref)
       .draft.items.map(({ replaces: _replaces, ...one }) => one);
   };
@@ -232,7 +257,7 @@ describe("what the dig changed, and what an AI only said again", () => {
   it("(1) an item said again in other words is no change; (2) nor is one code put back; (3) one refused or replaced on a point of the dig is", () => {
     // Said again it stands in its own words before anything is compared; a row that did hold the new wording would be told as changed.
     const again = keptIn([{ item: "At 230 °C, bake it for 30 min", rests_on: ["old-1"], replaces: step.item }, { item: "180 g of butter", replaces: butter.item }, { ...yeast, item: "7 g of yeast", replaces: yeast.item }]);
-    expect(again).toEqual(before.items);
+    expect(again).toEqual(before.items.map((one) => ({ ...one, rests_on: [] })));
     expect(changed(again)).toBe(false);
     expect(changed([step, item("180 g of butter"), yeast])).toBe(true);
     expect(changed([step, { ...butter, disputed: true }, yeast])).toBe(false);
@@ -295,6 +320,9 @@ describe("what is stored of a rewrite whose AI may let an item go", () => {
         expect(stored(before, [back, ...same]).not_taken, JSON.stringify([items[0]!.item, back])).toEqual([other]);
       }
       expect(stored(before, same).not_taken).toEqual(before.not_taken);
+      // Another item of its name and amounts that stood beside it is not it, come back.
+      const beside = settlesOf([...items, item("Butter: 180 g, melted")], before.not_taken);
+      expect(stored(beside, [...same, "Butter: 180 g, melted"]).not_taken).toEqual(beside.not_taken);
       // In the first words the row is as it was.
       expect(stored(before, [{ item: "Butter: 180 g", rests_on: ["P3"] }, ...same], [], false).not_taken).toContainEqual(other);
     }

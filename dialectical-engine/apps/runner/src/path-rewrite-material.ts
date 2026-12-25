@@ -5,7 +5,7 @@ import {
   ordinaryRefWordsOf, pathRewriteContractsOf, pathSettlesOf, pathSettlesOfDraft, withoutStoryNodeIds, type PathRewriteCallMaterial, type PathRewriteDraft,
   type PathRewritePickMark, type PathRewriteRunCall, type PathRewriteVersion, type StoryNodeEnrichment, type StoryWriteInput
 } from "@debateai/story";
-import { beginsItem, earlierItemsIn, itemForm, itemsNamedBy, namesItem, replacementsNotProven, type ItemsMayGo } from "./end-game-checks.js";
+import { earlierItemsIn, isBackAs, itemForm, itemsNamedBy, namesItem, replacementsNotProven, type ItemsMayGo } from "./end-game-checks.js";
 
 /**
  * THE PATH REWRITE'S MATERIAL (dig-model revision 2026-10-30, task W3-5), built by code from what the runner and the store
@@ -438,7 +438,10 @@ function endGameIndexOf(input: PathRewriteMaterialInput, refs: Refs, kept: Reado
   // before the packet is cut. An item then stays.
   const answered = new Set(digPoints.flatMap((point) => (point.side === "against" && !point.disputed && point.onId !== null ? [point.onId] : [])));
   const mayGo: ItemsMayGo | undefined = input.endGame!.itemsMayGo === undefined ? undefined : { items, idOf: (ref) => idsOfRefs.get(ref),
-    heldUp: new Set([...refsOfPoints(digPoints.filter((point) => !point.disputed && !answered.has(point.id)))].filter((ref) => kept.has(ref))) };
+    heldUp: new Set([...refsOfPoints(digPoints.filter((point) => !point.disputed && !answered.has(point.id)))].filter((ref) => kept.has(ref))),
+    // A level above reads the points of the debate below, never the dig's: what the dig changed there stands in that path's items (`childStatementOf`).
+    leftDisputed: input.version === "v4" ? refsOfPoints(digPoints.filter((point) => point.disputed)) : new Set(),
+    below: input.version === "v4" ? [] : input.digPaths.flatMap((path) => path.statement.split("\n").slice(1)) };
   const texts = items.map((one) => one.item);
   return Object.freeze({
     refs: idsOfRefs,
@@ -548,10 +551,8 @@ export function settlesOfRewrite(draft: PathRewriteDraft, refs: ReadonlyMap<stri
   const rested = new Set(kept.items.flatMap((one) => one.rests_on));
   // Only the reason an item went names a point that an item of the same row rests on (`pathSettlesIssues`).
   const restedBefore = new Set(before.settles.items.flatMap((one) => one.rests_on));
-  // A reason that was cut begins another item too, where that one stood beside it: only an item that has come since is the one it names.
-  const stoodBeside = new Set(before.settles.items.map((one) => itemForm(one.item)));
-  const isBack = (what: string): boolean => itemsMayGo
-    && kept.items.some((one) => namesItem(what, one.item) || (beginsItem(what, one.item) && !stoodBeside.has(itemForm(one.item))));
+  const stoodBefore = before.settles.items.map((one) => one.item);
+  const isBack = (what: string): boolean => itemsMayGo && kept.items.some((one) => isBackAs(what, one.item, stoodBefore));
   const reasons = before.settles.not_taken.filter((one) => !refused.has(one.point) && !isBack(one.what)
     && ((itemsMayGo && restedBefore.has(one.point)) || !rested.has(one.point)));
   const withReasonsFrom = (at: number): PathSettles => ({ ...kept, not_taken: [...reasons.slice(at), ...reply.not_taken] });

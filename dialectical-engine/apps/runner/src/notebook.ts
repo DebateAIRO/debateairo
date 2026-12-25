@@ -2,7 +2,7 @@ import {
   END_GAME_LIMITS, EndGameSourceSchema, NOTEBOOK_LEFTOVER_ORDER, type Notebook, type NotebookEntry, type PathGapRound, type PathSettles
 } from "@debateai/contract";
 import type { LeftoverArgued } from "@debateai/story";
-import { beginsItem, isRefusedExample, itemForm, itemNumbersOf, itemsNamedBy, nameForm, namedItemsOf, namesItem } from "./end-game-checks.js";
+import { isBackAs, isRefusedExample, itemForm, itemNumbersOf, itemsNamedBy, nameForm, namedItemsOf, namesItem } from "./end-game-checks.js";
 import type { PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathsDossierPath } from "./paths-main-answer.js";
 import { amountRunsOf } from "./result-amounts.js";
@@ -117,10 +117,9 @@ function objectionEntriesOf(from: PathOf, path: PathSays, points: readonly PathR
 const standsIn = (items: PathSettles["items"], text: string): boolean => items.some((one) => itemForm(one.item) === itemForm(text));
 /** Of what a path did not take after a dig, the reasons an item it settled `before` went: the refusals that name one, which stands no more. */
 const refusedItemsOf = (settles: PathSettles, before: readonly string[]): readonly Refusal[] => settles.not_taken.filter(({ what }) =>
-  itemsNamedBy(what, before).some((text) => !standsIn(settles.items, text)) && !settles.items.some((one) => namesItem(what, one.item)));
-/** Whether an item set aside is back among `items`: what the later dig settled counts. A reason that was cut names only an item that did not stand `before`. */
-const isBackIn = (items: PathSettles["items"], what: string, before: readonly string[]): boolean => items.some((one) => namesItem(what, one.item)
-  || (beginsItem(what, one.item) && !before.some((text) => itemForm(text) === itemForm(one.item))));
+  itemsNamedBy(what, before).some((text) => !standsIn(settles.items, text)) && !settles.items.some((one) => namesItem(what, one.item) && !before.some((text) => standsIn([one], text))));
+/** Whether an item set aside is back among `items`: what the later dig settled counts. */
+const isBackIn = (items: PathSettles["items"], what: string, before: readonly string[]): boolean => items.some((one) => isBackAs(what, one.item, before));
 /** Each such item as what it is, an item the path set aside with its reason, never as the point that shows it, which held up. */
 const wentEntriesOf = (from: PathOf, went: readonly Refusal[]): NewEntry[] => went.map(({ what, why, point }) =>
   entryOf({ ...from, kind: "ATTACK", status: "SET_ASIDE", text: what, what, reason: why, node_ids: [point] }));

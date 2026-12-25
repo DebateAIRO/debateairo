@@ -87,10 +87,10 @@ export type PathSettlesIndex = Readonly<{ refs: ReadonlyMap<string, string>; not
  * rewrite is asked in the words before those, and every rule is as it was. `earlier`: the texts of the items the path held. `sameWords`: whether
  * two texts are one, word for word; `sameItem`: that, or one name with the same amounts, as a refusal names an item; `namedBy`: the earlier items a
  * refusal's words are about, a long one's beginning included, which may begin several; `notProven`: the reply's items that take an earlier one's place
- * with nothing of the dig behind it: where each stands in the reply, which earlier item it is (`at`), and that one as it was. The runner's to say.
+ * with nothing of the dig behind it: where each stands in the reply, which earlier item it is (`at`), and that one as it stays. The runner's to say.
  */
 export type ItemsThatMayGo = Readonly<{ earlier: readonly string[]; sameWords: (one: string, other: string) => boolean; sameItem: (one: string, other: string) => boolean;
-  namedBy: (what: string) => readonly string[]; notProven: (draft: PathSettlesDraft) => readonly Readonly<{ place: number; at: number; own: KeptItem }>[] }>;
+  namedBy: (what: string) => readonly string[]; notProven: (draft: PathSettlesDraft) => readonly Readonly<{ place: number; at: number; own: PathSettlesDraft["items"][number] }>[] }>;
 /** Whether a refusal is the reason an item goes, not one of an objection. */
 const namesAnItem = (mayGo: ItemsThatMayGo, what: string): boolean => mayGo.namedBy(what).length > 0;
 
@@ -165,9 +165,10 @@ export type EarlierItems = Readonly<{ path: string; items: readonly KeptItem[];
 /** Where a reply has each of the items an earlier one gave, in their order (`EarlierItems.placesIn`). */
 export type PathItemPlaces = (earlier: readonly Readonly<{ item: string }>[], draft: PathSettlesDraft) => ReturnType<EarlierItems["placesIn"]>;
 
-/** The earlier items (by their place) that a reply neither gives again nor gives the reason of. */
-export function earlierItemsLeftOut(draft: PathSettlesDraft, earlier: EarlierItems): readonly number[] {
-  return Object.freeze(earlier.placesIn(draft).flatMap((place, at) => (place === null ? [at] : [])));
+/** The earlier items (by their place) that a reply neither gives again nor gives the reason of, nor, with `mayGo`, shows a change of (`notProven`). */
+export function earlierItemsLeftOut(draft: PathSettlesDraft, earlier: EarlierItems, mayGo?: ItemsThatMayGo): readonly number[] {
+  const notProven = new Set(mayGo?.notProven(draft).map((one) => one.at));
+  return Object.freeze(earlier.placesIn(draft).flatMap((place, at) => (place === null || notProven.has(at) ? [at] : [])));
 }
 
 /** Whether the members stay within the limits a path is stored under (`idOf`: each ref's id, which counts there). */
@@ -177,23 +178,26 @@ function fitsStored(draft: PathSettlesDraft, idOf: (ref: string) => string | und
 }
 
 /**
- * The reply with an earlier item's own words wherever one takes its place with nothing of the dig behind it: one item, as it was, on the points the
- * reply names. `kept`: which earlier items, by their place. One whose own words have no room any more gives its place up, never to the new wording:
- * it is then left out, and put back as any other (`withEarlierItemsPutBack`). The same object when there is none.
+ * The reply with an earlier item's own words wherever one takes its place with nothing of the dig behind it: one item, as the runner says it stays.
+ * `kept`: which earlier items, by their place. One whose own words have no room any more gives its place up, never to the new wording: it is then left
+ * out, and put back as any other (`withEarlierItemsPutBack`). Asked again until there is none, since such an item may be found again in another of the
+ * reply; each time one more earlier item stands in its own words, or the reply has one item less. The same object when there is none.
  */
 export function withEarlierWordsKept<D extends PathSettlesDraft>(draft: D, mayGo: ItemsThatMayGo, idOf: (ref: string) => string | undefined): Readonly<{ draft: D; kept: readonly number[] }> {
-  const notProven = mayGo.notProven(draft);
-  if (notProven.length === 0) return Object.freeze({ draft, kept: [] });
   let now = draft;
-  const noRoom = new Set<number>();
-  for (const { place, own: { item, disputed, other } } of notProven) {
-    const whole: D = { ...now, items: now.items.map((one, at) => (at === place ? { item, rests_on: one.rests_on, disputed, other, replaces: null } : one)) };
-    if (fitsStored(whole, idOf)) now = whole;
-    else noRoom.add(place);
+  const kept = new Set<number>();
+  for (let notProven = mayGo.notProven(now); notProven.length > 0; notProven = mayGo.notProven(now)) {
+    const noRoom = new Set<number>();
+    for (const { place, at, own } of notProven) {
+      const whole: D = { ...now, items: now.items.map((one, index) => (index === place ? { ...own, replaces: null } : one)) };
+      if (fitsStored(whole, idOf)) now = whole;
+      else noRoom.add(place);
+      kept.add(at);
+    }
+    if (noRoom.size > 0) now = { ...now, items: now.items.filter((_, index) => !noRoom.has(index)) };
   }
-  const items = now.items.filter((_, place) => !noRoom.has(place));
   // A path is never left with no item at all, which its form cannot say here: it cannot happen while the refusals are of any sensible size.
-  return Object.freeze({ draft: items.length === 0 ? draft : Object.freeze({ ...now, items }), kept: items.length === 0 ? [] : notProven.map((one) => one.at) });
+  return kept.size === 0 || now.items.length === 0 ? Object.freeze({ draft, kept: [] }) : Object.freeze({ draft: Object.freeze(now), kept: [...kept] });
 }
 
 /**
@@ -247,16 +251,17 @@ export function withItemsOfEarlierReply<D extends PathSettlesDraft>(draft: D, be
 
 /**
  * The members once every earlier item left out is put back, where an item may go: no item both stands and is set aside. A refusal of an item goes
- * when the item stands, or when its point is none of the dig's (`digRefs`); an objection's stays. One that begins several items names none, and
- * they stand. `replaces` says an earlier item that stands no more, or null, as the form has it.
+ * when the item stands, changed or not, or when its point is none of the dig's (`digRefs`); an objection's stays. Another earlier item of its name does
+ * not stand for it. One that begins several items names none, and they stand. `replaces` says an earlier item that stands no more, or null, as the form has it.
  */
 export function withItemsThatWent<D extends PathSettlesDraft>(draft: D, mayGo: ItemsThatMayGo, digRefs: ReadonlySet<string>): D {
-  const stands = (text: string, same: ItemsThatMayGo["sameItem"]): boolean => draft.items.some((one) => same(one.item, text));
-  const isGone = (text: string): boolean => mayGo.earlier.some((one) => mayGo.sameWords(one, text)) && !stands(text, mayGo.sameWords);
+  const stands = (text: string): boolean => draft.items.some((one) => mayGo.sameWords(one.item, text));
+  const stood = (text: string): boolean => mayGo.earlier.some((one) => mayGo.sameWords(one, text));
+  const isGone = (text: string): boolean => stood(text) && !stands(text);
   return Object.freeze({ ...draft,
     items: draft.items.map((one) => ({ ...one, replaces: typeof one.replaces === "string" && isGone(one.replaces) ? one.replaces : null })),
     not_taken: draft.not_taken.filter((one) => !namesAnItem(mayGo, one.what)
-      || (digRefs.has(one.point) && !stands(one.what, mayGo.sameItem) && !mayGo.namedBy(one.what).some((text) => stands(text, mayGo.sameWords)))) });
+      || (digRefs.has(one.point) && !draft.items.some(({ item }) => mayGo.sameItem(item, one.what) && !stood(item)) && !mayGo.namedBy(one.what).some(stands))) });
 }
 
 /**
