@@ -1371,3 +1371,20 @@ describe("an objection of the path that a dig was started on", () => {
     expect(await dugFrom("Do the boats fit?", "Guards: 5 a boat")).toEqual(["NOT_CHECKED"]);
   });
 });
+
+/* The review of the whole, 25 Dec 2026 (F-2). */
+describe("the mark of a line an earlier dig changed", () => {
+  it("reaches no AI: every call after a dig is the same, letter for letter, whether the answer before holds the mark or not", async () => {
+    const sentWith = async (over: Readonly<{ changed?: true; text?: string }>) => {
+      const endGame: EndGame = { ...BEFORE, parts: [{ heading: null, lines: [{ ...line("Boats: 4 an hour"), ...over }, line("Buses: 6 an hour")] }] };
+      const tree = treeOf({ over: { ownAnswer: true }, basis: basisOf({ endGame }) });
+      expect(await tree.run()).toBe("ANSWER_UPDATED");
+      return tree.sent.map(({ request }) => [request.callSiteKey, canonicalPromptFingerprint(request.packet.messages)]);
+    };
+    const [marked, plain, another] = [await sentWith({ changed: true }), await sentWith({}), await sentWith({ text: "Boats: 3 an hour" })];
+    expect(marked.map(([key]) => key)).toEqual([WRITE, CHECK]);
+    expect(marked).toEqual(plain);
+    // The line itself is read by both calls: had the mark been, the two would differ as these do.
+    for (const at of [0, 1]) expect(marked[at]![1]).not.toBe(another[at]![1]);
+  });
+});
