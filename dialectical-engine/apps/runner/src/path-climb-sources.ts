@@ -1,4 +1,4 @@
-import { PathSettlesSchema, StoryFateSchema } from "@debateai/contract";
+import { PathSettlesSchema, StoryFateSchema, type NotebookEntry } from "@debateai/contract";
 import {
   MAIN_ANSWER_UPDATE_CARRIER, PATH_RESULT_CARRIERS, PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository,
   PostgresInvestigationRunnerRepository, PostgresPathResultsRepository, PostgresPublicDebateRunnerRepository, PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun,
@@ -8,12 +8,13 @@ import { TypedDomainError } from "@debateai/kernel";
 import { pageLinkReaderOf } from "./end-game.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { postgresInvestigationCloseSources } from "./investigation-close-sources.js";
-import { dossierDigResultOf } from "./investigation-dossier.js";
-import { examplePageIdsOf } from "./notebook.js";
+import { END_GAME_NOTEBOOK_UNREAD, dossierDigResultOf } from "./investigation-dossier.js";
+import { examplePageIdsOf, objectionDug } from "./notebook.js";
 import type { PathTextAfter } from "./path-change.js";
 import { pathDigFindsOf } from "./path-dig-finds.js";
 import { ownPageLineOf, ownPageRowsOf } from "./own-page-rows.js";
 import type { AddedPath, MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
+import type { PathRewriteDig } from "./path-rewrite.js";
 import { childStatementOf, isCardPlace } from "./path-rewrite-material.js";
 import { openPointCardOf, postgresPathRewriteSources, storedDigPathsOf } from "./path-rewrite-sources.js";
 import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
@@ -147,6 +148,18 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
     return Object.freeze({ rootRunId: next.root_run_id, positionRef: place ?? `${path.pathId}@${runId.toLowerCase()}`, free: ask?.planTier === "free",
       ...(card === undefined ? {} : { card: Object.freeze({ place: card.place, text: card.text }) }) });
   };
+  /**
+   * The objection a dig was started on from the map of a path of the first debate, where its ask names no entry: while the notebook of the answer in force
+   * still holds it as one nobody checked. Null for any other dig, and when that notebook does not read or the debate is gone.
+   */
+  const objectionDugOf = async ({ parentRunId, positionRef, picks: started }: PathRewriteDig): Promise<NotebookEntry | null> => {
+    if (started.length === 0 || await tree.readClimbNext(parentRunId) !== null || await tree.readMainAnswers(parentRunId) === null) return null;
+    const read = await closing.investigationInputOf(parentRunId, null).catch((error: unknown) => {
+      if (error instanceof TypedDomainError && error.code === END_GAME_NOTEBOOK_UNREAD) return null;
+      throw error;
+    });
+    return read === null || read.endGame === null ? null : objectionDug(read.endGame.notebook, positionRef, started.map((pick) => pick.text));
+  };
   return Object.freeze({
     ownAnswer: true as const,
     addedPathOf,
@@ -190,12 +203,15 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
     pagesOf: async (rootRunId) => Object.freeze({ packs: await readDebateWebPacks({ pool, runId: rootRunId, abandon: endsThisCopy }),
       pageLinkOf: pageLinkReaderOf(pool, rootRunId) }),
     dugEntryOf: async (digRunId) => {
-      const dug = (await sources.digOf(digRunId))?.endGame?.dug ?? null;
-      const entry = dug === null ? null : (await digModel.readPathRewrites(digRunId))?.own ?? null;
-      if (dug === null || entry === null || entry.rewrite_id === null || (entry.state !== "READY" && entry.state !== "READY_WITH_RESERVATION")) return null;
+      const dig = await sources.digOf(digRunId);
+      const named = dig?.endGame?.dug ?? null;
+      const entry = dig?.endGame === undefined ? null : (await digModel.readPathRewrites(digRunId))?.own ?? null;
+      if (entry === null || entry.rewrite_id === null || (entry.state !== "READY" && entry.state !== "READY_WITH_RESERVATION")) return null;
       const opened = await withRunContentLease(pool, [digRunId], () => decryptContentForRun<unknown>(pool, digRunId, PATH_REWRITE_CARRIER,
         entry.rewrite_id!, (entry.content ?? null) as CryptoEnvelope | null, null));
-      return Object.freeze({ path_id: dug.path_id, text: dug.text, settled: dossierDigResultOf(opened)?.settled ?? null });
+      const settled = dossierDigResultOf(opened)?.settled ?? null;
+      const dug = named ?? ((settled ?? "").trim() === "" ? null : await objectionDugOf(dig!));
+      return dug === null ? null : Object.freeze({ path_id: dug.path_id, text: dug.text, settled });
     },
     digFindsOf: async (rootRunId, debate) => {
       const contributions = new PostgresPublicDebateRunnerRepository(pool);

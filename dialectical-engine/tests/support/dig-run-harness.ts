@@ -59,7 +59,8 @@ export function digRunHarness(ports: Readonly<{ harness: ReturnType<typeof previ
    * mode kept.
    */
   async function runOnFive(label: string, options: Readonly<{ plan: "plus" | "free"; count: number; set: (runId: string) => StoredStartPathSet;
-    dig?: Readonly<{ parentRunId: string; positionRef: string; level?: number }>;
+    /** `picks`: the words picked on the path, one a pick (absent: `PICKS`). */
+    dig?: Readonly<{ parentRunId: string; positionRef: string; level?: number; picks?: readonly string[] }>;
     /** A dig of a card under the main question ("w"), joined as the asks route joins one: no path under it, no picks unless given. */
     card?: Readonly<{ parentRunId: string; place: string; picks?: readonly LeftOutPick[] }>;
     web?: "PLUS" | "FREE"; before?: (request: GateRequest, chat: string) => GateOverride | null;
@@ -102,7 +103,7 @@ export function digRunHarness(ports: Readonly<{ harness: ReturnType<typeof previ
         childRunId: debate.runId, places: [place], mode: "quick" })).toMatchObject({ outcome: "JOINED", digLevel: options.dig.level ?? 1 });
       expect(await new PostgresDigPicksRepository(database.pool).record({ ownerRef: own().ownerRef, runId: debate.runId,
         parentRunId: options.dig.parentRunId, positionRef: options.dig.positionRef,
-        picks: PICKS.map((text, at) => ({ kind: "NEEDS_MORE_WEB" as const, suggestionId: `sg-${String(at + 1)}`, place, author: "AI_SUGGESTION" as const, text }))
+        picks: (options.dig.picks ?? PICKS).map((text, at) => ({ kind: "NEEDS_MORE_WEB" as const, suggestionId: `sg-${String(at + 1)}`, place, author: "AI_SUGGESTION" as const, text }))
       })).toBe("RECORDED");
     }
     if (options.card !== undefined) {

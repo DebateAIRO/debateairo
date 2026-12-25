@@ -59,7 +59,7 @@ import { postgresInvestigationCloseSources } from "../../apps/runner/src/investi
 import { postgresWebStepRunReaders } from "../../apps/runner/src/web-step.js";
 import { signBriefCandidatePaths, storedSetOf, verifyStartPathsAtAsk } from "../../apps/api/src/start-paths-at-ask.js";
 import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
-import { CANDIDATES, digRunHarness, digSet, type LeftOutPick } from "../support/dig-run-harness.js";
+import { PICKS, CANDIDATES, digRunHarness, digSet, type LeftOutPick } from "../support/dig-run-harness.js";
 import { WIDEST_ITEMS, laterStepContent, settlesOfLines } from "../support/gate-later-steps.js";
 import { chargedCall, chargedDig, chargesOf, quotaOf } from "../support/empty-dig-fixture.js";
 import { contractOf, team } from "../support/investigation-close-world.js";
@@ -896,6 +896,53 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     const gates = await harness.startGates({}, { unbilled: [] }, answerAs("Never asked"));
     const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY, pathRewrite: true });
     expect(await advanceTree(composed.treeSweep!.tree, digId)).toBe("ANSWER_UPDATED");
+    expect([gates.requests.filter((request) => request.kind !== "PROBE"), await keysOf(digId), (await versionsOf(parentId)).length]).toEqual([[], UPDATE_KEYS, 1]);
+  }, 2_400_000);
+
+  // The join of 25 Dec 2026, case 3 of the re-review: the same dig started from the path's own map, where the point has no entry named in the ask.
+  it("a marked dig started from the map on an objection nobody checked, which it settles by confirming the path: the answer is written again by one writing and one check, and tells the objection as not checked no more; one that settled nothing, or was started on something else, stops there; a second copy buys nothing", async () => {
+    const agreeing = (request: GateRequest, chat: string): GateOverride | null => (request.kind !== "REVIEW" ? null
+      : { content: withRequestDerivedBearings(reviewArtifact("agree", ["The point holds."], { support: 0.6, attack: 0.6 }), chat) });
+    // No path says why it did not take an objection.
+    const silent = (request: GateRequest, chat: string): GateOverride | null => {
+      const usual = runs.settling(request, chat) as { content: string } | null;
+      return usual === null ? null : { content: JSON.stringify({ ...JSON.parse(usual.content) as object, not_taken: [] }) };
+    };
+    const parentId = (await parentOf("v2-dig-refuse-parent", { before: (request, chat) => answerAs("The quay plan")(request) ?? silent(request, chat) ?? agreeing(request, chat) })).debate.runId;
+    const first = [(await results().readEndGame(parentId, "first"))!, (await results().readNotebook(parentId, "first"))!] as const;
+    const unchecked = (of: EndGame, text: string) => of.open.filter((item) => item.mark === "NOT_CHECKED" && item.text === text).length;
+    const objections = first[1].entries.filter((one) => one.kind === "ATTACK" && one.attack === "UNANSWERED" && unchecked(first[0], one.text) > 0);
+    const objection = objections.find((one) => one.path_id === "b2")!;
+    expect(objection, "an objection of the path that nobody checked").toBeDefined();
+    const confirming = (settled: string) => (request: GateRequest, chat: string): GateOverride | null => {
+      if (request.kind !== "PATH_REWRITE_WRITER") return null;
+      const path = JSON.parse(materialOf(request).fields.find((field) => field.name === "path")!.content) as { line: string; summary?: string; fate: string };
+      return { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_REWRITE_WRITER", chat, "en")) as object, line: path.line, summary: path.summary ?? path.line, fate: path.fate, settled, still_open: null }) };
+    };
+    const digOn = async (label: string, start: string, settled: string) => (await runOnFive(label, { plan: "plus", count: 2, set: digSet, dig: { parentRunId: parentId, positionRef: "b2", picks: [start, ...PICKS.slice(1)] },
+      purposeLines: runs.RESULT_LINES, askContract: MARKED, before: (request, chat) => answerAs("After the map dig")(request) ?? confirming(settled)(request, chat) })).debate.runId;
+
+    for (const [label, start, settled] of [["v2-dig-refuse-idle", objection.text, " "], ["v2-dig-refuse-other", PICKS[0]!, "The path had it right."]] as const) {
+      const idle = await digOn(label, start, settled);
+      expect([await keysOf(idle), await versionsOf(parentId)], label).toEqual([[], []]);
+    }
+
+    const digId = await digOn("v2-dig-refuse", objection.text, "The path had it right.");
+    expect(await keysOf(digId)).toEqual(UPDATE_KEYS);
+    const [version, ...others] = await versionsOf(parentId);
+    expect([version!.outcome, version!.trigger_run_id.toLowerCase(), others]).toEqual(["READY", digId.toLowerCase(), []]);
+    const after = (await results().readNotebook(parentId, version!.update_id))!;
+    // The path settles what it settled; the objection is argued under its own number and listed nowhere; every other one is as it was.
+    const settledOn = (book: Notebook) => book.entries.filter((one) => one.path_id === "b2" && one.kind === "SETTLED").map((one) => one.text);
+    expect(settledOn(after)).toEqual(settledOn(first[1]));
+    expect(after.entries.find((one) => one.ref === objection.ref)).toMatchObject({ text: objection.text, status: "ARGUED", attack: null });
+    const served = (await servedAnswer(parentId)).end_game as EndGame;
+    expect(served.open.filter((item) => item.dig?.ref === objection.ref)).toEqual([]);
+    expect(objections.filter((one) => one !== objection).map((one) => after.entries.find((other) => other.ref === one.ref))).toEqual(objections.filter((one) => one !== objection));
+    expect(unchecked(served, objection.text)).toBe(objections.filter((one) => one !== objection && one.text === objection.text).length);
+    const gates = await harness.startGates({}, { unbilled: [] }, answerAs("Never asked"));
+    const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY, pathRewrite: true });
+    await advanceTree(composed.treeSweep!.tree, digId);
     expect([gates.requests.filter((request) => request.kind !== "PROBE"), await keysOf(digId), (await versionsOf(parentId)).length]).toEqual([[], UPDATE_KEYS, 1]);
   }, 2_400_000);
 

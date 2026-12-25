@@ -177,7 +177,8 @@ export type TreeUpdatePorts = Readonly<{
   /** What the tree's digs found, path by path, for the notebook of the answer written again. Absent (a public page's lane, a held copy): it is not read. */
   digFindsOf?: (rootRunId: string, tree: InvestigationCloseInput["input"]) => Promise<ReadonlyMap<string, PathDigFinds>>;
   /**
-   * The entry of the first debate's notebook a private dig was started from, with what the dig's own rewrite says it settled; null when it was started from
+   * The entry of the first debate's notebook a private dig was started from, with what the dig's own rewrite says it settled: the one its ask names, or, when
+   * it settled something and was started from the path's map, the objection it was started on while nobody checked that yet. Null when it was started from
    * none, or has no finished rewrite. Absent: not the person's own debate (`InvestigationCloseInput.point` tells it there).
    */
   dugEntryOf?: (digRunId: string) => Promise<Readonly<{ path_id: string | null; text: string; settled: string | null }> | null>;
@@ -346,7 +347,7 @@ export type ClimbStart = Readonly<{
   /** The next level's step (1 above a dig's own rewrite). */
   step: number;
   /**
-   * The path says what it said before, and the dig settled the open point of the answer it was started from: the answer alone is written again, so that its
+   * The path says what it said before, and the dig settled the open point of the answer, or the unchecked objection, it was started from: the answer alone is written again, so that its
    * person sees the point closed. No level above is written, for nothing below it moved: where there is one, the climb stops.
    */
   lastStepOnly?: true;
