@@ -952,7 +952,13 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     const stood = new Set(linesOf(first.endGame).map((line) => line.text));
     expect(linesOf(first.endGame).filter((line) => "changed" in line)).toEqual([]);
     expect(linesOf(one.endGame).filter((line) => line.changed === true).length).toBeGreaterThan(0);
-    for (const line of linesOf(one.endGame)) expect([line.text, line.changed ?? false]).toEqual([line.text, !stood.has(line.text)]);
+    // Only one that rests on what this dig brought or closed: an entry of a path it added, or the point it was started from. A line that comes in now
+    // from the dig before, whose answer nobody could write, is new and not marked: this dig did not bring it.
+    const its = new Set([conflict.ref, ...one.notebook.entries.filter((entry) => entry.path_id?.endsWith(`@${one.dig.debate.runId.toLowerCase()}`) === true).map((entry) => entry.ref)]);
+    const brought = one.endGame.parts.flatMap((part, partAt) => part.lines.map((line, lineAt) => ({ line, isNew: !stood.has(line.text)
+      && one.notebook.rests_on.find((held) => held.part === partAt && held.line === lineAt)!.refs.some((ref) => its.has(ref)) })));
+    expect(brought.some(({ line, isNew }) => !isNew && !stood.has(line.text))).toBe(true);
+    for (const { line, isNew } of brought) expect([line.text, line.changed ?? false]).toEqual([line.text, isNew]);
 
     // What that dig left open stands on the path it added, and is in the list from the next version on: here one of a dig on a card.
     const [left] = entryOf(one.notebook, OPEN.text);

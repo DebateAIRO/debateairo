@@ -12,7 +12,7 @@ import {
   buildsOnOf, codeFindingsOf, endGameAsReadBack, endGameExamplesOf, endGameMaterialWithin, entryTextsOf, logWouldChange, materialField, said, shortenedBy, standingOf, type EndGameMaterialBuilt
 } from "./end-game.js";
 import { withChangedLines } from "./end-game-changes.js";
-import { finishEndGame, type EndGameStanding } from "./end-game-checks.js";
+import { finishEndGame, isSaidBefore, type EndGameStanding } from "./end-game-checks.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { closingRandomBytes, type EndGameBasis } from "./investigation-close.js";
 import {
@@ -373,6 +373,32 @@ const updateFieldsOf = (update: AnswerUpdateFields): readonly FramedMaterialFiel
 
 const NO_UPDATE: AnswerUpdateFields = Object.freeze({ moved: "", settled: "", still_open: null });
 
+/**
+ * What this dig brought to the answer, or closed in it, by the names a line may rest on, for the marks of its person's own answer (./end-game-changes.ts):
+ *  - the open point it settled (`closed`);
+ *  - what the notebook holds now of the path it dug, or of those it added, and did not say before, and each disagreement one of those entries is in. An
+ *    item that stands as it did is none of them, though a dig numbers its path's items anew;
+ *  - its own card, points and sources, and the paths it added. A path that stood before is none: a line that rests on it alone rests on nothing new.
+ */
+function broughtByDig({ runId, input: tree, basis, positionRef }: EndGameAfterDigInput, now: Notebook, closed: ReadonlySet<string>, names: Iterable<string>): ReadonlySet<string> {
+  const isAdded = (path: DossierPath): boolean => path.added !== undefined && lower(path.added.runId) === lower(runId);
+  const ownPaths = new Set([positionRef, ...tree.first.paths.filter(isAdded).map((path) => path.ref)]);
+  const had = new Set(basis.notebook.entries.map((entry) => entry.ref));
+  const isNew = (entry: NotebookEntry): boolean => entry.path_id !== null && ownPaths.has(entry.path_id) && !had.has(entry.ref) && !basis.notebook.entries.some((one) =>
+    one.path_id === entry.path_id && one.kind === entry.kind && one.status === entry.status && isSaidBefore(entry.text, one.text) && isSaidBefore(entry.other ?? "", one.other ?? ""));
+  const brought = new Set([...closed, ...now.entries.filter(isNew).map((entry) => entry.ref)]);
+  for (const entry of now.entries) if (entry.kind === "CONFLICT" && entry.about?.some((ref) => brought.has(ref)) === true) brought.add(entry.ref);
+  const cards = digsInTreeOrder(tree);
+  const isOwn = (dig: DossierDig): boolean => lower(dig.runId) === lower(runId);
+  const refsOf = (paths: readonly DossierPath[], digs: readonly DossierDig[]) => dossierRefsOf({ ...tree, first: { ...tree.first, paths } }, digs);
+  const [all, own, others] = [dossierRefsOf(tree, cards), refsOf(tree.first.paths.filter(isAdded), cards.filter(isOwn)), refsOf(tree.first.paths.filter((path) => !isAdded(path)), cards.filter((dig) => !isOwn(dig)))];
+  for (const kind of ["pathRef", "pointRef", "cardRef", "sourceRef"] as const) for (const key of own[kind].keys()) if (!others[kind].has(key)) brought.add(all[kind].get(key)!);
+  const card = all.cardRef.get(lower(runId));
+  // A dig's own paths are named under its card (`G2.D1`).
+  if (card !== undefined) for (const name of names) if (name.startsWith(`${card}.`)) brought.add(name);
+  return brought;
+}
+
 /** The version a dig writes, or what it ends in. A stop that ends this copy leaves as it came. */
 export async function writeEndGameAfterDig(input: EndGameAfterDigInput): Promise<EndGameAfterDig> {
   const { basis, input: tree } = input;
@@ -432,8 +458,11 @@ export async function writeEndGameAfterDig(input: EndGameAfterDigInput): Promise
   const pointRef = dossierRefsOf(tree, digsInTreeOrder(tree)).pointRef;
   const restsOnSource = (ref: string): boolean => sourced.has(ref) || (built.nodesOfRef.get(ref) ?? []).some((id) => sourced.has(pointRef.get(lower(id)) ?? ""));
   const endGame = endGameAsReadBack({ ...finished.endGame, ...shortenedBy(built.cuts) });
+  // What the dig settled, as its own check left it: said by this reply when it added a path, else by its own rewrite. With nothing settled no line is marked.
+  const didSettle = settled !== "" || ((input.thisDig.addsPath ? update.settled : tree.digs.find((dig) => lower(dig.runId) === lower(input.runId))?.result?.settled) ?? "").trim() !== "";
   return Object.freeze({
-    kind: "WRITTEN", endGame: input.ownAnswer === true ? withChangedLines(endGame, basis.endGame) : endGame,
+    kind: "WRITTEN", endGame: input.ownAnswer !== true ? endGame : withChangedLines(endGame, basis.endGame, { rests_on: finished.notebook.rests_on,
+      refs: didSettle ? broughtByDig(input, notebook, closed, built.material.refs) : new Set() }),
     notebook: { ...kept, written: { artifact_ref: written.writerArtifactRef, attempt: written.attempt, check_refs: [...written.checkerArtifactRefs],
       checked: written.checked } },
     update,

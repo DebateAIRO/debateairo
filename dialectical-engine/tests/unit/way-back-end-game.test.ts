@@ -462,7 +462,7 @@ describe("the way back from a dig that closed an open point and marked what it c
   // Stage 1 refuses an answer with such a line, as it does one with a point to dig (below): it serves the stored text.
   it("the mark on a line is a member of that release's answer; the plain text, which is all stage 1 serves of such an answer, says nothing of it", () => {
     const after: EndGame = { ...END_GAME, parts: [{ heading: "Ingredients", lines: [{ ...END_GAME.parts[0]!.lines[0]!, text: "Flour: 550 g" }] }] };
-    const marked = withChangedLines(after, END_GAME);
+    const marked = withChangedLines(after, END_GAME, { refs: new Set(["N1"]), rests_on: [{ part: 0, line: 0, refs: ["N1"] }] });
     expect(marked.parts[0]!.lines[0]).toMatchObject({ text: "Flour: 550 g", changed: true });
     expect(EndGameSchema.parse(JSON.parse(JSON.stringify(marked)))).toEqual(marked);
     expect(endGamePlainTexts(marked)).toEqual(endGamePlainTexts(after));

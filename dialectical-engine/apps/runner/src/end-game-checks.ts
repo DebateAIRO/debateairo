@@ -197,8 +197,18 @@ export function sameNameAmountsAndSigns(one: string, other: string): boolean {
 }
 /** Whether two texts say one item: `namesItem`, signs included. */
 export const isSaidAs = (one: string, other: string): boolean => itemForm(one) === itemForm(other) || sameNameAmountsAndSigns(one, other);
-/** Whether two lines of an answer say the same: as one item is said twice (`isSaidAs`), or in the same words and signs (`isRespelt`). */
-export const isSaidAgain = (one: string, other: string): boolean => isSaidAs(one, other) || isRespelt(one, other);
+/**
+ * Whether a line of an answer says what an earlier one said: the same words and signs, spelled or ordered differently. A word or a sign that came, went or
+ * is another one, or another amount, says something else: "180 g, melted" too, which `settlesChanged` takes for the same item of a path. Where two
+ * amounts have one unit the order counts, for they may have changed places ("butter 100 g, sugar 200 g").
+ */
+export function isSaidBefore(now: string, before: string): boolean {
+  if (itemForm(now) === itemForm(before) || isRespelt(now, before)) return true;
+  const [words, wordsBefore] = [now, before].map((text) => signedFormOf(text).split(" ").sort().join(" "));
+  const [amounts, amountsBefore] = [now, before].map((text) => figuresOf(text).map(({ figure, unit }) => `${figure} ${unit ?? ""}`).sort().join("|"));
+  const units = figuresOf(now).map(({ unit }) => unit);
+  return textWordsOf(now).length > 0 && words === wordsBefore && amounts === amountsBefore && new Set(units).size === units.length;
+}
 const amountWordsOf = (text: string): readonly string[] => {
   const words = partedWordsOf(leadOf(text).rest);
   return words.slice(words.findIndex((word) => /\p{Nd}/u.test(word)));
