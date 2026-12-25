@@ -2,7 +2,7 @@ import {
   StoryFateSchema, cutQuoteAtWordEdge, isPublicAddedPathRef, publicAddedPathPlaceOf, readingLevelOf, type PublicMaterial, type PublicMaterialPath, type StoryFate
 } from "@debateai/contract";
 import {
-  MAIN_ANSWER_UPDATE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPathResultsRepository, PUBLIC_ANSWER_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository,
+  MAIN_ANSWER_UPDATE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPathResultsRepository, PUBLIC_ANSWER_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresPublicReviewRepository,
   PostgresPublicTreeRunnerRepository, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease,
   type MainAnswerTimeRead, type MainAnswerUpdateRead, type PathLineEntry, type Pool, type PublicContributionRead, type WebSealed
 } from "@debateai/db";
@@ -20,7 +20,7 @@ import {
   alsoSettledOf, noOwnPages, ownFindingsOf, pageTextTimeOf, publicEndGameBasisOf, publicItemsBeforeOf, sealedPartsOf, settlesMemberOf, versionPartsOf, type EarlierAnswer,
   type StoredPathRewriteText, type VersionFound
 } from "./public-end-game.js";
-import { isUncheckedLevel, ownerOfRun, pageListsOf, pageTakesOf } from "./own-page-rows.js";
+import { isUncheckedLevel, ownerOfRun, pageKeepsPartsOf, pageListsOf, pageTakesOf, versionsShownOf } from "./own-page-rows.js";
 import { digEndGameOfAskContract } from "./result-debate.js";
 import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
 
@@ -334,7 +334,6 @@ export const pageAnswerOf = (page: PublicMaterial): EarlierAnswer | null =>
   page.main_answer === null ? null : Object.freeze({ version: page.main_answer.version, segments: page.main_answer.segments });
 
 const same = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
-const codeOf = (error: unknown): string => error instanceof TypedDomainError ? error.code : error instanceof Error ? error.name : "UNTYPED";
 
 /** The path of the first debate a dig's work ends on, up a lane's own climb: the one it dug, or the one its climb reaches. */
 export async function rootPathOf(readClimbNext: TreeUpdatePorts["tree"]["readClimbNext"], digRunId: string): Promise<string | null> {
@@ -530,27 +529,19 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
    * a version waiting past the most one read lists counts as not let through. One of these is made for each reading of the answer, after its
    * rows were read, and asks each list once.
    * `holdsParts`: whether the page keeps the version's structure and notebook beside it. It may show a version as its plain text alone, its check never
-   * having read the rest; of another person's version the rest is then not read either.
+   * having read the rest; of another person's version the rest is then not read either (`pageKeepsPartsOf`, which the author's private digs ask too).
    */
   const pageCheckReader = () => {
     const lists = pageListsOf(pool, digRunId, log);
     const waits = async (row: MainAnswerUpdateRead): Promise<boolean> => (await lists.waiting()).ids.has(row.update_id.toLowerCase());
-    const shownAs = async (contribution: PublicContributionRead): Promise<readonly string[]> => (await lists.shown(contribution.publication_ref))
-      .filter((one) => one.kind === "MAIN_ANSWER" && one.contributed_at === contribution.contributed_at).map((one) => one.update_id.toLowerCase());
     return Object.freeze({
       waits,
       mayOpen: async (row: MainAnswerUpdateRead, contribution: PublicContributionRead): Promise<boolean> => (await waits(row) && await isOwn(row.trigger_run_id))
-        || (await shownAs(contribution)).length > 0,
+        || (await versionsShownOf(lists, contribution)).length > 0,
       holdsParts: async (row: MainAnswerUpdateRead): Promise<boolean> => {
         if (await isOwn(row.trigger_run_id)) return true;
         const contribution = await contributions.readContribution(row.trigger_run_id);
-        if (contribution === null) return false;
-        const shown = await shownAs(contribution);
-        const kept = await new PostgresPublicPageRepository(pool).readResult(contribution.publication_ref).catch((error: unknown) => {
-          log?.("PUBLIC_PAGE_LIST_UNREAD", { runId: digRunId, list: "PIECES", code: codeOf(error) });
-          return [];
-        });
-        return kept.some(({ piece }) => shown.includes(piece.toLowerCase()));
+        return contribution !== null && await pageKeepsPartsOf(pool, digRunId, lists, contribution, log);
       }
     });
   };

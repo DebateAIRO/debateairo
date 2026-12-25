@@ -38,7 +38,7 @@ import { PostgresAskApplication, contributionStateOf } from "../../apps/api/src/
 import { sweepPublicReviewPurge } from "../../apps/api/src/public-flag.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyPortsOf } from "../../apps/api/src/private-copy.js";
-import { admitPublicDig, joinPublicDigAtStart, ownDigStandingOf, ownerPublicChangesOf, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
+import { admitPublicDig, joinPublicDigAtStart, ownDigStandingOf, ownerPublicChangesOf, publicPageSweepMemory, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
 import type { PublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
 import { extractCheckedText } from "../../apps/api/src/publication-check/material.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
@@ -208,7 +208,7 @@ const refusing = (text: string): PublicationContentCheck => ({ check: async ({ s
 const markedAll = (game: EndGame): EndGame => ({ ...game, parts: game.parts.map((part) => ({ ...part, lines: part.lines.map((line) => ({ ...line, changed: true })) })) });
 let linesMarked = false;
 /** The page's own sweep, as main.ts composes it. */
-type SweepOver = Pick<Parameters<typeof sweepPublicPage>[0], "digChecks">;
+type SweepOver = Pick<Parameters<typeof sweepPublicPage>[0], "digChecks" | "memory">;
 const pageSweep = (contentCheck: PublicationContentCheck = allowEverything, over: SweepOver = {}) => sweepPublicPage({ pool: api, page: new PostgresPublicPageRepository(api), contributions: new PostgresPublicDebateRunnerRepository(api), tree: new PostgresPublicTreeRepository(api),
   contentCheck, reportContentCheck: allowEverything, ...over,
   pageCounts: async ({ publicationRef, digRunId }) => {
@@ -1797,6 +1797,59 @@ describe("the author's next private dig and their report build on their own page
     expect(by.written().get("earlier_answer")).toBe(await structureOf(debate, await versionBy(debate, run)));
     expect(sentBy(by)).toContain(CRUMB);
   }, 300_000);
+
+  /**
+   * The page takes what waits: with the notes beside a version, or, when the check of a version with its notes ran out of time, that version as its plain
+   * text alone, its notes read by nobody.
+   */
+  const pageTakes = async (withNotes: boolean): Promise<void> => {
+    const memory = publicPageSweepMemory();
+    if (!withNotes) await pageSweep({ check: async () => ({ outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" }) }, { memory });
+    await pageSweep(allowEverything, { memory });
+  };
+  /** One thing more that dig left open, in the notes of its version and in none of its texts, wherever the notes are read. */
+  const NOTE = "NOTE-ALONE: 4 g of malt";
+  const withNote = (debate: Debate, version: Version): void => {
+    const read = PostgresPathResultsRepository.prototype.readNotebook;
+    vi.spyOn(PostgresPathResultsRepository.prototype, "readNotebook").mockImplementation(async function (this: PostgresPathResultsRepository, runId, key) {
+      const notes = await read.call(this, runId, key);
+      const about = notes?.entries.find((one) => one.kind === "SETTLED" && one.path_id === debate.position);
+      return notes === null || key !== version.update_id || about === undefined ? notes : { ...notes, entries: [...notes.entries, { ...about, ref: "N99", kind: "GAP", status: "OPEN", text: NOTE }] };
+    });
+  };
+
+  it.each([["as its plain text alone: its notes, which no check read, are not given", false], ["with its notes: they are given", true]] as const)(
+    "a visitor's version the page took %s to the author's private dig", async (_how, withNotes) => {
+      const debate = await published();
+      const theirs = await written(debate);
+      withNote(debate, theirs);
+      await pageTakes(withNotes);
+      expect((await storedPieces(debate)).includes(theirs.update_id)).toBe(withNotes);
+      const shown = await page(debate);
+      expect(JSON.stringify(shown.main_answer_update)).toContain(LOAF);
+      const by = world({ title: "Mine", line: PRIVATE_FIND });
+      const run = await ownDig(debate, by);
+      expect((await versionBy(debate, run)).outcome).toBe("READY");
+      // The version is gone on from as the page shows it: its structure is one of its parts too.
+      expect(by.written().get("earlier_answer")).toBe(withNotes ? await structureOf(debate, theirs) : shown.main_answer_update!.segments.map((one) => one.text).join("\n\n"));
+      expect(by.sent.filter((packet) => JSON.stringify(packet).includes("NOTE-ALONE")).length > 0).toBe(withNotes);
+      expect(by.logged.filter((line) => line.includes("END_GAME_NOTEBOOK_PASSED_OVER")).map((line) => (JSON.parse(line) as { version: string }).version)).toEqual(withNotes ? [] : [theirs.update_id]);
+    }, 300_000);
+
+  it.each([["as its plain text alone: its notes are not given", false], ["with its notes: they are given", true]] as const)(
+    "the author's own public version, written on a visitor's the page refused, which the page took %s to the author's private dig", async (_how, withNotes) => {
+      const debate = await published();
+      const visitors = await written(debate);
+      const own = await asBeforeTheRule(() => written(debate, { title: "My public loaf", line: "My public crumb." }, {}, debate.author));
+      withNote(debate, own);
+      await refused(debate, visitors);
+      await pageTakes(withNotes);
+      expect((await storedPieces(debate)).includes(own.update_id)).toBe(withNotes);
+      const by = world({ title: "Mine", line: PRIVATE_FIND });
+      await ownDig(debate, by);
+      expect(by.written().get("earlier_answer")).toContain("My public loaf");
+      expect(by.sent.filter((packet) => JSON.stringify(packet).includes("NOTE-ALONE")).length > 0).toBe(withNotes);
+    }, 300_000);
 
   it.each([["an end game", publicEndGame()], ["no end game", null]] as const)(
     "a visitor's version the page refused, never checked or has not looked at yet is in nothing the author's private dig or report reads (%s)", async (_what, game) => {

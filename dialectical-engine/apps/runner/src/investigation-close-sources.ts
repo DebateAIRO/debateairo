@@ -465,7 +465,8 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
    * the debate's public page wrote, with what each later allowed visitor's version settled and left open (`EndGameBasis`). A version whose
    * content is gone, or one that is not on the author's own page (`versionsOf`), is none. A version that was written as an ordinary answer has no notebook, so the
    * one before it is taken, and the material brings what its dig changed. Null when no version of the debate has an end game, or none but
-   * those visitors' digs wrote: the debate's own answer is an ordinary one, and its owner's dig writes the ordinary update. Ids and codes alone
+   * those visitors' digs wrote: the debate's own answer is an ordinary one, and its owner's dig writes the ordinary update. Of a version the public
+   * page shows as its plain text alone, neither the notebook nor the structure is read (`holdsParts`): the dig goes on from its two texts. Ids and codes alone
    * are logged. Throws END_GAME_NOTEBOOK_UNREAD when the debate has an end game of its owner's and none of its owner's notebooks reads.
    */
   const endGameBasisOf = async (root: string): Promise<EndGameBasis | null> => {
@@ -487,16 +488,19 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       if (await endGamesAreVisitorsAlone(root)) return null;
       throw new TypedDomainError(END_GAME_NOTEBOOK_UNREAD, "The debate has an end game and no notebook of its owner's reads");
     }
-    for (const { row, byVisitor } of versions.slice(next + 1)) {
+    for (const { row, byVisitor, holdsParts } of versions.slice(next + 1)) {
       if (!byVisitor) continue;
+      if (!await holdsParts()) { passedOver(row.update_id); continue; }
       const visitors = await pathResults.readNotebook(root, row.update_id);
       const opened = await withRunContentLease(pool, [root], () => decryptContentForRun<unknown>(pool, root, MAIN_ANSWER_UPDATE_CARRIER, row.update_id, row.content!, null));
       if (visitors === null || !isRecord(opened) || typeof opened.position_ref !== "string") { passedOver(row.update_id); continue; }
       notebook = notebookWithPublicDig(notebook, visitors, opened.position_ref);
     }
-    const version = versions.at(-1)?.row.update_id ?? "first";
+    const inForce = versions.at(-1);
+    const version = inForce?.row.update_id ?? "first";
     const ownersEndGame = await pathResults.readEndGame(root, ownersVersion);
-    return Object.freeze({ endGame: version === ownersVersion ? ownersEndGame : await pathResults.readEndGame(root, version), notebook, version, ownersEndGame });
+    const endGame = version === ownersVersion ? ownersEndGame : inForce !== undefined && await inForce.holdsParts() ? await pathResults.readEndGame(root, version) : null;
+    return Object.freeze({ endGame, notebook, version, ownersEndGame });
   };
 
   const readInput = async (root: string, earlierAnswer: Parameters<InvestigationInputReader>[1], forReport: boolean): Promise<InvestigationCloseInput | null> => {

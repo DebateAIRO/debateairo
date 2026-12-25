@@ -107,17 +107,42 @@ export function pageTakesOf(pool: Pool, runId: string, lists: PageLists, log?: L
   });
 }
 
+/** The versions of a debate's answer the page shows of what one dig wrote, in lower case. */
+export const versionsShownOf = async (lists: PageLists, contribution: PublicContributionRead): Promise<readonly string[]> => (await lists.shown(contribution.publication_ref))
+  .filter((one) => one.kind === "MAIN_ANSWER" && one.contributed_at === contribution.contributed_at).map((one) => lower(one.update_id));
+
+/**
+ * THE ONE QUESTION of the runner for "does the page keep this version's structure and notebook beside it?" (`contribution`, the public dig that wrote it).
+ * The page may show a version as its plain text alone, its check never having read the rest: nothing of that rest is then read for anybody's dig, on the
+ * public page or in private. A page that cannot be read is logged and keeps nothing.
+ */
+export async function pageKeepsPartsOf(pool: Pool, runId: string, lists: PageLists, contribution: PublicContributionRead, log?: Log): Promise<boolean> {
+  const shown = await versionsShownOf(lists, contribution);
+  const kept = await new PostgresPublicPageRepository(pool).readResult(contribution.publication_ref).catch((error: unknown) => {
+    log?.("PUBLIC_PAGE_LIST_UNREAD", { runId, list: "PIECES", code: codeOf(error) });
+    return [];
+  });
+  return kept.some(({ piece }) => shown.includes(lower(piece)));
+}
+
 export type OwnPageRows = Readonly<{
   /** Of the rows of `lineRunId`'s paths (0138's line, whole and in its order), those on the author's own page. */
   lineOf: (lineRunId: string, entries: readonly PathLineEntry[]) => Promise<readonly PathLineEntry[]>;
-  /** The versions of the debate's answer on the author's own page that count, oldest first. `byVisitor`: a public dig wrote it. */
-  versions: () => Promise<readonly Readonly<{ row: MainAnswerUpdateRead; byVisitor: boolean }>[]>;
+  /**
+   * The versions of the debate's answer on the author's own page that count, oldest first. `byVisitor`: a public dig wrote it. `holdsParts`: whether its
+   * structure and its notebook may be read too: always when it stands there as the author's own; one that stands there because the public page took it, only
+   * when that page keeps them (`pageKeepsPartsOf`).
+   */
+  versions: () => Promise<readonly OwnPageVersion[]>;
 }>;
+
+export type OwnPageVersion = Readonly<{ row: MainAnswerUpdateRead; byVisitor: boolean; holdsParts: () => Promise<boolean> }>;
 
 /** One reading of the page around `runId`, any debate of the author's (the first one, or a dig of theirs). Made anew for each reading: nothing is kept after it. */
 export function ownPageRowsOf(pool: Pool, runId: string, log?: Log): OwnPageRows {
   const contributions = new PostgresPublicDebateRunnerRepository(pool);
-  const { takenAt, pathTakenAt } = pageTakesOf(pool, runId, pageListsOf(pool, runId, log), log);
+  const lists = pageListsOf(pool, runId, log);
+  const { takenAt, pathTakenAt } = pageTakesOf(pool, runId, lists, log);
   const once = <T>(read: (id: string) => Promise<T>) => {
     const kept = new Map<string, Promise<T>>();
     return (id: string): Promise<T> => {
@@ -197,11 +222,13 @@ export function ownPageRowsOf(pool: Pool, runId: string, log?: Log): OwnPageRows
       }
       const resting = ownVersionsResting(versions.map(({ row, contribution, paidByAuthor, pageTookAt }) => ({ id: row.update_id, basedOn: row.based_on_update_id,
         visitors: contribution !== null && !paidByAuthor, shown: pageTookAt !== null, authorsPublic: contribution !== null && paidByAuthor, writtenAt: row.recorded_at, read: readOf(row) })), texts);
-      const kept: Array<Readonly<{ row: MainAnswerUpdateRead; byVisitor: boolean }>> = [];
+      const kept: OwnPageVersion[] = [];
       for (const { row, contribution, paidByAuthor, pageTookAt } of versions) {
         if (!finished(row.outcome) || row.content === null || (contribution !== null && contribution.outcome !== "ALLOWED")) continue;
-        if (contribution === null || isVersionOnOwnPage({ publicSide: true, paidByAuthor, restsOnUnshown: resting.has(lower(row.update_id)), writtenAt: row.recorded_at, pageTookAt }, await since())) {
-          kept.push(Object.freeze({ row, byVisitor: contribution !== null }));
+        const restsOnUnshown = resting.has(lower(row.update_id));
+        if (contribution === null || isVersionOnOwnPage({ publicSide: true, paidByAuthor, restsOnUnshown, writtenAt: row.recorded_at, pageTookAt }, await since())) {
+          kept.push(Object.freeze({ row, byVisitor: contribution !== null,
+            holdsParts: async () => contribution === null || (paidByAuthor && !restsOnUnshown) || await pageKeepsPartsOf(pool, runId, lists, contribution, log) }));
         }
       }
       return Object.freeze(kept);
