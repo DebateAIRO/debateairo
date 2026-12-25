@@ -128,6 +128,10 @@ const SWEPT_PICKS: readonly DigPick[] = Object.freeze([
 const GOAL_PICKS: readonly DigPick[] = Object.freeze([
   { kind: "HELPS_MAIN_QUESTION", suggestionId: "more-kp10", place: "more-kp10", author: "AI_SUGGESTION", text: "Q10?" }
 ]);
+/** Stage 2, Task 31e: an open point of the answer that belongs to no path, by its place on the person's own map. */
+const POINT_PICKS: readonly DigPick[] = Object.freeze([
+  { kind: "HELPS_MAIN_QUESTION", suggestionId: "sg-9", place: "eg:first:1", author: "AI_SUGGESTION", text: "Which of the two sites comes first?" }
+]);
 /** Review of Task 50c: step 2's lines with the answer the page marked as the answer to "What do you care about most?" (Task 50b). */
 const CARE_LINES: PurposeLines = Object.freeze({ answers: [Object.freeze({ question: "What do you care about most?", answer: "Keeping bills low", cares: true as const })] });
 
@@ -591,6 +595,34 @@ describe("reports and answer updates on a path debate (Task 55b)", () => {
       expect(contents.some((content) => content.includes("Keeping bills low")), request.callSiteKey).toBe(true);
       for (const content of contents) expect(content, request.callSiteKey).not.toContain("\"cares\"");
     }
+  }, 1_800_000);
+
+  /**
+   * Stage 2, Task 31e. No server starts such a dig yet with its point kept (Tasks 31d and 36), so the dig is given to the runner with the point as its pick.
+   * After the goal case, whose counts it would change.
+   */
+  it("a dig from an open point of the answer: the readers of the tree and of the report give its card, and the update's writer and check are told what it was", async () => {
+    const parent = await parentDebate();
+    await investigations().reopen(own().ownerRef, parent.investigationId);
+    let dossierWhileArgued: string | undefined;
+    const point = await runOnFive("v2-report-open-point", { count: 1, set: digSetOf(POINT_PICKS, () => "T11"),
+      dig: { parentRunId: parent.rootId, positionRef: null, places: ["eg:first:1"], picks: POINT_PICKS },
+      beforeRun: async () => {
+        // Still being argued it is a card of the report's dossier, with its kind.
+        const built = buildInvestigationDossier((await postgresInvestigationCloseSources(database.pool).investigationInputOf(parent.rootId, null))!.input);
+        if (built.kind !== "BUILT") throw new Error("test: the dossier did not fit");
+        dossierWhileArgued = built.material.answerWriter.find((entry) => entry.name === "follow_ups")!.content;
+      } });
+    const told = { kind: "a point the answer left open", text: POINT_PICKS[0]!.text };
+    expect((JSON.parse(dossierWhileArgued!) as readonly { dug_card?: unknown }[]).flatMap((card) => card.dug_card ?? [])).toContainEqual(told);
+    const card = { place: "eg:first:1", text: told.text };
+    expect(await postgresTreeUpdatePorts(database.pool).addedPathOf!(point.debate.runId, null)).toMatchObject({ card });
+    const read = (await postgresInvestigationCloseSources(database.pool).investigationInputOf(parent.rootId, null))!.input;
+    expect(read.first.paths.find((path) => path.added?.runId.toLowerCase() === point.debate.runId.toLowerCase())?.added).toMatchObject({ card });
+    const update = answerUpdateOf(point.gates);
+    expect(JSON.parse(fieldOf(update!, "this_dig")!)).toMatchObject({ adds_path: true, dug: told });
+    const updateCheck = point.gates.requests.find((request) => request.kind === "REPORT_ANSWER_CHECK" && request.answer === "OK" && fieldOf(request, "this_dig") !== undefined);
+    expect(JSON.parse(fieldOf(updateCheck!, "this_dig")!)).toMatchObject({ dug: told });
   }, 1_800_000);
 });
 
