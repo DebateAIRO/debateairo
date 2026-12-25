@@ -573,6 +573,82 @@ describe("the notebook a dig's version is written from", () => {
 
 /* ----------------------------------------------------------------- item by item (stage 2, Task 33b) */
 
+/* Stage 2, Task 36 (Ruling 132): the open point the dig was started from, when no path's items close it. */
+describe("the open point a dig was started from", () => {
+  const POINT = BOOK.entries[4]!;
+  const card = { place: "eg:first:1", text: POINT.text };
+  const REF = `b1@${DIG}`;
+  const paths = (over: Partial<NonNullable<DossierPath["added"]>> = {}, last: DossierPath = PATHS[1]!): readonly DossierPath[] => [{ ...last, added: undefined as never }, { ...firstPath!, ref: REF, storyLine: "Would b1 help?", storyFate: "HELD_UP", current: NOW,
+    added: added(DIG, "b1", { name: REF, places: [card.place], card, point: { path_id: null, text: POINT.text }, ...over }) }];
+  const from = (over: Partial<TreeUpdatePorts> = {}): Partial<TreeUpdatePorts> => ({ addedPathOf: async () => ({ rootRunId: ROOT, positionRef: REF, free: false, card }), ...over });
+  /** An answer that uses every entry and says nothing of the point (N5), so that code would list it. */
+  const silent = (over: Record<string, unknown> = {}) => written({ entries: ["N1", "N3", "N4", "N5", "N6", "N7"].map((name) => ({ entry: name, used: true, why: null })), ...over });
+  const saying = (over: Record<string, unknown>, gaps: unknown = []): Says => says((key) => (key.includes("ANSWER_CHECK") ? { gaps } : silent(over)));
+  const SETTLES = "The winter boats sail half empty.";
+  const listed = (tree: ReturnType<typeof treeOf>): boolean => tree.parts[0]!.endGame.open.some((item) => item.text.includes(POINT.text));
+  const point = (tree: ReturnType<typeof treeOf>): NotebookEntry => tree.parts[0]!.notebook.entries.find((one) => one.ref === POINT.ref)!;
+
+  it("the person's own debate: what the reply says it settled closes it; it leaves the list and stands in the notebook as argued", async () => {
+    const tree = treeOf({ paths: paths(), over: from(), script: saying({ settled: SETTLES }) });
+    expect(await tree.run()).toBe("ANSWER_UPDATED");
+    expect([listed(tree), point(tree).status]).toEqual([false, "ARGUED"]);
+    expect(tree.sealed[0]).toMatchObject({ dig_result: { place: card.place, settled: SETTLES } });
+    expect(NotebookSchema.parse(tree.parts[0]!.notebook)).toEqual(tree.parts[0]!.notebook);
+    // The material the writer read still had it open: it was asked to settle it.
+    expect(fieldsOf(tree.callOf(WRITE)).get("notebook")).toContain(POINT.text);
+    // No call more than any dig makes.
+    expect(new Set(tree.keys().filter((key) => ![WRITE, CHECK, REPAIR, CHECK_AGAIN].includes(key as never))).size).toBe(0);
+  });
+
+  it("it stays open when nothing was settled, when the check objects to the reply, and when the dig was started from no such point", async () => {
+    const objects = [{ gap: "It does not say what moved.", entry: null, line: null, change: "Say it." }];
+    for (const tree of [treeOf({ paths: paths(), over: from(), script: saying({ settled: " " }) }), treeOf({ paths: paths(), over: from(), script: saying({ settled: SETTLES }, objects) }),
+      treeOf({ paths: paths({ point: undefined as never }), over: from(), script: saying({ settled: SETTLES }) })]) {
+      expect(await tree.run()).toBe("ANSWER_UPDATED");
+      expect([listed(tree), point(tree).status]).toEqual([true, "OPEN"]);
+    }
+  });
+
+  it("an answer whose line rests on the point is written all the same, and only that line can still list it", async () => {
+    const onIt = (state: string) => ({ settled: SETTLES, parts: [{ heading: null, lines: [...written().parts[0]!.lines, { text: "In winter: half the boats", state, other: null, why: state === "settled" ? null : "Two winters differ.", rests_on: ["N5"] }] }] });
+    const settled = treeOf({ paths: paths(), over: from(), script: saying(onIt("settled")) });
+    expect(await settled.run()).toBe("ANSWER_UPDATED");
+    expect([settled.recorded[0]!.outcome === "FAILED", listed(settled), point(settled).status]).toEqual([false, false, "ARGUED"]);
+    const open = treeOf({ paths: paths(), over: from(), script: saying(onIt("still_open")) });
+    await open.run();
+    expect(open.parts[0]!.endGame.open.map((item) => item.text)).toContain("In winter: half the boats — Two winters differ.");
+    expect(listed(open)).toBe(false);
+  });
+
+  it("a dig on a path that an earlier dig added closes its point by its own rewrite, never by the reply", async () => {
+    const below = (settled: string | null) => {
+      const tree = treeOf({ paths: paths({ runId: EARLIER }), script: saying({ settled: settled === null ? SETTLES : "" }), over: { digOf: async () => ({ parentRunId: ROOT, positionRef: REF, level: 1, free: false, question: treeInput().question, picks: [] }) as never,
+        addedPathOf: async () => ({ rootRunId: ROOT, positionRef: REF, free: false }), dugEntryOf: async () => ({ path_id: null, text: POINT.text, settled }) } });
+      const { ports } = tree.settings;
+      const settings = { ...tree.settings, ports: { ...ports, tree: { ...ports.tree, readClimbNext: async () => ({ root_run_id: ROOT, parent_run_id: ROOT, position_ref: null }) as never } } };
+      return { tree, run: () => climbFrom(settings, { digRunId: DIG, debateRunId: EARLIER, positionRef: "b1", cause: { kind: "PATH_REWRITE", id: UPDATE_ID }, step: 1 }) };
+    };
+    const [closes, stays] = [below(SETTLES), below(null)];
+    await closes.run();
+    await stays.run();
+    expect([listed(closes.tree), point(closes.tree).status]).toEqual([false, "ARGUED"]);
+    expect([listed(stays.tree), point(stays.tree).status]).toEqual([true, "OPEN"]);
+  });
+
+  it("on a public page or a private copy it closes by what the dig's own text settled, whatever the reply says", async () => {
+    const on = async (settled: string | null, reply: string, refs: readonly string[] = [POINT.ref]) => {
+      const tree = treeOf({ script: saying({ settled: reply }) });
+      const { answerInputOf } = tree.settings.ports;
+      await advanceTree({ ...tree.settings, ports: { ...tree.settings.ports, answerInputOf: async (...asked) => ({ ...(await answerInputOf(...asked))!, point: { refs, settled } }) } }, DIG);
+      return [listed(tree), point(tree).status];
+    };
+    expect(await on(SETTLES, "")).toEqual([false, "ARGUED"]);
+    expect(await on(null, SETTLES)).toEqual([true, "OPEN"]);
+    expect(await on(SETTLES, "", [])).toEqual([true, "OPEN"]);
+    expect(await on(SETTLES, "", ["N999"])).toEqual([true, "OPEN"]);
+  });
+});
+
 describe("the notebook a dig's version is written from, once the digs' finds are read", () => {
   const LATER_DIG = "77777777-7777-4777-8777-777777777777";
   const VISITOR = "33333333-aaaa-4aaa-8aaa-333333333333";

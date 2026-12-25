@@ -9,7 +9,7 @@ import { z } from "zod";
 import { END_GAME_LIMITS, EndGameSourceSchema, NotebookSchema, PathSettlesSchema, settledTextOf, wholeText, type Notebook, type NotebookEntry, type PathOutcome, type PathSettles } from "@debateai/contract";
 import { notebookForAi, type LeftoverArgued } from "@debateai/story";
 import type { PathId } from "@debateai/kernel";
-import { examplePageIdsOf, exampleSourcesOf, isExampleExtract, leftoversOf, notebookAfterDig, notebookOf, notebookWithArgued, notebookWithLeftOpen, notebookWithPublicDig, withExamplesNotRead, type DigForNotebook, type DigPack } from "../../apps/runner/src/notebook.js";
+import { examplePageIdsOf, exampleSourcesOf, isExampleExtract, leftoversOf, notebookAfterDig, notebookOf, notebookWithArgued, notebookWithLeftOpen, notebookWithPointClosed, notebookWithPublicDig, refsOfPoint, withExamplesNotRead, type DigForNotebook, type DigPack } from "../../apps/runner/src/notebook.js";
 import type { PathRewritePoint } from "../../apps/runner/src/path-rewrite-material.js";
 import type { PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
 import { debateWebPacks, type WebPack, type WebPackPage } from "../../apps/runner/src/web-packs.js";
@@ -728,6 +728,63 @@ describe("notebookAfterDig, item by item (stage 2, Task 33b)", () => {
       const same = settles(["Butter: 180 g", "Salt: 5 g"]);
       expect(ofKind(notebookAfterDig(before, dig({ settles: same, dug })), "CONFLICT")).toEqual([]);
       expect(ofKind(notebookAfterDig(before, dig({ settles: same, dug, settled: [] })), "CONFLICT")).toHaveLength(1);
+    });
+  });
+
+  /* Stage 2, Task 36 (Ruling 132): the open point a dig settled when no path's items close it. */
+  describe("an open point that a dig settled", () => {
+    const SETTLED = "Two bakes side by side: 200 g holds.";
+    const closed = (notebook: Notebook, point: Parameters<typeof refsOfPoint>[1], settled = SETTLED) => notebookWithPointClosed(notebook, new Set(refsOfPoint(notebook, point)), settled);
+    const conflict = ofKind(before, "CONFLICT")[0]!;
+
+    it("a disagreement is argued, with what settled it; the dig after it, on another path or on one of the two that keeps its amount, does not bring it back", () => {
+      const settled = closed(before, { path_id: null, text: conflict.text });
+      expect(settled.entries).toEqual(before.entries.map((entry) => (entry.ref === conflict.ref ? { ...entry, status: "ARGUED", argument: SETTLED } : entry)));
+      sound(settled);
+      const later = [dig({ pathId: "b3", path: "The tin", settles: settles(["Tin: 1 l"]) }), dig({ settles: settles(["Butter: 180 g", "Salt: 6 g"]) }), dig({ pathId: "b2", path: "The schedule", settles: settles(["Butter: 200 g"]) })]
+        .reduce((notebook, next) => notebookAfterDig(notebook, next), settled);
+      expect(ofKind(later, "CONFLICT")).toMatchObject([{ ref: conflict.ref, status: "ARGUED", argument: SETTLED }]);
+      sound(later);
+      // Taken out instead, it would be found again as new.
+      const gone = { ...before, entries: before.entries.filter((entry) => entry !== conflict) };
+      expect(ofKind(notebookAfterDig(gone, dig({ pathId: "b3", path: "The tin", settles: settles(["Tin: 1 l"]) })), "CONFLICT")).toMatchObject([{ status: "NOT_ARGUED" }]);
+    });
+
+    it("what an earlier step left between two AIs goes: the other side and the reply; a gap that is no leftover is argued without a reason", () => {
+      const between = notebookWithArgued(before, new Map([[conflict.ref, { ...SAYS, agrees: false, change: "Take 190 g.", answerNow: "Butter: 190 g" }]]));
+      const was = ofKind(between, "CONFLICT")[0]!;
+      expect([was.status, was.reply === undefined, was.argument === undefined]).toEqual(["OPEN", false, false]);
+      const settled = closed(between, { path_id: null, text: was.text });
+      const now = ofKind(settled, "CONFLICT")[0]!;
+      expect(now).toMatchObject({ status: "ARGUED", argument: SETTLED });
+      expect([now.other, now.reply]).toEqual([undefined, undefined]);
+      sound(settled);
+      const gap = notebookWithLeftOpen(before, { pathId: "b1", text: "Does it freeze?", nodeIds: [], byForm: true });
+      const answered = closed(gap, { path_id: "b1", text: " Does it freeze? " }).entries.at(-1)!;
+      expect(answered).toMatchObject({ kind: "GAP", status: "ARGUED", text: "Does it freeze?" });
+      expect(answered).not.toHaveProperty("argument");
+      sound(closed(gap, { path_id: "b1", text: "Does it freeze?" }));
+    });
+
+    it("the point is found by its path and its words; from a page, by its words alone, with the other side beside them or not", () => {
+      const gap = before.entries.find((entry) => entry.text === OPEN_TEXT)!;
+      expect(refsOfPoint(before, { path_id: "b1", text: OPEN_TEXT })).toEqual([gap.ref]);
+      expect(refsOfPoint(before, { path_id: null, text: OPEN_TEXT })).toEqual([]);
+      expect(refsOfPoint(before, { text: OPEN_TEXT })).toEqual([gap.ref]);
+      const disputed = bookOf(settles(["Salt: 5 g"]), settles([{ item: "Rise: 12 hours", disputed: true, other: "14 hours" }]));
+      const { ref } = disputed.entries.find((entry) => entry.text === "Rise: 12 hours")!;
+      for (const text of ["Rise: 12 hours", "Rise: 12 hours (14 hours)"]) expect(refsOfPoint(disputed, { text })).toEqual([ref]);
+      expect(refsOfPoint(disputed, { path_id: null, text: "Rise: 12 hours (14 hours)" })).toEqual([ref]);
+      expect(refsOfPoint(disputed, { path_id: "b1", text: "Rise: 12 hours" })).toEqual([]);
+    });
+
+    it("what is settled, argued or set aside already is no open point, nor is what the person asked for; no ref, or one the notebook does not hold, changes nothing", () => {
+      for (const text of ["Butter: 180 g", BRIEF]) expect(refsOfPoint(before, { text })).toEqual([]);
+      expect(refsOfPoint(argued(before), { text: conflict.text })).toEqual([]);
+      expect(notebookWithPointClosed(before, new Set(), SETTLED)).toBe(before);
+      expect(notebookWithPointClosed(before, new Set(["N999"]), SETTLED).entries).toEqual(before.entries);
+      const settledRef = before.entries.find((entry) => entry.text === "Butter: 180 g")!.ref;
+      expect(notebookWithPointClosed(before, new Set([settledRef]), SETTLED).entries).toEqual(before.entries);
     });
   });
 

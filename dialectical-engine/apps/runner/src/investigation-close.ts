@@ -21,6 +21,7 @@ import { engineContractHash } from "./engine-contracts.js";
 import { investigationReportGuard, wordsWithSourceNumbers, type Dossier, type DossierInput } from "./investigation-dossier.js";
 import { fitDossierToTokenLine } from "./token-line.js";
 import type { PathRewriteRoles } from "./path-rewrite.js";
+import type { DugOpenPoint } from "./end-game-after-dig.js";
 import { checkedStepSeatsOf } from "./final-step-backups.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { trySubjectOf } from "./dig-retry.js";
@@ -77,6 +78,8 @@ export type InvestigationCloseInput = Readonly<{
   goalStated?: boolean;
   /** What a dig writes the whole answer again from (./end-game-after-dig.ts); a report is not told it. Null: the debate never had an end game. */
   endGame: EndGameBasis | null;
+  /** On a public page and on a private copy: the open point of the answer the dig was started from (./public-end-game.ts). Absent: from none, and in a person's own debate. */
+  point?: DugOpenPoint;
   /**
    * A report only: the end game of the version in force, whose text the page serves, and no other version's. A private debate's report is told
    * it, and its version keeps it. Absent: the debate has none, or this version has none that reads (the report is then written without).

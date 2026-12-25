@@ -20,7 +20,7 @@ import {
   type DossierText, type ThisDig
 } from "./investigation-dossier.js";
 import {
-  examplePageIdsOf, exampleSourcesOf, holdsItems, notebookAfterDig, notebookWithFailedPath, notebookWithLeftOpen, settledTextsOn, type DigForNotebook, type DigPack, type PageLinks
+  examplePageIdsOf, exampleSourcesOf, holdsItems, notebookAfterDig, notebookWithFailedPath, notebookWithLeftOpen, notebookWithPointClosed, settledTextsOn, type DigForNotebook, type DigPack, type PageLinks
 } from "./notebook.js";
 import { END_GAME_CONTRACT, replayHolds, type ReplayBook } from "./run-replay.js";
 import type { DebateWebPacks } from "./web-packs.js";
@@ -78,6 +78,13 @@ export type EndGameAfterDigInput = Readonly<{
    * for a public page or for a private copy, which marks none ("changed after your dig" is said on the person's own debate alone).
    */
   ownAnswer?: true;
+  /**
+   * The open point of the answer the dig was started from, when the notebook does not close it by the dug path's own items (`digs`). `refs`: its entries in
+   * the basis's notebook, none when that does not hold it. `settled`: what the dig's own rewrite says it settled, null for nothing; absent for a dig that
+   * added a path in the person's own debate, which has no rewrite: what this update's own reply says it settled. Settled so, the point is
+   * argued in the notebook and this version lists it no more (Ruling 132); with nothing settled it stays as it was. Absent: started from no such point.
+   */
+  point?: DugOpenPoint;
   /** The first debate's pages; null: it kept none, or they are gone. */
   packs: DebateWebPacks | null;
   pageLinkOf: (pageId: string) => Promise<string | null>;
@@ -90,6 +97,8 @@ export type EndGameAfterDigInput = Readonly<{
   send: (maker: StoryRoleMaker, request: ProviderCallRequest) => Promise<ProviderCallResult>;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>;
+
+export type DugOpenPoint = Readonly<{ refs: readonly string[]; settled?: string | null }>;
 
 type Written = Extract<EndGameWritten, { outcome: "WRITTEN" }>;
 export type EndGameAfterDig =
@@ -384,8 +393,8 @@ export async function writeEndGameAfterDig(input: EndGameAfterDigInput): Promise
   const { question } = tree;
   const alwaysArgued = [...said(question.line, question.place, question.time, question.purpose, asked.asked_for, notebook.entries.find((entry) => entry.kind === "BRIEF")?.text),
     ...arguedLinesOf(basis.endGame), ...arguedLinesOf(owners)];
-  const finish = (draft: EndGameDraft, standing: readonly EndGameStanding[], buildsOn: EndGame["builds_on"]) =>
-    finishEndGame({ draft, notebook, standing, askedFor: asked.asked_for, harm: asked.harm, buildsOn, textsOfRef, alwaysArgued });
+  const finish = (draft: EndGameDraft, standing: readonly EndGameStanding[], buildsOn: EndGame["builds_on"], book = notebook, closed: ReadonlySet<string> = new Set()) =>
+    finishEndGame({ draft, notebook: book, standing, askedFor: asked.asked_for, harm: asked.harm, buildsOn, textsOfRef, alwaysArgued, closed });
   const index = withThisDig(built.dossier.material, { ...input.thisDig, ref: null }).index;
   const written = await writeEndGame({
     runId: input.runId, subjectItemId: input.subjectItemId, contractHash: input.contractHash, lane: "story", contracts: endGameContractsOf({ afterDig: true }),
@@ -407,11 +416,13 @@ export async function writeEndGameAfterDig(input: EndGameAfterDigInput): Promise
   const named = [...[...draft.parts.flatMap((part) => part.lines), ...draft.choices].flatMap((item) => item.rests_on),
     ...draft.entries.filter((entry) => entry.used).map((entry) => entry.entry)];
   const buildsOn = await buildsOnOf(named, { ...built, afterDig: { buildsOn: asked.builds_on } }, input.pageLinkOf);
-  const finished = finish(draft, standingOf(written.standing), buildsOn);
   // A finding on no line and no entry may be on what the reply says the dig changed, and nothing tells which part: none of them is kept. One
   // that was on a line the repair took away was on the answer.
   const objected = written.standing.some((finding) => finding.by === "CHECK" && finding.line === null && finding.entry === null && finding.wasLine === undefined);
   const update = objected || written.update === null ? NO_UPDATE : keptUpdateOf(written.update, index);
+  const settled = input.point === undefined ? "" : (input.point.settled === undefined ? update.settled : input.point.settled ?? "").trim();
+  const closed: ReadonlySet<string> = new Set(settled === "" ? [] : input.point!.refs);
+  const finished = finish(draft, standingOf(written.standing), buildsOn, notebookWithPointClosed(notebook, closed, settled), closed);
   // What a dig that added a path left open is said by this writing alone: the next dig reads it from the notebook this version is kept with.
   const kept = update.still_open === null ? finished.notebook : notebookWithLeftOpen(finished.notebook, { pathId: input.positionRef, text: update.still_open.text,
     nodeIds: tree.first.paths.find((path) => path.ref === input.positionRef)!.points.map((point) => point.id), byForm: input.digs !== undefined });

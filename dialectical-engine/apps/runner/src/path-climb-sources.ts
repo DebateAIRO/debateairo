@@ -8,6 +8,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import { pageLinkReaderOf } from "./end-game.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { postgresInvestigationCloseSources } from "./investigation-close-sources.js";
+import { dossierDigResultOf } from "./investigation-dossier.js";
 import { examplePageIdsOf } from "./notebook.js";
 import type { PathTextAfter } from "./path-change.js";
 import { pathDigFindsOf } from "./path-dig-finds.js";
@@ -188,6 +189,14 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
       notebook: await seal(pool, rootRunId, PATH_RESULT_CARRIERS.part, notebookPartOf(updateId), parts.notebook, "MAIN_ANSWER_ENCRYPTION_REQUIRED") }),
     pagesOf: async (rootRunId) => Object.freeze({ packs: await readDebateWebPacks({ pool, runId: rootRunId, abandon: endsThisCopy }),
       pageLinkOf: pageLinkReaderOf(pool, rootRunId) }),
+    dugEntryOf: async (digRunId) => {
+      const dug = (await sources.digOf(digRunId))?.endGame?.dug ?? null;
+      const entry = dug === null ? null : (await digModel.readPathRewrites(digRunId))?.own ?? null;
+      if (dug === null || entry === null || entry.rewrite_id === null || (entry.state !== "READY" && entry.state !== "READY_WITH_RESERVATION")) return null;
+      const opened = await withRunContentLease(pool, [digRunId], () => decryptContentForRun<unknown>(pool, digRunId, PATH_REWRITE_CARRIER,
+        entry.rewrite_id!, (entry.content ?? null) as CryptoEnvelope | null, null));
+      return Object.freeze({ path_id: dug.path_id, text: dug.text, settled: dossierDigResultOf(opened)?.settled ?? null });
+    },
     digFindsOf: async (rootRunId, debate) => {
       const contributions = new PostgresPublicDebateRunnerRepository(pool);
       const line = await ownPageLineOf(pool, rootRunId, (await tree.readLine(rootRunId)) ?? [], log);

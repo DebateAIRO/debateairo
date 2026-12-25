@@ -30,6 +30,7 @@ import { replayingGateway, waiveOlderUpdate, type ReplayBook } from "./run-repla
 import { checkedStepSeatsOf } from "./final-step-backups.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, thrownMainAnswerCode, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 import { MAIN_ANSWER_INPUT_EMPTY, dugPathOf, endGameSegmentsOf, writeEndGameAfterDig, type DugPath, type PathDigFinds } from "./end-game-after-dig.js";
+import { refsOfPoint } from "./notebook.js";
 import { reviewWatch, type ReviewSeen } from "./review-look.js";
 import type { DebateWebPacks } from "./web-packs.js";
 
@@ -175,6 +176,11 @@ export type TreeUpdatePorts = Readonly<{
   pagesOf?: (rootRunId: string) => Promise<Readonly<{ packs: DebateWebPacks | null; pageLinkOf: (pageId: string) => Promise<string | null> }>>;
   /** What the tree's digs found, path by path, for the notebook of the answer written again. Absent (a public page's lane, a held copy): it is not read. */
   digFindsOf?: (rootRunId: string, tree: InvestigationCloseInput["input"]) => Promise<ReadonlyMap<string, PathDigFinds>>;
+  /**
+   * The entry of the first debate's notebook a private dig was started from, with what the dig's own rewrite says it settled; null when it was started from
+   * none, or has no finished rewrite. Absent: not the person's own debate (`InvestigationCloseInput.point` tells it there).
+   */
+  dugEntryOf?: (digRunId: string) => Promise<Readonly<{ path_id: string | null; text: string; settled: string | null }> | null>;
   /** The person's own debate, whose answer marks the lines their own dig changed (./end-game-changes.ts). Absent: a public page's lane, a held copy. */
   ownAnswer?: true;
   /**
@@ -1162,8 +1168,13 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     if (read.endGame !== null && ports.sealEndGameParts !== undefined && told !== null) {
       const pages = await ports.pagesOf?.(root) ?? { packs: null, pageLinkOf: async () => null };
       const digs = await ports.digFindsOf?.(root, read.input);
+      // The open point it was started from. In the person's own debate a dig that added a path closes it by this update's own reply; one on a path that
+      // an earlier dig added, whose items nobody reads, by its own rewrite; one on a path of the first debate through what the digs found (`digs`).
+      const own = told.added === undefined ? null : addsPath ? told.added.point ?? null : await ports.dugEntryOf?.(runId) ?? null;
+      const point = own === null ? read.point : { refs: refsOfPoint(read.endGame.notebook, own), ...("settled" in own ? { settled: own.settled } : {}) };
       const again = await writeEndGameAfterDig({ runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), free: update.free,
-        input: read.input, basis: read.endGame, positionRef: told.ref, thisDig: { addsPath, dug }, ...(digs === undefined ? {} : { digs }), ...(ports.ownAnswer === true ? { ownAnswer: true as const } : {}), ...pages, writer, checker,
+        input: read.input, basis: read.endGame, positionRef: told.ref, thisDig: { addsPath, dug }, ...(digs === undefined ? {} : { digs }), ...(ports.ownAnswer === true ? { ownAnswer: true as const } : {}),
+        ...(point === undefined ? {} : { point }), ...pages, writer, checker,
         writerBackups: { candidates: seats.backupCandidates, makers: seats.backupMakers, ...(oneCompany.backupSameCompany === true ? { sameCompany: true as const } : {}) },
         checkerBackups: oneCompany.checkerBackups ?? { candidates: seats.backupCandidates, makers: seats.backupMakers },
         tokenCount: settings.tokenCount, book, send, log: (event, detail) => log(event, { runId, ...detail }) });

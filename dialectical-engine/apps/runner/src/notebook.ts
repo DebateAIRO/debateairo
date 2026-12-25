@@ -2,7 +2,7 @@ import {
   END_GAME_LIMITS, EndGameSourceSchema, NOTEBOOK_LEFTOVER_ORDER, type Notebook, type NotebookEntry, type PathGapRound, type PathSettles
 } from "@debateai/contract";
 import type { LeftoverArgued } from "@debateai/story";
-import { isBackAs, isRefusedExample, isSaidAs, itemForm, itemNumbersOf, itemsNamedBy, nameForm, namedItemsOf } from "./end-game-checks.js";
+import { isBackAs, isRefusedExample, isSaidAs, itemForm, itemNumbersOf, itemsNamedBy, nameForm, namedItemsOf, withOther } from "./end-game-checks.js";
 import type { PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathsDossierPath } from "./paths-main-answer.js";
 import { amountRunsOf } from "./result-amounts.js";
@@ -534,6 +534,32 @@ export function notebookWithLeftOpen(written: Notebook, open: Readonly<{ pathId:
   if (text === "" || ofPath.some((entry) => entry.kind === "GAP" && formOf(entry.text) === formOf(text))) return written;
   return { ...written, entries: [...written.entries, ...numberedAfter(highestRefOf(written), [entryOf({ kind: "GAP", status: "OPEN", path_id: open.pathId,
     path: ofPath.find((entry) => entry.path !== null)?.path ?? null, text, node_ids: [...open.nodeIds] })])] };
+}
+
+/* ----------------------------------------------------------------- the open point a dig settled */
+
+/** An open point of an answer as a dig was started from it: its entry's path and words, or, `path_id` absent, the words alone, as a page tells it. */
+export type PointDug = Readonly<{ path_id?: string | null; text: string }>;
+/** Whether an entry says something that nothing settled yet, so that an answer may list it as open. */
+const isStillOpen = (entry: NotebookEntry): boolean => entry.kind !== "BRIEF" && (entry.status === "OPEN" || entry.status === "NOT_ARGUED" || entry.status === "FOUND");
+/** An entry's words, or the same with its other side, as an answer lists it: a page's point holds both in its text and has no path. */
+const saysPoint = (entry: NotebookEntry, { path_id: pathId, text }: PointDug): boolean => (entry.text.trim() === text.trim() && (pathId === undefined || entry.path_id === pathId))
+  || (entry.other !== undefined && (pathId ?? null) === null && withOther(entry.text, entry.other).trim() === text.trim());
+/** The refs of the open entries that say the point. Two with the same words are one, and close together; none: the notebook does not hold it. */
+export const refsOfPoint = (notebook: Notebook, point: PointDug): readonly string[] =>
+  notebook.entries.filter((entry) => isStillOpen(entry) && saysPoint(entry, point)).map((entry) => entry.ref);
+
+/**
+ * The notebook with an open point closed (Ruling 132): each of `refs` still open there is argued now, and a leftover says what settled it. It is not taken
+ * out: the two paths of a disagreement still name different amounts, so the next dig would find it again, as new, where an argued one is kept
+ * (`conflictsAgain`). What an earlier step left between two AIs (its other side, the reply) goes: that is what was settled.
+ */
+export function notebookWithPointClosed(notebook: Notebook, refs: ReadonlySet<string>, settled: string): Notebook {
+  return refs.size === 0 ? notebook : { ...notebook, entries: notebook.entries.map((entry) => {
+    if (!refs.has(entry.ref) || !isStillOpen(entry)) return entry;
+    const { other: _other, reply: _reply, argument: _argument, ...rest } = entry;
+    return { ...rest, status: "ARGUED", ...(entry.leftover === undefined ? {} : { argument: settled.trim() }) };
+  }) };
 }
 
 /**

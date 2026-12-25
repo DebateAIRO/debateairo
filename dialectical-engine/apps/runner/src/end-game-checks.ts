@@ -654,7 +654,7 @@ const LEFT_OUT_MARK = Object.freeze({
 } as const satisfies Record<NotebookEntry["status"], OpenItem["mark"]>);
 
 /** A text with the other side's version after it, as a settled text writes one (packages/contract `settledTextOf`). */
-const withOther = (text: string, other: string | null | undefined): string => (other === null || other === undefined ? text : `${text} (${other})`);
+export const withOther = (text: string, other: string | null | undefined): string => (other === null || other === undefined ? text : `${text} (${other})`);
 const withReason = (text: string, why: string | null): string => (why === null ? text : `${text} — ${why}`);
 
 /** The first-level path a dig from an entry starts on: the one it belongs to, else its own. Null for one a dig added, which no dig can name as its parent. */
@@ -765,9 +765,10 @@ export function wouldChangeCountsOf(draft: EndGameDraft, notebook: Notebook): Re
  *    to dig. For a line both come from the first entry under it that has such a word, else from the first one not settled.
  *  - `set_aside`: what the writer gave a reason for, and what a path refused with one (`setAsideOf`).
  * No sentence written for an AI goes in: `standing` holds the checker's and the attackers' findings, never code's gaps.
+ * `closed`: the entries of the open point this very version settled: `open` lists none of them by itself, named by the draft or not.
  */
 export function finishEndGame(input: Readonly<{ draft: EndGameDraft; notebook: Notebook; standing: readonly EndGameStanding[]; askedFor: string;
-  harm: boolean; buildsOn: EndGame["builds_on"] } & AmountSources>): Readonly<{ endGame: EndGame; notebook: Notebook }> {
+  harm: boolean; buildsOn: EndGame["builds_on"]; closed?: ReadonlySet<string> } & AmountSources>): Readonly<{ endGame: EndGame; notebook: Notebook }> {
   const { draft, notebook } = input;
   const numbered = numberedParts(draft);
   const items = settledNamedItems(notebook);
@@ -828,8 +829,8 @@ export function finishEndGame(input: Readonly<{ draft: EndGameDraft; notebook: N
     return { text: withReason(withOther(line.text, onLine.get(ref) ?? beside.get(ref) ?? said(line.other)), whyOf.get(ref) ?? null), mark: "STILL_OPEN",
       would_change: telling === undefined ? null : wouldChange.get(telling.ref)!, dig: { ref: from?.ref ?? null, path_id: digPathOf(from ?? under[0]) } };
   };
-  const isListed = (entry: NotebookEntry): boolean => isUnargued(entry) || whole.has(entry.ref) || (!isCovered(draft, notebook, entry, items) && !refusedByItsPath(entry))
-    || (entry.status === "SET_ASIDE" && entry.reason === null && !isUnreadExample(entry) && setAsideWhy(draft, entry.ref) === null && !isRestedOn(draft, entry.ref));
+  const isListed = (entry: NotebookEntry): boolean => input.closed?.has(entry.ref) !== true && (isUnargued(entry) || whole.has(entry.ref) || (!isCovered(draft, notebook, entry, items) && !refusedByItsPath(entry))
+    || (entry.status === "SET_ASIDE" && entry.reason === null && !isUnreadExample(entry) && setAsideWhy(draft, entry.ref) === null && !isRestedOn(draft, entry.ref)));
   const entryItem = (entry: NotebookEntry): OpenItem => {
     const mark = LEFT_OUT_MARK[entry.status];
     return { text: withOther(entry.text, entry.other), mark, would_change: wouldChange.get(entry.ref) ?? null,
