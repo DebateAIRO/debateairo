@@ -4,6 +4,7 @@ import {
   PUBLIC_STORY_NOT_CHECKED_BADGE,
   PublicAdvicePieceSchema,
   publicAdvicePieceOf,
+  PublicDebatePageSchema,
   PublicDebateSchema,
   PublicEndGamePieceSchema,
   PublicStoryShortSchema,
@@ -1968,7 +1969,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
         // A row of the public list says nothing of who checked. The page does, so it waits for this read as for the one above.
         const checked = listRow ? null : await this.#runOtherCompanyChecked(snapshot.runId)
           .catch((error: unknown) => { throw new PublicDebateUnavailableError({ cause: error }); });
-        return { endGameBase, debate: PublicDebateSchema.parse({ ...page.debate, one_company: true, ...(checked === null ? {} : { other_company_checked: checked }) }) };
+        return { endGameBase, debate: PublicDebatePageSchema.parse({ ...page.debate, one_company: true, ...(checked === null ? {} : { other_company_checked: checked }) }) };
       }
       const readKey = await this.#runReleaseKey(snapshot.runId);
       const releaseKey = readKey ?? null;

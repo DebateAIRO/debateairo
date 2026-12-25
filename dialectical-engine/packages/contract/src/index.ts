@@ -2462,7 +2462,7 @@ export const PublicDebateSchema = z.object({
   open_now: OpenNowSchema.optional(),
   // The end game (./end-game.ts): the thing the person asked for, as the answer, of the version whose text the page shows; as corrected once
   // staff corrected that text. Merged in at each read from the pieces beside the page's copies (0281), never stored in one.
-  end_game: z.union([PageEndGameSchema, CorrectedEndGameSchema]).optional(),
+  end_game: z.union([EndGameSchema, CorrectedEndGameSchema]).optional(),
   // Right after it: the page has no end game to say it, and still says that the answer is no professional advice. Worked out at each read,
   // never stored in a copy, and never beside `end_game`, whose own `harm` says it.
   advice_line: z.literal(true).optional(),
@@ -2471,6 +2471,12 @@ export const PublicDebateSchema = z.object({
   answer_unchecked: z.literal(true).optional()
 }).strict();
 export type PublicDebate = z.infer<typeof PublicDebateSchema>;
+/**
+ * The public debate as its page's read answers (GET /v1/public/debates/{id}): the same, whose answer's open points may each say where a dig on them
+ * starts (./end-game.ts `PageEndGameSchema`). Of the read alone: a copy that is stored is a `PublicDebateSchema`, which refuses it.
+ */
+export const PublicDebatePageSchema = PublicDebateSchema.extend({ end_game: z.union([PageEndGameSchema, CorrectedEndGameSchema]).optional() }).strict();
+export type PublicDebatePage = z.infer<typeof PublicDebatePageSchema>;
 
 /**
  * The person's copy read as a debate (GET /v1/account/private-copies/{id}/debate): the copy's own facts (`private_copy`: it is their private
@@ -2478,7 +2484,7 @@ export type PublicDebate = z.infer<typeof PublicDebateSchema>;
  */
 export const PrivateCopyDebateSchema = z.object({
   private_copy: OwnPrivateCopySchema,
-  debate: PublicDebateSchema,
+  debate: PublicDebatePageSchema,
   /**
    * The references (`PublicContribution.update_ref`) of the contributions on this debate that are the person's own private digs' rows (their
    * rewrites and the paths above that changed), so the page names them as theirs. Absent: none, or a server from before.

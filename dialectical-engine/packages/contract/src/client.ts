@@ -150,7 +150,7 @@ import {
   type RunVisibility,
   type PublicationRefusalStatement,
   PublicDebateListSchema,
-  PublicDebateSchema,
+  PublicDebatePageSchema,
   RunEventSchema,
   RunProjectionSchema,
   RemovalNoticeTakeSchema,
@@ -194,7 +194,7 @@ import {
   type InvestigationRequest,
   type Node,
   type PlanTier,
-  type PublicDebate,
+  type PublicDebatePage,
   type PublicDebateList,
   type RemovalNoticeTake,
   type RunEvent,
@@ -602,7 +602,7 @@ export interface ContractClient {
   downloadDataExport(token: string): Promise<{ bytes: ArrayBuffer; filename: string }>;
   /** One page of the public list; with `languages` (each a language's first subtag, or `und`), only the debates in them. */
   readPublicDebates(limit: number, offset: number, languages?: readonly string[]): Promise<PublicDebateList>;
-  readPublicDebate(publicationRef: string): Promise<PublicDebate>;
+  readPublicDebate(publicationRef: string): Promise<PublicDebatePage>;
   /** Security review F2: `dig` is true for a dig, which is never published (absent from an API before 0171). */
   readRunVisibility(runId: string): Promise<RunVisibility>;
   /** For the owner of a public debate: the paths digs added from its cards and whether its report is older, as the page shows them. */
@@ -1108,7 +1108,7 @@ export function createContractClient(
     ),
     readPublicDebate: (publicationRef: string) => request(
       `/v1/public/debates/${encodeURIComponent(publicationRef)}?${READS_CARDS_QUERY}=1&${READS_OPEN_POINTS_QUERY}=1`,
-      PublicDebateSchema
+      PublicDebatePageSchema
     ),
     readRunVisibility: (runId: string) => request(
       `/v1/runs/${encodeURIComponent(runId)}/visibility`,

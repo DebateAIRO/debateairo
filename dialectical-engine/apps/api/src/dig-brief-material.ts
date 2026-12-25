@@ -1,6 +1,6 @@
 import { openTextsOf } from "./dig-admission.js";
 import { publicMaterialOf } from "./public-tree.js";
-import { isPublicAddedPathRef, openPointPathOf, parseEndGamePlace, trustOfPoint, type Answer, type EndGame, type OpenNow, type PathId, type PublicDebate, type StoryBody, type TrustRulePoint } from "@debateai/contract";
+import { isPublicAddedPathRef, openPointPathOf, parseEndGamePlace, trustOfPoint, type Answer, type EndGame, type OpenNow, type PathId, type PublicDebate, type PublicDebatePage, type StoryBody, type TrustRulePoint } from "@debateai/contract";
 import type { DigBriefBesideItem, DigBriefBesidePath, DigBriefMaterial } from "@debateai/judgement";
 
 /**
@@ -158,7 +158,7 @@ function endGameOpenOf(endGame: EndGame, version: string): NonNullable<DigBriefS
  * The page's own open points as such a list, by the places its read gives them (`dig_place`): one that lands on a path it adds, or has added,
  * belongs to none and hangs under the question. Null: the read says no places.
  */
-export function openListOfPage(debate: Pick<PublicDebate, "end_game">): OpenList | null {
+export function openListOfPage(debate: Pick<PublicDebatePage, "end_game">): OpenList | null {
   const endGame = debate.end_game;
   if (endGame === undefined || "corrected" in endGame) return null;
   const version = endGame.open.flatMap(({ dig_place: place }) => (place === undefined ? [] : parseEndGamePlace(place)?.version ?? []))[0];

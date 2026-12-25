@@ -132,7 +132,7 @@ export const EndGameSchema = z.object({
 export type EndGame = z.infer<typeof EndGameSchema>;
 
 /**
- * An end game as a public page, or a person's private copy of one, gives it to a reader (web.ts `READS_OPEN_POINTS_QUERY`): of each open point a dig
+ * An end game as the read of a public page, or of a person's private copy of one, gives it (index.ts `PublicDebatePageSchema`; web.ts `READS_OPEN_POINTS_QUERY`): of each open point a dig
  * can start from, the place it starts from, and the path it lands on, one of the page's or the one it would add. Put on at the read, and on no other
  * shape: what is stored, and what a dig starts from, is `EndGameSchema`, which refuses both. Absent: no dig starts from that point.
  */

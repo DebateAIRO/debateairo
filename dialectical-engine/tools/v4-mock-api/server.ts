@@ -2909,10 +2909,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // Migration 0206: with `reservation=ON` every report the page shows says its last check left a reservation, as the API reads it from the report's row.
     const query = new URL(req.url ?? "/", "http://mock").searchParams;
     const readsPoints = query.get(C.READS_OPEN_POINTS_QUERY) === "1";
-    // Where a dig on an open point starts, only for a page that says it knows such points, as the API does.
-    const page = { ...(readsPoints ? publicPageWithPlaces(reviewed) : reviewed), vote_count: voteCountOf(parts[3]!), ...(everyDebateOneCompany() ? { one_company: true } : {}),
+    const page = { ...reviewed, vote_count: voteCountOf(parts[3]!), ...(everyDebateOneCompany() ? { one_company: true } : {}),
       ...(reservationMode === "ON" && Array.isArray(reviewed.reports) ? { reports: reviewed.reports.map((report: object) => ({ ...report, state: "READY_WITH_RESERVATION" })) } : {}),
       ...mockEditedPart(reviewed) };
+    // Where a dig on an open point starts, only for a page that says it knows such points, as the API does.
+    if (readsPoints) Object.assign(page, publicPageWithPlaces(page));
     // Which cards are being dug, and that they may be linked, only for a page that says it reads them, as the API does.
     if (query.get(C.READS_CARDS_QUERY) === "1") {
       Object.assign(page, { held_cards: heldPublicCards(debate, readsPoints) }, publicCardsMode === "NO_LINK" ? {} : { cards_link: true });
@@ -2921,6 +2922,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (liveToken !== null) res.setHeader(LIVE_LINE_TOKEN_HEADER, liveToken);
     // Owner screen review (public-d2 A): the draft view adds each path's own suggestions (DRAFT field `dig_suggestions`, not in the contract yet).
     if (draftView && debate.public_ref === PUBLIC_REF) return sendJson(req, res, 200, { ...page, dig_suggestions: PUBLIC_DIG_SUGGESTIONS });
+    if (readsPoints) return sendJson(req, res, 200, page, C.PublicDebatePageSchema);
     return sendJson(req, res, 200, page, C.PublicDebateSchema);
   }
   if (parts[1] === "public" && parts[2] === "debates" && parts.length === 5 && parts[4] === "report" && method === "POST") {

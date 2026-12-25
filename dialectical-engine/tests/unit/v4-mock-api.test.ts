@@ -7,7 +7,7 @@ import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
 import {
   AnswerDigSchema, AnswerPathRewritesSchema, AnswerSchema, AnswerWebSchema, AskParentSchema, AskRoomResponseSchema, AskRequestSchema,
   AnswerIndexSchema, AskRoomQuerySchema, BillingUsageResponseSchema, cutQuoteAtWordEdge, DebateInvestigationSchema, DIG_LEVEL_MAX, EndGameSchema, DigSuggestionSchema,
-  InvestigationReportsSchema, MonthPauseSchema, NodeSchema, PathRewriteSchema, PublicDebateSchema, RunProjectionSchema, UsageBorrowSchema, WebOtherPageSchema, WebPathSchema,
+  InvestigationReportsSchema, MonthPauseSchema, NodeSchema, PathRewriteSchema, PublicDebatePageSchema, PublicDebateSchema, RunProjectionSchema, UsageBorrowSchema, WebOtherPageSchema, WebPathSchema,
   WebSourceSchema, type PageEndGame
 } from "../../packages/contract/src/index.js";
 import {
@@ -1239,7 +1239,7 @@ describe("V4 mock API: the debates whose answer is the thing asked for (the end 
     const { publicPageWithPlaces, publicPointAnswer } = await import("../../tools/v4-mock-api/end-game-seed.js");
     const { PUBLIC_REF_OPEN_POINT, seedOpenPointPage, seedPublicDebates } = await import("../../tools/v4-mock-api/public-seed.js");
     const seeded = seedPublicDebates().find((page) => page.end_game !== undefined)!;
-    const page = PublicDebateSchema.parse(publicPageWithPlaces(seeded));
+    const page = PublicDebatePageSchema.parse(publicPageWithPlaces(seeded));
     const open = (page.end_game as PageEndGame).open;
     expect(open.map((item) => item.dig_place)).toEqual(open.map((item, at) => (item.mark === "SETTLED_LEFT_OUT" ? undefined : `eg:first:${String(at)}`)));
     expect(withoutOpenPlaces(page)).toEqual(PublicDebateSchema.parse(seeded));
@@ -1260,7 +1260,7 @@ describe("V4 mock API: the debates whose answer is the thing asked for (the end 
     }
     expect(publicPointAnswer(seeded, { places: ["w"] }, [])).toBeUndefined();
     // Once a dig wrote the answer again, the places name that version, and the first one's name nothing.
-    const later = PublicDebateSchema.parse(publicPageWithPlaces(seedOpenPointPage()));
+    const later = PublicDebatePageSchema.parse(publicPageWithPlaces(seedOpenPointPage()));
     expect(later.public_ref).toBe(PUBLIC_REF_OPEN_POINT);
     const [moved] = (later.end_game as PageEndGame).open;
     expect(moved!.dig_place).toMatch(/^eg:[0-9a-f-]{36}:0$/u);

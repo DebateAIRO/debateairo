@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
 import { publicOpenPointPlaceOf } from "@debateai/serve";
 import {
-  AnswerSchema, DIG_OPEN_POINT_GONE, DigBriefResponseSchema, PublicDebateSchema, publicAddedPathRefOf, publicBranchesOf, type Answer, type AskParent, type AskRequest, type EndGame, type PublicDebate
+  AnswerSchema, DIG_OPEN_POINT_GONE, DigBriefResponseSchema, PublicDebatePageSchema, publicAddedPathRefOf, publicBranchesOf, type Answer, type AskParent, type AskRequest, type EndGame, type PublicDebate
 } from "@debateai/contract";
 import type { DigBriefMaterial } from "@debateai/judgement";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, debateShapePolicyStartValues, debateShapeStartStepStartValues, type PlanId } from "@debateai/register";
@@ -57,7 +57,7 @@ const NEWER_RELEASE = ["r18", "ba9876543210"].join("-");
 /** An answer with a value this release's contract does not know. */
 const UNKNOWN_TO_US = { ...answerWith(), end_game: { ...OWN, open: [{ text: SHOWN, mark: "A_MARK_OF_LATER", would_change: null }] } } as unknown as Answer;
 /** The public page with `endGame` (null: none, as after a correction elsewhere on it). */
-const pageWith = (endGame: PublicDebate["end_game"] | null = PUBLIC): PublicDebate => PublicDebateSchema.parse({ public_ref: PAGE_REF, author_pseudonym: "a-made-up-name",
+const pageWith = (endGame: PublicDebate["end_game"] | null = PUBLIC): PublicDebate => PublicDebatePageSchema.parse({ public_ref: PAGE_REF, author_pseudonym: "a-made-up-name",
   published_at: AT, question: "How do I bake a panettone at home?", language: "en",
   answer: { terminal: "COMPONENTS_ONLY", verdict: null, verdict_available: false, confidence_band: null, summary_segments: [{ text: "PAGE-ANSWER." }], badges: [],
     residual_objections: ["PAGE-OBJECTION."], reversal_point: "none", as_of: AT, nodes: [], edges: [], tree_included: false },
@@ -329,7 +329,7 @@ const PLACED = pageEndGame({ open: PUBLIC.open.map((item, index) => (item.mark =
   : { ...item, dig_place: `eg:first:${String(index)}`, dig_lands_on: item.text === SHOWN_CONFLICT ? POINT_REF : "b1" })) });
 const onPage = (text: string): string => PLACED.open.find((item) => item.text === text)!.dig_place!;
 /** The page once a dig on that point has added its path. */
-const pageWithItsPath = (): PublicDebate => PublicDebateSchema.parse({ ...pageWith(), contributions: [{ position_ref: POINT_REF, contributed_on: "2026-12-21", contributor: "a-made-up-visitor", line: "PAGE-ADDED.",
+const pageWithItsPath = (): PublicDebate => PublicDebatePageSchema.parse({ ...pageWith(), contributions: [{ position_ref: POINT_REF, contributed_on: "2026-12-21", contributor: "a-made-up-visitor", line: "PAGE-ADDED.",
   summary: "Added.", fate: "HELD_UP", what_changed: ["A new path was added."], own_rewrite: true, added_path: true, update_ref: "77777777-7777-4777-8777-777777777777" }] });
 
 describe("a point the page shows that belongs to no path is dug publicly, and adds one (Task 31d)", () => {

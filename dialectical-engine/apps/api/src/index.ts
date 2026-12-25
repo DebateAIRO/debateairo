@@ -131,7 +131,7 @@ import {
   DigNotPublishableSchema,
   PublicDebateListSchema,
   PublicDebateLanguagesSchema,
-  PublicDebateSchema,
+  PublicDebatePageSchema,
   PublicDebateRefusedSchema,
   PublicDigNotFoundSchema,
   PublicReportAcceptedSchema,
@@ -4943,7 +4943,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
         const shown = typeof counted === "number" && Number.isSafeInteger(counted) && counted >= 0;
         // Migration 0301: said on the page of a debate that went public as a cleaned version. A read that fails says nothing.
         const cleaned = await Promise.resolve().then(() => options.cleanedVersions?.tookDetailsOut(publicationRef.data) ?? false).catch(() => false);
-        return reply.send(PublicDebateSchema.parse({ ...(await withCardsFor(request, publicationRef.data, debate, debate)), ...(shown ? { vote_count: counted } : {}), ...(cleaned ? { details_taken_out: true } : {}) }));
+        return reply.send(PublicDebatePageSchema.parse({ ...(await withCardsFor(request, publicationRef.data, debate, debate)), ...(shown ? { vote_count: counted } : {}), ...(cleaned ? { details_taken_out: true } : {}) }));
       }
       // Decision 33: hidden under review. Gone for now, no-store, and nothing of it: the page says one plain line. Whether it is may not be
       // readable for the moment: then nothing is said of the debate, the same for every address that shows none.

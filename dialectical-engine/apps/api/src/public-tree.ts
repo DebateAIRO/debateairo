@@ -3,7 +3,7 @@ import { readRunReceiptOneCompany } from "./web-researched.js";
 import { versionsCheckedElsewhere } from "./one-company-tree.js";
 import {
   DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, fitsPublicMaterialText, PUBLIC_OPEN_POINT_PLACE, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
-  PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type DigPick, type PublicContribution, type PublicDebate, type PublicBranches, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
+  PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type DigPick, type PublicContribution, type PublicDebate, type PublicDebatePage, type PublicBranches, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
   LINKED_PUBLIC_CARDS_MAX, LINKED_PUBLIC_CARDS_OFFERED, OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigRefusalCause, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
   DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, openPointPathOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
   type OpenNow, DIG_CHECK_LIMITS, PublicDigTextEditSchema, type PublicDigTextEdit,
@@ -243,7 +243,7 @@ export function versionPieceFrom(endGame: EndGame, notebook: Notebook): PublicEn
  * belongs to (`stored`, the piece's own end game, whose list the page's is), or for one of no path the path a dig on it adds, or has added.
  * None on a point the debate settled, on one whose path the page does not show, or on words no dig's copy can hold: a dig there is refused.
  */
-function withOpenPlaces(debate: PublicDebate, version: string, stored: EndGame): PublicDebate {
+function withOpenPlaces(debate: PublicDebate, version: string, stored: EndGame): PublicDebatePage {
   const endGame = debate.end_game;
   if (endGame === undefined || "corrected" in endGame) return debate;
   const shown = new Set((publicPathIndexOf(debate, null) ?? []).map((path) => path.pathId));
@@ -255,7 +255,7 @@ function withOpenPlaces(debate: PublicDebate, version: string, stored: EndGame):
   }) } };
 }
 /** The page without those places, for a page that does not say it knows open points (contract web.ts `READS_OPEN_POINTS_QUERY`). */
-export function withoutOpenPlaces(debate: PublicDebate): PublicDebate {
+export function withoutOpenPlaces(debate: PublicDebatePage): PublicDebate {
   const endGame = debate.end_game;
   return endGame === undefined || "corrected" in endGame ? debate : { ...debate, end_game: { ...endGame, open: endGame.open.map(withoutPlace) } };
 }
@@ -958,7 +958,7 @@ export function publicOpenPointOf(debate: Pick<PublicDebate, "end_game">, asked:
  * The open point of the page's own answer at that place, as the page says it to a reader (`dig_place`): its words, and the path of the page it
  * belongs to, null for one of none. Null: the page shows no such point there now, or its read says no places.
  */
-export function publicOpenPointAt(debate: Pick<PublicDebate, "end_game">, place: EndGamePlace): OpenPoint | null {
+export function publicOpenPointAt(debate: Pick<PublicDebatePage, "end_game">, place: EndGamePlace): OpenPoint | null {
   const endGame = debate.end_game;
   const item = endGame === undefined || "corrected" in endGame ? undefined : endGame.open.find((one) => one.dig_place === endGamePlaceOf(place));
   const landsOn = item?.dig_lands_on;
