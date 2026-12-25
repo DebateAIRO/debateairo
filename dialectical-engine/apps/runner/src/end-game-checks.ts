@@ -11,6 +11,7 @@ import { amountRunsOf } from "./result-amounts.js";
  *  - settled, with an amount: a line that rests on it and holds its name and all its amounts, or a still-open line that rests on it;
  *  - settled without an amount, argued, found: a line that rests on it, or the writer's word that it was used (code cannot check more);
  *  - open, not argued: a line that rests on it and is itself still open or not argued, so a dispute never disappears under a settled line;
+ *  - an objection its path took: also where an item that rests on it is taken in;
  *  - any of them: a choice that rests on it, or being set aside with a reason;
  *  - the brief, and an example that was not read in full: nothing.
  */
@@ -311,7 +312,13 @@ const linesRestingOn = (draft: EndGameDraft, ref: string): DraftLine[] =>
   draft.parts.flatMap((part) => part.lines).filter((line) => line.rests_on.includes(ref));
 const isUnreadExample = (entry: NotebookEntry): boolean => entry.kind === "EXAMPLE" && entry.status === "SET_ASIDE";
 
-function isCovered(draft: EndGameDraft, entry: NotebookEntry, items: ReadonlyMap<string, NamedItem>): boolean {
+/** The items that rest on an objection their path took: where one of them stands in the answer, so does the objection. */
+const itemsMadeOf = (notebook: Notebook, objection: NotebookEntry): NotebookEntry[] =>
+  objection.kind !== "ATTACK" || objection.status !== "ARGUED" || objection.attack !== null || objection.argument !== undefined || objection.node_ids.length === 0 ? []
+    : notebook.entries.filter((entry) => entry.kind === "SETTLED" && entry.path_id === objection.path_id
+      && entry.node_ids.some((id) => id.toLowerCase() === objection.node_ids[0]!.toLowerCase()));
+
+function isCovered(draft: EndGameDraft, notebook: Notebook, entry: NotebookEntry, items: ReadonlyMap<string, NamedItem>): boolean {
   if (entry.kind === "BRIEF" || isUnreadExample(entry)) return true;
   if (setAsideWhy(draft, entry.ref) !== null || draft.choices.some((choice) => choice.rests_on.includes(entry.ref))) return true;
   const resting = linesRestingOn(draft, entry.ref);
@@ -320,10 +327,11 @@ function isCovered(draft: EndGameDraft, entry: NotebookEntry, items: ReadonlyMap
   if (entry.status === "OPEN" || entry.status === "NOT_ARGUED") return resting.some((line) => line.state !== "SETTLED");
   const item = items.get(entry.ref);
   if (item !== undefined) return resting.some((line) => line.state === "STILL_OPEN" || (holdsName(line.text, item.name) && holdsAmounts(line, item)));
-  return resting.length > 0 || draft.entries.some((named) => named.entry === entry.ref && named.used);
+  return resting.length > 0 || draft.entries.some((named) => named.entry === entry.ref && named.used)
+    || itemsMadeOf(notebook, entry).some((made) => isCovered(draft, notebook, made, items));
 }
 const uncoveredEntries = (draft: EndGameDraft, notebook: Notebook, items: ReadonlyMap<string, NamedItem>): NotebookEntry[] =>
-  notebook.entries.filter((entry) => !isCovered(draft, entry, items));
+  notebook.entries.filter((entry) => !isCovered(draft, notebook, entry, items));
 
 /** `listed`: the number before the line counts a list, so it is no amount. */
 type NumberedLine = Readonly<{ ref: string; line: DraftLine; listed: boolean }>;

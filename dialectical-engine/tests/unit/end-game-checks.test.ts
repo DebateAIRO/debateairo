@@ -541,6 +541,19 @@ describe("what a path left disputed, or refused with a reason, in the finished a
     expect(endGameGaps({ ...base, notebook: { ...base.notebook, entries: [...left] } }).map((gap) => `${gap.kind} ${gap.entry ?? ""}`)).toEqual([]);
   });
 
+  it("an objection its path took is in its place where an item that rests on it is, also when the writer names it nowhere", () => {
+    const taken = (answer: string, id: string) => {
+      const base = caseOf([line(answer, { rests_on: ["N2"] })]);
+      return { ...base, notebook: { ...base.notebook, entries: [entry(2, "SETTLED", "SETTLED", "Butter: 200 g", { path_id: "b1", node_ids: ["a-1"] }),
+        entry(3, "ATTACK", "ARGUED", "180 g is too little, use 200 g.", { path_id: "b1", node_ids: [id, "r-1"] })] }, textsOfRef: new Map([["N2", ["Butter: 200 g"]]]) } satisfies Finish;
+    };
+    expect(gapNames(taken("Butter: 200 g", "A-1"))).toEqual([]);
+    expect(finish(taken("Butter: 200 g", "A-1")).endGame.open).toEqual([]);
+    // Its item is not in the answer, or rests on another point: it is asked after as before.
+    expect(gapNames(taken("Fold in the peel", "a-1"))).toEqual(["SETTLED_MISSING N2", "ENTRY_NOT_ACCOUNTED N3"]);
+    expect(gapNames(taken("Butter: 200 g", "a-9"))).toEqual(["ENTRY_NOT_ACCOUNTED N3"]);
+  });
+
   it("a refused objection the writer says it used, on no line, still stands under what was set aside with its reason, and asks for no repair; on a line, it is not listed", () => {
     const refused = entry(2, "ATTACK", "SET_ASIDE", "Bake it with steam.", { attack: "ANSWERED", what: "Steam", reason: "A home oven has none." });
     const told = (restsOn: readonly string[]) => {
