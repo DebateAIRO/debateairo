@@ -6,8 +6,9 @@ import type { DigPack } from "./notebook.js";
 
 /**
  * WHAT THE DIGS OF A DEBATE FOUND, PATH BY PATH, FROM WHAT IS STORED (stage 2, Task 33b), for the notebook its answer is written from again. Only the
- * author's own private digs are read. A path whose newest text a dig on the public page wrote has no entry, whoever dug it, so its words come into the
- * notebook as the page shows them; and no pack of such a dig is opened: its pages, its objections and its short texts stay with whoever dug it.
+ * author's own private digs are read, and which those are is told (`privateDigs`). A path whose newest text a dig on the public page wrote has no entry,
+ * whoever dug it, so its words come into the notebook as the page shows them; and no pack of such a dig is opened: its pages, its objections and its
+ * short texts stay with whoever dug it.
  */
 export type PathDigFindsReads = Readonly<{
   /** Whether the dig is a private one: no contribution to a public page. */
@@ -54,7 +55,12 @@ export async function pathDigFindsOf(tree: DossierInput, reads: PathDigFindsRead
     const entry = path.added === undefined ? await reads.newestOn(path.ref) : null;
     if (path.added === undefined && (entry === null || !await reads.isPrivate(entry.run_id))) continue;
     const packs: DigPack[] = path.added === undefined ? [] : [...await packsOf(path.added.runId, citedIn(path.sources), path.added.pathId)];
-    for (const dig of digsUnder(tree, path)) packs.push(...await packsOf(dig.runId, citedIn(dig.ownMaterial?.sources ?? [])));
+    const privateDigs: string[] = [];
+    for (const dig of digsUnder(tree, path)) {
+      if (!await reads.isPrivate(dig.runId)) continue;
+      privateDigs.push(dig.runId);
+      packs.push(...await packsOf(dig.runId, citedIn(dig.ownMaterial?.sources ?? [])));
+    }
     const content = entry === null ? null : await reads.contentOf(entry);
     const settles = PathSettlesSchema.safeParse((content as Readonly<{ settles?: unknown }> | null)?.settles);
     const settled = dossierDigResultOf(content)?.settled ?? null;
@@ -62,7 +68,8 @@ export async function pathDigFindsOf(tree: DossierInput, reads: PathDigFindsRead
     // itself says it settled nothing, so the point it was started from stays.
     const inWords = content !== null && !settles.success && settled === null;
     finds.set(path.ref, Object.freeze({ runId: entry?.run_id ?? path.added!.runId, settles: settles.success ? settles.data : null,
-      settled: inWords ? path.current?.line ?? null : settled, packs: Object.freeze(packs), dug: entry === null || inWords ? null : await reads.dugOf(entry.run_id) }));
+      settled: inWords ? path.current?.line ?? null : settled, packs: Object.freeze(packs), privateDigs: Object.freeze(privateDigs),
+      dug: entry === null || inWords ? null : await reads.dugOf(entry.run_id) }));
   }
   return finds;
 }

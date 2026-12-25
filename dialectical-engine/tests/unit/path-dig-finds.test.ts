@@ -84,6 +84,7 @@ describe("whose finds are never read", () => {
     const finds = await pathDigFindsOf(treeOf([dig(BOGDAN, ROOT, "b1"), dig(ANA, ROOT, "b1"), dig(BELOW, ANA, "b1", { level: 2 })], [...OWN, theirs]), ports);
     expect(packsIn(finds, "b1")).toEqual([[ANA, "b1"], [ANA, "b2"]]);
     expect(packsIn(finds, theirs.ref)).toEqual([]);
+    expect([...finds.values()].flatMap((one) => one.privateDigs)).toEqual([ANA]);          // whose objections may come in too
     expect(ports.packsOf).toHaveBeenCalledTimes(1);
     expect(ports.packsOf).toHaveBeenCalledWith(ANA);
   });

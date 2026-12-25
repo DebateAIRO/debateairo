@@ -51,10 +51,11 @@ export const END_GAME_EARLIER_ANSWER_UNREAD = "END_GAME_EARLIER_ANSWER_UNREAD" a
  * What the digs found on one first-level path, from what is stored: its newest FINISHED rewrite or climb, whichever dig wrote it, a failed one passed over.
  *  - `runId`: that dig; `settles`: what the text settles, item by item, null when it says it in no items; `settled`: "What this dig settled",
  *    or, of a text with neither, the path's own line;
- *  - `packs`: the pages the path's digs read, each under the dig that read it; `dug`: the notebook's entry that dig was started from.
+ *  - `packs`: the pages the path's digs read, each under the dig that read it; `dug`: the notebook's entry that dig was started from;
+ *  - `privateDigs`: every finished dig on the path that is known to be a private one. No other gives the notebook an objection.
  * Of a path a dig added only `packs` is read: it has no items of its own, and its words come in as ever.
  */
-export type PathDigFinds = Readonly<{ runId: string; settles: PathSettles | null; settled: string | null; packs: readonly DigPack[]; dug: NonNullable<DigForNotebook["dug"]> | null }>;
+export type PathDigFinds = Readonly<{ runId: string; settles: PathSettles | null; settled: string | null; packs: readonly DigPack[]; dug: NonNullable<DigForNotebook["dug"]> | null; privateDigs: readonly string[] }>;
 
 export type EndGameAfterDigInput = Readonly<{
   /** The dig's run, which every call names. */
@@ -227,13 +228,22 @@ export function notebookOfDig(input: Pick<EndGameAfterDigInput, "runId" | "input
   };
   const since = answeredSince(tree);
   const missing = tree.first.paths.filter((path) => path !== dug && !since.has(path.ref) && isMissing(basis.notebook, path, textNowOf(tree, path), findsOn(digs, path)));
-  /** The dig a path's newest text is from, when it dug that path itself; else the newest one that did. */
+  /**
+   * Whether a dig's own words (its objections, what it left open) may come into the notebook of a path that is read item by item: only a private dig's.
+   * Of other people's work an AI is given what the public page shows, and that says none of these.
+   */
+  const isOwn = (finds: PathDigFinds, dig: DossierDig): boolean => [finds.runId, ...finds.privateDigs].some((runId) => lower(runId) === lower(dig.runId));
+  /** The dig a path's newest text is from, when it dug that path itself; else the newest one that did, a private one where the path's finds are read. */
   const digOn = (path: DossierPath): DossierDig | null => {
     const finds = findsOn(digs, path);
-    return (finds === undefined ? undefined : digsOn(tree, path.ref).find((dig) => lower(dig.runId) === lower(finds.runId))) ?? newestDigOn(tree, path.ref);
+    if (finds === undefined) return newestDigOn(tree, path.ref);
+    const own = digsOn(tree, path.ref).filter((dig) => isOwn(finds, dig));
+    return own.find((dig) => lower(dig.runId) === lower(finds.runId)) ?? own.at(-1) ?? null;
   };
   const whole = missing.reduce((notebook, path) => withPath(notebook, path, digOn(path)), basis.notebook);
-  const after = withPath(whole, dug, tree.digs.find((dig) => lower(dig.runId) === lower(input.runId)) ?? null);
+  const dugFinds = findsOn(digs, dug);
+  const running = tree.digs.find((dig) => lower(dig.runId) === lower(input.runId) && (dugFinds === undefined || isOwn(dugFinds, dig))) ?? null;
+  const after = withPath(whole, dug, running);
   // Taken away last, once the dug path's entries are numbered: no later entry is ever given one of these refs.
   return { ...after, entries: after.entries.filter((entry) => !(entry.kind === "PATH_FAILED" && entry.path_id !== null && since.has(entry.path_id))) };
 }

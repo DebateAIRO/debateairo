@@ -567,6 +567,7 @@ describe("the notebook a dig's version is written from", () => {
 
 describe("the notebook a dig's version is written from, once the digs' finds are read", () => {
   const LATER_DIG = "77777777-7777-4777-8777-777777777777";
+  const VISITOR = "33333333-aaaa-4aaa-8aaa-333333333333";
   const settles = (items: readonly (string | Partial<PathSettles["items"][number]>)[], over: Partial<PathSettles> = {}): PathSettles => PathSettlesSchema.parse({ not_taken: [], nothing_settled: null, ...over,
     items: items.map((one) => ({ item: "", rests_on: [], disputed: false, other: null, ...(typeof one === "string" ? { item: one } : one) })) });
   const RECIPE = `Boats: 5 an hour, 80 people a boat, 23 the last. ${"The harbour office wrote it down. ".repeat(40)}`;
@@ -574,7 +575,7 @@ describe("the notebook a dig's version is written from, once the digs' finds are
   const digPack = (quote: string | null = RECIPE, dig = DIG): PathDigFinds["packs"][number] => ({ dig, links: new Map([["page-9", "https://harbour.example/five"]]), cited: new Set(),
     pack: { pathRef: "b3", pages: [{ pageId: "page-9", rank: 1, title: "Five boats", site: "harbour.example", date: null, readDepth: "whole", ...(quote === null ? { exampleLost: true as const } : {}) }],
       extracts: quote === null ? [] : [{ label: "S3-1", pageId: "page-9", quote, example: true }] } });
-  const finds = (over: Partial<PathDigFinds> = {}): PathDigFinds => ({ runId: DIG, settles: settles(["Boats: 5 an hour"]), settled: "Five boats an hour carry the morning.", packs: [], dug: null, ...over });
+  const finds = (over: Partial<PathDigFinds> = {}): PathDigFinds => ({ runId: DIG, settles: settles(["Boats: 5 an hour"]), settled: "Five boats an hour carry the morning.", packs: [], dug: null, privateDigs: [], ...over });
   /** The debate's own two paths, both dug by now. */
   const OWN: readonly DossierPath[] = PATHS.map(({ added: _added, ...path }) => path);
   const BUSES: DossierPath = { ...OWN[1]!, current: { line: "Buses: 9 an hour now.", summary: null, fate: "HELD_UP" } };
@@ -613,6 +614,22 @@ describe("the notebook a dig's version is written from, once the digs' finds are
     // Neither in items nor in a text: the path's old items stand, and it is not missing at any later dig.
     const silent = after({ b1: finds({ settles: null, settled: null }) });
     expect(silent.entries).toEqual(BOOK.entries);
+  });
+
+  // The owner's rule: a dig's AIs are given, of other people's work, only what the public page shows; the author's own page never rests on a visitor's unshown words.
+  it("the objections of a dig that is not known to be the person's own never come in, nor what it left open: not when their own dig is not in the tree, not when that dig itself is the one that runs", () => {
+    const objecting = (runId: string, text: string) => readyDig({ runId, positionRef: "b1", result: { result: "NARROWED", basis: "REASONING", stillOpen: { text: `${text} It stays open.`, would_settle: "A count." } },
+      ownMaterial: { answer: [], sources: [], paths: [{ positionRef: "b1", statement: "S.", extracts: [], points: [{ id: `p-${runId}`, text, onId: null, side: "against", trust: null, disputed: false }] }] } } as never);
+    const [theirs, mine] = [objecting(VISITOR, "Only the visitor said this."), objecting(EARLIER, "The person's own earlier dig said this.")];
+    const digs = { b1: finds({ privateDigs: [EARLIER] }), b2: finds({ runId: LATER_DIG, settles: settles(["Buses: 9 an hour"]) }) };
+    const elsewhere = (...held: readonly DossierDig[]) => after(digs, { runId: LATER_DIG, positionRef: "b2", input: treeInput([OWN[0]!, BUSES], held) });
+    // The dig that wrote the path's newest text is DIG, and the tree does not hold it: a visitor's is the newest it holds there.
+    expect(JSON.stringify(elsewhere(theirs))).not.toContain("Only the visitor");
+    expect(JSON.stringify(after(digs, { runId: VISITOR, input: treeInput(OWN, [theirs]) }))).not.toContain("Only the visitor");
+    // An earlier one of the person's own does stand in, however the visitor's came after it.
+    const book = JSON.stringify(elsewhere(mine, theirs));
+    expect(book).toContain("The person's own earlier dig said this.");
+    expect(book).not.toContain("Only the visitor");
   });
 
   it("a path that had no answer and has one now, in words alone, is given those words: nothing says any more that it has none", () => {
