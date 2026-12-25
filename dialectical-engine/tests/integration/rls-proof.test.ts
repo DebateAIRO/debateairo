@@ -3,7 +3,8 @@
  * at A6, and the proof's own refutation — the same proof on a database with row security off (the base) must fail.
  *
  * S8.3-a stdout lines 2, 3×16 and 4 EXACT, line 1 CONTAINS the throwaway cluster, the head's last migration and the
- *        118 in-scope relations; exit 0.
+ *        in-scope relations, as many as tests/support/rls-scope.ts names; exit 0. The proof finds its relations by the
+ *        rule itself, so one that nobody named and classified there makes the two numbers differ.
  * S8.3-b stdout carries no session token, token hash or bytea value (R40).
  * S8.3-c the run leaves no cluster process, listener or temporary directory of its own behind (R40). PLAN S8.3-c reads
  *        "`lsof -nP -iTCP -sTCP:LISTEN | wc -l` is equal before and after"; on this shared host that count moved with
@@ -21,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { runRlsProof } from "../../tools/rls/proof.js";
 import { LAST_STEP } from "../support/forward-chain-steps.js";
+import { RLS_IN_SCOPE } from "../support/rls-scope.js";
 
 const PRODUCT_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const LOGINS = ["debateai_prod_api_runtime", "debateai_prod_api_authorization", "debateai_dev_runtime", "debateai_dev_authorization"];
@@ -53,12 +55,15 @@ describe("rls:proof — V's command at the head (PLAN S8.3, A6)", () => {
     run = Object.freeze({ ...result, before, after: await leftovers() });
   }, 1_200_000);
 
-  it(`S8.3-a stdout lines 2, 3×16, 4 EXACT and line 1 CONTAINS "RLS_PROOF cluster=throwaway migrated_to=${LAST_STEP}" and " in_scope=118"; exit 0`, () => {
+  it(`S8.3-a stdout lines 2, 3×16, 4 EXACT and line 1 CONTAINS "RLS_PROOF cluster=throwaway migrated_to=${LAST_STEP}" and " in_scope=${RLS_IN_SCOPE.length}"; exit 0`, () => {
     const lines = run.stdout.split("\n");
     expect(lines.at(-1)).toBe("");
     const [first, ...rest] = lines.slice(0, -1);
     expect(first).toContain(`RLS_PROOF cluster=throwaway migrated_to=${LAST_STEP}`);
-    expect(first).toContain(" in_scope=118");
+    expect(first!.endsWith(` in_scope=${RLS_IN_SCOPE.length}`), first).toBe(true);
+    // The list's length is also pinned by hand: a relation put on the list without its protection would
+    // otherwise leave this test green, since both numbers would grow together.
+    expect(RLS_IN_SCOPE, "a new relation is added to the list and to this number, each by hand").toHaveLength(119);
     expect(rest).toEqual([
       "RLS_PROOF seeded l5f12_relations_with_rows_of_b=6/6",
       ...LOGINS.flatMap((login) => [
