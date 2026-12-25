@@ -7,6 +7,7 @@ import { computeStructuralCeilingBasis, ENGINE_ONE, engineOfRun } from "@debatea
 
 const read = (relative: string) => readFileSync(new URL(`../../${relative}`, import.meta.url), "utf8");
 const RUNNER = read("apps/runner/src/index.ts");
+const PICKUP_LOOK = read("apps/runner/src/pickup-look.ts");
 const TERMS = Object.freeze({ maxDepth: 5, judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1, maxRecompose: 1,
   maxCooldownHoldsPerRun: 2, branchingFactor: 2, compositionSegmentCap: 3, fixedOrgansPerComposition: 5,
   reviewerCallsPerNode: 1, synthesizerMaxRounds: 3, evaluatorMaxRounds: 3 });
@@ -58,21 +59,28 @@ describe("the runner reads the engine from the receipt only", () => {
     expect(oneCompanyAt).toBeLessThan(RUNNER.indexOf("const engine = engineOfRun(envelopeBasis);"));
     // The pickup stop: after every member absent is refused, before the off-panel roles are probed; its catch sets the run aside with
     // the owner's-stop waiver and ends the task as a version this release cannot run is, so nothing is written over the set-aside.
-    const stopAt = RUNNER.indexOf("throw new TypedDomainError(\"ONE_COMPANY_AT_PICKUP\",");
-    expect(stopAt).toBeGreaterThan(RUNNER.indexOf("\"RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM\","));
+    // The stops themselves stand in pickup-look.ts, reached from this one place of the runner.
+    const stopInLook = PICKUP_LOOK.indexOf("throw new TypedDomainError(\"ONE_COMPANY_AT_PICKUP\",");
+    const nobodyAt = PICKUP_LOOK.indexOf("\"RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM\",");
+    expect(nobodyAt).toBeGreaterThan(-1);
+    expect(stopInLook).toBeGreaterThan(nobodyAt);
+    expect(RUNNER.split("tooFewCompaniesAtPickup(")).toHaveLength(2);
+    expect(RUNNER).not.toContain("throw new TypedDomainError(\"ONE_COMPANY_");
+    const stopAt = RUNNER.indexOf("const tooFewCompanies = tooFewCompaniesAtPickup(");
+    expect(stopAt).toBeGreaterThan(-1);
     expect(stopAt).toBeLessThan(RUNNER.indexOf("const synthesisMakers = [...configuredMakers];"));
     expect(RUNNER).toContain("reason: \"OWNER_STOPPED\", cause: \"ONE_COMPANY_AT_PICKUP\", readyOnly: false });");
     // Both stops: a debate admitted with several companies, with paths or without (under a scorecard's assignment, its debater seats).
-    expect(RUNNER).toContain("if (!oneCompany && companiesAdmitted > 1 && companiesLeft === 1) {");
+    expect(PICKUP_LOOK).toContain("if (!oneCompany && companiesAdmitted > 1 && companiesLeft === 1) {");
     // The later stop, a failure of ours: the same place, only where an AI call is on the record, and no catch sets it aside.
-    const laterAt = RUNNER.indexOf("throw new TypedDomainError(\"ONE_COMPANY_LEFT_LATER\",");
-    expect(laterAt).toBeGreaterThan(stopAt);
-    expect(laterAt).toBeLessThan(RUNNER.indexOf("const synthesisMakers = [...configuredMakers];"));
-    expect(RUNNER.split("\"ONE_COMPANY_LEFT_LATER\"")).toHaveLength(2);
+    const laterAt = PICKUP_LOOK.indexOf("throw new TypedDomainError(\"ONE_COMPANY_LEFT_LATER\",");
+    expect(laterAt).toBeGreaterThan(stopInLook);
+    expect(PICKUP_LOOK.split("\"ONE_COMPANY_LEFT_LATER\"")).toHaveLength(2);
+    expect(RUNNER).not.toContain("\"ONE_COMPANY_LEFT_LATER\"");
     const branchAt = RUNNER.indexOf("if (error instanceof TypedDomainError && error.code === \"ONE_COMPANY_AT_PICKUP\") {");
     expect(branchAt).toBeGreaterThan(stopAt);
     expect(RUNNER.indexOf("throw new TypedDomainError(\"SETTINGS_VERSION_UNSUPPORTED\", \"SETTINGS_VERSION_UNSUPPORTED\");", branchAt))
-      .toBeLessThan(RUNNER.indexOf("if (!isMonthPausedStop(error)) throw error;", branchAt));
+      .toBeLessThan(RUNNER.indexOf("if (plannedStop === null) throw error;", branchAt));
   });
 
   it("no runner source reads the engine row except the boot read", () => {

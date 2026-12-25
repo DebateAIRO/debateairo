@@ -9342,9 +9342,9 @@ export class WalkingSkeletonRunner {
       [rootSeats[0], rootSeats[next]] = [rootSeats[next]!, rootSeats[0]!];
       primaryAttempt = await openFirstPosition(rootSeats[0]!, rootLegOf(0)).catch(openRootZeroBySpare);
     }
+    const nobodyOpened = primaryAttempt.kind === "HALTED" ? companiesAway.ensureEnough("OPENING") : null;
+    if (nobodyOpened !== null) await nobodyOpened;
     if (primaryAttempt.kind === "HALTED") {
-      const nobodyOpened = companiesAway.ensureEnough("OPENING");
-      if (nobodyOpened !== null) await nobodyOpened;
       throw new TypedDomainError(
         "MAKER_POSITION_UNAVAILABLE",
         "The primary maker position failed after the full cooldown and final-retry courtesy"
@@ -13520,7 +13520,7 @@ export class WalkingSkeletonRunner {
               rootStatements: new Map([...pathJobPaths].map(([pathId, path]) => [pathId, path.statement])),
               ...(oneCompany ? oneCompanyAttackersFor({ count: endGameAttackers, turn, answeredBy, gateway: calls.mainAnswerGateway })
                 : { attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany, modelOf: (ref) => ref }) }),
-              turn, answeredBy, waiveTurn: waiveMainAnswerCall, store: pathsStops.store, companiesAway, endsCopy });
+              companiesAway, turn, answeredBy, waiveTurn: waiveMainAnswerCall, store: pathsStops.store, endsCopy });
             pathsStops.throwIfStopped();
           } catch (error) {
             const code = error instanceof TypedDomainError ? error.code : null;

@@ -147,6 +147,7 @@ async function endWithTooFewCompanies({ present, absent, companiesAdmitted, comp
   present: CompaniesAtPickup["present"]; absent: CompaniesAtPickup["absent"]; companiesAdmitted: number; companiesLeft: number;
   companiesNeeded: number; input: CompaniesAtPickup;
 }>): Promise<void> {
+  const { oneCompany } = input;
   const enough = async (moment: CompaniesAwayMoment): Promise<void> => {
     const asked = input.companiesAway.ensureEnough(moment);
     if (asked !== null) await asked;
@@ -201,7 +202,7 @@ async function endWithTooFewCompanies({ present, absent, companiesAdmitted, comp
    * retry, and a second stop is FAILED with Continue offered, so a copy that finds the other companies back goes on from what was
    * saved, each call already answered replayed and never bought twice.
    */
-  if (!input.oneCompany && companiesAdmitted > 1 && companiesLeft === 1) {
+  if (!oneCompany && companiesAdmitted > 1 && companiesLeft === 1) {
     if (!(await input.anyAiAsked())) {
       await enough("FIRST_PICKUP");
       throw new TypedDomainError("ONE_COMPANY_AT_PICKUP", "Only one company's AIs were left when the debate was first picked up");
