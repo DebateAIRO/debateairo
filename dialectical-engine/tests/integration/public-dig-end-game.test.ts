@@ -303,6 +303,8 @@ const inAnotherProcess = AsyncLocalStorage.snapshot();
 type Script = { title: string; line?: string;
   /** Stage 2, Task 34: the answer has one more line, still open, and says of the first entry it rests on that this would change. */
   wouldChange?: string;
+  /** Stage 2, Task 36: the words of a notebook's entry of no path the answer says nothing about, also when it is asked again. */
+  leavesOut?: string;
   /** Task 31g: what a marked dig settled, as its own rewrite says it and the reply that writes the answer again says it too. */
   settles?: string;
   /** What that reply alone says it settled, whatever the dig's own rewrite says. */
@@ -351,8 +353,11 @@ function world(script: Script) {
       return JSON.stringify({ call, verdict: "ALLOWED", reason: null, problem_texts: [], proposal: null, possibly_illegal: false });
     }
     if (contract === CHECK) return script.checkEndGame === false ? "not json" : JSON.stringify({ gaps: [] });
-    if (contract === WRITE) {
-      const plain = endGameReply(fieldsOf(packet).get("notebook")!, script.title);
+    if (contract === WRITE || (script.leavesOut !== undefined && contract.startsWith("end-game.repair."))) {
+      const notebook = JSON.parse(fieldsOf(packet).get("notebook")!) as ReadonlyArray<{ ref: string; text: string; path: string | null }>;
+      const whole = JSON.parse(endGameReply(fieldsOf(packet).get("notebook")!, script.title)) as { entries: Array<{ entry: string }> };
+      const plain = JSON.stringify({ ...whole, entries: whole.entries.filter((one) => !notebook.some(({ ref, text, path }) => ref === one.entry && path === null && text === script.leavesOut)),
+        ...(contract === WRITE ? {} : { checking_changed: "Nothing." }) });
       const settledNow = script.replySettles ?? script.settles;
       const reply = settledNow === undefined ? plain : JSON.stringify({ ...JSON.parse(plain) as object, settled: settledNow });
       if (script.wouldChange === undefined) return reply;
@@ -1108,26 +1113,32 @@ describe("a private dig from an open point of one's own published debate runs to
   }, 300_000);
 
   // Stage 2, Task 36 (Ruling 132).
-  describe("the point a dig on the page settled is on the page's list no more", () => {
+  describe("the point a dig on the page settled is open on the page no more", () => {
     const [YOLKS, SALT] = ["The yolk count is still argued.", "Nobody checked the salt."] as const;
     const SETTLES = "Fourteen yolks hold a kilo of flour.";
     const gaps = [entry("N4", { kind: "GAP", status: "OPEN", text: YOLKS }), entry("N5", { kind: "GAP", status: "NOT_ARGUED", text: SALT })];
-    const listedOn = async (debate: Debate): Promise<readonly string[]> => ((await page(debate)).end_game as EndGame).open.filter((item) => item.mark !== "SETTLED_LEFT_OUT").map((item) => item.text);
+    const listOf = async (debate: Debate) => ((await page(debate)).end_game as EndGame).open;
+    /** What the list says is open: the items somebody can dig, not those it says are settled and were left out of the answer. */
+    const openOn = async (debate: Debate): Promise<readonly string[]> => (await listOf(debate)).filter((item) => item.mark !== "SETTLED_LEFT_OUT").map((item) => item.text);
     const settling = (title: string, over: Partial<Script> = {}): World => world({ title, items: adds("Yolks: 14"), fate: "HELD_UP", settles: SETTLES, replySettles: "", ...over });
 
-    it("a point of no path: by what the dig's own checked text settled; the next dig does not bring it back, and the other point stays", async () => {
+    it("a point of no path: by what the dig's own checked text settled; an answer after it that uses the point nowhere lists it as settled and left out, never as open, and the other point stays", async () => {
       const debate = await published({ more: gaps });
       const by = settling("The settled loaf");
       const { run, material } = await visitorDig(debate, by, { pagePoint: YOLKS, marked: true });
       expect(material.card).toEqual({ place: publicOpenPointPlaceOf(YOLKS), text: YOLKS });
       expect(by.sent.some((packet) => contractOf(packet).startsWith("path-rewrite.checker.") && JSON.stringify(packet).includes(SETTLES))).toBe(true);
       expect((await page(debate)).end_game).toMatchObject({ title: "The settled loaf" });
-      expect(await listedOn(debate)).toEqual([SALT]);
+      expect(await openOn(debate)).toEqual([SALT]);
+      expect((await listOf(debate)).map((item) => item.text)).not.toContain(YOLKS);
       expect((await results().readNotebook(debate.root, (await versionBy(debate, run)).update_id))!.entries.find((one) => one.text === YOLKS)).toMatchObject({ ref: "N4", status: "ARGUED" });
-      const next = world({ title: "The next loaf" });
+      // An answer that uses the closed point nowhere: code lists what an answer leaves out.
+      const next = world({ title: "The next loaf", leavesOut: YOLKS });
       await visitorDig(debate, next, { card: "w" });
       expect((await page(debate)).end_game).toMatchObject({ title: "The next loaf" });
-      expect(await listedOn(debate)).toEqual([SALT]);
+      expect(await openOn(debate)).toEqual([SALT]);
+      // Its old words come back under "settled", with no way to dig it.
+      expect((await listOf(debate)).filter((item) => item.text === YOLKS)).toEqual([{ text: YOLKS, mark: "SETTLED_LEFT_OUT", would_change: null }]);
       expect(JSON.stringify([material, by.sent, next.sent])).not.toContain(PRIVATE_POINT);
     }, 300_000);
 
@@ -1138,7 +1149,7 @@ describe("a private dig from an open point of one's own published debate runs to
       const { material } = await visitorDig(debate, settling("The dark loaf"), { pagePoint: CRUST, marked: true });
       expect(material.open_point).toEqual({ text: CRUST, path_id: debate.position });
       expect((await page(debate)).end_game).toMatchObject({ title: "The dark loaf" });
-      expect(await listedOn(debate)).toEqual([SALT]);
+      expect(await openOn(debate)).toEqual([SALT]);
     }, 300_000);
 
     it.each([["a paid plan", false], ["Free", true]] as const)("settled by confirming what its path already says, on %s: the path stays as it was, the answer is written again by the calls any dig makes, inside what was told before it, and the point is closed; a later pass buys nothing", async (_plan, free) => {
@@ -1147,7 +1158,7 @@ describe("a private dig from an open point of one's own published debate runs to
       const { run } = await visitorDig(debate, by, { pagePoint: CRUST, marked: true, free });
       expect(await rowsOf("SELECT outcome, changed FROM identity.path_update WHERE run_id=$1", [run])).toEqual([{ outcome: "READY", changed: false }]);
       expect((await page(debate)).end_game).toMatchObject({ title: "The confirmed loaf" });
-      expect(await listedOn(debate)).toEqual([SALT]);
+      expect(await openOn(debate)).toEqual([SALT]);
       expect((await results().readNotebook(debate.root, (await versionBy(debate, run)).update_id))!.entries.find((one) => one.text === CRUST)).toMatchObject({ ref: "N4", status: "ARGUED" });
       expect(by.answerCalls()).toEqual([WRITE, CHECK]);
       expect(await callsOf(run, "ANSWER_UPDATE")).toBe(2);
@@ -1167,21 +1178,21 @@ describe("a private dig from an open point of one's own published debate runs to
       expect((await rowsOf<{ changed: boolean }>("SELECT changed FROM identity.path_update WHERE run_id=$1", [run])).map((row) => row.changed)).toEqual([false]);
       expect([by.answerCalls(), await versionsOf(debate)]).toEqual([[], []]);
       expect((await page(debate)).end_game).toMatchObject({ title: GAME.title });
-      expect(await listedOn(debate)).toEqual([CRUST, SALT]);
+      expect(await openOn(debate)).toEqual([CRUST, SALT]);
       await visitorDig(debate, confirming("The later loaf"), { pagePoint: CRUST, marked: true });
       expect((await page(debate)).end_game).toMatchObject({ title: "The later loaf" });
-      expect(await listedOn(debate)).toEqual([SALT]);
+      expect(await openOn(debate)).toEqual([SALT]);
     }, 300_000);
 
     it("settled by the reply alone it stays open; a later dig on the whole path that dig added closes it", async () => {
       const debate = await published({ more: gaps });
       await visitorDig(debate, settling("The open loaf", { settles: undefined as never, replySettles: SETTLES }), { pagePoint: YOLKS, marked: true });
       expect((await page(debate)).end_game).toMatchObject({ title: "The open loaf" });
-      expect(await listedOn(debate)).toEqual([YOLKS, SALT]);
+      expect(await openOn(debate)).toEqual([YOLKS, SALT]);
       const path = publicAddedPathRefOf(publicOpenPointPlaceOf(YOLKS))!;
       await visitorDig(debate, settling("The later loaf"), { under: { run: debate.root, position: path }, marked: true });
       expect((await page(debate)).end_game).toMatchObject({ title: "The later loaf" });
-      expect(await listedOn(debate)).toEqual([SALT]);
+      expect(await openOn(debate)).toEqual([SALT]);
     }, 300_000);
 
     it("the author's own next dig, none of theirs being private yet: the point is closed in their answer too, under its own name there", async () => {
