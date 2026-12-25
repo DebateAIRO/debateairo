@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useSyncExternalStore } from "react";
 import { PlanIdSchema } from "@debateai/contract";
 import { exhaustive } from "@debateai/kernel";
 import type { AskRoom } from "@/lib/billing/room";
@@ -123,30 +122,11 @@ export function alreadyWaitingShown(room: AskRoom | null): boolean {
 }
 
 /**
- * Where "Open the waiting debate" leads (V4 review ask-f11, read-f4, public-f21). The notice is shared by the classic
- * pages (/new, the home composer) and the V4 pages, so it reads the address it sits on: on a V4 page (/debates and below) the
- * link opens the waiting debate's V4 map; anywhere else, the classic debate page as before. V4 start step, Task 75d (owner,
- * 5 Nov): the map shows the waiting debate at the level it was asked at, so the link carries no `?level=`, whatever the address
- * says. `address` is the path with its query ("" while it is unknown, e.g. on the server).
+ * Where "Open the waiting debate" leads, on every page that shows this notice: the debate's own page. It shows a waiting debate at the
+ * level it was asked at, so the link carries no `?level=`.
  */
-export function waitingDebateHref(runRef: string, address: string): string {
-  const run = encodeURIComponent(runRef);
-  const queryAt = address.indexOf("?");
-  const path = queryAt === -1 ? address : address.slice(0, queryAt);
-  return path === "/debates" || path.startsWith("/debates/") ? `/debates/${run}` : `/debate/${run}`;
-}
-
-/** The address, read from window.location and re-read on Back/Forward. */
-function onTraversal(changed: () => void): () => void {
-  window.addEventListener("popstate", changed);
-  return () => window.removeEventListener("popstate", changed);
-}
-const readAddress = (): string => `${window.location.pathname}${window.location.search}`;
-const noAddress = (): string => "";
-
-function WaitingDebateLink({ runRef, label }: Readonly<{ runRef: string; label: string }>) {
-  const address = useSyncExternalStore(onTraversal, readAddress, noAddress);
-  return <Link className="roomNoticeLink" href={waitingDebateHref(runRef, address)}>{label}</Link>;
+export function waitingDebateHref(runRef: string): string {
+  return `/debates/${encodeURIComponent(runRef)}`;
 }
 
 export function RoomNotice({ room, catalog, locale }: { room: AskRoom | null; catalog: MessageCatalog; locale: string }) {
@@ -168,7 +148,7 @@ export function RoomNotice({ room, catalog, locale }: { room: AskRoom | null; ca
         <Link className="roomNoticeLink" href="/pricing">{t(catalog, "newDebate.room.upgradeLink")}</Link>
       ) : null}
       {sentence.waitingRunRef === null ? null : (
-        <WaitingDebateLink runRef={sentence.waitingRunRef} label={t(catalog, "newDebate.room.openWaiting")} />
+        <Link className="roomNoticeLink" href={waitingDebateHref(sentence.waitingRunRef)}>{t(catalog, "newDebate.room.openWaiting")}</Link>
       )}
     </div>
   );

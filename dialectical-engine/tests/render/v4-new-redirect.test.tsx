@@ -9,12 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /*
  * V4 start step, Task 78 (spec 2026-11-03 §4.5 "The classic view"; decision record: V4 replaces V3): `/new` redirects
  * to `/debates`, a topic handed in by a link going along (`/debates?topic=…`, the first one, cut at 4000 like the ask page's own
- * cut); "Open in the classic view" leaves the ask page; old debates' classic pages still open, and the header can still
+ * cut); "Open in the classic view" leaves the ask page; the classic page's kept code still draws, and the header can still
  * offer a classic view when a page hands it one (the map and report pages hand none).
  * The redesign: the account menu is the app's one top bar's (components/TopBar.tsx, above every page, kit.accountMenu),
  * which offers no classic view. No page handed the header a classic address before the redesign either (V4Header's
- * classicHref had no caller), so the row that pinned the header's own classic item is gone; an old debate's classic page
- * still opens at its own address (the last row).
+ * classicHref had no caller), so the row that pinned the header's own classic item is gone. The website sends the classic
+ * page's address to `/debates/<id>` (tests/unit/older-debate-address.test.ts); its code, kept for now, still draws (the last row).
  */
 const gate = vi.hoisted(() => ({ session: "IN" as "IN" | "OUT" }));
 vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { children: (session: string) => ReactNode }) => children(gate.session) }));
@@ -171,8 +171,8 @@ describe("Open in the classic view leaves the ask page", () => {
   });
 });
 
-describe("old debates keep their classic view", () => {
-  it("an old debate's classic page still opens: no redirect, no not-found", async () => {
+describe("the classic page's code, which no address opens any more", () => {
+  it("still draws a debate by itself: no redirect, no not-found", async () => {
     const element = await DebatePage({ params: Promise.resolve({ id: RUN_ID }), searchParams: Promise.resolve({ starting: "1" }) });
     expect(element).not.toBeNull();
     expect(readRedirects()).toEqual([]);
