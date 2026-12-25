@@ -1,0 +1,379 @@
+// tests/integration/leftovers-run.test.ts
+// The end game, stage 2, Task 35c: A THOROUGH DEBATE ARGUES WHAT IT LEFT OVER BEFORE ITS ANSWER IS WRITTEN. The real runner composed as main.ts
+// composes it on the preview, scripted gates, a migrated embedded PostgreSQL, one encrypted owner. Two paths settle seven amounts differently: six
+// disagreements are argued, two calls each, in the place of the round that was held; the seventh stays "not checked". A stop, a failure or a budget
+// costs a disagreement at most, never the answer, and nobody pays a call twice. Every name, question and page is made up.
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { endGamePlainTexts, type EndGame, type Notebook, type PurposeLines } from "@debateai/contract";
+import { BudgetRepository, CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
+import { PostgresDigModelRepository, PostgresPathResultsRepository, RunRepository, migrate, type PathResultsStore } from "@debateai/db";
+import { WorkItemRepository } from "@debateai/battery";
+import { TypedDomainError } from "@debateai/kernel";
+import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
+import { runnerTerminalFailureReason } from "@debateai/runner";
+import { LEFTOVERS_SUBJECT } from "../../apps/runner/src/leftovers-run.js";
+import { monthPausedStop } from "../../apps/runner/src/month-pause.js";
+import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
+import { createRunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
+import { laterStepContent, settlesOfLines } from "../support/gate-later-steps.js";
+import { PATHS_SETTINGS, admittedPathsRun, composedPathsRunner, materialOf, type PathsDebateOptions } from "../support/paths-run-harness.js";
+import { TARGETS, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney } from "../support/preview-debate-harness.js";
+import type { GateOverride, GateRecord, GateRequest } from "../support/preview-gate-stubs.js";
+import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
+import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+
+/** `off`: a release that has no such step, as the ones before this one. */
+const step = vi.hoisted(() => ({ off: false }));
+vi.mock("../../apps/runner/src/engine-contracts.js", async (original) => {
+  const real = await original<typeof import("../../apps/runner/src/engine-contracts.js")>();
+  const { LEFTOVER_SEALED_CONTRACTS } = await import("@debateai/story");
+  const sealed = Object.freeze([...real.engineSealedContracts(), ...LEFTOVER_SEALED_CONTRACTS]);
+  return { ...real, engineSealedContracts: () => sealed, ENGINE_SEALED_CONTRACT_IDS: Object.freeze(sealed.map((contract) => contract.contractId)),
+    engineContractFingerprintText: (contracts = sealed) => real.engineContractFingerprintText(contracts), engineContractHash: (contracts = sealed) => real.engineContractHash(contracts) };
+});
+vi.mock("../../apps/runner/src/leftovers-run.js", async (original) => {
+  const real = await original<typeof import("../../apps/runner/src/leftovers-run.js")>();
+  return { ...real, leftoversStepOf: (...asked: Parameters<typeof real.leftoversStepOf>) => (step.off ? undefined : real.leftoversStepOf(...asked)) };
+});
+
+let database: TestDatabase;
+let owner: StoryEncryptedOwner | undefined;
+const stubClosers: (() => Promise<void>)[] = [];
+const harness = previewDebateHarness({ pool: () => database.pool, database: () => database, stubClosers });
+beforeAll(async () => {
+  database = await startTestDatabase();
+  await migrate(database.pool);
+  owner = await provisionStoryEncryptedOwner(database.pool);
+}, 600_000);
+afterEach(async () => { step.off = false; await Promise.all(stubClosers.splice(0).map((close) => close())); vi.restoreAllMocks(); });
+afterAll(async () => {
+  if (owner !== undefined) await releaseStoryEncryptedOwner(owner);
+  await database?.stop();
+});
+
+/* ----------------------------------------------------------------- the debate */
+
+const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
+  result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
+/** Seven things the two paths settle differently, so seven disagreements. */
+const AMOUNTS = [["Butter", "180 g", "200 g"], ["Sugar", "120 g", "150 g"], ["Flour", "500 g", "550 g"], ["Water", "200 g", "240 g"], ["Salt", "8 g", "6 g"],
+  ["Yeast", "10 g", "14 g"], ["Raisins", "150 g", "90 g"]] as const;
+const CHANGE = "Take the first amount.";
+const ANSWER_NOW = "The first amount, weighed cold.";
+
+type Told = Readonly<{ ref: string; kind: string; status: string; text: string; argument?: string; reply?: string }>;
+const notebookOfRequest = (request: GateRequest): Told[] => JSON.parse(materialOf(request).fields.find((field) => field.name === "notebook")!.content) as Told[];
+const answerOf = (request: GateRequest): GateOverride => {
+  const entries = notebookOfRequest(request);
+  const lines = [...entries.filter((entry) => entry.kind === "settled by a path" || (entry.argument !== undefined && entry.status === "argued"))
+    .map((entry) => ({ text: entry.reply === undefined ? entry.text : ANSWER_NOW, state: "settled", other: null, why: null, rests_on: [entry.ref] })),
+  ...entries.filter((entry) => entry.status === "still open").map((entry) => ({ text: entry.text, state: "still_open", other: null, why: "The paths did not agree on it.", rests_on: [entry.ref] }))];
+  return { content: JSON.stringify({ title: "Panettone at home", parts: [{ heading: "The work", lines }], choices: [],
+  entries: entries.map((entry) => ({ entry: entry.ref, used: true, why: null })), why_this_version: "It keeps what the paths settled.",
+  stands_against: "A bakery's panettone rises for longer.", what_next: "Bake it once and note the times." }) };
+};
+/** Two paths that settle every amount differently, two AIs that agree on each, an answer nothing is found in. */
+const scripted = (over: (request: GateRequest, chat: string) => GateOverride | null = () => null) =>
+  (request: GateRequest, chat: string): GateOverride | null => {
+    const own = over(request, chat);
+    if (own !== null) return own;
+    if (request.kind === "LEFTOVER_ATTACK") return { content: JSON.stringify({ change: CHANGE, why: "The other makes it heavy." }) };
+    if (request.kind === "LEFTOVER_REPLY") return { content: JSON.stringify({ agrees: true, answer_now: ANSWER_NOW, why: "It holds." }) };
+    if (request.kind === "END_GAME_WRITE") return answerOf(request);
+    if (request.kind !== "PATH_OUTCOME_WRITER") return null;
+    // The path is read off its own title, so a copy that comes later settles the same amounts.
+    const which = (JSON.parse(materialOf(request).fields.find((field) => field.name === "path")!.content) as { title: string }).title === "T1" ? 1 : 2;
+    return { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chat, "en")) as object,
+      ...settlesOfLines(AMOUNTS.map(([name, first, second]) => `${name}: ${which === 1 ? first : second}`)) }) };
+  };
+
+const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
+/** Every call charged through the run's guard; `monthReached()`: the month's wall stands before every call it holds for, as main.ts puts it there. */
+const money = (monthReached: () => boolean = () => false): PreviewRunnerMoney => {
+  const guard = new CostEnvelopeGuard({ store: new PostgresModelSpendStore(database.pool), policy: { perRunCeilingMicros: 1_000_000_000,
+    dailyCeilingMicros: Number.MAX_SAFE_INTEGER, serveReserveBasisPoints: 8_000, serveOverrunBasisPoints: 0 }, inFlight: createRunInFlight() });
+  const admitAll: ProviderCostEnvelopeSeam = { assertCallAllowed: () => undefined, recordCall: () => undefined, assertUsageReported: () => undefined };
+  return { buildCostEnvelopeSeam: () => (runId, phase, sharedWall) => {
+    const seam = guard.providerSeam({ runId, price: PRICE, requireReportedUsage: true, phase, sharedWall });
+    return phase !== "BODY" || sharedWall !== "APPLY" ? seam : { ...seam, assertCallAllowed: async (projection: Parameters<ProviderCostEnvelopeSeam["assertCallAllowed"]>[0]) => {
+      if (monthReached()) throw monthPausedStop();
+      return await seam.assertCallAllowed(projection);
+    } };
+  }, buildStoryCostEnvelopeSeam: () => () => admitAll, providerPrices: new Map(TARGETS.map((target) => [target.providerRef, PRICE])) };
+};
+
+const optionsOf = (label: string, over: Partial<PathsDebateOptions> = {}): PathsDebateOptions => ({ label: `leftovers-${label}`, owner: owner!, paths: 2, endGameAttackers: 0,
+  purposeLines: RESULT_LINES, depth: 2, settings: Object.freeze({ ...PATHS_SETTINGS, scrutiny: "deep" as const }), askContract: Object.freeze({ held_rounds: true }), money: money(),
+  before: scripted(), ...over });
+const rows = <T>(sql: string, runId: string): Promise<T[]> => database.pool.query(sql, [runId]).then((result) => result.rows as T[]);
+const lapse = (workItemId: string) => database.pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`, [workItemId]);
+type Copy = Awaited<ReturnType<typeof composedPathsRunner>>;
+const endedWith = (copy: Copy, debate: AdmittedRun): Promise<unknown> =>
+  copy.composed.runner.executeWorkItem(debate.workItemId).then((result): unknown => result, (error: unknown) => error);
+/** What a copy had sent lands before the next one looks. */
+const landed = async (copy: Copy): Promise<void> => {
+  for (const until = Date.now() + 30_000; !copy.gates.arrivals.every((arrival) => arrival.answeredAt !== null);) {
+    if (Date.now() > until) throw new Error("test: the lost copy's calls did not settle within 30 s");
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+  }
+  await new Promise((resolve) => { setTimeout(resolve, 500); });
+};
+const debateOf = async (options: PathsDebateOptions): Promise<AdmittedRun> => (await admittedPathsRun(harness, database.pool, options)).debate;
+const goesOn = async (debate: AdmittedRun, options: PathsDebateOptions) => {
+  const copy = await composedPathsRunner(harness, debate, options);
+  return { ...copy, result: await harness.completedRun(copy.composed, debate, copy.gates) };
+};
+const run = async (options: PathsDebateOptions) => {
+  const debate = await debateOf(options);
+  return { debate, runId: debate.runId, ...await goesOn(debate, options) };
+};
+
+type Charge = Readonly<{ key: string; outcome: string; micros: number; person: boolean; subject: string }>;
+/** Every charge of the run, in order: the call it is for, and whether the person pays it. */
+const charges = (runId: string): Promise<Charge[]> => rows<Charge>(`SELECT entry.call_site_key AS key, entry.outcome, entry.subject_item_id AS subject, spend.charge_micros::int AS micros,
+    NOT EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waiver WHERE waiver.attempt_id = spend.attempt_id) AS person
+  FROM ledger.model_spend AS spend JOIN ledger.ledger_entry AS entry ON entry.run_id = spend.run_id AND entry.attempt_id = spend.attempt_id
+  WHERE spend.run_id=$1 AND entry.action_kind='MODEL_CALL' ORDER BY entry.sequence`, runId);
+const isLeftover = (key: string): boolean => key.includes("LEFTOVER:");
+const leftoverCharges = async (runId: string): Promise<Charge[]> => (await charges(runId)).filter((charge) => isLeftover(charge.key));
+const KEYS = (...numbers: number[]): string[] => [...numbers.map((n) => `LEFTOVER:ATTACK:${String(n)}`), ...numbers.map((n) => `LEFTOVER:REPLY:${String(n)}`)];
+const paidByPerson = (of: readonly Charge[]): string[] => of.filter((charge) => charge.person).map((charge) => charge.key).sort();
+const askedLeftovers = (requests: readonly GateRecord[]): number => requests.filter((request) => request.kind.startsWith("LEFTOVER_")).length;
+const kinds = (requests: readonly GateRecord[], prefix: string): string[] => requests.filter((request) => request.kind.startsWith(prefix)).map((request) => request.kind);
+const repository = () => new PostgresPathResultsRepository(database.pool);
+const stored = async (runId: string): Promise<Readonly<{ endGame: EndGame | null; notebook: Notebook | null }>> =>
+  ({ endGame: await repository().readEndGame(runId, "first"), notebook: await repository().readNotebook(runId, "first") });
+const conflictsOf = (notebook: Notebook | null) => notebook!.entries.filter((entry) => entry.kind === "CONFLICT");
+const argumentsIn = (notebook: Notebook | null): number => notebook!.entries.filter((entry) => entry.argument !== undefined).length;
+const nodesOf = async (runId: string): Promise<number> => (await rows(`SELECT node_id FROM core.node WHERE run_id=$1`, runId)).length;
+/** A store that tells when this copy goes on to the answer, before its next call. */
+const beforeTheAnswer = (then: () => void): PathResultsStore => new (class extends PostgresPathResultsRepository {
+  override async readEndGameTurn(...asked: Parameters<PathResultsStore["readEndGameTurn"]>): ReturnType<PathResultsStore["readEndGameTurn"]> {
+    const turn = await super.readEndGameTurn(...asked);
+    then();
+    return turn;
+  }
+})(database.pool);
+const LOST = () => new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+
+/* ----------------------------------------------------------------- the cases */
+
+describe("a thorough debate argues what it left over before its answer is written", () => {
+  it("six of seven disagreements, two calls each by two companies: the writer reads what was said, the person pays each call once, the seventh is not checked", async () => {
+    let pointsBefore: Promise<number> | null = null;
+    const options = optionsOf("whole", { endGameAttackers: 2, pathResults: beforeTheAnswer(() => { pointsBefore = nodesOf(debate.runId); }) });
+    const debate = await debateOf(options);
+    const done = { runId: debate.runId, ...await goesOn(debate, options) };
+    const { endGame, notebook } = await stored(done.runId);
+    const conflicts = conflictsOf(notebook);
+    expect(conflicts).toHaveLength(7);
+    const all = await leftoverCharges(done.runId);
+    expect(all.map((charge) => charge.key).sort()).toEqual(KEYS(1, 2, 3, 4, 5, 6));
+    expect(all.every((charge) => charge.person && charge.outcome === "OK" && charge.subject === LEFTOVERS_SUBJECT)).toBe(true);
+    // Every pair is two companies.
+    const actors = new Map((await harness.modelCalls(done.runId)).filter((call) => isLeftover(call.call_site_key)).map((call) => [call.call_site_key, call.actor_ref]));
+    for (let n = 1; n <= 6; n += 1) expect(actors.get(`LEFTOVER:ATTACK:${String(n)}`)).not.toBe(actors.get(`LEFTOVER:REPLY:${String(n)}`));
+    // They stand after every path's answer so far and before the writing, which reads them; so do its check and its attackers.
+    const order = done.gates.requests.map((request) => request.kind);
+    expect(order.indexOf("LEFTOVER_ATTACK")).toBeGreaterThan(order.lastIndexOf("PATH_OUTCOME_CHECKER"));
+    expect(order.indexOf("END_GAME_WRITE")).toBeGreaterThan(order.lastIndexOf("LEFTOVER_REPLY"));
+    for (const kind of ["END_GAME_WRITE", "END_GAME_CHECK", "END_GAME_ATTACK"]) {
+      const read = notebookOfRequest(done.gates.requests.find((request) => request.kind === kind)!);
+      expect(read.filter((entry) => entry.argument === `The other makes it heavy. — ${CHANGE}` && entry.reply === `${ANSWER_NOW} — It holds.`), kind).toHaveLength(6);
+    }
+    expect(conflicts.map((entry) => entry.status)).toEqual([...Array.from({ length: 6 }, () => "ARGUED"), "NOT_ARGUED"]);
+    // The person's page: only the seventh is still "not checked".
+    expect(endGame!.open.filter((one) => one.mark === "NOT_CHECKED" && conflicts.some((entry) => entry.text === one.text)).map((one) => one.text)).toEqual([conflicts[6]!.text]);
+    expect(endGame).not.toHaveProperty("shortened");
+    // Nothing of a path's reason was sent, nor an id, a ref or an address.
+    for (const request of done.gates.requests.filter((one) => one.kind.startsWith("LEFTOVER_"))) {
+      expect(materialOf(request).fields.map((field) => field.name).filter((name) => !["reader", "question_language"].includes(name))).toEqual(
+        ["question", "wanted", "open_point", "settled_so_far", ...(request.kind === "LEFTOVER_REPLY" ? ["proposal"] : [])]);
+    }
+    // They are no points of the debate: its tree is what it was before them, and the held round has no call.
+    expect(await nodesOf(done.runId)).toBe(await pointsBefore);
+    expect((await harness.modelCalls(done.runId)).filter((call) => /^JUDGE:(?:defender|critic):root\d+:r4:/u.test(call.call_site_key))).toEqual([]);
+  }, 900_000);
+
+  it("a failing first AI, a failing second one, or an unreadable reply: the disagreement stays not checked, and the answer is written", async () => {
+    for (const [label, broken, argued] of [["attack", "LEFTOVER_ATTACK", 0], ["reply", "LEFTOVER_REPLY", 0]] as const) {
+      const done = await run(optionsOf(`failing-${label}`, { before: scripted((request) => (request.kind === broken ? { content: "not an answer" } : null)) }));
+      const { endGame, notebook } = await stored(done.runId);
+      expect([label, argumentsIn(notebook)]).toEqual([label, argued]);
+      expect(conflictsOf(notebook).map((entry) => entry.status)).toEqual(Array.from({ length: 7 }, () => "NOT_ARGUED"));
+      expect(endGame!.open.filter((one) => one.mark === "NOT_CHECKED").length).toBeGreaterThanOrEqual(7);
+      expect((await rows<{ state: string }>(`SELECT state FROM core.work_item WHERE run_id=$1`, done.runId)).map((row) => row.state)).toEqual(["DONE"]);
+    }
+  }, 900_000);
+
+  it("the month's limit reached before them: they are argued all the same and the debate is not paused; the debate's own ceiling reached: none is, and the answer is written", async () => {
+    let reached = false;
+    const month = await run(optionsOf("month", { money: money(() => reached), pathResults: beforeTheAnswer(() => { reached = true; }) }));
+    expect(argumentsIn((await stored(month.runId)).notebook)).toBe(6);
+    expect(await rows(`SELECT 1 FROM core.run_pause WHERE run_id=$1`, month.runId).catch(() => [])).toEqual([]);
+    let answering = false;
+    const allowed = BudgetRepository.prototype.assertModelAttemptAllowed;
+    vi.spyOn(BudgetRepository.prototype, "assertModelAttemptAllowed").mockImplementation(async function (this: BudgetRepository, ...asked) {
+      if (answering && asked[1] === "BODY") throw new TypedDomainError("RUN_COST_ENVELOPE_EXHAUSTED", "test-layer: the debate's own ceiling is reached");
+      return await allowed.apply(this, asked);
+    });
+    const ceiling = await run(optionsOf("ceiling", { pathResults: beforeTheAnswer(() => { answering = true; }) }));
+    const { endGame, notebook } = await stored(ceiling.runId);
+    expect([argumentsIn(notebook), await leftoverCharges(ceiling.runId), endGame === null]).toEqual([0, [], false]);
+  }, 900_000);
+
+  it("an unmarked debate, a Free one, a quick look and a debate with no thing to give argue nothing", async () => {
+    const quick = Object.freeze({ depth: 1, settings: PATHS_SETTINGS });
+    for (const [label, over] of [["unmarked", { askContract: Object.freeze({}) }], ["free", { plan: "free" as const, ...quick }], ["quick", quick]] as const) {
+      const done = await run(optionsOf(`none-${label}`, over));
+      expect([label, askedLeftovers(done.gates.requests), (await stored(done.runId)).endGame === null]).toEqual([label, 0, false]);
+    }
+    const { purposeLines: _thing, endGameAttackers: _count, ...judgement } = optionsOf("none-judgement");
+    const done = await run(judgement);
+    expect([askedLeftovers(done.gates.requests), (await stored(done.runId)).endGame]).toEqual([0, null]);
+  }, 900_000);
+});
+
+describe("a stop in the middle, another copy, another release: nobody pays a call twice", () => {
+  it("an upload stops the copy between two of them: the next reads back what was answered and asks the rest, each charged once", async () => {
+    const options = optionsOf("stopped");
+    const debate = await debateOf(options);
+    const upload = createRunnerRetirementSignal();
+    // What is on its way when the upload comes is answered; no other call leaves.
+    const stopped = await composedPathsRunner(harness, debate, { ...options, retirement: upload, before: scripted((request) => {
+      if (request.kind === "LEFTOVER_ATTACK") upload.stopCalls();
+      return null;
+    }) });
+    expect(await endedWith(stopped, debate)).toMatchObject({ code: "RUNNER_RETIRING" });
+    await landed(stopped);
+    const before = await leftoverCharges(debate.runId);
+    expect(before.length).toBeGreaterThan(0);
+    expect(before.length).toBeLessThan(12);
+    expect(await stored(debate.runId)).toEqual({ endGame: null, notebook: null });
+    await lapse(debate.workItemId);
+    const next = await goesOn(debate, options);
+    const after = await leftoverCharges(debate.runId);
+    expect(askedLeftovers(next.gates.requests)).toBe(12 - before.length);
+    expect([after.map((charge) => charge.key).sort(), paidByPerson(after)]).toEqual([KEYS(1, 2, 3, 4, 5, 6), KEYS(1, 2, 3, 4, 5, 6)]);
+    expect(argumentsIn((await stored(debate.runId)).notebook)).toBe(6);
+  }, 900_000);
+
+  /** A copy that is lost once the answer is written and before it is checked. */
+  const lostBeforeTheCheck = async (debate: AdmittedRun, options: PathsDebateOptions) => {
+    const lost = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
+      if (request.callSiteKey.startsWith("POST_COMPOSE_R9:")) throw LOST();
+      return request;
+    } });
+    expect(await endedWith(lost, debate)).toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    await landed(lost);
+    await lapse(debate.workItemId);
+    return lost;
+  };
+
+  it("one of them failed, the answer was written, and the copy was lost before the check: nothing new is argued, the writer is asked once", async () => {
+    const options = optionsOf("after-writing");
+    const debate = await debateOf(options);
+    await lostBeforeTheCheck(debate, { ...options, before: scripted((request) => (request.kind === "LEFTOVER_REPLY"
+      && materialOf(request).fields.find((field) => field.name === "open_point")!.content.includes("Butter") ? { content: "not an answer" } : null)) });
+    const before = await leftoverCharges(debate.runId);
+    const next = await goesOn(debate, options);
+    expect([askedLeftovers(next.gates.requests), kinds(next.gates.requests, "END_GAME_")]).toEqual([0, ["END_GAME_CHECK"]]);
+    expect((await leftoverCharges(debate.runId)).map((charge) => charge.key)).toEqual(before.map((charge) => charge.key));
+    const { notebook } = await stored(debate.runId);
+    expect(argumentsIn(notebook)).toBe(5);
+    expect(conflictsOf(notebook).find((entry) => entry.text.includes("Butter"))!.status).toBe("NOT_ARGUED");
+    const person = paidByPerson(await charges(debate.runId));
+    expect(person.filter((key) => key.startsWith("COMPOSER:"))).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1"]);
+  }, 900_000);
+
+  it("the last try ends in the ordinary answer: the site pays every one of them, and the person the answer they got", async () => {
+    const options = optionsOf("last-try", { before: scripted((request) => (request.kind.startsWith("END_GAME_WRITE") ? { content: "not an answer" } : null)) });
+    const debate = await debateOf(options);
+    const work = new WorkItemRepository(database.pool, { releaseKey: "legacy", workerId: "runner:preview-busy-model" });
+    for (let turn = 0; turn < 3; turn += 1) {
+      const copy = await composedPathsRunner(harness, debate, options);
+      const error = await endedWith(copy, debate);
+      expect(error, `turn ${String(turn)}`).toMatchObject({ code: "END_GAME_WRITE_FAILED" });
+      // Argued once, on the first turn; read back on every other.
+      expect(askedLeftovers(copy.gates.requests)).toBe(turn === 0 ? 12 : 0);
+      expect(paidByPerson(await leftoverCharges(debate.runId))).toEqual(KEYS(1, 2, 3, 4, 5, 6));
+      await work.parkForRetry({ runId: debate.runId, workItemId: debate.workItemId, delaySeconds: 1 });
+      if (turn === 0) { await lapse(debate.workItemId); continue; }
+      expect(await work.recordTerminalFailure({ runId: debate.runId, workItemId: debate.workItemId, reason: runnerTerminalFailureReason(error) })).toBe(true);
+      expect(await new PostgresDigModelRepository(database.pool).continueFailedRun(owner!.ownerRef, debate.runId, null, null)).toBe("RECORDED");
+    }
+    const last = await goesOn(debate, options);
+    expect(askedLeftovers(last.gates.requests)).toBe(0);
+    expect(await stored(debate.runId)).toEqual({ endGame: null, notebook: null });
+    const all = await charges(debate.runId);
+    expect(all.filter((charge) => isLeftover(charge.key) && charge.person)).toEqual([]);
+    expect(all.filter((charge) => isLeftover(charge.key))).toHaveLength(12);
+    expect(all.filter((charge) => /^(?:COMPOSER|POST_COMPOSE_R9):/u.test(charge.key) && charge.person).length).toBeGreaterThan(0);
+  }, 1_800_000);
+
+  it("an upload to a release without the step, and back: nothing fails, no call is bought again, and the answer is written once for the person", async () => {
+    // Stopped after the arguing and before the writing; then the release before takes it, is stopped before its check, and this one ends it.
+    const options = optionsOf("way-back");
+    const debate = await debateOf(options);
+    const argued = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
+      if (request.callSiteKey.startsWith("COMPOSER:")) throw LOST();
+      return request;
+    } });
+    expect(await endedWith(argued, debate)).toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    await landed(argued);
+    await lapse(debate.workItemId);
+    const before = await leftoverCharges(debate.runId);
+    expect(paidByPerson(before)).toEqual(KEYS(1, 2, 3, 4, 5, 6));
+    step.off = true;
+    const older = await lostBeforeTheCheck(debate, options);
+    expect([askedLeftovers(older.gates.requests), kinds(older.gates.requests, "END_GAME_")]).toEqual([0, ["END_GAME_WRITE"]]);
+    step.off = false;
+    const next = await goesOn(debate, options);
+    expect(askedLeftovers(next.gates.requests)).toBe(0);
+    const all = await charges(debate.runId);
+    expect(all.filter((charge) => isLeftover(charge.key)).map((charge) => charge.key)).toEqual(before.map((charge) => charge.key));
+    expect(paidByPerson(all).filter((key) => key.startsWith("COMPOSER:")), "one writing is the person's").toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1"]);
+    expect(paidByPerson(all).filter((key) => key.startsWith("POST_COMPOSE_R9:"))).toHaveLength(1);
+    const { endGame, notebook } = await stored(debate.runId);
+    expect([argumentsIn(notebook), endGamePlainTexts(endGame!).length > 0]).toEqual([6, true]);
+  }, 900_000);
+
+  it("the release before ends it: its answer is written without them, and nothing fails", async () => {
+    const options = optionsOf("way-back-ends");
+    const debate = await debateOf(options);
+    await lostBeforeTheCheck(debate, options);
+    step.off = true;
+    const older = await goesOn(debate, options);
+    expect(askedLeftovers(older.gates.requests)).toBe(0);
+    const all = await charges(debate.runId);
+    expect(paidByPerson(all).filter((key) => key.startsWith("COMPOSER:"))).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1"]);
+    expect(all.filter((charge) => isLeftover(charge.key))).toHaveLength(12);
+    expect(argumentsIn((await stored(debate.runId)).notebook)).toBe(0);
+  }, 900_000);
+
+  it("an older release had argued the held round too: no place is left, and nothing left over is argued", async () => {
+    const options = optionsOf("older-argued");
+    const debate = await debateOf(options);
+    const read = RunRepository.prototype.readStoredAsk;
+    const spy = vi.spyOn(RunRepository.prototype, "readStoredAsk").mockImplementation(async function (this: RunRepository, runId: string) {
+      const ask = await read.call(this, runId);
+      if (ask === null) return null;
+      const { held_rounds: _unknown, ...askContract } = ask.askContract;
+      return { ...ask, askContract };
+    });
+    const second = new Set<string>();
+    step.off = true;
+    const older = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
+      if (/^JUDGE:(?:defender|critic):root\d+:r4:p\d+/u.test(request.callSiteKey)) second.add(request.callSiteKey);
+      if (second.size > 4) throw LOST();
+      return request;
+    } });
+    expect(await endedWith(older, debate)).toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    await landed(older);
+    spy.mockRestore();
+    step.off = false;
+    await lapse(debate.workItemId);
+    const next = await goesOn(debate, options);
+    expect([askedLeftovers(next.gates.requests), argumentsIn((await stored(debate.runId)).notebook)]).toEqual([0, 0]);
+  }, 900_000);
+});
