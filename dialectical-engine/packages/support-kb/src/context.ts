@@ -592,7 +592,9 @@ export function buildSupportKnowledgeContext(input: Readonly<{
   const recoverySourceIds = sourcePolicy === null
     ? unambiguousDirectGuide.length === 1
       ? Object.freeze([unambiguousDirectGuide[0]![0]])
-      : provider !== null && sourceIds.includes(PROVIDER_ARTICLE_ID) ? Object.freeze([PROVIDER_ARTICLE_ID]) : Object.freeze([])
+      // When the person also asked something else, that is what they need when the assistant's own answer is refused.
+      : provider !== null && sourceIds.includes(PROVIDER_ARTICLE_ID)
+        ? Object.freeze([sourceIds.find((id) => id !== PROVIDER_ARTICLE_ID) ?? PROVIDER_ARTICLE_ID]) : Object.freeze([])
     : Object.freeze([...sourcePolicy.recoverySourceIds]);
   text += outputContract(
     sourceReferences.map(({ reference }) => reference),

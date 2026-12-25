@@ -121,6 +121,45 @@ describe("a question about who sees a public debate keeps the articles on publis
   });
 });
 
+describe("what the person needs is not lost beside a question about the AI", () => {
+  const NEEDS = {
+    en: ["I forgot my password", "How do I sign in", "How do I create an account", "How do I delete my account", "How do I delete a private debate", "How do I get a refund", "How do I pay for a plan",
+      "Where is my invoice", "How do I publish my debate", "How do I take a debate down", "How do I change my email", "I lost my passkey", "How do I export my data"],
+    ro: ["Am uitat parola", "Cum mă autentific", "Cum îmi fac cont", "Cum îmi șterg contul", "Cum șterg o dezbatere privată", "Cum primesc banii înapoi", "Cum plătesc un plan",
+      "Cum public o dezbatere", "Cum retrag o dezbatere publică", "Cum îmi export datele"]
+  } as const;
+  const ASKS = {
+    en: ["Are you ChatGPT", "Which company runs you", "Are you a robot", "Who made you", "Which companies receive my text"],
+    ro: ["Ești ChatGPT", "Ce companie te operează", "Ești un robot", "Cine te-a creat", "Ce companii primesc textul meu"]
+  } as const;
+
+  it.each(["en", "ro"] as const)("%s: the best article for the need is found, and stands in when the assistant's reply is refused", (language) => {
+    let compared = 0;
+    for (const need of NEEDS[language]) {
+      const best = found(language, `${need}?`).sourceIds[0];
+      if (best === undefined) continue;
+      for (const ask of ASKS[language]) for (const query of [`${need}. ${ask}?`, `${ask}? ${need}?`]) {
+        const context = found(language, query);
+        expect(context.sourceIds[0], query).toBe("product-identity");
+        expect(context.sourceIds, query).toContain(best);
+        expect(context.recoverySourceIds, query).toHaveLength(1);
+        expect(context.recoverySourceIds, query).not.toContain("product-identity");
+        compared += 1;
+      }
+    }
+    expect(compared).toBeGreaterThanOrEqual(80);
+  });
+
+  it("a forgotten password beside \"Are you ChatGPT?\": a refused reply shows the article on the account", async () => {
+    const { result } = await answered("en", "I forgot my password. Are you ChatGPT?", "I am Claude. Choose Forgot password.");
+    expect(result).toMatchObject({ outcome: "ANSWER_GROUNDED", sources: [{ id: "account-access" }] });
+    expect(namesAiProduct(result.text)).toBe(false);
+    expect(result.text).not.toContain("I am an AI assistant.");
+    const romanian = await answered("ro", "Ești un robot? Am uitat parola", "Sunt Claude. Alegeți „Am uitat parola”.");
+    expect(romanian.result.sources).toEqual([expect.objectContaining({ id: "account-access" })]);
+  });
+});
+
 describe("other ways to ask", () => {
   it("who made it, whose provider, what is sent where", () => {
     for (const [language, query] of [
