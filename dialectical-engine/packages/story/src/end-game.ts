@@ -279,6 +279,9 @@ type ReplyForm<T, M extends Tidied> = Readonly<{ schema: z.ZodType<T>; tidy: (sa
 type ReadReply<T, M> = Readonly<{ value: T; said: unknown; mended: M }>;
 type Read<T, M> = Readonly<{ classification: ContentClassification; reply: ReadReply<T, M> | null }>;
 
+/** As many mends as a stored reply may name: with one more, the reply itself could not be stored. */
+const STORED_REPAIRS_MAX = 16;
+
 /** A refusal's places as the reply itself has them, where items of a list were left out: the follow-up names and patches those. */
 const inReplyOrder = (issues: readonly unknown[], kept: Tidied["kept"]): readonly unknown[] =>
   (kept === undefined ? issues : (issues as readonly Readonly<{ path?: readonly PropertyKey[] }>[]).map((issue) => {
@@ -295,17 +298,18 @@ function readReply<T, M extends Tidied>(content: string, reply: ModelReplyFacts 
   };
   const decoded = decodeModelJson(content, reply, { trailingObjectAccepted: (value) => {
     const { mended, parsed } = read(value);
-    return parsed.success && form.issuesOf(parsed.data, mended).length === 0;
+    return parsed.success && mended.unclear === undefined && form.issuesOf(parsed.data, mended).length === 0;
   } });
   if (!decoded.ok) return { classification: { parseStatus: "PARSE_FAILED", parseError: decoded.error }, reply: null };
   const { repairs, mended, parsed } = read(decoded.value);
   const refused = (issues: readonly unknown[]): Read<T, M> =>
     ({ classification: { parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify(inReplyOrder(issues, mended.kept)) }, reply: null });
   if (!parsed.success) return refused(parsed.error.issues);
+  if (mended.unclear !== undefined) return refused(mended.unclear.map((path) => issueAt(FORM_BROKEN, path)));
   const own = form.issuesOf(parsed.data, mended);
   const issues = own.length === 0 ? language?.(form.spoken(parsed.data)) ?? [] : own;
   if (issues.length > 0) return refused(issues);
-  return { classification: parsedWithRepairs([...decodedRepairsOf(decoded), ...repairs]), reply: { value: parsed.data, said: decoded.value, mended } };
+  return { classification: parsedWithRepairs([...decodedRepairsOf(decoded), ...repairs].slice(0, STORED_REPAIRS_MAX)), reply: { value: parsed.data, said: decoded.value, mended } };
 }
 
 /** A text of the writer's that names a ref it was given, then one that tells how the answer was made. */

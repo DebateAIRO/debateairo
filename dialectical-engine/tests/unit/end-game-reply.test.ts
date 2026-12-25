@@ -44,7 +44,7 @@ describe("which line is meant", () => {
     "Let the dough rise for 12 hours at 24 °C, until it has tripled [still open: One path says 10 hours.; the other option: 10 hours]",
     "L4 Let the dough rise for 12 hours at 24 °C, until it has tripled",
     "L4: Let the dough rise for 12 hours at 24 °C, until it has tripled [still open: One path says 10 hours.; the other option: 10 hours]",
-    "Line 4: Let the dough rise", "4. Let the dough rise for 12 hours", "L4 (the first rise)", "the rise in L4", "L4 - the rise is too warm",
+    "Line 4: Let the dough rise", "4. Let the dough rise for 12 hours", "Let the dough rise for 12 hours (L4)", "L4: let the dough rise for 12 hours at 24 °C, until it triples",
     "“Let the dough rise for 12 hours at 24 °C, until it has tripled”"
   ])("%j is L4", (said) => { expect(lineOf(said)).toBe("L4"); });
 
@@ -53,6 +53,8 @@ describe("which line is meant", () => {
     expect(lineOf("Butter: 180 g")).toBe("L2");
     expect(lineOf("Butter for the tin")).toBe("L3");
     expect(lineOf("- Butter: 180 g")).toBe("L2");
+    // A copy that says it was cut may stop anywhere.
+    expect(lineOf("Strong fl…")).toBe("L1");
   });
 
   it.each<readonly [unknown, string]>([
@@ -60,7 +62,13 @@ describe("which line is meant", () => {
     ["Bake", "two lines"], ["180", "digits alone"], ["L4 or L5", "two lines named"], ["L4, L5", "two lines named"], [["L4", "L5"], "two lines given"],
     ["L4 Bake at 170 °C for 50 minutes", "the mark of one line and the words of another"], ["Line 1: Butter: 180 g", "the same, in words"],
     [["L4", "Bake at 170 °C for 50 minutes"], "a mark and another line's words, in a list"], [{ line: 4, entry: "L5" }, "two lines given by name"], [false, "no text"], [[], "an empty list"],
-    ["One large panettone", "the title"], ["It keeps the crumb soft for longer.", "a choice's reason"], ["the whole answer", "no line at all"], [true, "no text"], [{}, "nothing"]
+    ["One large panettone", "the title"], ["It keeps the crumb soft for longer.", "a choice's reason"], ["the whole answer", "no line at all"], [true, "no text"], [{}, "nothing"],
+    ["L4 (the first rise)", "a remark beside a mark"], ["the rise in L4", "the same"], ["L4 - the rise is too warm", "the same"], ["not L4", "the same"],
+    ["everything except L4", "the same"], ["after L4", "the same"], ["L4 of L8", "two marks"], ["the rise of L4 before L5 starts", "two marks in a sentence"],
+    ["dough rise for 12 hours at 24", "the middle of a line"], ["Let the dough rise 12 hours at 24 °C", "a copy with a word left out"],
+    ["Strong flour: 500 g, Butter: 180 g", "a copy that holds two lines"], ["Butter: 180 g, melted", "a copy that goes on after the line"],
+    ["L3 Butter for the tin: 20 g, and L5", "a line's mark and words, then a second mark"],
+    ["L2 Butter: 180 g, Butter for the tin: 20 g", "a line's mark and words, then another line's words"], ["Str", "a few letters"], ["Strong flo", "a short copy cut inside a word"]
   ])("%j finds no line: %s", (said) => { expect(shown.lineOf(said)).toEqual({ ref: null, how: "NOT_FOUND" }); });
 
   it("nothing said is nothing said, never a line that was not found", () => {
@@ -94,6 +102,76 @@ describe("which line is meant", () => {
   });
 });
 
+describe("never a guess between two lines", () => {
+  /** Reads a place in an answer with these lines, L1 the first. */
+  const readIn = (parts: readonly (readonly [string | null, readonly string[]])[], title = "One large panettone") => {
+    const own = shownToAi({ draft: { ...DRAFT, title, choices: [], parts: parts.map(([heading, lines]) => ({ heading, lines: lines.map((text) => line(text)) })) }, refs: new Set(["N1"]) });
+    return (said: unknown) => own.lineOf(said).ref;
+  };
+  const pinned = (read: (said: unknown) => string | null, rows: readonly (readonly [unknown, string | null])[]): void => {
+    for (const [said, ref] of rows) expect(read(said), JSON.stringify(said)?.slice(0, 80)).toBe(ref);
+  };
+
+  it("one line begins like another: a copy with a changed word is neither, and one that says it was cut fits both", () => {
+    pinned(readIn([["Baking", ["Bake at 170 °C", "Butter: 180 g", "Rest the dough for one hour", "Rest the dough for one hour in the fridge, covered with a cloth",
+      "Bake at 170 °C for 50 minutes on the lowest shelf", "Butter: 180 g for the glaze, melted"]]]), [
+      ["Bake at 170 °C", "L1"], ["Bake at 170 °C for 50 min on the lowest shelf", null], ["Bake at 170 °C (for 50 minutes on the lowest shelf)", null],
+      ["Rest the dough for one hour in the refrigerator, covered with a cloth", null], ["Rest the dough for one hour", "L3"], ["Rest the dough for one hour…", null],
+      ["Rest the dough for one hour in the…", "L4"], ["Butter: 180 g...", null], ["Butter: 180 g for the glaze", "L6"], ["Butter: 180 g for a glaze, melted", null],
+      // Beside its mark a poor copy will do, when it is nearer to that line than to any other.
+      ["L4 Rest the dough for one hour in the refrigerator, covered with a cloth", "L4"], ["L5: Bake at 170 °C for 50 min", "L5"],
+      ["L1 Bake at 170 °C for 50 min on the lowest shelf", null], ["Rest the dough for one hour [not argued in this debate]", null]
+    ]);
+  });
+
+  it("lines that carry numbers themselves: a number alone, or a place in a part, may be another line", () => {
+    pinned(readIn([["Ingredients", ["Flour: 500 g", "Butter: 180 g", "Sugar: 120 g"]], ["Steps", ["1. Mix the flour and the butter", "2. Let the dough rise for 12 hours", "3. Bake at 170 °C for 50 minutes"]]]), [
+      [2, null], ["2", null], ["2.", null], ["step 2", null], ["Steps 2", null], ["Steps, line 2", null], ["line 2 of Steps", null], ["Line 2 of the steps part", null], ["3) Bake", null],
+      ["2. Let the dough rise overnight", null], ["2. Let the dough rise", "L5"], [{ part: 2, line: 2 }, null], [{ part: "Steps", line: 2 }, null], [["Steps", 2], null],
+      [{ heading: "Steps", number: 2, text: "Let the dough rise overnight" }, null], ["L2", "L2"], ["line 2", "L2"], [5, "L5"]
+    ]);
+    // The same without numbers in the lines: the part still says that the count is not the answer's own.
+    pinned(readIn([["Ingredients", ["Flour: 500 g", "Butter: 180 g"]], ["Steps", ["Mix the flour", "Let the dough rise"]]]), [
+      [2, "L2"], [{ part: 2, line: 2 }, null], [{ part: "Steps", line: 2 }, null], ["line 2 of Steps", null], [["Steps", 2], null], [{ line: 2 }, "L2"], [{ line_number: 2 }, "L2"]
+    ]);
+  });
+
+  it("a range, a pair or a count is no line, however it is written", () => {
+    const read = readIn([[null, Array.from({ length: 20 }, (_none, at) => `Item number ${String.fromCharCode(97 + at)} goes in the bag`)]]);
+    for (const said of ["12-14", "L12-14", "L12-L14", "lines 12-14", "lines 12 and 14", "line 12 or 14", "L12, 14", "L12/14", "Lines 12 to 14", "L12 to 14", "L12 and following",
+      "L12 – 14", "l12-l14", "L12 and l14", "from line 12 to line 14", "lines 1-3", "L1 to 3", -3, "-3", 2.5, "2.5", 0, 21, 1e21, "3%", "$3", "3 of 20", "L3.5", "not L3", "after L3",
+      "everything except L3", [3, 4], ["L12", "L14"], { from: 3, to: 30 }, { start: 12, end: 25 }, { line: 3, of: 45 }, "L3".padEnd(40_000, "x"), "x".repeat(40_000)]) {
+      expect(read(said), String(JSON.stringify(said)).slice(0, 60)).toBeNull();
+    }
+    expect(read("L12")).toBe("L12");
+  });
+
+  it("a mark and the words of another line, and a copy with another number or unit", () => {
+    pinned(readIn([[null, ["Butter for the dough: 180 g", "Butter for the tin: 20 g", "Salt: 10 g", "Bake at 170 °C for 50 minutes"]]]), [
+      ["L3 Butter", null], ["Bake at 170 °C for 50 minutes (L3)", null], ["Bake at 170 °C for 50 minutes L1", null], ["Bake at 170 °C for 50 minutes (L4)", "L4"],
+      ["line 3: Butter for the", null], ["Bake at 180 °C for 50 minutes", null], ["Butter for the tin: 200 g", null], ["Butter for the tin: 20 kg", null], ["Butter for the tin: 2", null],
+      ["Salt", "L3"], ["Salt: 1", null], ["Salt: 100 g", null], ["the tin", null]
+    ]);
+    pinned(readIn([[null, ["Do not take ibuprofen with warfarin", "Take ibuprofen with food", "Take ibuprofen", "Check the oven temperature with a thermometer",
+      "Bake at 170 °C for 50 minutes", "Take 5 mg in the morning", "Take 5 mg in the morning and 5 mg at night"]]]), [
+      ["Take ibuprofen with meals", null], ["the oven temperature", null], ["Take 5 mg in the morning and 10 mg at night", null], ["Take ibuprofen with warfarin", null],
+      ["TAKE IBUPROFEN", "L3"], ["*Take ibuprofen* with a meal", null], ["Never take ibuprofen on an empty stomach", null], ["Take 5 mg in the morning", "L6"]
+    ]);
+  });
+
+  it("a number's sign belongs to it, two letters are no copy, and a number that names one line where the words name another is neither", () => {
+    pinned(readIn([[null, ["18 °C for the first rise", "An egg yolk for the top", "Bake at 170 °C for the rolls", "3. Bake at 170 °C in a tin"]]]), [
+      ["18 °C for the first rise", "L1"], ["-18 °C for the first rise", null], ["- 18 °C for the first rise", "L1"],
+      ["An", null], ["An…", null], ["An egg", "L2"], ["3. Bake at 170 °C", null], ["3. Bake at 170 °C in a tin", "L4"], ["L3 Bake at 170 °C", "L3"]
+    ]);
+  });
+
+  it("words that the title or a heading begins with too are no line's", () => {
+    const read = readIn([["Bake it slowly", ["Bake it slowly for 50 minutes", "One large panettone tin, greased"]]]);
+    pinned(read, [["One large panettone", null], ["Bake it slowly", null], ["Bake it slowly for 50", "L1"], ["One large panettone tin", "L2"]]);
+  });
+});
+
 describe("which entry is meant", () => {
   it("its mark in any spelling, or its text; a path's own mark as it stands", () => {
     for (const said of ["N1", "n1", "[N1]", "entry 1", 1, WORDS.N1!, `N1: ${WORDS.N1!}`, "The starter must be fed three times"]) expect(shown.entryOf(said).ref, String(said)).toBe("N1");
@@ -115,6 +193,8 @@ describe("a text a person reads", () => {
     ["N1 is not used.", "\"The starter must be fed three times before the first dough\" is not used."],
     // A mark nobody has words for goes; a word the debate uses itself stays, and so does one that is no mark here.
     ["As P4 says, it burns.", "As says, it burns."],
+    // Brackets that hold more than marks shown to the AI stay.
+    ["The butter (L2 and L77) is too much.", "The butter (\"Butter: 180 g\" and L77) is too much."],
     ["Wear an N95 mask near L77.", "Wear an N95 mask near L77."],
     ["Nobody argued the hanging [not argued in this debate], so test it.", "Nobody argued the hanging, so test it."],
     ["The rise is open [still open: One path says 10 hours.; the other option: 10 hours].", "The rise is open."]
@@ -151,9 +231,83 @@ describe("the replies' forms", () => {
   });
 
   it("nothing found, with words on it; a member nobody asked for; a text in a list", () => {
-    expect(attack({ found: null, why: "The answer holds.", fix: null, line: "L1" })).toMatchObject({ value: { found: null, why: null, fix: null, line: null }, repairs: ["NOTHING_FOUND_EXPLAINED"] });
+    expect(attack({ found: null, why: "The answer holds.", fix: null, line: null })).toMatchObject({ value: { found: null, why: null, fix: null, line: null }, repairs: ["NOTHING_FOUND_EXPLAINED"] });
     expect(attack({ ...FOUND, severity: "high" })).toMatchObject({ value: FOUND, repairs: ["UNASKED_KEYS"] });
     expect(attack({ ...FOUND, why: ["The tin is thin."] })).toMatchObject({ value: FOUND });
+  });
+
+  const NONE = { found: null, why: null, fix: null, line: null };
+  it.each(["I found nothing that would make it fail.", "Nothing.", "N-am găsit nimic care să-l facă să eșueze.", "失敗させるものは何も見つかりませんでした。"])(
+    "nothing found, said where a finding goes, in any language: %s", (found) => {
+      for (const none of [null, "", "null", "None", "n/a", "-", undefined]) {
+        expect(attack({ found, why: none, fix: none, line: none })).toMatchObject({ value: NONE, repairs: ["NOTHING_FOUND_EXPLAINED"] });
+      }
+      expect(attack({ found }).unclear).toBeUndefined();
+    });
+
+  it("a text that may be a finding or may be nothing is sent back for what is missing, never taken for either", () => {
+    const missing = (over: object) => attack({ ...FOUND, why: null, fix: null, line: null, ...over }).unclear;
+    expect(missing({ why: "The answer holds.", line: "none" })).toEqual([["fix"]]);
+    expect(missing({ fix: "Use a tray." })).toEqual([["why"]]);
+    expect(missing({ line: "the whole answer" })).toEqual([["why"], ["fix"]]);
+    // More than a remark: two sentences, a number, a list. It may be the whole finding, written into one member.
+    for (const found of ["The base burns. Use a tray.", "It burns after 20 minutes", "It burns: the tin is thin", "x".repeat(201)]) expect(missing({ found }), found).toEqual([["why"], ["fix"]]);
+    // "Nothing is wrong here", with a line, looks the same as a finding with a line and nothing more.
+    expect(missing({ line: "L5" })).toEqual([["why"], ["fix"]]);
+    // With its reason or its change, and a line or an entry that is read, or with both of the two, it is a finding.
+    for (const over of [{ line: "L5", fix: "Use a tray." }, { line: "n2", why: "The tin is thin." }]) expect(missing(over)).toBeUndefined();
+    expect(attack({ ...FOUND, line: "lines 5-6" })).toMatchObject({ value: { ...FOUND, line: null }, entry: null, repairs: ["LINE_NOT_FOUND"] });
+    expect(attack({ ...FOUND, line: "lines 5-6" }).unclear).toBeUndefined();
+  });
+
+  it("a finding written in the wrong member is left for the schema to refuse, never read as nothing", () => {
+    const reply = { found: null, why: "It burns: the tin is thin.", fix: null, line: "L5" };
+    expect(attack(reply)).toMatchObject({ value: reply, repairs: [] });
+  });
+
+  it("a check that says it found nothing in a gap of its own found nothing; beside others such a remark goes", () => {
+    const check = (gaps: readonly unknown[], forPerson = false) => {
+      const repairs: ReplyRepairs = new Set();
+      return { ...tidyCheck({ gaps }, shown, repairs, forPerson), repairs: [...repairs] };
+    };
+    const remark = { gap: "Nothing is missing.", entry: null, line: null, change: null };
+    const real = { gap: "No temperature.", entry: null, line: null, change: "Add it." };
+    expect(check([remark])).toMatchObject({ value: { gaps: [] }, repairs: ["NOTHING_FOUND_EXPLAINED"] });
+    expect(check(["Nothing is missing."])).toMatchObject({ value: { gaps: [] } });
+    expect(check([remark, real])).toMatchObject({ value: { gaps: [real] }, kept: { at: [1] } });
+    expect(check([remark, real]).unclear).toBeUndefined();
+    // Only a person reads the last check: nothing is left out of it or taken for "nothing" unasked.
+    expect(check([remark], true).unclear).toEqual([["gaps", 0, "change"]]);
+    expect(check([remark, real], true).unclear).toEqual([["gaps", 0, "change"]]);
+    // Without its change nobody can tell a gap from "nothing"; beside one that has it, it stays only with a place that is read.
+    for (const line of ["the end", "L5"]) expect(check([{ ...remark, line }]).unclear, line).toEqual([["gaps", 0, "change"]]);
+    expect(check([{ ...remark, line: "the end" }, real])).toMatchObject({ value: { gaps: [real] }, repairs: ["FINDING_LEFT_OUT"] });
+    expect(check([{ ...remark, line: "L5" }, real])).toMatchObject({ value: { gaps: [{ ...remark, line: "L5" }, real] } });
+    expect(check([{ ...remark, line: "L5" }, real]).unclear).toBeUndefined();
+  });
+
+  it("a writer's small slips of form cost nothing: a yes written as a text, and a null for an empty list or text", () => {
+    const read = (reply: unknown) => {
+      const repairs: ReplyRepairs = new Set();
+      return { value: tidyWriter(reply, shown, repairs, []).value as Record<string, unknown>, repairs: [...repairs] };
+    };
+    const reply = { choices: null, stands_against: null, parts: [{ lines: [] }], entries: [{ entry: "N1", used: "true", why: null }, { entry: "N2", used: "No", why: "Too much." }] };
+    expect(read(reply)).toMatchObject({ repairs: expect.arrayContaining(["ENTRY_USED_READ", "EMPTY_MEMBER_READ"]) as unknown, value: { choices: [], stands_against: "", parts: [{ heading: null }],
+      entries: [{ entry: "N1", used: true }, { entry: "N2", used: false }] } });
+    // No word on whether it was used, or one nobody can tell: the entry is not accounted for, and code says so.
+    expect(read({ ...reply, entries: [{ entry: "N1", used: "maybe" }, { entry: "N1" }, { entry: "N2", used: true }] })).toMatchObject({ value: { entries: [{ entry: "N2" }] }, repairs: expect.arrayContaining(["ENTRY_LEFT_OUT"]) as unknown });
+  });
+
+  it("a line called settled that gives the other option and why the two differ is still open; with one of the two it stays as it came", () => {
+    const read = (over: object) => {
+      const repairs: ReplyRepairs = new Set();
+      const { value } = tidyWriter({ parts: [{ heading: null, lines: [{ text: "Butter: 180 g", state: "settled", other: null, why: null, rests_on: ["N1"], ...over }] }], entries: [] }, shown, repairs, []);
+      return { line: (value as { parts: { lines: unknown[] }[] }).parts[0]!.lines[0], repairs: [...repairs] };
+    };
+    const both = { other: "160 g", why: "The two paths differ." };
+    expect(read(both)).toMatchObject({ line: { state: "still_open", ...both }, repairs: ["LINE_DISPUTE_KEPT"] });
+    for (const one of [{ other: "160 g" }, { why: "The two paths differ." }]) expect(read(one)).toMatchObject({ line: { state: "settled", ...one }, repairs: [] });
+    expect(read({ other: "none", why: "" }).line).toMatchObject({ state: "settled" });
   });
 
   it("a reply that found nothing and still asks for a change, or that is no attack, is left for the schema to refuse", () => {

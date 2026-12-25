@@ -1434,6 +1434,46 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
       expect(kept.every((reply) => reply.refusal_issues === null)).toBe(true);
     }, 900_000);
 
+  it("three testers and the checker say in words that they found nothing: nobody rewrites the answer, and none of it stands on the page", async () => {
+    const said = ["I found nothing that would make it fail.", "The answer holds.", "N-am găsit nimic care să-l facă să eșueze."];
+    let asked = 0;
+    const run = await recipeRun("end-game-found-nothing-said", { endGameAttackers: 3, before: (request, chat) =>
+      request.kind === "END_GAME_ATTACK" ? { content: JSON.stringify({ found: said[asked++ % said.length], why: null, fix: null, line: null }) }
+        : request.kind === "END_GAME_CHECK" ? { content: JSON.stringify({ gaps: [{ gap: "Nothing is missing.", entry: null, line: null, change: null }] }) } : faultless(request, chat) });
+    // One writing, one check, three testers, each asked once: no rewrite and no second check.
+    expect([...await answerKeys(run.runId)].sort()).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK", "ENDGAME:ATTACK:1 OK", "ENDGAME:ATTACK:2 OK", "ENDGAME:ATTACK:3 OK",
+      "POST_COMPOSE_R9:EVALUATOR:1 OK"]);
+    expect(endGameRequests(run.gates.requests)).toHaveLength(5);
+    const stored = JSON.stringify((await storedEndGame(run.runId))!);
+    for (const words of [...said, "Nothing is missing."]) expect(stored).not.toContain(words);
+  }, 900_000);
+
+  it("a tester that names a line with another word in it, or a range, is read on the answer as a whole, beside one that found nothing", async () => {
+    let row: ReturnType<typeof ownRow> | null = null;
+    let asked = 0;
+    const script = argued(() => ({ content: "not an answer" }));
+    const names = ["The near copy stands.", "The range stands."];
+    const run = await recipeRun("end-game-no-line-guessed", { endGameAttackers: 3, before: (request, chat) => {
+      if (request.kind !== "END_GAME_ATTACK") return script(request, chat);
+      row = ownRow(request);
+      const words = row.words.replace(/ \[.*$/u, "").split(" ");
+      const place = [`${words.slice(0, -1).join(" ")} otherwise`, "lines 1-2", null][asked]!;
+      const found = names[asked] ?? "I found nothing.";
+      asked += 1;
+      return { content: JSON.stringify(place === null ? { found, why: null, fix: null, line: null } : { found, why: FOUND_WHY, fix: FOUND_FIX, line: place }) };
+    } });
+    expect(asked).toBe(3);
+    const findings = findingsOf(run.gates.requests.find((request) => request.kind === "END_GAME_REPAIR")!);
+    for (const name of names) expect(findings).toContainEqual({ line: null, entry: null, found: name, why: FOUND_WHY, change: FOUND_FIX });
+    expect(JSON.stringify(findings)).not.toContain("I found nothing.");
+    const endGame = (await storedEndGame(run.runId))!;
+    for (const name of names) {
+      expect(JSON.stringify(endGame.parts)).not.toContain(name);
+      expect(JSON.stringify(endGame.open)).toContain(name);
+    }
+    expect(JSON.stringify(endGame)).not.toContain("I found nothing.");
+  }, 900_000);
+
   /** A store that ends its copy at the answer's write: before the parts are stored, or right after. */
   const losingStore = (when: "BEFORE" | "AFTER"): PathResultsStore => new (class extends PostgresPathResultsRepository {
     override async recordEndGame(input: Parameters<PathResultsStore["recordEndGame"]>[0]): ReturnType<PathResultsStore["recordEndGame"]> {
