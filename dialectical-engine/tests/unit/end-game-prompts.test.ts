@@ -126,9 +126,9 @@ describe("the twelve contracts", () => {
     for (const contract of END_GAME_SEALED_CONTRACTS) expect(Object.isFrozen(contract), contract.contractId).toBe(true);
   });
 
-  it("are sealed right before stage 2's forty-five, each once, and every contract before them is byte for byte what it was", () => {
-    expect(engineSealedContracts().slice(-57, -45)).toEqual(END_GAME_SEALED_CONTRACTS);
-    expect(engineContractHash(engineSealedContracts().slice(0, -57))).toBe(HASH_BEFORE_THIS_TASK);
+  it("are sealed right before stage 2's forty-nine, each once, and every contract before them is byte for byte what it was", () => {
+    expect(engineSealedContracts().slice(-61, -49)).toEqual(END_GAME_SEALED_CONTRACTS);
+    expect(engineContractHash(engineSealedContracts().slice(0, -61))).toBe(HASH_BEFORE_THIS_TASK);
     expect(engineContractHash()).not.toBe(HASH_BEFORE_THIS_TASK);
     const ids = engineSealedContracts().map((contract) => contract.contractId);
     expect(new Set(ids).size).toBe(ids.length);
@@ -225,12 +225,12 @@ describe("the four that also ask what an open point would change (stage 2, L29)"
     expect(contract.answerForm.replace(`, ${L29_MEMBER}`, "").replace(`\n${L29_LINES}`, "")).toBe(before.answerForm);
   });
 
-  it("stand in a frozen list of their own, the last four of the engine's seal but for the two on what a debate leaves open", () => {
+  it("stand in a frozen list of their own, the four of the engine's seal right before the two on what a debate leaves open and the four in which an item may go", () => {
     expect(END_GAME_WRITING_SEALED_CONTRACTS).toEqual(PAIRS.map(([, contract]) => contract));
     for (const held of [END_GAME_WRITING_SEALED_CONTRACTS, ...END_GAME_WRITING_SEALED_CONTRACTS]) expect(Object.isFrozen(held)).toBe(true);
     const sealed = new Set(engineSealedContracts().map((contract) => contract.contractId));
-    expect(engineSealedContracts().slice(-6, -2)).toEqual(END_GAME_WRITING_SEALED_CONTRACTS);
-    expect([sealed.size, engineContractHash()]).toEqual([214, "de91e3b3acb225780cc13ab999c7c32d19a443d93e4ddfb5f44a32c09b005699"]);
+    expect(engineSealedContracts().slice(-10, -6)).toEqual(END_GAME_WRITING_SEALED_CONTRACTS);
+    expect([sealed.size, engineContractHash()]).toEqual([218, "446db6ac43408c843fabb7a2b91088bd56a9bee329032eab64a5a50118b043d2"]);
   });
 });
 

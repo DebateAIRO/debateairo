@@ -159,7 +159,8 @@ const ENGINE_SEALED_IDS: readonly string[] = ["verdict.investigate.v1", "verdict
   "path-rewrite.writer.end-game.v1", "path-rewrite.checker.end-game.v1", "path-rewrite.climb-writer.end-game.v1", "path-rewrite.climb-checker.end-game.v1",
   "web.read-all.result.v2", "web.read-top.result.v2",
   "end-game.write.v2", "end-game.write.after-dig.v2", "end-game.repair.v2", "end-game.repair.after-dig.v2",
-  "leftover.attack.v1", "leftover.reply.v1"];
+  "leftover.attack.v1", "leftover.reply.v1",
+  "path-rewrite.writer.end-game.v2", "path-rewrite.checker.end-game.v2", "path-rewrite.climb-writer.end-game.v2", "path-rewrite.climb-checker.end-game.v2"];
 
 /**
  * R1d's seal: sha256 of the header text alone, no trailing newline. Printed once with
@@ -227,9 +228,13 @@ const R1D_ENGINE_CONTRACT_HASH = "b98a45d5933d82205d5c6514082d4151bfb8f3f45b3677
 // round on the answer, its judges' 6, the gap round, the answer so far's 2, the rewrite's 4, the two page readers that copy examples and
 // the 4 that write and repair the answer; nothing before them moved (below)
 // (28d0b1cbd6a83ede052ea3de874f9a9714379e97cfaa3e98167476a3031798bd, history). Then + its two for what a debate leaves open, last; nothing
-// before them moved (below).
-const ENGINE_CONTRACT_HASH_SEALED = "de91e3b3acb225780cc13ab999c7c32d19a443d93e4ddfb5f44a32c09b005699";
-/** The seal before those two: the 212 that stand before them still give it. */
+// before them moved (below)
+// (de91e3b3acb225780cc13ab999c7c32d19a443d93e4ddfb5f44a32c09b005699, history). Then + the rewrite's four in the words in which an item may
+// go, last (Task 26d); nothing before them moved (below).
+const ENGINE_CONTRACT_HASH_SEALED = "446db6ac43408c843fabb7a2b91088bd56a9bee329032eab64a5a50118b043d2";
+/** The seal before those four: the 214 that stand before them still give it. */
+const HASH_BEFORE_AN_ITEM_MAY_GO = "de91e3b3acb225780cc13ab999c7c32d19a443d93e4ddfb5f44a32c09b005699";
+/** The seal before the two for what a debate leaves open: the 212 that stand before them still give it. */
 const HASH_BEFORE_THE_LEFTOVERS = "28d0b1cbd6a83ede052ea3de874f9a9714379e97cfaa3e98167476a3031798bd";
 /** The seal before stage 2's forty-three: the 169 that stand before them still give it, letter for letter and in their order. */
 const HASH_BEFORE_STAGE_TWO = "64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e";
@@ -319,13 +324,15 @@ describe("engine 2's sealed contracts, code side (INTERFACE §2.2)", () => {
     expect(ENGINE_SEALED_CONTRACT_IDS.some((id) => id.endsWith(".wording-n"))).toBe(false);
   });
 
-  it("stage 2's forty-three and then its two for what a debate leaves open are appended last; the 169 and the 212 before them are byte for byte what they were", () => {
+  it("stage 2's forty-three, its two for what a debate leaves open and then the four in which an item may go are appended last; the 169, the 212 and the 214 before them are byte for byte what they were", () => {
     const sealed = engineSealedContracts();
-    expect(sealed).toHaveLength(214);
-    expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(214);
+    expect(sealed).toHaveLength(218);
+    expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(218);
     expect(engineContractHash(sealed.slice(0, 169))).toBe(HASH_BEFORE_STAGE_TWO);
     expect(engineContractHash(sealed.slice(0, 212))).toBe(HASH_BEFORE_THE_LEFTOVERS);
-    expect(sealed.slice(212).map((contract) => contract.contractId)).toEqual(["leftover.attack.v1", "leftover.reply.v1"]);
+    expect(engineContractHash(sealed.slice(0, 214))).toBe(HASH_BEFORE_AN_ITEM_MAY_GO);
+    expect(sealed.slice(212, 214).map((contract) => contract.contractId)).toEqual(["leftover.attack.v1", "leftover.reply.v1"]);
+    expect(sealed.slice(214).map((contract) => contract.contractId)).toEqual(["path-rewrite.writer.end-game.v2", "path-rewrite.checker.end-game.v2", "path-rewrite.climb-writer.end-game.v2", "path-rewrite.climb-checker.end-game.v2"]);
     expect([sealed[168]!.contractId, sealed[169]!.contractId]).toEqual(["report.answer-check.end-game.v1", "judge.support.answer.unknown.length.v1"]);
   });
 
