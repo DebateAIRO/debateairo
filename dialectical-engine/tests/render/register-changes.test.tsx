@@ -1,5 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { JSDOM } from "jsdom";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import en from "../../apps/ui/messages/en/legal.json";
@@ -43,6 +45,9 @@ function replay(changes: readonly RegisterChange[], today = TODAY): readonly str
   });
   return [...listed].sort();
 }
+/** The rows of the dated list as the page draws them, each with its day and its sentence. */
+const drawnRows = (page: ReactNode): HTMLTableRowElement[] =>
+  [...new JSDOM(renderToStaticMarkup(page)).window.document.querySelectorAll<HTMLTableRowElement>('section[aria-labelledby="legal-provider-changes"] tr')];
 const onThePage = () => legalRegister(null).map((entry) => entry.provider).sort();
 
 describe("the dated list of changes to the Provider Register", () => {
@@ -93,10 +98,9 @@ describe("the dated list of changes to the Provider Register", () => {
       { date: "2027-01-14", kind: "added", companies: ["Three"] },
       { date: "2027-02-01", kind: "removed", companies: ["One"] }
     ];
-    const rows = (catalog: Record<string, string>, locale: "en" | "ro", shown?: readonly RegisterChange[]) => {
-      const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} locale={locale} entries={[]} changes={shown} />);
-      return [...html.slice(html.indexOf('id="legal-provider-changes"')).matchAll(/<tr[\s\S]*?<\/tr>/gu)].map(([row]) => row.replace(/<\/th>/u, " | ").replace(/<[^>]+>/gu, ""));
-    };
+    const rows = (catalog: Record<string, string>, locale: "en" | "ro", shown?: readonly RegisterChange[]) =>
+      drawnRows(<LegalProvidersBody legalCatalog={catalog} locale={locale} entries={[]} changes={shown} />)
+        .map((row) => [...row.cells].map((cell) => cell.textContent).join(" | "));
     expect(rows(en, "en", changes)).toEqual(["1 February 2027 | Removed: One", "14 January 2027 | Added: Three", "25 December 2026 | The list starts: One, Two"]);
     expect(rows(ro, "ro", changes)).toEqual(["1 februarie 2027 | Eliminate: One", "14 ianuarie 2027 | Adăugate: Three", "25 decembrie 2026 | Începutul listei: One, Two"]);
     expect(rows(en, "en").at(-1)).toMatch(/ \| The list starts: Anthropic, DeepInfra, OpenAI, Perplexity, NETOPIA Payments$/u);
@@ -105,12 +109,13 @@ describe("the dated list of changes to the Provider Register", () => {
   it.each(readdirSync(resolve(process.cwd(), "apps/ui/messages")).map((locale) => [locale as LocaleCode]))("%s: a comma stands between every two companies, never nothing and never a space alone", (locale) => {
     const catalog = JSON.parse(read(`apps/ui/messages/${locale}/legal.json`)) as Record<string, string>;
     const companies = ["Anthropic", "OpenAI", "NETOPIA Payments"];
-    const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} locale={locale} entries={[]} changes={[{ date: "2026-12-25", kind: "started", companies }]} />);
-    const cell = /<td[^>]*>([\s\S]*?)<\/td>/u.exec(html.slice(html.indexOf('id="legal-provider-changes"')))![1]!;
-    const text = cell.replace(/<[^>]+>/gu, "");
+    const drawn = drawnRows(<LegalProvidersBody legalCatalog={catalog} locale={locale} entries={[]} changes={[{ date: "2026-12-25", kind: "started", companies }]} />);
+    expect(drawn).toHaveLength(1);
+    const cell = drawn[0]!.querySelector("td")!;
+    const text = cell.textContent!;
     const [, ...gaps] = companies.map((name, index) => (index === 0 ? "" : text.slice(text.indexOf(companies[index - 1]!) + companies[index - 1]!.length, text.indexOf(name))));
     for (const gap of gaps) expect(gap).toMatch(/^(?:, |، |、)$/u);
     // Each name is isolated, so a right-to-left sentence keeps their order.
-    for (const name of companies) expect(cell, name).toContain(`<bdi>${name}</bdi>`);
+    expect([...cell.querySelectorAll("bdi")].map((name) => name.textContent)).toEqual(companies);
   });
 });
