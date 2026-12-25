@@ -667,9 +667,11 @@ function openNowJson(input: DossierInput, cards: readonly DossierDig[], refs: Re
     if (dig.result === undefined) continue;
     newest.set(`${lower(dig.parentRunId)}\u0000${dig.positionRef ?? dig.card?.place ?? lower(dig.runId)}`, dig);
   }
-  // Dug from the answer's own list of open points, such a point's dig hangs under the main question with no pick: its card has the words.
+  // Dug from the answer's own list of open points, such a point's dig hangs under the main question with no pick: its card has the words. It closes the
+  // point only when it settled something, as in the answer's own list.
   const dugAgain = (dig: DossierDig, text: string): boolean => cards.some((other) => (lower(other.parentRunId) === lower(dig.runId)
-    && other.picks.some((pick) => pick.text.trim() === text.trim())) || (other.card !== undefined && parseEndGamePlace(other.card.place) !== null && other.card.text.trim() === text.trim()));
+    && other.picks.some((pick) => pick.text.trim() === text.trim())) || (other.card !== undefined && parseEndGamePlace(other.card.place) !== null && other.card.text.trim() === text.trim()
+    && (other.result?.settled ?? "").trim() !== ""));
   const open: unknown[] = [];
   for (const dig of newest.values()) {
     const point = dig.result?.stillOpen ?? null;
