@@ -2226,7 +2226,8 @@ describe("a dig on a card under the main question, through the asks route", () =
       expect((await database.pool.query("SELECT dig_run_id, position_ref FROM identity.public_contribution WHERE publication_ref=$1", [debate.ref])).rows).toEqual([{ dig_run_id: started[0], position_ref: YOLK.ref }]);
       expect(await hasOf(loser)).toEqual(before.get(loser.ownerRef));
       expect(await pointHoldsOf(debate.ref)).toEqual([]);
-      // The winner's dig is paid for by the winner alone.
+      // That the press took nothing from the loser and started one dig, the winner's, is proved above. This writes the winner's charge itself, as the
+      // dig's end would, and shows only that such a charge counts for its own person and for nobody else.
       const took = await chargedDig(database.pool, started[0]!, winner.ownerRef);
       expect([await quotaOf(database.pool, winner.ownerRef), await quotaOf(database.pool, loser.ownerRef)]).toEqual([took, 0]);
       // Everybody's page says the point is taken, not by whom.
