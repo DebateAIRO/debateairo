@@ -4590,11 +4590,10 @@ describe("a dig on a person's private copy writes the copy's whole answer again"
     } });
     const { run } = await copyDig(bo, debate, by, { point: SALT });
     expect(taken).not.toBeNull();
-    // A KNOWN FAULT, not a rule: a review is asked about before a turn and not inside one, for every dig of a copy, on a card or a path too. So the
-    // check of the text that was being written when the words went still reads them, once. It is being mended in the runner, which will look again
-    // between the two: this list is then empty, here and below. That text is never kept, and no other call has the words.
+    expect(JSON.stringify(by.sent[taken! - 1])).toContain(SALT);
+    // The review is asked about before every packet of a turn (review-look.ts): the check of the text that was being written is never asked, and no other call has them.
     const holding = () => by.sent.slice(taken!).filter((packet) => JSON.stringify(packet).includes(SALT)).map(contractOf);
-    expect(holding()).toEqual([OWN_CHECK]);
+    expect(holding()).toEqual([]);
     expect(JSON.stringify(await page(debate))).not.toContain(SALT);
     await sweepHeldCopies({ ...by.composed.publicTree, staleMs: 0 });
     expect(await endsOf(run)).toEqual([{ outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_REVIEWED" }]);
@@ -4603,7 +4602,7 @@ describe("a dig on a person's private copy writes the copy's whole answer again"
     expect(fresh).not.toHaveProperty("card");
     expect(await advanceHeldDig(by.composed.publicTree, run)).toBe("ENDED_UNWRITTEN");
     expect((await endsOf(run)).at(-1)).toEqual({ outcome: "UNWRITTEN", failure_code: "HELD_COPY_CARD_UNREAD" });
-    expect(holding()).toEqual([OWN_CHECK]);
+    expect(holding()).toEqual([]);
     expect(JSON.stringify(fresh)).not.toContain(SALT);
     expect(JSON.stringify(await copyOf(bo, debate))).not.toContain(SALT);
     expect(JSON.stringify(await page(debate))).not.toContain(SALT);
