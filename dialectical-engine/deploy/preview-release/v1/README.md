@@ -5439,7 +5439,8 @@ The points, each to be done first but for the exceptions above:
   (`33cc8d2e17`), where nothing left open was argued, does not cover it. What it does not do yet:
   - not everything is argued. The rounds held back leave a number of places, and fewer when the debate is very long.
     What finds no place, or whose two AIs could not be asked, is listed as not checked;
-  - nothing left open is argued in a quick look, on the Free plan, when only one AI is left, or after a dig;
+  - nothing left open is argued in a quick look, on the Free plan, when only one AI is left, after a dig, or in a debate
+    that began before this upload;
   - an objection that nobody answered and that names no new amount is not argued. The page lists it as not checked;
   - the last check reads all that the debate found, but does not report on each entry.
 
@@ -8862,8 +8863,9 @@ old release refuses every new question.
    where you must wait until ASKS_CLOSE has run: the old release is older than the one that brought MAIN-SITE.md's
    part 6b (`PREVIEW_ASKS_OPEN_TO`). SB14 says when the old release is `RETIRED`.
 3. **WBCOUNT, until no debate is still running that the old release may not read.** It also prints how many questions wait
-   in line. That number does not stop you. If the line is short and gets shorter, wait a few minutes and run WBCOUNT
-   again. Otherwise go on: a question can wait for weeks, until its person's month starts again, and when the new release
+   in line. That number does not stop you, but before a way back from stage 2 the owner is told of it ("A way back from
+   stage 2 to stage 1", below). If the line is short and gets shorter, wait a few minutes and run WBCOUNT again.
+   Otherwise go on: a question can wait for weeks, until its person's month starts again, and when the new release
    cannot start debates, nothing in the line starts at all. What can happen: a question in line starts by itself, whatever
    the password, and it can be one for a thing. If one that the old release cannot read starts while WB2 runs, that
    release refuses every new question until the debate ends. A debate that keeps running ends within seven hours; one that
@@ -8998,9 +9000,12 @@ piece that holds something only stage 2 writes. Nothing is deleted, but people m
   them in other words. It takes longer. The site pays for what is asked again, not the person. What two AIs already said
   about the points it left open is not used by stage 1, and stays charged to the person. Stage 1 also argues the round
   that was held back for those points, with its scores and reviews, and the person pays that too: such a debate can cost
-  its person more than the price shown before Start (up to 60 calls more in a test with two paths). No call is charged
-  twice, and the debate still ends in its answer. A way back to the first part of stage 2 (`33cc8d2e17`) costs the
-  person the same. A dig in such a debate is argued again from its start.
+  its person more than the price shown before Start (up to 60 calls more in a test with two paths). This happens only to
+  a debate that stops or is paused and is continued while the older release serves, and to a question that waited in
+  line and starts there. A debate that is running is finished by the release it began under. No call is charged twice,
+  and the debate still ends in its answer: near its person's month limit it can pause first, loses nothing, and goes on
+  after that person presses Continue. A way back to the first part of stage 2 (`33cc8d2e17`) costs the person the same.
+  A dig in such a debate is argued again from its start.
 - *A person's own debates and private copies.* Stage 1 cannot read an answer that has an open point a person can dig,
   which is nearly every finished answer that stage 2 wrote there, nor one that says the debate was too long to be read
   whole. Such an answer loses its parts, its marks and its list of open points. When a dig has written it again, or
@@ -9032,6 +9037,13 @@ site, "First: can people use the site?" still comes first: then do not wait, but
   record of these debates, so it does not refuse new questions because of them. For one company's debates it is the
   same.
 - WBCOUNT does not count digs. If you do not know whether a dig is running, ask before you go back.
+- *Look at the line just before WB2.* A thorough question that waits there can start by itself under stage 1 and cost
+  its person more than the price shown. Wait until no question is in line, or tell the owner how many are before you go
+  on. WBCOUNT's first line says it, for example `questions waiting in line: 2`, and when it is not 0 a note stands just
+  before `WBCOUNT_DONE`: `note: 2 question(s) wait in line; one may start by itself while WB2 runs. …` This is a number
+  alone: it stops nothing, names no question, and does not say which one is thorough or a dig. So take each of them for
+  a thorough one. The number leaves out a debate that started, found too few AIs and went back in line: that one starts
+  there by itself too. When people cannot use the site, do not wait: tell the owner straight after WB2.
 
 **The settings each way back activates (side-by-side spec §11, §13).** Nothing to do by hand, and no gate is asked:
 putting back a known state must work while a gate is down. WB2's rollback keeps the active version when the old release

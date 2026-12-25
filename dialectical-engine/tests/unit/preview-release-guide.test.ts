@@ -4341,14 +4341,15 @@ describe('the end game in the guide: the way back, what people and the team see'
     for (const file of ['apps/api/src/preview-budget-estimate.ts', 'apps/api/src/settings-check.ts']) expect(read(file), `${file} counts the examples now: correct point (k)`).not.toMatch(/own_?examples/iu);
     expect(read('apps/runner/src/public-contribution.ts'), 'every public dig is checked now: correct point (k)').toContain('if (!rewriteInItems && nothingNewCameIn(');
     for (const sentence of ['What a thorough debate leaves open is argued before the answer is written: what two paths settled differently, what is missing, a fix with an amount that a path did not take, a complete example that nobody used, and an objection that belongs to another path. One AI proposes and one of another company answers it; in a debate on one company\'s AIs, another of its models does.', 'What it does not do yet:',
-      'not everything is argued. The rounds held back leave a number of places, and fewer when the debate is very long. What finds no place, or whose two AIs could not be asked, is listed as not checked;', 'nothing left open is argued in a quick look, on the Free plan, when only one AI is left, or after a dig;', 'an objection that nobody answered and that names no new amount is not argued. The page lists it as not checked;',
+      'not everything is argued. The rounds held back leave a number of places, and fewer when the debate is very long. What finds no place, or whose two AIs could not be asked, is listed as not checked;', 'nothing left open is argued in a quick look, on the Free plan, when only one AI is left, after a dig, or in a debate that began before this upload;', 'an objection that nobody answered and that names no new amount is not argued. The page lists it as not checked;',
       'the last check reads all that the debate found, but does not report on each entry',
       'What an open point would change is shown beside it', 'no AI of the answer reads that line again before its person does']) expect(flat(stopPoint('k')), sentence).toContain(sentence);
     expect(JSON.parse(read('apps/ui/messages/en/v4.json'))).toMatchObject({ 'v4.endGame.setAside': 'Set aside, and why', 'v4.endGame.notReadInFull': 'not read in full' });
     expect(read('apps/runner/src/index.ts'), 'the leftovers are not argued any more: correct point (k)').toContain(': leftoversStepOf({');
     expect(flat(guide)).toContain('What two AIs already said about the points it left open is not used by stage 1, and stays charged to the person. '
       + 'Stage 1 also argues the round that was held back for those points, with its scores and reviews, and the person pays that too: such a debate can cost its person more than the price shown before Start (up to 60 calls more in a test with two paths). '
-      + 'No call is charged twice, and the debate still ends in its answer. A way back to the first part of stage 2 (`33cc8d2e17`) costs the person the same.');
+      + 'This happens only to a debate that stops or is paused and is continued while the older release serves, and to a question that waited in line and starts there. A debate that is running is finished by the release it began under. '
+      + 'No call is charged twice, and the debate still ends in its answer: near its person\'s month limit it can pause first, loses nothing, and goes on after that person presses Continue. A way back to the first part of stage 2 (`33cc8d2e17`) costs the person the same.');
     expect(flat(guide), 'the first part is not what this commit holds').not.toMatch(/This is the FIRST PART of stage 2|this first part does not do/u);
     expect(flat(stopPoint('k')), 'the page shows it, and two paths that differ are found: both sentences left the guide').not.toMatch(/the page does not show it|differently are not found/u);
     expect(read('apps/runner/src/end-game-checks.ts'), 'what it would change is not kept any more: correct point (k)').toContain('would_change: wouldChange.get(entry.ref) ?? null');
@@ -4524,9 +4525,23 @@ describe('the end game in the guide: the way back, what people and the team see'
       'Nothing of the stored answer is lost and nothing is charged again.', 'An answer nobody dug into meanwhile is whole again when stage 2 serves again.',
       'While it waits, later digs on the same path can wait behind it.', '*While both releases run side by side,*', '(`page_items`), and stage 1 cannot read it', 'Stage 2 reads the copies that stage 1 made.',
       '**So, before a way back from stage 2:** let the running debates and digs end, count the unfinished ones that began under stage 2, and continue none of them while stage 1 serves',
+      // Task 35c: a thorough question in line starts under stage 1 by itself, and stage 1 argues the round its price left out.
+      '*Look at the line just before WB2.* A thorough question that waits there can start by itself under stage 1 and cost its person more than the price shown. Wait until no question is in line, or tell the owner how many are before you go on.',
+      'it stops nothing, names no question, and does not say which one is thorough or a dig. So take each of them for a thorough one.',
+      'The number leaves out a debate that started, found too few AIs and went back in line: that one starts there by itself too.',
+      'When people cannot use the site, do not wait: tell the owner straight after WB2.',
       'WBCOUNT counts the debates', 'WBCOUNT does not count digs']) expect(told, sentence).toContain(sentence);
-    // The two older promises beside it say that they are not the whole truth here, and so does the look for private digs.
-    expect(flat(wayBackSection).split('"A way back from stage 2 to stage 1"')).toHaveLength(4);
+    // What the operator reads there is what the step prints, its number apart; and it counts the older list of the line, without those that went back in it.
+    const count = scriptOf('WBCOUNT').lines.join('\n');
+    for (const [read, printed] of [['`questions waiting in line: 2`', 'echo "questions waiting in line: $W"'],
+      ['`note: 2 question(s) wait in line; one may start by itself while WB2 runs. …`', 'echo "note: $W question(s) wait in line; one may start by itself while WB2 runs. ']] as const) {
+      expect(told, read).toContain(read);
+      expect(count, printed).toContain(printed);
+    }
+    expect(count).toContain('W=$(psqlq "SELECT count(*) FROM core.run_waiting_v")');
+    // The older promises beside it say that they are not the whole truth here, and so do step 3's word on the line and its look for private digs.
+    expect(flat(wayBackSection)).toContain('That number does not stop you, but before a way back from stage 2 the owner is told of it ("A way back from stage 2 to stage 1", below).');
+    expect(flat(wayBackSection).split('"A way back from stage 2 to stage 1"')).toHaveLength(5);
     // What makes them true: each member below is one that stage 1's strict forms do not know.
     expect(read('packages/contract/src/public-notebook.ts')).toContain('settled_items: z.record(PathIdSchema, SettledItemsSchema).optional()');
     expect(read('packages/contract/src/web.ts')).toContain('export const DIG_CHECK_POINTER = /^(?:line|summary|settled|items\\/');
