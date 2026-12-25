@@ -6925,10 +6925,12 @@ export class WalkingSkeletonRunner {
     });
     /** Whether nothing new may be asked of the AI: it sits out the rest of this copy, or it is away and only its record is read. */
     const cannotAsk = (providerRef: string): boolean => places?.recordOnly(providerRef) === true || sitOut?.sitsOut(providerRef) === true;
+    /** Where places stay: what the AI answered is handed back before `provider` is asked, also while it sits out. */
+    const overItsRecord = (maker: ConfiguredSeatMaker, provider: ProviderGateway): ProviderGateway => places === null ? provider
+      : replayedMaker(Object.freeze({ ...maker, provider: passingOn(places, maker.providerRef, () => cannotAsk(maker.providerRef), provider) })).provider;
     const sitOutMaker = <T extends ConfiguredSeatMaker>(maker: T, underRecord = places !== null): T => {
       const satOut = sitOut === null ? maker.provider : sitOut.gateway(maker.providerRef, maker.provider);
-      const sittingOut = !underRecord || places === null ? satOut
-        : replayedMaker(Object.freeze({ ...maker, provider: passingOn(places, maker.providerRef, () => cannotAsk(maker.providerRef), satOut) })).provider;
+      const sittingOut = underRecord ? overItsRecord(maker, satOut) : satOut;
       const laned = throughCallLane(maker.providerRef, sittingOut);
       const inTurn = ownChecks !== null && ownPanelRefs.has(maker.providerRef) ? ownChecks.inTurn(maker.providerRef, laned) : laned;
       const provider = sitOut === null ? inTurn : observedFailures(inTurn);

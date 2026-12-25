@@ -78,7 +78,10 @@ describe("the rescues that read it", () => {
     // The stored panel: the models frozen with the run at Start.
     expect(runner).toContain("const storedModelOf = (ref: string): string | undefined => run.discoveredPanel.find((member) => member.provider_ref === ref)?.model_id;");
     // A path debate's main-answer backup writers and backup checkers, each by its own sites in its own record.
-    expect(runner).toContain("candidates: Object.freeze(askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,");
+    expect(runner).toContain("candidates: Object.freeze(askedFirstThenCheapest(answerBackups.candidates, (candidate) => candidate.providerRef,");
+    // A path's own answer the same way; both lists are the members', with whoever has an answer on record there and is away now.
+    expect(runner).toContain("candidates: Object.freeze(askedFirstThenCheapest(pathBackups.candidates, (candidate) => candidate.providerRef,");
+    expect(runner).toContain("const pathBackups = members === pathsFinalMembers ? pathsCheckerBackups : pathsCheckerBackupsOf(members);");
     // (A one-company debate keeps the writers' order with its own rule, and has no backup checker.)
     expect(runner).toContain("const writersAsked = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => key.startsWith(\"COMPOSER:SYNTHESIZER:\")));");
     expect(runner).toContain("const backupsAnswered = mainAnswerBook.answeredBy((key) => firstCheckerKeyOfBackup(key) !== null)");

@@ -644,7 +644,7 @@ describe("the runner's wiring (source pins)", () => {
     expect(code).toContain("const throughCallLane = (providerRef: string, provider: ProviderGateway): ProviderGateway =>");
     // R9: the sit-out book's gateway first, then the lane around it. Where places stay with the AI that filled them, the record lies between
     // the two, so an AI that sits out still hands back what it answered.
-    expect(code).toContain("const satOut = sitOut === null ? maker.provider : sitOut.gateway(maker.providerRef, maker.provider);\n      const sittingOut = !underRecord || places === null ? satOut\n        : replayedMaker(Object.freeze({ ...maker, provider: passingOn(places, maker.providerRef, () => cannotAsk(maker.providerRef), satOut) })).provider;\n      const laned = throughCallLane(maker.providerRef, sittingOut);");
+    expect(code).toContain("const satOut = sitOut === null ? maker.provider : sitOut.gateway(maker.providerRef, maker.provider);\n      const sittingOut = underRecord ? overItsRecord(maker, satOut) : satOut;\n      const laned = throughCallLane(maker.providerRef, sittingOut);");
     // The assigned book reads the configured makers (never the sit-out copies, which are already laned).
     const assigned = code.slice(code.indexOf("const assignedConfigured: ReadonlyMap<string, ConfiguredSeatMaker>"), code.indexOf("assignedSeats = buildAssignedRunSeatBook({"));
     expect(assigned).toContain("new Map([...configuredByProviderRef].map(([ref, maker]) => {\n          const provider = throughCallLane(ref, maker.provider);");
