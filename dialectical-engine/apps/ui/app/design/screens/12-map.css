@@ -68,6 +68,8 @@
 .mp-cTop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-height:20px}
 .mp-cFoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
 .mp-cWords{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
+/* a trust word longer than the card ("Sure, for the case it names" in some languages) takes two lines inside its own frame */
+.mp-cWords > .tw{white-space:normal;overflow-wrap:anywhere;text-align:start}
 /* an open question is open ground (.card.dash): under the hand it fills, and once picked it is solid */
 .card.mp-open{transition:transform .45s var(--spring),box-shadow .3s var(--ease),border-color .2s var(--ease),background-color .25s var(--ease)}
 .card.mp-open:is(:hover,:focus-within,.is-hot),.card.mp-open.on{background-color:var(--surface)}
