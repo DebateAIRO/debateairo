@@ -313,10 +313,11 @@ whose answer form now says the rules code holds their reply to (`37e0b364cbd5d18
 register version as any release that moves a seal does; a debate started on the older version finishes on the older release.
 
 **Stage 2 of the end game moves the engine seal again.** A register version for this code carries `engineContractHash`
-`de91e3b3acb225780cc13ab999c7c32d19a443d93e4ddfb5f44a32c09b005699` (was
-`64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e` in stage 1, and
-`28d0b1cbd6a83ede052ea3de874f9a9714379e97cfaa3e98167476a3031798bd` in stage 2 before the last two): 45 instructions of
-stage 2 are sealed after the 169 before them, 214 in all. The settings of this upload must be made from the sealed code:
+`446db6ac43408c843fabb7a2b91088bd56a9bee329032eab64a5a50118b043d2` (was
+`64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e` in stage 1,
+`28d0b1cbd6a83ede052ea3de874f9a9714379e97cfaa3e98167476a3031798bd` in stage 2 before the last six, and
+`de91e3b3acb225780cc13ab999c7c32d19a443d93e4ddfb5f44a32c09b005699` before the last four): 49 instructions of
+stage 2 are sealed after the 169 before them, 218 in all. The settings of this upload must be made from the sealed code:
 a runner with settings from older code refuses to start (`ENGINE_CONTRACT_HASH_MISMATCH`).
 
 There is no `debateShapePolicy` row: leave out `--debate-shape`, so the shape stays off. Any other added or
@@ -5402,7 +5403,8 @@ The points, each to be done first but for the exceptions above:
   `migrations` folder has `0302_public_open_point_dig.sql` (or that step under a later number). A commit without it:
   nothing to do here.
   - *Its seal goes up in the same upload.* The seal is one fingerprint over the instructions the AIs are sent. Stage 2
-    adds 45 instructions to it, so 214 are sealed in all. The last two are for what a thorough debate leaves open.
+    adds 49 instructions to it, so 218 are sealed in all. Two of them are for what a thorough debate leaves open. The
+    last four are for a dig that proves an item of a path wrong: the AI may say why the item goes, and what replaces it.
     `tests/unit/engine-contract-hash.test.ts` holds the seal: it is red when any sealed text, name or order changes. Run
     it on the commit that is uploaded. Red: do not upload, ask. The settings of this upload are made from the same
     sealed code ("Stage 2 of the end game moves the engine seal again", above).
