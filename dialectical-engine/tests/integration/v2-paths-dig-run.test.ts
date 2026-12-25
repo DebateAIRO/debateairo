@@ -859,6 +859,45 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect((await finds()).size).toBe(0);
   }, 2_400_000);
 
+  it("a marked dig on an open point of a path that settles it by confirming what the path already says: the path stays as it was, the answer is written again by one writing and one check, and the point is on its list no more; a second copy buys nothing", async () => {
+    // Every review disputes, so that the path has an open point whatever the run's own words are.
+    const disputing = (request: GateRequest, chat: string): GateOverride | null => (request.kind !== "REVIEW" ? null
+      : { content: withRequestDerivedBearings(reviewArtifact("dispute", ["Nobody measured it."], { support: 0.6, attack: 0.6 }), chat) });
+    const parentId = (await parentOf("v2-dig-confirm-parent", { before: (request, chat) => answerAs("The quay plan")(request) ?? runs.settling(request, chat) ?? disputing(request, chat) })).debate.runId;
+    const first = [(await results().readEndGame(parentId, "first"))!, (await results().readNotebook(parentId, "first"))!] as const;
+    const point = first[1].entries.find((one) => one.path_id === "b2" && first[0].open.some((item) => item.dig?.ref === one.ref));
+    expect(point, "an open point of the path").toBeDefined();
+    const SETTLES = "The path had it right.";
+    const confirming = (settled: string) => (request: GateRequest, chat: string): GateOverride | null => {
+      if (request.kind !== "PATH_REWRITE_WRITER") return null;
+      const path = JSON.parse(materialOf(request).fields.find((field) => field.name === "path")!.content) as { line: string; summary?: string; fate: string };
+      return { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_REWRITE_WRITER", chat, "en")) as object, line: path.line, summary: path.summary ?? path.line, fate: path.fate, settled, still_open: null }) };
+    };
+    const digOn = (label: string, settled: string) => runOnFive(label, { plan: "plus", count: 2, set: digSet, dig: { parentRunId: parentId, positionRef: "b2" }, purposeLines: runs.RESULT_LINES,
+      askContract: { ...MARKED, dig_end_game: { version: "first", ref: point!.ref } }, before: (request, chat) => answerAs("After the confirming dig")(request) ?? confirming(settled)(request, chat) });
+    const listed = async () => (await servedAnswer(parentId)).end_game as EndGame;
+
+    // One that settled nothing stops there: no call, no version, the point as open as it was.
+    const idle = (await digOn("v2-dig-confirm-idle", "")).debate.runId;
+    expect([await keysOf(idle), await versionsOf(parentId)]).toEqual([[], []]);
+    expect(await listed()).toEqual(first[0]);
+
+    const digId = (await digOn("v2-dig-confirm", SETTLES)).debate.runId;
+    expect(await keysOf(digId)).toEqual(UPDATE_KEYS);
+    const [version, ...others] = await versionsOf(parentId);
+    expect([version!.outcome, version!.trigger_run_id.toLowerCase(), others]).toEqual(["READY", digId.toLowerCase(), []]);
+    const after = (await results().readNotebook(parentId, version!.update_id))!;
+    // The path settles what it settled, and the point it was started from is open nowhere.
+    const settledOn = (book: Notebook) => book.entries.filter((one) => one.path_id === "b2" && one.kind === "SETTLED").map((one) => one.text);
+    expect(settledOn(after)).toEqual(settledOn(first[1]));
+    expect(after.entries.filter((one) => one.text === point!.text && one.status !== "ARGUED")).toEqual([]);
+    expect(JSON.stringify((await listed()).open)).not.toContain(point!.text);
+    const gates = await harness.startGates({}, { unbilled: [] }, answerAs("Never asked"));
+    const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY, pathRewrite: true });
+    expect(await advanceTree(composed.treeSweep!.tree, digId)).toBe("ANSWER_UPDATED");
+    expect([gates.requests.filter((request) => request.kind !== "PROBE"), await keysOf(digId), (await versionsOf(parentId)).length]).toEqual([[], UPDATE_KEYS, 1]);
+  }, 2_400_000);
+
   // Stage 2, Task 36 (Ruling 132): the case of answer 4, a disagreement dug and settled that stood in the list again.
   it("an open point of the answer that belongs to no path of the debate, dug: it leaves the list once the dig settled it, stays in the notebook as argued, and no later dig brings it back", async () => {
     const differing = (request: GateRequest, chat: string): GateOverride | null => {

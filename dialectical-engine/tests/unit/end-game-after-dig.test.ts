@@ -647,6 +647,50 @@ describe("the open point a dig was started from", () => {
     expect(await on(SETTLES, "", [])).toEqual([true, "OPEN"]);
     expect(await on(SETTLES, "", ["N999"])).toEqual([true, "OPEN"]);
   });
+
+  /* A dig that settled the point by confirming what its path says: the path did not change, and its person still sees the point closed. */
+  describe("dug on a path that says after it what it said before", () => {
+    const REWRITE = "88888888-8888-4888-8888-888888888888";
+    const QUAY = "Is the quay deep enough?";
+    const book: Notebook = NotebookSchema.parse({ ...BOOK, entries: [...BOOK.entries, entry("N6", "GAP", "OPEN", QUAY, { path_id: "b1", path: "The timetable" })] });
+    const OWN_PATHS: readonly DossierPath[] = PATHS.map(({ added: _added, ...path }) => path);
+    const row = { source: "PATH_REWRITE", entry_id: REWRITE, rewrite_id: REWRITE, run_id: DIG, parent_run_id: ROOT, position_ref: "b1", state: "READY", held: false, hidden: false };
+    /** The dig's rewrite of b1 in the very words it had. `settled`: what its rewrite says it settled, as its check left it. `below`: it dug a dig's path, not one of the debate's. */
+    const confirmed = (settled: string | null, over: Parameters<typeof treeOf>[0] & Readonly<{ below?: true; dug?: string | null }> = {}) => {
+      const reply = written({ entries: ["N1", "N3", "N4", "N5", "N7"].map((name) => ({ entry: name, used: true, why: null })),
+        parts: [{ heading: null, lines: [{ text: "Boats: 4 an hour", state: "settled", other: null, why: null, rests_on: ["N7"] },
+          { text: "Buses: 6 an hour", state: "settled", other: null, why: null, rests_on: ["N3"] }] }] });
+      const dug = over.dug === null ? null : { path_id: "b1", text: over.dug ?? QUAY };
+      const tree = treeOf({ paths: OWN_PATHS, basis: basisOf({ notebook: book }), script: says((key) => (key === WRITE ? reply : undefined)), ...over,
+        over: { ownRewriteOf: async () => ({ entry: row as never, text: NOW }), parentPathOf: async () => NOW as never, digOf: async () => ({ parentRunId: ROOT, positionRef: "b1", level: 1, free: over.free === true, question: treeInput().question, picks: [] }) as never,
+          dugEntryOf: async () => (dug === null ? null : { ...dug, settled }),
+          digFindsOf: async () => new Map([["b1", { runId: DIG, settles: PathSettlesSchema.parse({ items: [{ item: "Boats: 4 an hour", rests_on: [], disputed: false, other: null }], not_taken: [], nothing_settled: null }), settled, packs: [], dug, privateDigs: [DIG] }]]) } });
+      Object.assign(tree.settings.ports.tree, { readLine: async () => [row], readClimbNext: async (run: string) => (over.below === true && run === ROOT ? { root_run_id: EARLIER, parent_run_id: EARLIER, position_ref: "b1" } : null) });
+      return tree;
+    };
+    const stillListed = (tree: ReturnType<typeof treeOf>): boolean => JSON.stringify(tree.parts[0]!.endGame.open).includes(QUAY);
+
+    it("the answer is written again, by one writing and one check and no level above; the point is on its list no more; a resumed run asks nobody again", async () => {
+      for (const free of [false, true]) {
+        const tree = confirmed("The quay is five metres deep.", { free });
+        expect(await tree.run()).toBe("ANSWER_UPDATED");
+        expect(tree.keys()).toEqual([WRITE, CHECK]);
+        expect(tree.recorded).toMatchObject([{ outcome: "READY", triggerKind: "PATH_REWRITE", triggerId: REWRITE }]);
+        expect(stillListed(tree)).toBe(false);
+        expect(tree.parts[0]!.notebook.entries.filter((one) => one.text === QUAY && one.status === "OPEN")).toEqual([]);
+        expect(await tree.run()).toBe("ANSWER_UPDATED");
+        expect([tree.keys().length, tree.recorded.length]).toEqual([2, 1]);
+      }
+    });
+
+    it("nothing settled, or refused by its check, or started from no open point, or on a path below a dig: it stops there, with no call and no version", async () => {
+      for (const tree of [confirmed(null), confirmed("  "), confirmed("The quay is five metres deep.", { dug: null }), confirmed("The quay is five metres deep.", { below: true })]) {
+        expect(await tree.run()).toBe("STOPPED");
+        expect([tree.keys(), tree.recorded]).toEqual([[], []]);
+        expect(tree.logged.some((said) => said.includes("PATH_CLIMB_NOT_CHANGED"))).toBe(true);
+      }
+    });
+  });
 });
 
 describe("the notebook a dig's version is written from, once the digs' finds are read", () => {

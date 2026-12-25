@@ -11,6 +11,7 @@ import {
   type HeldCopyDigForRunner, type HeldCopyLineEntry
 } from "../../../packages/db/src/held-copy.js";
 import type { CopyDigFacts } from "./empty-dig.js";
+import { settlesOpenPoint } from "./end-game-after-dig.js";
 import type { InvestigationCloseInput } from "./investigation-close.js";
 import type { DossierDig, DossierSource } from "./investigation-dossier.js";
 import { DIG_RESULT_RETRY, climbFrom, writePublicDigLevel, type MainAnswerContent, type TreeUpdatePorts, type TreeUpdateSettings } from "./path-climb.js";
@@ -20,7 +21,7 @@ import { digPathsForStore, postgresPathRewriteSources, storedDigPathsOf, storedR
 import { releaseRunPassages } from "./passage-record.js";
 import type { PublicTreeRunnerSettings } from "./public-contribution.js";
 import { readPublicDigChecked, readPublicDigSources } from "./public-dig-sources.js";
-import { noOwnPages, publicEndGameBasisOf, publicItemsBeforeOf, sealedPartsOf, settlesMemberOf, versionPartsOf, type StoredPathRewriteText, type VersionFound } from "./public-end-game.js";
+import { noOwnPages, ownFindingsOf, publicEndGameBasisOf, publicItemsBeforeOf, publicPointDugOf, sealedPartsOf, settlesMemberOf, versionPartsOf, type StoredPathRewriteText, type VersionFound } from "./public-end-game.js";
 import {
   addedCardPathOf, dossierFromMaterial, extractsOfPath, pageAnswerOf, pointsOfPath, publicEndGameInputOf, publicLanguageOf, publicPathOf, rootPathOf, segmentsOf, textOfContent,
   withReadingLevel, type NewerTexts, type RowText
@@ -197,6 +198,7 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
     const segments = segmentsOf(await withRunContentLease(pool, [row.run_id], () => decryptContentForRun<unknown>(pool, row.run_id, HELD_COPY_ANSWER_CARRIER, row.update_id, row.content, null)));
     return segments === null ? null : Object.freeze({ key: row.update_id, version: row.answer_seq, segments, parts: () => versionPartsOf(pool, row.run_id, row.update_id) });
   };
+  const endGameBasisOf = async () => publicEndGameBasisOf({ material: await material(), hasEndGame: async () => new PostgresPathResultsRepository(pool).readHasEndGame((await theDig()).root_run_id), newest: newestVersion });
   /** The newest finished text of each path on the copy's line under one debate (every debate when none is named), by its reference. */
   const newestOnCopy = async (parentRunId: string | null): Promise<NewerTexts> => {
     const newest = new Map<string, RowText & Readonly<{ written_at: string }>>();
@@ -424,12 +426,20 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
     // Its structure and its notebook, under the same key and with the same run.
     sealEndGameParts: async (_rootRunId, updateId, parts) => sealedPartsOf(updateId, parts, (carrier, id, content) => sealUnder(carrier, id, content, "MAIN_ANSWER_ENCRYPTION_REQUIRED")),
     pagesOf: noOwnPages,
+    settlesDugPoint: async (content) => {
+      const dig = await theDig();
+      const stored = await inputOf(digRunId);
+      const again = stored === null || !same(dig.parent_run_id, dig.root_run_id) ? null : await endGameBasisOf();
+      if (again === null) return false;
+      return settlesOpenPoint(publicPointDugOf(await material(), again.basis, { rootPath: dig.position_ref, onRoot: true, picks: (await picks.read(digRunId))?.picks ?? [] },
+        ownFindingsOf(content, stored!.digPaths).result?.settled ?? null));
+    },
     answerInputOf: async (rootRunId, earlier): Promise<InvestigationCloseInput | null> => {
       const page = await material();
       const dig = await theDig();
       const ask = await runs.readStoredAsk(digRunId);
       if (ask === null) return null;
-      const again = await publicEndGameBasisOf({ material: page, hasEndGame: () => new PostgresPathResultsRepository(pool).readHasEndGame(dig.root_run_id), newest: newestVersion });
+      const again = await endGameBasisOf();
       if (again !== null) {
         const line = ((await copyLine()) ?? []).filter((entry) => finished(entry.state) && entry.recorded_at !== null);
         const rows = (await Promise.all(line.filter((entry) => same(entry.parent_run_id, rootRunId)).map(async (entry) => ({ entry, text: await openRow(entry) }))))

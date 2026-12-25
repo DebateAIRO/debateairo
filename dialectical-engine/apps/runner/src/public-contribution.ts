@@ -21,6 +21,7 @@ import { PATH_REWRITE_POLICY } from "@debateai/register";
 import { notCheckedCodeOf, publicReportCallSiteKey, type StoryRoleMaker, type StoryWriteInput } from "@debateai/story";
 import type { ProviderTargetPrice } from "@debateai/budget";
 import { MAIN_ANSWER_PAGE_REVIEWED } from "./dig-retry.js";
+import { settlesOpenPoint } from "./end-game-after-dig.js";
 import { itemsOfAVersion } from "./end-game-checks.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { closeInvestigation, investigationReportSubjectOf, type InvestigationCloseSettings, type InvestigationReportContent } from "./investigation-close.js";
@@ -813,18 +814,35 @@ export async function endTurnsLeftOpen(settings: PublicTreeRunnerSettings, paren
   }
 }
 
+/**
+ * Whether an allowed dig that left its path as it was settled the open point of the page's answer it was started from: the answer alone is then written again
+ * (`ClimbStart.lastStepOnly`). The row itself keeps saying that nothing changed, which its digger is told. Read by ports of its own: nothing is written on this read.
+ */
+async function settledItsPoint(settings: PublicTreeRunnerSettings, digRunId: string, contribution: PublicContributionRead): Promise<boolean> {
+  if (contribution.parent_run_id.toLowerCase() !== contribution.root_run_id.toLowerCase()) return false;
+  try {
+    return settlesOpenPoint((await treeSettingsOf(settings, digRunId).ports.answerInputOf(contribution.root_run_id, null))?.point);
+  } catch (error) {
+    // Staff changed the page since: nothing is written from the dig's copy of it.
+    if (codeOf(error) === MAIN_ANSWER_PAGE_REVIEWED) return false;
+    throw error;
+  }
+}
+
 /** The climb of an allowed contribution from its own (newest) row; LEFT when it stopped for the sweep. */
 async function climbFromOwn(settings: PublicTreeRunnerSettings, digRunId: string, contribution: PublicContributionRead, lease: StepLease): Promise<TreeAdvance | "NOTHING"> {
   const publicTree = new PostgresPublicTreeRunnerRepository(settings.pool);
   const own = ownTurnOf((await publicTree.readLine(contribution.parent_run_id)) ?? [], digRunId);
-  if (own === null || own.entry_id === null || own.changed !== true || contribution.position_ref === null) return "NOTHING";
+  if (own === null || own.entry_id === null || own.changed === null || contribution.position_ref === null) return "NOTHING";
+  const lastStepOnly = !own.changed;
+  if (lastStepOnly && (own.content === null || !await settledItsPoint(settings, digRunId, contribution))) return "NOTHING";
   if (own.content === null && contribution.parent_run_id.toLowerCase() !== contribution.root_run_id.toLowerCase()) {
     // Staff closed the dig's own row (0150), and the paths above it could only be written from its old copy of the page: nothing is.
     settings.log("PUBLIC_DIG_PAGE_REVIEWED", { runId: digRunId });
     return await endOpenLevels(settings, digRunId, contribution) ? "NOTHING" : "LEFT";
   }
   return climbFrom(treeSettingsOf(settings, digRunId), { digRunId, debateRunId: contribution.parent_run_id, positionRef: contribution.position_ref,
-    cause: Object.freeze({ kind: "PATH_UPDATE" as const, id: own.entry_id }), step: 1 }, lease);
+    cause: Object.freeze({ kind: "PATH_UPDATE" as const, id: own.entry_id }), step: 1, ...(lastStepOnly ? { lastStepOnly } : {}) }, lease);
 }
 
 /** The climb of an allowed contribution, and its end's mark. */

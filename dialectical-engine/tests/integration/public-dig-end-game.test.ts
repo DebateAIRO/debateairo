@@ -10,7 +10,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
+import { CostEnvelopeGuard, PostgresModelSpendStore, estimateDigUpdatesMicros } from "@debateai/budget";
 import {
   NotebookSchema, PublicDebateSchema, StoryBodySchema, endGamePlainTexts, publicAddedPathRefOf, publicAdvicePieceOf, publicBranchesOf, type EndGame, type Notebook, type PageEndGame, type PublicDebate, type PublicMaterial
 } from "@debateai/contract";
@@ -321,6 +321,8 @@ type Script = { title: string; line?: string;
   fate?: "HELD_UP" | "PARTLY_HELD" | "FELL";
   /** The one check refuses the dig's own rewrite. */
   refuseOwn?: boolean;
+  /** The part of a dig's own rewrite its checker objects to, round after round. */
+  objectsTo?: string;
   /** The one check gives nothing usable while this says so. */
   noDigCheck?: () => boolean; checkEndGame?: boolean; checkOwn?: boolean; checkLevel?: boolean; result?: Readonly<Record<string, unknown>>;
   /** The text of an ordinary update. */
@@ -361,6 +363,7 @@ function world(script: Script) {
     }
     if (contract === "answer-update-check.v1" && script.checkEndGame === false) return "not json";
     if (contract === OWN_CHECK && script.checkOwn === false) return "not json";
+    if (script.objectsTo !== undefined && contract.startsWith("path-rewrite.checker.")) return JSON.stringify({ satisfied: false, problem: "Nothing of the dig shows it.", part: script.objectsTo });
     if (contract === LEVEL_CHECK && script.checkLevel === false) return "not json";
     if (contract.includes("check") || isChecker(packet)) return SATISFIED;
     if (contract.startsWith("answer-update.")) return JSON.stringify({ segments: [{ text: script.ordinary ?? "An ordinary newer answer.", rests_on: [] }], moved: "The dig weighed the winter.", settled: "", still_open: null });
@@ -1038,6 +1041,12 @@ describe("whose finding goes where", () => {
 
 /* ----------------------------------------------------------------- the author's own dig from an open point of a published debate (stage 2, Task 31b) */
 
+/** An open point of the page's one path beside one of no path, and a dig on the first that settles it by confirming what the path says, in its very words. */
+const CRUST = "How dark may the crust be?";
+const CRUSTED = { game: publicEndGame({ open: [{ text: CRUST, mark: "STILL_OPEN", would_change: null, dig: { ref: "N4", path_id: "b1" as never } }, { text: "Nobody checked the salt.", mark: "NOT_CHECKED", would_change: null }] }),
+  more: [entry("N4", { kind: "GAP", status: "OPEN", path_id: "b1", path: "The dough", text: CRUST }), entry("N5", { kind: "GAP", status: "NOT_ARGUED", text: "Nobody checked the salt." })] } as const;
+const confirming = (title: string, over: Partial<Script> = {}): World => world({ title, line: PATH_LINE, fate: "HELD_UP", settles: "As dark as the path says it.", replySettles: "", ...over });
+
 describe("a private dig from an open point of one's own published debate runs to its end, and stays the owner's", () => {
   const [HONEY, RUM] = ["Honey: 5 g", "Rum: 9 g"] as const;
 
@@ -1100,7 +1109,7 @@ describe("a private dig from an open point of one's own published debate runs to
 
   // Stage 2, Task 36 (Ruling 132).
   describe("the point a dig on the page settled is on the page's list no more", () => {
-    const [YOLKS, SALT, CRUST] = ["The yolk count is still argued.", "Nobody checked the salt.", "How dark may the crust be?"] as const;
+    const [YOLKS, SALT] = ["The yolk count is still argued.", "Nobody checked the salt."] as const;
     const SETTLES = "Fourteen yolks hold a kilo of flour.";
     const gaps = [entry("N4", { kind: "GAP", status: "OPEN", text: YOLKS }), entry("N5", { kind: "GAP", status: "NOT_ARGUED", text: SALT })];
     const listedOn = async (debate: Debate): Promise<readonly string[]> => ((await page(debate)).end_game as EndGame).open.filter((item) => item.mark !== "SETTLED_LEFT_OUT").map((item) => item.text);
@@ -1122,12 +1131,45 @@ describe("a private dig from an open point of one's own published debate runs to
       expect(JSON.stringify([material, by.sent, next.sent])).not.toContain(PRIVATE_POINT);
     }, 300_000);
 
+    /** A page that lists an open point of its one path beside one of no path. */
+    const crusted = (): Promise<Debate> => published(CRUSTED);
     it("a point of one of the debate's paths: the dig lands on that path, and closes it the same way", async () => {
-      const debate = await published({ game: publicEndGame({ open: [{ text: CRUST, mark: "STILL_OPEN", would_change: null, dig: { ref: "N4", path_id: "b1" as never } }, { text: SALT, mark: "NOT_CHECKED", would_change: null }] }),
-        more: [entry("N4", { kind: "GAP", status: "OPEN", path_id: "b1", path: "The dough", text: CRUST }), entry("N5", { kind: "GAP", status: "NOT_ARGUED", text: SALT })] });
+      const debate = await crusted();
       const { material } = await visitorDig(debate, settling("The dark loaf"), { pagePoint: CRUST, marked: true });
       expect(material.open_point).toEqual({ text: CRUST, path_id: debate.position });
       expect((await page(debate)).end_game).toMatchObject({ title: "The dark loaf" });
+      expect(await listedOn(debate)).toEqual([SALT]);
+    }, 300_000);
+
+    it.each([["a paid plan", false], ["Free", true]] as const)("settled by confirming what its path already says, on %s: the path stays as it was, the answer is written again by the calls any dig makes, inside what was told before it, and the point is closed; a later pass buys nothing", async (_plan, free) => {
+      const debate = await crusted();
+      const by = confirming("The confirmed loaf");
+      const { run } = await visitorDig(debate, by, { pagePoint: CRUST, marked: true, free });
+      expect(await rowsOf("SELECT outcome, changed FROM identity.path_update WHERE run_id=$1", [run])).toEqual([{ outcome: "READY", changed: false }]);
+      expect((await page(debate)).end_game).toMatchObject({ title: "The confirmed loaf" });
+      expect(await listedOn(debate)).toEqual([SALT]);
+      expect((await results().readNotebook(debate.root, (await versionBy(debate, run)).update_id))!.entries.find((one) => one.text === CRUST)).toMatchObject({ ref: "N4", status: "ARGUED" });
+      expect(by.answerCalls()).toEqual([WRITE, CHECK]);
+      expect(await callsOf(run, "ANSWER_UPDATE")).toBe(2);
+      const spent = async () => await spentOf(run, "ANSWER_UPDATE") + await spentOf(run, "PATH_REWRITE") + await spentOf(run, "PATH_CLIMB");
+      const took = await spent();
+      expect(took).toBeLessThanOrEqual(estimateDigUpdatesMicros({ level: 1, free }, { readerOne: PRICE, topReaders: PRICE }));
+      const bought = by.sent.length;
+      await sweeps(by);
+      await advancePublicDig(by.composed.publicTree, run);
+      expect([by.sent.length, await spent(), (await versionsOf(debate)).length]).toEqual([bought, took, 1]);
+    }, 300_000);
+
+    it.each([["settles nothing", { settles: undefined as never }], ["has what it says it settled refused by its check", { objectsTo: "settled" }]] as const)("a dig on it that changes nothing and %s: no answer is written, the point stays open, and somebody else settles it", async (_what, over) => {
+      const debate = await crusted();
+      const by = confirming("Never written", over);
+      const { run } = await visitorDig(debate, by, { pagePoint: CRUST, marked: true });
+      expect((await rowsOf<{ changed: boolean }>("SELECT changed FROM identity.path_update WHERE run_id=$1", [run])).map((row) => row.changed)).toEqual([false]);
+      expect([by.answerCalls(), await versionsOf(debate)]).toEqual([[], []]);
+      expect((await page(debate)).end_game).toMatchObject({ title: GAME.title });
+      expect(await listedOn(debate)).toEqual([CRUST, SALT]);
+      await visitorDig(debate, confirming("The later loaf"), { pagePoint: CRUST, marked: true });
+      expect((await page(debate)).end_game).toMatchObject({ title: "The later loaf" });
       expect(await listedOn(debate)).toEqual([SALT]);
     }, 300_000);
 
@@ -4623,6 +4665,30 @@ describe("a dig on a person's private copy writes the copy's whole answer again"
     const [endGame, notebook] = [(await results().readEndGame(run, row!.update_id))!, (await results().readNotebook(run, row!.update_id))!];
     expect(notebook.entries.find((one) => one.ref === "N4")).toMatchObject({ status: "OPEN" });
     expect(JSON.stringify(endGame)).not.toContain('"changed"');
+  }, 600_000);
+
+  it("the copy: a dig that settles an open point by confirming what its path already says closes it there, by the calls any dig makes; another pass buys nothing; one that settles nothing writes no answer", async () => {
+    const [debate, bo, ana] = [await published(CRUSTED), await account(), await account()];
+    const before = JSON.stringify(await page(debate));
+    const by = confirming("My confirmed loaf");
+    const { run, material } = await copyDig(bo, debate, by, { point: CRUST, marked: true });
+    expect(material.open_point).toEqual({ text: CRUST, path_id: debate.position });
+    const [row, ...others] = await answerOf(run);
+    expect([row!.outcome, others]).toEqual(["READY", []]);
+    expect((await copyShown(bo, debate))!.end_game).toMatchObject({ title: "My confirmed loaf" });
+    expect(openOf(await copyShown(bo, debate)).map((item) => item.text)).toEqual([SALT]);
+    expect((await results().readNotebook(run, row!.update_id))!.entries.find((one) => one.text === CRUST)).toMatchObject({ ref: "N4", status: "ARGUED" });
+    expect([by.answerCalls(), await callsOf(run, "ANSWER_UPDATE")]).toEqual([[WRITE, CHECK], 2]);
+    const bought = by.sent.length;
+    await advanceHeldDig(by.composed.publicTree, run);
+    await sweepHeldCopies({ ...by.composed.publicTree, staleMs: 0 });
+    expect([by.sent.length, (await answerOf(run)).length, (await endsOf(run)).map((end) => end.outcome)]).toEqual([bought, 1, ["WRITTEN"]]);
+
+    const nothing = confirming("Never written", { settles: undefined as never });
+    const { run: idle } = await copyDig(ana, debate, nothing, { point: CRUST, marked: true });
+    expect([nothing.answerCalls(), await answerOf(idle), (await endsOf(idle)).map((end) => end.outcome)]).toEqual([[], [], ["WRITTEN"]]);
+    expect(openOf(await copyShown(ana, debate)).map((item) => item.text)).toEqual([CRUST, SALT]);
+    expect(JSON.stringify(await page(debate))).toBe(before);
   }, 600_000);
 
   const againOf = (who: StoryEncryptedOwner, debate: Debate, run: string) => asOwner(who, () => privateCopyRetry(ports(), { ownerRef: who.ownerRef, publicationRef: debate.ref, runId: run, now: new Date() }));

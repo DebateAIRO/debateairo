@@ -181,6 +181,11 @@ export type TreeUpdatePorts = Readonly<{
    * none, or has no finished rewrite. Absent: not the person's own debate (`InvestigationCloseInput.point` tells it there).
    */
   dugEntryOf?: (digRunId: string) => Promise<Readonly<{ path_id: string | null; text: string; settled: string | null }> | null>;
+  /**
+   * A private copy's lane alone: whether the dig's own rewrite, as it is stored, settled the open point of the answer it was started from. Its row then counts
+   * as changed, whatever its words did: the copy's store takes a version of the answer from such a row only (0256). Absent: the words alone decide.
+   */
+  settlesDugPoint?: (content: PathRewriteContent) => Promise<boolean>;
   /** The person's own debate, whose answer marks the lines their own dig changed (./end-game-changes.ts). Absent: a public page's lane, a held copy. */
   ownAnswer?: true;
   /**
@@ -340,6 +345,11 @@ export type ClimbStart = Readonly<{
   cause: Readonly<{ kind: "PATH_REWRITE" | "PATH_UPDATE"; id: string }>;
   /** The next level's step (1 above a dig's own rewrite). */
   step: number;
+  /**
+   * The path says what it said before, and the dig settled the open point of the answer it was started from: the answer alone is written again, so that its
+   * person sees the point closed. No level above is written, for nothing below it moved: where there is one, the climb stops.
+   */
+  lastStepOnly?: true;
 }>;
 
 /**
@@ -425,11 +435,10 @@ async function advanceFrom(settings: TreeUpdateSettings, digRunId: string, entry
     cause: Object.freeze({ kind: "PATH_REWRITE" as const, id: rewriteId }), step: 1 });
   const changed = await rewriteChanged(settings, entry, text, lease);
   if (changed === null) return "LEFT";
-  if (!changed) {
-    safeLog(settings)("PATH_CLIMB_NOT_CHANGED", { runId: digRunId, level: 0 });
-    return "STOPPED";
-  }
-  return climbFrom(settings, start, lease);
+  if (changed) return climbFrom(settings, start, lease);
+  if (((await settings.ports.dugEntryOf?.(digRunId))?.settled ?? "").trim() !== "") return climbFrom(settings, { ...start, lastStepOnly: true }, lease);
+  safeLog(settings)("PATH_CLIMB_NOT_CHANGED", { runId: digRunId, level: 0 });
+  return "STOPPED";
 }
 
 /**
@@ -454,8 +463,8 @@ async function rewriteChanged(settings: TreeUpdateSettings, entry: PathRewriteEn
 }
 
 /**
- * From a path that really changed: each level above, then the main answer. `start.digRunId` pays, whoever that is; nothing here looks at who
- * asked the first debate. Throws only when the store itself fails; `advanceTree` and the PUBLIC lane's caller catch it.
+ * From a path that really changed: each level above, then the main answer (`lastStepOnly`: the main answer alone). `start.digRunId` pays,
+ * whoever that is; nothing here looks at who asked the first debate. Throws only when the store itself fails; `advanceTree` and the PUBLIC lane's caller catch it.
  */
 export async function climbFrom(settings: TreeUpdateSettings, start: ClimbStart, lease: StepLease = BARE_STEP): Promise<TreeAdvance> {
   const log = safeLog(settings);
@@ -483,6 +492,10 @@ export async function climbFrom(settings: TreeUpdateSettings, start: ClimbStart,
       }
       // The debate hangs under the main question: no path above it to rewrite.
       log("PATH_CLIMB_UNDER_THE_QUESTION", { runId: start.digRunId, step });
+      return "STOPPED";
+    }
+    if (start.lastStepOnly === true) {
+      log("PATH_CLIMB_NOT_CHANGED", { runId: start.digRunId, level: step - 1 });
       return "STOPPED";
     }
     const written: { updateId: string | null } = { updateId: null };
@@ -924,7 +937,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       whatChanged: content.what_changed, writer, send, log: (event: string, detail: Record<string, unknown>) => log(event, { runId, step: level.step, ...detail }) }));
     return Object.freeze({
       updateId, basedOn: base, outcome: outcome.outcome, failureCode: null,
-      changed: levelReallyChanged(parent, after),
+      changed: levelReallyChanged(parent, after) || (own && await ports.settlesDugPoint?.(content) === true),
       fateBefore: parent.fate, fateAfter: body.fate,
       writerLineage: lineageRecord(served.writer.lineage),
       checkerLineage: served.checker === null ? null : lineageRecord(served.checker.lineage),

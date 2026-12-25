@@ -98,7 +98,9 @@ export type EndGameAfterDigInput = Readonly<{
   log: (event: string, detail: Record<string, unknown>) => void;
 }>;
 
-export type DugOpenPoint = Readonly<{ refs: readonly string[]; settled?: string | null }>;
+export type DugOpenPoint = Readonly<{ refs: readonly string[]; settled?: string | null; /** On a page or a copy: whether the answer this is written from still has it open. */ open?: boolean }>;
+/** Whether a dig settled the open point it was started from while the answer still has it open: that answer is written again, also when the path dug says what it said before. */
+export const settlesOpenPoint = (point: DugOpenPoint | null | undefined): boolean => point?.open === true && (point.settled ?? "").trim() !== "";
 
 type Written = Extract<EndGameWritten, { outcome: "WRITTEN" }>;
 export type EndGameAfterDig =

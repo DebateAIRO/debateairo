@@ -98,8 +98,9 @@ function openPointTextOf(material: Pick<PublicMaterial, "card" | "open_point" | 
 export function publicPointDugOf(material: Parameters<typeof openPointTextOf>[0], basis: Pick<EndGameBasis, "endGame" | "notebook">, own: Parameters<typeof openPointTextOf>[1], settled: string | null): DugOpenPoint | null {
   const text = openPointTextOf(material, own);
   if (text === null) return null;
-  const listed = basis.endGame === null || "corrected" in basis.endGame ? [] : basis.endGame.open.filter((item) => item.text.trim() === text.trim()).flatMap((item) => item.dig?.ref ?? []);
-  return Object.freeze({ refs: Object.freeze([...new Set([...listed, ...refsOfPoint(basis.notebook, { text })])]), settled });
+  const listed = basis.endGame === null || "corrected" in basis.endGame ? [] : basis.endGame.open.filter((item) => item.text.trim() === text.trim());
+  const refs = [...new Set([...listed.flatMap((item) => item.dig?.ref ?? []), ...refsOfPoint(basis.notebook, { text })])];
+  return Object.freeze({ refs: Object.freeze(refs), settled, open: listed.length > 0 || refs.length > 0 });
 }
 
 /** A finished text of a path, as a lane read it from the paths' line, with the items it settles. */
