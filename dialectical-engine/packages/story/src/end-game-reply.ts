@@ -11,8 +11,7 @@ import { markedLineOf, onOneLine, withoutMarks } from "./end-game-prompts.js";
  * words, but for the marks that mean nothing to them (L3, N4), which are told in the words they stand for.
  *
  * Every mend is named (`END_GAME_REPLY_REPAIRS`, packages/providers model-json.ts) and stored with the reply. A reply as asked passes
- * through untouched. What stays refused is what only the AI can give: a finding with no text or that nobody can tell from "I found nothing",
- * an answer without its texts.
+ * through untouched. What stays refused is what only the AI can give: the missing part of a finding, an answer without its texts.
  */
 
 export type ReplyRepairs = Set<ModelJsonRepair>;
@@ -21,13 +20,14 @@ const isRecord = (value: unknown): value is Json => typeof value === "object" &&
 /** Nothing said: no value, an empty text, or a text that only spells the form's own null. */
 const isBlank = (value: unknown): boolean => value === undefined || value === null
   || (typeof value === "string" && /^\s*(?:(?:null|none|nil|undefined|n\/a)\.?|[-–—]*)\s*$/iu.test(value));
+/** Whether a value holds a text that says something, at any depth. A number, a yes or a no is none. */
+const holdsText = (value: unknown): boolean => (typeof value === "string" ? !isBlank(value)
+  : typeof value === "object" && value !== null && Object.values(value).some(holdsText));
 
 /** `kept`: a list some of whose items were left out, and where each item kept stood in the reply, so a refusal names the reply's own place. */
 export type Tidied = Readonly<{ value: unknown; kept?: Readonly<{ member: string; at: readonly number[] }>;
   /** The places (dotted, in `value`) of the texts that were cut to their limit: no person reads half a text. */
-  cut?: ReadonlySet<string>;
-  /** The places (in `value`) of what is missing from a text that may be a finding and may be "I found nothing": the reply is sent back for them. */
-  unclear?: readonly (readonly (string | number)[])[] }>;
+  cut?: ReadonlySet<string> }>;
 
 /* ----------------------------------------------------------------- the marks */
 
@@ -334,7 +334,6 @@ function placesOf(said: Readonly<{ line: unknown; entry: unknown }>, shown: Show
 /** A writer-only text (the change asked for): missing, it is null; over the limit, it is cut. */
 function changeOf(value: unknown, repairs: ReplyRepairs): string | null {
   const text = textOf(value) ?? null;
-  if (text === null) repairs.add("FINDING_PART_MISSING");
   if (!isTooLong(text)) return text;
   repairs.add("FINDING_TEXT_CUT");
   return cutToLimit(text);
@@ -343,40 +342,35 @@ function changeOf(value: unknown, repairs: ReplyRepairs): string | null {
 const unasked = (reply: Json, names: readonly string[], repairs: ReplyRepairs): void => {
   if (Object.keys(reply).some((name) => !names.includes(name))) repairs.add("UNASKED_KEYS");
 };
+/** Whether a text stands under any name but these. */
+const saysBeside = (reply: Json, names: readonly string[]): boolean => Object.entries(reply).some(([name, value]) => !names.includes(name) && holdsText(value));
+/** Whether a finding's part of a reply says anything beyond a line and an entry: also where words that name neither stand in their place. */
+const saysFinding = (reply: Json, shown: ShownToAi): boolean => saysBeside(reply, ["line", "entry"])
+  || shown.lineOf(reply.line).how === "NOT_FOUND" || shown.entryOf(reply.entry).how === "NOT_FOUND";
 
 /**
- * FOUND, OR FOUND NOTHING? The form says "nothing" with nulls or an empty list, but the instruction also asks an AI that found nothing to say
- * so, and it may write that down where a finding goes, in any language. No word is read to tell the two apart, only what stands beside the
- * text: a finding brings its change, and an attacker its reason. A text with nothing of that:
- *
- *  - is "found nothing" when it is a remark: one short sentence with no number in it and nothing at all beside it;
- *  - is sent back otherwise, for what is missing: it may be a finding written into one member, which must not be lost, and must not be shown
- *    to a person as an open point while it may be the opposite ("Nothing is wrong here", with a line).
+ * FOUND, OR FOUND NOTHING? "Nothing" is the form's own: its nulls, or an empty list. An AI may also write it in words where a finding goes, and
+ * it may write a finding with a part missing or in the wrong place. Code never decides which of the two a text is, by its length, its language
+ * or the line beside it: a real finding would be lost in silence, or "nothing is wrong here" would stand on the page as an open point. So
+ * whatever is neither a whole finding nor nothing at all goes on as it came, the schema refuses it, and the AI is asked again.
  */
-const REMARK_MAX_CHARS = 200;
-const isRemark = (text: string): boolean => text.trim().length <= REMARK_MAX_CHARS && !/[\p{N}\n;:]|[.!?]["”»’)\]]*\s+\S|[。！？]["”»’)\]]*\S/u.test(text.trim());
 
 /**
- * An attacker's reply in its form. A finding with its reason and its change is one, wherever it is; with one of the two, it is one when it also
- * points at a line or an entry. `found` null is "nothing", unless a change is asked for or a reason names a place: that is a finding written
- * in the wrong member, and is sent back. `entry` is the entry it named where a line is meant, else null: the form has no such member, so
- * it is handed back beside the reply.
+ * An attacker's reply in its form: with its finding, its reason and its change it found something; with no text at all it found nothing (a line
+ * alone says nothing). `entry` is the entry it named where a line is meant, else null: the form has no such member, so it is handed back beside
+ * the reply.
  */
 export function tidyAttack(reply: unknown, shown: ShownToAi, repairs: ReplyRepairs): Tidied & Readonly<{ entry: string | null }> {
   const asItCame = { value: reply, entry: null };
   const found = isRecord(reply) ? textOf(reply.found) : undefined;
   if (!isRecord(reply) || found === undefined) return asItCame;
-  if (found === null && (!isBlank(reply.fix) || (!isBlank(reply.why) && !isBlank(reply.line)))) return asItCame;
-  unasked(reply, ["found", "why", "fix", "line"], repairs);
-  const nothing = (): ReturnType<typeof tidyAttack> => ({ value: { found: null, why: null, fix: null, line: null }, entry: null });
   if (found === null) {
-    if (!isBlank(reply.why) || !isBlank(reply.line)) repairs.add("NOTHING_FOUND_EXPLAINED");
-    return nothing();
+    if (saysFinding(reply, shown)) return asItCame;
+    unasked(reply, ["found", "why", "fix", "line"], repairs);
+    if (!isBlank(reply.line)) repairs.add("NOTHING_FOUND_AT_LINE");
+    return { value: { found: null, why: null, fix: null, line: null }, entry: null };
   }
-  if (isBlank(reply.why) && isBlank(reply.fix) && isBlank(reply.line) && isRemark(found)) {
-    repairs.add("NOTHING_FOUND_EXPLAINED");
-    return nothing();
-  }
+  unasked(reply, ["found", "why", "fix", "line"], repairs);
   const cut = new Set<string>();
   const told = (name: "found" | "why", text: string | null): string | null => {
     if (!isTooLong(text)) return text;
@@ -385,14 +379,10 @@ export function tidyAttack(reply: unknown, shown: ShownToAi, repairs: ReplyRepai
     return cutToLimit(text);
   };
   const why = textOf(reply.why) ?? null;
-  if (why === null) repairs.add("FINDING_PART_MISSING");
   if (holdsMark(found, shown) || holdsMark(why, shown)) repairs.add("MARK_IN_TEXT_TOLD");
   if (reply.line === undefined) repairs.add("LINE_NOT_FOUND");
   const { line, entry } = placesOf({ line: reply.line, entry: null }, shown, repairs);
-  const fix = changeOf(reply.fix, repairs);
-  const missing = [...(why === null ? [["why"]] : []), ...(fix === null ? [["fix"]] : [])];
-  return { value: { found: told("found", found), why: told("why", why), fix, line }, entry, cut,
-    ...(missing.length === 2 || (missing.length === 1 && line === null && entry === null) ? { unclear: missing } : {}) };
+  return { value: { found: told("found", found), why: told("why", why), fix: changeOf(reply.fix, repairs), line }, entry, cut };
 }
 
 /** The text of a gap: its own, or, where it has none under that name, the one text it holds under a name nobody asked for, or that it is. */
@@ -405,51 +395,34 @@ function gapTextOf(gap: unknown): string | null {
 }
 
 /**
- * A checker's reply in its form, by the same rule: a gap is one when it brings its change. Where nothing but remarks stand in the list, nothing
- * was found. One bad gap never costs the others: beside a gap that is one, a gap without its change stays when it points at a line or an entry,
- * and is left out when it does not. `forPerson`: only a person reads these findings, no writer after them, so nothing is left out, cut or taken
- * for "nothing": such a reply is sent back.
+ * A checker's reply in its form, by the same rule: a gap brings its change, and one that does not is sent back, alone or beside others. Only a
+ * gap that holds no text is left out, beside one that does. `forPerson`: only a person reads these findings, no writer after them, so nothing
+ * is left out or cut: such a reply is sent back.
  */
 export function tidyCheck(reply: unknown, shown: ShownToAi, repairs: ReplyRepairs, forPerson: boolean): Tidied {
-  if (!isRecord(reply) || !Array.isArray(reply.gaps)) return { value: reply };
+  if (!isRecord(reply) || !Array.isArray(reply.gaps) || (reply.gaps.length === 0 && saysBeside(reply, ["gaps"]))) return { value: reply };
   unasked(reply, ["gaps"], repairs);
-  // What each gap needed is noted only for those that stay.
-  const read = reply.gaps.map((gap: unknown, index) => {
-    const notes: ReplyRepairs = new Set();
-    const text = gapTextOf(gap);
-    if (text === null) return { gap, index, text, isClear: false, isPlaced: false, remark: false, notes, places: null, change: null };
-    const members: Json = isRecord(gap) ? gap : {};
-    unasked(members, ["gap", "entry", "line", "change"], notes);
-    if (members.line === undefined) notes.add("LINE_NOT_FOUND");
-    if (members.entry === undefined) notes.add("ENTRY_NOT_FOUND");
-    const places = placesOf({ line: members.line, entry: members.entry }, shown, notes);
-    const change = changeOf(members.change, notes);
-    const remark = isBlank(members.change) && isBlank(members.line) && isBlank(members.entry) && isRemark(text);
-    return { gap, index, text, isClear: change !== null, isPlaced: places.line !== null || places.entry !== null, remark, notes, places, change };
-  });
-  if (!forPerson && read.length > 0 && read.every(({ remark }) => remark)) {
-    repairs.add("NOTHING_FOUND_EXPLAINED");
-    return { value: { gaps: [] } };
-  }
-  const someClear = read.some(({ isClear }) => isClear);
-  const kept = read.filter(({ isClear, isPlaced }) => !someClear || forPerson || isClear || isPlaced);
-  if (kept.length < read.length) repairs.add("FINDING_LEFT_OUT");
+  const all = reply.gaps.map((gap: unknown, index) => ({ gap, index, says: isRecord(gap) ? saysFinding(gap, shown) : holdsText(gap) }));
+  const kept = all.filter(({ says }) => says || forPerson || !all.some((one) => one.says));
+  if (kept.length < all.length) repairs.add("FINDING_LEFT_OUT");
   const cut = new Set<string>();
-  const unclear: (readonly (string | number)[])[] = [];
-  const gaps = kept.map(({ gap, text, isClear, notes, places, change }, at): unknown => {
+  const gaps = kept.map(({ gap }, at): unknown => {
+    const text = gapTextOf(gap);
     if (text === null) return gap;
-    for (const note of notes) repairs.add(note);
-    if (!isClear && (!someClear || forPerson)) unclear.push(["gaps", at, "change"]);
+    const members: Json = isRecord(gap) ? gap : {};
+    unasked(members, ["gap", "entry", "line", "change"], repairs);
+    if (members.line === undefined) repairs.add("LINE_NOT_FOUND");
+    if (members.entry === undefined) repairs.add("ENTRY_NOT_FOUND");
+    const places = placesOf({ line: members.line, entry: members.entry }, shown, repairs);
     if (holdsMark(text, shown)) repairs.add("MARK_IN_TEXT_TOLD");
     const isCut = isTooLong(text) && !forPerson;
     if (isCut) {
       cut.add(`gaps.${String(at)}.gap`);
       repairs.add("FINDING_TEXT_CUT");
     }
-    return { gap: isCut ? cutToLimit(text) : text, line: places!.line, entry: places!.entry, change };
+    return { gap: isCut ? cutToLimit(text) : text, ...places, change: changeOf(members.change, repairs) };
   });
-  return { value: { gaps }, cut, ...(unclear.length === 0 ? {} : { unclear }),
-    ...(kept.length === read.length ? {} : { kept: { member: "gaps", at: kept.map(({ index }) => index) } }) };
+  return { value: { gaps }, cut, ...(kept.length === all.length ? {} : { kept: { member: "gaps", at: kept.map(({ index }) => index) } }) };
 }
 
 /* ----------------------------------------------------------------- the writer's reply */
