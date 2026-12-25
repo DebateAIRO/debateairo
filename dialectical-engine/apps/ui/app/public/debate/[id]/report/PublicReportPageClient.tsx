@@ -40,7 +40,7 @@ export function PublicReportPageClient({ debate: drawn, version, liveToken, sign
         <V4PublicReportPage {...page} debate={debate} version={version ?? openedAs(drawn)} onPdfFailed={() => void readAgain({ cause: null }, null)} />
       ) : (
         <PublicPageNote kind={gone === "UNDER_REVIEW" ? "under-review" : "no-longer-public"} v4Catalog={page.catalog} signedIn={signedIn}
-          line={t(page.catalog, gone === "UNDER_REVIEW" ? "v4.public.underReview" : "v4.public.refusal.notPublic")} />
+          line={t(page.catalog, gone === "UNDER_REVIEW" ? "v4.public.underReview" : "v4.publicReport.notPublic")} />
       )}
     </ReadBeforeSeen>
   );

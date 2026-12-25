@@ -1301,6 +1301,7 @@
   "v4.publicReport.earlier": "По-ранни отчети",
   "v4.publicReport.earlierNote": "Това е по-ранен отчет.",
   "v4.publicReport.readNewest": "Прочетете най-новия отчет",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Не можем да намерим този отчет. Това е най-новият.",
   "v4.publicReport.asTheirs": "Моделите с ИИ претеглиха тази гледна точка като собствена на човека. Не я приеха за установен факт.",
   "v4.publicReport.updatedByDig": "Обновен от задълбочаване",

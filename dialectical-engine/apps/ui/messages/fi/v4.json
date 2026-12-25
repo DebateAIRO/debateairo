@@ -1301,6 +1301,7 @@
   "v4.publicReport.earlier": "Aiemmat raportit",
   "v4.publicReport.earlierNote": "Tämä on aiempi raportti.",
   "v4.publicReport.readNewest": "Lue uusin raportti",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Emme löydä sitä raporttia. Tämä on uusin.",
   "v4.publicReport.asTheirs": "Tekoälymallit punnitsivat tämän näkemyksen henkilön omana. Ne eivät pitäneet sitä havaintona.",
   "v4.publicReport.updatedByDig": "Päivitetty syväluotauksella",

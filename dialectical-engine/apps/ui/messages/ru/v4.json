@@ -1331,6 +1331,7 @@
   "v4.publicReport.earlier": "Предыдущие отчёты",
   "v4.publicReport.earlierNote": "Это предыдущий отчёт.",
   "v4.publicReport.readNewest": "Читать самый новый отчёт",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Мы не можем найти этот отчёт. Это самый новый.",
   "v4.publicReport.asTheirs": "Модели ИИ рассматривали этот взгляд как собственное мнение человека. Они не приняли его как установленный факт.",
   "v4.publicReport.updatedByDig": "Обновлено разбором",

@@ -1286,6 +1286,7 @@
   "v4.publicReport.earlier": "Các báo cáo trước",
   "v4.publicReport.earlierNote": "Đây là một báo cáo trước đó.",
   "v4.publicReport.readNewest": "Đọc báo cáo mới nhất",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Chúng tôi không tìm thấy báo cáo đó. Đây là báo cáo mới nhất.",
   "v4.publicReport.asTheirs": "Các AI đã cân nhắc quan điểm này như quan điểm riêng của người đó. Chúng không coi đó là một phát hiện.",
   "v4.publicReport.updatedByDig": "Được cập nhật bởi một lần đào sâu",

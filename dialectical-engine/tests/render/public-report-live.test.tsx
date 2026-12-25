@@ -114,7 +114,9 @@ describe("an open report page whose debate goes", () => {
     reads(NOT_THERE);
     await news();
     expect(note()).toBe("no-longer-public");
-    expect(host.textContent).toContain(V4["v4.public.refusal.notPublic"]);
+    expect(host.textContent).toContain("This debate is no longer public, so its report can't be read here.");
+    // The report page takes no digs, so it does not speak of them.
+    expect(host.textContent).not.toContain(V4["v4.public.refusal.notPublic"]);
     expect(document.body.textContent).not.toContain(ONE);
     await pass(LINGER_MS + SETTLE_MS);
     expect(server.openLines).toBe(0);
