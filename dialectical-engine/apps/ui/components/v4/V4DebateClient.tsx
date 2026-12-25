@@ -92,6 +92,7 @@ import { digCompaniesOf, withDigCompanies, type DigCompanies } from "@/lib/v4/sa
 import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { panelDigsPicks, trayShows } from "@/lib/v4/digDock";
 import { askAgainHref } from "@/lib/v4/failedRun";
+import { useHoldNewVersion } from "@/lib/v3/newVersionLoad";
 import { takenBack } from "@/lib/v4/takenBack";
 import { digLinksFor, digParentOf, mergeIndex, readQuestionIndex, type IndexEntry } from "@/lib/v4/digIndex";
 import { addRefusedDig, DIG_UNDO_MS, digTargetKey, rootCardsOf, useClaimDigNotes, waitingDigFor, type DigTypedWords } from "@/lib/v4/digUndo";
@@ -1517,6 +1518,10 @@ function V4Debate({
   // it, every press reads it. A different set of picks under the same place (a "+ N more" item, a pick added after the tick) is another dig,
   // but for the ticked cards that are each a dig of their own: one tick keeps them all (tickKeyOf).
   const [privateTick, setPrivateTick] = useState<string | null>(null);
+  // Only this page holds the tick: after a load of a new version the same digs would go to the public debate.
+  useHoldNewVersion(privateTick !== null);
+  /** The tick the last dig kept private was sent with. */
+  const [sentTick, setSentTick] = useState<string | null>(null);
   const privateTickRef = useRef(privateTick);
   privateTickRef.current = privateTick;
   const keepPrivateOfferedRef = useRef(keepPrivateOffered);
@@ -1895,7 +1900,11 @@ function V4Debate({
     digsGoPublic: publicStage?.kind === "PUBLIC" && !digsKeptOffPage, digsStayPrivate: digsKeptOffPage, cardsApart,
     onPageChanged: readMapAgain,
     // A dig kept private from the author's map: the author goes to their private copy of the public debate, where it shows.
-    onKeptPrivate: () => { if (publicRef !== null) goTo(privateCopyHref(publicRef)); },
+    // Every dig of that press has started, so its tick has done its work.
+    onKeptPrivate: () => {
+      setPrivateTick(null);
+      if (publicRef !== null) goTo(privateCopyHref(publicRef));
+    },
     keptPrivateHref: publicRef === null ? null : privateCopyHref(publicRef),
     // A new send starts the check again: the notes of the last refusal go, and its picks are the ones a new note is about.
     onSending: (keys) => {
@@ -1906,6 +1915,11 @@ function V4Debate({
     }
   });
   const { waitingDigs, queueDig, undoDig } = digQueue;
+  // A dig kept private shows no box while it waits or is sent, so it holds its tick itself: undone, refused or stopped, its place is still
+  // ticked, and a second press asks for what the first one did.
+  const privateDigWaits = waitingDigs.some((entry) => entry.parentRunId === servedRunId && entry.dig.keepPrivate === true
+    && (entry.phase === "COUNTING" || entry.phase === "SENDING"));
+  useEffect(() => (privateDigWaits && sentTick !== null ? holdTickKey(sentTick) : undefined), [privateDigWaits, sentTick, holdTickKey]);
   const briefLeftBehind = useCallback((target: DigTarget, message: string, words: readonly DigTypedWords[]): void => {
     if (servedRunId === null) return;
     addRefusedDig({ parentRunId: servedRunId, runIds: aboveRunIds, message, typed: words, dig: { target, mode: sentDigMode, sendsAt: Date.now() } });
@@ -1933,10 +1947,11 @@ function V4Debate({
     }
     const target = cards?.target ?? pressed;
     // The box "Keep this dig private" on the author's map of their public debate: the page's one tick, for the very place this press digs,
-    // whichever button pressed it (the dig block, the tray, the phone's bar, a chosen path's dig, "+ N more"). Read at the press, then
-    // unticked: what the person saw ticked for this place is what is sent, and a dig of any other place goes as today.
-    const keepPrivate = keepPrivateOfferedRef.current && privateTickRef.current === tickKeyOf(target, draftRef.current, cardsApart) ? true as const : undefined;
-    setPrivateTick(null);
+    // whichever button pressed it (the dig block, the tray, the phone's bar, a chosen path's dig, "+ N more"). Read at the press: what the
+    // person saw ticked for this place is what is sent, and a dig of any other place goes as today and leaves the tick as it is.
+    const tickKey = tickKeyOf(target, draftRef.current, cardsApart);
+    const keepPrivate = keepPrivateOfferedRef.current && privateTickRef.current === tickKey ? true as const : undefined;
+    if (keepPrivate === true) setSentTick(tickKey);
     const several = list !== null && list.length > 1 ? list.map((dig) => dig.target) : list === null ? digsOf(target) : null;
     const linkOf = (one: DigTarget) => list?.find((dig) => dig.target === one)?.paths;
     if (several !== null && list?.some((dig) => dig.paths !== undefined) !== true) {
