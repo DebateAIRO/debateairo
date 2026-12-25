@@ -118,12 +118,18 @@ type JudgeForm = "REVIEW" | "SINGLE" | "GROUPED";
 type JudgeCall = Readonly<{ form: JudgeForm; site: string; by: string; contractId: string; fields: Readonly<Record<string, string>>; stamp: string; sent: string }>;
 const judgeFormOf = (site: string): JudgeForm | null => site.startsWith("JUDGE:review:") ? "REVIEW" : site.startsWith("PANEL:path:") ? "GROUPED"
   : site.startsWith("PANEL:") ? "SINGLE" : null;
+/**
+ * Stage 1's engine seal. A grouped call carries the engine seal of its day, which moves with every instruction sealed, whatever the judges are sent. So the
+ * stored values below hold this one in its place; that each call carries today's is asked of `stamp` itself (STAMPS).
+ */
+const STAGE_ONE_SEAL = "64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e";
 const judgesAsked = (requests: readonly ProviderCallRequest[]): readonly JudgeCall[] => requests.flatMap((request) => {
   const form = judgeFormOf(request.callSiteKey);
   if (form === null) return [];
   const frame = readPromptFrame(request.packet);
   return [{ form, site: request.callSiteKey, by: request.providerRef, contractId: frame.contractId, fields: Object.fromEntries(frame.fields.map((field) => [field.name, field.content])),
-    stamp: request.contractHash, sent: JSON.stringify([form, canonicalPromptFingerprint(request.packet.messages), request.contractHash, request.modelRole, request.bound, request.guidedWords]) }];
+    stamp: request.contractHash, sent: JSON.stringify([form, canonicalPromptFingerprint(request.packet.messages),
+      request.contractHash === engineContractHash() ? STAGE_ONE_SEAL : request.contractHash, request.modelRole, request.bound, request.guidedWords]) }];
 });
 /** One call of the round that looks for missing paths, as it was sent: everything of the request but the call's own random marks. */
 type GapCall = Readonly<{ site: string; contractId: string; fields: Readonly<Record<string, string>>; sent: string }>;
@@ -327,6 +333,7 @@ describe("every round tests the answer itself (the end game, stage 2)", () => {
   it.each([["judgementRunGrouped", 11, {}], ["switchOffRunGrouped", 12, { purposeLines: RESULT_LINES }],
     ["digOfAJudgementDebateGrouped", 13, { source: "DIG_PICKS", askContract: PLAIN_DIG }]] as const)("%s sends every judge to the byte as before", async (name, runNo, over) => {
     const { judges } = await debated(optionsOf(`answer-judges-${name.toLowerCase()}`, runNo, { ...over, ...GROUPED }));
+    for (const call of judges) expect(call.stamp, call.site).toBe(STAMPS[call.form]);
     expect(judgedAs(judges)).toEqual(JUDGES_TODAY[name]);
   }, 900_000);
 
