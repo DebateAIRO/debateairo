@@ -18,13 +18,13 @@ import { LivenessRepository, ServeRepository, verdictDerivationOfPaths } from "@
 // Part II (Task 54): the paths' answers so far, the main answer, the story, and the run's money.
 import { WEB_CONTRACT_LIMITS, endGamePlainTexts, mainAnswerTrustWordOf, trustOfPoint, type PathOutcome, type PurposeLines } from "@debateai/contract";
 import { BudgetRepository, CostEnvelopeGuard, PostgresModelSpendStore, attemptCeilingForPhase, parseCostEnvelopeBasis } from "@debateai/budget";
-import { PREVIEW_PROVIDER_REF_MODELS, type ProviderCostEnvelopeSeam } from "@debateai/providers";
+import { PREVIEW_PROVIDER_REF_MODELS, readPromptFrame, type ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { cheapestFirst } from "../../apps/runner/src/cheapest-first.js";
 import { REPORT_ANSWER_V6_PROMPT_CONTRACT, StoryRepository, endGameText } from "@debateai/story";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { requestedReviewEdges, reviewArtifact, withRequestDerivedBearings } from "../support/reviewBearings.js";
-import {
+import { OLDER_RELEASE_HASH,
   DEEPSEEK, FIVE_MAKER_REFS, GLM, HAIKU, MIMO, OWNER_CALL_CONCURRENCY, PANEL_REFS, QWEN, TARGETS, previewDebateHarness, rotationPick,
   type AdmittedRun, type PreviewRunnerMoney
 } from "../support/preview-debate-harness.js";
@@ -1360,12 +1360,16 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     const openLines = endGame.parts[0]!.lines.filter((line) => line.state === "STILL_OPEN");
     expect(openLines[0]).toMatchObject({ other: OPEN_OTHER, why: OPEN_WHY });
     expect(openLines.map((line) => line.text)).toEqual(notebook.entries.filter((entry) => entry.status === "OPEN").map((entry) => entry.text));
-    // What no path argued is listed, never dropped: with its path's reason for not taking it, set aside with that reason; else still open.
-    const unargued = notebook.entries.filter((one) => one.status === "NOT_ARGUED");
-    expect(unargued.some((entry) => entry.reason !== null)).toBe(true);
-    for (const entry of unargued) {
-      if (entry.reason === null) expect(endGame.open).toContainEqual({ text: entry.text, mark: "NOT_CHECKED", would_change: null });
-      else expect(endGame.set_aside).toContainEqual({ what: entry.what ?? entry.text, why: entry.reason, reason: null });
+    // What no path argued is listed, never dropped: what a path refused (stage 2, Task 33a) is set aside with that path's reason; else still open.
+    const refused = notebook.entries.filter((one) => one.kind === "ATTACK" && one.status === "SET_ASIDE");
+    expect(refused.length).toBeGreaterThan(0);
+    for (const entry of refused) {
+      expect(entry.reason).not.toBeNull();
+      expect(endGame.set_aside).toContainEqual({ what: entry.what ?? entry.text, why: entry.reason, reason: null });
+    }
+    for (const entry of notebook.entries.filter((one) => one.status === "NOT_ARGUED")) {
+      expect(entry.reason).toBeNull();
+      expect(endGame.open).toContainEqual({ text: entry.text, mark: "NOT_CHECKED", would_change: null });
     }
     expect(notebook.entries.filter((entry) => entry.kind === "SETTLED").every((entry) => endGame.parts[0]!.lines.some((line) => line.text === entry.text))).toBe(true);
     // Neither the exact change an AI asked for nor its words are in what a person may read.
@@ -1616,6 +1620,49 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     expect(unbrokenCharges.map((charge) => charge.key).sort()).toEqual(firstTurn);
     expect([...charges, ...unbrokenCharges].every((charge) => charge.phase === "SERVE")).toBe(true);
   }, 900_000);
+
+  /*
+   * Stage 2, Task 33a. The answer was written, and the copy lost before it was checked, by a release whose notebook did not say what is left
+   * over; this release's says that the two paths settled two amounts of butter. That older answer is unfit (Ruling 173): the writer is asked
+   * once more, and the person pays one writing and one check, as if nothing had happened.
+   */
+  it.each([["under the same seal", false], ["under an older seal", true]] as const)(
+    "two paths settle two amounts for one thing: the notebook says so, and an answer written %s without it is asked for again, the person charged once", async (_, olderSeal) => {
+      let paths = 0;
+      const [first, second] = ["Butter: 180 g", "Butter: 200 g"];
+      const disagreeing = (request: GateRequest, chat: string): GateOverride | null => request.kind !== "PATH_OUTCOME_WRITER" ? faultless(request, chat)
+        : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chat, "en")) as object, ...settlesOfLines([paths++ === 0 ? first : second, "Flour: 500 g"]) }) };
+      const options: PathsDebateOptions = { label: `end-game-left-over-${olderSeal ? "older" : "same"}-seal`, owner: own(), paths: 2, endGameAttackers: 0,
+        purposeLines: RESULT_LINES, money: chargedMoney(), before: disagreeing };
+      const { debate } = await admittedPathsRun(harness, database.pool, options);
+      const without = (request: ProviderCallRequest): ProviderCallRequest => {
+        const now = readPromptFrame(request.packet).fields.find((field) => field.name === "notebook")!.content;
+        const then = JSON.stringify((JSON.parse(now) as Told[]).filter((entry) => !entry.text.includes(first) || !entry.text.includes(second)));
+        expect(then.length, "this release's notebook holds the entry the older one did not").toBeLessThan(now.length);
+        const messages = request.packet.messages.map((message) => ({ ...message, content: message.content.replace(JSON.stringify(now), () => JSON.stringify(then)) }));
+        expect(readPromptFrame({ messages }).fields.find((field) => field.name === "notebook")!.content).toBe(then);
+        return { ...request, ...(olderSeal ? { contractHash: OLDER_RELEASE_HASH } : {}), packet: Object.assign({}, request.packet, { messages }) };
+      };
+      const lost = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
+        if (request.callSiteKey.startsWith("POST_COMPOSE_R9:")) throw new TypedDomainError("RUNNER_CLAIM_LOST", "test: this copy is gone before the check");
+        return request.callSiteKey.startsWith("COMPOSER:") ? without(request) : request;
+      } });
+      expect(await endedWith(lost.composed, debate.workItemId)).toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+      expect((await answerCharges(debate.runId)).map(({ key, person }) => [key, person])).toEqual([["COMPOSER:SYNTHESIZER:INITIAL:1", true]]);
+      await lapse(debate.workItemId);
+
+      const next = await composedPathsRunner(harness, debate, options);
+      const result = await harness.completedRun(next.composed, debate, next.gates);
+      expect(kindsOf(next.gates.requests)).toEqual(["END_GAME_WRITE", "END_GAME_CHECK"]);
+      const charges = await answerCharges(debate.runId);
+      expect(charges.map(({ key, person }) => [key, person])).toEqual([["COMPOSER:SYNTHESIZER:INITIAL:1", false], ["COMPOSER:SYNTHESIZER:INITIAL:1", true], ["POST_COMPOSE_R9:EVALUATOR:1", true]]);
+      const [entry] = (await storedNotebook(debate.runId))!.entries.filter((one) => one.kind === "CONFLICT");
+      expect([entry!.status, entry!.leftover, entry!.about?.length]).toEqual(["NOT_ARGUED", "CONFLICT", 2]);
+      expect([entry!.text.includes(first), entry!.text.includes(second)]).toEqual([true, true]);
+      const endGame = (await storedEndGame(debate.runId))!;
+      expect(endGame.open).toContainEqual(expect.objectContaining({ text: entry!.text, mark: "NOT_CHECKED" }));
+      expect(await servedTexts(result.answerId)).toEqual([...endGamePlainTexts(endGame)]);
+    }, 900_000);
 
   /** What a debate without an end game asks for its answer and its story, as it always has: each step, its contract and its fields. */
   const TODAY = [["REPORT_ANSWER", "report.answer.v6"], ["REPORT_ANSWER_CHECK", "report.answer-check.v5"], ["STORY_PATHS", "story.paths.v7"],
