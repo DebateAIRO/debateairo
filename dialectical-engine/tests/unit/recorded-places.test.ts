@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { Judge } from "@debateai/judgement";
 import { TypedDomainError } from "@debateai/kernel";
 import { ProviderCallFailedError, buildFramedPrompt, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway } from "@debateai/providers";
 import {
@@ -36,7 +37,8 @@ const placesOf = (attempts: readonly RecordedAttempt[], away: readonly string[])
   const book = bookOf(attempts);
   const lastAnswerRows = new Map(attempts.map((attempt) => [attempt.actorRef, attempt.ledgerEntryRef] as const));
   return { book, places: createRecordedPlaces({ book, lastAnswerRows, away: away.map((providerRef) => ({ providerRef, maker: providerRef })),
-    overRecord: (_member, refuses) => replayingGateway(book, refuses, () => undefined) }) };
+    overRecord: (_member, refuses) => replayingGateway(book, refuses, () => undefined),
+    seated: (member, provider) => ({ ...member, provider, judge: new Judge(provider) }) }) };
 };
 
 describe("who keeps a place", () => {

@@ -1,4 +1,3 @@
-import { Judge } from "@debateai/judgement";
 import { TypedDomainError } from "@debateai/kernel";
 import { ProviderCallFailedError, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway } from "@debateai/providers";
 import { seatBaseCallSiteKey } from "@debateai/serve";
@@ -92,6 +91,8 @@ export function createRecordedPlaces(input: Readonly<{
   lastAnswerRows: ReadonlyMap<string, string>;
   /** Lays the record (and whatever else every member's gateway passes) over a member that is away. */
   overRecord: (member: AwayMember, refuses: ProviderGateway) => ProviderGateway;
+  /** The member as a seat holds it, over that provider. */
+  seated: (member: AwayMember, provider: ProviderGateway) => ConfiguredSeatMaker;
 }>): RecordedPlaces {
   const passed = new Set<string>();
   const passedKey = (place: string, providerRef: string): string => JSON.stringify([place, providerRef]);
@@ -122,7 +123,7 @@ export function createRecordedPlaces(input: Readonly<{
   });
   for (const [providerRef, row, member] of members) {
     const provider = input.overRecord(member, passingOn(places, providerRef, () => true, awayGateway(providerRef, row)));
-    awayMembers.set(providerRef, Object.freeze({ provider, judge: new Judge(provider), providerRef, maker: member.maker }));
+    awayMembers.set(providerRef, input.seated(member, provider));
   }
   return places;
 }

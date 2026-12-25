@@ -6920,7 +6920,8 @@ export class WalkingSkeletonRunner {
       lastAnswerRows: await lastAnswerRowsOf(this.pool, run.runId),
       away: panelLook.absent.map(({ member }) => Object.freeze({ providerRef: member.provider_ref, maker: member.maker })),
       overRecord: ({ providerRef }, refuses) => observedFailures(throughCallLane(providerRef,
-        replayingGateway(replayBook, refuses, () => keepAlive.assertMayCall(), structureReplay, waiveCalls, waiveMadeAgain)))
+        replayingGateway(replayBook, refuses, () => keepAlive.assertMayCall(), structureReplay, waiveCalls, waiveMadeAgain))),
+      seated: (member, provider) => Object.freeze({ ...member, provider, judge: new Judge(provider) })
     });
     /** Whether nothing new may be asked of the AI: it sits out the rest of this copy, or it is away and only its record is read. */
     const cannotAsk = (providerRef: string): boolean => places?.recordOnly(providerRef) === true || sitOut?.sitsOut(providerRef) === true;
@@ -9351,6 +9352,12 @@ export class WalkingSkeletonRunner {
     const rootSiteKey = (rootIndex: number): string => rootIndex === 0 ? FIRST_POSITION_CALL_SITE_KEY : rootCallSiteKey(rootIndex);
     /** Hands root `rootIndex` to a spare after its refused answer; false when the failure must travel as today. */
     const handRefusedRootToSpare = async (rootIndex: number, error: unknown): Promise<boolean> => {
+      if (error instanceof PlacePassedOver) {
+        // Nothing was refused: its AI has no answer on record there and cannot be asked, so the root goes to the next one.
+        if (reseatPassedRoot(rootIndex)) return true;
+        if (rootIndex === 0) throw error.refusal;
+        return false;
+      }
       if (shapePlan === null || !(error instanceof JudgeContentRefusedError)) return false;
       const refused = rootSeats[rootIndex]!;
       refusedRootSeats.add(refused);
@@ -9457,6 +9464,8 @@ export class WalkingSkeletonRunner {
         try {
           return await openFirstPosition(rootSeats[0]!, rootLegOf(0));
         } catch (next) {
+          // After an AI that was only passed over there is no refusal to end on: the next one's own money refusal travels.
+          if (refusal instanceof PlacePassedOver && next instanceof TypedDomainError && next.code === "RUN_CEILING_BELOW_FIRST_CALL") throw next;
           // The spare's own call refused for money spent nothing on it: the debate ends on the refusal, as today.
           if (next instanceof TypedDomainError && next.code === "RUN_CEILING_BELOW_FIRST_CALL") throw refusal;
           refused = next;
@@ -9467,23 +9476,13 @@ export class WalkingSkeletonRunner {
     // V4 start step, Task 53 (item wait-d1): a path is ARGUING when its root's author call starts.
     if (pathsRunPaths !== null) pathMarks.step(pathsRunPaths[0]!.pathId, "ARGUING");
     if (places !== null && pathsRunPaths !== null && rootNeedsAnother(0)) handPathRootOver(0);
-    const openRootZero = async (): ReturnType<typeof openFirstPosition> => {
-      for (;;) {
-        try {
-          return await openFirstPosition(rootSeats[0]!, rootLegOf(0)).catch(openRootZeroBySpare);
-        } catch (error) {
-          if (error instanceof PlacePassedOver && reseatPassedRoot(0)) continue;
-          throw error instanceof PlacePassedOver ? error.refusal : error;
-        }
-      }
-    };
-    let primaryAttempt = await openRootZero();
+    let primaryAttempt = await openFirstPosition(rootSeats[0]!, rootLegOf(0)).catch(openRootZeroBySpare);
     // Fix (d): root 0 cannot be dropped — nothing would exist to answer from — so when its member sat out, the next
     // member that does not sit out opens instead (the two seats trade roots, above).
     for (let next = 1; primaryAttempt.kind === "HALTED" && rootSitsOut(0) && next < rootSeats.length; next += 1) {
       if (rootSitsOut(next)) continue;
       [rootSeats[0], rootSeats[next]] = [rootSeats[next]!, rootSeats[0]!];
-      primaryAttempt = await openRootZero();
+      primaryAttempt = await openFirstPosition(rootSeats[0]!, rootLegOf(0)).catch(openRootZeroBySpare);
     }
     const nobodyOpened = primaryAttempt.kind === "HALTED" ? companiesAway.ensureEnough("OPENING") : null;
     if (nobodyOpened !== null) await nobodyOpened;
@@ -9693,7 +9692,7 @@ export class WalkingSkeletonRunner {
        * Spec §2.1: told the node's statement once its author call returned, before its panel — replies start from it —
        * with the maker that actually wrote it (pre-flight PF-B45).
        */
-      authoredStatement?: (statement: string, maker: string, providerRef: string, reply: string) => void
+      authoredStatement?: (statement: string, maker: string, providerRef: string) => void
     ): Promise<
       | { readonly kind: "AUTHORED"; readonly value: AuthoredPosition }
       | { readonly kind: "HALTED"; readonly record: HaltedExpansionRecord }
@@ -9789,7 +9788,8 @@ export class WalkingSkeletonRunner {
       if (childReduced.kind !== "REDUCED") {
         throw new TypedDomainError("COMPOSITION_UNRESOLVED", `No ratified composition for ${childReduced.claimType}`);
       }
-      authoredStatement?.(childJudged.statement, author.maker, author.providerRef, childJudged.provenanceRef);
+      if (input.panelPosition !== undefined) answeredReplies[input.panelPosition] = childJudged.provenanceRef;
+      authoredStatement?.(childJudged.statement, author.maker, author.providerRef);
       // Spec §2.3: once the author call was sent, its panel always runs — it finishes a paid step.
       const childSelection = await runNodePanel({
         authorMaker: author.maker,
@@ -10253,6 +10253,9 @@ export class WalkingSkeletonRunner {
       | { readonly kind: "GIVEN_BACK" }
       /** C1: a spend refusal stopped the reviewing (`runBodyBudgetStop`). */
       | { readonly kind: "STOPPED" };
+    /** A reviewer that has no answer for this node and cannot be asked: nothing was asked, and the node is offered to another. */
+    const reviewPassedOver = async (authoredNode: AuthoredDebateNode, member: SeatMember): Promise<ReviewCallOutcome> =>
+      !oneCompany || offeredToAnotherReviewer(authoredNode, member) ? { kind: "GIVEN_BACK" } : reviewGivenUp(authoredNode);
     /**
      * One node's review call, through the reviewer chosen for it. Nothing is written here but the call's own receipts. A node
      * every other reviewer refused has no reviewer left: no call, its review given up (`reviewGivenUp`).
@@ -10272,6 +10275,7 @@ export class WalkingSkeletonRunner {
       const asked: { member: SeatMember | null } = { member: null };
       /** Whether the call that failed last never reached its company, or was not sent for its gate's sake. */
       let undelivered = false;
+      const passOn = (): Promise<ReviewCallOutcome> => reviewPassedOver(authoredNode, reviewer.seat.main);
       try {
         // B9: a review that has to move never moves onto the node's ACTUAL author. A one-company debate's may move to any of its AIs
         // but those already passed over for this node.
@@ -10347,11 +10351,7 @@ export class WalkingSkeletonRunner {
         return { kind: "REVIEWED", review: reviewAttempt.value.value, callSiteKey: reviewAttempt.value.callSiteKey,
           reviewerMaker: reviewAttempt.value.member.maker, seat: reviewer.seat, member: reviewAttempt.value.member };
       } catch (error) {
-        // Its reviewer has no answer for it and cannot be asked: nothing was asked, and the point is offered to another.
-        if (error instanceof PlacePassedOver) {
-          if (!oneCompany) return { kind: "GIVEN_BACK" };
-          return offeredToAnotherReviewer(authoredNode, reviewer.seat.main) ? { kind: "GIVEN_BACK" } : reviewGivenUp(authoredNode);
-        }
+        if (error instanceof PlacePassedOver) return passOn();
         if (allowanceSpentByRefusedReply(authoredNode, error)) return reviewGivenUp(authoredNode);
         const refusedEarlier = await refusedInAnEarlierCopy(authoredNode, error, asked.member);
         if (refusedEarlier !== null) return refusedEarlier;
@@ -10833,34 +10833,22 @@ export class WalkingSkeletonRunner {
         plannedLegCount: 1,
         panelPosition: rootIndex
       };
-      /** The root by its seat; an AI passed over there (its record has no answer, and it cannot be asked) gives it to the next. */
-      const authorRootInPlace = async (first: AuthorPositionInput, told: Parameters<typeof authorAndPanel>[1]): ReturnType<typeof authorAndPanel> => {
-        for (let input = first; ; input = { ...input, seat: rootSeats[rootIndex]!, receiptWritten: true }) {
-          try {
-            return await authorAndPanel(input, told);
-          } catch (error) {
-            if (!(error instanceof PlacePassedOver) || !reseatPassedRoot(rootIndex)) throw error;
-          }
-        }
-      };
       let authoredRoot: Awaited<ReturnType<typeof authorAndPanel>>;
       try {
         try {
           // Spec §2.1: the root's statement is told as soon as its author call returned — its replies start from it.
-          authoredRoot = await authorRootInPlace(input, (statement, maker, providerRef, reply) => {
+          authoredRoot = await authorAndPanel(input, (statement, maker, providerRef) => {
             answeredMakers[rootIndex] = maker;
             answeredRefs[rootIndex] = providerRef;
-            answeredReplies[rootIndex] = reply;
             statements[rootIndex]!.resolve(statement);
           });
         } catch (refusal) {
           // R22 (owner ruling 2026-10-30): a position refused after every repair goes to a spare debater, asked at once
           // for the same leg at the same site (`handRefusedRootToSpare`); a spare refused in turn goes on to the next.
           // None left, the refusal travels to the catch below as today.
-          const told = (statement: string, maker: string, providerRef: string, reply: string): void => {
+          const told = (statement: string, maker: string, providerRef: string): void => {
             answeredMakers[rootIndex] = maker;
             answeredRefs[rootIndex] = providerRef;
-            answeredReplies[rootIndex] = reply;
             statements[rootIndex]!.resolve(statement);
           };
           let refused: unknown = refusal;
@@ -10868,14 +10856,14 @@ export class WalkingSkeletonRunner {
             if (!(await handRefusedRootToSpare(rootIndex, refused))) {
               // V4 start step, Task 53: a path's root no other company may take drops, as a root whose member sat out does; its path
               // ends without a root (Task 54: FAILED), and the debate goes on.
-              if (pathsRunPaths !== null && (refused instanceof JudgeContentRefusedError || refused instanceof PlacePassedOver)) {
+              if (pathsRunPaths !== null && refused instanceof JudgeContentRefusedError) {
                 satOutDuringRun.add(rootIndex);
                 return;
               }
               throw refused;
             }
             try {
-              authoredRoot = await authorRootInPlace({ ...input, seat: rootSeats[rootIndex]!,
+              authoredRoot = await authorAndPanel({ ...input, seat: rootSeats[rootIndex]!,
                 ...(pathsRunPaths !== null ? {} : { makerBar: shapeRootMakerBar(rootSeats[rootIndex]!.main.maker,
                   () => answeredMakers.slice(0, rootCount).filter((_maker, index) => index !== rootIndex)) }),
                 receiptWritten: true }, told);
@@ -10886,6 +10874,11 @@ export class WalkingSkeletonRunner {
           }
         }
       } catch (error) {
+        // Its AI was passed over and nobody else may take it: it drops its path, as a refused root nobody may take does.
+        if (error instanceof PlacePassedOver) {
+          satOutDuringRun.add(rootIndex);
+          return;
+        }
         const stop = expansionPhaseStop(error);
         if (stop === null) throw error;
         // Root 0 is authored, so the run HAS something to serve. Stopping here
@@ -11370,16 +11363,15 @@ export class WalkingSkeletonRunner {
             try {
               authored = await authorAndPanel({ ...call, parentNodeId: laterParentFor(leg.parentIndex, position), edges: [], panelPosition: position,
                 ...(receiptWritten ? { receiptWritten } : {}) },
-              (statement, maker, providerRef, reply) => {
+              (statement, maker, providerRef) => {
                 answeredMakers[position] = maker;
                 answeredRefs[position] = providerRef;
-                answeredReplies[position] = reply;
                 statements[position]!.resolve(statement);
               });
               break;
-            } catch (error) {
+            } catch (refusal) {
               // Its AI has no answer for these words and cannot be asked: the leg goes to the next, nobody left ends it as today.
-              if (!(error instanceof PlacePassedOver)) throw error;
+              if (!(refusal instanceof PlacePassedOver)) throw refusal;
               const next = writerSeat();
               if (next === null) return;
               call = { ...call, seat: seatBook.supportAttack[next]!, authorIndex: seatBook.supportAttack[next]!.seatIndex };
