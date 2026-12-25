@@ -1766,6 +1766,7 @@ describe("preview practice: debate mode, the start step on the stand-ins (V4 Tas
     const digLine = logged.find((line) => line.startsWith("dig 1: run "));
     expect(digLine).toMatch(new RegExp(`^dig 1: run [0-9a-f-]{36} admitted with ${String(picks)} pick\\(s\\), joined JOINED; it starts$`, "u"));
     const digRunId = /^dig 1: run ([0-9a-f-]{36}) /u.exec(digLine!)![1]!;
+    expect(logged).toContain("dig 1: not marked as a dig on a debate with an end game, on no public page");
     expect(logged).toContain("dig 1: ended COMPLETED");
     // The join took and its picks were kept (0135): neither step logged a code (each logs one only when it did not).
     expect(logged.filter((line) => line.includes("DEBATEAI_DIG_JOIN") || line.includes("DEBATEAI_DIG_PICKS"))).toEqual([]);
