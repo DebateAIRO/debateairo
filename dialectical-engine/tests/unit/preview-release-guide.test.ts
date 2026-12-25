@@ -4268,7 +4268,9 @@ describe('the end game in the guide: the way back, what people and the team see'
       k: ['Stage 2 of the end game goes up only when each line below is true.', 'This is the FIRST PART of stage 2', '*Its seal goes up in the same upload.*',
         'Stage 2 adds 45 instructions to it, so 214 are sealed in all.', 'The last two are for what a thorough debate leaves open.',
         'it is red when any sealed text, name or order changes. Run it on the commit that is uploaded. Red: do not upload, ask.',
-        '*The release that serves before it is a stage 1 that holds both repairs of point (i):*', '*The estimate of the daily pots and the settings check count the reading of complete examples.* Not built yet.',
+        '*The release that serves before it is a stage 1 that holds both repairs of point (i):*', '*The estimate of the daily pots and the settings check count the reading of complete examples.* Built in part.',
+          'Both count it for a new debate that asks for a thing, and the settings check counts it for a dig as well.',
+          'Not built yet: when a person digs into a debate that has such an answer, the site\'s own estimate leaves it out, so that dig can cost more than was set aside for it.',
         '*A person is told when a complete example was lost.* Built in part.', 'under "Set aside, and why", as not read in full', 'It is so after a person\'s own private dig on their own debate too.',
           'Not built yet: nothing says so when the same page still has another example that was kept, or when the example was lost in a dig on a public page, in a dig on a private copy of another person\'s debate, or in a private dig on a path whose newest words a dig on the public page wrote.', '*The button "Dig into this" beside an open point waits for the rule that every dig on a public debate is checked.*']
     };
@@ -4348,7 +4350,8 @@ describe('the end game in the guide: the way back, what people and the team see'
       + 'The settings of this upload must be made from the sealed code: a runner with settings from older code refuses to start (`ENGINE_CONTRACT_HASH_MISMATCH`).');
     expect(ENGINE_SEALED_CONTRACT_IDS).toHaveLength(214);
     expect(ENGINE_SEALED_CONTRACT_IDS.slice(-2), 'the leftovers are not sealed any more: correct point (k)').toEqual(LEFTOVER_SEALED_CONTRACTS.map(contract => contract.contractId));
-    for (const file of ['apps/api/src/preview-budget-estimate.ts', 'apps/api/src/settings-check.ts']) expect(read(file), `${file} counts the examples now: correct point (k)`).not.toMatch(/own_?examples/iu);
+    for (const file of ['apps/api/src/preview-budget-estimate.ts', 'apps/api/src/settings-check.ts']) expect(read(file), `${file} does not count the examples any more: correct point (k)`).toMatch(/digReadsOwnExamples: true/u);
+    for (const file of ['apps/api/src/index.ts', 'apps/api/src/waiting-for-ais.ts']) expect(read(file), `${file} says which dig reads the examples now: correct point (k)`).not.toContain('digReadsOwnExamples');
     expect(read('apps/runner/src/public-contribution.ts'), 'every public dig is checked now: correct point (k)').toContain('if (!rewriteInItems && nothingNewCameIn(');
     for (const sentence of ['What a thorough debate leaves open is argued before the answer is written: what two paths settled differently, what is missing, a fix with an amount that a path did not take, a complete example that nobody used, and an objection that belongs to another path. One AI proposes and one of another company answers it; in a debate on one company\'s AIs, another of its models does.', 'What this first part does not do yet:',
       'not everything is argued. The rounds held back leave a number of places, and fewer when the debate is very long. What finds no place, or whose two AIs could not be asked, is listed as not checked;', 'nothing left open is argued in a quick look, on the Free plan, when only one AI is left, or after a dig;', 'an objection that nobody answered and that names no new amount is not argued. The page lists it as not checked;',
