@@ -10,7 +10,7 @@
  * returned row is a private one (T7).
  *
  * RED at base (D45, R37): with RLS_RED_AT_BASE=1 the file applies the base emulation (row security disabled on the 115
- * tables, security_invoker reset on the 3 views) once, after seeding and before any assertion.
+ * tables, security_invoker reset on the 4 views) once, after seeding and before any assertion.
  */
 import { randomBytes } from "node:crypto";
 import pg from "pg";
@@ -58,7 +58,7 @@ const TWO_RUN = ["core.run_supersession", "memory.alias_row", "memory.candidate_
 const NO_READ_UPDATE: Readonly<Record<string, string>> = Object.freeze({
   "core.work_item": "UPDATE core.work_item SET terminal_reason = NULL"
 });
-/** The three in-scope views and the column that names each row (classified by the row's owner_ref). */
+/** The in-scope views and the column that names each row (classified by the row's owner_ref). */
 const VIEW_KEY: Readonly<Record<string, string>> = Object.freeze({
   "billing.person_windows_v": "owner_ref",
   "billing.subscription_latest_v": "subscription_id",
