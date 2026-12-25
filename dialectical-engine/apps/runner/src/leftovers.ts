@@ -2,8 +2,8 @@ import { END_GAME_LIMITS, type Notebook, type NotebookEntry } from "@debateai/co
 import { TypedDomainError, replyLanguageCheckFor, replyProseFieldsAt, type QuestionLanguage } from "@debateai/kernel";
 import type { FramedMaterialField } from "@debateai/providers";
 import {
-  HIDDEN_SIGN, LEFTOVER_ATTACK_CALL_SITE_PREFIX, LEFTOVER_PROSE, LEFTOVER_REPLY_CALL_SITE_PREFIX, REPORT_REPLY_ISSUES, argueLeftover,
-  endGameOrdinaryRefWordsOf, storyFailureCause, type LeftoverArgued, type LeftoverCall, type StoryBackupCandidate, type StoryRoleMaker
+  LEFTOVER_ATTACK_CALL_SITE_PREFIX, LEFTOVER_PROSE, LEFTOVER_REPLY_CALL_SITE_PREFIX, REPORT_REPLY_ISSUES, argueLeftover,
+  endGameOrdinaryRefWordsOf, holdsHiddenSign, storyFailureCause, type LeftoverArgued, type LeftoverCall, type StoryBackupCandidate, type StoryRoleMaker
 } from "@debateai/story";
 import { materialField, type AnsweredBy } from "./end-game.js";
 import { leftoversOf } from "./notebook.js";
@@ -125,12 +125,9 @@ export const leftoverSpareBytes = (count: number): number => count * 4 * 1_000 *
 /** A word shaped like a notebook entry's ref. */
 const ENTRY_REF_WORD = /(?<![\p{L}\p{N}])N[1-9][0-9]*(?![\p{L}\p{N}])/gu;
 
-/** The two marks the text of a disagreement itself puts round its halves: honest where an AI quotes them. */
-const QUOTED_HALF_MARKS = /[\u2068\u2069]/gu;
-
 /**
  * The caller's check, after two more. A text with a sign nobody sees is refused by the rule of the answer's own `would_change` (packages/story
- * HIDDEN_SIGN), since a person may read each of these texts with something turned round or hidden in it. A text that names an entry of the notebook
+ * `holdsHiddenSign`), since a person may read each of these texts with something turned round or hidden in it. A text that names an entry of the notebook
  * is refused, in the words every such reply is asked again with, since a person cannot read "N3". A word of that shape the boxes themselves use
  * ("flour of type N3") may stand.
  */
@@ -139,7 +136,7 @@ function checkWithRefs(notebook: Notebook, material: readonly FramedMaterialFiel
   const refs = new Set(notebook.entries.map((entry) => entry.ref).filter((ref) => !ordinary.has(ref)));
   return (value) => {
     const texts = replyProseFieldsAt(value, LEFTOVER_PROSE);
-    const hiding = texts.filter((prose) => HIDDEN_SIGN.test(prose.text.replace(QUOTED_HALF_MARKS, "")));
+    const hiding = texts.filter((prose) => holdsHiddenSign(prose.text));
     if (hiding.length > 0) return hiding.map((prose) => ({ code: "custom", path: prose.path, message: "SCHEMA_FAILED" }));
     const naming = texts.filter((prose) => (prose.text.match(ENTRY_REF_WORD) ?? []).some((word) => refs.has(word)));
     return naming.length > 0 ? naming.map((prose) => ({ code: "custom", path: prose.path, message: REPORT_REPLY_ISSUES.refInProse })) : languageCheck?.(value) ?? [];
