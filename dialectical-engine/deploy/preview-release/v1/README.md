@@ -6750,10 +6750,16 @@ release's prestart verifies with `--database-ahead` and its proof names the file
 
 **Step 0302, the state of an open point.** `migrations/0302_public_open_point_dig.sql` adds one function,
 `identity.read_public_point_state`. It says whether an open point of a public debate is free, being dug or already dug.
-No part of the product asks it yet. No table and no stored row changes. It goes first, with the other migrations (SB8, or
-DR4 in a drained upload), because the new release does not start while one of its own steps is missing. The way back: the
-step stays applied, and nothing is run to take it out. The release before does not know it. An older release that asks
-whether one card is free asks step 0202's function, which stays.
+Step 0303's rule asks it; no other part of the product does. No table and no stored row changes. It goes first, with the
+other migrations (SB8, or DR4 in a drained upload), because the new release does not start while one of its own steps is
+missing. The way back: the step stays applied, and nothing is run to take it out. The release before does not know it. An
+older release that asks whether one card is free asks step 0202's function, which stays.
+**Step 0303, who holds an open point.** `migrations/0303_public_open_point_hold.sql` adds one table,
+`identity.public_point_hold`, and five functions. When two people press the same open point in the same second, one dig
+starts and the other person is told, and nothing is charged to them. A press that started no dig gives its point back
+after ten minutes at the latest. No earlier table, function or stored row changes. It goes first and stays on the way
+back, as step 0302 does. The release before starts beside it and never reads the table. 0303 is a working number too, and
+comes after 0302.
 **A server takes step numbers only upwards.** Once a server has run 0302, it refuses every later release that brings a
 step with a lower number (`MIGRATION_FORWARD_CHAIN_ORDER`): that upload stops, and nothing is damaged. 0302
 is a working number: on the day its branch joins `dev`, the step takes the next free number there (on 24 December 2026,
@@ -9019,6 +9025,11 @@ piece that holds something only stage 2 writes. Nothing is deleted, but people m
   stage 2. When somebody dug on that debate before, the copy holds what the page showed of each path changed since
   (`page_items`), and stage 1 cannot read it. A dig on a public page then waits, is tried again every minute, and is
   finished by stage 2. A dig on a private copy ends for good, as above. Stage 2 reads the copies that stage 1 made.
+- *A dig into an open point of a public page* ("butter: 180 g or 200 g") cannot be finished by stage 1, which does not know
+  such a dig. If the point belongs to a path, the dig waits until stage 2 serves again. If it belongs to none, stage 1
+  tries for 24 hours, and then the dig ends without reaching the page. On a private copy it can be lost for good, as
+  above. So let these digs finish before you go back. A path that such a dig already added is not on the page while
+  stage 1 serves, and is back when stage 2 is.
 
 **So, before a way back from stage 2:** let the running debates and digs end, count the unfinished ones that began under
 stage 2, and continue none of them while stage 1 serves, neither their person nor the team. When people cannot use the

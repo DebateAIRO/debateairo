@@ -4196,7 +4196,7 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(begin).toBeGreaterThan(sideBySide.indexOf('**The database-ahead pieces (D5).**'));
     const step = flat(sideBySide.slice(begin, sideBySide.indexOf('**The order, and the way back from each point.**')));
     for (const sentence of ['`identity.read_public_point_state`', 'No table and no stored row changes.', 'It goes first, with the other migrations (SB8, or DR4 in a drained upload)',
-      'No part of the product asks it yet.', 'because the new release does not start while one of its own steps is missing',
+      'Step 0303\'s rule asks it; no other part of the product does.', 'because the new release does not start while one of its own steps is missing',
       'The way back: the step stays applied, and nothing is run to take it out.', 'asks step 0202\'s function, which stays',
       'Once a server has run 0302, it refuses every later release that brings a step with a lower number (`MIGRATION_FORWARD_CHAIN_ORDER`)',
       '0302 is a working number: on the day its branch joins `dev`, the step takes the next free number there']) expect(step, sentence).toContain(sentence);
@@ -4211,6 +4211,16 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(sql).toContain('CREATE OR REPLACE FUNCTION identity.read_public_point_state(');
     expect(sql).not.toMatch(/^(?:CREATE TABLE|DROP|ALTER|INSERT|UPDATE|DELETE)\b/mu);
     expect(sql).not.toContain('FUNCTION identity.read_public_card_state(');
+    // Step 0303, beside it: one table and five functions of its own, 0302's rule asked inside it, and its ten minutes.
+    for (const sentence of ['**Step 0303, who holds an open point.**', 'adds one table, `identity.public_point_hold`, and five functions', 'No earlier table, function or stored row changes.',
+      'one dig starts and the other person is told', 'gives its point back after ten minutes', 'It goes first and stays on the way back, as step 0302 does',
+      'The release before starts beside it and never reads the table.', '0303 is a working number too, and comes after 0302']) expect(step, sentence).toContain(sentence);
+    const hold = read('migrations/0303_public_open_point_hold.sql');
+    expect(hold.match(/^CREATE TABLE\b.*$/gmu)).toEqual(['CREATE TABLE IF NOT EXISTS identity.public_point_hold (']);
+    expect(hold.match(/^CREATE OR REPLACE FUNCTION /gmu)).toHaveLength(5);
+    expect(hold).not.toMatch(/^(?:ALTER|INSERT|UPDATE|DELETE)\b/mu);
+    expect(hold).toContain("interval '10 minutes'");
+    expect(hold).toContain('identity.read_public_point_state(p_publication_ref, p_position_ref)');
     const { appliedForwardSteps } = await import('../../packages/db/src/migration-forward-chain.js');
     const { loadMigrationPlan } = await import('../../packages/db/src/migration-lineage.js');
     const chain = (await loadMigrationPlan()).forwardChain;
@@ -4520,6 +4530,11 @@ describe('the end game in the guide: the way back, what people and the team see'
       'Stage 1 cannot read most of the notes stage 2 kept either: those with a page\'s example, an objection a path refused, a point with a second option ("180 g, or 200 g"), or anything the debate left over.',
       'Nothing of the stored answer is lost and nothing is charged again.', 'An answer nobody dug into meanwhile is whole again when stage 2 serves again.',
       'While it waits, later digs on the same path can wait behind it.', '*While both releases run side by side,*', '(`page_items`), and stage 1 cannot read it', 'Stage 2 reads the copies that stage 1 made.',
+      // Task 31d: what a dig into an open point is made from, and the path it adds, are stage 2's own.
+      '*A dig into an open point of a public page* ("butter: 180 g or 200 g") cannot be finished by stage 1',
+      'If the point belongs to a path, the dig waits until stage 2 serves again.', 'If it belongs to none, stage 1 tries for 24 hours, and then the dig ends without reaching the page.',
+      'On a private copy it can be lost for good, as above.', 'So let these digs finish before you go back.',
+      'A path that such a dig already added is not on the page while stage 1 serves, and is back when stage 2 is.',
       '**So, before a way back from stage 2:** let the running debates and digs end, count the unfinished ones that began under stage 2, and continue none of them while stage 1 serves',
       'WBCOUNT counts the debates', 'WBCOUNT does not count digs']) expect(told, sentence).toContain(sentence);
     // The two older promises beside it say that they are not the whole truth here, and so does the look for private digs.
@@ -4528,6 +4543,8 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(read('packages/contract/src/public-notebook.ts')).toContain('settled_items: z.record(PathIdSchema, SettledItemsSchema).optional()');
     expect(read('packages/contract/src/web.ts')).toContain('export const DIG_CHECK_POINTER = /^(?:line|summary|settled|items\\/');
     expect(read('packages/contract/src/end-game.ts')).toContain('shortened: z.literal(true).optional()');
+    expect(read('packages/contract/src/public-material.ts')).toMatch(/open_point: z\.object\(\{[\s\S]*?\}\)\.strict\(\)\.optional\(\)/u);
+    expect(read('packages/contract/src/web.ts')).toContain('|op:[0-9a-f]{32})$`');
     expect(read('migrations/0281_public_debate_result.sql').split('ON CONFLICT (publication_ref, piece) DO NOTHING;')).toHaveLength(3);
     for (const member of ['other', 'leftover', 'what', 'extract']) expect(read('packages/contract/src/notebook.ts')).toMatch(new RegExp(`^  ${member}: .*\\.optional\\(\\)`, 'mu'));
     expect(read('packages/contract/src/end-game.ts')).toContain('dig: z.object({ ref: NotebookEntryRefSchema.nullable(), path_id: PathIdSchema.nullable()');
