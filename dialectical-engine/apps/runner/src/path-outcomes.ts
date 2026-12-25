@@ -16,6 +16,7 @@ import {
   PATH_OUTCOME_CHECKER_PROSE, PATH_OUTCOME_PROSE, pathOutcomeContractsFor, pathOutcomeOrdinaryRefWordsOf, writePathOutcome, type PathOutcomeDraft,
   type PathOutcomeIndex, type StoryCheckerBackups
 } from "@debateai/story";
+import type { CompaniesAway } from "./companies-away.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { closingRandomBytes } from "./investigation-close.js";
 import type { DossierSource } from "./investigation-dossier.js";
@@ -110,6 +111,8 @@ export type PathOutcomesJob = Readonly<{
    * sealed, so the path has no word (`oneCompanyTrustWord`). Absent: code's word as it is.
    */
   oneCompany?: true;
+  /** Asked before a path is stored without an answer (./companies-away.ts). Absent: it is stored at once. */
+  companiesAway?: CompaniesAway;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>;
 
@@ -365,6 +368,8 @@ export async function runPathOutcomeFor(job: PathOutcomesJob, pathId: PathId): P
     return stored;
   }
   const outcome = await writtenOutcome(job, path, log);
+  const nobodyAnswered = outcome.state === "FAILED" ? job.companiesAway?.ensureEnough("PATH_ANSWER") ?? null : null;
+  if (nobodyAnswered !== null) await nobodyAnswered;
   const recorded = await job.store.recordPathOutcome({ runId: job.runId, pathId, outcome });
   log("PATH_OUTCOME_STORED", { state: outcome.state, recorded });
   if (recorded === "ALREADY") return (await job.store.readPathOutcomes(job.runId)).get(pathId) ?? outcome;

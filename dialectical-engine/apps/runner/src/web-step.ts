@@ -83,7 +83,7 @@ import { laneSearchPort } from "./call-lane-gateway.js";
 import { askedFirstThenCheapest, cheapestFirst } from "./cheapest-first.js";
 import type { CallScheduler, CallSubject, DebateCallLane } from "./call-scheduler.js";
 import { readAlreadyInvestigated } from "./investigation-digest.js";
-import { isMonthPausedStop } from "./month-pause.js";
+import { isPlannedStop } from "./planned-stops.js";
 import { callWaiverAlarm, waiveRedoneCalls } from "./run-replay.js";
 import { runWebPageTextDigest, storedWebPageTextsSentForm, type WebPageTextDigestKey } from "./web-page-text-gateway.js";
 import {
@@ -580,8 +580,8 @@ type StepPlan = Readonly<{
   pathFailures?: ReadonlyMap<string, string>;
 }>;
 
-/** A month-pause stop (W3-8) always stops the step, as the caller's own stops do. */
-const stopperOf = (input: WebStepInput) => (error: unknown): boolean => isMonthPausedStop(error) || input.abandon?.(error) === true;
+/** A planned stop (W3-8: the month pause) always stops the step, as the caller's own stops do. */
+const stopperOf = (input: WebStepInput) => (error: unknown): boolean => isPlannedStop(error) || input.abandon?.(error) === true;
 
 /** One run's web seats, from its input (`webStepSeatsOf`). */
 const seatsOfStep = (input: WebStepInput) => webStepSeatsOf({ members: input.members, oneCompany: input.oneCompanyMembers ?? null,
@@ -1844,7 +1844,7 @@ export async function runRunnerWebStep(input: Omit<WebStepInput, "planId" | "web
   const stepRefs = stepPathRefsOf(rest);
   if (stepRefs.length === 0) return Object.freeze({ plan: "NO_PATHS", paths: Object.freeze([]) });
   const log = rest.log ?? defaultLog;
-  const stops = (error: unknown): boolean => isMonthPausedStop(error) || rest.abandon?.(error) === true;
+  const stops = (error: unknown): boolean => isPlannedStop(error) || rest.abandon?.(error) === true;
   let planId: PlanId | null = null;
   try {
     planId = await settings.readRunPlan(rest.runId);

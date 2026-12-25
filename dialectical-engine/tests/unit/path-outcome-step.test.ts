@@ -8,7 +8,7 @@
 // TEXT read by each request's own classifier (two tries, as the gateway's first try and repair). Data is made up.
 import { describe, expect, it } from "vitest";
 import { PathOutcomeSchema, oneCompanyTrustWord, type PathOutcome, type TrustWord } from "@debateai/contract";
-import {
+import { TypedDomainError,
   READER_SENTENCE_ANSWER_CHECKER, READER_SENTENCE_WRITING, TEXT_NOT_IN_QUESTION_LANGUAGE, questionLanguageField, questionLanguageFromRun,
   questionLanguageSentence, readerField, type PathId
 } from "@debateai/kernel";
@@ -279,6 +279,22 @@ describe("one path's answer so far", () => {
     expect(outcome).toEqual(FAILED);
     expect(requests).toEqual([]);
     expect(store.rows.get("b1")).toEqual(FAILED);
+  });
+
+  it("a path without an answer is asked about before it is stored: a copy that has to wait stores nothing; a written path is not asked about", async () => {
+    const wait = new TypedDomainError("RUN_WAITS", "x");
+    const asked: string[] = [];
+    const store = memoryStore();
+    const dropped = [pathOf(1, { rootNodeId: null })];
+    const { gateway } = team();
+    await expect(runPathOutcomeFor(jobOf({ gateway, store: store.store, paths: dropped,
+      companiesAway: { ensureEnough: (moment) => { asked.push(moment); return Promise.reject(wait); } } }), "b1")).rejects.toBe(wait);
+    expect([asked, store.recorded]).toEqual([["PATH_ANSWER"], []]);
+    // Going on, it is stored as it always was.
+    expect(await runPathOutcomeFor(jobOf({ gateway, store: store.store, paths: dropped, companiesAway: { ensureEnough: () => null } }), "b1")).toEqual(FAILED);
+    expect(store.rows.get("b1")).toEqual(FAILED);
+    await runPathOutcomeFor(jobOf({ gateway, store: memoryStore().store, companiesAway: { ensureEnough: (moment) => { asked.push(moment); return null; } } }), "b1");
+    expect(asked).toEqual(["PATH_ANSWER"]);
   });
 
   it("the person's own words: in the material, a verdict on them is required, and it quotes them in order", async () => {
