@@ -91,7 +91,7 @@ describe("a reply in another language is refused as before, whatever it writes i
       .toEqual([{ code: TEXT_NOT_IN_QUESTION_LANGUAGE, path: ["statement"], message: TEXT_NOT_IN_QUESTION_LANGUAGE }]);
   });
 
-  const GOOD = "Šis požiūris padėtų mažoms įmonėms greičiau prisitaikyti prie reikalavimų.";
+  const GOOD = "Tokia tvarka padėtų mažoms įmonėms greičiau prisitaikyti.";
   const GOOD_WITH_DI = "Nepriklausomų DI auditų ir viešų DI registrų reikėtų daugiau.";
   const ITALIAN = "COSTO DI GESTIONE, COSTO DI PERSONALE, COSTO DI ENERGIA, COSTO DI TRASPORTO, COSTO DI PULIZIA";
   const LONG_ITALIAN = "IL COMUNE DEVE FINANZIARE LE LINEE CENTRALI DI SERA E DI NOTTE CON UNA QUOTA DI BILANCIO CHE COPRE IL COSTO DI GESTIONE DELLA RETE";
@@ -104,7 +104,11 @@ describe("a reply in another language is refused as before, whatever it writes i
     ["Italian that stresses DI, with a Lithuanian phrase in brackets", "Costo DI gestione, costo DI personale, costo DI energia (įmonių išlaidos žmonėms)"],
     ["a good sentence that uses DI, then Italian in capitals", `${GOOD_WITH_DI} ${ITALIAN}`],
     ["a good sentence that uses DI, then one small Italian word", "Nepriklausomų DI auditų, viešų DI registrų. SI PAGA SUBITO"],
-    ["a good sentence that uses DI, then an Italian phrase that stresses it", "Nepriklausomų DI auditų, viešų DI registrų. Costi DI gestione"]
+    ["a good sentence that uses DI, then an Italian phrase that stresses it", "Nepriklausomų DI auditų, viešų DI registrų. Costi DI gestione"],
+    ["the same inside one sentence", "Nepriklausomų DI auditų, viešų DI registrų, costi DI gestione, costi DI personale"],
+    ["a good sentence that uses DI, then Italian words with an Italian letter", "Nepriklausomų DI auditų, viešų DI registrų, bendrų DI standartų. Novità, novità"],
+    ["Italian words in capitals before DI, Lithuanian ones after it", "COSTO DI įmonių, COSTO DI žmonių, COSTO DI išlaidų"],
+    ["Italian names before DI, Lithuanian words after it", "Città DI įmonių, Città DI žmonių, Città DI išlaidų"]
   ])("a reply part Lithuanian, part Italian: %s", (_case, text) => {
     expect(replyTextLanguageVerdict(latin("lt"), text)).toBe("OTHER");
   });
