@@ -9,7 +9,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TypedDomainError } from "@debateai/kernel";
-import { parsePreviewEnvironmentConfig, type PreviewGateRemaining, type PreviewGateSettings } from "@debateai/providers";
+import { parsePreviewEnvironmentConfig, previewModelRow, type PreviewGateRemaining, type PreviewGateSettings } from "@debateai/providers";
 import {
   computeStructuralCeilingBasis, END_GAME_ATTACKERS_START, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
   lengthGuidancePolicyStartValues, normaliseDepthParamsForShape, type DebateShapePolicy
@@ -17,7 +17,7 @@ import {
 import type { AdmissionSiteContext, AdmissionVersionSettings } from "../../apps/api/src/admission-settings.js";
 import { admittedShapeV2Of } from "../../apps/api/src/ask-model-picker.js";
 import {
-  estimatePreviewGateNeeds, previewGateEstimateNanoUsd, previewWebSitesOf, type PreviewBudgetGateSettings, type PreviewGateNeed,
+  estimatePreviewGateNeeds, previewGateEstimateNanoUsd, previewWebGateShares, previewWebSitesOf, type PreviewBudgetGateSettings, type PreviewGateNeed,
   type PreviewPanelMember
 } from "../../apps/api/src/preview-budget-estimate.js";
 import {
@@ -332,6 +332,56 @@ describe("Task 42: each case priced as the checked version would admit it", () =
     expect(before.resolveEnvelopeBasis.mock.calls[0]![0].shapeV2).not.toHaveProperty("endGameAttackers");
     expect(before.minted[0]!.serve_leg).not.toHaveProperty("attack_sites");
     expect(costOf(plus.minted[0]!, PREMIUM_ROSTER)).toBeGreaterThan(costOf(before.minted[0]!, PREMIUM_ROSTER));
+  });
+});
+
+// The end game, stage 2, Task 28e: one debate must fit the pot with the reading of complete examples in it, where a person is charged for it.
+describe("Task 28e: each case counts the reading of complete examples", () => {
+  const WRITES = Object.freeze({ ...ON, endGameAttackers: END_GAME_ATTACKERS_START }) as DebateShapePolicy;
+  const casePriced = async (choice: GatePotCase, policy: DebateShapePolicy, readsNow: boolean) => {
+    const { settings, minted } = loadedVersion({ debateShapePolicy: policy });
+    const found = await gatePotCaseNeeds({ settings, site: SITE, lineUp: LINE_UP, choice });
+    const basis = minted[0]!;
+    const panel = panelOf(choice.plan === "free" ? FREE_ROSTER : PREMIUM_ROSTER);
+    const priced = (own: boolean) => estimatePreviewGateNeeds({ ...GATE_TERMS, basis, panel, ...(own ? { digReadsOwnExamples: true as const } : {}) });
+    expect(found.needs, gatePotChoice(choice)).toEqual(priced(choice.kind === "DIG" && readsNow));
+    const sites = previewWebSitesOf(basis);
+    const { web: _web, ...bare } = basis;
+    const plain = estimatePreviewGateNeeds({ ...GATE_TERMS, basis: bare, panel });
+    const today = sites === null ? new Map<string, { nanoUsd: bigint }>() : previewWebGateShares(sites, panel.map((member) => previewModelRow(member.model_id)!));
+    return Object.fromEntries(found.needs.map((need) => [need.gate, need.callsNanoUsd - (plain.find((one) => one.gate === need.gate)?.callsNanoUsd ?? 0n)
+      - (today.get(need.gate)?.nanoUsd ?? 0n)]));
+  };
+  const at = (kind: GatePotCase["kind"], depth: GatePotCase["depth"], change: Partial<GatePotCase> = {}): GatePotCase =>
+    Object.freeze({ plan: "plus", kind, depth, paths: 7, web: true, ...change });
+
+  it("a question that wants a thing, at either depth, and a dig of a debate with such an answer", async () => {
+    // 6,934 tokens a call at DeepSeek's 200 and Haiku's 100 nano-dollars, with the 15%: 35 arguing calls at depth 1 and 87 at depth 2.
+    expect(await casePriced(at("QUESTION", 1), WRITES, true)).toEqual({ deepinfra: 55_818_700n, anthropic: 27_909_350n });
+    for (const kind of ["QUESTION", "DIG"] as const) expect(await casePriced(at(kind, 2), WRITES, true), kind).toEqual({ deepinfra: 138_749_340n, anthropic: 69_374_670n });
+  });
+
+  it("none on Free, without the web, or on a version that writes no end game", async () => {
+    const none = async (choice: GatePotCase, policy: DebateShapePolicy) => {
+      for (const money of Object.values(await casePriced(choice, policy, false))) expect(money, gatePotChoice(choice)).toBe(0n);
+    };
+    for (const choice of [at("QUESTION", 2, { web: false }), at("DIG", 2, { web: false }), at("QUESTION", 2, { plan: "free", paths: 3, web: false }),
+      at("DIG", 1, { plan: "free", paths: 3, web: false })]) await none(choice, WRITES);
+    for (const policy of [ON, Object.freeze({ ...WRITES, endGame: false }) as DebateShapePolicy]) for (const kind of ["QUESTION", "DIG"] as const) await none(at(kind, 2), policy);
+  });
+
+  it("a pot that holds one debate only without the reading is named as too small", async () => {
+    const choice = at("QUESTION", 2);
+    const { settings } = loadedVersion({ debateShapePolicy: WRITES });
+    const found = await gatePotCaseNeeds({ settings, site: SITE, lineUp: LINE_UP, choice });
+    const needed = found.needs.find((need) => need.gate === "deepinfra")!.callsNanoUsd;
+    // What one debate needed before the reading was counted (the test above): such a pot passed the check.
+    const before = needed - (await casePriced(choice, WRITES, true)).deepinfra!;
+    expect(before).toBeLessThan(needed);
+    const answers = (pot: bigint) => ({ anthropic: withPot(POT_HUGE), perplexity: withPot(POT_HUGE), deepinfra: withPot(pot, { maxConcurrentCalls: 0 }) });
+    expect(checkGatePotsFitOneDebate({ cases: [found], remaining: answers(needed) })).toEqual({ refusals: [], warnings: [] });
+    for (const pot of [before, needed - 1n]) expect(checkGatePotsFitOneDebate({ cases: [found], remaining: answers(pot) }))
+      .toEqual({ refusals: ["GATE_POT_BELOW_ONE_DEBATE:deepinfra:plus:question:d2:p7:web"], warnings: [] });
   });
 });
 

@@ -344,19 +344,25 @@ export class RecentRunsCostEstimator implements CostEstimator {
    * searches on a Quick look, 8 on a Thorough one, its readers and its pick; every path's arguing reading every path's
    * pack), for the share shown before Start. Null with no web prices. Like a dig's, only the share reads it. Task 79b: a
    * path debate's dig asks it from a dig's origin (`origin` "DIG"), the share shown before the dig. Task 28b: with `ownExamples`, each path's
-   * arguing reads that path's own examples too, in every call a debate of that class argues with.
+   * arguing reads that path's own examples too, in every call a debate of that class argues with; null too where those cannot be counted
+   * (settings the version's row does not allow): a share is then not known, never an error.
    */
   pathsWebPartMicros(web: Readonly<{ depth: "QUICK" | "THOROUGH"; paths: number; origin?: "START" | "DIG"; ownExamples?: ArguingClass }>): number | null {
     if (this.#webPrices === null) return null;
     const { ownExamples } = web;
+    const arguingCalls = ownExamples === undefined ? undefined : this.#arguingCalls(ownExamples, web.paths);
+    if (arguingCalls === null) return null;
     return estimateWebPartMicros(webSitesOf({ kind: "PATHS", depth: web.depth, paths: web.paths, origin: web.origin ?? "START",
-      ...(ownExamples === undefined ? {} : { ownExamples: true as const }) }), this.#webPrices, undefined,
-    ownExamples === undefined ? undefined : this.#arguingCalls(ownExamples, web.paths)).totalMicros;
+      ...(ownExamples === undefined ? {} : { ownExamples: true as const }) }), this.#webPrices, undefined, arguingCalls).totalMicros;
   }
 
-  /** The calls a debate of this class argues with at `paths` paths, on the version's row. */
-  #arguingCalls(debate: ArguingClass, paths: number): number {
-    return pathDebateArguingCalls(this.#shapePolicy() ?? debateShapePolicyStartValues(), debate.shape, paths, debate.depth);
+  /** The calls a debate of this class argues with at `paths` paths, on the version's row; null (not known) for settings or paths the row refuses. */
+  #arguingCalls(debate: ArguingClass, paths: number): number | null {
+    try {
+      return pathDebateArguingCalls(this.#shapePolicy() ?? debateShapePolicyStartValues(), debate.shape, paths, debate.depth);
+    } catch {
+      return null;
+    }
   }
 
   /** What follows a dig: its rewrite, the climb and the main answer's update. Null with no web prices. Like the web part, only the line reads it. */
@@ -390,7 +396,7 @@ export class RecentRunsCostEstimator implements CostEstimator {
     const arguingCalls = settings.web?.ownExamples !== true || settings.shape === undefined ? undefined
       : this.#arguingCalls({ depth: settings.depth, shape: settings.shape }, settings.web.paths!);
     const startMicros = depthStart === null || settings.web === undefined ? depthStart
-      : this.#webPrices === null ? null
+      : this.#webPrices === null || arguingCalls === null ? null
         : depthStart + estimateWebPartMicros(webSitesOf(settings.web), this.#webPrices, undefined, arguingCalls).totalMicros;
     const start = this.#start === null || this.#prices.size === 0 ? {} : {
       minSamples: this.#start.minSamples,

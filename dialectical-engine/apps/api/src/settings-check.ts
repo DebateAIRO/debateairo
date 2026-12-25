@@ -515,6 +515,8 @@ function lineUpMakersOf(lineUp: GatePotLineUp, plan: DebateShapePlanKey): number
  * (a dig searches in its own look: thorough at depth 2); the basis minted by the version's own `resolveEnvelopeBasis`;
  * the needs by `estimatePreviewGateNeeds` at the version's gate terms, rotated as admission rotates (the row on and two
  * makers or more), at the active mode's worst case (the largest story); the searches' money from the minted web part.
+ * The end game, stage 2, Task 28e: on a version that writes end games a dig's worst case is one of a debate that has its answer, whose paths
+ * read their own examples (`digReadsOwnExamples`; a question's receipt says so by itself).
  */
 export async function gatePotCaseNeeds(input: Readonly<{
   settings: AdmissionVersionSettings;
@@ -548,7 +550,8 @@ export async function gatePotCaseNeeds(input: Readonly<{
     shape, shapeV2, length, engine, web
   });
   const needs = estimatePreviewGateNeeds({ ...terms, basis, panel,
-    ...(settings.roleRotation !== null && makers >= 2 ? { rotated: true } : {}) });
+    ...(settings.roleRotation !== null && makers >= 2 ? { rotated: true } : {}),
+    ...(choice.kind === "DIG" && policyWritesEndGame(settings.debateShapePolicy) ? { digReadsOwnExamples: true } : {}) });
   const sites = previewWebSitesOf(basis);
   return Object.freeze({ choice, needs, searchNanoUsd: sites === null ? null : previewWebSearchNeed(sites).nanoUsd });
 }
