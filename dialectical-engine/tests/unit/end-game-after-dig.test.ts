@@ -743,12 +743,21 @@ describe("a second copy of a dig", () => {
     }
   });
 
-  it("what the writer says an open point would change is stored nowhere yet: the version is the same bytes with it and without it", async () => {
-    const saying = { would_change: [{ entry: "N5", text: "The winter would need fewer boats." }] };
-    const [plain, told] = [treeOf({ script: checking([GAP]) }),
-      treeOf({ script: says((key) => (key === CHECK ? { gaps: [GAP] } : key === WRITE ? written(saying) : key === REPAIR ? { ...REPAIRED, ...saying } : undefined)) })];
+  // Stage 2, Task 34: shown from here on.
+  it("what the writer says an open point would change stands beside that point in the version, and nothing else of the version is other than without it", async () => {
+    // The writer says nothing of N5's place, so code lists it as open.
+    const unplaced = { entries: written().entries.filter((one) => one.entry !== "N5") };
+    const saying = { ...unplaced, would_change: [{ entry: "N5", text: "The winter would need fewer boats." }] };
+    const treeWith = (over: Record<string, unknown>) => treeOf({ script: says((key) => (key === CHECK ? { gaps: [GAP] } : key === WRITE ? written(over) : key === REPAIR ? { ...REPAIRED, ...over } : undefined)) });
+    const [plain, told] = [treeWith(unplaced), treeWith(saying)];
     for (const tree of [plain, told]) expect([await tree.run(), tree.keys()]).toEqual(["ANSWER_UPDATED", [WRITE, CHECK, REPAIR, CHECK_AGAIN]]);
-    expect([told.sealed, told.parts]).toEqual([plain.sealed, plain.parts]);
+    const openIn = (tree: typeof plain) => tree.parts[0]!.endGame.open.find((one) => one.text === "Nobody argued the winter months.");
+    expect(openIn(told)).toEqual({ text: "Nobody argued the winter months.", mark: "STILL_OPEN", would_change: "The winter would need fewer boats.", dig: { ref: "N5", path_id: null } });
+    expect(openIn(plain)).toEqual({ ...openIn(told), would_change: null });
+    const without = (tree: typeof plain) => tree.parts.map((part) => ({ ...part, endGame: { ...part.endGame, open: part.endGame.open.map((one) => ({ ...one, would_change: null })) } }));
+    expect(without(told)).toEqual(without(plain));
+    const counted = (tree: typeof plain) => tree.logged.filter((entry) => entry.includes("WOULD_CHANGE"));
+    expect([counted(told), counted(plain)]).toEqual([[], [expect.stringContaining("WOULD_CHANGE_FORGOTTEN")]]);
   });
 
   it("finishes an ordinary update an earlier copy got written, and buys no second writing", async () => {

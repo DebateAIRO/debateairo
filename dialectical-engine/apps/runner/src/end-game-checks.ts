@@ -1,4 +1,6 @@
-import { PATH_RESULT_LIMITS, settlesBytesOf, type EndGame, type Notebook, type NotebookEntry, type PathSettles } from "@debateai/contract";
+import {
+  END_GAME_LIMITS, PATH_RESULT_LIMITS, PathIdSchema, endGamePlainTexts, oneLineText, settlesBytesOf, type EndGame, type Notebook, type NotebookEntry, type PathSettles
+} from "@debateai/contract";
 import { withEarlierItemsPutBack, type EarlierItems, type EndGameDraft, type EndGameGapKind, type PathSettlesDraft } from "@debateai/story";
 import { amountRunsOf } from "./result-amounts.js";
 
@@ -13,7 +15,8 @@ import { amountRunsOf } from "./result-amounts.js";
  *  - open, not argued: a line that rests on it and is itself still open or not argued, so a dispute never disappears under a settled line;
  *  - an objection its path took: also where an item that rests on it is taken in;
  *  - any of them: a choice that rests on it, or being set aside with a reason;
- *  - the brief, and an example that was not read in full: nothing.
+ *  - the brief, whatever its own path set aside or could not be read in full, and a leftover nobody argued: nothing. The answer always lists
+ *    the last two (`finishEndGame`), so a writer that names them nowhere is asked for no repair.
  */
 
 type DraftLine = EndGameDraft["parts"][number]["lines"][number];
@@ -310,7 +313,15 @@ const setAsideWhy = (draft: EndGameDraft, ref: string): string | null => {
 };
 const linesRestingOn = (draft: EndGameDraft, ref: string): DraftLine[] =>
   draft.parts.flatMap((part) => part.lines).filter((line) => line.rests_on.includes(ref));
+const isRestedOn = (draft: EndGameDraft, ref: string): boolean => linesRestingOn(draft, ref).length > 0 || draft.choices.some((choice) => choice.rests_on.includes(ref));
 const isUnreadExample = (entry: NotebookEntry): boolean => entry.kind === "EXAMPLE" && entry.status === "SET_ASIDE";
+/**
+ * A leftover no round argued: always told as not checked, whatever the writer says or chose (Ruling 59). One its own path refused is set aside
+ * with that reason, and an example nobody used follows the examples' own rule: neither has this status.
+ */
+const isUnargued = (entry: NotebookEntry): boolean => entry.leftover !== undefined && entry.argument === undefined && entry.status === "NOT_ARGUED";
+/** A leftover on which the two AIs of the extra step did not agree: listed as still open unless a line shows it so, and no gap. */
+const isDisagreed = (entry: NotebookEntry): boolean => entry.status === "OPEN" && entry.argument !== undefined;
 
 /** The items that rest on an objection their path took: where one of them stands in the answer, so does the objection. */
 const itemsMadeOf = (notebook: Notebook, objection: NotebookEntry): NotebookEntry[] =>
@@ -319,11 +330,9 @@ const itemsMadeOf = (notebook: Notebook, objection: NotebookEntry): NotebookEntr
       && entry.node_ids.some((id) => id.toLowerCase() === objection.node_ids[0]!.toLowerCase()));
 
 function isCovered(draft: EndGameDraft, notebook: Notebook, entry: NotebookEntry, items: ReadonlyMap<string, NamedItem>): boolean {
-  if (entry.kind === "BRIEF" || isUnreadExample(entry)) return true;
-  if (setAsideWhy(draft, entry.ref) !== null || draft.choices.some((choice) => choice.rests_on.includes(entry.ref))) return true;
+  if (entry.kind === "BRIEF" || entry.status === "SET_ASIDE" || isUnargued(entry)) return true;
+  if (setAsideWhy(draft, entry.ref) !== null || (!isDisagreed(entry) && draft.choices.some((choice) => choice.rests_on.includes(entry.ref)))) return true;
   const resting = linesRestingOn(draft, entry.ref);
-  // One its path refused: the writer's bare "used" shows nobody anything, so it stands under what was set aside unless a line rests on it.
-  if (entry.status === "SET_ASIDE") return resting.length > 0;
   if (entry.status === "OPEN" || entry.status === "NOT_ARGUED") return resting.some((line) => line.state !== "SETTLED");
   const item = items.get(entry.ref);
   if (item !== undefined) return resting.some((line) => line.state === "STILL_OPEN" || (holdsName(line.text, item.name) && holdsAmounts(line, item)));
@@ -395,10 +404,11 @@ function amountNotFound(numbered: NumberedLine, open: boolean, sources: AmountSo
   return amounts.some((amount) => !argued.has(amount));
 }
 
-/** The gap an uncovered entry makes, the first that applies, or null (Ruling 8: a gap point, an unanswered attack and what its path set aside are only listed). */
+/** The gap an uncovered entry makes, the first that applies, or null (a gap point and an unanswered attack are only listed, Ruling 8; so is
+ *  what two AIs argued without agreeing). */
 function gapOfEntry(draft: EndGameDraft, entry: NotebookEntry, lines: readonly NumberedLine[],
   items: ReadonlyMap<string, NamedItem>): EndGameGap | null {
-  if (entry.kind === "GAP" || entry.attack === "UNANSWERED" || entry.status === "SET_ASIDE") return null;
+  if (entry.kind === "GAP" || entry.attack === "UNANSWERED" || isDisagreed(entry)) return null;
   const item = items.get(entry.ref);
   if (item !== undefined) {
     const differs = lines.find(({ line }) => line.rests_on.includes(entry.ref) && holdsName(line.text, item.name));
@@ -426,8 +436,10 @@ export function endGameGaps(input: Readonly<{ draft: EndGameDraft; notebook: Not
 }
 
 type OpenItem = EndGame["open"][number];
-/** Ruling 8: the mark of an entry the answer leaves out, by its status alone. A SET_ASIDE one, an example not read in full or an objection its path
- *  refused with a reason, is never listed here: it stands under what was set aside. */
+/**
+ * Ruling 8: the mark of an entry the answer leaves out, by its status alone. One SET_ASIDE stands under what was set aside with its reason
+ * (`setAsideOf`), so it has a mark here only when it has none, which code never makes: then too it is not dropped.
+ */
 const LEFT_OUT_MARK = Object.freeze({
   OPEN: "STILL_OPEN",
   NOT_ARGUED: "NOT_CHECKED",
@@ -437,25 +449,99 @@ const LEFT_OUT_MARK = Object.freeze({
   SET_ASIDE: "FOUND_LEFT_OUT"
 } as const satisfies Record<NotebookEntry["status"], OpenItem["mark"]>);
 
-const openItem = (text: string, mark: OpenItem["mark"]): OpenItem => ({ text, mark, would_change: null });
 /** A text with the other side's version after it, as a settled text writes one (packages/contract `settledTextOf`). */
 const withOther = (text: string, other: string | null | undefined): string => (other === null || other === undefined ? text : `${text} (${other})`);
 const withReason = (text: string, why: string | null): string => (why === null ? text : `${text} — ${why}`);
 
+/** The first-level path a dig from an entry starts on: the one it belongs to, else its own. Null for one a dig added, which no dig can name as its parent. */
+function digPathOf(entry: NotebookEntry | undefined): string | null {
+  const path = PathIdSchema.safeParse(entry?.belongs_to ?? entry?.path_id);
+  return path.success ? path.data : null;
+}
+
+/** The page an example was found on, as far as an entry tells it: by its address, or, with none known, by its site and title. Null: not told. */
+const pageOf = ({ page }: NotebookEntry): string | null => (page === null || (page.link === null && page.title === null) ? null
+  : JSON.stringify(page.link === null ? [page.site, page.title] : [page.link]));
+/** What a list says of the notebook's entries, without a line that repeats another word for word about the same page: the first one stays. */
+function saidOnce<T>(told: readonly Readonly<{ entry: NotebookEntry; item: T }>[], wordsOf: (item: T) => readonly unknown[]): T[] {
+  const seen = new Set<string>();
+  return told.filter(({ entry, item }) => {
+    const page = pageOf(entry);
+    if (page === null) return true;
+    const line = JSON.stringify([page, ...wordsOf(item)]);
+    return !seen.has(line) && seen.add(line) !== undefined;
+  }).map(({ item }) => item);
+}
+
+/** What its own path refused, with the reason it gave. */
+const refusedByItsPath = (entry: NotebookEntry): boolean => entry.status === "SET_ASIDE" && entry.reason !== null;
 /**
- * What the answer set aside: the writer's reasons, the examples that were not read in full, whatever the writer says of those, and what the
- * answer says nothing of but its own path gave a reason for (`leftToThePath`), with that reason.
+ * What the answer set aside: the writer's reasons; the examples that were not read in full, whatever the writer says of those; and what a path
+ * refused, with that path's reason, unless a line or a choice rests on it. The writer's bare "used" shows nobody anything, so it takes nothing
+ * from the list. An objection is named in a few words where it has them.
  */
-const setAsideOf = (draft: EndGameDraft, notebook: Notebook, leftToThePath: ReadonlySet<string>): EndGame["set_aside"] =>
-  notebook.entries.flatMap((entry): EndGame["set_aside"] => {
-    if (entry.kind === "BRIEF") return [];
-    if (isUnreadExample(entry)) return [{ what: entry.text, why: null, reason: "NOT_READ_IN_FULL" }];
-    const why = setAsideWhy(draft, entry.ref);
-    if (why !== null) return [{ what: entry.text, why, reason: null }];
-    return leftToThePath.has(entry.ref) ? [{ what: entry.what ?? entry.text, why: entry.reason, reason: null }] : [];
-  });
-/** An objection its own path refused with a reason, and did not leave disputed: an answer that says nothing of it says that reason. */
-const refusedByItsPath = (entry: NotebookEntry): boolean => entry.kind === "ATTACK" && entry.reason !== null && entry.status !== "OPEN";
+const setAsideOf = (draft: EndGameDraft, notebook: Notebook): EndGame["set_aside"] =>
+  saidOnce(notebook.entries.flatMap((entry): { entry: NotebookEntry; item: EndGame["set_aside"][number] }[] => {
+    if (entry.kind === "BRIEF" || isUnargued(entry)) return [];
+    if (isUnreadExample(entry)) return [{ entry, item: { what: entry.text, why: null, reason: "NOT_READ_IN_FULL" } }];
+    const why = setAsideWhy(draft, entry.ref) ?? (refusedByItsPath(entry) && !isRestedOn(draft, entry.ref) ? entry.reason : null);
+    return why === null ? [] : [{ entry, item: { what: entry.what ?? entry.text, why, reason: null } }];
+  }), (item) => [item.what, item.why, item.reason]);
+
+/** A text's words with each figure apart from its unit, so "200g" and "200 g" are the same two. */
+const sayingWordsOf = (text: string): readonly string[] => textWordsOf(text.replace(/(\p{Nd})(?=\p{L})/gu, "$1 "));
+/** Whether a line's words already hold everything `what` says. */
+function says(line: string, what: string): boolean {
+  const held = new Set(sayingWordsOf(line));
+  return sayingWordsOf(what).every((word) => held.has(word));
+}
+const FitsALine = oneLineText(END_GAME_LIMITS.noteMaxChars);
+
+/** `onLine`: the other option code puts on a line, by the line's ref; `beside`: one too long for its line, told whole with it in `open`; `whole`: the entries told by themselves there. */
+type OtherSides = Readonly<{ onLine: ReadonlyMap<string, string>; beside: ReadonlyMap<string, string>; whole: ReadonlySet<string> }>;
+/**
+ * WHERE THE OTHER SIDE OF AN OPEN ENTRY IS TOLD when no open line that rests on the entry says it. The first such line that has no other option,
+ * and no second entry like it under it, gets it: as its other option when it is one line of at most 600 characters and there is `room` left in
+ * the answer's text, else whole in that line's item of `open` (Ruling 126). With no such line the entry is told whole by itself there, as is
+ * one whose lines say only the other side. What the writer put on a line as the other option of its one such entry stands, in its own words.
+ */
+function otherSidesOf(openLines: readonly NumberedLine[], notebook: Notebook, room: number): OtherSides {
+  const [onLine, beside, whole] = [new Map<string, string>(), new Map<string, string>(), new Set<string>()];
+  const disputed = new Map(notebook.entries.flatMap((entry): [string, { text: string; other: string }][] =>
+    (entry.status === "OPEN" && entry.other !== undefined ? [[entry.ref, { text: entry.text, other: entry.other }]] : [])));
+  const disputedUnder = (line: DraftLine): string[] => [...new Set(line.rests_on)].filter((ref) => disputed.has(ref));
+  let left = room;
+  for (const [ref, { text, other }] of disputed) {
+    const under = openLines.filter(({ line }) => line.rests_on.includes(ref));
+    if (under.length === 0) continue;
+    const whatIsSaid = under.map(({ line }) => `${line.text} ${line.other ?? ""}`).join(" ");
+    if (under.some(({ line }) => said(line.other) !== null && disputedUnder(line).length === 1)) continue;
+    if (says(whatIsSaid, other)) {
+      if (!says(whatIsSaid, text)) whole.add(ref);
+      continue;
+    }
+    const place = under.find(({ line }) => said(line.other) === null && disputedUnder(line).length === 1);
+    if (place === undefined) {
+      whole.add(ref);
+      continue;
+    }
+    const added = withOther("", other).length;
+    const fits = FitsALine.safeParse(other).success && added <= left;
+    (fits ? onLine : beside).set(place.ref, other);
+    if (fits) left -= added;
+  }
+  return { onLine, beside, whole };
+}
+
+/**
+ * How many texts on what an open point would change code refused, and how many points still open or not argued the writer named nowhere. A
+ * point it said would change nothing is neither. For the log: numbers, never a text.
+ */
+export function wouldChangeCountsOf(draft: EndGameDraft, notebook: Notebook): Readonly<{ refused: number; forgotten: number }> {
+  const named = new Set([...draft.would_change.map((one) => one.entry), ...draft.would_change_refused]);
+  return { refused: draft.would_change_refused.length,
+    forgotten: notebook.entries.filter((entry) => (entry.status === "OPEN" || entry.status === "NOT_ARGUED") && !named.has(entry.ref)).length };
+}
 
 /**
  * The end game as stored, and the notebook with what each line rests on. It never throws and never drops an entry: one the draft does not
@@ -464,9 +550,12 @@ const refusedByItsPath = (entry: NotebookEntry): boolean => entry.kind === "ATTA
  *  - A line the writer called settled that rests on nothing is not argued either, also when its amounts are the person's own: a number the
  *    person typed shows where the amount is from (so it is not marked), not that the debate argued the line.
  *  - A standing finding opens its line and is its reason; when the line has one already, or there is no such line, it is an item of `open`.
- *  - `open`: the open lines, then those findings, then the entries left out. A line's own reason is in neither plain text, so its item
- *    carries it for a person on the previous release. An entry its path left disputed is told with its other side.
- *  - `set_aside`: what the writer gave a reason for, and what it says nothing of but the entry's own path refused with one.
+ *  - An open line that rests on a disputed entry and gives no other option gets the entry's other side (`otherSidesOf`).
+ *  - `open`: the open lines, then those findings, then the entries left out, a leftover nobody argued always among them. A line's own reason is
+ *    in neither plain text, so its item carries it for a person on the previous release. An entry left disputed is told with its other side.
+ *    Each says what it would change, when the writer said so of its entry, and where a dig from it starts; what the debate settled is no place
+ *    to dig. For a line both come from the first entry under it that has such a word, else from the first one not settled.
+ *  - `set_aside`: what the writer gave a reason for, and what a path refused with one (`setAsideOf`).
  * No sentence written for an AI goes in: `standing` holds the checker's and the attackers' findings, never code's gaps.
  */
 export function finishEndGame(input: Readonly<{ draft: EndGameDraft; notebook: Notebook; standing: readonly EndGameStanding[]; askedFor: string;
@@ -474,48 +563,68 @@ export function finishEndGame(input: Readonly<{ draft: EndGameDraft; notebook: N
   const { draft, notebook } = input;
   const numbered = numberedParts(draft);
   const items = settledNamedItems(notebook);
-  const lineOf = new Map<string, DraftLine>(numbered.flatMap((part) => part.lines).map(({ ref, line }) => [ref, line]));
+  const lines = numbered.flatMap((part) => part.lines);
+  const lineOf = new Map<string, DraftLine>(lines.map(({ ref, line }) => [ref, line]));
   const whyOf = new Map<string, string | null>([...lineOf].map(([ref, line]) => [ref, said(line.why)]));
+  const entryOf = new Map(notebook.entries.map((entry) => [entry.ref, entry]));
+  const wouldChange = new Map(draft.would_change.map(({ entry, text }) => [entry, said(text)]));
+  const entriesUnder = (line: DraftLine | undefined): NotebookEntry[] => (line?.rests_on ?? []).flatMap((ref) => entryOf.get(ref) ?? []);
+
   const opened = new Set<string>();
   const findingItems: OpenItem[] = [];
   for (const finding of input.standing) {
     const line = finding.line === null ? undefined : lineOf.get(finding.line);
+    const itemWith = (text: string): OpenItem => ({ text, mark: "STILL_OPEN", would_change: null, dig: { ref: null, path_id: digPathOf(entriesUnder(line)[0]) } });
     if (finding.line === null || line === undefined) {
-      findingItems.push(openItem(finding.text, "STILL_OPEN"));
+      findingItems.push(itemWith(finding.text));
       continue;
     }
     opened.add(finding.line);
     if ((whyOf.get(finding.line) ?? null) === null) whyOf.set(finding.line, finding.text);
-    else findingItems.push(openItem(withReason(line.text, finding.text), "STILL_OPEN"));
+    else findingItems.push(itemWith(withReason(line.text, finding.text)));
   }
 
-  const parts = numbered.map((part) => ({ heading: part.heading, lines: part.lines.map((one) => {
+  const isOpen = ({ ref, line }: NumberedLine): boolean => opened.has(ref) || line.state === "STILL_OPEN";
+  const partsWith = (others: ReadonlyMap<string, string>): EndGame["parts"] => numbered.map((part) => ({ heading: part.heading, lines: part.lines.map((one) => {
     const { ref, line } = one;
-    const shownOpen = opened.has(ref) || line.state === "STILL_OPEN";
+    const shownOpen = isOpen(one);
     const notFound = amountNotFound(one, shownOpen, input, items);
     const kept = line.state === "SETTLED" && (notFound || line.rests_on.length === 0) ? "NOT_ARGUED" : line.state;
-    const state = shownOpen ? "STILL_OPEN" : kept;
-    return { text: line.text, state, other: shownOpen ? said(line.other) : null, why: shownOpen ? whyOf.get(ref) ?? null : null,
+    return { text: line.text, state: shownOpen ? "STILL_OPEN" : kept, other: shownOpen ? others.get(ref) ?? said(line.other) : null, why: shownOpen ? whyOf.get(ref) ?? null : null,
       unargued_amount: notFound || (line.state === "NOT_ARGUED" && amountsOfLine(one, shownOpen).length > 0) };
   }) }));
-  const uncovered = uncoveredEntries(draft, notebook, items);
-  const openLines = parts.flatMap((part) => part.lines).filter((line) => line.state === "STILL_OPEN")
-    .map((line) => openItem(withReason(withOther(line.text, line.other), line.why), "STILL_OPEN"));
+  const told: EndGame = {
+    asked_for: input.askedFor,
+    title: draft.title,
+    parts: partsWith(new Map()),
+    choices: draft.choices.map(({ choice, why }) => ({ choice, why })),
+    reasons: { why_this_version: draft.why_this_version, stands_against: draft.stands_against, what_next: draft.what_next },
+    open: [],
+    set_aside: setAsideOf(draft, notebook),
+    checking_changed: draft.checking_changed,
+    builds_on: input.buildsOn,
+    harm: input.harm
+  };
+  // An answer that fits its text's limit is never made too long by what code adds: the writer would be asked again for it.
+  const { onLine, beside, whole } = otherSidesOf(lines.filter(isOpen), notebook, END_GAME_LIMITS.plainTextMaxChars - endGamePlainTexts(told)[0].length);
 
+  const lineItem = ({ ref, line }: NumberedLine): OpenItem => {
+    const under = entriesUnder(line);
+    const telling = under.find((entry) => (wouldChange.get(entry.ref) ?? null) !== null);
+    const from = telling ?? under.find((entry) => entry.status === "OPEN" || entry.status === "NOT_ARGUED");
+    return { text: withReason(withOther(line.text, onLine.get(ref) ?? beside.get(ref) ?? said(line.other)), whyOf.get(ref) ?? null), mark: "STILL_OPEN",
+      would_change: telling === undefined ? null : wouldChange.get(telling.ref)!, dig: { ref: from?.ref ?? null, path_id: digPathOf(from ?? under[0]) } };
+  };
+  const isListed = (entry: NotebookEntry): boolean => isUnargued(entry) || whole.has(entry.ref) || !isCovered(draft, notebook, entry, items)
+    || (entry.status === "SET_ASIDE" && entry.reason === null && !isUnreadExample(entry) && setAsideWhy(draft, entry.ref) === null && !isRestedOn(draft, entry.ref));
+  const entryItem = (entry: NotebookEntry): OpenItem => {
+    const mark = LEFT_OUT_MARK[entry.status];
+    return { text: withOther(entry.text, entry.other), mark, would_change: wouldChange.get(entry.ref) ?? null,
+      ...(mark === "SETTLED_LEFT_OUT" ? {} : { dig: { ref: entry.ref, path_id: digPathOf(entry) } }) };
+  };
   return {
-    endGame: {
-      asked_for: input.askedFor,
-      title: draft.title,
-      parts,
-      choices: draft.choices.map(({ choice, why }) => ({ choice, why })),
-      reasons: { why_this_version: draft.why_this_version, stands_against: draft.stands_against, what_next: draft.what_next },
-      open: [...openLines, ...findingItems,
-        ...uncovered.filter((entry) => !refusedByItsPath(entry)).map((entry) => openItem(withOther(entry.text, entry.other), LEFT_OUT_MARK[entry.status]))],
-      set_aside: setAsideOf(draft, notebook, new Set(uncovered.filter(refusedByItsPath).map((entry) => entry.ref))),
-      checking_changed: draft.checking_changed,
-      builds_on: input.buildsOn,
-      harm: input.harm
-    },
+    endGame: { ...told, parts: partsWith(onLine), open: [...lines.filter(isOpen).map(lineItem), ...findingItems,
+      ...saidOnce(notebook.entries.filter(isListed).map((entry) => ({ entry, item: entryItem(entry) })), (item) => [item.text, item.mark, item.would_change])] },
     notebook: { ...notebook, rests_on: draft.parts.flatMap((part, partAt) => part.lines.map((line, lineAt) =>
       ({ part: partAt, line: lineAt, refs: [...line.rests_on] }))) }
   };

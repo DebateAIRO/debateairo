@@ -4,10 +4,11 @@
 // what is listed as open or set aside, no entry dropped, and no sentence written for an AI in it. Data made up.
 import { describe, expect, it } from "vitest";
 import {
-  EndGameSchema, endGamePlainTexts, NotebookSchema, type EndGame, type EndGameLineState, type Notebook, type NotebookEntry
+  EndGameSchema, endGamePlainFits, endGamePlainTexts, NotebookSchema, type EndGame, type EndGameLineState, type Notebook, type NotebookEntry
 } from "@debateai/contract";
 import type { EndGameDraft } from "@debateai/story";
-import { endGameGaps, finishEndGame, itemOf, type EndGameStanding } from "../../apps/runner/src/end-game-checks.js";
+import { endGameGaps, finishEndGame, itemOf, wouldChangeCountsOf, type EndGameStanding } from "../../apps/runner/src/end-game-checks.js";
+import { endGameAsReadBack } from "../../apps/runner/src/end-game.js";
 import { resultRowOf } from "../../apps/ui/lib/v4/endGameModel.js";
 import { ROW_SAMPLES } from "../support/end-game-samples.js";
 
@@ -62,7 +63,7 @@ function caseWith(settled: string, text: string, more: More = {}): Finish {
         ...(more.lines === undefined ? [] : [{ heading: "More", lines: more.lines }])],
       choices: more.choices ?? [],
       entries: [...named.values()].filter((item) => !gone.has(item.entry)),
-      why_this_version: "It holds up at home.", stands_against: "", what_next: "Buy the tin.", would_change: [], checking_changed: null
+      why_this_version: "It holds up at home.", stands_against: "", what_next: "Buy the tin.", would_change: [], would_change_refused: [], checking_changed: null
     },
     notebook,
     textsOfRef: new Map(notebook.entries.map((item) => [item.ref, [item.text]])),
@@ -398,8 +399,8 @@ describe("finishEndGame: the lines", () => {
 
   it("a finding on no line, or on a line that is not there, is an item with its own words", () => {
     const { open } = finish({ standing: [{ line: null, entry: null, text: "No tin is named." }, { line: "L9", entry: "N2", text: "No oven is named." }] }).endGame;
-    expect(open).toContainEqual({ text: "No tin is named.", mark: "STILL_OPEN", would_change: null });
-    expect(open).toContainEqual({ text: "No oven is named.", mark: "STILL_OPEN", would_change: null });
+    expect(open).toContainEqual({ text: "No tin is named.", mark: "STILL_OPEN", would_change: null, dig: { ref: null, path_id: null } });
+    expect(open).toContainEqual({ text: "No oven is named.", mark: "STILL_OPEN", would_change: null, dig: { ref: null, path_id: null } });
   });
 
   it("an amount nothing holds is marked, and a settled line with one is not argued", () => {
@@ -448,7 +449,7 @@ describe("finishEndGame: the lines", () => {
 describe("finishEndGame: what is open and what is set aside", () => {
   it("an open line's item carries its other option and its reason, which neither plain text says otherwise", () => {
     const open = finish({ line: { text: "Butter: 180 g", state: "STILL_OPEN", other: "200 g", why: "One path found it richer." } });
-    expect(open.endGame.open[0]).toEqual({ text: "Butter: 180 g (200 g) — One path found it richer.", mark: "STILL_OPEN", would_change: null });
+    expect(open.endGame.open[0]).toEqual({ text: "Butter: 180 g (200 g) — One path found it richer.", mark: "STILL_OPEN", would_change: null, dig: { ref: null, path_id: null } });
     expect(endGamePlainTexts(open.endGame)[1]).toContain("One path found it richer.");
     expect(finish({ line: { text: "Yeast: 7 g", state: "STILL_OPEN", other: null, why: null } }).endGame.open[0]!.text).toBe("Yeast: 7 g");
     expect(open.notebook.rests_on[0]).toEqual({ part: 0, line: 0, refs: expect.any(Array) });
@@ -462,7 +463,7 @@ describe("finishEndGame: what is open and what is set aside", () => {
     expect(openMarkOf(finish({ unmentioned: "N6" }), "N6")).toBe("NOT_CHECKED");
     expect(openMarkOf(finish({ unmentioned: "N8" }), "N8")).toBe("FOUND_LEFT_OUT");
     expect(openMarkOf(finish({ unmentioned: "N10" }), "N10")).toBe("FOUND_LEFT_OUT");
-    expect(finish({ unmentioned: "N9" }).endGame.open).toContainEqual({ text: gapPointText, mark: "NOT_CHECKED", would_change: null });
+    expect(finish({ unmentioned: "N9" }).endGame.open).toContainEqual({ text: gapPointText, mark: "NOT_CHECKED", would_change: null, dig: { ref: "N9", path_id: null } });
     expect(finish({ unmentioned: "N1" }).endGame.open).toEqual([]);
   });
 
@@ -509,9 +510,9 @@ describe("finishEndGame over 200 generated drafts", () => {
 
 describe("what a path left disputed, or refused with a reason, in the finished answer (stage 2)", () => {
   const items: readonly NotebookEntry[] = [entry(1, "BRIEF", "FOUND", "A full recipe."), entry(2, "SETTLED", "OPEN", "Butter: 180 g", { other: "200 g" }),
-    entry(3, "SETTLED", "OPEN", "Yeast: 7 g"), entry(4, "ATTACK", "NOT_ARGUED", "The tin is too small.", { attack: "UNANSWERED", what: "Use a larger tin", reason: "It holds one loaf." }),
+    entry(3, "SETTLED", "OPEN", "Yeast: 7 g"), entry(4, "ATTACK", "SET_ASIDE", "The tin is too small.", { attack: "UNANSWERED", what: "Use a larger tin", reason: "It holds one loaf." }),
     entry(5, "ATTACK", "OPEN", "The oven is too hot.", { attack: "DISPUTED", what: "Bake it colder", reason: "It dries out." }),
-    entry(6, "ATTACK", "ARGUED", "Rest it longer.", { attack: "ANSWERED", what: "A longer rest", reason: "The dough is ready." })];
+    entry(6, "ATTACK", "SET_ASIDE", "Rest it longer.", { attack: "ANSWERED", what: "A longer rest", reason: "The dough is ready." })];
   const caseOf = (lines: readonly DraftLine[], named: readonly DraftEntry[] = []): Finish => {
     const base = caseWith("Butter: 180 g", "Butter: 180 g");
     return { ...base, draft: { ...base.draft, parts: [{ heading: null, lines }], entries: named }, notebook: { ...base.notebook, entries: [...items] },
@@ -520,7 +521,7 @@ describe("what a path left disputed, or refused with a reason, in the finished a
 
   it("an answer that says a disputed item as settled is told so, and the item is listed as open with its other side", () => {
     const sample = caseOf([line("Butter: 180 g", { rests_on: ["N2"] }), line("Yeast: 7 g", { rests_on: ["N3"] })]);
-    expect(endGameGaps(sample).map((gap) => `${gap.kind} ${gap.entry ?? ""}`)).toEqual(["OPEN_NOT_SHOWN N2", "OPEN_NOT_SHOWN N3", "OPEN_NOT_SHOWN N5", "ENTRY_NOT_ACCOUNTED N6"]);
+    expect(endGameGaps(sample).map((gap) => `${gap.kind} ${gap.entry ?? ""}`)).toEqual(["OPEN_NOT_SHOWN N2", "OPEN_NOT_SHOWN N3", "OPEN_NOT_SHOWN N5"]);
     expect(finish(sample).endGame.open.map((one) => [one.text, one.mark])).toEqual([["Butter: 180 g (200 g)", "STILL_OPEN"], ["Yeast: 7 g", "STILL_OPEN"], ["The oven is too hot.", "STILL_OPEN"]]);
   });
 
@@ -568,8 +569,244 @@ describe("what a path left disputed, or refused with a reason, in the finished a
   it("what the path refused with a reason, and the answer says nothing of, is set aside with that reason; the writer's own reason stands before it", () => {
     const asideOf = (sample: Finish) => finish(sample).endGame.set_aside;
     expect(asideOf(caseOf([]))).toEqual([{ what: "Use a larger tin", why: "It holds one loaf.", reason: null }, { what: "A longer rest", why: "The dough is ready.", reason: null }]);
-    expect(asideOf(caseOf([], [aside("N4", "The tin of the question is larger.")]))[0]).toEqual({ what: "The tin is too small.", why: "The tin of the question is larger.", reason: null });
+    expect(asideOf(caseOf([], [aside("N4", "The tin of the question is larger.")]))[0]).toEqual({ what: "Use a larger tin", why: "The tin of the question is larger.", reason: null });
     expect(finish(caseOf([])).endGame.open.map((one) => one.text)).not.toContain("The tin is too small.");
     expect(EndGameSchema.safeParse(finish(caseOf([line("Bake it.")])).endGame).success).toBe(true);
+  });
+});
+
+describe("every kind of leftover has its place, with what it would change (stage 2, Task 34)", () => {
+  const RICHER = "The crumb would be richer.";
+  const PAGE = { title: "A home panettone", site: "bakery.example", link: "https://bakery.example/panettone" };
+  const item = entry(2, "SETTLED", "SETTLED", "Butter: 180 g", { path_id: "b1", path: "The formula" });
+  const conflict = entry(9, "CONFLICT", "NOT_ARGUED", "\u2068The formula — Butter: 180 g\u2069 / \u2068The schedule — Butter: 200 g\u2069", { leftover: "CONFLICT", about: ["N2", "N3"] });
+  const misplaced = entry(7, "ATTACK", "NOT_ARGUED", "The rise is too short.", { attack: "UNANSWERED", path_id: "b1", path: "The formula", leftover: "MISPLACED", belongs_to: "b2",
+    what: "A longer rise", reason: "It is the schedule's." });
+  const untaken = entry(10, "ATTACK", "NOT_ARGUED", "Use 170 g of butter.", { attack: "UNANSWERED", path_id: "b1", path: "The formula", leftover: "UNTAKEN_FIX" });
+  const noAnswer = entry(11, "PATH_FAILED", "NOT_ARGUED", "Which tin?", { path_id: "b3", path: "The tin", leftover: "MISSING_PART" });
+  const example = entry(6, "EXAMPLE", "FOUND", "A home panettone", { path_id: "b1", path: "The formula", page: PAGE, leftover: "UNUSED_EXAMPLE" });
+  const refused = entry(8, "ATTACK", "SET_ASIDE", "Bake it with steam for ten minutes.", { attack: "ANSWERED", path_id: "b1", path: "The formula", what: "Baking with steam", reason: "A home oven has no steam." });
+  const argued = (one: NotebookEntry): NotebookEntry => ({ ...one, status: "ARGUED", attack: null, argument: "The schedule needs more.", reply: "Then take 170 g." });
+  const disagreed = (one: NotebookEntry): NotebookEntry => ({ ...argued(one), status: "OPEN", other: "Butter: 200 g" });
+
+  type Said = Readonly<{ lines?: readonly DraftLine[]; choices?: readonly string[]; named?: readonly DraftEntry[]; wouldChange?: EndGameDraft["would_change"]; refused?: readonly string[]; standing?: readonly EndGameStanding[] }>;
+  /** An answer beside `entries` that shows the settled butter, and else says what `said` holds. */
+  const answer = (entries: readonly NotebookEntry[], said: Said = {}): Finish => {
+    const base = caseWith("Butter: 180 g", "Butter: 180 g");
+    const all = entries.some((one) => one.ref === "N2") ? entries : [item, ...entries];
+    return { ...base, notebook: { ...base.notebook, entries: [...all] }, standing: said.standing ?? [],
+      textsOfRef: new Map(all.map((one) => [one.ref, [one.text, ...(one.other === undefined ? [] : [one.other])]])),
+      draft: { ...base.draft, parts: [{ heading: null, lines: said.lines ?? [line("Butter: 180 g", { rests_on: ["N2"] })] }], entries: said.named ?? [], would_change: said.wouldChange ?? [],
+        would_change_refused: said.refused ?? [], choices: said.choices === undefined ? [] : [{ choice: "180 g", why: "It holds.", rests_on: said.choices }] } };
+  };
+  const openOf = (sample: Finish) => finish(sample).endGame.open;
+  const asideOf = (sample: Finish) => finish(sample).endGame.set_aside;
+
+  it("one nobody argued is there once as not checked, with what it would change and where to dig, also when the writer chose a side; it asks for no repair", () => {
+    const told = { text: conflict.text, mark: "NOT_CHECKED", would_change: RICHER, dig: { ref: "N9", path_id: null } };
+    const wouldChange = [{ entry: "N9", text: RICHER }];
+    for (const said of [{}, { choices: ["N9"] }, { named: [used("N9")] }, { named: [aside("N9", "The formula is baked more often.")] },
+      { lines: [line("Butter: 180 g", { rests_on: ["N2", "N9"] })] }] satisfies Said[]) {
+      const sample = answer([conflict], { ...said, wouldChange });
+      expect(openOf(sample), JSON.stringify(said)).toEqual([told]);
+      expect(asideOf(sample)).toEqual([]);
+      expect(gapNames(sample)).toEqual([]);
+    }
+  });
+
+  it("an objection that belongs to another path is not checked, and is dug on the path it belongs to; the path's own reason is not told", () => {
+    const sample = answer([misplaced, untaken, noAnswer]);
+    expect(openOf(sample)).toEqual([{ text: misplaced.text, mark: "NOT_CHECKED", would_change: null, dig: { ref: "N7", path_id: "b2" } },
+      { text: untaken.text, mark: "NOT_CHECKED", would_change: null, dig: { ref: "N10", path_id: "b1" } }, { text: "Which tin?", mark: "NOT_CHECKED", would_change: null, dig: { ref: "N11", path_id: "b3" } }]);
+    expect(asideOf(sample)).toEqual([]);
+    expect(JSON.stringify(finish(sample).endGame)).not.toContain("schedule's");
+    expect(gapNames(sample)).toEqual([]);
+  });
+
+  it("a path a dig added has no place to dig from, only its entry's", () => {
+    for (const path_id of ["b1@22222222-2222-4222-8222-222222222222", "more-kp07"]) {
+      expect(openOf(answer([{ ...noAnswer, path_id }]))[0]!.dig).toEqual({ ref: "N11", path_id: null });
+    }
+  });
+
+  it("one its path refused is set aside with the path's reason, in a few words, unless a line or a choice rests on it; the writer's own reason goes before", () => {
+    expect(asideOf(answer([refused]))).toEqual([{ what: "Baking with steam", why: "A home oven has no steam.", reason: null }]);
+    expect(asideOf(answer([{ ...refused, leftover: "UNTAKEN_FIX" }]))).toHaveLength(1);
+    expect(asideOf(answer([refused], { named: [used("N8")] }))).toHaveLength(1);
+    expect(asideOf(answer([refused], { named: [aside("N8", "It cannot be done at home.")] }))).toEqual([{ what: "Baking with steam", why: "It cannot be done at home.", reason: null }]);
+    expect(asideOf(answer([refused], { lines: [line("Butter: 180 g", { rests_on: ["N2", "N8"] })] }))).toEqual([]);
+    expect(asideOf(answer([refused], { choices: ["N8"] }))).toEqual([]);
+    expect(openOf(answer([refused]))).toEqual([]);
+    expect(gapNames(answer([refused]))).toEqual([]);
+    // One set aside without a reason, which code never makes, is not dropped either.
+    const { what: _what, ...bare } = refused;
+    expect(openOf(answer([{ ...bare, reason: null }]))).toMatchObject([{ text: refused.text, mark: "FOUND_LEFT_OUT" }]);
+  });
+
+  it("an example nobody used keeps its own rule and mark, and can be dug", () => {
+    expect(gapNames(answer([example]))).toEqual(["EXAMPLE_NOT_PLACED N6"]);
+    expect(openOf(answer([example]))).toEqual([{ text: "A home panettone", mark: "FOUND_LEFT_OUT", would_change: null, dig: { ref: "N6", path_id: "b1" } }]);
+    expect(openOf(answer([example], { named: [aside("N6", "It is for a small tin.")] }))).toEqual([]);
+  });
+
+  it("two examples of one page that would read the same are one line, in either list; of two pages of one name, two", () => {
+    const [twin, elsewhere] = [{ ...example, ref: "N16" }, { ...example, ref: "N17", page: { ...PAGE, site: "oven.example", link: "https://oven.example/panettone" } }];
+    const lost = (one: NotebookEntry): NotebookEntry => ({ ...one, status: "SET_ASIDE" });
+    expect(openOf(answer([example, twin])).map((one) => one.dig)).toEqual([{ ref: "N6", path_id: "b1" }]);
+    expect(openOf(answer([example, twin, elsewhere])).map((one) => one.dig?.ref)).toEqual(["N6", "N17"]);
+    expect(asideOf(answer([lost(example), lost(twin)]))).toEqual([{ what: "A home panettone", why: null, reason: "NOT_READ_IN_FULL" }]);
+    expect(asideOf(answer([lost(example), lost(twin), lost(elsewhere)]))).toHaveLength(2);
+    expect(asideOf(answer([example, twin], { named: [aside("N6", "For a small tin."), aside("N16", "For a small tin.")] }))).toHaveLength(1);
+    expect(asideOf(answer([example, twin], { named: [aside("N6", "For a small tin."), aside("N16", "It has no times.")] }))).toHaveLength(2);
+    // Another mark, or a page whose address is not known and whose site or title differs, is another line.
+    expect([openOf(answer([example, lost(twin)])).length, asideOf(answer([example, lost(twin)])).length]).toEqual([1, 1]);
+    const unknown = { ...PAGE, link: null };
+    expect(openOf(answer([{ ...example, page: unknown }, { ...twin, page: unknown }]))).toHaveLength(1);
+    expect(openOf(answer([{ ...example, page: unknown }, { ...elsewhere, page: { ...unknown, site: "oven.example" } }]))).toHaveLength(2);
+    expect(openOf(answer([{ ...example, page: { ...unknown, title: null } }, { ...twin, page: { ...unknown, title: null } }]))).toHaveLength(2);
+    // Two objections in the same words stay two: only a page can be one.
+    expect(asideOf(answer([refused, { ...refused, ref: "N18" }]))).toHaveLength(2);
+  });
+
+  it("one two AIs argued: agreed, it is no open point; not agreed, it is still open unless a line shows it, and asks for no repair", () => {
+    expect(openOf(answer([argued(conflict)], { choices: ["N9"] }))).toEqual([]);
+    const still = { text: `${conflict.text} (Butter: 200 g)`, mark: "STILL_OPEN", would_change: null, dig: { ref: "N9", path_id: null } };
+    for (const said of [{}, { choices: ["N9"] }, { named: [used("N9")] }, { lines: [line("Butter: 180 g", { rests_on: ["N2", "N9"] })] }] satisfies Said[]) {
+      expect(openOf(answer([disagreed(conflict)], said)), JSON.stringify(said)).toEqual([still]);
+      expect(gapNames(answer([disagreed(conflict)], said))).toEqual([]);
+    }
+    const shown = answer([disagreed(conflict)], { lines: [line("Butter: 180 g", { state: "STILL_OPEN", why: "Two AIs did not agree.", other: "200 g", rests_on: ["N2", "N9"] })] });
+    expect(openOf(shown)).toEqual([{ text: "Butter: 180 g (200 g) — Two AIs did not agree.", mark: "STILL_OPEN", would_change: null, dig: { ref: "N9", path_id: null } }]);
+    expect(gapNames(answer([argued(conflict)], { lines: [line("Butter: 170 g", { rests_on: ["N9"] })], named: [aside("N2", "Too much.")] }))).toEqual(["AMOUNT_NOT_FOUND L1"]);
+  });
+
+  describe("the other side of a disputed item", () => {
+    const disputed = (other?: string): NotebookEntry => ({ ...item, status: "OPEN", ...(other === undefined ? {} : { other }) });
+    const open = (text: string, over: Partial<DraftLine> = {}): DraftLine => line(text, { state: "STILL_OPEN", rests_on: ["N2"], ...over });
+    const others = (sample: Finish) => finish(sample).endGame.parts[0]!.lines.map((one) => one.other);
+
+    it("is put on the open line that rests on the item and gives none, once", () => {
+      const sample = answer([disputed("200 g")], { lines: [open("Butter: 180 g")] });
+      expect(others(sample)).toEqual(["200 g"]);
+      expect(openOf(sample)).toEqual([{ text: "Butter: 180 g (200 g)", mark: "STILL_OPEN", would_change: null, dig: { ref: "N2", path_id: "b1" } }]);
+      expect(finish(sample).endGame.parts[0]!.lines[0]!.unargued_amount).toBe(false);
+      expect(others(answer([disputed("200 g")], { lines: [open("Butter: 180 g"), open("Fold it in slowly")] }))).toEqual(["200 g", null]);
+      // A finding that opens the line opens it for this too.
+      expect(others(answer([disputed("200 g")], { lines: [line("Butter: 180 g", { rests_on: ["N2"] })], standing: [{ line: "L1", entry: null, text: "It may collapse." }] }))).toEqual(["200 g"]);
+    });
+
+    it("the writer's own words for it stay, and a line that says it already gets nothing", () => {
+      expect(others(answer([disputed("200 g")], { lines: [open("Butter: 180 g", { other: "or 200 g" })] }))).toEqual(["or 200 g"]);
+      expect(others(answer([disputed("200 g")], { lines: [open("Butter: 180g or 200g")] }))).toEqual([null]);
+      // It says only the other side: the item itself is then told whole.
+      const only = answer([disputed("200 g")], { lines: [open("Butter: 200 g")] });
+      expect(others(only)).toEqual([null]);
+      expect(openOf(only).map((one) => one.text)).toEqual(["Butter: 200 g", "Butter: 180 g (200 g)"]);
+    });
+
+    it("one too long for a line, or of more lines, stands whole in the open list and not on the line", () => {
+      for (const other of [`Butter: 200 g ${"x".repeat(900)}`, `Butter: 200 g\n${"x".repeat(80)}`]) {
+        const sample = answer([disputed(other)], { lines: [open("Butter: 180 g", { why: "Two bakes differ." })] });
+        expect(others(sample)).toEqual([null]);
+        expect(openOf(sample).map((one) => one.text)).toEqual([`Butter: 180 g (${other}) — Two bakes differ.`]);
+        expect(EndGameSchema.safeParse(finish(sample).endGame).success).toBe(true);
+      }
+    });
+
+    it("of two disputed items under one line, neither is put on it: each is told whole", () => {
+      const sugar = entry(3, "SETTLED", "OPEN", "Sugar: 90 g", { path_id: "b2", other: "120 g" });
+      const sample = answer([disputed("200 g"), sugar], { lines: [open("Cream the butter and the sugar", { rests_on: ["N2", "N3"] })] });
+      expect(others(sample)).toEqual([null]);
+      expect(openOf(sample).map((one) => [one.text, one.dig])).toEqual([["Cream the butter and the sugar", { ref: "N2", path_id: "b1" }],
+        ["Butter: 180 g (200 g)", { ref: "N2", path_id: "b1" }], ["Sugar: 90 g (120 g)", { ref: "N3", path_id: "b2" }]]);
+    });
+
+    it("the writer's other option for one of two disputed items does not hide the other one's", () => {
+      const sugar = entry(3, "SETTLED", "OPEN", "Sugar: 90 g", { path_id: "b2", other: "120 g" });
+      const sample = answer([disputed("200 g"), sugar], { lines: [open("Cream butter, 180 g, with the sugar", { other: "200 g", rests_on: ["N2", "N3"] })] });
+      expect(openOf(sample).map((one) => one.text)).toEqual(["Cream butter, 180 g, with the sugar (200 g)", "Sugar: 90 g (120 g)"]);
+    });
+
+    it("an item without one asks for none: no gap, and nothing after the line", () => {
+      const sample = answer([disputed()], { lines: [open("Butter: 180 g")] });
+      expect([gapNames(sample), others(sample), openOf(sample).map((one) => one.text)]).toEqual([[], [null], ["Butter: 180 g"]]);
+    });
+
+    it("never makes an answer that fitted too long: without room it is told in the open list alone", () => {
+      const filler = Array.from({ length: 30 }, (_, at) => line(`${String.fromCodePoint(97 + at % 26)} `.repeat(200).trimEnd(), { state: "NOT_ARGUED" }));
+      const full = answer([disputed("200 g")], { lines: [open("Butter: 180 g"), ...filler.slice(0, 29), line("y".repeat(330), { state: "NOT_ARGUED" })] });
+      const first = endGamePlainTexts(finish(full).endGame)[0].length;
+      expect(first).toBeLessThanOrEqual(12_000);
+      expect(first).toBeGreaterThan(12_000 - " (200 g)".length);
+      expect(others(full)[0]).toBeNull();
+      expect(endGamePlainFits(finish(full).endGame)).toBe(true);
+      expect(openOf(full)[0]!.text).toBe("Butter: 180 g (200 g)");
+    });
+  });
+
+  it("an open line takes what its first entry with a word on it would change, and is dug there; else from its first entry not settled, else its first entry's path", () => {
+    const gap = entry(12, "GAP", "NOT_ARGUED", "How long does it keep?", { leftover: "MISSING_PART" });
+    const open = (rests_on: readonly string[], wouldChange: EndGameDraft["would_change"] = []) =>
+      openOf(answer([misplaced, conflict, gap], { lines: [line("Rest it longer", { state: "STILL_OPEN", rests_on })], wouldChange, named: [aside("N2", "Not needed.")] }))[0]!;
+    expect(open(["N2", "N7", "N9"], [{ entry: "N7", text: null }, { entry: "N9", text: RICHER }])).toMatchObject({ would_change: RICHER, dig: { ref: "N9", path_id: null } });
+    expect(open(["N2", "N7", "N9"])).toMatchObject({ would_change: null, dig: { ref: "N7", path_id: "b2" } });
+    expect(open(["A1", "N2"])).toMatchObject({ would_change: null, dig: { ref: null, path_id: "b1" } });
+    expect(open([])).toMatchObject({ would_change: null, dig: { ref: null, path_id: null } });
+  });
+
+  it("a finding is dug from its line's path and names no entry; what the debate settled is never dug", () => {
+    const twice = answer([], { standing: [{ line: "L1", entry: null, text: "It may collapse." }, { line: "L1", entry: null, text: "It may burn." }] });
+    expect(openOf(twice).map((one) => one.dig)).toEqual([{ ref: null, path_id: "b1" }, { ref: null, path_id: "b1" }]);
+    const left = openOf(answer([], { lines: [line("Bake it.")] }));
+    expect(left).toEqual([{ text: "Butter: 180 g", mark: "SETTLED_LEFT_OUT", would_change: null }]);
+  });
+
+  it("counts, for the log, the lines code refused and the points the writer named nowhere, apart; a point that would change nothing is neither", () => {
+    const counts = (said: Said, ...entries: NotebookEntry[]) => { const { draft, notebook } = answer(entries, said); return wouldChangeCountsOf(draft, notebook); };
+    expect(counts({}, misplaced, conflict, refused, example)).toEqual({ refused: 0, forgotten: 2 });
+    expect(counts({ wouldChange: [{ entry: "N7", text: null }], refused: ["N9"] }, misplaced, conflict)).toEqual({ refused: 1, forgotten: 0 });
+    expect(counts({ wouldChange: [{ entry: "N7", text: RICHER }] }, misplaced)).toEqual({ refused: 0, forgotten: 0 });
+  });
+
+  /** 200 drafts beside a notebook with every kind of leftover, argued or not. */
+  const LEFT: readonly (readonly NotebookEntry[])[] = [[conflict, misplaced, untaken, noAnswer, example, refused], [disagreed(conflict), argued(misplaced), { ...item, status: "OPEN", other: "200 g" }, refused, { ...example, status: "SET_ASIDE" }]];
+  const mixed: readonly Finish[] = samples.flatMap((sample, at) => {
+    const names = LEFT[at % 2]!;
+    const refs = names.map((one) => one.ref);
+    const taken = new Set(refs);
+    const entries = [...sample.notebook.entries.filter((one) => !taken.has(one.ref)), ...names];
+    const wouldChange = refs.filter((_, index) => (at + index) % 3 === 0).map((ref) => ({ entry: ref, text: (at + Number(ref.slice(1))) % 2 === 0 ? RICHER : null }));
+    return [{ ...sample, notebook: { ...sample.notebook, entries }, draft: { ...sample.draft, would_change: wouldChange }, textsOfRef: new Map(entries.map((one) => [one.ref, [one.text]])) }];
+  });
+
+  it("over 200 drafts: nothing disappears, the answer reads back the same, and its texts too", () => {
+    for (const sample of mixed) {
+      const { endGame } = finish(sample);
+      expect(EndGameSchema.safeParse(endGame).success).toBe(true);
+      expect(endGameAsReadBack(endGame)).toEqual(endGame);
+      expect(endGamePlainTexts(endGameAsReadBack(endGame))).toEqual(endGamePlainTexts(endGame));
+      for (const one of sample.notebook.entries) {
+        const resting = sample.draft.parts.flatMap((part) => part.lines).some((held) => held.rests_on.includes(one.ref)) || sample.draft.choices.some((choice) => choice.rests_on.includes(one.ref));
+        const asideHere = endGame.set_aside.some((held) => held.what === (one.what ?? one.text));
+        const openHere = endGame.open.filter((held) => held.text === one.text || held.text === `${one.text} (${one.other ?? ""})`);
+        const nobodyArgued = one.leftover !== undefined && one.argument === undefined && one.status === "NOT_ARGUED";
+        if (nobodyArgued) expect(openHere.map((held) => held.mark), one.ref).toEqual(["NOT_CHECKED"]);
+        else if (one.status === "SET_ASIDE") expect(asideHere || resting, one.ref).toBe(true);
+        else if (one.kind !== "BRIEF") expect(asideHere || resting || openHere.length > 0 || sample.draft.entries.some((named) => named.entry === one.ref && named.used), one.ref).toBe(true);
+      }
+      for (const held of endGame.open) expect(held.dig === undefined, held.text).toBe(held.mark === "SETTLED_LEFT_OUT");
+    }
+  });
+
+  it("code never reports a gap about a leftover that it would not report about the same entry without the mark: no more repairs than before", () => {
+    const names = (sample: Finish) => endGameGaps(sample).map((gap) => `${gap.kind} ${gap.entry ?? gap.line ?? ""}`);
+    let fewer = 0;
+    for (const sample of mixed) {
+      const unmarked = { ...sample, notebook: { ...sample.notebook, entries: sample.notebook.entries.map(({ leftover: _kind, argument: _one, reply: _other, about: _about, belongs_to: _to, ...one }) => one) } };
+      const [now, before] = [names(sample), names(unmarked)];
+      expect(now.filter((name) => !before.includes(name))).toEqual([]);
+      fewer += before.length - now.length;
+    }
+    expect(fewer).toBeGreaterThan(0);
   });
 });

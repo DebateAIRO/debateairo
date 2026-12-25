@@ -27,6 +27,7 @@ import { holdRunPassages, passageRecordedPacket, releaseRunPassages } from "../.
 import { attackerSeats } from "../../apps/runner/src/end-game-seats.js";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsDossierInput, type PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
+import { notebookWithArgued } from "../../apps/runner/src/notebook.js";
 import { pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewritePoint, type PathRewriteQuestion } from "../../apps/runner/src/path-rewrite-material.js";
 import { fitDossierToTokenLine } from "../../apps/runner/src/token-line.js";
 import { debateWebPacks, type WebPack, type WebPackPage } from "../../apps/runner/src/web-packs.js";
@@ -514,6 +515,27 @@ describe("endGameMaterialOf", () => {
     expect(built.textsOfRef.get("N2")).toEqual(["Butter: 180 g", "200 g"]);
   });
 
+  it("holds what the extra step's two AIs said of an entry, and of a disagreement both items, so an amount settled there is argued", async () => {
+    const input = { ...copyOf().input, paths: [path(1, { title: "The formula", outcome: settling("Butter: 180 g") }), path(2, { title: "The schedule", outcome: settling("Butter: 200 g") })] };
+    const { notebook, linkOf } = await endGameNotebookOf(input);
+    const after = notebookWithArgued(notebook, new Map([["N4", { argument: "Take 170 g.", reply: "Then 172 g.", agrees: false, change: "Butter: 171 g", answerNow: "" }]]));
+    const built = (await endGameMaterialWithin(endGamePartsOf(input, after, linkOf)))!;
+    expect(built.textsOfRef.get("N4")).toEqual([after.entries[3]!.text, "Butter: 171 g", "Take 170 g.", "Then 172 g.", "Butter: 180 g", "Butter: 200 g"]);
+  });
+
+  it("keeps room for every box of an entry, not for its text alone", async () => {
+    const roomOf = async (entries: Notebook["entries"]) => {
+      const logged: number[] = [];
+      const input = { ...copyOf().input, paths: wide(7, LATIN, 3, 900), log: (event: string, detail: Record<string, unknown>) => { if (event === "END_GAME_GAP_ROOM_GIVEN_UP") logged.push(detail.gapRoomBytes as number); } };
+      const { notebook, linkOf } = await endGameNotebookOf(input);
+      expect(await endGameMaterialWithin(endGamePartsOf(input, { ...notebook, entries: [...notebook.entries, ...entries] }, linkOf))).not.toBeNull();
+      return logged[0]!;
+    };
+    const plain: NotebookEntry = { ref: "N900", kind: "ATTACK", status: "OPEN", text: "The tin.", path_id: "b1", path: "T", attack: "DISPUTED", page: null, reason: null, node_ids: [], leftover: "UNTAKEN_FIX" };
+    const more = { what: "A tin", reason: "It is large.", other: "200 g", argument: "It burns.", reply: "It does not." };
+    expect(await roomOf([{ ...plain, ...more }]) - await roomOf([plain])).toBe(Object.values(more).reduce((sum, box) => sum + Buffer.byteLength(JSON.stringify(box), "utf8"), 0));
+  });
+
   it("cuts, over the size line, the points to six a path, then all of them, then page texts, then examples nobody cites; never an entry", async () => {
     const built = await materialOf(LARGE);
     expect(built!.cuts).toEqual(["POINTS_SIX", "NO_POINTS", "PAGE_TEXTS", "UNUSED_EXAMPLES"]);
@@ -734,6 +756,33 @@ describe("runEndGame", () => {
     expect(await storedOf({ ...LARGE, paths: PATHS })).toEqual([["PAGE_TEXTS", "UNUSED_EXAMPLES"], true]);
     expect(await storedOf({ packs: debateWebPacks([pack("b2", [[page("uncited"), [example("Uncited", 190_000)]]])]) })).toEqual([["UNUSED_EXAMPLES"], undefined]);
     expect(await storedOf({})).toEqual([[], undefined]);
+  });
+
+  // Stage 2, Task 34.
+  const CONFLICTED: readonly PathsDossierPath[] = [path(1, { title: "The formula", outcome: settling("Butter: 180 g") }), path(2, { title: "The schedule", outcome: settling("Butter: 200 g") })];
+  const conflicted = (would_change: unknown) => ({ ...ANSWER, parts: [{ heading: null, lines: [line("Butter: 180 g", { rests_on: ["N2"] })] }],
+    choices: [{ choice: "180 g", why: "It holds its shape.", rests_on: ["N3", "N4"] }], entries: [{ entry: "N1", used: true, why: null }], would_change });
+
+  it("a disagreement nobody argued stands in what is stored and served, with what it would change and where to dig; it costs no repair", async () => {
+    const { store, written } = storeOf();
+    const copy = copyOf({ store, plan: "free", over: { paths: CONFLICTED }, script: says((key) => (key.startsWith("COMPOSER:") ? conflicted([{ entry: "N4", text: "The crumb would be richer." }]) : undefined)) });
+    const served = await copy.run();
+    expect(copy.keys()).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1", "POST_COMPOSE_R9:EVALUATOR:1"]);
+    const told = { text: "\u2068The formula — Butter: 180 g\u2069 / \u2068The schedule — Butter: 200 g\u2069", mark: "NOT_CHECKED", would_change: "The crumb would be richer.", dig: { ref: "N4", path_id: null } };
+    expect([served.endGame.open, written[0]!.endGame.open]).toEqual([[told], [told]]);
+    expect(served.segments[1]!.text).toContain(`${told.text} — The crumb would be richer.`);
+    expect(copy.logged.filter((entry) => entry.includes("WOULD_CHANGE"))).toEqual([]);
+    // The one more AI that reads the answer is not given these lines: code alone checks them before the person reads them.
+    const check = copy.requests.find((request) => request.callSiteKey === "POST_COMPOSE_R9:EVALUATOR:1")!;
+    expect(JSON.stringify(check.packet)).not.toContain("The crumb would be richer.");
+  });
+
+  it("counts in its log, apart and without a text, the lines code refused and the points the writer named nowhere; the point is shown without a line", async () => {
+    for (const [would_change, code] of [[[{ entry: "N4", text: "The crumb\u200B would be richer." }], "WOULD_CHANGE_REFUSED"], [[], "WOULD_CHANGE_FORGOTTEN"], [[{ entry: "N4", text: null }], null]] as const) {
+      const copy = copyOf({ plan: "free", over: { paths: CONFLICTED }, script: says((key) => (key.startsWith("COMPOSER:") ? conflicted(would_change) : undefined)) });
+      expect((await copy.run()).endGame.open.map((one) => one.would_change)).toEqual([null]);
+      expect(copy.logged.filter((entry) => entry.includes("WOULD_CHANGE")).map((entry) => JSON.parse(entry) as unknown)).toEqual(code === null ? [] : [{ event: code, runId: RUN, entries: 1 }]);
+    }
   });
 
   it("makes exactly the most calls the price counts: three on Free, six with two attackers, seven with three", async () => {

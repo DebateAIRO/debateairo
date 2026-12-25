@@ -52,6 +52,8 @@ export type EndGameDraft = Readonly<{
   what_next: string;
   /** What an entry that is not settled would change in the answer if it were looked into; `text` null: nothing. An entry it does not name: not said. */
   would_change: readonly { entry: string; text: string | null }[];
+  /** The entries whose text there code refused (`wouldChangeOf`), so the point is shown without one and the log can count them. */
+  would_change_refused: readonly string[];
   checking_changed: string | null;
 }>;
 
@@ -115,8 +117,17 @@ const writeShape = {
   /** Never refuses the reply, whatever it holds or when it is not there: each of its entries is read on its own (`wouldChangeOf`). */
   would_change: z.unknown().optional()
 };
-/** One entry of `would_change`. */
-const WouldChangeReplySchema = z.object({ entry: z.string().trim().pipe(NotebookEntryRefSchema), text: orNull(words(L.noteMaxChars)) });
+/** One entry of `would_change`: which it is about, and its text, which no AI reads again before a person does. */
+const WouldChangeOfSchema = z.object({ entry: z.string().trim().pipe(NotebookEntryRefSchema), text: z.unknown().optional() });
+/**
+ * A sign nobody sees in a text, and what can hide words in it or turn them round: the control characters, the soft hyphen, the blank fillers,
+ * the zero-width space, the direction signs, the word joiner and its row, the byte-order mark and the tag characters. The two joiners
+ * (U+200C, U+200D) are spelling in Persian, Hindi and others, so they are none.
+ */
+const HIDDEN_SIGN = /[\u0000-\u0008\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF9-\uFFFB\u{E0000}-\u{E007F}]/u;
+/** A mark copied from the material goes first, as from a line's text; then one line in plain sight, at most as long as a note. */
+const WouldChangeTextSchema = z.preprocess((text) => (typeof text === "string" ? withoutEndMarks(text).text : text),
+  orNull(oneLineText(L.noteMaxChars).refine((text) => !HIDDEN_SIGN.test(text))));
 const repairShape = { ...writeShape, checking_changed: words(L.checkingChangedMaxChars) };
 /** After a dig: what moved and what the dig settled and left open. Their sizes and texts never refuse the reply (`updateOf`). */
 const updateShape = { moved: z.string(), settled: z.string(), still_open: z.object({ text: z.string(), would_settle: z.string() }).strict().nullable() };
@@ -296,21 +307,29 @@ const isSound = (part: Readonly<Record<string, unknown>>, call: EndGameCall, lin
   proseIssues(part, call.material, lineRefs).length === 0 && (call.languageCheck?.(part) ?? []).length === 0;
 
 /**
- * What each open point would change, each on its own: one that names no entry of the material, is too long, breaks a rule on texts or comes a
- * second time is left out and never sends the whole answer back.
+ * What each open point would change, each on its own: one that names no entry of the material or comes a second time is passed over; one whose
+ * text is too long, stands on more than one line, holds a hidden sign or breaks a rule on texts is refused, and its entry named. None of them
+ * ever sends the whole answer back.
  */
-function wouldChangeOf(reply: WriterReply, call: EndGameCall, lineRefs: ReadonlySet<string>): EndGameDraft["would_change"] {
+function wouldChangeOf(reply: WriterReply, call: EndGameCall, lineRefs: ReadonlySet<string>): Pick<EndGameDraft, "would_change" | "would_change_refused"> {
   const kept = new Map<string, string | null>();
+  const refused = new Set<string>();
   for (const said of Array.isArray(reply.would_change) ? reply.would_change as readonly unknown[] : []) {
-    const read = WouldChangeReplySchema.safeParse(said);
-    if (!read.success) continue;
-    const { entry, text } = read.data;
-    if (!kept.has(entry) && call.material.refs.has(entry) && isSound({ would_change: [{ text }] }, call, lineRefs)) kept.set(entry, text);
+    const about = WouldChangeOfSchema.safeParse(said);
+    if (!about.success || kept.has(about.data.entry) || !call.material.refs.has(about.data.entry)) continue;
+    const { entry } = about.data;
+    const text = WouldChangeTextSchema.safeParse(about.data.text);
+    if (!text.success || !isSound({ would_change: [{ text: text.data }] }, call, lineRefs)) {
+      refused.add(entry);
+      continue;
+    }
+    kept.set(entry, text.data);
+    refused.delete(entry);
   }
-  return Object.freeze([...kept].map(([entry, text]) => Object.freeze({ entry, text })));
+  return { would_change: Object.freeze([...kept].map(([entry, text]) => Object.freeze({ entry, text }))), would_change_refused: Object.freeze([...refused]) };
 }
 const draftOf = (reply: WriterReply, call: EndGameCall, lineRefs: ReadonlySet<string>): EndGameDraft => Object.freeze({ ...answerOf(reply),
-  would_change: wouldChangeOf(reply, call, lineRefs), checking_changed: reply.checking_changed ?? null }) as EndGameDraft;
+  ...wouldChangeOf(reply, call, lineRefs), checking_changed: reply.checking_changed ?? null }) as EndGameDraft;
 
 /** A ref that has no place in the member at `path`; `ofTheOtherKind`: the refs the AI was shown that are not of the kind meant there. */
 const wrongRef = (name: string, ofTheOtherKind: ReadonlySet<string>, path: readonly (string | number)[]): Issue =>

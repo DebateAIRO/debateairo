@@ -258,7 +258,7 @@ const line = (text: string, over: Partial<DraftLine> = {}): DraftLine => ({ text
 const DRAFT: EndGameDraft = { title: "One large panettone", parts: [{ heading: "Dough", lines: [line("Butter: 180 g"), line("Eggs: 3")] },
   { heading: null, lines: [line("Bake for 45 minutes")] }], choices: [{ choice: "A cold rise", why: "It keeps the crumb soft.", rests_on: ["N3"] }],
 entries: [{ entry: "N4", used: false, why: "It is for a small tin." }], why_this_version: "It stays soft the longest.", stands_against: "It takes two days.",
-what_next: "Buy strong flour.", would_change: [], checking_changed: null };
+what_next: "Buy strong flour.", would_change: [], would_change_refused: [], checking_changed: null };
 const withLine = (one: DraftLine): EndGameDraft => ({ ...DRAFT, parts: [{ heading: "Dough", lines: [one] }] });
 
 describe("the answer as other AIs read it (L7, L15)", () => {

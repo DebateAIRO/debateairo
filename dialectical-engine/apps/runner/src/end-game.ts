@@ -16,7 +16,7 @@ import {
   END_GAME_PROSE, endGameAttackKey, endGameContractsOf, endGameOrdinaryRefWordsOf, endGameText, gapSentenceOf, notebookForAi, writeEndGame,
   type EndGameCall, type EndGameDraft, type EndGameFinding, type EndGameMaterial, type EndGameStep, type StoryCheckerBackups, type StoryRoleMaker
 } from "@debateai/story";
-import { endGameGaps, finishEndGame, type EndGameStanding } from "./end-game-checks.js";
+import { endGameGaps, finishEndGame, wouldChangeCountsOf, type EndGameStanding } from "./end-game-checks.js";
 import { attackerSeats, oneCompanyAttackerSeats, oneCompanyLastAttacker } from "./end-game-seats.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { engineContractHash } from "./engine-contracts.js";
@@ -307,10 +307,12 @@ const fieldBytes = (fields: readonly FramedMaterialField[]): number =>
   fields.reduce((sum, entry) => sum + Buffer.byteLength(entry.name, "utf8") + bytesOf(entry.content) + 256, 0);
 /** What a gap that code finds adds to the repair beside its entry's text: its sentence and the names of its members. */
 const GAP_ROOM_BYTES = 256;
-/** Room for code's gaps, which only the repair reads: each may repeat a whole entry. The answer and what the AIs found have the dossier's own
- * room for a second round, always kept. */
+/** Every box of an entry that holds words of the debate. */
+const boxesOf = (entry: NotebookEntry): readonly string[] => said(entry.text, entry.other, entry.what, entry.reason, entry.argument, entry.reply);
+/** Room for code's gaps, which only the repair reads: each may repeat a whole entry, every box of it. Code reports none about the brief or a GAP
+ * (./end-game-checks.ts), so neither is counted. The answer and what the AIs found have the dossier's own room for a second round, always kept. */
 const gapRoomBytes = (notebook: Notebook): number => notebook.entries.filter((entry) => entry.kind !== "BRIEF" && entry.kind !== "GAP")
-  .reduce((sum, entry) => sum + bytesOf(entry.text) + GAP_ROOM_BYTES, 0);
+  .reduce((sum, entry) => boxesOf(entry).reduce((own, box) => own + bytesOf(box), sum) + GAP_ROOM_BYTES, 0);
 /** Room for the longest instruction, which may be longer than the one the dossier is fitted under. */
 function instructionRoomBytes(afterDig: boolean): number {
   const { write, check, attack, repair } = endGameContractsOf({ afterDig });
@@ -343,6 +345,12 @@ function nodesOfRefs(input: Pick<EndGameRunInput, "runId" | "question" | "paths"
   return new Map<string, readonly string[]>([...[...nodes].map(([ref, node]) => [ref, [node]] as const), ...notebook.entries.map((entry) => [entry.ref, entry.node_ids] as const)]);
 }
 
+/** The notebook's own words behind an entry: what it says, its other side, what two AIs said of it, and, of a disagreement, both items it is about. */
+export function entryTextsOf(entry: NotebookEntry, notebook: Notebook): readonly string[] {
+  const about = (entry.about ?? []).flatMap((ref) => notebook.entries.filter((one) => one.ref === ref));
+  return said(entry.text, entry.other, entry.argument, entry.reply, ...about.flatMap((one) => [one.text, one.other]));
+}
+
 /** The texts behind the refs of the dossier and of the notebook's entries. */
 function textsOfRefs(input: EndGameRunInput, notebook: Notebook, exampleTexts: (entry: NotebookEntry) => readonly string[]): Map<string, readonly string[]> {
   const refs = dossierRefsOf(pathsDossierInput(input), []);
@@ -361,7 +369,7 @@ function textsOfRefs(input: EndGameRunInput, notebook: Notebook, exampleTexts: (
   for (const entry of notebook.entries) {
     // An attack's entry is the attack and its fix: the points that answer it hold the fix.
     const answers = entry.kind === "ATTACK" ? entry.node_ids.map((id) => pointText.get(id.toLowerCase())) : [];
-    texts.set(entry.ref, said(entry.text, entry.other, ...answers, ...exampleTexts(entry)));
+    texts.set(entry.ref, said(...entryTextsOf(entry, notebook), ...answers, ...exampleTexts(entry)));
   }
   return texts;
 }
@@ -652,6 +660,13 @@ const checkOnRecordOf = ({ turn, answeredBy }: EndGameSteered, planned: string):
   return Object.freeze({ checkerRef: at("CHECK", false).includes(planned) ? planned : at("CHECK", true)[0] ?? null });
 };
 
+/** Says in the log how the writer's lines on what an open point would change went: how many code refused and, apart, how many points it named nowhere. */
+export function logWouldChange(log: (event: string, detail: Record<string, unknown>) => void, draft: EndGameDraft, notebook: Notebook): void {
+  const { refused, forgotten } = wouldChangeCountsOf(draft, notebook);
+  if (refused > 0) log("WOULD_CHANGE_REFUSED", { entries: refused });
+  if (forgotten > 0) log("WOULD_CHANGE_FORGOTTEN", { entries: forgotten });
+}
+
 /** What the checker and the attackers still object to, for a person: what was found and why, never the change it asked the writer for. */
 export const standingOf = (findings: readonly EndGameFinding[]): readonly EndGameStanding[] => findings.filter((finding) => finding.by !== "CODE")
   .map(({ line, entry, found, why }) => Object.freeze({ line, entry, text: said(found, why).join(" ") }));
@@ -733,6 +748,7 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed 
   if (written.outcome === "FAILED") throw new TypedDomainError(END_GAME_WRITE_FAILED, "No AI could write the answer");
 
   const { draft } = written;
+  logWouldChange(log, draft, notebook);
   const restsOn = [...draft.parts.flatMap((part) => part.lines), ...draft.choices].flatMap((item) => item.rests_on);
   const finished = finish(draft, standingOf(written.standing), await buildsOnOf([...restsOn, ...draft.entries.filter((entry) => entry.used).map((entry) => entry.entry)],
     built, input.pageLinkOf));

@@ -9,7 +9,7 @@ import {
   type StoryCheckerBackups, type StoryRoleMaker
 } from "@debateai/story";
 import {
-  buildsOnOf, codeFindingsOf, endGameAsReadBack, endGameExamplesOf, endGameMaterialWithin, materialField, said, shortenedBy, standingOf, type EndGameMaterialBuilt
+  buildsOnOf, codeFindingsOf, endGameAsReadBack, endGameExamplesOf, endGameMaterialWithin, entryTextsOf, logWouldChange, materialField, said, shortenedBy, standingOf, type EndGameMaterialBuilt
 } from "./end-game.js";
 import { finishEndGame, type EndGameStanding } from "./end-game-checks.js";
 import { endsThisCopy } from "./engine-judging.js";
@@ -227,7 +227,7 @@ function textsOfRefs(input: DossierInput, notebook: Notebook, exampleTexts: (ent
   for (const entry of notebook.entries) {
     // An attack's entry is the attack and its fix: the points that answer it hold the fix.
     const answers = entry.kind === "ATTACK" ? entry.node_ids.map((id) => pointText.get(lower(id))) : [];
-    texts.set(entry.ref, said(entry.text, entry.other, ...answers, ...exampleTexts(entry)));
+    texts.set(entry.ref, said(...entryTextsOf(entry, notebook), ...answers, ...exampleTexts(entry)));
   }
   return texts;
 }
@@ -341,6 +341,7 @@ export async function writeEndGameAfterDig(input: EndGameAfterDigInput): Promise
   if (written.outcome === "FAILED") return Object.freeze({ kind: "FAILED", failureCode: written.failureCode });
 
   const { draft } = written;
+  logWouldChange(input.log, draft, notebook);
   const named = [...[...draft.parts.flatMap((part) => part.lines), ...draft.choices].flatMap((item) => item.rests_on),
     ...draft.entries.filter((entry) => entry.used).map((entry) => entry.entry)];
   const buildsOn = await buildsOnOf(named, { ...built, afterDig: { buildsOn: asked.builds_on } }, input.pageLinkOf);

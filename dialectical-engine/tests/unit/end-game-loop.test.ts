@@ -179,7 +179,7 @@ const written = (result: EndGameWritten) => {
   if (result.outcome !== "WRITTEN") throw new Error(`not written: ${result.failureCode} ${result.cause}`);
   return result;
 };
-const firstDraft: EndGameDraft = { ...ANSWER, checking_changed: null, would_change: [], parts: [{ heading: "Dough", lines: [
+const firstDraft: EndGameDraft = { ...ANSWER, checking_changed: null, would_change: [], would_change_refused: [], parts: [{ heading: "Dough", lines: [
   { text: "Butter: 180 g", state: "SETTLED", other: null, why: null, rests_on: ["N2"] },
   { text: "Sugar: 120 g", state: "STILL_OPEN", other: "150 g", why: "The two paths gave different amounts.", rests_on: ["N2"] },
   { text: "Rest it overnight in the fridge", state: "NOT_ARGUED", other: null, why: null, rests_on: [] }] }] };
@@ -842,6 +842,32 @@ describe("what an open point would change (stage 2)", () => {
     for (const text of ["The amount in N2 would go up.", "Path A1 would win.", "The earlier answer would have been right.", ROMANIAN]) {
       expect(await saidOf([{ entry: "N2", text }, sound]), text.slice(0, 40)).toEqual([sound]);
     }
+  });
+
+  /** The entries whose line code refused; the writer is asked once whatever it says. */
+  const refusedOf = async (would_change: unknown) => {
+    const { draft } = written(await run({ replies: { WRITE: { ...ANSWER, would_change } } }));
+    expect(callAt("WRITE").packets).toHaveLength(1);
+    return [draft.would_change, draft.would_change_refused];
+  };
+
+  it("a line a person would not read as one line in plain sight is refused, and the draft names its entry, as for every other fault of a text", async () => {
+    const sound = { entry: "N3", text: LINE };
+    for (const text of ["The crumb would be richer.\nIt would keep longer.", "The crumb would be\u2028richer.", "The crumb\u200B would be richer.", "The crumb would be richer.\u{E0041}", "\u202EThe crumb would be richer.",
+      "The crumb \u2066would be richer.", "The cr\u00ADumb would be richer.", "The crumb\u0007 would be richer.", "x".repeat(601), ROMANIAN, "The amount in N2 would go up.", "The earlier answer would have been right.", 7, undefined]) {
+      expect(await refusedOf([{ entry: "N2", text }, sound]), JSON.stringify(text)?.slice(0, 50) ?? "no text").toEqual([[sound], ["N2"]]);
+    }
+  });
+
+  it("neither a point that would change nothing nor a ref the notebook does not have is a refusal; a good line after a refused one stands", async () => {
+    expect(await refusedOf([{ entry: "N2", text: null }, { entry: "N99", text: LINE }, { entry: "A1", text: LINE }, "N3"])).toEqual([[{ entry: "N2", text: null }], []]);
+    expect(await refusedOf([{ entry: "N2", text: "x".repeat(601) }, { entry: "N2", text: LINE }, { entry: "N2", text: 7 }])).toEqual([[{ entry: "N2", text: LINE }], []]);
+    expect(await refusedOf(undefined)).toEqual([[], []]);
+  });
+
+  it("the mark an AI copied from what it was given is taken off first; the joining signs of Persian and Hindi are spelling and stay", async () => {
+    for (const mark of [" [not argued in this debate]", " [still open: the two paths differ]"]) expect(await refusedOf([{ entry: "N2", text: `${LINE}${mark}` }])).toEqual([[{ entry: "N2", text: LINE }], []]);
+    expect(await refusedOf([{ entry: "N2", text: "The crumb (می\u200Cشود) would be richer.\n" }])).toEqual([[{ entry: "N2", text: "The crumb (می\u200Cشود) would be richer." }], []]);
   });
 
   it("anything else in its place is no list, and the answer stands", async () => {

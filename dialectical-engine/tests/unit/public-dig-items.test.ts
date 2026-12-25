@@ -54,7 +54,7 @@ describe("what a path of a public page settles before a dig", () => {
     expect(new Set(book.entries.map((held) => held.leftover))).toEqual(new Set([undefined, "CONFLICT", "MISPLACED", "UNTAKEN_FIX", "UNUSED_EXAMPLE", "MISSING_PART"]));
     // The answer says nothing of any of them, so the page lists each.
     const { endGame } = finishEndGame({ draft: { title: "Panettone", parts: [{ heading: null, lines: [{ text: "Bake it.", state: "NOT_ARGUED", other: null, why: null, rests_on: [] }] }], choices: [], entries: [],
-      would_change: [], why_this_version: "It holds up.", stands_against: "", what_next: "Bake it once.", checking_changed: null }, notebook: book, standing: [], askedFor: "A recipe", harm: false, buildsOn: null,
+      would_change: [], would_change_refused: [], why_this_version: "It holds up.", stands_against: "", what_next: "Bake it once.", checking_changed: null }, notebook: book, standing: [], askedFor: "A recipe", harm: false, buildsOn: null,
       textsOfRef: new Map(), alwaysArgued: [] });
     const page = { question: "Which panettone?", answer: {}, branches: { paths: [{ path_id: "b1", title: "The dough" }, { path_id: "b2", title: "The oven" }] } } as unknown as PublicDebate;
     const shown = publicNotebookOf(page, endGame, { b1: settledTextOf(one), b2: settledTextOf(two) }, { b1: settledItemsOf(one), b2: settledItemsOf(two) });
