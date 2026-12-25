@@ -20,7 +20,7 @@ import type { DebateWebPacks, WebPack, WebPackExtract, WebPackPage } from "./web
  *
  * AN ITEM THE ARGUING LEFT DISPUTED is never told as settled: its entry is open, with the other side's version in `other`, when it gave one.
  * AN OBJECTION ends as its path said (Ruling 51): one an item rests on is argued; one that belongs to another path was not argued here; one the
- * path refused is set aside, or open when the judges dispute it. One the path named nowhere ends as the arguing on it did.
+ * path refused is set aside. One the judges dispute stays open, taken or refused. One the path named nowhere ends as the arguing on it did.
  * AN OBJECTION THE PATH DID NOT TAKE has the path's own reason in `reason`. The reasons stay in this notebook, which is the debate's own: none
  * is in a public page's (packages/contract `publicNotebookOf`).
  *
@@ -87,7 +87,7 @@ function refusalOf(path: PathsDossierPath, pointId: string, pathIds: ReadonlySet
  */
 function objectionEndOf(attack: PathRewritePoint, standingOnIt: readonly PathRewritePoint[], path: PathsDossierPath, held: ReadonlySet<string>, pathIds: ReadonlySet<string>)
   : Pick<NewEntry, "attack" | "status"> & Partial<NewEntry> {
-  if (path.outcome?.settles?.items.some((item) => item.rests_on.some((id) => sameId(id, attack.id))) === true) return { attack: null, status: "ARGUED" };
+  if (path.outcome?.settles?.items.some((item) => item.rests_on.some((id) => sameId(id, attack.id))) === true) return attack.disputed ? attackEndOf(attack, []) : { attack: null, status: "ARGUED" };
   const end = attackEndOf(attack, standingOnIt.filter((point) => point.side === "against"));
   const refusal = refusalOf(path, attack.id, pathIds);
   if (refusal?.belongsTo !== undefined) return { attack: end.attack, status: "NOT_ARGUED", ...refusal.said, leftover: "MISPLACED", belongs_to: refusal.belongsTo };

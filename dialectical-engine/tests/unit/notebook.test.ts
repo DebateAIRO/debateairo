@@ -354,6 +354,12 @@ describe("what the debate left over (stage 2)", () => {
       expect(told.find((one) => one.text === "The rise is too short.")).toMatchObject({ belongs_to: "The schedule", reason: "Why not elsewhere." });
     });
 
+    it("taken by its path and still disputed by the judges, it stays open, told as disputed", () => {
+      const notebook = of([point("both", "Bake it colder.", { disputed: true })], settles([{ item: "Oven: 160 °C", rests_on: ["both"] }]));
+      expect(ofKind(notebook, "ATTACK").map((entry) => [entry.status, entry.attack, entry.leftover ?? null, entry.reason])).toEqual([["OPEN", "DISPUTED", null, null]]);
+      expect(NotebookSchema.parse(notebook)).toEqual(notebook);
+    });
+
     it("named twice among the refusals it is one entry with both reasons; sent to its own path, or to one the debate does not have, it is only refused", () => {
       const twice = ofKind(of([POINTS[1]!], settles(["Rest: overnight"], { not_taken: [notTaken("refused"), notTaken("refused", null, { why: "And it is dear." })] })), "ATTACK");
       expect(twice).toMatchObject([{ status: "SET_ASIDE", reason: "Why not refused. And it is dear." }]);
