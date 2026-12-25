@@ -344,7 +344,7 @@ function nodesOfRefs(input: Pick<EndGameRunInput, "runId" | "question" | "paths"
 }
 
 /** The texts behind the refs of the dossier and of the notebook's entries. */
-function textsOfRefs(input: EndGameRunInput, notebook: Notebook, exampleText: (entry: NotebookEntry) => string | null): Map<string, readonly string[]> {
+function textsOfRefs(input: EndGameRunInput, notebook: Notebook, exampleTexts: (entry: NotebookEntry) => readonly string[]): Map<string, readonly string[]> {
   const refs = dossierRefsOf(pathsDossierInput(input), []);
   const pointText = new Map(input.paths.flatMap((path) => path.points).map((point) => [point.id.toLowerCase(), point.text]));
   const texts = new Map<string, readonly string[]>();
@@ -361,7 +361,7 @@ function textsOfRefs(input: EndGameRunInput, notebook: Notebook, exampleText: (e
   for (const entry of notebook.entries) {
     // An attack's entry is the attack and its fix: the points that answer it hold the fix.
     const answers = entry.kind === "ATTACK" ? entry.node_ids.map((id) => pointText.get(id.toLowerCase())) : [];
-    texts.set(entry.ref, said(entry.text, entry.other, ...answers, exampleText(entry)));
+    texts.set(entry.ref, said(entry.text, entry.other, ...answers, ...exampleTexts(entry)));
   }
   return texts;
 }
@@ -395,7 +395,7 @@ export type EndGameMaterialParts = Readonly<{
   /** The fields after the pages; `lineNumbered`: those whose texts name the answer's lines, so their "L1" is no word of the debate. */
   told: readonly FramedMaterialField[];
   lineNumbered: readonly string[];
-  textsOfRefs: (notebook: Notebook, exampleText: (entry: NotebookEntry) => string | null) => Map<string, readonly string[]>;
+  textsOfRefs: (notebook: Notebook, exampleTexts: (entry: NotebookEntry) => readonly string[]) => Map<string, readonly string[]>;
   nodesOfRefs: (notebook: Notebook) => ReadonlyMap<string, readonly string[]>;
   /** Room to leave free beside the material's own fields, in bytes: what the caller may still add. None when absent. */
   spareBytes?: number;
@@ -437,9 +437,12 @@ export async function endGameMaterialWithin(input: EndGameMaterialParts): Promis
     const length = built.material.answerWriter.filter((entry) => entry.name === "answer_length");
     const fields = dossierFieldsWith(dossierInput, built, [...extra, ...length]);
     const shared = fields.filter((entry) => !CLOSING_FIELDS.has(entry.name));
+    // Two examples of one page read the same to the writer (the page's name), so an entry holds its own text, then the page's other ones.
+    const given = notebook.entries.flatMap((entry) => { const source = sourceOf.get(entry.ref); return source !== undefined && isGiven(source) ? [source] : []; });
     const textsOfRef = input.textsOfRefs(notebook, (entry) => {
       const source = sourceOf.get(entry.ref);
-      return source !== undefined && isGiven(source) ? source.quote : null;
+      return source === undefined || !isGiven(source) ? []
+        : [...new Set([source.quote, ...given.filter((other) => other.pageId === source.pageId).map((other) => other.quote)])];
     });
     for (const [ref, held] of pages?.textsOf ?? []) textsOfRef.set(ref, held);
     const sources = new Map<string, AnswerSourceRef>(refs.sources.map(({ source }, at) =>
@@ -475,7 +478,7 @@ export function endGamePartsOf(input: EndGameRunInput, notebook: Notebook, linkO
   const dossierInput = pathsDossierInput(input);
   return Object.freeze({ afterDig: false, dossierInput, refs: dossierRefsOf(dossierInput, []), whole: notebook, wanted: input.brief, packs: input.packs,
     pagePaths: input.paths, ...endGameExamplesOf(notebook, input.packs, linkOf, input.paths), told: [], lineNumbered: [],
-    textsOfRefs: (read, exampleText) => textsOfRefs(input, read, exampleText), nodesOfRefs: (read) => nodesOfRefs(input, read),
+    textsOfRefs: (read, exampleTexts) => textsOfRefs(input, read, exampleTexts), nodesOfRefs: (read) => nodesOfRefs(input, read),
     tokenCount: input.tokenCount, log: input.log });
 }
 

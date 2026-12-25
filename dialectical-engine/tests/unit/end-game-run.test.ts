@@ -455,6 +455,13 @@ describe("endGameMaterialOf", () => {
     expect([built.textsOfRef.get(kept!.ref), built.textsOfRef.get(left!.ref)]).toEqual([["Page both", cited], ["Page both"]]);
   });
 
+  it("an entry of an example holds every given example of its page: the writer reads the two as one name, and may name either", async () => {
+    const [one, two, elsewhere] = [example("First", 600), example("Second: 250 g", 700), example("Elsewhere", 650)];
+    const packs = debateWebPacks([pack("b1", [[page("both"), [one, two]], [page("other", { rank: 2 }), [elsewhere]]])].map((held) => ({ ...held, extracts: held.extracts.map((each) => ({ ...each, example: true as const })) })));
+    const built = (await materialOf({ packs }))!;
+    expect(examplesOf(built.notebook).map((entry) => built.textsOfRef.get(entry.ref))).toEqual([["Page both", one, two], ["Page both", two, one], ["Page other", elsewhere]]);
+  });
+
   const STAGE_ONE: Partial<EndGameRunInput> = {
     paths: [path(1, { outcome: settling("Butter: 180 g\nCold rise: 12 hours"), points: [point("p-1", "Butter in three additions.", { side: "for" }),
       point("a-1", "The rise is too short."), point("r-1", "Give it 14 hours then.", { onId: "a-1" })] }), PATHS[1]!],

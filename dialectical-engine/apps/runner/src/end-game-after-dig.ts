@@ -198,7 +198,7 @@ export function notebookOfDig(input: Pick<EndGameAfterDigInput, "runId" | "input
 /* ----------------------------------------------------------------- the material */
 
 /** The texts behind the refs of the update's dossier (its paths, their points, the digs, the sources) and of the notebook's entries. */
-function textsOfRefs(input: DossierInput, notebook: Notebook, exampleText: (entry: NotebookEntry) => string | null): Map<string, readonly string[]> {
+function textsOfRefs(input: DossierInput, notebook: Notebook, exampleTexts: (entry: NotebookEntry) => readonly string[]): Map<string, readonly string[]> {
   const cards = digsInTreeOrder(input);
   const refs = dossierRefsOf(input, cards);
   const texts = new Map<string, readonly string[]>();
@@ -227,7 +227,7 @@ function textsOfRefs(input: DossierInput, notebook: Notebook, exampleText: (entr
   for (const entry of notebook.entries) {
     // An attack's entry is the attack and its fix: the points that answer it hold the fix.
     const answers = entry.kind === "ATTACK" ? entry.node_ids.map((id) => pointText.get(lower(id))) : [];
-    texts.set(entry.ref, said(entry.text, entry.other, ...answers, exampleText(entry)));
+    texts.set(entry.ref, said(entry.text, entry.other, ...answers, ...exampleTexts(entry)));
   }
   return texts;
 }
@@ -262,7 +262,7 @@ async function materialOf(input: EndGameAfterDigInput, notebook: Notebook, earli
     thisDigField({ ...input.thisDig, ref: refs.cardRef.get(lower(input.runId)) ?? null })];
   return endGameMaterialWithin({ afterDig: true, dossierInput: tree, refs, whole, wanted: brief, packs: input.packs, pagePaths, sourceOf, examples,
     told, lineNumbered: ["earlier_answer"],
-    textsOfRefs: (read, exampleText) => textsOfRefs(tree, read, exampleText),
+    textsOfRefs: (read, exampleTexts) => textsOfRefs(tree, read, exampleTexts),
     nodesOfRefs: (read) => new Map(read.entries.map((entry) => [entry.ref, entry.node_ids] as const)),
     tokenCount: input.tokenCount, log: input.log });
 }
