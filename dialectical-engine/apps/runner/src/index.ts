@@ -14655,9 +14655,10 @@ export class WalkingSkeletonRunner {
       }
       if (pathOutcomes !== null && pathsSetStored !== null && storyWriter !== undefined && (answerCarriesLabel || floorRecorded)) {
         try {
-          // How sure the story may sound: a one-company debate's withheld words are no missing limit here (writer-trust.ts).
+          // How sure the story may sound: a one-company debate's withheld words are no missing limit here (writer-trust.ts). The checked points are named by
+          // this copy's ids, so the points a path rests on are too: an answer an earlier copy stored names that copy's.
           const told = oneCompanyChecked === null ? { outcomes: pathOutcomes, mainTrust: pathsMainTrust }
-            : writerTrustOf({ outcomes: pathOutcomes, pointsOf: (pathId) => pathJobPaths.get(pathId)?.points, checked: oneCompanyChecked });
+            : writerTrustOf({ outcomes: new Map([...pathOutcomes].map(([pathId, outcome]) => [pathId, outcomeWithIdsHere(outcome, (nodeId) => replayBook.nodeIdHere(nodeId))] as const)), pointsOf: (pathId) => pathJobPaths.get(pathId)?.points, checked: oneCompanyChecked });
           const storyPaths = storyPathsInputOf({ set: pathsSetStored, outcomes: told.outcomes, mainAnswer: finalSegments.map((segment) => segment.text),
             // The thing the person asked for, when that is the main answer; none: today's story.
             mainTrust: told.mainTrust, gap: pathsGapRound, endGame: pathsServedEndGame });

@@ -198,26 +198,30 @@ describe("the register's off-panel roles", () => {
   }, 900_000);
 });
 
+/** The first copy is lost (its time limit) once the main answer is first asked, after every path's answer so far; the work item is free for the next copy. */
+async function lostAtTheMainAnswer(debate: Awaited<ReturnType<typeof admittedPathsRun>>["debate"], opts: PathsDebateOptions): Promise<void> {
+  const abort = new AbortController();
+  const first = await composedPathsRunner(harness, debate, { ...opts, before: (request, chat) => {
+    if (request.kind === "REPORT_ANSWER") abort.abort();
+    return opts.before?.(request, chat) ?? null;
+  } });
+  const ended = await first.composed.runner.executeWorkItem(debate.workItemId, { executionLimitMs: 3_600_000, signal: abort.signal })
+    .then((result) => result, (error: unknown) => error);
+  expect(ended, "the first copy was lost").toMatchObject({ code: "RUNNER_TIME_LIMIT_REACHED" });
+  for (const until = Date.now() + 30_000; !first.gates.arrivals.every((arrival) => arrival.answeredAt !== null);) {
+    if (Date.now() > until) throw new Error("test: the lost copy's calls did not settle within 30 s");
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+  }
+  await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+  await database.pool.query("UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1",
+    [debate.workItemId]);
+}
+
 describe("a one-company debate claimed again reads the same receipt", () => {
   it("a resumed pass and a continued pass keep the same seats and rules, and buy nothing twice", async () => {
     const opts = options("again", { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK });
     const { debate } = await admittedPathsRun(harness, database.pool, opts);
-    // The first copy is lost (its time limit) once the main answer is first asked, after every path's answer so far: a resumed pass.
-    const abort = new AbortController();
-    const first = await composedPathsRunner(harness, debate, { ...opts, before: (request) => {
-      if (request.kind === "REPORT_ANSWER") abort.abort();
-      return null;
-    } });
-    const ended = await first.composed.runner.executeWorkItem(debate.workItemId, { executionLimitMs: 3_600_000, signal: abort.signal })
-      .then((result) => result, (error: unknown) => error);
-    expect(ended, "the first copy was lost").toMatchObject({ code: "RUNNER_TIME_LIMIT_REACHED" });
-    for (const until = Date.now() + 30_000; !first.gates.arrivals.every((arrival) => arrival.answeredAt !== null);) {
-      if (Date.now() > until) throw new Error("test: the lost copy's calls did not settle within 30 s");
-      await new Promise((resolve) => { setTimeout(resolve, 100); });
-    }
-    await new Promise((resolve) => { setTimeout(resolve, 1_000); });
-    await database.pool.query("UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1",
-      [debate.workItemId]);
+    await lostAtTheMainAnswer(debate, opts);
     const firstSeats = finalSeats(await harness.modelCalls(debate.runId));
     expect(firstSeats.writers.size).toBe(1);
     // The second copy takes the work item again and finishes, as a continued debate's copy does.
@@ -478,7 +482,7 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
 });
 
 /** What each call that writes or checks the main answer or the story was told of how sure it may sound. */
-function toldOf(run: Awaited<ReturnType<typeof runPathsDebate>>) {
+function toldOf(run: Pick<Awaited<ReturnType<typeof runPathsDebate>>, "gates">) {
   type Told = { trust?: string | null };
   const read = (kinds: readonly string[]) => run.gates.requests.filter((request) => kinds.includes(request.kind)).map((request) => {
     const fields = materialOf(request).fields;
@@ -538,6 +542,26 @@ describe("a one-company debate whose points were checked, beside a path that fel
     }
     for (const call of calls.story) expect([call.main, call.paths]).toEqual([toldMain, told]);
     for (const call of [...calls.answer, ...calls.story]) expect(call.text).not.toMatch(/SURE|SAME_COMPANY_AGREED/u);
+  }, 900_000);
+
+  // The copy that takes the debate on saves its points under ids of its own, while a path's stored answer names the first copy's.
+  it("taken on by another copy: the story is told the same limits as when one copy tells it", async () => {
+    const checks = pointChecks("OWN");
+    const opts = options("checked-and-taken-on", { panelRefs: [DS],
+      before: (request, chat) => checks.before(request, chat) ?? secondFell(request, chat), otherCheckers: checks.otherCheckers });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAtTheMainAnswer(debate, opts);
+    const second = await composedPathsRunner(harness, debate, opts);
+    expect((await harness.completedRun(second.composed, debate, second.gates)).kind).toBe("COMPLETED");
+    // What the paths rest on was stored by the first copy, whose points are set aside now.
+    const outcomes = [...(await new PostgresPathResultsRepository(database.pool).readPathOutcomes(debate.runId)).values()];
+    const inForce = new Set((await q(database.pool, "SELECT node_id::text AS id FROM core.node WHERE run_id=$1 AND generation_status <> 'stale'", debate.runId)).map((row) => String(row.id)));
+    expect(outcomes.flatMap((outcome) => outcome.rests_on).length).toBeGreaterThan(0);
+    expect(outcomes.flatMap((outcome) => outcome.rests_on).filter((id) => inForce.has(id))).toEqual([]);
+    expect(outcomes.map((outcome) => outcome.trust)).toEqual([null, "DIDNT_HOLD", null]);
+    const calls = toldOf(second);
+    expect(new Set(calls.story.map((call) => call.kind))).toEqual(new Set(["STORY_PATHS", "STORY_PATHS_CHECK"]));
+    for (const call of calls.story) expect([call.main, call.paths]).toEqual(["STILL_ARGUED", ["STILL_ARGUED", "DIDNT_HOLD", "STILL_ARGUED"]]);
   }, 900_000);
 
   // The end game stands in the main answer's place, so its calls read the main answer's limit; its answer is the debate's all the same.

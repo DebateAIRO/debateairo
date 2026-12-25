@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PathOutcomeSchema, type PathOutcome } from "@debateai/contract";
 import { seatBaseCallSiteKey } from "@debateai/serve";
 import { webReplyTextRef } from "@debateai/db";
 import {
@@ -31,6 +32,7 @@ import {
   replayHolds, replayingGateway,
   type RecordedAttempt
 } from "../../apps/runner/src/run-replay.js";
+import { outcomeWithIdsHere } from "../../apps/runner/src/path-outcomes.js";
 import {
   BASE, KEYLESS, PANEL_KEY, PATCH_REPLY, WRAPPED_ECHO, WRAPPED_QUALITY, classifyPanel, panelFramed, panelRequest
 } from "../support/structure-salvage-shapes.js";
@@ -318,6 +320,20 @@ describe("the replay book and the replaying gateway", () => {
     const { sent, inner } = vendor();
     expect((await replayingGateway(book, inner).call(request(`JUDGE:review:${book.siteNodeId(now)}:seat:main`, "review"))).content).toBe(answer);
     expect(sent).toEqual([]);
+  });
+
+  it("a path's stored answer names its points by this copy's ids; one this copy did not save again keeps the id it was stored under, and nothing else of the answer changes", () => {
+    const [saved, notSaved, now] = ["11111111-1111-4111-8111-111111111111", "55555555-5555-4555-8555-555555555555", "22222222-2222-4222-8222-222222222222"];
+    const book = createReplayBook({ calls: [], earlierNodes: [{ nodeId: saved!, provenanceRef: "author-reply" }, { nodeId: notSaved!, provenanceRef: "another-reply" }] });
+    book.adopt(now!, "author-reply");
+    const outcome = (one: string): PathOutcome => PathOutcomeSchema.parse({ state: "READY", text: { line: "Butter it is.", summary: "Butter keeps the crumb soft.", fate: "HELD_UP" },
+      what_changed: ["The butter was settled."], view: null, trust: null, rests_on: [one, notSaved], settled: "Butter: 180 g",
+      settles: { items: [{ item: "Butter: 180 g", rests_on: [one, notSaved], disputed: false, other: null }],
+        not_taken: [{ point: one, what: "Oil", why: "It dries.", path_id: null }, { point: notSaved, what: "Lard", why: "It is heavy.", path_id: null }], nothing_settled: null } });
+    expect(outcomeWithIdsHere(outcome(saved!), (id) => book.nodeIdHere(id))).toEqual(outcome(now!));
+    // An answer from before items names points in one place alone.
+    const { settles: _items, ...before } = outcome(saved!);
+    expect(outcomeWithIdsHere(before, (id) => book.nodeIdHere(id))).toEqual({ ...before, rests_on: [now, notSaved] });
   });
 
   it("the keep-alive is asked before an answer is replayed: a copy that lost the run replays nothing", async () => {
