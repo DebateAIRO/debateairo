@@ -4491,6 +4491,11 @@ describe('the end game in the guide: the way back, what people and the team see'
       '*A person\'s own debates and private copies.*', 'can be lost for good (`HELD_COPY_MATERIAL_MALFORMED`)', '*A dig on a public page that waits at the moment of going back* may wait until stage 2 serves again',
       'or an answer written after a dig whose path has a point the AIs did not agree on', 'but on a path that had complete examples they may be asked anew too',
       'what the dig itself found is kept, and the new answer is tried for 24 hours', 'It cannot at the first dig there either, when the page has a point the AIs did not agree on',
+      // Task 34: an open point says where a dig from it starts, and stage 1 refuses an answer that says so (tests/unit/way-back-end-game.test.ts).
+      'or an answer written after a dig that has an open point a person can dig, which is nearly every one',
+      'Stage 1 cannot read an answer that has an open point a person can dig, which is nearly every finished answer that stage 2 wrote there, nor one that says the debate was too long to be read whole.',
+      'When a dig has written it again, or when the debate has no short summary, its whole text stands on the page as plain paragraphs, the open points as sentences. Otherwise the page shows the short summary, and Bogdan\'s finished recipe itself is not on it; his report shows its own text without the recipe.',
+      'Nothing is lost and nothing is charged again.', 'An answer nobody dug into meanwhile is whole again when stage 2 serves again.',
       'While it waits, later digs on the same path can wait behind it.', '*While both releases run side by side,*', '(`page_items`), and stage 1 cannot read it', 'Stage 2 reads the copies that stage 1 made.',
       '**So, before a way back from stage 2:** let the running debates and digs end, count the unfinished ones that began under stage 2, and continue none of them while stage 1 serves',
       'WBCOUNT counts the debates', 'WBCOUNT does not count digs']) expect(told, sentence).toContain(sentence);
@@ -4500,6 +4505,7 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(read('packages/contract/src/public-notebook.ts')).toContain('settled_items: z.record(PathIdSchema, SettledItemsSchema).optional()');
     expect(read('packages/contract/src/web.ts')).toContain('export const DIG_CHECK_POINTER = /^(?:line|summary|settled|items\\/');
     expect(read('packages/contract/src/end-game.ts')).toContain('shortened: z.literal(true).optional()');
+    expect(read('packages/contract/src/end-game.ts')).toContain('dig: z.object({ ref: NotebookEntryRefSchema.nullable(), path_id: PathIdSchema.nullable()');
     expect(read('packages/contract/src/public-material.ts')).toContain('page_items: z.record(');
     expect(read('packages/contract/src/notebook.ts')).toContain('other: wholeText.max(NOTEBOOK_LIMITS.otherMaxChars).optional()');
     expect(read('apps/runner/src/run-words.ts')).toContain('export function runWordsOf(');

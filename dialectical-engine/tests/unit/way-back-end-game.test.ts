@@ -19,6 +19,8 @@ import {
   DEBATE_SHAPE_PLAN_KEYS, FORMULAS_NEW_TO_THIS_RELEASE, computeStructuralCeilingBasis, debateShapePolicyRow, debateShapePolicyStartValues,
   debateShapeStartStepStartValues, endGamePolicyFor, resolveDebateShapeV2
 } from "@debateai/register";
+import { endGameMembersOf } from "@debateai/serve";
+import { publicEndGameOf, versionPieceFrom } from "../../apps/api/src/public-tree.js";
 import { publishableCallsOf } from "../../apps/api/src/publications.js";
 import { finishEndGame } from "../../apps/runner/src/end-game-checks.js";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
@@ -335,5 +337,49 @@ describe("the way back to the first part of stage 2 (33cc8d2e17): it reads a fin
     // What the draft alone holds, which entries' lines were refused, is stored nowhere.
     expect(JSON.stringify([endGame, notebook])).not.toContain("would_change_refused");
     expect([EndGameSchema.parse(JSON.parse(JSON.stringify(endGame))), NotebookSchema.parse(JSON.parse(JSON.stringify(notebook)))]).toEqual([endGame, notebook]);
+  });
+});
+
+/**
+ * The way back to STAGE 1 (8abc4fc320), which does not know where a dig from an open point starts. Its form of a finished answer is this
+ * release's without the three members stage 2 added; it is worked out here, not copied, and held to the digest of stage 1's own packages/contract.
+ */
+describe("the way back to stage 1 (8abc4fc320): a finished answer with an open point a person can dig is only its plain text there", () => {
+  const openPoint = EndGameSchema.shape.open.element;
+  const StageOneEndGameSchema = EndGameSchema.omit({ shortened: true }).extend({ open: z.array(openPoint.omit({ dig: true })) });
+  const POINT = { text: "Rise it longer.", mark: "NOT_CHECKED", would_change: "The crumb would be richer." } as const;
+  const own: EndGame = { ...END_GAME, open: [{ ...POINT, dig: { ref: "N2", path_id: "b2" } }] };
+
+  it("the form worked out here is stage 1's own", () => {
+    const form = structureOf(StageOneEndGameSchema) as unknown as { properties: { parts: { items: { properties: { lines: { items: { properties: Record<string, unknown> } } } } } } };
+    // The third member stands on a line, whose form cannot be cut in zod.
+    const line = form.properties.parts.items.properties.lines.items.properties;
+    expect(line.changed).toEqual({ type: "boolean", const: true });
+    delete line.changed;
+    expect(valueDigestOf(form)).toBe("2f8c5fc8121cafaf");
+  });
+
+  it("it refuses the answer for that one member; one without such a point, or as a public page first gets it, is read", () => {
+    expect(EndGameSchema.parse(own)).toEqual(own);
+    const refused = StageOneEndGameSchema.safeParse(own);
+    expect(refused.error?.issues.map((issue) => [issue.code, issue.path, "keys" in issue ? issue.keys : null])).toEqual([["unrecognized_keys", ["open", 0], ["dig"]]]);
+    for (const read of [{ ...own, open: [POINT] }, { ...own, open: [] }, publicEndGameOf(own)]) expect(StageOneEndGameSchema.safeParse(read).success).toBe(true);
+    // A version written after a dig keeps the place beside the page, so stage 1 refuses that one too.
+    expect(StageOneEndGameSchema.safeParse(versionPieceFrom(own, NotebookSchema.parse({ v: 1, rests_on: [], written: null, entries: [] })).end_game).success).toBe(false);
+  });
+
+  // Stage 1 reads an answer it refuses as none (its packages/db `readEndGame`); what is served then is decided by `endGameMembersOf`, whose rule is unchanged since.
+  it("what is served then is the stored text, whole and in plain words, with the advice line where the answer had it; no error", async () => {
+    const served = (harm: boolean) => endGameMembersOf({ runHasEndGame: async () => true, readEndGame: async () => StageOneEndGameSchema.safeParse(own).data ?? null,
+      readPurposeLines: async () => ({ answers: [{ question: "What should the debate give you?", answer: "A recipe", result: true, brief: "A recipe." }], ...(harm ? { harm: true as const } : {}) }) }, { runId: "3f0f3b52-6d0c-4e55-9d5e-0a1b2c3d4e5f", branches: branchesFixture(3), version: "first",
+      text: endGamePlainTexts(own), legacyAsker: false, dig: false });
+    expect([await served(true), await served(false)]).toEqual([{ advice_line: true }, {}]);
+    const paragraphs = endGamePlainTexts(own).flatMap((text) => text.split("\n\n"));
+    expect(paragraphs).toEqual(["Two-day panettone", "Ingredients", "Flour: 500 g", "It rises slowly.", "Bake one.", "Rise it longer. — The crumb would be richer."]);
+    // Its own page puts the debate's story first, as the release before it did (apps/ui/lib/v4/mapModel.ts, the same lines in all three): with a
+    // short summary the thing itself is not on the page; without one its paragraphs are.
+    const stored = { composed_text: endGamePlainTexts(own).map((text) => ({ text })) } as unknown as Parameters<typeof wayBack.privatePageWords>[0];
+    expect(wayBack.privatePageWords(stored, storyOf("READY"))).toMatchObject({ summary: "The AIs agree on a short bake.", fallbackText: null });
+    expect(wayBack.privatePageWords(stored, null)).toMatchObject({ summary: null, fallbackText: paragraphs.join("\n\n") });
   });
 });

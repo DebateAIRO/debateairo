@@ -8954,8 +8954,9 @@ piece that holds something only stage 2 writes. Nothing is deleted, but people m
 - *A public page that stage 2 made shows its answer as plain paragraphs.* Ana's finished recipe loses its parts, its
   open points and what each path settled. The text stays, and so does the advice line. It happens where stage 2 stored
   what the paths settled as a list, or an answer that says the debate was too long to be read whole, or an answer
-  written after a dig whose path has a point the AIs did not agree on. All of it is back when stage 2 serves again,
-  unless somebody dug there meanwhile (next line).
+  written after a dig that has an open point a person can dig, which is nearly every one, or an answer written after a
+  dig whose path has a point the AIs did not agree on. Nothing is lost and nothing is charged again. All of it is back
+  when stage 2 serves again, unless somebody dug there meanwhile (next line).
 - *What a dig changes on such a page meanwhile, stays.* Bogdan digs on Ana's page while stage 1 serves. The answer is
   written again from the plain paragraphs, without what the paths settled and what was open. That answer still stands
   when stage 2 is back.
@@ -8968,8 +8969,14 @@ piece that holds something only stage 2 writes. Nothing is deleted, but people m
   examples they may be asked anew too; the replies, reviews and grades are asked anew, because the two stages ask for
   them in other words. It takes longer. The site pays for what is asked again, not the person. A dig in such a debate is
   argued again from its start.
-- *A person's own debates and private copies.* Stage 1 cannot read an answer that says the debate was too long to be
-  read whole, nor notes that hold a point the AIs did not agree on. The first shows as plain paragraphs. A new dig there
+- *A person's own debates and private copies.* Stage 1 cannot read an answer that has an open point a person can dig,
+  which is nearly every finished answer that stage 2 wrote there, nor one that says the debate was too long to be read
+  whole. Such an answer loses its parts, its marks and its list of open points. When a dig has written it again, or
+  when the debate has no short summary, its whole text stands on the page as plain paragraphs, the open points as
+  sentences. Otherwise the page shows the short summary, and Bogdan's finished recipe itself is not on it; his report
+  shows its own text without the recipe. The advice line stays. Nothing is lost and nothing is charged again. An answer
+  nobody dug into meanwhile is whole again when stage 2 serves again. Stage 1 cannot read most of the notes stage 2 kept
+  either: those with a page's example, an objection a path refused, or anything the debate left over. A new dig there
   builds on older notes. With none it can read, what the dig itself found is kept, and the new answer is tried for 24
   hours; when that does not help either, the answer stays as it was. A dig on a private copy that
   waits or runs at the moment of going back can be lost for good (`HELD_COPY_MATERIAL_MALFORMED`), when the old
