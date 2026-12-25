@@ -934,8 +934,8 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
   }, 2_400_000);
 
   /**
-   * The debate is public under `page`, and the page shows these visitors' digs: their path's text and their answer, as the page's sweep writes
-   * them. What a visitor wrote is on the owner's own page only while the public page shows it.
+   * The debate is public under `page`, and the page shows these visitors' digs: their path's text and their answer, with the answer's structure
+   * and notes kept beside it, as the page's sweep writes them. What a visitor wrote is on the owner's own page only while the public page shows it.
    */
   const shownOn = async (parentId: string, page: string, digs: readonly string[]): Promise<void> => {
     const sealed = JSON.stringify({ v: 1, keyId: `publication-snapshot:${page}:v1`, nonce: "bm9uY2U=", ct: "Y3Q=", tag: "dGFn" });
@@ -944,7 +944,8 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
         VALUES ($1,$2,$3,'PUBLISHED',$4,2,'PUBLIC_INDEXED_V1',now(),ledger.allocate_sequence())`, [randomUUID(), parentId, page, randomUUID()]],
       ...digs.flatMap((dig, at) => (["PATH", "MAIN_ANSWER"] as const).flatMap((kind, half) => {
         const updateId = randomUUID();
-        return [["INSERT INTO identity.public_debate_update (publication_ref,update_seq,update_id,kind,position_ref,dig_run_id,content_ciphertext) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)",
+        return [...(kind === "MAIN_ANSWER" ? [["INSERT INTO identity.public_debate_result (publication_ref,piece,content_ciphertext) VALUES ($1,$2,$3::jsonb)", [page, updateId, sealed]] as const] : []),
+        ["INSERT INTO identity.public_debate_update (publication_ref,update_seq,update_id,kind,position_ref,dig_run_id,content_ciphertext) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)",
           [page, at * 2 + half + 1, updateId, kind, kind === "PATH" ? "b1" : null, dig, sealed]],
         ["INSERT INTO identity.public_update_ref (update_id,public_ref) VALUES ($1,$2)", [updateId, randomUUID()]]] as const;
       }))]);
