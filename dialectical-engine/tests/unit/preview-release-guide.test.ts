@@ -4220,9 +4220,9 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(() => appliedForwardSteps({ forwardChain: [...chain.slice(0, at), arrived, ...chain.slice(at)] }, run)).toThrow('MIGRATION_FORWARD_CHAIN_ORDER');
   });
 
-  // Stage 2, Task 35a: half of a thorough debate's extra rounds are held for what is left open. Until something argues it, they are only taken away.
-  it('stops a commit that holds rounds back and argues nothing in their place, and says why the price of such a debate lags', () => {
-    expect(flat(stopPoint('k'))).toContain('*The rounds a thorough debate holds back go up only together with what uses them.* A thorough debate that writes an answer holds back half of its extra rounds, for the points it leaves open. A commit that holds them back (`held_rounds` in `apps/runner/src/result-debate.ts`) and does not argue those points: do not upload it, ask.');
+  // Stage 2, Tasks 35a and 35c: half of a thorough debate's extra rounds are held for what is left open, and two AIs argue it.
+  it('says what uses the rounds held back, stops a commit without it, and says why the price of such a debate lags', () => {
+    expect(flat(stopPoint('k'))).toContain('*The rounds a thorough debate holds back are used.* A thorough debate that writes an answer holds back half of its extra rounds, for what it leaves open (`held_rounds` in `apps/runner/src/result-debate.ts`). Two different AIs argue those points before the answer is written, with the instructions `leftover.attack.v1` and `leftover.reply.v1`. A commit that holds rounds back and has not sealed both: do not upload it, ask.');
     expect(read('apps/runner/src/result-debate.ts')).toContain('HELD_ROUNDS_ASK_CONTRACT_MEMBER = "held_rounds"');
     const seen = flat(policy.slice(policy.indexOf('\n### What people see after the switch\n'), policy.indexOf('\n### What the team can meet: the codes\n')));
     expect(seen).toContain('**What Start shows for a thorough debate that writes an answer** can be a little too high for a while, never too low: once five such debates have finished, the figure comes from finished debates, and the older ones among them argued every extra round. If results are switched off again, a thorough debate without an answer part can be shown a price a little too low for up to 60 days: some of the finished debates its figure comes from held rounds back.');
@@ -4256,7 +4256,7 @@ describe('the end game in the guide: the way back, what people and the team see'
       i: ['Upload the repairs of 24 December whole, never one of their branches alone.'],
       j: ['before any upload that sends it, the privacy policy, the Terms and the providers page must say that they get "a line saying what that is"', 'in English in 33 of the languages'],
       k: ['Stage 2 of the end game goes up only when each line below is true.', 'This is the FIRST PART of stage 2', '*Its seal goes up in the same upload.*',
-        'Stage 2 adds 43 instructions to it, so 212 are sealed in all.', 'The two instructions for leftovers, the points a debate leaves open, are not sealed yet, and no code sends them.',
+        'Stage 2 adds 45 instructions to it, so 214 are sealed in all.', 'The last two are for what a thorough debate leaves open.',
         'it is red when any sealed text, name or order changes. Run it on the commit that is uploaded. Red: do not upload, ask.',
         '*The release that serves before it is a stage 1 that holds both repairs of point (i):*', '*The estimate of the daily pots and the settings check count the reading of complete examples.* Not built yet.',
         '*A person is told when a complete example was lost.* Built in part.', 'under "Set aside, and why", as not read in full', 'It is so after a person\'s own private dig on their own debate too.',
@@ -4332,19 +4332,21 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(existsSync(join(ROOT, 'migrations/0302_public_open_point_dig.sql'))).toBe(true);
     expect(stopPoint('k')).toContain('`tests/unit/engine-contract-hash.test.ts`');
     expect(existsSync(join(ROOT, 'tests/unit/engine-contract-hash.test.ts'))).toBe(true);
-    // The seal the guide names is the code's own, and the two for leftovers are outside it.
+    // The seal the guide names is the code's own, and the two for leftovers are its last.
     expect(flat(guide)).toContain(`**Stage 2 of the end game moves the engine seal again.** A register version for this code carries \`engineContractHash\` \`${engineContractHash()}\` `
-      + `(was \`64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e\` in stage 1): 43 instructions of stage 2 are sealed after the 169 before them, 212 in all. `
+      + `(was \`64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e\` in stage 1, and \`28d0b1cbd6a83ede052ea3de874f9a9714379e97cfaa3e98167476a3031798bd\` in stage 2 before the last two): 45 instructions of stage 2 are sealed after the 169 before them, 214 in all. `
       + 'The settings of this upload must be made from the sealed code: a runner with settings from older code refuses to start (`ENGINE_CONTRACT_HASH_MISMATCH`).');
-    expect(ENGINE_SEALED_CONTRACT_IDS).toHaveLength(212);
-    expect(LEFTOVER_SEALED_CONTRACTS.map(contract => contract.contractId).filter(id => ENGINE_SEALED_CONTRACT_IDS.includes(id)), 'the leftovers are sealed now: correct point (k)').toEqual([]);
+    expect(ENGINE_SEALED_CONTRACT_IDS).toHaveLength(214);
+    expect(ENGINE_SEALED_CONTRACT_IDS.slice(-2), 'the leftovers are not sealed any more: correct point (k)').toEqual(LEFTOVER_SEALED_CONTRACTS.map(contract => contract.contractId));
     for (const file of ['apps/api/src/preview-budget-estimate.ts', 'apps/api/src/settings-check.ts']) expect(read(file), `${file} counts the examples now: correct point (k)`).not.toMatch(/own_?examples/iu);
     expect(read('apps/runner/src/public-contribution.ts'), 'every public dig is checked now: correct point (k)').toContain('if (!rewriteInItems && nothingNewCameIn(');
-    for (const sentence of ['What this first part does not do yet:', 'a point that nobody answered is not argued before the answer is written. The page lists it as not checked',
-      'two paths that settled the same thing differently are found and listed, but nobody argues which one holds', 'the last check reads all that the debate found, but does not report on each entry',
+    for (const sentence of ['What a thorough debate leaves open is argued before the answer is written: what two paths settled differently, what is missing, a fix with an amount that a path did not take, a complete example that nobody used, and an objection that belongs to another path. One AI proposes and one of another company answers it; in a debate on one company\'s AIs, another of its models does.', 'What this first part does not do yet:',
+      'not everything is argued. The rounds held back leave a number of places, and fewer when the debate is very long. What finds no place, or whose two AIs could not be asked, is listed as not checked;', 'nothing left open is argued in a quick look, on the Free plan, when only one AI is left, or after a dig;', 'an objection that nobody answered and that names no new amount is not argued. The page lists it as not checked;',
+      'the last check reads all that the debate found, but does not report on each entry',
       'What an open point would change is shown beside it', 'no AI of the answer reads that line again before its person does']) expect(flat(stopPoint('k')), sentence).toContain(sentence);
     expect(JSON.parse(read('apps/ui/messages/en/v4.json'))).toMatchObject({ 'v4.endGame.setAside': 'Set aside, and why', 'v4.endGame.notReadInFull': 'not read in full' });
-    expect(read('apps/runner/src/end-game.ts'), 'the leftovers are argued now: correct point (k)').not.toContain('argueLeftover');
+    expect(read('apps/runner/src/index.ts'), 'the leftovers are not argued any more: correct point (k)').toContain(': leftoversStepOf({');
+    expect(flat(guide)).toContain('What two AIs already said about the points it left open is not used by stage 1, and stays charged to the person.');
     expect(flat(stopPoint('k')), 'the page shows it, and two paths that differ are found: both sentences left the guide').not.toMatch(/the page does not show it|differently are not found/u);
     expect(read('apps/runner/src/end-game-checks.ts'), 'what it would change is not kept any more: correct point (k)').toContain('would_change: wouldChange.get(entry.ref) ?? null');
     expect(read('apps/runner/src/notebook.ts'), 'two paths that differ are not found any more: correct point (k)').toContain('leftover: "CONFLICT"');

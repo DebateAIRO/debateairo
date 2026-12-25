@@ -313,10 +313,11 @@ whose answer form now says the rules code holds their reply to (`37e0b364cbd5d18
 register version as any release that moves a seal does; a debate started on the older version finishes on the older release.
 
 **Stage 2 of the end game moves the engine seal again.** A register version for this code carries `engineContractHash`
-`28d0b1cbd6a83ede052ea3de874f9a9714379e97cfaa3e98167476a3031798bd` (was
-`64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e` in stage 1): 43 instructions of stage 2 are
-sealed after the 169 before them, 212 in all. The settings of this upload must be made from the sealed code: a runner with
-settings from older code refuses to start (`ENGINE_CONTRACT_HASH_MISMATCH`).
+`de91e3b3acb225780cc13ab999c7c32d19a443d93e4ddfb5f44a32c09b005699` (was
+`64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e` in stage 1, and
+`28d0b1cbd6a83ede052ea3de874f9a9714379e97cfaa3e98167476a3031798bd` in stage 2 before the last two): 45 instructions of
+stage 2 are sealed after the 169 before them, 214 in all. The settings of this upload must be made from the sealed code:
+a runner with settings from older code refuses to start (`ENGINE_CONTRACT_HASH_MISMATCH`).
 
 There is no `debateShapePolicy` row: leave out `--debate-shape`, so the shape stays off. Any other added or
 changed row: stop and ask.
@@ -5400,11 +5401,11 @@ The points, each to be done first but for the exceptions above:
 - **(k) Stage 2 of the end game goes up only when each line below is true.** A commit holds stage 2 when its
   `migrations` folder has `0302_public_open_point_dig.sql` (or that step under a later number). A commit without it:
   nothing to do here.
-  - *Its seal goes up in the same upload.* The seal is one fingerprint over the instructions the AIs are sent. Stage 2 adds
-    43 instructions to it, so 212 are sealed in all. The two instructions for leftovers, the points a debate leaves open, are
-    not sealed yet, and no code sends them. `tests/unit/engine-contract-hash.test.ts` holds the seal: it is red when any
-    sealed text, name or order changes. Run it on the commit that is uploaded. Red: do not upload, ask. The settings of this
-    upload are made from the same sealed code ("Stage 2 of the end game moves the engine seal again", above).
+  - *Its seal goes up in the same upload.* The seal is one fingerprint over the instructions the AIs are sent. Stage 2
+    adds 45 instructions to it, so 214 are sealed in all. The last two are for what a thorough debate leaves open.
+    `tests/unit/engine-contract-hash.test.ts` holds the seal: it is red when any sealed text, name or order changes. Run
+    it on the commit that is uploaded. Red: do not upload, ask. The settings of this upload are made from the same
+    sealed code ("Stage 2 of the end game moves the engine seal again", above).
   - *The release that serves before it is a stage 1 that holds both repairs of point (i):* an answer recorded before
     never stands for other points, and what is asked anew is charged once. It is the release that a way back goes to.
   - *The estimate of the daily pots and the settings check count the reading of complete examples.* Not built yet. When
@@ -5419,18 +5420,26 @@ The points, each to be done first but for the exceptions above:
   - *The button "Dig into this" beside an open point waits for the rule that every dig on a public debate is checked.*
     Today some digs in which the person typed nothing and no page was read go onto the public page without that check. A
     commit that shows the button without the rule: do not upload it, ask.
-  - *The rounds a thorough debate holds back go up only together with what uses them.* A thorough debate that writes an
-    answer holds back half of its extra rounds, for the points it leaves open. A commit that holds them back
-    (`held_rounds` in `apps/runner/src/result-debate.ts`) and does not argue those points: do not upload it, ask.
+  - *The rounds a thorough debate holds back are used.* A thorough debate that writes an answer holds back half of its
+    extra rounds, for what it leaves open (`held_rounds` in `apps/runner/src/result-debate.ts`). Two different AIs argue
+    those points before the answer is written, with the instructions `leftover.attack.v1` and `leftover.reply.v1`. A
+    commit that holds rounds back and has not sealed both: do not upload it, ask.
   - *A question for the owner: is this limit accepted?* Two AIs argue a complete example from a web page. When both
     follow an order hidden in that page, or the second one follows it and still says that it agrees, its words are kept
     as argued. Code cannot tell that from two AIs that honestly agree. A person reads those words only when the AI that
     writes the answer uses them too and the AIs that check it let them pass. Ask the owner by name. No yes: do not
     upload.
 
+  What a thorough debate leaves open is argued before the answer is written: what two paths settled differently, what is
+  missing, a fix with an amount that a path did not take, a complete example that nobody used, and an objection that
+  belongs to another path. One AI proposes and one of another company answers it; in a debate on one company's AIs,
+  another of its models does.
+
   This is the FIRST PART of stage 2, and the owner's yes for the upload says so. What this first part does not do yet:
-  - a point that nobody answered is not argued before the answer is written. The page lists it as not checked;
-  - two paths that settled the same thing differently are found and listed, but nobody argues which one holds;
+  - not everything is argued. The rounds held back leave a number of places, and fewer when the debate is very long.
+    What finds no place, or whose two AIs could not be asked, is listed as not checked;
+  - nothing left open is argued in a quick look, on the Free plan, when only one AI is left, or after a dig;
+  - an objection that nobody answered and that names no new amount is not argued. The page lists it as not checked;
   - the last check reads all that the debate found, but does not report on each entry.
 
   What an open point would change is shown beside it, when the AI that writes the answer said so. Code alone checks that
@@ -8985,7 +8994,8 @@ piece that holds something only stage 2 writes. Nothing is deleted, but people m
 - *An unfinished debate that began under stage 2 is argued again after its openings* if stage 1 goes on with it. That is
   so for a debate that asked for a thing. Its first arguments are normally used again, but on a path that had complete
   examples they may be asked anew too; the replies, reviews and grades are asked anew, because the two stages ask for
-  them in other words. It takes longer. The site pays for what is asked again, not the person. A dig in such a debate is
+  them in other words. It takes longer. The site pays for what is asked again, not the person. What two AIs already said
+  about the points it left open is not used by stage 1, and stays charged to the person. A dig in such a debate is
   argued again from its start.
 - *A person's own debates and private copies.* Stage 1 cannot read an answer that has an open point a person can dig,
   which is nearly every finished answer that stage 2 wrote there, nor one that says the debate was too long to be read

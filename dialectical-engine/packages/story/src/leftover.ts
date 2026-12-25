@@ -26,7 +26,7 @@ const LEFTOVER_MEMBER_MAX_CHARS = 1_000;
 
 /* ----------------------------------------------------------------- the words */
 
-// L26, OWNER WORDING — APPROVED 23 Dec 2026; not sealed yet.
+// L26, OWNER WORDING — APPROVED 23 Dec 2026; sealed.
 const ATTACK_INSTRUCTION = "Below are a point a debate left open for the answer a person asked for, and what the debate settled around it. Say what "
   + "the answer should do about this point for this person, and why: where there are two choices, which is better; where something is missing, "
   + "what belongs there; where there is a fix or an example, what to take from it. Give the exact change it makes to the answer, with its amounts "
@@ -35,7 +35,7 @@ const ATTACK_FORM = [STRICT_FORM_LINE, "{ \"change\": string | null, \"why\": no
   "change is the part of the answer that changes, as the person should read it after the change, an item with an amount written \"name: amount\"; "
   + "null when nothing needs to change. why is one or two plain sentences. Each stays under 1,000 characters. Write in the question's language."
 ].join("\n");
-// L27, OWNER WORDING — APPROVED 23 Dec 2026; not sealed yet.
+// L27, OWNER WORDING — APPROVED 23 Dec 2026; sealed.
 const REPLY_INSTRUCTION = "Below are a point a debate left open for the answer a person asked for, what the debate settled around it, and another "
   + "AI's proposal for it. Say whether the proposal is right for this person. Give the part of the answer it is about as it should now stand, with "
   + "its amounts where it has them. Say plainly whether you take the proposal, and if not, why.";
@@ -52,7 +52,7 @@ export const LEFTOVER_ATTACK_PROMPT_CONTRACT: PromptContract = Object.freeze({ c
   answerForm: ATTACK_FORM });
 export const LEFTOVER_REPLY_PROMPT_CONTRACT: PromptContract = Object.freeze({ contractId: LEFTOVER_REPLY_CONTRACT_ID, instruction: REPLY_INSTRUCTION,
   answerForm: REPLY_FORM });
-/** Stage 2's two, in the order the engine seal will append them. Not sealed yet: no code calls them, and a sealed text can never be corrected. */
+/** Stage 2's two, in the order they stand last in the engine's seal: a sealed text can never be corrected. */
 export const LEFTOVER_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([LEFTOVER_ATTACK_PROMPT_CONTRACT, LEFTOVER_REPLY_PROMPT_CONTRACT]);
 
 /* ----------------------------------------------------------------- the replies */

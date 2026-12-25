@@ -27,13 +27,6 @@ import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js
 
 /** `off`: a release that has no such step, as the ones before this one. */
 const step = vi.hoisted(() => ({ off: false, tooWide: false }));
-vi.mock("../../apps/runner/src/engine-contracts.js", async (original) => {
-  const real = await original<typeof import("../../apps/runner/src/engine-contracts.js")>();
-  const { LEFTOVER_SEALED_CONTRACTS } = await import("@debateai/story");
-  const sealed = Object.freeze([...real.engineSealedContracts(), ...LEFTOVER_SEALED_CONTRACTS]);
-  return { ...real, engineSealedContracts: () => sealed, ENGINE_SEALED_CONTRACT_IDS: Object.freeze(sealed.map((contract) => contract.contractId)),
-    engineContractFingerprintText: (contracts = sealed) => real.engineContractFingerprintText(contracts), engineContractHash: (contracts = sealed) => real.engineContractHash(contracts) };
-});
 vi.mock("../../apps/runner/src/leftovers-run.js", async (original) => {
   const real = await original<typeof import("../../apps/runner/src/leftovers-run.js")>();
   return { ...real, leftoversStepOf: (...asked: Parameters<typeof real.leftoversStepOf>) => (step.off ? undefined : real.leftoversStepOf(...asked)) };

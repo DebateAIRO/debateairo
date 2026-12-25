@@ -146,7 +146,7 @@ const ENGINE_SEALED_IDS: readonly string[] = ["verdict.investigate.v1", "verdict
   "report.answer.later.follow-ups.end-game.v1", "report.answer-check.end-game.v1",
   // The end game, stage 2: every round on the answer itself (24) and its judges (6), the gap round, a path's answer so far and its check,
   // the rewrite of a path after a dig and above one with their checks, the two page readers that copy examples, and the four that write
-  // and repair the answer. Stage 2's two for what a debate leaves open are not sealed (tests/unit/leftover.test.ts).
+  // and repair the answer; then its two for what a debate leaves open (tests/unit/leftover.test.ts).
   "judge.support.answer.unknown.length.v1", "judge.support.answer.resolved.length.v1", "judge.support.answer.consideration.unknown.length.v1", "judge.support.answer.consideration.resolved.length.v1",
   "judge.support.answer.unknown.sources.v1", "judge.support.answer.resolved.sources.v1", "judge.support.answer.consideration.unknown.sources.v1", "judge.support.answer.consideration.resolved.sources.v1",
   "judge.attack.answer.unknown.length.v1", "judge.attack.answer.resolved.length.v1", "judge.attack.answer.consideration.unknown.length.v1", "judge.attack.answer.consideration.resolved.length.v1",
@@ -158,7 +158,8 @@ const ENGINE_SEALED_IDS: readonly string[] = ["verdict.investigate.v1", "verdict
   "path.outcome.end-game.v1", "path.outcome-check.end-game.v1",
   "path-rewrite.writer.end-game.v1", "path-rewrite.checker.end-game.v1", "path-rewrite.climb-writer.end-game.v1", "path-rewrite.climb-checker.end-game.v1",
   "web.read-all.result.v2", "web.read-top.result.v2",
-  "end-game.write.v2", "end-game.write.after-dig.v2", "end-game.repair.v2", "end-game.repair.after-dig.v2"];
+  "end-game.write.v2", "end-game.write.after-dig.v2", "end-game.repair.v2", "end-game.repair.after-dig.v2",
+  "leftover.attack.v1", "leftover.reply.v1"];
 
 /**
  * R1d's seal: sha256 of the header text alone, no trailing newline. Printed once with
@@ -224,8 +225,12 @@ const R1D_ENGINE_CONTRACT_HASH = "b98a45d5933d82205d5c6514082d4151bfb8f3f45b3677
 // took their place, and no other contract moved (tests/unit/end-game-report.test.ts)
 // (64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e, history). Then + stage 2's forty-three, last (2026-12-25): the 24 of every
 // round on the answer, its judges' 6, the gap round, the answer so far's 2, the rewrite's 4, the two page readers that copy examples and
-// the 4 that write and repair the answer; nothing before them moved (below). Its two for what a debate leaves open stay outside.
-const ENGINE_CONTRACT_HASH_SEALED = "28d0b1cbd6a83ede052ea3de874f9a9714379e97cfaa3e98167476a3031798bd";
+// the 4 that write and repair the answer; nothing before them moved (below)
+// (28d0b1cbd6a83ede052ea3de874f9a9714379e97cfaa3e98167476a3031798bd, history). Then + its two for what a debate leaves open, last; nothing
+// before them moved (below).
+const ENGINE_CONTRACT_HASH_SEALED = "de91e3b3acb225780cc13ab999c7c32d19a443d93e4ddfb5f44a32c09b005699";
+/** The seal before those two: the 212 that stand before them still give it. */
+const HASH_BEFORE_THE_LEFTOVERS = "28d0b1cbd6a83ede052ea3de874f9a9714379e97cfaa3e98167476a3031798bd";
 /** The seal before stage 2's forty-three: the 169 that stand before them still give it, letter for letter and in their order. */
 const HASH_BEFORE_STAGE_TWO = "64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e";
 const SELECT = "SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2";
@@ -314,11 +319,13 @@ describe("engine 2's sealed contracts, code side (INTERFACE §2.2)", () => {
     expect(ENGINE_SEALED_CONTRACT_IDS.some((id) => id.endsWith(".wording-n"))).toBe(false);
   });
 
-  it("stage 2's forty-three are appended last, and the 169 before them are byte for byte what they were", () => {
+  it("stage 2's forty-three and then its two for what a debate leaves open are appended last; the 169 and the 212 before them are byte for byte what they were", () => {
     const sealed = engineSealedContracts();
-    expect(sealed).toHaveLength(212);
-    expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(212);
+    expect(sealed).toHaveLength(214);
+    expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(214);
     expect(engineContractHash(sealed.slice(0, 169))).toBe(HASH_BEFORE_STAGE_TWO);
+    expect(engineContractHash(sealed.slice(0, 212))).toBe(HASH_BEFORE_THE_LEFTOVERS);
+    expect(sealed.slice(212).map((contract) => contract.contractId)).toEqual(["leftover.attack.v1", "leftover.reply.v1"]);
     expect([sealed[168]!.contractId, sealed[169]!.contractId]).toEqual(["report.answer-check.end-game.v1", "judge.support.answer.unknown.length.v1"]);
   });
 

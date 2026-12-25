@@ -10,7 +10,7 @@ import {
 import { promptContractFingerprintText, type PromptContract } from "@debateai/providers";
 import { SYNTHESIZER_LENGTH_READER_SOURCES_PROMPT_CONTRACT, SYNTHESIZER_LENGTH_SOURCES_PROMPT_CONTRACT } from "@debateai/serve";
 import {
-  DIG_RESULT_REPORT_SEALED_CONTRACTS, END_GAME_SEALED_CONTRACTS, END_GAME_WRITING_SEALED_CONTRACTS, INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, PATH_OUTCOME_RESULT_SEALED_CONTRACTS,
+  DIG_RESULT_REPORT_SEALED_CONTRACTS, END_GAME_SEALED_CONTRACTS, END_GAME_WRITING_SEALED_CONTRACTS, INVESTIGATION_REPORT_SEALED_CONTRACTS, LEFTOVER_SEALED_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, PATH_OUTCOME_RESULT_SEALED_CONTRACTS,
   PATH_OUTCOME_END_GAME_SEALED_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_SEALED_CONTRACTS,
   PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS,
   PATH_REWRITE_V3_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, REPORT_DEEPER_SEALED_CONTRACTS, REPORT_GOAL_SEALED_CONTRACTS, REPORT_PLAIN_SEALED_CONTRACTS, REPORT_WRITER_V4_SEALED_CONTRACTS,
@@ -169,18 +169,18 @@ export function engineSealedContracts(): readonly PromptContract[] {
     // and its repair (also after a dig); then the first debate's story, the report's four answers and its check, each the words of the
     // contract asked today with one paragraph at the end; those contracts stay sealed and are still asked when a debate has no end game.
     ...END_GAME_SEALED_CONTRACTS,
-    // The end game, stage 2 (43): every round on the answer itself (24) and its judges told what the person asked for (6); the gap round
+    // The end game, stage 2 (45): every round on the answer itself (24) and its judges told what the person asked for (6); the gap round
     // told the same; a path's answer so far in items and its check, and the rewrite of a path in items and its check, after a dig and above
-    // one; the two page readers that copy complete examples; and the four that write and repair the answer and say what each open point
-    // would change. The versions they replace stay sealed. Stage 2's two for what a debate leaves open (LEFTOVER_SEALED_CONTRACTS) are not
-    // here: no code calls them yet, and a sealed text can never be corrected.
+    // one; the two page readers that copy complete examples; the four that write and repair the answer and say what each open point
+    // would change; and the two that argue what a debate leaves open. The versions they replace stay sealed.
     ...ANSWER_LEG_SEALED_CONTRACTS,
     ...ANSWER_JUDGE_SEALED_CONTRACTS,
     ...PATH_GAP_END_GAME_SEALED_CONTRACTS,
     ...PATH_OUTCOME_END_GAME_SEALED_CONTRACTS,
     ...PATH_REWRITE_END_GAME_SEALED_CONTRACTS,
     ...WEB_EXAMPLE_READER_SEALED_CONTRACTS,
-    ...END_GAME_WRITING_SEALED_CONTRACTS
+    ...END_GAME_WRITING_SEALED_CONTRACTS,
+    ...LEFTOVER_SEALED_CONTRACTS
   ]);
 }
 

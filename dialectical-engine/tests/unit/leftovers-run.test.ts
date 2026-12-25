@@ -19,7 +19,7 @@ import {
 
 const RUN = "run-1";
 const STOP = new TypedDomainError("RUNNER_CLAIM_LOST", "this copy of the run must stop");
-const SEALED = [...ENGINE_SEALED_CONTRACT_IDS, ...LEFTOVER_SEALED_CONTRACTS.map((contract) => contract.contractId)];
+const SEALED = ENGINE_SEALED_CONTRACT_IDS;
 const gap = (no: number, text: string): NotebookEntry => ({ ref: `N${String(no)}`, kind: "GAP", status: "NOT_ARGUED", text, path_id: null, path: null, attack: null,
   page: null, reason: null, node_ids: [], leftover: "MISSING_PART" });
 const NOTEBOOK: Notebook = { v: 1, entries: [gap(1, "How is it stored?"), gap(2, "How long does it rise?"), gap(3, "Which tin?")], rests_on: [], written: null };
