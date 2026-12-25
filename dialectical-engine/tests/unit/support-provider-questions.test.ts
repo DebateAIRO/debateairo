@@ -149,6 +149,29 @@ describe("who sees my text: no company and no AI is named, so the articles on sh
   });
 });
 
+describe("a private debate: which companies and AIs receive it is about the providers, who can see it is not", () => {
+  it.each([
+    ["en", "Is my private debate sent to OpenAI?"], ["en", "Which companies receive my private debate?"], ["en", "Which AI companies read my private question?"], ["en", "Does ChatGPT see my private debate?"],
+    ["ro", "Dezbaterea mea privată este trimisă la OpenAI?"], ["ro", "Ce companii primesc dezbaterea mea privată?"], ["ro", "Ce companii de IA citesc întrebarea mea privată?"],
+    ["de", "Wird meine private Debatte an OpenAI gesendet?"], ["de", "Welche Unternehmen bekommen meine private Debatte?"], ["de", "Welche KI-Unternehmen lesen meine private Frage?"],
+    ["fr", "Mon débat privé est-il envoyé à OpenAI ?"], ["fr", "Quelles entreprises reçoivent mon débat privé ?"], ["fr", "Quelles entreprises d'IA lisent ma question privée ?"],
+    ["ja", "どの会社が私の非公開の討論を受け取りますか?"], ["ko", "어떤 회사가 제 비공개 토론을 받나요?"]
+  ] as const)("%s: %s", (language, query) => {
+    expect(found(language, query)).toMatchObject({ sourceIds: ["product-identity"], recoverySourceIds: ["product-identity"] });
+  });
+
+  it.each([
+    ["en", "Who can see my private debate?"], ["en", "Who sees my question in a private debate?"], ["en", "The debate is private. Who reads my question?"], ["en", "Is my Claude debate private?"],
+    ["ro", "Cine vede întrebarea mea dacă dezbaterea e privată?"], ["ro", "Dezbaterea mea despre Claude este privată?"], ["de", "Wer kann meine private Debatte sehen?"], ["fr", "Qui peut voir mon débat privé ?"]
+  ] as const)("%s, left alone: %s", (language, query) => {
+    expect(providerQuestion(query, language)).toBeNull();
+  });
+
+  it("said in the sentence before, it keeps its own article too", () => {
+    expect(found("en", "My debate is private. Which AI reads my question?").sourceIds.slice(0, 2)).toEqual(["product-identity", "delete-a-private-debate"]);
+  });
+});
+
 describe("what the person needs is not lost beside a question about the AI", () => {
   const NEEDS = {
     en: ["I forgot my password", "How do I sign in", "How do I create an account", "How do I delete my account", "How do I delete a private debate", "How do I get a refund", "How do I pay for a plan",

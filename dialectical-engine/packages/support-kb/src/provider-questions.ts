@@ -42,7 +42,10 @@ const SENTENCE_END = /[.!?;\n。？！؟।]+(?=\s|$|[^\p{L}\p{N}])|[。？！]+
 /** A clause that is hardly more than the name asks about it ("Is this ChatGPT?"); a longer one ("How do I publish my debate about Mistral?") does not. */
 const NAME_QUESTION_WORDS = 5;
 /** ... unless it asks whether something goes to that name ("Do you send my question to OpenAI?"). */
-const SENT_TO = /\b(?:send|sent|give|given|share|shared|pass|passed|forward|forwarded|trimit\p{L}*|dati|impartasi\p{L}*)\b.*\b(?:to|with|la|catre|cu)\s*$/u;
+const SENT_TO = /\b(?:send|sent|give|given|share|shared|pass|passed|forward|forwarded|trimit\p{L}*|trimis\p{L}*|dati|impartasi\p{L}*)\b.*\b(?:to|with|la|catre|cu)\s*$/u;
+/** ... in German and French, where the verb may come after the name ("Wird mein Text an OpenAI gesendet?"). */
+const SENDS = /\b(?:gesendet|geschickt|gegeben|weitergegeben|geben|gebt|ubermittelt|sendet|schickt|envoy\p{L}*|transmis\p{L}*|transmett\p{L}*|partag\p{L}*)\b/u;
+const TOWARDS = /\b(?:an|mit|a|avec)\s*$/u;
 
 /** The company that owns the website is on the legal page, not in this answer. ("Which AI models do you use on this site?" is.) */
 const THE_SITE = /\b(?:runs?|owns?|operates?|made|makes|built|created|behind|opereaza|detine|conduce|administreaza|facut|creat|spatele)\s+(?:(?:this|the|your|acest\p{L}*|aceast\p{L}*)\s+)?(?:site|website|web\s?site|app|application|platform|site-?ul\p{L}*|aplicati\p{L}*|platform\p{L}*)\b/u;
@@ -190,12 +193,18 @@ const OTHER_SUBJECT = beginnings(
   + "|pasfhocal|scrios|ħlas|ħassar|κωδικ|πληρωμ|τιμολογ|επιστροφ|συνδε|εγγραφ|διαγραφ|парол|оплат|плат|возврат|счет|счёт|рахун|вход|войти|регистр|реєстрац|удал|видал|изтри",
   "密码|退款|发票|注册|登录|付款|支付|删除|パスワード|返金|請求|領収|登録|ログイン|支払|削除|비밀번호|환불|청구|영수증|가입|로그인|결제|삭제|كلمة المرور|استرداد|فاتورة|الدفع|تسجيل|حذف|סיסמ|החזר|חשבונית|תשלום|הרשמ|להירשם|להתחבר|מחיק|למחוק|पासवर्ड|भुगतान|चालान|रिफ़ंड|रिफंड|साइन|हटा"
 );
-/** Who may read a debate that is public or private is said by the articles on publishing, not by the list of AI providers. */
-const VISIBLE = beginnings(
-  "public|publiq|publi|veröffentlich|öffentlich|offentlig|openba|openlijk|opublik|upublik|veřejn|zveřejn|verejn|zverejn|javn|objav|julkai|julkis|avalik|avalda|avaldat|vieš|paskelb|publisk|nyilván|közzé|yayın|herkese açık|δημόσι|δημοσι|публич|опублик|обществен|публіч|опублік|оприлюдн|công khai|công bố|umum|terbit|poiblí|foilsi|foilsí|pubblik|ippubblik|सार्वजनिक|प्रकाशित"
-  + "|private|privat|privad|privé|soukrom|súkrom|zaseb|yksityi|privaat|magán|gizli|özel|prywat|ιδιωτ|приват|частн|riêng tư|pribadi|príobháid",
-  "公开|公開|公表|发布|發布|私密|私人|プライベート|공개|게시|عامة|منشور|نشر|خاصة|ציבורי|פורסם|פומבי|לפרסם|פרטי"
+/** Who may read a debate that is public is said by the articles on publishing, not by the list of AI providers. */
+const PUBLIC = beginnings(
+  "public|publiq|publi|veröffentlich|öffentlich|offentlig|openba|openlijk|opublik|upublik|veřejn|zveřejn|verejn|zverejn|javn|objav|julkai|julkis|avalik|avalda|avaldat|vieš|paskelb|publisk|nyilván|közzé|yayın|herkese açık|δημόσι|δημοσι|публич|опублик|обществен|публіч|опублік|оприлюдн|công khai|công bố|umum|terbit|poiblí|foilsi|foilsí|pubblik|ippubblik|सार्वजनिक|प्रकाशित",
+  "公开|公開|公表|发布|發布|공개|게시|عامة|منشور|نشر|ציבורי|פורסם|פומבי|לפרסם"
 );
+/** "Who can see my private debate?" asks about other people; which companies or AIs receive it asks about the providers. */
+const PRIVATE = beginnings(
+  "private|privat|privad|privé|soukrom|súkrom|zaseb|yksityi|privaat|magán|gizli|özel|prywat|ιδιωτ|приват|частн|riêng tư|pribadi|príobháid",
+  "私密|私人|非公开|不公开|プライベート|非公開|비공개|خاصة|פרטי"
+);
+/** (Japanese, Korean and Chinese write "private" as "not public".) */
+const isPublic = (value: string) => PUBLIC.test(value.replace(new RegExp(PRIVATE.source,"gu")," "));
 /** The person's own company ("what does my company see?") is not one of ours. */
 const MY_COMPANY = beginnings(
   "my company|my firm|my employer|compania mea|firma mea|meine firma|meiner firma|mein unternehmen|moje firma|moje společnost|moja firma|moja spoločnosť|ma société|mon entreprise|mi empresa|minha empresa|la mia azienda|mijn bedrijf|min virksomhed|mit firma|mitt företag|min firma|moja tvrtka|moje podjetje|şirketim|cégem|a cégem|моя компания|моята фирма|моята компания|моя компанія|моя фирма|моя фірма|yritykseni|minu ettevõte|minu firma|mano įmonė|mans uzņēmums|η εταιρεία μου|perusahaan saya|công ty tôi|công ty của tôi|mo chomhlacht|il-kumpanija tiegħi|मेरी कंपनी",
@@ -246,20 +255,24 @@ export function providerQuestion(query: string,language: SupportLanguage): Provi
   const sentences = [...ENGLISH,...language === "ro" ? ROMANIAN : []];
   /** `beside`: the clause with the others it is joined to by commas; `sentence`: all of it. */
   const asks = (clause: string,beside: string,sentence: string): boolean => {
-    if (OTHER_SUBJECT.test(clause) || VISIBLE.test(clause) || MY_COMPANY.test(clause) || THE_SITE.test(clause)) return false;
+    if (OTHER_SUBJECT.test(clause) || isPublic(clause) || MY_COMPANY.test(clause) || THE_SITE.test(clause)) return false;
     const named = [...clause.matchAll(new RegExp(AI_NAMES.source,"gu"))].map(([name]) => name);
     if (named.length > 0) {
+      const before = (name: string) => clause.slice(0,clause.indexOf(name));
+      if (named.some((name) => SENT_TO.test(before(name)) || SENDS.test(clause) && TOWARDS.test(before(name)))) return true;
+      // "Is my Claude debate private?" is about the debate; "Does ChatGPT see my private debate?" is not.
+      if (PRIVATE.test(clause) && !READS.test(clause)) return false;
       const others = (value: string) => wordCount(value.replace(new RegExp(AI_NAMES.source,"gu")," "));
       // A name alone after a longer sentence ("... about Mistral and Gemini") belongs to that sentence.
       if (others(sentence) <= NAME_QUESTION_WORDS || others(clause) >= 2 && others(clause) <= NAME_QUESTION_WORDS) return true;
-      if (named.some((name) => SENT_TO.test(clause.slice(0,clause.indexOf(name))))) return true;
     }
     if (sentences.some((pattern) => pattern.test(clause))) {
       // "The debate is public. Who sees my question?" asks about readers; with a company or an AI in the question, only its own words count.
-      return !READS.test(clause) || !VISIBLE.test(NAMES_A_COMPANY.test(clause) ? beside : text);
+      if (NAMES_A_COMPANY.test(clause)) return !READS.test(clause) || !isPublic(beside);
+      return !READS.test(clause) || !isPublic(text) && !PRIVATE.test(text);
     }
     const kind = inLanguage(clause,language);
-    return kind === "WHO" || kind === "READS" && !VISIBLE.test(beside);
+    return kind === "WHO" || kind === "READS" && !isPublic(beside);
   };
 
   /** The clause's words that must still find their articles: all of them when it asks who sees a text and names no company and no AI. */
