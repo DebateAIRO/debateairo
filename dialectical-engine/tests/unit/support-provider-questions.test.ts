@@ -408,7 +408,7 @@ describe("the assistant's answer", () => {
 
   it("\"Open AI\" inside a sentence, before a verb or with a hyphen is the company", () => {
     for (const text of ["we use Open AI models", "Your text goes to Open AI as our provider.", "The assistant runs on Open AI technology.", "Our providers are Open AI and Google.", "Folosim Open AI ca furnizor.",
-      "Ich wurde von Open AI entwickelt.", "私はOpen AIのモデルです。", "Open AI is our provider.", "Open AI and Google are our providers.", "Open AI este furnizorul nostru.", "Open AI și Google", "Open AI ist unser Anbieter.", "Open AI est notre fournisseur.", "Open-AI models", "Open\u2011AI models", "open-ai models"]) {
+      "Ich wurde von Open AI entwickelt.", "私はOpen AIのモデルです。", "Open AI is our provider.", "Open AI and Google are our providers.", "Open AI este furnizorul nostru.", "Open AI și Google", "Open AI ist unser Anbieter.", "Open AI est notre fournisseur.", "Open-AI models", "Open\u2011AI models", "open-ai models", "It is made by open ai models."]) {
       expect(namesAiProduct(text), text).toBe(true);
     }
   });

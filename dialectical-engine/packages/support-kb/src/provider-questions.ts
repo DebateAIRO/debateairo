@@ -298,7 +298,7 @@ export function providerQuestion(query: string,language: SupportLanguage): Provi
       }
     }
     // A question that a comma or an "and" cut in two is looked at whole.
-    if (!here && asks(sentence,sentence,sentence)) { recognised = true; return stays(sentence,sentence); }
+    if (!here && asks(sentence,sentence,sentence)) { recognised = true; return []; }
     recognised ||= here;
     return kept;
   });
