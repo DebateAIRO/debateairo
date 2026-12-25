@@ -1030,6 +1030,19 @@ describe("notebookAfterDig, item by item (stage 2, Task 33b)", () => {
       expect(statusOf({ didSettle: false })).toEqual([OPEN, ELSEWHERE, ["a-9", ...OPEN.slice(1)]]);
     });
 
+    // The last look at join step 4 (N-1).
+    it("one the dig found nothing on is not taken by another thing's item of the same amount; one it found something on is, as when the dig was started on it alone", () => {
+      const BAKE = "Bake 10 minutes longer.";
+      const book = having(BAKE);
+      const started = { startedOn: [BAKE, "Does the dough need a rest?"], didSettle: true };
+      const rest = (over: Partial<DigForNotebook>) => objections(notebookAfterDig(book, now("Rest the dough: 10 minutes", { ...started, ...over })))[0]!;
+      expect(rest({ foundOn: ["Does the dough need a rest?"] }).slice(0, 2)).toEqual(["a-1", "NOT_ARGUED"]);
+      expect(rest({ foundOn: [BAKE] })).toEqual(TAKEN);
+      expect(rest({})).toEqual(TAKEN);
+      // An item of its own name has the amount: the path took it, whatever the dig found.
+      expect(objections(notebookAfterDig(having(), now("Butter: 200 g", { startedOn: [FIX], didSettle: true, foundOn: [] })))[0]).toEqual(TAKEN);
+    });
+
     it("the path did not take it: it stays as it was; with a reason of the path's own it is set aside with that, as in a first debate", () => {
       const book = having();
       for (const next of [now("Butter: 180 g"), now("Butter: 190 g"), now("Salt: 5 g"), dig({ settles: null }), now("Butter: 200 g", { pathId: "b3", path: "The tin" })]) {

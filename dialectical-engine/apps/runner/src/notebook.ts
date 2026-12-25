@@ -565,10 +565,12 @@ export function notebookAfterDig(previous: Notebook, dig: DigForNotebook): Noteb
   const went = dig.settles === undefined || dig.settles === null ? [] : refusedItemsOf(dig.settles, before);
   const says: PathSays = { pathId: dig.pathId, settles: dig.settles ?? null, went };
   const allPaths = new Set(previous.entries.flatMap((entry) => entry.path_id ?? []));
+  /** What it was started on, but what it found nothing on: that counts as not dug. */
+  const foundOn = dig.foundOn ?? dig.startedOn ?? [];
   const judged = previous.entries.filter((entry) => !isDug(entry) && !givesWay(entry)).map((entry) => (says.settles === null || entry.path_id !== dig.pathId ? entry
-    : objectionNow(entry, says, settledOn(previous.entries, dig.pathId), now, dig.startedOn ?? [], allPaths)));
+    : objectionNow(entry, says, settledOn(previous.entries, dig.pathId), now, foundOn, allPaths)));
   // Those the dig was started on are argued once the dig settled something, whichever way it went (`isDug` has the same rule), but one it found nothing on.
-  const checked = new Set(dig.didSettle === true ? objectionsDug({ entries: judged }, dig.pathId, dig.foundOn ?? dig.startedOn ?? []) : []);
+  const checked = new Set(dig.didSettle === true ? objectionsDug({ entries: judged }, dig.pathId, foundOn) : []);
   const staying = judged.map((entry) => (checked.has(entry) ? arguedNow(entry) : entry));
 
   const answer = [...staying.filter((entry) => entry.path_id === dig.pathId), ...settledNow];
