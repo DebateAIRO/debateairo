@@ -192,6 +192,28 @@ describe("other companies whose vendor cannot be reached", () => {
 describe("the company's own gate, which carries the debate", () => {
   const checks = (run: Run, model: string) => run.gates.requests.filter((request) => request.model === model && isCheck(request)).length;
   const own = () => ({ ...TWO, ownChecks: ownCompanyChecksOf(gates!.readNow) });
+  /**
+   * The same, the checks of the answers held back until the third path's answer is being written: every point is checked by then. The paths
+   * run side by side, so without this a point of a slower path may still wait for its check when a faster path's answer loses its own, and
+   * its writer's model checks it, as it checks everything after a loss. `asked`: told of every call.
+   */
+  const ownPointsFirst = () => {
+    let open = (): void => undefined;
+    let writing = 0;
+    const pointsChecked = new Promise<void>((resolve) => { open = resolve; });
+    const checksOf = ownCompanyChecksOf(gates!.readNow);
+    const ownChecks: typeof checksOf = { ...checksOf, ofDebate: (...of) => {
+      const debate = checksOf.ofDebate(...of);
+      return { ...debate, inTurn: (ref, provider) => {
+        const inTurn = debate.inTurn(ref, provider);
+        return { call: async (request) => {
+          if (/^(?:PATH_OUTCOME:CHECKER|POST_COMPOSE_R9:EVALUATOR|STORY:CHECKER):/u.test(request.callSiteKey)) await pointsChecked;
+          return inTurn.call(request);
+        } };
+      } };
+    } };
+    return { ownChecks, asked: (request: GateRequest) => { if (request.kind === "PATH_OUTCOME_WRITER" && (writing += 1) === 3) open(); } };
+  };
 
   it("its other model cannot be reached at the checks, only at the answers, or only at the story: one undelivered call, a second at most where it answers others in between, no hold, and the writer's model checks the rest", async () => {
     for (const [name, failsAt, answers, atMost] of [["checks", isCheck, [DS, DS, DS, DS, DS], 2],
@@ -199,7 +221,9 @@ describe("the company's own gate, which carries the debate", () => {
       ["story", (request: GateRequest) => request.kind === "STORY_PATHS_CHECK", [DS, DS_OLDER, DS_OLDER, DS_OLDER, DS_OLDER], 1]] as const) {
       gates = realGates();
       let most = 0;
-      const run = await debateOf(`own-gate-${name}`, { ...own(), before: counted((request) => {
+      const { ownChecks, asked } = ownPointsFirst();
+      const run = await debateOf(`own-gate-${name}`, { ...TWO, ownChecks, before: counted((request) => {
+        asked(request);
         void gates!.figures("deepinfra").then(({ count }) => { most = Math.max(most, count); });
         return request.model === DS_OLDER_MODEL && failsAt(request) ? NOT_REACHED : null;
       }) });

@@ -366,6 +366,9 @@ describe("S06 provider gateway binding", () => {
         // (ledger.call_prompt) before it is sent. No cipher is configured on this
         // stub pool, so the row is the plaintext form and nothing is read back.
         if (sql.includes("INSERT INTO ledger.call_prompt")) return { rows: [] };
+        // Before each attempt the gateway asks whether the debate's person is deleting it: a debate that is leaving
+        // sends nothing. This one stays.
+        if (sql.includes("debate_deletion.is_leaving")) return { rows: [{ leaving: false }] };
         throw new Error(`UNEXPECTED_POOL_QUERY:${sql}`);
       },
     } as unknown as Pool;
