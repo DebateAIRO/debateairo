@@ -62,6 +62,8 @@ import { readReplayBook } from "../../apps/runner/src/run-replay.js";
 import { continuePausedRun } from "../../apps/api/src/month-pause.js";
 import { monthPausedStop } from "../../apps/runner/src/month-pause.js";
 import { createRunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
+// Stage 2, Task 35a: half of a thorough debate's extra rounds are held.
+import { RunRepository } from "@debateai/db";
 
 /** The end game, stage 1: `gone`, no AI is left that may write or check the answer, as when they all sit out. */
 const finalSeats = vi.hoisted(() => ({ gone: false }));
@@ -2062,6 +2064,136 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     expect(person).toHaveLength(2);
     expect(paidBefore.filter((charge) => charge.person)).toHaveLength(1);
   }, 1_800_000);
+
+  /*
+   * Stage 2, Task 35a. A thorough debate marked at Start (`held_rounds`) argues one of its two extra rounds; the other waits for what is left
+   * open. Every call is charged as it is made, so a round nobody argues costs nobody anything.
+   */
+  describe("half of the extra rounds are held", () => {
+    const THOROUGH = Object.freeze({ depth: 2, settings: Object.freeze({ ...PATHS_SETTINGS, scrutiny: "deep" as const }) });
+    const MARK = Object.freeze({ held_rounds: true });
+    const SCRUTINY = pathsShapeOf("plus", 3, "MENU", PANEL_REFS.length, THOROUGH.settings);
+    /** Which extra round a call argues, 1 or 2 (its key names the round, counted on from the debate's depth); null for any other call. */
+    const extraRoundOf = (key: string): number | null => {
+      const round = Number(/^JUDGE:(?:defender|critic):root\d+:r(\d+):p\d+/u.exec(key)?.[1] ?? 0) - THOROUGH.depth;
+      return round > 0 ? round : null;
+    };
+    /** The answered calls of the first and of the second extra round: a reply and a defence on six points are twelve. */
+    const extraCalls = async (runId: string) => {
+      const rounds = (await harness.modelCalls(runId)).filter((call) => call.outcome === "OK").map((call) => extraRoundOf(call.call_site_key));
+      expect(rounds.every((round) => round === null || round <= 2)).toBe(true);
+      return [1, 2].map((round) => rounds.filter((one) => one === round).length);
+    };
+    /** Every charge of the run beside the call it is for, and whether the person pays it. */
+    const charges = async (runId: string) => (await q(database.pool, `SELECT entry.call_site_key AS key, entry.outcome, spend.charge_micros::int AS micros,
+        NOT EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waiver WHERE waiver.attempt_id = spend.attempt_id) AS person
+      FROM ledger.model_spend AS spend JOIN ledger.ledger_entry AS entry ON entry.run_id = spend.run_id AND entry.attempt_id = spend.attempt_id
+      WHERE spend.run_id=$1 AND entry.action_kind='MODEL_CALL'`, runId)).map((row) => row as { key: string; outcome: string; micros: number; person: boolean });
+    const extraMicros = async (runId: string) => (await charges(runId)).filter((charge) => charge.person && extraRoundOf(charge.key) !== null)
+      .reduce((sum, charge) => sum + charge.micros, 0);
+    const answeredTwice = async (runId: string) => {
+      const answered = (await harness.modelCalls(runId)).filter((call) => call.outcome === "OK").map((call) => call.call_site_key);
+      return answered.filter((key, at) => answered.indexOf(key) !== at);
+    };
+
+    it("a thorough debate with the mark argues the first round alone and is charged for it alone; without it, both; the receipt says two in both", async () => {
+      expect([SCRUTINY.scrutinyRoundsPerPoint, SCRUTINY.scrutinyPointsPerDebate]).toEqual([2, 6]);
+      const marked = await recipeRun("held-rounds-marked", { ...THOROUGH, askContract: MARK, money: chargedMoney(), before: faultless });
+      const unmarked = await recipeRun("held-rounds-unmarked", { ...THOROUGH, money: chargedMoney(), before: faultless });
+      expect(await extraCalls(marked.runId)).toEqual([12, 0]);
+      expect(await extraCalls(unmarked.runId)).toEqual([12, 12]);
+      // One call is 150 (above): the person pays the round that was argued, and no charge stands for the one that was not.
+      expect([await extraMicros(marked.runId), await extraMicros(unmarked.runId)]).toEqual([12 * 150, 24 * 150]);
+      const total = async (runId: string) => (await charges(runId)).filter((charge) => charge.person).reduce((sum, charge) => sum + charge.micros, 0);
+      expect(await total(marked.runId)).toBeLessThan(await total(unmarked.runId));
+      for (const run of [marked, unmarked]) {
+        // One charge for each call the run made, and none beside them (the story's calls have a purse of their own in this test).
+        expect((await charges(run.runId)).length).toBe((await harness.modelCalls(run.runId)).filter((call) => !call.call_site_key.startsWith("STORY")).length);
+        expect(await answeredTwice(run.runId)).toEqual([]);
+        expect(await parts(run.runId)).toEqual(["endgame:first", "notebook:first"]);
+        // What was paid for stays the ceiling: the receipt's rounds are the same.
+        const [basis] = await q(database.pool, `SELECT envelope_basis FROM core.run WHERE run_id=$1`, run.runId);
+        expect(JSON.stringify(basis)).toContain('"scrutiny_rounds_per_point":2');
+      }
+    }, 900_000);
+
+    it.each([["Free", { plan: "free" as const, endGameAttackers: 0 }], ["a quick look on Plus", {}]] as const)(
+      "%s has no extra round to hold: the same calls with the mark as without", async (name, plan) => {
+        const kindsOfCalls = async (runId: string) => {
+          const counted: Record<string, number> = {};
+          for (const call of await harness.modelCalls(runId)) {
+            // A close score asks one AI more, by whichever AIs the run's id seats; a review's key names the point by its id.
+            if (call.call_site_key.startsWith("PANEL")) continue;
+            const kind = `${/^JUDGE:review/u.exec(call.call_site_key)?.[0] ?? call.call_site_key} ${call.outcome}`;
+            counted[kind] = (counted[kind] ?? 0) + 1;
+          }
+          return counted;
+        };
+        const label = `held-rounds-none-${name === "Free" ? "free" : "quick"}`;
+        const marked = await recipeRun(`${label}-marked`, { ...plan, askContract: MARK, before: faultless });
+        const unmarked = await recipeRun(label, { ...plan, before: faultless });
+        expect(await kindsOfCalls(marked.runId)).toEqual(await kindsOfCalls(unmarked.runId));
+      }, 900_000);
+
+    /** A copy lost after eight calls of extra round `round` (six replies at most go together, so one at least was answered); `older`: a release that knows no held round. */
+    const lostIn = async (debate: AdmittedRun, options: PathsDebateOptions, round: number, older = false) => {
+      const asked = new Set<string>();
+      const read = RunRepository.prototype.readStoredAsk;
+      const spy = older ? vi.spyOn(RunRepository.prototype, "readStoredAsk").mockImplementation(async function (this: RunRepository, runId: string) {
+        const stored = await read.call(this, runId);
+        if (stored === null) return null;
+        const { held_rounds: _unknown, ...askContract } = stored.askContract;
+        return { ...stored, askContract };
+      }) : null;
+      try {
+        const lost = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
+          if (extraRoundOf(request.callSiteKey) === round) asked.add(request.callSiteKey);
+          if (asked.size > 8) throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+          return request;
+        } });
+        expect(await endedWith(lost.composed, debate.workItemId), "the copy was lost").toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+        // What it had already sent lands before the next copy looks, as in `lostPathsCopy`.
+        for (const until = Date.now() + 30_000; !lost.gates.arrivals.every((arrival) => arrival.answeredAt !== null);) {
+          if (Date.now() > until) throw new Error("test: the lost copy's calls did not settle within 30 s");
+          await new Promise((resolve) => { setTimeout(resolve, 100); });
+        }
+        await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+      } finally {
+        spy?.mockRestore();
+      }
+      await lapse(debate.workItemId);
+    };
+
+    it("stopped inside its extra round and taken on by another copy: the mark is read again, one round in all, and no call is paid twice", async () => {
+      const options: PathsDebateOptions = { label: "held-rounds-resumed", owner: own(), endGameAttackers: 2, purposeLines: RESULT_LINES, ...THOROUGH, askContract: MARK,
+        money: chargedMoney(), before: faultless };
+      const { debate } = await admittedPathsRun(harness, database.pool, options);
+      await lostIn(debate, options, 1);
+      const [first] = await extraCalls(debate.runId);
+      expect(first).toBeGreaterThan(0);
+      expect(first).toBeLessThan(12);
+      const next = await composedPathsRunner(harness, debate, options);
+      await harness.completedRun(next.composed, debate, next.gates);
+      expect(await extraCalls(debate.runId)).toEqual([12, 0]);
+      expect(await answeredTwice(debate.runId)).toEqual([]);
+      expect(await extraMicros(debate.runId)).toBe(12 * 150);
+    }, 900_000);
+
+    it("begun by a release that knows no held round and stopped in its second: this release keeps both, so what the person paid for is used", async () => {
+      const options: PathsDebateOptions = { label: "held-rounds-older-release", owner: own(), endGameAttackers: 2, purposeLines: RESULT_LINES, ...THOROUGH, askContract: MARK,
+        money: chargedMoney(), before: faultless };
+      const { debate } = await admittedPathsRun(harness, database.pool, options);
+      await lostIn(debate, options, 2, true);
+      const [, second] = await extraCalls(debate.runId);
+      expect(second).toBeGreaterThan(0);
+      expect(second).toBeLessThan(12);
+      const next = await composedPathsRunner(harness, debate, options);
+      await harness.completedRun(next.composed, debate, next.gates);
+      expect(await extraCalls(debate.runId)).toEqual([12, 12]);
+      expect(await answeredTwice(debate.runId)).toEqual([]);
+      expect(await extraMicros(debate.runId)).toBe(24 * 150);
+    }, 900_000);
+  });
 });
 
 /*

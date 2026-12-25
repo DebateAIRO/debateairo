@@ -17,7 +17,7 @@ import {
 import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS } from "@debateai/kernel";
 import {
   DEBATE_SHAPE_PLAN_KEYS, FORMULAS_NEW_TO_THIS_RELEASE, computeStructuralCeilingBasis, debateShapePolicyRow, debateShapePolicyStartValues,
-  debateShapeStartStepStartValues, endGamePolicyFor, resolveDebateShapeV2
+  debateShapeStartStepStartValues, endGamePolicyFor, isShapeReceiptV2, resolveDebateShapeV2
 } from "@debateai/register";
 import { endGameMembersOf } from "@debateai/serve";
 import { publicEndGameOf, versionPieceFrom } from "../../apps/api/src/public-tree.js";
@@ -27,6 +27,10 @@ import { closeInvestigation } from "../../apps/runner/src/investigation-close.js
 import { notebookAfterDig } from "../../apps/runner/src/notebook.js";
 import { closingOf, memoryReports, settingsOver, team } from "../support/investigation-close-world.js";
 import { SETTLES_FIXTURE, branchFixture, branchesFixture, outcomeFixture, settlingOutcomeFixture } from "../support/branchesFixture.js";
+import { heldRoundsAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
+import { shapePositionsFromPaths, type PathsRunPath } from "../../apps/runner/src/path-plan.js";
+import { digEndGameOfAskContract, digOnPageOfAskContract, digRunOfAskContract, readsOwnExamplesOf, resultDebateOf } from "../../apps/runner/src/result-debate.js";
+import { buildKeptShapePlan, buildScrutinyLegs, buildShapePlan } from "../../apps/runner/src/shape-plan.js";
 import * as savedQuestions from "../fixtures/way-back-835a6d892/saved-questions.js";
 import * as wayBack from "../fixtures/way-back-78fcd1745/strict-shapes.js";
 
@@ -338,6 +342,46 @@ describe("the way back to the first part of stage 2 (33cc8d2e17): it reads a fin
     // What the draft alone holds, which entries' lines were refused, is stored nowhere.
     expect(JSON.stringify([endGame, notebook])).not.toContain("would_change_refused");
     expect([EndGameSchema.parse(JSON.parse(JSON.stringify(endGame))), NotebookSchema.parse(JSON.parse(JSON.stringify(notebook)))]).toEqual([endGame, notebook]);
+  });
+});
+
+/**
+ * Stage 2, Task 35a: Start writes `held_rounds: true` into a thorough debate's stored ask, and half of its extra rounds wait for what is left open.
+ * The first part of stage 2 reads the members of an ask by name (its result-debate.ts) and takes the rounds from the receipt alone (its index.ts:9108),
+ * and neither the receipt's shape nor `buildShapePlan` changed since: a debate it takes over argues every round that was paid for, and nothing fails.
+ */
+describe("the way back to the first part of stage 2 (33cc8d2e17): a debate marked to hold rounds is argued whole there", () => {
+  const PLUS = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
+  const shape = Object.freeze({ ...resolveDebateShapeV2(PLUS, "plus", { depthMode: "adaptive", scrutiny: "deep", answerLength: "standard", paths: 3, pathsSource: "MENU" }, 4),
+    endGameAttackers: 2 });
+  const basis = JSON.parse(JSON.stringify(computeStructuralCeilingBasis({ maxDepth: 5, judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1, maxRecompose: 1,
+    maxCooldownHoldsPerRun: 2, branchingFactor: 2, compositionSegmentCap: 3, fixedOrgansPerComposition: 5, reviewerCallsPerNode: 1, synthesizerMaxRounds: 3,
+    evaluatorMaxRounds: 3, panelSize: 4, depth: 2, shapeV2: shape }))) as Record<string, unknown>;
+  const mark = heldRoundsAskContractMember(basis);
+
+  it("the mark is one more member, true and nothing else: every question that release asks of the ask has the same answer with it", () => {
+    expect(mark).toEqual({ held_rounds: true });
+    const lines = PurposeLinesSchema.parse({ answers: [{ question: "What should the debate give you?", answer: "A recipe", result: true, brief: "A recipe." }] });
+    for (const ask of [{}, { own_examples: true }, { dig_run: true, dig_end_game: "OWN", dig_on_page: true }]) {
+      const asked = (askContract: Record<string, unknown>) => [digRunOfAskContract(askContract), digEndGameOfAskContract(askContract), digOnPageOfAskContract(askContract),
+        readsOwnExamplesOf(askContract), resultDebateOf({ pathsSource: "MENU", askContract, lines, receiptResult: true })];
+      expect(asked({ ...ask, ...mark })).toEqual(asked(ask));
+    }
+  });
+
+  it("the receipt says the rounds that were paid for, holds no word of the mark, and is read there; its plan from it argues all of them", () => {
+    expect(basis).toMatchObject({ shape: { scrutiny_rounds_per_point: 2, scrutiny_points_per_debate: 6 } });
+    expect(JSON.stringify(basis)).not.toContain("held");
+    expect(isShapeReceiptV2(basis)).toBe(true);
+    const paths = [1, 2, 3].map((pathNo): PathsRunPath => ({ pathNo, pathId: `b${String(pathNo)}` as PathsRunPath["pathId"], title: "T", question: "Q?", viewpoints: [], ownWords: [], gapPoints: [] }));
+    const plan = { positions: shapePositionsFromPaths(paths, shape.pointsPerPath), depth: 2, scrutiny: { roundsPerPoint: 2, pointsPerDebate: 6 }, cross: false };
+    const there = buildShapePlan(plan);
+    expect(there.scrutiny).toMatchObject({ roundsPerNode: 2, nodesPerDebate: 6, count: 24 });
+    // Taken back by this release after that one argued a held round: every round is kept, so nothing the person paid for is left unused.
+    const chosen = Array.from({ length: 6 }, (_one, at) => ({ position: at, rootIndex: at % 3 }));
+    const last = buildScrutinyLegs({ plan: there, depth: 2, selected: chosen }).at(-1)!.callSiteKey;
+    expect(buildKeptShapePlan(plan, 1, [last])).toEqual(there);
+    expect(buildKeptShapePlan(plan, 1, []).scrutiny.count).toBe(12);
   });
 });
 
