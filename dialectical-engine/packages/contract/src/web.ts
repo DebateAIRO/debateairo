@@ -198,7 +198,8 @@ export const READS_CARDS_QUERY = "reads_cards" as const;
 /**
  * A page that also knows the open points of the answer as places a path is dug from says so with this word beside the one above. Only then does
  * `held_cards` name such a point ("op:…", PUBLIC_OPEN_POINT_PLACE: that it is taken, never by whom or with what words), and only then does the
- * owner's read hold the paths dug from them. A page of a release before parses both reads strictly and gets them as if there were none.
+ * owner's read hold the paths dug from them, and does the public page's answer say of each open point where a dig on it starts and which path it
+ * lands on (`dig_place` and `dig_lands_on`, end-game.ts). A page of a release before parses its reads strictly and gets them as if there were none.
  */
 export const READS_OPEN_POINTS_QUERY = "reads_points" as const;
 /** Two to this many cards in one dig: what one path holds of a person's picks (START_STEP_LIMITS). */

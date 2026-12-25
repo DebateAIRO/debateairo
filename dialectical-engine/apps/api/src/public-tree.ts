@@ -8,7 +8,7 @@ import {
   DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, openPointPathOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
   type OpenNow, DIG_CHECK_LIMITS, PublicDigTextEditSchema, type PublicDigTextEdit,
   CorrectedEndGameSchema, PublicAdvicePieceSchema, PublicEndGameBaseSchema, PublicEndGamePieceSchema, endGamePlainTexts, publicNotebookOf, type CorrectedEndGame, type EndGame,
-  type Notebook, type PublicEndGameBase, type PublicEndGamePiece, PathSettlesSchema, SettledItemsSchema, parseEndGamePlace, settledItemsOf, type EndGamePlace, type PathSettles, type SettledItem
+  type Notebook, type PublicEndGameBase, type PublicEndGamePiece, PathSettlesSchema, SettledItemsSchema, endGamePlaceOf, parseEndGamePlace, settledItemsOf, type EndGamePlace, type PathSettles, type SettledItem
 } from "@debateai/contract";
 import type { CryptoEnvelope, PreparedPublicationCipher } from "@debateai/crypto";
 import {
@@ -214,6 +214,8 @@ function branchesSettledBy(branches: PublicBranches, settledOf: (pathId: string)
 /** An end game without the marks of its lines a dig changed. */
 const withoutChanged = (endGame: EndGame): EndGame =>
   ({ ...endGame, parts: endGame.parts.map((part) => ({ ...part, lines: part.lines.map(({ changed: _changed, ...line }) => line) })) });
+/** An open point without the place a reader's dig starts from: only a read of the page says it (`withOpenPlaces`), and nothing keeps it. */
+const withoutPlace = <T extends EndGame["open"][number]>({ dig_place: _place, dig_lands_on: _lands, ...item }: T): Omit<T, "dig_place" | "dig_lands_on"> => item;
 /**
  * An end game as it is sent out to anyone but its owner's own page: without which lines a dig changed, and without where a dig of its owner's
  * starts (an open point's `dig`). `unchecked` and `shortened` stay, and one staff corrected is served as it is. The one function for it, called
@@ -223,7 +225,7 @@ const withoutChanged = (endGame: EndGame): EndGame =>
 export function publicEndGameOf(endGame: EndGame): EndGame;
 export function publicEndGameOf(endGame: EndGame | CorrectedEndGame): EndGame | CorrectedEndGame;
 export function publicEndGameOf(endGame: EndGame | CorrectedEndGame): EndGame | CorrectedEndGame {
-  return "corrected" in endGame ? endGame : { ...withoutChanged(endGame), open: endGame.open.map(({ dig: _dig, ...item }) => item) };
+  return "corrected" in endGame ? endGame : { ...withoutChanged(endGame), open: endGame.open.map(({ dig: _dig, ...item }) => withoutPlace(item)) };
 }
 /**
  * A later version's piece as it is kept beside a page's copy or a person's private copy. Of an open point's `dig` its entry and its path stay
@@ -231,9 +233,31 @@ export function publicEndGameOf(endGame: EndGame | CorrectedEndGame): EndGame | 
  * written, and of a page's example not where it was read (`extract` names a run).
  */
 export function versionPieceFrom(endGame: EndGame, notebook: Notebook): PublicEndGamePiece {
-  return { v: 1, end_game: { ...withoutChanged(endGame), open: endGame.open.map((item) => (item.dig === undefined ? item
-    : { ...item, dig: { ref: item.dig.ref, path_id: item.dig.path_id } })) }, settled: {},
+  return { v: 1, end_game: { ...withoutChanged(endGame), open: endGame.open.map((item) => (item.dig === undefined ? withoutPlace(item)
+    : { ...withoutPlace(item), dig: { ref: item.dig.ref, path_id: item.dig.path_id } })) }, settled: {},
     notebook: { ...notebook, written: null, entries: notebook.entries.map(({ extract: _extract, ...entry }) => entry) } };
+}
+
+/**
+ * The page with, on each open point of its answer a dig can start from, the place such a dig names and the path it lands on: the path the point
+ * belongs to (`stored`, the piece's own end game, whose list the page's is), or for one of no path the path a dig on it adds, or has added.
+ * None on a point the debate settled, on one whose path the page does not show, or on words no dig's copy can hold: a dig there is refused.
+ */
+function withOpenPlaces(debate: PublicDebate, version: string, stored: EndGame): PublicDebate {
+  const endGame = debate.end_game;
+  if (endGame === undefined || "corrected" in endGame) return debate;
+  const shown = new Set((publicPathIndexOf(debate, null) ?? []).map((path) => path.pathId));
+  return { ...debate, end_game: { ...endGame, open: endGame.open.map((item, index) => {
+    if (item.mark === "SETTLED_LEFT_OUT" || !fitsPublicMaterialText(item.text)) return item;
+    const pathId = stored.open[index]?.dig?.path_id ?? null;
+    const landsOn = pathId ?? publicAddedPathRefOf(publicOpenPointPlaceOf(item.text));
+    return landsOn === null || (pathId !== null && !shown.has(pathId)) ? item : { ...item, dig_place: endGamePlaceOf({ version, index }), dig_lands_on: landsOn };
+  }) } };
+}
+/** The page without those places, for a page that does not say it knows open points (contract web.ts `READS_OPEN_POINTS_QUERY`). */
+export function withoutOpenPlaces(debate: PublicDebate): PublicDebate {
+  const endGame = debate.end_game;
+  return endGame === undefined || "corrected" in endGame ? debate : { ...debate, end_game: { ...endGame, open: endGame.open.map(withoutPlace) } };
 }
 
 /**
@@ -304,6 +328,8 @@ type MergedPublicPageInput = Readonly<{
    * false here (the runner then refuses to write over an answer it cannot read).
    */
   forDig?: Readonly<{ hadEndGame: boolean }>;
+  /** Say of each open point of the answer where a dig on it starts (`withOpenPlaces`). Absent: nothing is said of it. */
+  openPlaces?: true;
 }>;
 
 /** The page a read gives, with what a dig starts from when the read is a dig's. */
@@ -579,7 +605,9 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
     ...(branches === undefined ? {} : { branches }),
     ...answerMembers,
     ...(unchecked ? { answer_unchecked: true as const } : {}) });
-  return { severalCompanyDigShown, debate, ...(input.forDig === undefined ? {} : { endGameBase: endGameBaseOf(debate, { shown: shownAnswer, piece: pieceOfVersion(shownAnswer.piece),
+  // Last, on the page alone: nothing made from the page here, a report or what a dig starts from, holds a place.
+  const placed = input.openPlaces === undefined ? null : structureOfText(pieceOfVersion(shownAnswer.piece), shownAnswer);
+  return { severalCompanyDigShown, debate: placed === null ? debate : withOpenPlaces(debate, shownAnswer.piece, placed), ...(input.forDig === undefined ? {} : { endGameBase: endGameBaseOf(debate, { shown: shownAnswer, piece: pieceOfVersion(shownAnswer.piece),
     advice: advice.success ? advice.data.harm === 1 : null, changed: opened.length > 0 || input.overlay?.changed === true,
     hadEndGame: firstPiece.success || input.forDig.hadEndGame, rewrittenAt }) }) };
 }
@@ -915,6 +943,18 @@ export function publicOpenPointOf(debate: Pick<PublicDebate, "end_game">, asked:
   return [...openTextsOf(debate.end_game)].find((text) => ("text" in asked ? text === asked.text : publicOpenPointPlaceOf(text) === asked.place)) ?? null;
 }
 
+/**
+ * The open point of the page's own answer at that place, as the page says it to a reader (`dig_place`): its words, and the path of the page it
+ * belongs to, null for one of none. Null: the page shows no such point there now, or its read says no places.
+ */
+export function publicOpenPointAt(debate: Pick<PublicDebate, "end_game">, place: EndGamePlace): OpenPoint | null {
+  const endGame = debate.end_game;
+  const item = endGame === undefined || "corrected" in endGame ? undefined : endGame.open.find((one) => one.dig_place === endGamePlaceOf(place));
+  const landsOn = item?.dig_lands_on;
+  return item === undefined || landsOn === undefined ? null
+    : Object.freeze({ version: place.version, ref: null, pathId: isPublicAddedPathRef(landsOn) ? null : landsOn as OpenPoint["pathId"], text: item.text });
+}
+
 /** An open point on a path as the page shows it now, for a dig's copy; undefined: none was dug, or the page shows the point or its path no longer. */
 export function openPointOnPage(debate: PublicDebate, point: PublicMaterial["open_point"]): PublicMaterial["open_point"] {
   return point !== undefined && publicOpenPointOf(debate, { text: point.text }) !== null
@@ -961,8 +1001,9 @@ export async function notFoundCause(parent: Pick<PublicDigParent, "public_ref" |
  * not show (`readCards`). Two presses in the same instant may both pass here; Start's hold then lets one through (`holdCards`). A path left out
  * before Start is read only from the owner's own list: `leftOutText` is given only on a dig from the owner's own map, and reads nothing for
  * anyone else. `linkedCards`: whether several cards may be linked; absent, the site's one switch (LINKED_PUBLIC_CARDS_OFFERED).
- * An open point of the owner's own answer ("eg:<version>:<index>", Ruling 103) comes alone, from their own map alone: `readOwnOpenPoint` reads
- * it, the page must show a point of those very words, and it lands on its path, which the page must show too. Its place stays as it was sent.
+ * An open point of the answer ("eg:<version>:<index>", Ruling 103) comes alone. From the public page, anybody's, the place counts the page's own
+ * list (`pageOpenPoints`, `publicOpenPointAt`); from the owner's own map it counts theirs (`readOwnOpenPoint`), and the page must show a point of
+ * those very words. It lands on its path, which the page must show too. Its place stays as it was sent.
  * One of no path is dug as a card is, one dig at a time, and adds a path named after its words (`publicOpenPointPlaceOf`, made here and taken
  * from nobody); once that path is on the page, any later dig on the point lands on it.
  */
@@ -972,8 +1013,10 @@ export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; 
   linkedCards?: boolean;
   /** The question of a path left out before Start, from the debate's owner's own stored list, read with the asking person's own access. */
   leftOutText?: (place: string) => Promise<string | null>;
-  /** The open point of the debate's owner's own answer at that place, on a dig from their own map; absent for anyone else's: every such place is gone. */
+  /** The open point of the debate's owner's own answer at that place, on a dig from their own map. */
   readOwnOpenPoint?: (place: EndGamePlace) => Promise<OpenPoint | null>;
+  /** A dig from the public page: such a place counts the page's own open points, and nobody's own list is asked. With neither, every one is gone. */
+  pageOpenPoints?: true;
   /** Whether the page is hidden while the team reviews it; absent, a page that is not there is refused with no cause. */
   isUnderReview?: (publicationRef: string) => Promise<boolean>;
 }>): Promise<PublicDigAdmission> {
@@ -992,7 +1035,7 @@ export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; 
   if (namesOpenPoint(shape)) {
     if (shape.picks !== undefined || shape.places.length !== 1) return Object.freeze({ kind: "MALFORMED", reason: "PICKS_NOT_ON_ONE_PATH" });
     const place = parent.dig_ref === undefined ? parseEndGamePlace(shape.places[0]!) : null;
-    const point = place === null ? null : await ports.readOwnOpenPoint?.(place) ?? null;
+    const point = place === null ? null : ports.pageOpenPoints === true ? publicOpenPointAt(debate, place) : await ports.readOwnOpenPoint?.(place) ?? null;
     const text = point === null ? null : publicOpenPointOf(debate, { text: point.text });
     const gone = Object.freeze({ kind: "MALFORMED" as const, reason: "OPEN_POINT_GONE" as const });
     if (point === null || text === null || !fitsPublicMaterialText(text)) return gone;

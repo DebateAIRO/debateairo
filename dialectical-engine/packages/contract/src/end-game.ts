@@ -96,6 +96,11 @@ const EndGameSetAsideSchema = z.object({
   }
 });
 
+/** Which version of the answer an end game is: "first", or the id of the update that wrote it (a UUID in lower case, as the database gives it). */
+const VERSION = "first|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+export const END_GAME_VERSION_PATTERN = new RegExp(`^(?:${VERSION})$`, "u");
+const PLACE = new RegExp(`^eg:(${VERSION}):(0|[1-9][0-9]*)$`, "u");
+
 /** The object schema itself, so it can be picked from: the rules across fields sit on the line and on the set-aside item. */
 export const EndGameSchema = z.object({
   asked_for: words(WEB_CONTRACT_LIMITS.purposeLineMaxChars),
@@ -115,7 +120,11 @@ export const EndGameSchema = z.object({
     mark: z.enum(["STILL_OPEN", "NOT_CHECKED", "SETTLED_LEFT_OUT", "FOUND_LEFT_OUT"]),
     would_change: words(L.noteMaxChars).nullable(),
     // Names of places, which the publication check does not read, so each is held to its form and can carry no text.
-    dig: z.object({ ref: NotebookEntryRefSchema.nullable(), path_id: PathIdSchema.nullable(), only_you: z.literal(true).optional() }).strict().optional()
+    dig: z.object({ ref: NotebookEntryRefSchema.nullable(), path_id: PathIdSchema.nullable(), only_you: z.literal(true).optional() }).strict().optional(),
+    // Only on a public page as a reader opens it (web.ts `READS_OPEN_POINTS_QUERY`): the place a dig on this point starts from, and the path it
+    // lands on, one of the page's or the one it would add. Put on at the read, never stored; absent, no dig starts from it.
+    dig_place: z.string().regex(PLACE).optional(),
+    dig_lands_on: z.union([PathIdSchema, z.string().regex(/^added:op:[0-9a-f]{32}$/u)]).optional()
   }).strict()),
   set_aside: z.array(EndGameSetAsideSchema),
   checking_changed: words(L.checkingChangedMaxChars).nullable(),
@@ -125,11 +134,6 @@ export const EndGameSchema = z.object({
   shortened: z.literal(true).optional()
 }).strict();
 export type EndGame = z.infer<typeof EndGameSchema>;
-
-/** Which version of the answer an end game is: "first", or the id of the update that wrote it (a UUID in lower case, as the database gives it). */
-const VERSION = "first|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
-export const END_GAME_VERSION_PATTERN = new RegExp(`^(?:${VERSION})$`, "u");
-const PLACE = new RegExp(`^eg:(${VERSION}):(0|[1-9][0-9]*)$`, "u");
 
 /** An open point of an end game as a place a dig can start from: the version it stands in and its index in that version's `open`, from 0. */
 export type EndGamePlace = Readonly<{ version: string; index: number }>;

@@ -321,6 +321,10 @@ describe("Start takes the side the server finds, and refuses any other before a 
 /** The place and the reference the server gives an open point of the page that belongs to no path. */
 const POINT = publicOpenPointPlaceOf(SHOWN_CONFLICT);
 const POINT_REF = `added:${POINT}`;
+/** The page as a reader opens it (Task 31f): each point says where a dig starts in the page's OWN list, and the path it lands on. */
+const PLACED = publicEndGame({ open: PUBLIC.open.map((item, index) => (item.mark === "SETTLED_LEFT_OUT" ? item
+  : { ...item, dig_place: `eg:first:${String(index)}`, dig_lands_on: item.text === SHOWN_CONFLICT ? POINT_REF : "b1" })) });
+const onPage = (text: string): string => PLACED.open.find((item) => item.text === text)!.dig_place!;
 /** The page once a dig on that point has added its path. */
 const pageWithItsPath = (): PublicDebate => PublicDebateSchema.parse({ ...pageWith(), contributions: [{ position_ref: POINT_REF, contributed_on: "2026-12-21", contributor: "a-made-up-visitor", line: "PAGE-ADDED.",
   summary: "Added.", fate: "HELD_UP", what_changed: ["A new path was added."], own_rewrite: true, added_path: true, update_ref: "77777777-7777-4777-8777-777777777777" }] });
@@ -405,6 +409,136 @@ describe("a point the page shows that belongs to no path is dug publicly, and ad
       expect(h.reads).toEqual([]);
       await h.api.close();
     }
+  });
+});
+
+describe("anybody signed in digs an open point from the public page (Task 31f)", () => {
+  const page = pageWith(PLACED);
+  /** Somebody else's debate, unless said otherwise: no answer of their own to count. */
+  const reader = (setup: Setup = {}) => apiOver({ own: null, page, ...setup });
+  const press = (h: ReturnType<typeof apiOver>, place: string, over: Record<string, unknown> = {}) => h.send({ public_parent: { public_ref: PAGE_REF, places: [place], mode: "quick", ...over } });
+
+  it("on every plan, a point of a path and one of none: a public dig on the page, as a dig on a card is; it works for the page, names nothing of anybody's notebook, and its text is judged as public", async () => {
+    for (const plan of ["FREE", "PLUS"] as const) for (const [text, ref] of [[SHOWN, "b1"], [SHOWN_CONFLICT, POINT_REF]] as const) {
+      const h = reader({ plan });
+      const sent = await press(h, onPage(text));
+      expect(sent.statusCode, sent.body).toBe(202);
+      const held = ref === POINT_REF;
+      expect(h.holds.map((one) => one.positionRefs), text).toEqual(held ? [[POINT_REF]] : []);
+      expect(h.publicJoins, text).toEqual([expect.objectContaining(held ? { positionRefs: [POINT_REF] } : { positionRef: "b1" })]);
+      expect(h.tails[0]![1], text).toEqual({ digLevel: 1, ...(held ? { runId: h.holds[0]!.runId } : {}), rootResult: true, onPage: true });
+      expect(h.checked[0]![1]).toMatchObject({ textGoesPublic: true });
+      expect([h.joins, h.links]).toEqual([[], []]);
+      // No answer of anybody's own was read for it.
+      expect(h.reads).not.toContain("answer");
+      expect(h.submitted[0]!.public_parent!.places).toEqual([onPage(text)]);
+      await h.api.close();
+    }
+  });
+
+  it("the same place, two lists: from the author's own page it counts the author's, from the public page the page's; there the author digs publicly like anybody, also when their own page holds a private dig", async () => {
+    expect([OPEN[3]!.text, PLACED.open[3]!.text]).toEqual([FINDING, LAST]);
+    const h = apiOver({ page });
+    expect((await h.ask("eg:first:3", { only_you: true })).statusCode).toBe(202);
+    expect([h.publicJoins, h.joins.map((join) => join.places)]).toEqual([[], [["eg:first:3", "path:b2"]]]);
+    await h.api.close();
+    for (const holds of [false, true, "FAILS"] as const) {
+      const own = apiOver({ page, holds });
+      expect((await press(own, "eg:first:3")).statusCode, String(holds)).toBe(202);
+      expect([own.joins, own.publicJoins]).toEqual([[], [expect.objectContaining({ positionRef: "b1" })]]);
+      expect((await own.brief({ public_ref: PAGE_REF, place: "eg:first:3" })).statusCode).toBe(200);
+      expect(own.seen[0]!.point.text).toBe(LAST);
+      await own.api.close();
+    }
+  });
+
+  it("out of date or made up: gone, at the brief as at Start; nothing is asked, held, started or charged", async () => {
+    const older = "eg:c6000000-0000-4000-8000-000000000001:0";
+    for (const [setup, place] of [[{}, "eg:first:2"], [{}, "eg:first:99"], [{}, older], [{}, "eg:first:01"], [{ page: pageWith() }, "eg:first:0"], [{ page: pageWith(null) }, "eg:first:0"],
+      [{ page: pageWith({ harm: false, corrected: { answer: [SHOWN], details: [] } }) }, "eg:first:0"]] as ReadonlyArray<readonly [Setup, string]>) {
+      const h = reader(setup);
+      for (const sent of [await press(h, place), await h.brief({ public_ref: PAGE_REF, place })]) expect([sent.statusCode, sent.json()], JSON.stringify([Object.keys(setup), place])).toEqual([400, GONE]);
+      h.untouched();
+      await h.api.close();
+    }
+  });
+
+  it("comes alone: with a pick, a second place or under a dig of the page it is refused; and nothing is put together from it", async () => {
+    const pick = { kind: "OWN_VIEW" as const, suggestion_id: null, place: "eg:first:0", text: "Mine." };
+    for (const [over, error] of [[{ picks: [pick] }, "DIG_PICKS_ONE_PATH"], [{ places: ["eg:first:0", "w"] }, "DIG_PICKS_ONE_PATH"], [{ places: ["w"], picks: [pick] }, "DIG_PICKS_ONE_PATH"],
+      [{ dig_ref: "77777777-7777-4777-8777-777777777777" }, DIG_OPEN_POINT_GONE]] as const) {
+      const h = reader();
+      const sent = await press(h, "eg:first:0", over);
+      expect([sent.statusCode, (sent.json() as { error: string }).error], JSON.stringify(over)).toEqual([400, error]);
+      h.untouched();
+      await h.api.close();
+    }
+  });
+
+  it("somebody digs it already, before the press or in the same second: told so, and nothing of the dig is started or charged", async () => {
+    for (const setup of [{ states: { [POINT_REF]: "DIGGING" } }, { hold: "DIGGING" }] as const satisfies readonly Setup[]) {
+      const h = reader(setup);
+      const sent = await press(h, onPage(SHOWN_CONFLICT));
+      expect([sent.statusCode, sent.json()], JSON.stringify(setup)).toEqual([409, { error: "PUBLIC_DIG_CARD_DIGGING", message: "PUBLIC_DIG_CARD_DIGGING" }]);
+      expect([h.submitted, h.publicJoins, h.joins, h.links]).toEqual([[], [], [], []]);
+      await h.api.close();
+    }
+  });
+
+  it("the brief is written from the page, signed for that place and page, and never vouches that nothing was typed, so the dig always has its check; on a card and a path it vouches as before", async () => {
+    const slotsOf = async (h: ReturnType<typeof apiOver>, place: string) => {
+      const sent = await h.brief({ public_ref: PAGE_REF, place });
+      expect(sent.statusCode, sent.body).toBe(200);
+      const answer = DigBriefResponseSchema.parse(sent.json());
+      if (answer.source !== "AI" || answer.words_ref === undefined) throw new Error("a signed brief was expected");
+      const bound = { ownerScope: `owner:${OWNER}`, parentRunId: RUN, place, publicationRef: PAGE_REF };
+      expect(digBriefLineHashes(KEY, bound, answer.words_ref, new Date()), place).not.toBeNull();
+      return digBriefSlotsOf(KEY, bound, answer.words_ref, new Date());
+    };
+    for (const [setup, text, point] of [[{}, SHOWN, { kind: "STILL_ARGUED", text: SHOWN, under: "PAGE-PATH-ONE." }], [{}, SHOWN_CONFLICT, { kind: "OPEN_POINT", text: SHOWN_CONFLICT, under: null }],
+      [{ page: { ...pageWithItsPath(), end_game: PLACED } }, SHOWN_CONFLICT, { kind: "OPEN_POINT", text: SHOWN_CONFLICT, under: null }]] as const) {
+      const h = reader(setup);
+      expect(await slotsOf(h, onPage(text)), text).toBeNull();
+      expect(h.seen[0]!.point).toMatchObject(point);
+      for (const own of [FINDING, OWN_CONFLICT]) expect(JSON.stringify(h.seen)).not.toContain(own);
+      await h.api.close();
+    }
+    const h = reader();
+    for (const place of ["w", "o:0", "path:b1"]) expect(await slotsOf(h, place), place).not.toBeNull();
+    await h.api.close();
+  });
+
+  it("kept private, on a paid plan: on their own copy, from the place of the page's list; a copy whose answer does not show the point says so, and Free is refused", async () => {
+    const kept = async (h: ReturnType<typeof apiOver>, text: string) => [await press(h, onPage(text), { keep_private: true }), await h.brief({ public_ref: PAGE_REF, place: onPage(text), keep_private: true })] as const;
+    const without = publicEndGame({ open: PUBLIC.open.filter((item) => item.text !== SHOWN && item.text !== SHOWN_CONFLICT) });
+    for (const [text, ref] of [[SHOWN, "b1"], [SHOWN_CONFLICT, POINT_REF]] as const) {
+      for (const copy of [undefined, { endGame: PUBLIC }] as const) {
+        const h = reader(copy === undefined ? {} : { copy });
+        const [asked, briefed] = await kept(h, text);
+        expect([asked.statusCode, briefed.statusCode], `${asked.body} ${briefed.body}`).toEqual([202, 200]);
+        expect(h.reserved).toEqual([expect.objectContaining({ publicationRef: PAGE_REF, parentRunId: RUN, positionRef: ref })]);
+        expect([h.publicJoins, h.holds]).toEqual([[], []]);
+        expect(h.tails[0]![1]).toMatchObject({ rootResult: true, onPage: true });
+        expect(h.seen[0]!.point.text).toBe(text);
+        await h.api.close();
+      }
+      for (const [setup, status, error] of [[{ copy: { endGame: without } }, 409, "KEEP_PRIVATE_PLACE_NEWER"], [{ plan: "FREE" }, 403, "KEEP_PRIVATE_NEEDS_PAID_PLAN"]] as const) {
+        const h = reader(setup);
+        for (const sent of await kept(h, text)) expect([sent.statusCode, (sent.json() as { error: string }).error], text).toEqual([status, error]);
+        h.untouched();
+        await h.api.close();
+      }
+    }
+  });
+
+  it("nobody signed in: refused as every dig of a page is, and nothing is read", async () => {
+    const h = reader();
+    const sent = await h.api.inject({ method: "POST", url: "/v1/asks/dig-brief", headers: { origin: TEST_APP_ORIGIN }, payload: { public_ref: PAGE_REF, place: "eg:first:0" } });
+    expect(sent.statusCode).toBe((await h.api.inject({ method: "POST", url: "/v1/asks/dig-brief", headers: { origin: TEST_APP_ORIGIN }, payload: { public_ref: PAGE_REF, place: "w" } })).statusCode);
+    expect(sent.statusCode).toBeGreaterThanOrEqual(400);
+    h.untouched();
+    expect(h.reads).toEqual([]);
+    await h.api.close();
   });
 });
 

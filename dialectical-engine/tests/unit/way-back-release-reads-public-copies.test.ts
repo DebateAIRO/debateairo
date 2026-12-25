@@ -422,6 +422,14 @@ describe(`the release that must stay a way back (${WAY_BACK_RELEASE}) reads ever
     expect(read.data!.answer.summary_segments[0]!.text).toContain("Butter: 180 g");
   });
 
+  // Task 31f: where a reader's dig on an open point starts is said by the page's read alone. A copy made from the page as it reads now holds none.
+  it("a page's own places to dig its open points from are in no stored copy: the snapshot stored from such a page is the same, byte for byte", async () => {
+    const stored = await storedSnapshot(publicEndGame());
+    const placed = publicEndGame({ open: publicEndGame().open.map((item, at) => ({ ...item, dig_place: `eg:first:${String(at)}`, dig_lands_on: "b1" as const })) });
+    expect(JSON.stringify(await storedSnapshot(placed))).toBe(JSON.stringify(stored));
+    expect(JSON.stringify(stored)).not.toMatch(/dig_place|dig_lands_on/u);
+  });
+
   it("a main-answer version's copy whose sealed text carries more than its words keeps the words alone, and the members it picks parse", () => {
     const sealed = { v: 1, segments: ["Keep the ferry in winter, with fewer boats."], position_ref: "added:w", trigger: "PATH_ADDED", end_game: publicEndGame() };
     const copy = publicAnswerCopyOf(sealed, "2026-12-02T19:10:00.000Z");

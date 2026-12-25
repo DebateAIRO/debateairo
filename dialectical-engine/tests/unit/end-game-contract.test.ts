@@ -317,6 +317,21 @@ describe("stage 2: what an end game may say beside its texts", () => {
     for (const more of [{ shortened: true }, { open: marked.open }, { parts: marked.parts }]) expect(refused(CorrectedEndGameSchema, { ...correctedGame, ...more })).toBe(true);
   });
 
+  // Stage 2, Task 31f: where a reader of a public page digs an open point from, and which path that dig lands on.
+  it("a public page's open point may say where a dig starts and which path it lands on: two names of places, held to their forms, so neither can carry a text; never plain text", () => {
+    const placed = (more: unknown) => ({ ...game, open: [{ ...game.open[0]!, ...(more as object) }] });
+    const HEX = "0123456789abcdef0123456789abcdef";
+    for (const more of [{ dig_place: "eg:first:0", dig_lands_on: "b1" }, { dig_place: `eg:${UPDATE_ID}:12`, dig_lands_on: `added:op:${HEX}` }]) {
+      expect(EndGameSchema.parse(placed(more))).toEqual(placed(more));
+      expect(endGamePlainTexts(EndGameSchema.parse(placed(more)))).toEqual(endGamePlainTexts(game));
+      expect(refused(CorrectedEndGameSchema, { ...correctedGame, ...more })).toBe(true);
+    }
+    for (const place of ["", "eg:first", "eg:first:01", "eg:first:0\n", "eg:other:0", "w", "path:b1", `op:${HEX}`, "the butter"]) expect(refused(EndGameSchema, placed({ dig_place: place })), JSON.stringify(place)).toBe(true);
+    for (const path of ["", "b0", "b9", "b1\n", "path:b1", `op:${HEX}`, "added:w", "added:o:1", `added:op:${HEX.slice(1)}`, `added:op:${HEX}\n`, `added:op:${HEX.toUpperCase()}`, "the butter"]) {
+      expect(refused(EndGameSchema, placed({ dig_lands_on: path })), JSON.stringify(path)).toBe(true);
+    }
+  });
+
   // The rendering is frozen (Ruling 92): what stage 1 stored is served with its structure only while these stay equal.
   it.each(STORED_STAGE_ONE_GAMES.map((stored) => [stored.name, stored] as const))("stored by stage 1, it still reads and gives its own text: %s", (_name, stored) => {
     expect(EndGameSchema.parse(stored.endGame)).toEqual(stored.endGame);

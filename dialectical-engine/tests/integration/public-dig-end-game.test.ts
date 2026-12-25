@@ -25,7 +25,7 @@ import {
 import type { PromptPacket } from "@debateai/providers";
 import { readPromptFrame } from "@debateai/providers";
 import { createPostgresProviderGateway } from "@debateai/runner";
-import { PostgresOwnPageReader, ServeRepository, climbedTextKey } from "@debateai/serve";
+import { PostgresOwnPageReader, ServeRepository, climbedTextKey, publicOpenPointPlaceOf } from "@debateai/serve";
 import { PostgresDataExportSource } from "@debateai/db";
 import { StoryRepository, endGameText, type StoryWriteInput } from "@debateai/story";
 import { WorkItemRepository } from "@debateai/battery";
@@ -38,7 +38,7 @@ import { PostgresAskApplication, contributionStateOf } from "../../apps/api/src/
 import { sweepPublicReviewPurge } from "../../apps/api/src/public-flag.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyPortsOf } from "../../apps/api/src/private-copy.js";
-import { admitPublicDig, joinPublicDigAtStart, ownDigStandingOf, ownerPublicChangesOf, publicPageSweepMemory, sweepPublicPage, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
+import { admitPublicDig, joinPublicDigAtStart, ownDigStandingOf, ownerPublicChangesOf, publicPageSweepMemory, sweepPublicPage, withoutOpenPlaces, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
 import type { PublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
 import { extractCheckedText } from "../../apps/api/src/publication-check/material.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
@@ -199,7 +199,8 @@ function application(): PostgresPublicationApplication {
     runKeepsEndGame: (runId) => new PostgresPublicPageRepository(api).runKeepsEndGame(runId)
   }, undefined, { readEndGame: (runId, version) => new PostgresPathResultsRepository(api).readEndGame(runId, version), runHasEndGame: (runId) => new PostgresPublicPageRepository(api).runHasEndGame(runId) });
 }
-const page = async (debate: Debate): Promise<PublicDebate> => (await application().readPublicDebate(debate.ref))!;
+// Without where a dig on each open point starts (Task 31f): only the page's read says it, and no text of the page is in it.
+const page = async (debate: Debate): Promise<PublicDebate> => withoutOpenPlaces((await application().readPublicDebate(debate.ref))!);
 const allowEverything: PublicationContentCheck = { check: async () => ({ outcome: "ALLOW" }) };
 /** The page's check as it stands: it refuses what holds this text among the texts it reads. */
 const refusing = (text: string): PublicationContentCheck => ({ check: async ({ snapshot }) => extractCheckedText(snapshot).some((one) => one.text.includes(text))
@@ -422,7 +423,7 @@ async function sweeps(by: World, check?: PublicationContentCheck, over?: SweepOv
 }
 
 type Place = Readonly<{ linked?: Readonly<{ place: string; text: string }>; /** The words of an open point of the author's own answer, dug from their own page of it (stage 2): admitted by the real admission. */
-  openPoint?: string; card?: string; free?: boolean; marked?: true; /** Start found that nothing was typed, and the dig keeps it (0255). */ nothingTyped?: boolean; copyOfTheReleaseBefore?: boolean; pageUnread?: boolean; under?: Readonly<{ run: string; position: string }> }>;
+  openPoint?: string; /** The words of an open point of the page's answer, dug from the public page by the place the page itself gives it (Task 31f). */ pagePoint?: string; card?: string; free?: boolean; marked?: true; /** Start found that nothing was typed, and the dig keeps it (0255). */ nothingTyped?: boolean; copyOfTheReleaseBefore?: boolean; pageUnread?: boolean; under?: Readonly<{ run: string; position: string }> }>;
 /** A visitor's dig on the page, as the asks route starts one, then settled with everything after it: on the debate's path, on a card, or under another dig. */
 async function visitorDig(debate: Debate, by: World, place: Place = {}, digger?: StoryEncryptedOwner): Promise<Readonly<{ run: string; who: StoryEncryptedOwner; material: PublicMaterial }>> {
   const dig = await visitorStarts(debate, place, digger);
@@ -442,6 +443,11 @@ async function visitorStarts(debate: Debate, place: Place = {}, digger?: StoryEn
     const text = place.openPoint;
     admission = await admitPublicDig({ parent: { public_ref: debate.ref, places: ["eg:first:7"], mode: "quick" }, free: place.free === true }, { readPublicDebate: (ref) => application().readPublicDebate(ref),
       tree: new PostgresPublicTreeRepository(api), readOwnOpenPoint: async () => ({ version: "first", ref: "N2", pathId: position as "b1", text }) });
+  }
+  if (place.pagePoint !== undefined) {
+    const item = ((await application().readPublicDebate(debate.ref))!.end_game as EndGame).open.find((one) => one.text === place.pagePoint)!;
+    admission = await admitPublicDig({ parent: { public_ref: debate.ref, places: [item.dig_place!], mode: "quick" }, free: place.free === true }, { readPublicDebate: (ref) => application().readPublicDebate(ref),
+      tree: new PostgresPublicTreeRepository(api), pageOpenPoints: true });
   }
   if (admission.kind !== "ADMIT") throw new Error(`not admitted: ${JSON.stringify(admission)}`);
   const marks = new PostgresPublicReviewRepository(api);
@@ -1030,6 +1036,28 @@ describe("a private dig from an open point of one's own published debate runs to
     // Its runner reads the page alone, never the author's notebook.
     expect(JSON.stringify([material, by.sent])).not.toContain(PRIVATE_POINT);
     expect(await rowsOf("SELECT 1 FROM identity.investigation_member WHERE run_id=$1", [run])).toEqual([]);
+  }, 300_000);
+
+  it("a reader, not its author, digs a point of the page on Free (Task 31f): it writes the answer again on a path of its own, and so does the next reader's dig on that very path; each is checked once", async () => {
+    const debate = await published();
+    const salt = "Nobody checked the salt.";
+    const path = publicAddedPathRefOf(publicOpenPointPlaceOf(salt))!;
+    // The scripted answer the first dig writes leaves nothing open, so the second reader digs the path it added, as any path of the page.
+    for (const [title, count, from] of [["The first reader's loaf", 1, { pagePoint: salt }], ["The second reader's loaf", 2, { under: { run: debate.root, position: path } }]] as const) {
+      const by = world({ title });
+      // Start never counts a dig from an open point as one where nothing was typed (its brief vouches for nothing), so none is told here.
+      const { run, who, material } = await visitorDig(debate, by, { ...from, free: true });
+      expect(who.ownerRef).not.toBe(debate.author.ownerRef);
+      const shown = await page(debate);
+      expect(shown.contributions).toHaveLength(count);
+      expect(shown.contributions!.map((one) => one.position_ref)).toEqual(Array(count).fill(path));
+      expect(shown.end_game).toMatchObject({ title });
+      expect((await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))!.outcome).toBe("ALLOWED");
+      expect(await rowsOf("SELECT round, verdict FROM dig_check.verdict WHERE dig_run_id=$1", [run])).toEqual([{ round: 1, verdict: "ALLOWED" }]);
+      const parts = by.sent.filter((packet) => contractOf(packet) === "public.dig-check.v1").map((packet) => fieldsOf(packet).get("part"));
+      expect([parts.length > 0, new Set(parts).size]).toEqual([true, parts.length]);
+      expect(JSON.stringify([material, by.sent])).not.toContain(PRIVATE_POINT);
+    }
   }, 300_000);
 
   it("which lines a dig changed is in nothing a signed-out reader's data holds: not as published, not after the author's own dig, not after a visitor's", async () => {

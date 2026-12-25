@@ -12,7 +12,7 @@ import {
 } from "@debateai/story";
 import { buildApi, type AskApplication } from "@debateai/api";
 import { z } from "zod";
-import { AnswerSchema, DigBriefCandidatePathSchema, DigBriefResponseSchema, DigBriefSchema, type Answer, type StoryBody } from "@debateai/contract";
+import { AnswerSchema, DigBriefCandidatePathSchema, DigBriefResponseSchema, DigBriefSchema, type Answer, type PublicDebate, type StoryBody } from "@debateai/contract";
 import type { AskClarifyChargeEntry, LanguageCheckSpendEntry } from "@debateai/budget";
 import {
   DIG_BRIEF_CONTRACT_ID, DIG_BRIEF_PER_CANDIDATE_SENTENCE, DIG_BRIEF_PROMPT_CONTRACT, DIG_BRIEF_V1_PROMPT_CONTRACT, PUBLIC_DIG_CHECK_SEALED_CONTRACTS, framedDigBrief, type DigBriefMaterial
@@ -621,6 +621,27 @@ describe("the material: the dug point and only what stands beside it", () => {
     const visitors = briefSourceOfPublic(debate, null, at)!;
     expect(visitors).not.toHaveProperty("endGameOpen");
     expect(digBriefMaterialOf(visitors, "eg:first:1", "English")).toBeNull();
+  });
+  it("an open point of the page itself, for a reader: named by the place the page gives it, in the page's words, under the path it lands on or under the question; the owner's list is not needed", () => {
+    const page = publicReadsDebate();
+    const line = page.story_short!.paths[0]!;
+    const named = { ...page, contributions: [], story_short: { ...page.story_short!, paths: [{ ...line, position_ref: "b1" }, ...page.story_short!.paths.slice(1)] } };
+    const added = `added:op:${"0".repeat(32)}`;
+    const open = [["Nobody checked the salt.", "b1"], ["Two paths disagree on the rise.", added], ["The yolks are still argued.", "b1"], ["Nobody weighed the honey.", added]] as const;
+    const at = new Date("2026-12-02T10:00:00.000Z");
+    const end_game = publicEndGame({ open: [...open.map(([text, lands], index) => ({ text, mark: "NOT_CHECKED" as const, would_change: null, dig_place: `eg:first:${String(index)}`, dig_lands_on: lands })),
+      { text: "Candied peel goes in last.", mark: "SETTLED_LEFT_OUT", would_change: null }] });
+    const source = briefSourceOfPublic({ ...named, end_game } as PublicDebate, null, at)!;
+    const onPath = digBriefMaterialOf(source, "eg:first:0", "English")!;
+    expect(onPath.point).toMatchObject({ kind: "STILL_ARGUED", text: "Nobody checked the salt.", under: line.line });
+    expect(onPath.beside).toMatchObject({ under: "PATH", other_points: [{ kind: "STILL_ARGUED", text: "The yolks are still argued." }] });
+    const onNone = digBriefMaterialOf(source, "eg:first:1", "English")!;
+    expect(onNone.point).toEqual({ kind: "OPEN_POINT", text: "Two paths disagree on the rise.", under: null });
+    expect(onNone.beside).toMatchObject({ under: "MAIN_QUESTION", other_points: [{ kind: "OPEN_POINT", text: "Nobody weighed the honey." }] });
+    for (const place of ["eg:first:4", "eg:first:9", "eg:c6000000-0000-4000-8000-000000000001:0"]) expect(digBriefMaterialOf(source, place, "English"), place).toBeNull();
+    // A dig from the owner's own page still counts the owner's list, whatever the page says of places.
+    const owners = briefSourceOfPublic({ ...named, end_game } as PublicDebate, null, at, { version: "first", endGame: publicEndGame({ open: [{ text: "Nobody weighed the honey.", mark: "NOT_CHECKED", would_change: null, dig: { ref: "N1", path_id: null } }] }) })!;
+    expect(digBriefMaterialOf(owners, "eg:first:0", "English")!.point.text).toBe("Nobody weighed the honey.");
   });
   it("a path the person wrote is their own view wherever its words go: the line a point hangs under, and the path's finding", () => {
     const own: DigBriefSource = { question: "Q?", mainAnswer: null, change: null, objections: [], leftOut: [], loosePoints: [], openPoints: [],

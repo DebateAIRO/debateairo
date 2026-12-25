@@ -6,7 +6,7 @@
  * them, README.md names each address. The recipe and the Hebrew loaf have a finished report too, whose version carries the thing.
  */
 import {
-  endGamePlainTexts, mainAnswerTrustWordOf, parseEndGamePlace, pathIdOf, type AnswerBranches, type AnswerWeb, type EndGame, type EndGameLineState, type RunProjection,
+  DIG_OPEN_POINT_GONE, DIG_PICKS_ONE_PATH, endGamePlaceOf, endGamePlainTexts, mainAnswerTrustWordOf, parseEndGamePlace, pathIdOf, publicAddedPathRefOf, type AnswerBranches, type AnswerWeb, type EndGame, type EndGameLineState, type RunProjection,
   type TrustWord
 } from "../../packages/contract/src/index.js";
 import { publicOpenPointPlaceOf } from "../../packages/serve/src/open-point-place.js";
@@ -275,6 +275,36 @@ export function openPointOfAnswer(answer: Readonly<{ end_game?: EndGame | undefi
 export function openPointCardOf(answer: Parameters<typeof openPointOfAnswer>[0], place: string): string | null {
   const text = openPointOfAnswer(answer, place)?.path_id === null ? answer?.end_game?.open[parseEndGamePlace(place)!.index]?.text : undefined;
   return text === undefined ? null : publicOpenPointPlaceOf(text);
+}
+
+/** The version of the answer a mock page shows once a dig wrote it again: its own seeds name none. */
+const PUBLIC_MOCK_VERSION = "f4200000-0000-4000-8000-000000000001";
+type PublicMockPage = Readonly<{ end_game?: unknown; main_answer_update?: unknown; contributions?: readonly Readonly<{ position_ref: string }>[] }>;
+/**
+ * A public page as the API gives it to a page that says it knows open points: each open point of its answer a dig can start from says that place
+ * and the path it lands on. The mock's public pages name their paths by words of their own, so every point here is dug as a path of its own.
+ */
+export function publicPageWithPlaces<T extends PublicMockPage>(page: T): T {
+  const game = page.end_game as EndGame | undefined;
+  if (game === undefined || !("open" in game)) return page;
+  const version = page.main_answer_update === undefined ? "first" : PUBLIC_MOCK_VERSION;
+  return { ...page, end_game: { ...game, open: game.open.map((item, index) => (item.mark === "SETTLED_LEFT_OUT" ? item
+    : { ...item, dig_place: endGamePlaceOf({ version, index }), dig_lands_on: publicAddedPathRefOf(publicOpenPointPlaceOf(item.text))! })) } };
+}
+/**
+ * What the API answers a dig, or its brief, on an open point of a public page (`public_parent`, its admission's own order): its name where it can
+ * start, or the refusal. Undefined: it names no open point. `held`: the cards and points of that page somebody is digging.
+ */
+export function publicPointAnswer(page: PublicMockPage, asked: Readonly<{ places: readonly string[]; picks?: readonly Readonly<{ place: string }>[] | undefined; dig_ref?: string | undefined }>,
+  held: readonly string[]): Readonly<{ card: string }> | Readonly<{ status: 400 | 409; error: string }> | undefined {
+  if (![...asked.places, ...(asked.picks ?? []).map((pick) => pick.place)].some((place) => place.startsWith("eg:"))) return undefined;
+  if (asked.places.length !== 1 || asked.picks !== undefined) return { status: 400, error: DIG_PICKS_ONE_PATH };
+  const game = publicPageWithPlaces(page).end_game as EndGame | undefined;
+  const item = asked.dig_ref !== undefined || game === undefined || !("open" in game) ? undefined : game.open.find((one) => one.dig_place === asked.places[0]);
+  if (item === undefined) return { status: 400, error: DIG_OPEN_POINT_GONE };
+  const card = publicOpenPointPlaceOf(item.text);
+  const onPage = (page.contributions ?? []).some((one) => one.position_ref === publicAddedPathRefOf(card));
+  return !onPage && held.includes(card) ? { status: 409, error: "PUBLIC_DIG_CARD_DIGGING" } : { card };
 }
 
 /** What the failed debate's run read carries beside a failed run's: its paths, done, with what each settled. */

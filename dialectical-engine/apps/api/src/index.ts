@@ -57,7 +57,7 @@ import {
 import { openQuestionTextsOfPage, ownSuggestionAsServed, type OpenQuestionTexts } from "./open-question-picks.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
 import { openPurposeLinesOf, questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
-import { admitPublicDig, notFoundCause, cardRefsOfDig, cardsOfDig, heldCardsOf, ownerPublicChangesOf, pageWithoutOpenPoints, withoutCards, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, type PublicPageForDig, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
+import { admitPublicDig, notFoundCause, cardRefsOfDig, cardsOfDig, heldCardsOf, ownerPublicChangesOf, pageWithoutOpenPoints, publicOpenPointAt, withoutCards, withoutOpenPlaces, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, type PublicPageForDig, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
   hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
   privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyOwnDigOf, privateCopyOwnRowOf, privateCopyPageOf, privateCopyParentOf, privateCopyPointRefusal,
@@ -65,7 +65,7 @@ import {
 } from "./private-copy.js";
 import { ASK_CLARIFY_START_WAIT_MS, clarifyForAsk, type AskClarifyListener, type AskClarifyPort } from "./ask-clarify.js";
 import type { DigBriefPort } from "./dig-brief.js";
-import { briefSourceOfOwnersPublicDig, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, ownBriefSourceOf, type DigBriefSource } from "./dig-brief-material.js";
+import { briefSourceOfOwnersPublicDig, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, openListOfPage, ownBriefSourceOf, type DigBriefSource, type OpenList } from "./dig-brief-material.js";
 import { catalogLocaleOf, resolveSourceMailLocale } from "./mail-locale.js";
 import type { ReportForMail } from "./report-mail.js";
 import { exhaustive, type FundingBasis } from "@debateai/kernel";
@@ -4507,12 +4507,13 @@ export function buildApi(given: ApiOptions): FastifyInstance {
   /**
    * What a page's read says of the cards under its main question, for a page that says it reads them (`READS_CARDS_QUERY`): which are being dug
    * now, and whether several may be linked. A page that does not say so gets the read without a member it would refuse; one that does not say it
-   * knows open points as such places (`READS_OPEN_POINTS_QUERY`) is told of none. `standsStill`: the
+   * knows open points as such places (`READS_OPEN_POINTS_QUERY`) is told of none, nor of where a dig on one starts. `standsStill`: the
    * author's own page that holds a private dig, which is told neither: both speak of the public page as it is now.
    */
   const readsOpenPoints = (request: Readonly<{ query: unknown }>): boolean =>
     (request.query as Readonly<Record<string, unknown>> | null)?.[READS_OPEN_POINTS_QUERY] === "1";
-  const withCardsFor = async <T extends PublicDebate | OwnerPublicChanges>(request: Readonly<{ query: unknown }>, publicationRef: string, debate: PublicDebate, read: T, standsStill = false): Promise<T> => {
+  const withCardsFor = async <T extends PublicDebate | OwnerPublicChanges>(request: Readonly<{ query: unknown }>, publicationRef: string, debate: PublicDebate, given: T, standsStill = false): Promise<T> => {
+    const read = "end_game" in given && !readsOpenPoints(request) ? withoutOpenPlaces(given) as T : given;
     if ((request.query as Readonly<Record<string, unknown>> | null)?.[READS_CARDS_QUERY] !== "1") return withoutCards(read);
     if (standsStill) return read;
     const held = heldCardsOf(debate, await options.publications?.readPublicCards?.(publicationRef) ?? null, readsOpenPoints(request));
@@ -4535,9 +4536,10 @@ export function buildApi(given: ApiOptions): FastifyInstance {
   const publicPageGoneAnswer = async (publicationRef: string): Promise<RouteAnswer> =>
     publicPageNotFound((await notFoundCause({ public_ref: publicationRef }, { tree: options.publicTree!.tree, ...underReviewPort() })).cause);
   // V4 start step, Task 56: the refusal is answered as data (askAsOwner's, shared with the carry-on), never sent here.
-  // `ownOpenPoint`: the open point of the debate's owner's own answer the dig names (`openPointAsked`), theirs alone; absent, every such place is gone.
+  // `openPoint`: the open point of the debate's owner's own answer the dig names (`openPointAsked`), theirs alone; "PAGE": a dig from the public
+  // page, anybody's, whose place counts the page's own list and nobody's own answer; absent, every such place is gone.
   const publicDigRefusal = async (request: AskerOfRequest, parent: PublicDigParent,
-    settings: Pick<AskRequest, "plan_tier" | "composition_budget_tier" | "depth_params" | "parent" | "public_parent">, ownOpenPoint: OpenPoint | null = null
+    settings: Pick<AskRequest, "plan_tier" | "composition_budget_tier" | "depth_params" | "parent" | "public_parent">, openPoint: OpenPoint | "PAGE" | null = null
   ): Promise<Readonly<{ refused: RouteAnswer }> | Readonly<{ admission: Extract<PublicDigAdmission, { kind: "ADMIT" }>; page: PublicDebate | null }>> => {
     const ownerRef = request.authenticatedSession?.ownerRef;
     const store = options.publicTree;
@@ -4551,7 +4553,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     let page: PublicDebate | null = null;
     const admission = await admitPublicDig({ parent, free: decided.settings.plan_tier === "free" },
       { tree: store.tree, linkedCards, readPublicDebate: async (ref) => (page = await store.readPublicDebate(ref)), ...(leftOutText === undefined ? {} : { leftOutText }),
-        ...(ownOpenPoint === null ? {} : { readOwnOpenPoint: async () => ownOpenPoint }),
+        ...(openPoint === null ? {} : openPoint === "PAGE" ? { pageOpenPoints: true as const } : { readOwnOpenPoint: async () => openPoint }),
         ...underReviewPort() });
     switch (admission.kind) {
       case "ADMIT": {
@@ -5756,7 +5758,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
       }
       // Read before the page is, so that a review step after either is told; one that cannot be read refuses nothing here.
       const mark = keepPrivate ? null : await options.publicTree?.readPageMark?.(publicParentRef.public_ref).catch(() => null) ?? null;
-      const refused = await publicDigRefusal(request, publicParentRef, ask, openPoint?.point);
+      const refused = await publicDigRefusal(request, publicParentRef, ask, ask.public_parent !== undefined ? "PAGE" : openPoint?.point);
       if ("refused" in refused) {
         const tooDeep = keepPrivate && (refused.refused.body as Readonly<{ error?: unknown }>).error === DIG_TOO_DEEP;
         return refusedWith(tooDeep ? privateCopyRefusedAnswer("KEEP_PRIVATE_TOO_DEEP") : refused.refused);
@@ -5774,8 +5776,10 @@ export function buildApi(given: ApiOptions): FastifyInstance {
         held = Object.freeze({ publicationRef: publicAdmission.publicationRef, parentRunId: publicAdmission.parentRunId,
           parentRef: publicParentRef.dig_ref ?? null, positionRef: publicAdmission.positionRef });
         // An open point of the page's answer must stand on the person's copy too, whose answer can be another version.
-        if (openPoint !== null && openPoint.point !== null) {
-          const newer = await privateCopyPointRefusal(copyOffered!, owner.ownerRef, publicAdmission.publicationRef, openPoint.point.text);
+        const pagePlace = ask.public_parent === undefined || !namesOpenPoint(publicParentRef) ? null : parseEndGamePlace(publicParentRef.places[0]!);
+        const point = pagePlace === null || refused.page === null ? openPoint?.point ?? null : publicOpenPointAt(refused.page, pagePlace);
+        if (point !== null) {
+          const newer = await privateCopyPointRefusal(copyOffered!, owner.ownerRef, publicAdmission.publicationRef, point.text);
           if (newer !== null) return refusedWith(privateCopyRefusedAnswer(newer));
         }
       }
@@ -6328,8 +6332,9 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     let positionRef: string;
     let publicationRef = target.publicationRef;
     let sourceRef: string | null;
-    // An open point of the page's answer, named by its place in the author's own list: theirs alone, and only one the page shows.
+    // An open point of the answer: of the page's own list, anybody's, or named by its place in the author's own list, theirs alone.
     let openPoint: OpenPointAsked | null = null;
+    let pagePoint: Readonly<{ point: OpenPoint; list: OpenList | null }> | null = null;
     if (own !== null && copy !== null) {
       const runId = "runId" in own ? own.runId : own.dig_run_id;
       const level = "digLevel" in own ? own.digLevel : own.dig_level;
@@ -6355,15 +6360,30 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     } else {
       const publicParent: PublicDigParent = Object.freeze({ public_ref: target.publicationRef, ...(target.digRef === null ? {} : { dig_ref: target.digRef }),
         places: [target.place], mode: "quick" as const, keep_private: true });
-      if (namesOpenPoint(publicParent)) {
-        const rootRunId = target.digRef !== null ? null : await options.publicFlags?.repository.readTarget(target.publicationRef) ?? null;
-        openPoint = rootRunId === null ? null : await openPointAsked(request, { parent_run_id: rootRunId, places: publicParent.places });
-        // As Start: our own read that failed is no point that is out of date.
-        if (openPoint?.side === "UNREAD") return refused(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
-        if (openPoint?.side === "NO_PAGE") return refused(await publicPageGoneAnswer(openPoint.publicationRef!));
-        if (openPoint?.side !== "PUBLIC") return refused(malformedDig("OPEN_POINT_GONE"));
+      const named = target.digRef === null ? parseEndGamePlace(target.place) : null;
+      let point: OpenPoint | "PAGE" | null = null;
+      if (named !== null) {
+        // The page's own list first: the place its read gave, which anybody may dig. Its version is the page's, never one of the author's.
+        const page = await ports.readPublicDebate(target.publicationRef).catch((error: unknown) => {
+          if (error instanceof MadeByNewerReleaseError) throw error;
+          return null;
+        });
+        const found = page === null ? null : publicOpenPointAt(page, named);
+        if (page !== null && found !== null) {
+          pagePoint = Object.freeze({ point: found, list: openListOfPage(page) });
+          point = "PAGE";
+        } else {
+          const rootRunId = await options.publicFlags?.repository.readTarget(target.publicationRef) ?? null;
+          openPoint = rootRunId === null ? null : await openPointAsked(request, { parent_run_id: rootRunId, places: publicParent.places });
+          // As Start: our own read that failed is no point that is out of date.
+          if (openPoint?.side === "UNREAD") return refused(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
+          if (openPoint?.side === "NO_PAGE") return refused(await publicPageGoneAnswer(openPoint.publicationRef!));
+          // Nobody's own answer, and a page that is not there to be read: the page's own refusal below says so.
+          if (openPoint?.side !== "PUBLIC" && (page !== null || openPoint?.own != null)) return refused(malformedDig("OPEN_POINT_GONE"));
+          point = openPoint?.side === "PUBLIC" ? openPoint.point : "PAGE";
+        }
       }
-      const admitted = await publicDigRefusal(request, publicParent, { ...settings, public_parent: publicParent }, openPoint?.point);
+      const admitted = await publicDigRefusal(request, publicParent, { ...settings, public_parent: publicParent }, point);
       if ("refused" in admitted) {
         const tooDeep = (admitted.refused.body as Readonly<{ error?: unknown }>).error === DIG_TOO_DEEP;
         return refused(tooDeep ? privateCopyRefusedAnswer("KEEP_PRIVATE_TOO_DEEP") : admitted.refused);
@@ -6380,7 +6400,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
       // No live copy: the dig would make one from the public page as it is now, which the brief is then written from.
       const debate = await ports.readPublicDebate(publicationRef);
       if (debate === null) return refused({ status: 404, body: { error: "RUN_NOT_FOUND" } });
-      return Object.freeze({ kind: "SOURCE" as const, source: briefSourceOfPublic(debate, sourceRef, new Date(), openPoint?.own), language: languageNameOf(debate.language),
+      return Object.freeze({ kind: "SOURCE" as const, source: briefSourceOfPublic(debate, sourceRef, new Date(), pagePoint?.list ?? openPoint?.own ?? undefined), language: languageNameOf(debate.language),
         digsRunId, publicationRef, scope: null });
     }
     // The copy's scope, with the page's text revision, read before any copy text that reaches the AI. The copy read above (for its state
@@ -6402,9 +6422,9 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     if (read.kind === "UNDER_REVIEW") return refused(privateCopyRefusedAnswer("KEEP_PRIVATE_DEBATE_HIDDEN"));
     if (read.kind === "NOT_FOUND") return refused({ status: 404, body: { error: "RUN_NOT_FOUND" } });
     if (read.kind !== "DEBATE") return Object.freeze({ kind: "NONE" as const });
-    const point = openPoint?.point ?? null;
-    if (point !== null && !openTextsOf(read.debate.end_game).has(point.text)) return refused(privateCopyRefusedAnswer("KEEP_PRIVATE_PLACE_NEWER"));
-    return Object.freeze({ kind: "SOURCE" as const, source: sourceRef === null && own !== null ? null : briefSourceOfPublic(read.debate, sourceRef, new Date(), openPoint?.own),
+    const dug = pagePoint?.point ?? openPoint?.point ?? null;
+    if (dug !== null && !openTextsOf(read.debate.end_game).has(dug.text)) return refused(privateCopyRefusedAnswer("KEEP_PRIVATE_PLACE_NEWER"));
+    return Object.freeze({ kind: "SOURCE" as const, source: sourceRef === null && own !== null ? null : briefSourceOfPublic(read.debate, sourceRef, new Date(), pagePoint?.list ?? openPoint?.own ?? undefined),
       language: languageNameOf(read.debate.language), digsRunId: digsRunId.toLowerCase(), publicationRef: publicationRef.toLowerCase(),
       scope });
   };
@@ -6451,7 +6471,8 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     // The public page the debate is on now (null: it is private): the brief's signed lines vouch for a dig of that page only.
     let publicationRef: string | null;
     // Whether the brief is written from the public page itself (someone's dig of a public page), not from the owner's own debate or a copy.
-    let fromPublicPage = !("parent_run_id" in asked) && !("keep_private" in asked);
+    // A brief on an open point never vouches, as the author's own never did: such a dig always has its check (index `digBriefSlotLinesOf`).
+    let fromPublicPage = !("parent_run_id" in asked) && !("keep_private" in asked) && parseEndGamePlace(place) === null;
     // Whether that public page had been changed after a review when the brief was written from it.
     let publicChangedAfterReview = false;
     // Which page it was then (`briefPageMarkOf`), read before the page is, so a review step in between makes the brief too old, never too new.
@@ -6529,7 +6550,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     } else {
       const publicParent: PublicDigParent = Object.freeze({ public_ref: asked.public_ref, ...(asked.dig_ref === undefined ? {} : { dig_ref: asked.dig_ref }),
         places: [place], mode: "quick" });
-      const refused = await publicDigRefusal(request, publicParent, { ...settings, public_parent: publicParent });
+      const refused = await publicDigRefusal(request, publicParent, { ...settings, public_parent: publicParent }, "PAGE");
       if ("refused" in refused) return reply.status(refused.refused.status).send(refused.refused.body);
       digsRunId = refused.admission.parentRunId;
       publicationRef = refused.admission.publicationRef;

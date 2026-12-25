@@ -487,11 +487,12 @@ type PublicBodyInput = Unread & Readonly<{
  * two must be one reply's: a structure whose plain texts are not the very texts published is left out. The flag is written for every debate
  * that asked for a thing, also where its answer came out an ordinary one or its structure does not read, so the page keeps the advice line:
  * what the version in force says of harm, else its own line, else the first version's mark. Null: the debate asked for nothing.
+ * `openPaths`: by its place in the published list, the path each open point belongs to: a name and no text, for the page's piece alone.
  */
-async function readPublishableEndGame(input: PublicBodyInput): Promise<Readonly<{ endGame: EndGame | null; advice: boolean | null }>> {
+async function readPublishableEndGame(input: PublicBodyInput): Promise<Readonly<{ endGame: EndGame | null; advice: boolean | null; openPaths: OpenPaths }>> {
   const reader = input.readers.endGames;
   const { answer } = input;
-  if (reader === undefined || answer.branches === undefined) return { endGame: null, advice: null };
+  if (reader === undefined || answer.branches === undefined) return { endGame: null, advice: null, openPaths: [] };
   const tell = (diagnostic: string): void => { console.error(JSON.stringify({ event: "api.publication.end_game_not_published", requestId: input.source.requestId, diagnostic })); };
   let first: EndGame | null = null;
   try {
@@ -510,20 +511,24 @@ async function readPublishableEndGame(input: PublicBodyInput): Promise<Readonly<
     }
   }
   const advice = had ? answer.end_game?.harm ?? (answer.advice_line === true || first?.harm === true) : null;
-  if (first === null) return { endGame: null, advice };
+  if (first === null) return { endGame: null, advice, openPaths: [] };
   const plain = endGamePlainTexts(first);
   const same = plain.length === answer.composed_text.length && answer.composed_text.every((segment, at) => segment.text === plain[at]);
   if (!same) tell("NOT_THE_TEXT");
-  return { endGame: same ? publicEndGameOf(first) : null, advice };
+  return { endGame: same ? publicEndGameOf(first) : null, advice, openPaths: same ? first.open.map((item) => item.dig?.path_id ?? null) : [] };
 }
+type OpenPaths = readonly (NonNullable<EndGame["open"][number]["dig"]>["path_id"])[];
 
 /** The same owner-scoped body is used for a published copy and a staff review snapshot. */
 export async function buildPublicDebateBody(input: PublicBodyInput): Promise<PublicDebateBody> {
   return (await buildPublicDebate(input)).body;
 }
 
-/** That body, and the page's advice flag (null: the debate asked for nothing), which no body holds: it is written beside the page's copies. */
-export async function buildPublicDebate(input: PublicBodyInput): Promise<Readonly<{ body: PublicDebateBody; advice: boolean | null }>> {
+/**
+ * That body, and what no body holds and is written beside the page's copies: the page's advice flag (null: the debate asked for nothing) and the
+ * path each open point belongs to (`readPublishableEndGame`).
+ */
+export async function buildPublicDebate(input: PublicBodyInput): Promise<Readonly<{ body: PublicDebateBody; advice: boolean | null; openPaths: OpenPaths }>> {
   const storyShort = await readPublishableStory(input.readers.stories, input);
   const storyNotChecked = await readPublishableNotChecked(input.readers.stories, storyShort, input);
   const language = await readPublishableLanguage(input.readers.repository, input);
@@ -531,7 +536,7 @@ export async function buildPublicDebate(input: PublicBodyInput): Promise<Readonl
   const mapView = await readPublishableMapView(input.readers.mapViews, input);
   const readingLevel = await readPublishableReadingLevel(input.readers.repository, input);
   const calls = input.answer.branches === undefined ? null : await readPublishableCalls(input.readers.repository, input);
-  const { endGame, advice } = await readPublishableEndGame(input);
+  const { endGame, advice, openPaths } = await readPublishableEndGame(input);
   const body = PublicDebateSchema.omit({ public_ref: true, author_pseudonym: true, published_at: true }).parse({
     question: input.answer.question_line,
     answer: {
@@ -568,7 +573,7 @@ export async function buildPublicDebate(input: PublicBodyInput): Promise<Readonl
     // Neither is stored in the first copy (storedPublicCopyOf): they go beside it (0281), and a debate that asked for nothing keeps its bytes.
     ...(endGame === null ? {} : { end_game: endGame })
   });
-  return Object.freeze({ body, advice });
+  return Object.freeze({ body, advice, openPaths });
 }
 /** What each path settled for the thing the person asked for, by its path id: its text, and the same item by item. */
 const settledOf = (paths: NonNullable<Answer["branches"]>["paths"]): readonly [Readonly<Record<string, string>>, Readonly<Record<string, readonly SettledItem[]>>] => [
@@ -595,7 +600,8 @@ const refusedBySize = (error: unknown): boolean => typeof error === "object" && 
 /**
  * The pieces of a debate that goes public: its end game with what its paths settled and the page's own notebook (`publicNotebookOf`), built
  * from the very copy the check read, and its advice flag. Null: the debate asked for nothing. An end game that does not make a piece is told
- * with a code and no text, and the flag goes alone: nothing here stops a publish.
+ * with a code and no text, and the flag goes alone: nothing here stops a publish. Each open point keeps the path it belongs to, a name and no
+ * more, so a dig on it lands there (a list of another length is not the one the paths were read from, and keeps none).
  */
 function sealedPiecesOf(cipher: Readonly<{ encrypt(value: unknown): CryptoEnvelope }>, staged: StagedPublication): SealedPagePieces | null {
   if (staged.advice === null) return null;
@@ -605,7 +611,10 @@ function sealedPiecesOf(cipher: Readonly<{ encrypt(value: unknown): CryptoEnvelo
   try {
     const settled = Object.fromEntries((debate.branches?.paths ?? []).flatMap((path) => path.settled === undefined ? [] : [[path.path_id, path.settled]]));
     const items = (debate.branches?.paths ?? []).flatMap((path) => path.settled_items === undefined ? [] : [[path.path_id, path.settled_items]]);
-    return { first: cipher.encrypt(PublicEndGamePieceSchema.parse({ v: 1, end_game: debate.end_game, settled,
+    const { end_game: game } = debate;
+    const kept = "corrected" in game || game.open.length !== staged.openPaths.length ? game
+      : { ...game, open: game.open.map((item, at) => (staged.openPaths[at] === null ? item : { ...item, dig: { ref: null, path_id: staged.openPaths[at] } })) };
+    return { first: cipher.encrypt(PublicEndGamePieceSchema.parse({ v: 1, end_game: kept, settled,
       ...(items.length === 0 ? {} : { settled_items: Object.fromEntries(items) }), notebook: publicNotebookOf(debate, debate.end_game, settled, Object.fromEntries(items)) })), advice };
   } catch (error) {
     console.error(JSON.stringify({ event: "api.publication.result_not_recorded", id: staged.publicationRef, diagnostic: storyReadDiagnostic(error) }));
@@ -679,10 +688,10 @@ export type PublicPageView = Readonly<{ asOf: PublicPageAsOf; added: readonly Ad
 type PublicPageAsked = Readonly<{ withOneCompany?: boolean; listRow?: boolean; forDig?: boolean }>;
 
 /**
- * A snapshot built and not yet published: what it holds, its advice flag, its new reference, when it was made, and the pen name it was made
+ * A snapshot built and not yet published: what it holds, its advice flag, the path each open point of it belongs to, its new reference, when it was made, and the pen name it was made
  * under. `whole` false: a part of its text could not be read, so it is not the copy the debate has.
  */
-type StagedPublication = Readonly<{ publicDebate: PublicDebate; advice: boolean | null; publicationRef: string; occurredAt: Date; pseudonym: string;
+type StagedPublication = Readonly<{ publicDebate: PublicDebate; advice: boolean | null; openPaths: OpenPaths; publicationRef: string; occurredAt: Date; pseudonym: string;
   whole: boolean }>;
 
 /**
@@ -1004,10 +1013,10 @@ export class PostgresPublicationApplication implements PublicationApplication {
     const built = await input.lease.run(async () => {
       const pseudonym = await this.repository.readAuthorPseudonym(input.runId, owner.userId, owner.ownerRef);
       if (pseudonym === null) return null;
-      const { body, advice } = await this.#buildPublicDebateBody({ runId: input.runId, answer: input.answer, owner, source: input.source });
+      const { body, advice, openPaths } = await this.#buildPublicDebateBody({ runId: input.runId, answer: input.answer, owner, source: input.source });
       const publicationRef = randomUUID();
       const occurredAt = this.clock();
-      return Object.freeze({ publicationRef, occurredAt, pseudonym, advice, whole: true, publicDebate: PublicDebateSchema.parse({ public_ref: publicationRef, author_pseudonym: pseudonym, published_at: occurredAt.toISOString(), ...body,
+      return Object.freeze({ publicationRef, occurredAt, pseudonym, advice, openPaths, whole: true, publicDebate: PublicDebateSchema.parse({ public_ref: publicationRef, author_pseudonym: pseudonym, published_at: occurredAt.toISOString(), ...body,
         question: questionWithPurposeLines(body.question, input.purposeLines ?? undefined) }) });
     });
     if (built === null) return "NOT_WAITING";
@@ -1494,7 +1503,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
           reports: reports.filter((report) => Date.parse(report.recorded_at) <= at), overlay, reportOutcomes, joinedCards, added: view.added,
           open: (envelope) => opener.decrypt(envelope), ...answer });
       }
-      return mergedPublicPage(snapshot, { updates, reports, overlay, reportOutcomes, joinedCards, open: (envelope) => opener.decrypt(envelope), ...answer });
+      // The page as it is now says where a dig on each open point starts; a row of the list says nothing of it.
+      return mergedPublicPage(snapshot, { updates, reports, overlay, reportOutcomes, joinedCards, open: (envelope) => opener.decrypt(envelope), ...answer,
+        ...(listRow ? {} : { openPlaces: true }) });
     } catch (error) {
       console.error(JSON.stringify({ event: "api.publication.page_copies_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
       // A copy that was read and does not open or fit stays so; one that could not be read may be read a moment later.
@@ -1694,7 +1705,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
     );
     if (pseudonym === null) return null;
     let whole = true;
-    const { body, advice } = await this.#buildPublicDebateBody({
+    const { body, advice, openPaths } = await this.#buildPublicDebateBody({
       runId: input.runId, answer: input.answer, unread: () => { whole = false; },
       owner: input.owner,
       source: input.source
@@ -1707,7 +1718,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       published_at: occurredAt.toISOString(),
       ...body
     });
-    return Object.freeze({ publicDebate, advice, publicationRef, occurredAt, pseudonym, whole });
+    return Object.freeze({ publicDebate, advice, openPaths, publicationRef, occurredAt, pseudonym, whole });
   }
 
   /** Provision, encrypt and publish the snapshot the check allowed, under the caller's (fresh) lease. */

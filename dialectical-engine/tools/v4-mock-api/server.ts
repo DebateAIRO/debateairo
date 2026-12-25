@@ -23,7 +23,7 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, endGameSceneInvestigation, openPointCardOf, openPointOfAnswer, UNCHECKED_MODES, uncheckedBody, type UncheckedMode,
+  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, endGameSceneInvestigation, openPointCardOf, openPointOfAnswer, publicPageWithPlaces, publicPointAnswer, UNCHECKED_MODES, uncheckedBody, type UncheckedMode,
   SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus
 } from "./seed.js";
 import {
@@ -1985,6 +1985,14 @@ function publicDigRefusal(parent: any, planTier: string): Readonly<{ status: num
   const shown: readonly any[] = parent.dig_ref === undefined ? [...debate.story_short?.paths ?? [], ...(debate.contributions ?? []).filter((one: any) => one.added_path === true)]
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     : (debate.contributions ?? []).find((contribution: any) => contribution.update_ref === parent.dig_ref)?.dig_paths ?? [];
+  // An open point of the page's answer, by the place its read gave it: alone, on the debate itself, one dig at a time.
+  const point = publicPointAnswer(mockReviewed(debate), parent, heldPublicCards(debate));
+  if (point !== undefined) {
+    if ("error" in point) return { ...point, extra: {} };
+    if (roomMode === "FULL" || roomMode === "BLOCKED" || roomMode === "WAIT_RESET") return { status: 409, error: "PUBLIC_DEBATE_WAITS_FOR_RESET", extra: {} };
+    publicCardsDug.add(`${String(parent.public_ref)}|${point.card}`);
+    return null;
+  }
   // A narrower point a dig left open ("open:<path>") is dug as a dig on its path, while the page shows a point open there (the API's admitPublicDig).
   const openUnder = (parent.places as readonly string[]).map((candidate) => C.openPointPathOf(candidate)).find((under) => under !== null) ?? null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2898,13 +2906,14 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // The page's upvote count (owner, 30 Nov 2026), added at each read as the API's read route adds it; never in the seeded page itself.
     const reviewed = mockReviewed(debate);
     // Migration 0206: with `reservation=ON` every report the page shows says its last check left a reservation, as the API reads it from the report's row.
-    const page = { ...reviewed, vote_count: voteCountOf(parts[3]!), ...(everyDebateOneCompany() ? { one_company: true } : {}),
+    const query = new URL(req.url ?? "/", "http://mock").searchParams;
+    const readsPoints = query.get(C.READS_OPEN_POINTS_QUERY) === "1";
+    // Where a dig on an open point starts, only for a page that says it knows such points, as the API does.
+    const page = { ...(readsPoints ? publicPageWithPlaces(reviewed) : reviewed), vote_count: voteCountOf(parts[3]!), ...(everyDebateOneCompany() ? { one_company: true } : {}),
       ...(reservationMode === "ON" && Array.isArray(reviewed.reports) ? { reports: reviewed.reports.map((report: object) => ({ ...report, state: "READY_WITH_RESERVATION" })) } : {}),
       ...mockEditedPart(reviewed) };
     // Which cards are being dug, and that they may be linked, only for a page that says it reads them, as the API does.
-    const query = new URL(req.url ?? "/", "http://mock").searchParams;
     if (query.get(C.READS_CARDS_QUERY) === "1") {
-      const readsPoints = query.get(C.READS_OPEN_POINTS_QUERY) === "1";
       Object.assign(page, { held_cards: heldPublicCards(debate, readsPoints) }, publicCardsMode === "NO_LINK" ? {} : { cards_link: true });
     }
     const liveToken = liveLine.publicToken(parts[3]!);
@@ -2961,13 +2970,18 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const own = "public_ref" in briefed.data ? briefed.data.public_ref : ownMapPublicRef(briefed.data.parent_run_id);
       const stale = own === null ? null : staleDigRefusal("BRIEF", { public_ref: own, places: [briefed.data.place], ...("dig_ref" in briefed.data ? { dig_ref: briefed.data.dig_ref } : {}) });
       if (stale !== null) return sendJson(req, res, stale.status, stale.body);
+      // An open point of a public page is refused as its dig would be; one that can start is briefed as a disputed point.
+      const shown = "public_ref" in briefed.data ? publicDebates.get(briefed.data.public_ref) : undefined;
+      const point = shown === undefined || !("public_ref" in briefed.data) ? undefined
+        : publicPointAnswer(mockReviewed(shown), { places: [briefed.data.place], dig_ref: briefed.data.dig_ref }, heldPublicCards(shown));
+      if (point !== undefined && "error" in point) return sendJson(req, res, point.status, { error: point.error, message: point.error });
     }
     // A narrower point's place reads the debate the request names: the person's own run, or the public page.
     const answer = mockDigBriefAnswer(body, digBriefScene, (request, under) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const openNow: readonly any[] = ("parent_run_id" in request ? runs.get(request.parent_run_id)?.answer?.open_now : publicDebates.get(request.public_ref)?.open_now) ?? [];
       return openNow.some((item) => item.kind === "STILL_OPEN" && item.under === under);
-    }, (request) => "parent_run_id" in request && openPointOfAnswer(runs.get(request.parent_run_id)?.answer, request.place) !== null);
+    }, (request) => !("parent_run_id" in request) || openPointOfAnswer(runs.get(request.parent_run_id)?.answer, request.place) !== null);
     if (answer.status === 200) mockAsksOnce("briefs", JSON.stringify(body));
     if (answer.delayMs > 0) await new Promise((resolveWait) => setTimeout(resolveWait, answer.delayMs));
     return sendJson(req, res, answer.status, answer.body, answer.status === 200 ? C.DigBriefResponseSchema : undefined);
