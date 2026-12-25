@@ -20,7 +20,7 @@ import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { createRunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
 import { laterStepContent, settlesOfLines } from "../support/gate-later-steps.js";
 import { PATHS_SETTINGS, admittedPathsRun, composedPathsRunner, materialOf, readEveryPage, type PathsDebateOptions } from "../support/paths-run-harness.js";
-import { DEEPSEEK, GLM, HAIKU, MIMO, QWEN, TARGETS, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney } from "../support/preview-debate-harness.js";
+import { DEEPSEEK, GLM, HAIKU, MIMO, OWNER_CALL_CONCURRENCY, QWEN, TARGETS, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney } from "../support/preview-debate-harness.js";
 import type { GateOverride, GateRecord, GateRequest } from "../support/preview-gate-stubs.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -203,6 +203,29 @@ describe("a thorough debate argues what it left over before its answer is writte
     // They are no points of the debate: its tree is what it was before them, and the held round has no call.
     expect(await nodesOf(done.runId)).toBe(await pointsBefore);
     expect((await harness.modelCalls(done.runId)).filter((call) => /^JUDGE:(?:defender|critic):root\d+:r4:/u.test(call.call_site_key))).toEqual([]);
+  }, 900_000);
+
+  it("they wait for the queue of a debate's calls: no more at one time than the debate may have, nor than one AI may; the owner is told the answer is being written", async () => {
+    const word: Promise<unknown>[] = [];
+    const mostAtOnce = async (label: string, perDebate: number, perModelPerDebate: number) => {
+      let runId = "";
+      const options = optionsOf(label, { callConcurrency: Object.freeze({ ...OWNER_CALL_CONCURRENCY, perDebate, perModelPerDebate }),
+        delayMs: (request) => (request.kind.startsWith("LEFTOVER_") ? 120 : 0), before: scripted((request) => {
+          if (request.kind.startsWith("LEFTOVER_")) word.push(new ServeRepository(database.pool).readRunAnswerStep(runId, { ownerRef: owner!.ownerRef, legacyAskerId: null }));
+          return null;
+        }) });
+      const debate = await debateOf(options);
+      runId = debate.runId;
+      const done = await goesOn(debate, options);
+      expect(argumentsIn((await stored(runId)).notebook)).toBe(6);
+      const calls = done.gates.arrivals.filter((arrival) => arrival.kind.startsWith("LEFTOVER_"));
+      const at = (of: typeof calls) => Math.max(...of.map((one) => of.filter((other) => other.at <= one.at && one.at < other.answeredAt!).length));
+      return { calls: calls.length, debate: at(calls), oneAi: Math.max(...[...new Set(calls.map((call) => call.model))].map((model) => at(calls.filter((call) => call.model === model)))) };
+    };
+    // With the owner's numbers all six go out together, so the smaller ones below are held by the queue and by nothing else.
+    expect((await mostAtOnce("queue-owner", OWNER_CALL_CONCURRENCY.perDebate, OWNER_CALL_CONCURRENCY.perModelPerDebate)).debate).toBe(6);
+    expect(await mostAtOnce("queue-small", 2, 1)).toEqual({ calls: 12, debate: 2, oneAi: 1 });
+    expect([word.length, new Set(await Promise.all(word))]).toEqual([24, new Set(["WRITING"])]);
   }, 900_000);
 
   it("a failing first AI, a failing second one, or an unreadable reply: the disagreement stays not checked, and the answer is written", async () => {

@@ -3,9 +3,11 @@
 // asks through the gateway it is given, under its own subject; it knows whether the answer's writing has begun; and what it leaves open on its record
 // goes to the site. The book of calls is the runner's own; the AIs are stand-ins. Data made up.
 import { describe, expect, it } from "vitest";
+import { attemptCeilingForPhase, parseCostEnvelopeBasis } from "@debateai/budget";
 import type { Notebook, NotebookEntry } from "@debateai/contract";
-import { TypedDomainError } from "@debateai/kernel";
+import { TypedDomainError, heldScrutinyRoundsOf } from "@debateai/kernel";
 import { readPromptFrame, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway } from "@debateai/providers";
+import { computeStructuralCeilingBasis, debateShapePolicyStartValues, resolveDebateShapeV2, type DebateShapeV2Input } from "@debateai/register";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { END_GAME_WRITE_V2_CONTRACT_ID, LEFTOVER_SEALED_CONTRACTS } from "@debateai/story";
 import { materialField } from "../../apps/runner/src/end-game.js";
@@ -128,5 +130,25 @@ describe("how many places a run really has", () => {
     expect(leftoverPlacesArgued({ roundsPerPoint: 3, pointsPerDebate: 15 }, plan(1))).toBe(30);
     expect(leftoverPlacesArgued({ roundsPerPoint: 1, pointsPerDebate: 6 }, plan(0))).toBe(6);
     expect(leftoverPlacesArgued({ roundsPerPoint: 0, pointsPerDebate: 0 }, plan(0))).toBe(0);
+  });
+});
+
+describe("the debate's own ceiling of calls", () => {
+  const TERMS = Object.freeze({ maxDepth: 5, judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1, maxRecompose: 1, maxCooldownHoldsPerRun: 2, branchingFactor: 2,
+    compositionSegmentCap: 3, fixedOrgansPerComposition: 5, reviewerCallsPerNode: 1, synthesizerMaxRounds: 3, evaluatorMaxRounds: 3 });
+  /** What the calls of the arguing may take together, on a receipt with these extra rounds. */
+  const bodyCeiling = (shape: DebateShapeV2Input): number =>
+    attemptCeilingForPhase(parseCostEnvelopeBasis(computeStructuralCeilingBasis({ ...TERMS, panelSize: 4, depth: 2, shapeV2: shape })), "BODY");
+
+  it("has room for every leftover's two calls, each sent three times: the receipt still counts the held rounds, and each held exchange counts more", () => {
+    for (const [plan, scrutiny] of [["plus", "deep"], ["plus", "exhaustive"], ["pro", "exhaustive"]] as const) {
+      const paid = resolveDebateShapeV2(debateShapePolicyStartValues(), plan, { depthMode: "fixed", scrutiny, answerLength: "standard", paths: 3, pathsSource: "MENU" }, 4);
+      const heldRounds = heldScrutinyRoundsOf(paid.scrutinyRoundsPerPoint);
+      const argued = paid.scrutinyRoundsPerPoint - heldRounds;
+      const without = bodyCeiling({ ...paid, scrutinyRoundsPerPoint: argued, ...(argued === 0 ? { scrutiny: "standard" as const, scrutinyPointsPerDebate: 0 } : {}) });
+      const places = heldRounds * paid.scrutinyPointsPerDebate;
+      expect(places, `${plan} ${scrutiny}`).toBeGreaterThan(0);
+      expect(bodyCeiling(paid) - without, `${plan} ${scrutiny}`).toBeGreaterThanOrEqual(places * 2 * 3);
+    }
   });
 });
