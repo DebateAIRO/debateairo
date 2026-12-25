@@ -117,8 +117,11 @@ export function leftoverMaterialOf(entry: NotebookEntry, notebook: Notebook, exa
     ...(example === undefined ? [] : [materialField("example", example)])]);
 }
 
-/** The most bytes `count` argued leftovers can add to the writer's notebook: four texts each, of 1,000 characters of three bytes. */
-export const leftoverSpareBytes = (count: number): number => count * 4 * 1_000 * 3;
+/**
+ * The most bytes `count` argued leftovers can add to the writer's notebook: five texts each, of 1,000 characters of three bytes. Two are the first AI's, two
+ * the second's, and one is the other side a disagreement keeps (./notebook.ts `notebookWithArgued`).
+ */
+export const leftoverSpareBytes = (count: number): number => count * 5 * 1_000 * 3;
 
 /* ----------------------------------------------------------------- the replies */
 
