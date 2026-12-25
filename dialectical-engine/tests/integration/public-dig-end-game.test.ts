@@ -235,7 +235,7 @@ const [WRITE, CHECK] = ["end-game.write.after-dig.v2", "end-game.check.v1"] as c
 /** The checker of a dig's own rewrite, and the writer and checker of the level above it. */
 const [OWN_CHECK, LEVEL_WRITE, LEVEL_CHECK] = ["path-rewrite.checker.v4", "path-rewrite.climb-writer.v1", "path-rewrite.checker.v3"] as const;
 /** The writers of a rewrite in items: of the path a marked dig was dug from, and of the level above it; and the writer of one in text only. */
-const [ITEMS_WRITE, LEVEL_ITEMS_WRITE, TEXT_WRITE] = ["path-rewrite.writer.end-game.v1", "path-rewrite.climb-writer.end-game.v1", "path-rewrite.writer.v5"] as const;
+const [ITEMS_WRITE, LEVEL_ITEMS_WRITE, TEXT_WRITE] = ["path-rewrite.writer.end-game.v2", "path-rewrite.climb-writer.end-game.v2", "path-rewrite.writer.v5"] as const;
 /** The ask contract of a dig in a debate with an end game, as Start marks it. */
 const MARKED = { audience: "story-test", dig_run: true, dig_end_game: { version: null, ref: null } } as const;
 /** What each dig's own rewrite says of its two paths (tests/support/path-rewrite-world.ts). */
@@ -1115,7 +1115,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     const debate = await published();
     const one = world({ title: "With yeast", items: adds("Yeast: 7 g") });
     const { run } = await visitorDig(debate, one, { marked: true, free: true });
-    expect([itemsGiven(one), rewritesOf(one).map(contractOf)]).toEqual([[[BUTTER]], [ITEMS_WRITE, "path-rewrite.checker.end-game.v1"]]);
+    expect([itemsGiven(one), rewritesOf(one).map(contractOf)]).toEqual([[[BUTTER]], [ITEMS_WRITE, "path-rewrite.checker.end-game.v2"]]);
     // The one check read the items with the path's own words.
     expect(one.sent.filter((packet) => contractOf(packet) === "public.dig-check.v1").map((packet) => packet.messages.at(-1)!.content).join()).toContain("items/1/item");
     const bought = one.sent.length;
@@ -1472,7 +1472,7 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
       // The answer is written once the page has the level above.
       await sweeps(by);
       const asked = by.sent.map(contractOf);
-      for (const contract of [ITEMS_WRITE, "path-rewrite.checker.end-game.v1", WRITE, CHECK, ...(below ? [LEVEL_ITEMS_WRITE, "path-rewrite.climb-checker.end-game.v1"] : [])]) expect(asked, contract).toContain(contract);
+      for (const contract of [ITEMS_WRITE, "path-rewrite.checker.end-game.v2", WRITE, CHECK, ...(below ? [LEVEL_ITEMS_WRITE, "path-rewrite.climb-checker.end-game.v2"] : [])]) expect(asked, contract).toContain(contract);
       for (const packet of by.sent) expect(JSON.stringify(packet), contractOf(packet)).not.toContain("UNREADWORD");
     }, 120_000);
 
