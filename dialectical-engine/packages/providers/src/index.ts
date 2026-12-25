@@ -70,12 +70,17 @@ export interface PromptPacket {
  *
  * LG-A (INTERFACE §2.2): `jsonRepairs` is every repair in order, present only when there were two or more (read it
  * with `contentRepairsOf`). `failureClass` is set by a classifier that knows its refusal's class (`ReplyFailureClass`).
+ *
+ * `sitePays` is set by a step whose refusal is our own fault and not the AI's: the attempt is charged as every other, and the site takes the
+ * charge over (`ProviderCostEnvelopeSeam.recordCall`).
  */
 export type ContentClassification =
   | { readonly parseStatus: "PARSED"; readonly parseError: null; readonly jsonRepair?: ModelJsonRepair;
       readonly jsonRepairs?: readonly ModelJsonRepair[] }
   | { readonly parseStatus: "PARSE_FAILED" | "SCHEMA_FAILED"; readonly parseError: string;
-      readonly failureClass?: ReplyFailureClass };
+      readonly failureClass?: ReplyFailureClass; readonly sitePays?: true };
+
+const sitePaysFor = (classified: Readonly<{ parseStatus: string; sitePays?: true }>): boolean => classified.sitePays === true;
 
 /**
  * Refused-repair salvage (2026-10-16, A1): a STRUCTURE reply A1 rescued in code (`structureSalvageFor`,
@@ -1559,6 +1564,8 @@ export interface ProviderCostEnvelopeSeam {
      * (`ledger.model_spend.attempt_id`). The gateway always passes it.
      */
     attemptId?: string;
+    /** The reply was refused by our own fault (`ContentClassification.sitePays`): the site takes this one charge over. */
+    sitePays?: true;
   }>) => void | Promise<void>;
   /**
    * NV-50 (security audit run 3): called once for an attempt that was SENT, may
@@ -3153,7 +3160,9 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
             requestBytes: Buffer.byteLength(body, "utf8"),
             completionTokenCeiling: attemptTokenCeiling
           },
-          attemptId
+          attemptId,
+          // A whole answer given in place of the patch is judged as the whole answer it is.
+          ...(sitePaysFor(wholeAnswerRefusal ?? classifiedContent) ? { sitePays: true as const } : {})
         });
         chargeWritten = true;
         /**

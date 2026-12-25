@@ -21,7 +21,7 @@ const isRecord = (value: unknown): value is Json => typeof value === "object" &&
 const isBlank = (value: unknown): boolean => value === undefined || value === null
   || (typeof value === "string" && /^\s*(?:(?:null|none|nil|undefined|n\/a)\.?|[-–—]*)\s*$/iu.test(value));
 /** Whether a value holds a text that says something, at any depth. A number, a yes or a no is none. */
-const holdsText = (value: unknown): boolean => (typeof value === "string" ? !isBlank(value)
+export const holdsText = (value: unknown): boolean => (typeof value === "string" ? !isBlank(value)
   : typeof value === "object" && value !== null && Object.values(value).some(holdsText));
 
 /** `kept`: a list some of whose items were left out, and where each item kept stood in the reply, so a refusal names the reply's own place. */
