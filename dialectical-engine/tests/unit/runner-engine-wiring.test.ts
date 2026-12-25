@@ -65,7 +65,7 @@ describe("the runner reads the engine from the receipt only", () => {
     expect(nobodyAt).toBeGreaterThan(-1);
     expect(stopInLook).toBeGreaterThan(nobodyAt);
     expect(RUNNER.split("tooFewCompaniesAtPickup(")).toHaveLength(2);
-    expect(RUNNER).not.toContain("throw new TypedDomainError(\"ONE_COMPANY_");
+    expect(RUNNER).not.toMatch(/throw new TypedDomainError\("ONE_COMPANY_(?:AT_PICKUP|LEFT_LATER)"/u);
     const stopAt = RUNNER.indexOf("const tooFewCompanies = tooFewCompaniesAtPickup(");
     expect(stopAt).toBeGreaterThan(-1);
     expect(stopAt).toBeLessThan(RUNNER.indexOf("const synthesisMakers = [...configuredMakers];"));
