@@ -1301,6 +1301,7 @@
   "v4.publicReport.earlier": "Eerdere rapporten",
   "v4.publicReport.earlierNote": "Dit is een eerder rapport.",
   "v4.publicReport.readNewest": "Het nieuwste rapport lezen",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "We kunnen dat rapport niet vinden. Dit is het nieuwste.",
   "v4.publicReport.asTheirs": "De AI’s hebben dit standpunt gewogen als dat van de persoon zelf. Ze hebben het niet als bevinding aangenomen.",
   "v4.publicReport.updatedByDig": "Bijgewerkt door een verdieping",

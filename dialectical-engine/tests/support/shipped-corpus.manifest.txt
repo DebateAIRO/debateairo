@@ -673,11 +673,13 @@ apps/ui/app/public/debate/[id]/MadeByNewerLook.tsx
 apps/ui/app/public/debate/[id]/MadeByNewerRelease.tsx
 apps/ui/app/public/debate/[id]/PublicDebatePageClient.tsx
 apps/ui/app/public/debate/[id]/PublicPageNote.tsx
+apps/ui/app/public/debate/[id]/ReadBeforeSeen.tsx
 apps/ui/app/public/debate/[id]/UnderReviewNote.tsx
 apps/ui/app/public/debate/[id]/loading.tsx
 apps/ui/app/public/debate/[id]/page.tsx
 apps/ui/app/public/debate/[id]/private-copy/PrivateCopyPageClient.tsx
 apps/ui/app/public/debate/[id]/private-copy/page.tsx
+apps/ui/app/public/debate/[id]/report/PublicReportPageClient.tsx
 apps/ui/app/public/debate/[id]/report/page.tsx
 apps/ui/app/public/debate/[id]/report/pdf/route.ts
 apps/ui/app/recover-authenticator/page.tsx

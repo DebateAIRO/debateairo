@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import type { PublicDebate } from "@debateai/contract";
 import { CardGo, Tile, cx } from "@/components/ui/kit";
@@ -36,9 +37,11 @@ type Props = Readonly<{
   /** The locale of the debate's own language (AI text is marked in it). */
   storyLocale: string;
   locale: string;
+  /** The PDF was asked for and did not come. */
+  onPdfFailed?: () => void;
 }>;
 
-export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publicCatalog, storyLocale, locale }: Props) {
+export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publicCatalog, storyLocale, locale, onPdfFailed }: Props) {
   const ref = debate.public_ref;
   const zone = useViewerZone();
   const newest = newestPublicReport(debate);
@@ -53,6 +56,11 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
   const pdf = isNewest && pdfOffered;
   const phone = useReportPhone();
   const acts = useReportActs(pdf ? publicReportPdfHref(ref, null) : null, newest?.report_version ?? null);
+  const pdfFailed = useRef(onPdfFailed);
+  useEffect(() => { pdfFailed.current = onPdfFailed; });
+  useEffect(() => {
+    if (acts.pdf === "FAILED") pdfFailed.current?.();
+  }, [acts.pdf]);
   const back = <ReportBack catalog={catalog} href={debateHref} backKey="v4.publicReport.backToDebate" />;
   // Everyone can see what this page shows, so Share asks nothing; its link opens the report on the screen.
   const actsRow = (

@@ -1301,6 +1301,7 @@
   "v4.publicReport.earlier": "पिछली रिपोर्टें",
   "v4.publicReport.earlierNote": "यह एक पिछली रिपोर्ट है।",
   "v4.publicReport.readNewest": "सबसे नई रिपोर्ट पढ़ें",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "हमें वह रिपोर्ट नहीं मिल रही। यह सबसे नई है।",
   "v4.publicReport.asTheirs": "AI ने इस राय को उस व्यक्ति की अपनी राय मानकर परखा। उन्होंने इसे किसी निष्कर्ष के रूप में नहीं लिया।",
   "v4.publicReport.updatedByDig": "एक गहरी खोज से अपडेट हुई",

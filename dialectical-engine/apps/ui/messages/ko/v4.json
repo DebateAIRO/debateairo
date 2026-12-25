@@ -1286,6 +1286,7 @@
   "v4.publicReport.earlier": "이전 보고서",
   "v4.publicReport.earlierNote": "이전 보고서입니다.",
   "v4.publicReport.readNewest": "최신 보고서 읽기",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "해당 보고서를 찾을 수 없습니다. 이것이 최신 보고서입니다.",
   "v4.publicReport.asTheirs": "AI들은 이 견해를 그 사람 자신의 견해로 따져 보았습니다. 확인된 사실로 받아들이지는 않았습니다.",
   "v4.publicReport.updatedByDig": "파고들기로 업데이트됨",

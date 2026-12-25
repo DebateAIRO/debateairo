@@ -1321,6 +1321,7 @@
   "v4.publicReport.earlier": "Rapoarte anterioare",
   "v4.publicReport.earlierNote": "Acesta este un raport anterior.",
   "v4.publicReport.readNewest": "Citiți cel mai nou raport",
+  "v4.publicReport.notPublic": "Această dezbatere nu mai este publică, așa că raportul ei nu mai poate fi citit aici.",
   "v4.publicReport.versionMissing": "Nu găsim acel raport. Acesta este cel mai nou.",
   "v4.publicReport.asTheirs": "Modelele de IA au cântărit această opinie ca fiind a persoanei. Nu au luat-o drept constatare.",
   "v4.publicReport.updatedByDig": "Actualizat de o aprofundare",

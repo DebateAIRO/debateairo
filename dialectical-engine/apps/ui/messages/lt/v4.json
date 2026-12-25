@@ -1331,6 +1331,7 @@
   "v4.publicReport.earlier": "Ankstesnės ataskaitos",
   "v4.publicReport.earlierNote": "Tai ankstesnė ataskaita.",
   "v4.publicReport.readNewest": "Skaityti naujausią ataskaitą",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Tos ataskaitos rasti nepavyko. Tai naujausia ataskaita.",
   "v4.publicReport.asTheirs": "DI modeliai šį požiūrį vertino kaip paties asmens nuomonę. Jie nelaikė jo išvada.",
   "v4.publicReport.updatedByDig": "Atnaujinta po gilinimosi",

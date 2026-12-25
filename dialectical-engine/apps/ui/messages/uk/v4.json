@@ -1331,6 +1331,7 @@
   "v4.publicReport.earlier": "Попередні звіти",
   "v4.publicReport.earlierNote": "Це попередній звіт.",
   "v4.publicReport.readNewest": "Прочитати найновіший звіт",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Ми не можемо знайти цей звіт. Це найновіший.",
   "v4.publicReport.asTheirs": "Моделі ШІ розглядали цей погляд як власну думку людини. Вони не взяли його за встановлений факт.",
   "v4.publicReport.updatedByDig": "Оновлено поглибленням",

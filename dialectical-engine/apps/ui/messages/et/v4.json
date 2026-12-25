@@ -1301,6 +1301,7 @@
   "v4.publicReport.earlier": "Varasemad aruanded",
   "v4.publicReport.earlierNote": "See on varasem aruanne.",
   "v4.publicReport.readNewest": "Lugege uusimat aruannet",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Me ei leia seda aruannet. See on uusim.",
   "v4.publicReport.asTheirs": "Tehisintellektid kaalusid seda seisukohta kui isiku enda oma. Nad ei võtnud seda kui leidu.",
   "v4.publicReport.updatedByDig": "Uuendatud süvauuringuga",

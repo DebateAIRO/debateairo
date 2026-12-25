@@ -5306,6 +5306,7 @@ The points, each to be done first but for the exceptions above:
   dig. The privacy page and the terms page are translated whole as well.
   A line added in English later gets its key here until it is translated: `tests/unit/preview-release-guide.test.ts` asks
   for it.
+  Still in English: `v4.publicReport.notPublic`, what a report page says when its debate is no longer public.
 - **(g) Go through the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
   Each is closed first, but for two that no change closes before this upload. The operator and the owner read these two
