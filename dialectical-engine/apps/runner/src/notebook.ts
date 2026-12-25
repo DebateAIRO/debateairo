@@ -645,7 +645,8 @@ export function notebookWithPointClosed(notebook: Notebook, refs: ReadonlySet<st
  * visitor's notebook says it settles, an item still disputed among it, and what that notebook has there beside it is added, once each: what is left open, the
  * objections set aside or sent to another path, and the examples, by their page alone, for the text of one is in a pack of the visitor's own dig, which
  * nobody else's dig reads. What two paths then settle differently is looked for again (`conflictsAgain`). Nothing else of the visitor's is taken, and
- * nothing of the path is taken away when the visitor's notebook says nothing it settled. Read for the owner's own next dig, never stored.
+ * nothing of the path is taken away when the visitor's notebook says nothing it settled. Read for the owner's own next dig, and stored only inside the
+ * version that dig then writes.
  *
  * An open point the visitor's dig closed is closed here too. Their notebook says it as argued, in the page's words (`notebookWithPointClosed`: nothing else
  * makes a gap or a disputed item argued there); `listed`, the open points of the owner's own answer, says which entry of this notebook stood behind those words.
