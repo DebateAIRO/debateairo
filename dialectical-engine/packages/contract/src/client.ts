@@ -1428,7 +1428,7 @@ export function createContractClient(
     readOwnPublicDebate: (publicationRef: string) => request(`/v1/account/own-public-debates/${encodeURIComponent(publicationRef)}`, OwnPublicDebateSchema),
     readPrivateCopyOffer: () => request("/v1/account/private-copy-offer", PrivateCopyOfferSchema),
     readPrivateCopy: (publicationRef: string) => request(`/v1/account/private-copies/${encodeURIComponent(publicationRef)}`, PrivateCopyPageSchema),
-    readPrivateCopyDebate: (publicationRef: string) => request(`/v1/account/private-copies/${encodeURIComponent(publicationRef)}/debate`, PrivateCopyDebateSchema),
+    readPrivateCopyDebate: (publicationRef: string) => request(`/v1/account/private-copies/${encodeURIComponent(publicationRef)}/debate?${READS_OPEN_POINTS_QUERY}=1`, PrivateCopyDebateSchema),
     deletePrivateCopy: (publicationRef: string, stepUpGrant: string) => requestJson<PrivateCopyDeleteAnswer>(
       root.href, fetchImplementation, `/v1/account/private-copies/${encodeURIComponent(publicationRef)}`, PrivateCopyDeleteAnswerSchema,
       { method: "DELETE", body: JSON.stringify(PrivateCopyDeleteRequestSchema.parse({ step_up_grant: stepUpGrant })) }, auth, undefined,

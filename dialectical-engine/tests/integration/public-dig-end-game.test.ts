@@ -37,13 +37,13 @@ import { collectSnapshot } from "../../apps/api/src/data-export/snapshot.js";
 import { PostgresAskApplication, contributionStateOf } from "../../apps/api/src/index.js";
 import { sweepPublicReviewPurge } from "../../apps/api/src/public-flag.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
-import { joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyPortsOf } from "../../apps/api/src/private-copy.js";
-import { admitPublicDig, joinPublicDigAtStart, ownDigStandingOf, ownerPublicChangesOf, publicPageSweepMemory, sweepPublicPage, withoutOpenPlaces, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
+import { joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyPortsOf, privateCopyRetry } from "../../apps/api/src/private-copy.js";
+import { admitPublicDig, joinPublicDigAtStart, ownDigStandingOf, ownerPublicChangesOf, publicEndGameOf, publicPageSweepMemory, sweepPublicPage, withoutOpenPlaces, type PublicDigAdmission } from "../../apps/api/src/public-tree.js";
 import type { PublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
 import { extractCheckedText } from "../../apps/api/src/publication-check/material.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
 import { canonicalPublicReviewBinding, groundFieldsOf } from "../../apps/api/src/staff/public-review.js";
-import { advanceHeldDig, openHeldMaterial } from "../../apps/runner/src/held-copy-dig.js";
+import { advanceHeldDig, openHeldMaterial, sweepHeldCopies } from "../../apps/runner/src/held-copy-dig.js";
 import { publicDigWish } from "../../apps/runner/src/public-dig-wish.js";
 import { answerRoleOfRun } from "../../apps/runner/src/result-debate.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
@@ -4224,9 +4224,12 @@ describe("a dig on a person's private copy writes the copy's whole answer again"
   const ports = () => privateCopyPortsOf({ offered: true, pool: request, systemTarget: api, readPublicDebate: (ref) => application().readPublicDebate(ref), readPublicDebateAsOf: (ref, asOf, added) => application().readPublicDebateAsOf(ref, asOf, added),
     readPublicPageForDig: (ref, view) => application().readPublicPageForDig(ref, view), isUnderReview: (ref) => application().isUnderReview(ref) });
   /** A dig kept private, as the asks route starts one, then settled; what its AIs read. */
-  async function copyDig(who: StoryEncryptedOwner, debate: Debate, by: World, place: Readonly<{ card?: string; copyOfTheReleaseBefore?: boolean; marked?: true; under?: Readonly<{ run: string; position: string }> }> = {}): Promise<Readonly<{ run: string; material: PublicMaterial }>> {
+  async function copyDig(who: StoryEncryptedOwner, debate: Debate, by: World, place: Readonly<{ card?: string; copyOfTheReleaseBefore?: boolean; marked?: true; under?: Readonly<{ run: string; position: string }>;
+    /** The words of an open point, dug by the place the person's page of the copy gives it (before there is one: the public page), through the real admission (Task 31g). */ point?: string }> = {}): Promise<Readonly<{ run: string; material: PublicMaterial }>> {
     const run = randomUUID();
-    const positionRef = place.under?.position ?? (place.card === undefined ? debate.position : publicAddedPathRefOf(place.card)!);
+    const dug = place.point === undefined ? null : await pointAdmitted(who, debate, place.point);
+    const card = dug !== null ? dug.card : place.card === undefined ? undefined : { place: place.card, text: CARD_TEXT };
+    const positionRef = dug?.positionRef ?? place.under?.position ?? (place.card === undefined ? debate.position : publicAddedPathRefOf(place.card)!);
     await asOwner(who, async () => {
       const reserved = await ports().copies.reserveDig({ ownerRef: who.ownerRef, publicationRef: debate.ref, parentRunId: place.under?.run ?? debate.root, parentRef: null, positionRef, runId: run });
       expect(reserved.outcome).toBe("RESERVED");
@@ -4239,17 +4242,30 @@ describe("a dig on a person's private copy writes the copy's whole answer again"
         return read === null ? null : { ...read, endGameBase: null };
       } };
       expect(await joinPrivateCopyAtStart(place.copyOfTheReleaseBefore === true ? before : ports(), { ownerRef: who.ownerRef, childRunId: run, publicationRef: debate.ref, reservationId: reserved.reservationId!, picks: [], kept: [], nothingTyped: false, now: new Date(),
-        ...(place.card === undefined ? {} : { card: { place: place.card, text: CARD_TEXT } }), log: (line) => { throw new Error(line); } })).toMatchObject({ outcome: "JOINED" });
+        ...(card === undefined ? {} : { card }), ...(dug?.openPoint === undefined ? {} : { openPoint: dug.openPoint }), log: (line) => { throw new Error(line); } })).toMatchObject({ outcome: "JOINED" });
     });
     const material = (await openHeldMaterial(runner, run))! as PublicMaterial;
     await settled(run, by, place.copyOfTheReleaseBefore === true ? {} : undefined);
     return { run, material };
   }
-  const copyOf = async (who: StoryEncryptedOwner, debate: Debate): Promise<PublicDebate> => {
+  /** The copy's page as its person opens it; null: there is no copy yet. */
+  const copyShown = async (who: StoryEncryptedOwner, debate: Debate): Promise<PublicDebate | null> => {
     const read = await asOwner(who, () => privateCopyDebateOf(ports(), who.ownerRef, debate.ref));
-    if (read === null || read.kind !== "DEBATE") throw new Error("the copy does not read");
+    if (read.kind === "NOT_FOUND") return null;
+    if (read.kind !== "DEBATE") throw new Error("the copy does not read");
     return read.debate;
   };
+  // Without where a dig on each open point starts (Task 31g): only the copy's read says it, and no text of the copy is in it.
+  const copyOf = async (who: StoryEncryptedOwner, debate: Debate): Promise<PublicDebate> => withoutOpenPlaces((await copyShown(who, debate))!);
+  const openOf = (shown: PublicDebate | null): EndGame["open"] => (shown?.end_game as EndGame | undefined)?.open ?? [];
+  async function pointAdmitted(who: StoryEncryptedOwner, debate: Debate, text: string): Promise<Extract<PublicDigAdmission, { kind: "ADMIT" }>> {
+    const [copy, shown] = [await copyShown(who, debate), await application().readPublicDebate(debate.ref)];
+    const item = openOf(copy ?? shown).find((one) => one.text === text)!;
+    const admission = await admitPublicDig({ parent: { public_ref: debate.ref, places: [item.dig_place!], mode: "quick", keep_private: true }, free: false }, { readPublicDebate: async () => shown,
+      tree: new PostgresPublicTreeRepository(api), pageOpenPoints: true, readCopy: async () => copy });
+    if (admission.kind !== "ADMIT") throw new Error(`not admitted: ${JSON.stringify(admission)}`);
+    return admission;
+  }
   const answerOf = async (run: string) => (await rowsOf<{ update_id: string; outcome: string; failure_code: string | null }>("SELECT update_id,outcome,failure_code FROM held_copy.answer WHERE run_id=$1 ORDER BY answer_seq", [run]));
 
   it("the version and its parts stand under the dig's own run; the copy's page shows it; the next dig on the copy goes on from it; the public page is as it was", async () => {
@@ -4281,6 +4297,100 @@ describe("a dig on a person's private copy writes the copy's whole answer again"
     expect(await versionsOf(debate)).toEqual([]);
     expect(await partsOf(debate.root)).toEqual(["endgame:first", "notebook:first"]);
     expect(JSON.stringify([first.material, second.material, by.sent, next.sent, shown])).not.toContain(PRIVATE_POINT);
+  }, 600_000);
+
+  const SALT = "Nobody checked the salt.";
+  /** The open points of the copy's answer after a dig that settled one of them. */
+  let afterItsDig: Readonly<{ dug: string; open: readonly string[] }> | null = null;
+  it("an open point (Task 31g): of the page's answer, then of the copy's own, each to its end on the copy, under the name the server makes; no public check runs and the public page, its pieces and its report stay as they were", async () => {
+    const [debate, bo] = [await published(), await account()];
+    await reportOn(debate);
+    const before = JSON.stringify(await application().readPublicDebate(debate.ref));
+    const by = world({ title: "My own loaf", wouldChange: "A second loaf rested longer." });
+    const first = await copyDig(bo, debate, by, { point: SALT });
+    expect(first.material.card).toEqual({ place: publicOpenPointPlaceOf(SALT), text: SALT });
+    expect((await answerOf(first.run)).map((row) => row.outcome)).toEqual(["READY"]);
+    // The copy's answer is a version of its own now, and so are its points and their places.
+    const shown = (await copyShown(bo, debate))!;
+    const [version] = await answerOf(first.run);
+    const mine = openOf(shown).findIndex((item) => item.text.startsWith("Rest it as long as it needs"));
+    expect(openOf(shown)[mine]!.dig_place).toBe(`eg:${version!.update_id}:${String(mine)}`);
+    expect(shown.contributions!.map((one) => one.position_ref)).toEqual([publicAddedPathRefOf(publicOpenPointPlaceOf(SALT))]);
+    const text = openOf(shown)[mine]!.text;
+    const next = world({ title: "My second loaf", wouldChange: "A second loaf rested longer." });
+    const second = await copyDig(bo, debate, next, { point: text });
+    // What the dig starts from is that answer, its places in the notebook beside it, for the runner alone.
+    expect(publicEndGameOf(second.material.end_game_base!.end_game as EndGame)).toEqual(withoutOpenPlaces(shown).end_game);
+    expect([second.material.card?.text, second.material.open_point?.text].filter((one) => one !== undefined)).toEqual([text]);
+    expect((await answerOf(second.run)).map((row) => row.outcome)).toEqual(["READY"]);
+    const after = (await copyShown(bo, debate))!;
+    expect(after.end_game).toMatchObject({ title: "My second loaf" });
+    afterItsDig = { dug: text, open: openOf(after).map((item) => item.text) };
+    await sweeps(next);
+    expect([...by.sent, ...next.sent].map(contractOf)).not.toContain("public.dig-check.v1");
+    expect(JSON.stringify(await application().readPublicDebate(debate.ref))).toBe(before);
+    expect([await versionsOf(debate), await partsOf(debate.root)]).toEqual([[], ["endgame:first", "notebook:first"]]);
+    expect(await rowsOf("SELECT 1 FROM identity.public_contribution WHERE dig_run_id=ANY($1::uuid[])", [[first.run, second.run]])).toEqual([]);
+    expect(JSON.stringify([first.material, second.material, by.sent, next.sent, after])).not.toContain(PRIVATE_POINT);
+  }, 600_000);
+
+  // Waits for Task 36, which closes the point a dig settled: take `.fails` off when the two are joined.
+  it.fails("and the copy's answer lists the point it settled no more (waits for Task 36)", () => {
+    // The case above did not get that far: then this one, which must fail, says so by passing.
+    if (afterItsDig === null) return;
+    expect(afterItsDig.open).not.toContain(afterItsDig.dug);
+  });
+
+  const againOf = (who: StoryEncryptedOwner, debate: Debate, run: string) => asOwner(who, () => privateCopyRetry(ports(), { ownerRef: who.ownerRef, publicationRef: debate.ref, runId: run, now: new Date() }));
+  const endsOf = (run: string) => rowsOf<{ outcome: string; failure_code: string | null }>("SELECT outcome, failure_code FROM held_copy.dig_end WHERE run_id=$1 ORDER BY round", [run]);
+
+  it.each([["is closed", undefined], ["is gone and another is listed", "A second loaf rested longer."]] as const)("a dig on an open point that stopped is continued on the copy after that point %s on the public page: on the words it was started on, what was paid is not bought again, and nothing the page took since is in it", async (_what, wouldChange) => {
+    const [debate, bo] = [await published(), await account()];
+    const by = world({ title: "Never written", checkOwn: false });
+    const { run, material } = await copyDig(bo, debate, by, { point: SALT });
+    // Its checker cannot answer, and the try is given up.
+    await advanceHeldDig({ ...by.composed.publicTree, giveUpMs: 0 }, run);
+    expect((await endsOf(run)).map((end) => end.outcome)).toEqual(["UNWRITTEN"]);
+    await visitorDig(debate, world({ title: "The page moved on", ...(wouldChange === undefined ? {} : { wouldChange }) }));
+    expect(openOf(await page(debate)).map((item) => item.text)).not.toContain(SALT);
+    expect(openOf(await page(debate)).length > 0).toBe(wouldChange !== undefined);
+    expect(await againOf(bo, debate, run)).toEqual({ state: "REOPENED" });
+    const later = world({ title: "Mine, continued" });
+    expect(await advanceHeldDig(later.composed.publicTree, run)).toBe("FINISHED");
+    expect((await endsOf(run)).at(-1)).toEqual({ outcome: "WRITTEN", failure_code: null });
+    expect((await openHeldMaterial(runner, run))!.card).toEqual(material.card);
+    // Its own rewrite was written and paid for in the first try: only its check is asked again.
+    expect([by.sent, later.sent].map((sent) => sent.filter((packet) => contractOf(packet) === TEXT_WRITE).length)).toEqual([1, 0]);
+    expect((await copyOf(bo, debate)).end_game).toMatchObject({ title: "Mine, continued" });
+    expect(JSON.stringify([later.sent, await copyOf(bo, debate)])).not.toContain("The page moved on");
+  }, 600_000);
+
+  it("the team takes the point's words off the public page while the dig on it runs on the copy: no new turn is given them and the copy shows them nowhere; the dig, continued, ends with its own reason", async () => {
+    const [debate, bo] = [await published(), await account()];
+    let taken: number | null = null;
+    const by: World = world({ title: "Never written", meanwhile: async (contract) => {
+      if (taken !== null || contract !== TEXT_WRITE) return;
+      taken = by.sent.length;
+      await reviewed(debate, "CORRECT", { kind: "SNAPSHOT", id: debate.ref, pointer: "/answer/summary_segments/1/text", text: "Corrected words" });
+    } });
+    const { run } = await copyDig(bo, debate, by, { point: SALT });
+    expect(taken).not.toBeNull();
+    // As for every dig of a copy, on a card or a path too: a review is asked about before a turn, not inside one. So the check of the text that
+    // was being written when the words went still reads them, once; that text is never kept, and no other call has them.
+    const holding = () => by.sent.slice(taken!).filter((packet) => JSON.stringify(packet).includes(SALT)).map(contractOf);
+    expect(holding()).toEqual([OWN_CHECK]);
+    expect(JSON.stringify(await page(debate))).not.toContain(SALT);
+    await sweepHeldCopies({ ...by.composed.publicTree, staleMs: 0 });
+    expect(await endsOf(run)).toEqual([{ outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_REVIEWED" }]);
+    expect(await againOf(bo, debate, run)).toEqual({ state: "REOPENED" });
+    const fresh = (await openHeldMaterial(runner, run))!;
+    expect(fresh).not.toHaveProperty("card");
+    expect(await advanceHeldDig(by.composed.publicTree, run)).toBe("ENDED_UNWRITTEN");
+    expect((await endsOf(run)).at(-1)).toEqual({ outcome: "UNWRITTEN", failure_code: "HELD_COPY_CARD_UNREAD" });
+    expect(holding()).toEqual([OWN_CHECK]);
+    expect(JSON.stringify(fresh)).not.toContain(SALT);
+    expect(JSON.stringify(await copyOf(bo, debate))).not.toContain(SALT);
+    expect(JSON.stringify(await page(debate))).not.toContain(SALT);
   }, 600_000);
 
   it("a marked dig on the copy keeps every settled item: the first from the page's notebook, the next from the copy's own; nothing of it reaches the public page or a visitor's dig", async () => {

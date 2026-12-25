@@ -23,7 +23,7 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, endGameSceneInvestigation, openPointCardOf, openPointOfAnswer, publicPageWithPlaces, publicPointAnswer, UNCHECKED_MODES, uncheckedBody, type UncheckedMode,
+  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, endGameSceneInvestigation, openPointCardOf, openPointOfAnswer, publicPageWithPlaces, publicPointAnswer, UNCHECKED_MODES, uncheckedBody, withoutPlaces, type UncheckedMode,
   SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus
 } from "./seed.js";
 import {
@@ -2800,10 +2800,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = method === "DELETE" ? await readJsonBody(req).catch(() => null) : null;
     const answer = privateCopyMock.route(method, parts.slice(2), body, (token, target) => takeGrant(token, "DELETE_PRIVATE_DEBATE", target));
     // `onecompany=ALL`: the copy's debate read says one company too, as the public read does.
-    const copyDebate = answer !== null && answer.status === 200 && parts[2] === "private-copies" && parts[4] === "debate"
-      && (everyDebateOneCompany() || mixedMode === "REVERSE")
-      ? { ...(answer.body as { debate: object }), debate: { ...(answer.body as { debate: object }).debate,
-        ...(everyDebateOneCompany() ? { one_company: true } : {}), ...mixedPagePart((answer.body as { debate: object }).debate) } } : null;
+    const copyRead = answer !== null && answer.status === 200 && parts[2] === "private-copies" && parts[4] === "debate" ? answer.body as { debate: Record<string, unknown> } : null;
+    // Where a dig on an open point of the copy starts, only for a page that says it knows such points, as the API does.
+    const copyShown = copyRead === null || url.searchParams.get(C.READS_OPEN_POINTS_QUERY) === "1" ? copyRead?.debate : withoutPlaces(copyRead.debate);
+    const copyDebate = copyRead === null ? null : { ...copyRead, debate: { ...copyShown,
+      ...(everyDebateOneCompany() ? { one_company: true } : {}), ...(everyDebateOneCompany() || mixedMode === "REVERSE" ? mixedPagePart(copyRead.debate) : {}) } };
     if (answer !== null) return sendJson(req, res, answer.status, copyDebate ?? answer.body, answer.schema === undefined ? undefined : C[answer.schema]);
   }
   // Whether a public page is the mock's person's own: with `/__mock/set?publicstate=PUBLISHED` (and `publicpage` FIRST, the default) the first
@@ -2972,7 +2973,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       if (stale !== null) return sendJson(req, res, stale.status, stale.body);
       // An open point of a public page is refused as its dig would be; one that can start is briefed as a disputed point.
       const shown = "public_ref" in briefed.data ? publicDebates.get(briefed.data.public_ref) : undefined;
-      const point = shown === undefined || !("public_ref" in briefed.data) ? undefined
+      // One kept private counts the copy's own list, which `briefOf` has asked above.
+      const point = shown === undefined || !("public_ref" in briefed.data) || "keep_private" in briefed.data ? undefined
         : publicPointAnswer(mockReviewed(shown), { places: [briefed.data.place], dig_ref: briefed.data.dig_ref }, heldPublicCards(shown));
       if (point !== undefined && "error" in point) return sendJson(req, res, point.status, { error: point.error, message: point.error });
     }

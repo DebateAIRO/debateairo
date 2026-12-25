@@ -1004,6 +1004,8 @@ export async function notFoundCause(parent: Pick<PublicDigParent, "public_ref" |
  * An open point of the answer ("eg:<version>:<index>", Ruling 103) comes alone. From the public page, anybody's, the place counts the page's own
  * list (`pageOpenPoints`, `publicOpenPointAt`); from the owner's own map it counts theirs (`readOwnOpenPoint`), and the page must show a point of
  * those very words. It lands on its path, which the page must show too. Its place stays as it was sent.
+ * Kept on the person's private copy (`readCopy`), a place the page has no point at counts the copy's own list: the version in it says whose list
+ * it is. The point's words and its path are then the copy's, and nobody else digs there, so no card of the page is asked for.
  * One of no path is dug as a card is, one dig at a time, and adds a path named after its words (`publicOpenPointPlaceOf`, made here and taken
  * from nobody); once that path is on the page, any later dig on the point lands on it.
  */
@@ -1017,6 +1019,8 @@ export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; 
   readOwnOpenPoint?: (place: EndGamePlace) => Promise<OpenPoint | null>;
   /** A dig from the public page: such a place counts the page's own open points, and nobody's own list is asked. With neither, every one is gone. */
   pageOpenPoints?: true;
+  /** A dig from the public page that is kept private: the person's private copy as its own page reads it; null when there is none to dig on. */
+  readCopy?: () => Promise<PublicDebate | null>;
   /** Whether the page is hidden while the team reviews it; absent, a page that is not there is refused with no cause. */
   isUnderReview?: (publicationRef: string) => Promise<boolean>;
 }>): Promise<PublicDigAdmission> {
@@ -1035,15 +1039,19 @@ export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; 
   if (namesOpenPoint(shape)) {
     if (shape.picks !== undefined || shape.places.length !== 1) return Object.freeze({ kind: "MALFORMED", reason: "PICKS_NOT_ON_ONE_PATH" });
     const place = parent.dig_ref === undefined ? parseEndGamePlace(shape.places[0]!) : null;
-    const point = place === null ? null : ports.pageOpenPoints === true ? publicOpenPointAt(debate, place) : await ports.readOwnOpenPoint?.(place) ?? null;
-    const text = point === null ? null : publicOpenPointOf(debate, { text: point.text });
+    const onPage = place === null ? null : ports.pageOpenPoints === true ? publicOpenPointAt(debate, place) : await ports.readOwnOpenPoint?.(place) ?? null;
+    const copy = place === null || onPage !== null ? null : await ports.readCopy?.() ?? null;
+    const point = copy === null ? onPage : publicOpenPointAt(copy, place!);
+    const text = point === null ? null : publicOpenPointOf(copy ?? debate, { text: point.text });
     const gone = Object.freeze({ kind: "MALFORMED" as const, reason: "OPEN_POINT_GONE" as const });
     if (point === null || text === null || !fitsPublicMaterialText(text)) return gone;
-    const shows = (ref: string): boolean => (index ?? []).some((path) => path.pathId === ref);
+    const paths = copy === null ? index : publicPathIndexOf(copy, null);
+    const shows = (ref: string): boolean => (paths ?? []).some((path) => path.pathId === ref);
     if (point.pathId !== null) return shows(point.pathId) ? admitted(point.pathId, undefined, { text, path_id: point.pathId }) : gone;
     const pointPlace = publicOpenPointPlaceOf(text);
     const pointRef = publicAddedPathRefOf(pointPlace)!;
     if (shows(pointRef)) return admitted(pointRef);
+    if (copy !== null) return admitted(pointRef, { place: pointPlace, text });
     const states = await ports.tree.readCards(parent.public_ref);
     if (states === null) return notFoundCause(parent, ports);
     const taken = states.taken.get(pointRef);

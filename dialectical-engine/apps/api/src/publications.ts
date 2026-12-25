@@ -1501,9 +1501,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
         const at = Date.parse(view.asOf.at);
         return mergedPublicPage(snapshot, { updates: updates.filter((update) => update.update_seq <= view.asOf.seq),
           reports: reports.filter((report) => Date.parse(report.recorded_at) <= at), overlay, reportOutcomes, joinedCards, added: view.added,
-          open: (envelope) => opener.decrypt(envelope), ...answer });
+          open: (envelope) => opener.decrypt(envelope), ...answer, openPlaces: true });
       }
-      // The page as it is now says where a dig on each open point starts; a row of the list says nothing of it.
+      // The page as it is now, and a person's private copy above, say where a dig on each open point starts; a row of the list says nothing of it.
       return mergedPublicPage(snapshot, { updates, reports, overlay, reportOutcomes, joinedCards, open: (envelope) => opener.decrypt(envelope), ...answer,
         ...(listRow ? {} : { openPlaces: true }) });
     } catch (error) {

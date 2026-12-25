@@ -18,7 +18,7 @@ import { CHECKED_TEXT_PATHS, extractCheckedText, packJudgeCalls } from "../../ap
 import {
   checkedAnswerSnapshot, checkedPathSnapshot, correctedPiece, mergedPublicDebate, mergedPublicPage, pathCopyOf, publicAnswerCopyOf, publicDebateOfStoredCopy, publicEndGameOf,
   publicMaterialOf, publicPageCorrected, withoutOpenPlaces,
-  storedPublicCopyOf, textPiecesOf, versionPieceFrom, type PublicReviewOverlay
+  storedPublicCopyOf, textPiecesOf, versionPieceFrom, type AddedPageUpdate, type PublicReviewOverlay
 } from "../../apps/api/src/public-tree.js";
 import {
   buildPublicDebate, buildPublicDebateBody, publicCopyDigestOf, PostgresPublicationApplication, PublicDebateUnavailableError, type PublicEndGameReader, type PublicPageReader
@@ -1323,7 +1323,7 @@ describe("the public read merges the pieces in, and serves the page without them
     expect(runHasEndGame).not.toHaveBeenCalled();
   });
 
-  it("a reader's page and a dig's read of it give each open point its place; the page as it was at a private copy's moment does not", async () => {
+  it("a reader's page and a dig's read of it give each open point its place, and so does a person's private copy, by its own version (Task 31g); what a dig starts from holds none", async () => {
     const application = await readHarness(rows(ALL));
     const places = (page: PublicDebate | null | undefined) => (page!.end_game as EndGame).open.map((item) => item.dig_place);
     const expected = ["eg:first:0", "eg:first:1", "eg:first:2", undefined];
@@ -1331,7 +1331,13 @@ describe("the public read merges the pieces in, and serves the page without them
     const forDig = await application.readPublicPageForDig(PUBLICATION);
     expect(places(forDig?.debate)).toEqual(expected);
     expect(JSON.stringify(forDig?.endGameBase)).not.toMatch(/dig_place|dig_lands_on/u);
-    expect(JSON.stringify(await application.readPublicDebateAsOf(PUBLICATION, { at: AT, seq: 0 }, []))).not.toMatch(/dig_place|dig_lands_on/u);
+    expect(places(await application.readPublicDebateAsOf(PUBLICATION, { at: AT, seq: 0 }, []))).toEqual(expected);
+    const mine = "0f0f0f0f-0000-4000-8000-00000000000a";
+    const row: AddedPageUpdate = { update: { update_seq: 1, update_id: mine, kind: "MAIN_ANSWER", position_ref: null, recorded_at: AT, contributed_at: null, contributor: null },
+      value: { ...answerCopy(), segments: endGamePlainTexts(LATER) }, piece: PublicEndGamePieceSchema.parse(pieceOf(LATER, {})) };
+    for (const read of [await application.readPublicDebateAsOf(PUBLICATION, { at: AT, seq: 0 }, [row]), (await application.readPublicPageForDig(PUBLICATION, { asOf: { at: AT, seq: 0 }, added: [row] }))?.debate]) {
+      expect(places(read)).toEqual(LATER.open.map((item, index) => (item.mark === "SETTLED_LEFT_OUT" ? undefined : `eg:${mine}:${String(index)}`)));
+    }
   });
 
   it("a newer main answer under its own public reference; the one-company fact keeps its own rule beside it", async () => {
