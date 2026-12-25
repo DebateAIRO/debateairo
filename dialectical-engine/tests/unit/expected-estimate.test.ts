@@ -343,8 +343,52 @@ describe("plannedCallsOfPathDebate", () => {
     expect(plannedCallsOfPathDebate(thing(3)).filter((call) => call.kind.startsWith("RESULT"))).toEqual([]);
     expect(Object.keys(EXPECTED_PLAN_FAMILIES).filter((family) => family.includes("RESULT"))).toEqual([]);
     expect(EXPECTED_PLAN_FAMILIES["ENDGAME:ATTACK"]).toEqual({ counted: "ENDGAME:ATTACK" });
-    // The two calls on what the debate left open are named and not priced yet.
-    for (const family of ["LEFTOVER:ATTACK", "LEFTOVER:REPLY"]) expect(EXPECTED_PLAN_FAMILIES[family]).toHaveProperty("leftOut");
+    // The two calls on what the debate left open are counted where rounds are held for them (Task 35a).
+    for (const family of ["LEFTOVER:ATTACK", "LEFTOVER:REPLY"]) expect(EXPECTED_PLAN_FAMILIES[family]).toEqual({ counted: family });
+  });
+
+  // The end game, stage 2, Task 35a: a first debate that writes an answer holds half of its extra rounds; their calls leave the plan.
+  describe("the extra rounds held for what is left open", () => {
+    const extra = (rounds: number, points: number, over: Partial<PlannedDebate> = {}): PlannedDebate => ({ ...debate(3), ...over, depth: 2,
+      shape: { ...shape(3), graders: 2, scrutiny: rounds === 0 ? "standard" : "deep", scrutinyRoundsPerPoint: rounds, scrutinyPointsPerDebate: points } });
+    const asks = (one: PlannedDebate, over: Partial<PlannedDebate> = {}): PlannedDebate => ({ ...one, endGame: { attackers: 2, attackerModels: ["ai-two"] }, ...over });
+    const countsOf = (one: PlannedDebate) => ["JUDGE:points", "PANEL", "JUDGE:review", "LEFTOVER:ATTACK", "LEFTOVER:REPLY"].map((kind) => answerCalls(one, kind));
+
+    it("half of the rounds, rounded up, leaves the points, the scores and the reviews; as many leftovers are planned, an attack and a reply each", () => {
+      for (const [rounds, points, held] of [[2, 6, 6], [3, 15, 30], [1, 6, 6]] as const) {
+        const [pointCalls, scores, reviews] = countsOf(extra(rounds, points));
+        expect(countsOf(asks(extra(rounds, points))), `${String(rounds)} rounds`).toEqual([pointCalls! - 2 * held, scores! - 2 * held * 2, reviews! - 2 * held, held, held]);
+      }
+    });
+
+    it("a quick look, a judgement, a dig, and a debate that argues every round: no call leaves and no leftover is planned", () => {
+      expect(countsOf(asks(extra(0, 0)))).toEqual(countsOf(extra(0, 0)));
+      expect(countsOf(asks(extra(2, 6), { arguesEveryRound: true }))).toEqual(countsOf(extra(2, 6)));
+      for (const one of [extra(0, 0), extra(2, 6), extra(2, 6, { origin: "DIG", endGameUpdate: true, digEndGame: true })]) expect(countsOf(one).slice(3)).toEqual([0, 0]);
+    });
+
+    it("a leftover's two calls are priced as a point until they have their own, and are not the end game's own calls, which a measured figure adds", () => {
+      const own = plannedCallsOfPathDebate(asks(extra(2, 6))).filter((call) => call.kind.startsWith("LEFTOVER:"));
+      expect(own).toEqual([{ kind: "LEFTOVER:ATTACK", calls: 6, models: PANEL }, { kind: "LEFTOVER:REPLY", calls: 6, models: PANEL }]);
+      const table = callCostTableOf(CALLS);
+      for (const kind of ["LEFTOVER:ATTACK", "LEFTOVER:REPLY"]) expect(table.perCall(kind, PANEL)?.medianMicros).toBe(table.perCall("JUDGE:points", PANEL)!.medianMicros);
+    });
+
+    it("the figure never rises for it: with calls to price it by, with none at all, and measured, where it stays", () => {
+      const measured = [11_000, 22_000, 33_000, 44_000, 55_000];
+      for (const [rounds, points] of [[2, 6], [3, 15], [1, 6]] as const) {
+        const [held, whole] = [asks(extra(rounds, points)), asks(extra(rounds, points), { arguesEveryRound: true })].map(plannedCallsOfPathDebate);
+        for (const [charges, samples] of [[CALLS, []], [[], []], [CALLS, measured], [[], measured]] as const) {
+          const of = (plan: readonly PlannedCall[]) => expectedFigureOf({ samples, plan, table: callCostTableOf(charges), maximumMicros: MAX, fallbackTypicalMicros: 90_000 });
+          const [now, before] = [of(held!), of(whole!)];
+          const name = `${String(rounds)} rounds, ${String(charges.length)} calls, ${String(samples.length)} runs`;
+          expect(now.basis, name).toBe(before.basis);
+          for (const member of ["lowMicros", "typicalMicros", "highMicros"] as const) expect(now[member], `${name} ${member}`).toBeLessThanOrEqual(before[member]);
+          if (charges.length > 0 && samples.length === 0) expect(now.highMicros, name).toBeLessThan(before.highMicros);
+          if (charges.length > 0 && samples.length > 0) expect(now, name).toEqual(before);
+        }
+      }
+    });
   });
 });
 

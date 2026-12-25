@@ -431,7 +431,7 @@ describe("what Start holds for an end game: stage 1's amount and the possible se
     : [{ ...PAID_DAY, limitMicros: DAY }, { ...FREE_MONTH, limitMicros: MONTH.plus }];
   const policy = withEndGamePolicy(POLICY_ON);
 
-  type Asked = Readonly<{ plan: "free" | "plus"; depth: number; paths: number; dig?: true }>;
+  type Asked = Readonly<{ plan: "free" | "plus"; depth: number; paths: number; dig?: true; scrutiny?: "deep" | "exhaustive" }>;
   /** The amount Start holds for the ask, and the high share the room read shows before it, in tenths of a percent of the day (Free: the month). */
   async function startOf(asked: Asked): Promise<Readonly<{ held: number; shown: number }>> {
     const held: number[] = [];
@@ -441,7 +441,7 @@ describe("what Start holds for an end game: stage 1's amount and the possible se
         calls: { readCallCharges: async () => CHARGES }, maximumMicros: 50_000_000 }) });
     const room = roomWith({ windows: windowsOf(asked.plan), held, expected: version });
     const settingsClass: RunSettingsClass = { planTier: asked.plan === "free" ? "free" : "premium", compositionBudgetTier: "low", makerCount: PANEL.length,
-      depth: asked.depth, shape: { ...SHAPE, plan: asked.plan, paths: asked.paths } };
+      depth: asked.depth, shape: { ...SHAPE, plan: asked.plan, paths: asked.paths, ...(asked.scrutiny === undefined ? {} : { scrutiny: asked.scrutiny }) } };
     const parent = { parent_run_id: DIG_PARENT, mode: "quick", places: [] };
     const ask: RoomQuestion = { access: ACCESS, settingsClass, expected: asked.dig === true
       ? expectedChoicesOfAsk({}, { depth_params: { depth: asked.depth }, parent } as never, asked.plan, { shape: { paths: asked.paths, pathsSource: "DIG_PICKS" } }, true, 1, true)
@@ -470,5 +470,19 @@ describe("what Start holds for an end game: stage 1's amount and the possible se
     const { held, shown } = await startOf(asked);
     expect(held).toBe(stageOne + sendBacks * SEND_BACK);
     expect([sharePermille(stageOne, asked.plan === "free" ? MONTH.free : DAY), shown]).toEqual([before, after]);
+  });
+
+  // Stage 2, Task 35a: a thorough debate holds half of its extra rounds. `before`: what the same ask held at 41e3d8d810, the release before it.
+  // Every exchange held was a reply and a defence, each scored three times and reviewed once; a leftover in its place is two calls and no more.
+  it.each([
+    ["deep, 3 paths", { plan: "plus", depth: 2, paths: 3, scrutiny: "deep" }, 802_522, 662_468],
+    ["deep, 5 paths", { plan: "plus", depth: 2, paths: 5, scrutiny: "deep" }, 1_080_880, 940_825],
+    ["deep, 7 paths", { plan: "plus", depth: 2, paths: 7, scrutiny: "deep" }, 1_359_237, 1_219_183],
+    ["exhaustive, 3 paths", { plan: "plus", depth: 2, paths: 3, scrutiny: "exhaustive" }, 1_765_396, 1_065_124]
+  ] as const)("a thorough debate, %s: less is held than before its rounds were held back, never more", async (_name, asked, before, now) => {
+    const { held, shown } = await startOf(asked);
+    expect(held).toBe(now);
+    expect(held).toBeLessThan(before);
+    expect(shown).toBeLessThanOrEqual(sharePermille(before, DAY));
   });
 });

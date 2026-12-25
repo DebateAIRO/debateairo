@@ -467,6 +467,48 @@ describe("a question that asks for a thing plans its end game", () => {
   });
 });
 
+/**
+ * The end game, stage 2, Task 35a: a thorough first debate that writes an answer holds half of its extra rounds, so their calls leave the figure,
+ * by the same facts as the run's mark (start-paths-at-ask.ts `heldRoundsAskContractMember`).
+ */
+describe("the end game, stage 2, Task 35a: the plan before Start leaves the held rounds out where the run will be marked", () => {
+  const writes = withEndGamePolicy(debateShapePolicyStartValues());
+  const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
+  const FOUR = ["claude-haiku-5-5", DEEPSEEK, "zai-org/GLM-5.3-Flash", "XiaomiMiMo/MiMo-V2.6-Pro"];
+  type Asked = Readonly<{ thing?: true; quick?: true; free?: true; dig?: true; panel?: readonly string[]; policy?: typeof writes }>;
+  const countsOf = (asked: Asked) => {
+    const settingsClass: RunSettingsClass = asked.free === true ? { ...PLUS_CLASS, planTier: "free", shape: { ...SHAPE, plan: "free", paths: 3 } }
+      : asked.quick === true ? PLUS_CLASS : { ...PLUS_CLASS, depth: 2, shape: { ...SHAPE, scrutiny: "deep", paths: 3 } };
+    const read: RoomQuestion = asked.dig === true
+      ? { access: ACCESS, settingsClass, dig: { parentRunId: DIG_PARENT, mode: "thorough", picks: 3, rootResult: true, paths: { maxPaths: 3, web: null } } }
+      : { access: ACCESS, settingsClass, start: { maxPaths: 5, web: null, ...(asked.thing === true ? { result: true as const } : {}) } };
+    const plan = expectedPlanOf({ question: expectedQuestionOf(read, 3)!, shapePolicy: asked.policy ?? writes, enginePolicy: engineVersionPolicyStartValues(), panelModels: asked.panel ?? FOUR })!;
+    return ["JUDGE:points", "PANEL", "JUDGE:review", "LEFTOVER:ATTACK", "LEFTOVER:REPLY"].map((kind) => plan.filter((call) => call.kind === kind).reduce((sum, call) => sum + call.calls, 0));
+  };
+
+  it("a thorough debate that asks for a thing: 12 points, their scores and their reviews fewer, 6 leftovers in two calls each", () => {
+    const [points, scores, reviews] = countsOf({});
+    expect(countsOf({ thing: true })).toEqual([points! - 12, scores! - 36, reviews! - 12, 6, 6]);
+  });
+
+  it("a judgement, a dig, the owner's switch off, a quick look and Free: every call as before", () => {
+    const whole = countsOf({});
+    expect(whole.slice(3)).toEqual([0, 0]);
+    expect(countsOf({ thing: true, policy: { ...writes, endGame: false } })).toEqual(whole);
+    expect(countsOf({ dig: true }).slice(3)).toEqual([0, 0]);
+    expect(countsOf({ thing: true, quick: true })).toEqual(countsOf({ quick: true }));
+    expect(countsOf({ thing: true, free: true })).toEqual(countsOf({ free: true }));
+  });
+
+  it("one model alone is priced for every round, as it argues them; two models of one company for the rounds they keep", () => {
+    const one = countsOf({ thing: true, panel: [DEEPSEEK] });
+    const two = countsOf({ thing: true, panel: [DEEPSEEK, "deepseek-ai/DeepSeek-V4.1-Flash"] });
+    expect(one.slice(3)).toEqual([0, 0]);
+    expect(countsOf({ thing: true, panel: [DEEPSEEK, DEEPSEEK] })).toEqual(one);
+    expect(two).toEqual([one[0]! - 12, 0, one[2]! - 12, 6, 6]);
+  });
+});
+
 describe("the end game, stage 1, Task 11: a dig of a debate that has an end game plans the whole answer written again", () => {
   const policy = withEndGamePolicy(debateShapePolicyStartValues());
   const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017"];

@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import { crossAccount } from "@debateai/db";
 import { AnswerLengthSchema, DepthModeSchema, ScrutinySchema, type AnswerLength, type DepthMode, type Scrutiny } from "@debateai/contract";
+import { heldScrutinyRoundsOf } from "@debateai/kernel";
 import {
   DEBATE_SHAPE_PLAN_KEYS, debateShapeSiteCountsV2, type CostEstimateStartPolicy, type DebateShapePlanKey, type DebateShapeV2Input,
   type WebSites
@@ -73,9 +74,10 @@ export type ExpectedFigure = Readonly<{
 /**
  * Calls of one kind a debate plans; `models` the AIs the calls are spread over evenly (empty: whichever AI takes that seat). `endGame`
  * (true only): calls the debate makes only because the person asked for a thing, on top of what every debate of its kind makes. `possible`
- * (true only, on an end game's call): it is made only when it is needed, so only the high figure counts it.
+ * (true only, on an end game's call): it is made only when it is needed, so only the high figure counts it. `heldBack`: calls of this kind the
+ * debate paid extra rounds for and holds back (Task 35a), in no figure's price; they count only where a figure is shared out by its number of calls.
  */
-export type PlannedCall = Readonly<{ kind: string; calls: number; models: readonly string[]; endGame?: true; possible?: true }>;
+export type PlannedCall = Readonly<{ kind: string; calls: number; models: readonly string[]; endGame?: true; possible?: true; heldBack?: number }>;
 
 /** One answered call's charge, by its kind (`expectedCallKindOf`) and the AI it was charged under. */
 export type CallCharge = Readonly<{ kind: string; model: string; chargeMicros: number }>;
@@ -206,8 +208,10 @@ function figureOf(values: readonly number[]): Readonly<{ medianMicros: number; l
 /**
  * The kinds of call no debate made before this release, and the kind each is priced as while it has no calls of its own: an attack on
  * the end game reads and answers as an answer check does, and every answered call together, most of them small, would be too low for it.
+ * The two calls on a thing left open stand in the place of a held round's reply and defence, and are priced as those until they have their own.
  */
-const STAND_IN_KINDS: Readonly<Record<string, string>> = Object.freeze({ "ENDGAME:ATTACK": "POST_COMPOSE_R9:EVALUATOR" });
+const STAND_IN_KINDS: Readonly<Record<string, string>> = Object.freeze({ "ENDGAME:ATTACK": "POST_COMPOSE_R9:EVALUATOR",
+  "LEFTOVER:ATTACK": "JUDGE:points", "LEFTOVER:REPLY": "JUDGE:points" });
 
 /**
  * The call table from recent answered calls. A kind on one AI is priced from its own calls once it has MIN_CALLS of them; else the
@@ -309,8 +313,9 @@ export function expectedFigureOf(input: Readonly<{
 
 type RawFigure = Readonly<{ typical: number; low: number; high: number }>;
 
+/** Calls, the ones held back among them: a figure from the start constants, or from debates before the holding, is of a debate that made them. */
 function countOf(calls: readonly PlannedCall[]): number {
-  return calls.reduce((sum, call) => sum + call.calls, 0);
+  return calls.reduce((sum, call) => sum + call.calls + (call.heldBack ?? 0), 0);
 }
 
 /**
@@ -374,6 +379,11 @@ export type PlannedDebate = Readonly<{
    */
   endGame?: Readonly<{ attackers: number; attackerModels: readonly string[] }>;
   /**
+   * Stage 2, Task 35a: a debate with an end game that argues every extra round all the same (true only): one model alone takes part, or it began
+   * without the mark `held_rounds`. Absent, with an end game: half of them, rounded up, are held for what is left open (`heldScrutinyRoundsOf`).
+   */
+  arguesEveryRound?: true;
+  /**
    * A dig of a debate that has an end game (a dig only): the update writes the whole answer again. On a paid plan it may be repaired once and
    * checked once more, on Free repaired once. Absent: the ordinary update.
    */
@@ -398,6 +408,8 @@ export type PlannedDebate = Readonly<{
  *   one repair and one check of the repair, whether or not it is needed; on Free its one possible repair;
  * - with a web part: its planner, every planned search, reader 1's batches, on a dig's Quick look the choice of pages each path reads
  *   whole, the pick and readers 2 and 3;
+ * - a first debate with an end game: half of its extra scrutiny rounds are held (unless `arguesEveryRound`), so their exchanges leave the points,
+ *   the scores and the reviews, and each makes place for one thing left open, argued in two calls (`LEFTOVER:`) that nobody scores or reviews;
  * - an end game (`endGame`), its calls marked so: the main answer's writer and checker above write and check it; a paid plan adds each
  *   attacker once, one repair and one check of the repair, whether or not it is needed; Free adds its one possible repair (a writer, no
  *   check of it), marked `possible`: in the high figure only. On every plan code may send each path's answer so far back to its writer once,
@@ -413,8 +425,9 @@ export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly Planne
   const counts = debateShapeSiteCountsV2(debate.shape, debate.depth);
   const panel = debate.panelModels;
   const plan: PlannedCall[] = [];
-  const add = (kind: string, calls: number, models: readonly string[] = [], endGame = false): void => {
-    if (calls > 0) plan.push(Object.freeze({ kind, calls, models: Object.freeze([...models]), ...(endGame ? { endGame: true as const } : {}) }));
+  const add = (kind: string, calls: number, models: readonly string[] = [], endGame = false, heldBack = 0): void => {
+    if (calls > 0) plan.push(Object.freeze({ kind, calls, models: Object.freeze([...models]), ...(endGame ? { endGame: true as const } : {}),
+      ...(heldBack > 0 ? { heldBack } : {}) }));
   };
   /** Calls the end game may turn out not to need: in the high figure only. */
   const maybe = (kind: string, calls: number): void => {
@@ -422,9 +435,15 @@ export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly Planne
   };
   const paths = debate.shape.paths;
   add("JUDGE:root", counts.positionNodes, panel);
-  add("JUDGE:points", counts.nodes - counts.positionNodes, panel);
-  add("PANEL", counts.nodes * debate.shape.graders, panel);
-  add("JUDGE:review", counts.nodes, panel);
+  // The exchanges of the held rounds, each a place for one leftover: a reply and a defence, their scores and their reviews are not asked for.
+  const places = debate.endGame === undefined || debate.arguesEveryRound === true ? 0
+    : heldScrutinyRoundsOf(debate.shape.scrutinyRoundsPerPoint) * debate.shape.scrutinyPointsPerDebate;
+  const held = 2 * places;
+  add("JUDGE:points", counts.nodes - counts.positionNodes - held, panel, false, held);
+  add("PANEL", (counts.nodes - held) * debate.shape.graders, panel, false, held * debate.shape.graders);
+  add("JUDGE:review", counts.nodes - held, panel, false, held);
+  add("LEFTOVER:ATTACK", places, panel);
+  add("LEFTOVER:REPLY", places, panel);
   // The map's sites: a run's own list (its writers, their merge, its choose), then the gap rounds (debateShapeSiteCountsV2's mapSites).
   const ownList = debate.shape.pathsSource === "RUN_BUILT";
   add("MAP:list", ownList ? debate.shape.runListWriters : 0, panel);
@@ -482,7 +501,6 @@ export type ExpectedPlanTreatment = Readonly<{ counted: string }> | Readonly<{ l
 
 const LATER_ROUND = "a loop's later round or a second try, sent only after the first was refused: left to the high figure";
 const NOT_THE_RUNS = "charged before the run exists or outside it, never the run's own work";
-const HELD_ROUNDS = "argued in place of held scrutiny rounds: priced from the task that holds them back";
 const NO_CALL = "a charge with no call on record: there is no kind of call to price it by";
 
 /**
@@ -521,8 +539,9 @@ export const EXPECTED_PLAN_FAMILIES: Readonly<Record<string, ExpectedPlanTreatme
   // The end game, stage 1: the answer's writer and checker give and check the thing asked for, and its attackers are a family of their
   // own. A dig's update writes and checks it again on the update's own two.
   "ENDGAME:ATTACK": { counted: "ENDGAME:ATTACK" },
-  "LEFTOVER:ATTACK": { leftOut: HELD_ROUNDS },
-  "LEFTOVER:REPLY": { leftOut: HELD_ROUNDS },
+  // Stage 2, Task 35a: what the debate left open, argued in the place of the extra rounds it holds back.
+  "LEFTOVER:ATTACK": { counted: "LEFTOVER:ATTACK" },
+  "LEFTOVER:REPLY": { counted: "LEFTOVER:REPLY" },
   "COMPOSER:SYNTHESIZER": { counted: "COMPOSER:SYNTHESIZER" },
   "POST_COMPOSE_R9:EVALUATOR": { counted: "POST_COMPOSE_R9:EVALUATOR" },
   "REPAIR:STRUCTURE": { leftOut: "a broken reply put back into its form, only after a broken reply: left to the high figure" },
@@ -581,8 +600,8 @@ export const EXPECTED_PLAN_FAMILIES: Readonly<Record<string, ExpectedPlanTreatme
  * when the gates name a kind this list does not.
  */
 export const EXPECTED_GATE_CALLS: Readonly<Record<string, Readonly<{ counted: readonly string[] }> | Readonly<{ leftOut: string }>>> = Object.freeze({
-  DEBATE: { counted: ["JUDGE:root", "JUDGE:points", "PANEL", "JUDGE:review", "MAP:list", "MAP:choose", "MAP:gap-paths", "VERDICT:judge",
-    "VERDICT:investigate"] },
+  DEBATE: { counted: ["JUDGE:root", "JUDGE:points", "PANEL", "JUDGE:review", "LEFTOVER:ATTACK", "LEFTOVER:REPLY", "MAP:list", "MAP:choose", "MAP:gap-paths",
+    "VERDICT:judge", "VERDICT:investigate"] },
   ANSWER_WRITER: { counted: ["COMPOSER:SYNTHESIZER"] },
   ANSWER_CHECKER: { counted: ["POST_COMPOSE_R9:EVALUATOR"] },
   // An end game's attackers (its receipt's `serve_leg.attack_sites`).
