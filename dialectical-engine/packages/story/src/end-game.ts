@@ -6,7 +6,7 @@ import {
 import { TypedDomainError, processTalkIssues, replyProseFieldsAt } from "@debateai/kernel";
 import {
   ANTHROPIC_TOKEN_COUNT, buildFramedPrompt, buildFramedRepairPrompt, decodeModelJson, decodedRepairsOf, parsedWithRepairs, rememberingAcceptedReply,
-  schemaFailureLocator, type CONTENT_FOLLOW_UP_SENTENCES, type ContentClassification, type FramedMaterialField, type FramedPrompt,
+  contentRepairsOf, refusalIssuesOfRefusal, schemaFailureLocator, ProviderContentUnacceptedError, type ContentClassification, type FramedMaterialField, type FramedPrompt,
   type ModelReplyFacts, type PromptContract, type PromptPacket, type ProviderCallRequest, type RejectedProviderContent, type SentPacketCount
 } from "@debateai/providers";
 import { ANSWER_BACKUP_POLICY } from "@debateai/register";
@@ -15,6 +15,9 @@ import {
   type StoryFirstWrite
 } from "./backup.js";
 import { marksIn, withoutEndMarks } from "./end-game-prompts.js";
+import {
+  REF_WORD, findingForPerson, isShownMark, shownToAi, tidyAttack, tidyCheck, tidyWriter, type ReplyRepairs, type ShownToAi, type Tidied
+} from "./end-game-reply.js";
 import { REPORT_REPLY_ISSUES, type OverallAnswerCall } from "./investigation-report.js";
 import { storyFailureCause, storyFailureCode, type StoryCallRecord, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 import type { StoryRoleMaker } from "./writer.js";
@@ -66,11 +69,6 @@ export type EndGameGapKind =
 const L = END_GAME_LIMITS;
 /** The rule every shape below breaks under: the follow-up then says the form was not kept (packages/providers content-follow-up.ts). */
 const FORM_BROKEN = "SCHEMA_FAILED" as const;
-/**
- * A ref the AI was not shown, in any member but `rests_on` (whose own rule names that member): the web step's rule, whose sentence says just
- * that. A ref it was shown, but of the other kind (a line's where an entry is meant), is a value the form does not allow there.
- */
-const UNKNOWN_ID = "WEB_REPLY_UNKNOWN_ID" as const satisfies keyof typeof CONTENT_FOLLOW_UP_SENTENCES;
 const words = (max: number) => wholeText.max(max);
 /** A text or null; a blank text says nothing, so it reads as null. */
 const orNull = <T extends z.ZodType<string>>(text: T) =>
@@ -126,16 +124,15 @@ const findingText = words(L.reasonMaxChars);
 /** At most as many gaps as an answer may have lines: a guard against a runaway, never a number a real check comes near. */
 const GAPS_MAX = L.partsMax * L.linesPerPartMax;
 export const EndGameCheckReplySchema = z.object({
-  gaps: z.array(z.object({ gap: findingText, entry: refOrNull, line: refOrNull, change: findingText }).strict()).max(GAPS_MAX)
+  gaps: z.array(z.object({ gap: findingText, entry: refOrNull, line: refOrNull, change: orNull(findingText) }).strict()).max(GAPS_MAX)
 }).strict();
-/** An attacker found something, and then says why and gives the fix, or it found nothing and all four are null. */
+/** An attacker found something, with why and the fix where it gave them, or it found nothing and all four are null. */
 export const EndGameAttackReplySchema = z.object({ found: orNull(findingText), why: orNull(findingText), fix: orNull(findingText), line: refOrNull }).strict()
   .superRefine((reply, context) => {
-    const nothing = reply.found === null;
-    for (const member of ["why", "fix"] as const) {
-      if ((reply[member] === null) !== nothing) context.addIssue({ code: "custom", path: [member], message: FORM_BROKEN });
+    if (reply.found !== null) return;
+    for (const member of ["why", "fix", "line"] as const) {
+      if (reply[member] !== null) context.addIssue({ code: "custom", path: [member], message: FORM_BROKEN });
     }
-    if (nothing && reply.line !== null) context.addIssue({ code: "custom", path: ["line"], message: FORM_BROKEN });
   });
 
 type WriterReply = z.infer<typeof EndGameWriteReplySchema> & Readonly<{ checking_changed?: string }> & Partial<AnswerUpdateFields>;
@@ -151,9 +148,6 @@ export const END_GAME_PROSE = Object.freeze(["title", "parts.*.heading", "parts.
   "choices.*.choice", "choices.*.why", "entries.*.why", "why_this_version", "stands_against", "what_next", "checking_changed", "gaps.*.gap", "found", "why",
   "moved", "settled", "still_open.text", "still_open.would_settle"] as const);
 
-/** A word shaped like a ref: the dossier's (investigation-report.ts REPORT_REF_WORD), a notebook entry's (N4) or an answer line's (L12). */
-const REF_WORD = /(?<![\p{L}\p{N}])[APGWNL]\d+(?:\.D\d+)?(?![\p{L}\p{N}])/gu;
-
 /**
  * The words shaped like a ref that the material's own texts use (`EndGameMaterial.ordinaryRefWords`), as `reportOrdinaryRefWordsOf` reads
  * them, a notebook entry's and a line's shape included. For JSON fields, where a ref handed out is always a whole string.
@@ -163,6 +157,10 @@ export function endGameOrdinaryRefWordsOf(contents: readonly string[]): Readonly
   return new Set(contents.flatMap((content) => content.replace(own, "").match(REF_WORD) ?? []));
 }
 
+/** Those of them the answer itself is made of; what a dig changed has its own rules (`updateOf`). */
+const WRITER_PROSE = Object.freeze(END_GAME_PROSE.filter((name) => !["gaps.*.gap", "found", "why", "moved", "settled", "still_open.text",
+  "still_open.would_settle"].includes(name)));
+
 /* ----------------------------------------------------------------- the call */
 
 /** The four instructions, handed in: this file asks whatever it is given. */
@@ -171,11 +169,15 @@ export type EndGameStep = "WRITE" | "REPAIR" | "CHECK" | "CHECK_AGAIN";
 /** One thing found wrong with the answer: by code, by the checker, or by an attacker (whose fix is its `change`). */
 export type EndGameFinding = Readonly<{ by: "CODE" | "CHECK" | "ATTACK"; line: string | null; entry: string | null; found: string;
   why: string | null; change: string | null;
+  /** The two texts as a person may read them, where the AI's own hold its marks (L3, N4) or were cut: the writer reads the AI's own. */
+  shown?: Readonly<{ found: string; why: string | null }>;
   /** The line it was on in the answer before its repair, when that line is not found in the repaired one (`line` is then null). */
   wasLine?: string }>;
 /** `shared`: the dossier, wanted, the notebook and the pages, the same bytes on every call; `closing`: the reader and the language, last. */
 export type EndGameMaterial = Readonly<{ shared: readonly FramedMaterialField[]; closing: readonly FramedMaterialField[]; refs: ReadonlySet<string>;
-  questionLine: string; ordinaryRefWords?: ReadonlySet<string> }>;
+  questionLine: string; ordinaryRefWords?: ReadonlySet<string>;
+  /** What a ref stands for, in words: a notebook entry's text, a path's title. Null when nothing tells. */
+  wordsOfRef?: (ref: string) => string | null }>;
 /** What a dig changed: "" and null for a part that says nothing, or that broke a rule and was left out. */
 export type AnswerUpdateFields = Readonly<{ moved: string; settled: string; still_open: { text: string; would_settle: string } | null }>;
 
@@ -267,47 +269,60 @@ type Issue = Readonly<{ code: "custom"; path: readonly (string | number)[]; mess
   /** A size limit as the schema library says it, so the follow-up states it (packages/providers `issueSizeLimit`): `origin` gives the unit. */
   | Readonly<{ code: "too_big"; origin: "string"; maximum: number; inclusive: true; path: readonly string[]; message: string }>;
 const issueAt = (message: string, path: readonly (string | number)[]): Issue => Object.freeze({ code: "custom", path, message });
-/** `said`: the reply as decoded, before the schema read it; null when it was refused. */
-type Read<T> = Readonly<{ classification: ContentClassification; value: T | null; said: unknown }>;
+/**
+ * How one kind of reply is read: `tidy` mends its form in code (./end-game-reply.ts), then the schema reads it, then code's checks
+ * (`issuesOf`), then the question's language (over `spoken`, the texts it is checked on).
+ */
+type ReplyForm<T, M extends Tidied> = Readonly<{ schema: z.ZodType<T>; tidy: (said: unknown, repairs: ReplyRepairs) => M;
+  issuesOf: (value: T, mended: M) => readonly Issue[]; spoken: (value: T) => unknown }>;
+/** `said`: the reply as decoded, before anything was mended; `mended`: what `tidy` made of it. */
+type ReadReply<T, M> = Readonly<{ value: T; said: unknown; mended: M }>;
+type Read<T, M> = Readonly<{ classification: ContentClassification; reply: ReadReply<T, M> | null }>;
 
-/** One reply: its form, then code's checks (`issuesOf`), then the question's language (over `spoken`, the texts it is checked on). */
-function readReply<T>(content: string, reply: ModelReplyFacts | undefined, schema: z.ZodType<T>, issuesOf: (value: T) => readonly unknown[],
-  language: EndGameCall["languageCheck"], spoken: (value: T) => unknown): Read<T> {
+/** A refusal's places as the reply itself has them, where items of a list were left out: the follow-up names and patches those. */
+const inReplyOrder = (issues: readonly unknown[], kept: Tidied["kept"]): readonly unknown[] =>
+  (kept === undefined ? issues : (issues as readonly Readonly<{ path?: readonly PropertyKey[] }>[]).map((issue) => {
+    const at = issue.path?.[0] === kept.member && typeof issue.path[1] === "number" ? kept.at[issue.path[1]] : undefined;
+    return at === undefined ? issue : { ...issue, path: [kept.member, at, ...issue.path!.slice(2)] };
+  }));
+
+function readReply<T, M extends Tidied>(content: string, reply: ModelReplyFacts | undefined, form: ReplyForm<T, M>,
+  language: EndGameCall["languageCheck"]): Read<T, M> {
+  const read = (said: unknown) => {
+    const repairs: ReplyRepairs = new Set();
+    const mended = form.tidy(said, repairs);
+    return { repairs, mended, parsed: form.schema.safeParse(mended.value) };
+  };
   const decoded = decodeModelJson(content, reply, { trailingObjectAccepted: (value) => {
-    const candidate = schema.safeParse(value);
-    return candidate.success && issuesOf(candidate.data).length === 0;
+    const { mended, parsed } = read(value);
+    return parsed.success && form.issuesOf(parsed.data, mended).length === 0;
   } });
-  if (!decoded.ok) return { classification: { parseStatus: "PARSE_FAILED", parseError: decoded.error }, value: null, said: null };
-  const parsed = schema.safeParse(decoded.value);
-  if (!parsed.success) return { classification: { parseStatus: "SCHEMA_FAILED", parseError: parsed.error.message }, value: null, said: null };
-  const own = issuesOf(parsed.data);
-  const issues = own.length === 0 ? language?.(spoken(parsed.data)) ?? [] : own;
-  if (issues.length > 0) return { classification: { parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify(issues) }, value: null, said: null };
-  return { classification: parsedWithRepairs(decodedRepairsOf(decoded)), value: parsed.data, said: decoded.value };
+  if (!decoded.ok) return { classification: { parseStatus: "PARSE_FAILED", parseError: decoded.error }, reply: null };
+  const { repairs, mended, parsed } = read(decoded.value);
+  const refused = (issues: readonly unknown[]): Read<T, M> =>
+    ({ classification: { parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify(inReplyOrder(issues, mended.kept)) }, reply: null });
+  if (!parsed.success) return refused(parsed.error.issues);
+  const own = form.issuesOf(parsed.data, mended);
+  const issues = own.length === 0 ? language?.(form.spoken(parsed.data)) ?? [] : own;
+  if (issues.length > 0) return refused(issues);
+  return { classification: parsedWithRepairs([...decodedRepairsOf(decoded), ...repairs]), reply: { value: parsed.data, said: decoded.value, mended } };
 }
 
-/** The refs of the lines of the answer an AI was shown: L1, L2, … over all parts. */
-const lineRefsOf = (draft: EndGameDraft): ReadonlySet<string> =>
-  new Set(draft.parts.flatMap((part) => part.lines).map((_line, at) => `L${String(at + 1)}`));
-
-/** A text a person may read that names a ref the AI was given, then one that tells how the answer was made. */
-function proseIssues(value: unknown, material: EndGameMaterial, lineRefs: ReadonlySet<string>): readonly Issue[] {
-  const names = (text: string): boolean => (text.match(REF_WORD) ?? [])
-    .some((word) => (material.refs.has(word) || lineRefs.has(word)) && material.ordinaryRefWords?.has(word) !== true);
-  const named = replyProseFieldsAt(value, END_GAME_PROSE).filter((prose) => names(prose.text));
-  return named.length > 0 ? named.map((prose) => issueAt(REPORT_REPLY_ISSUES.refInProse, prose.path))
-    : processTalkIssues(value, END_GAME_PROSE, material.questionLine);
+/** A text of the writer's that names a ref it was given, then one that tells how the answer was made. */
+function proseIssues(value: unknown, material: EndGameMaterial, shown: ShownToAi): readonly Issue[] {
+  const named = replyProseFieldsAt(value, END_GAME_PROSE).filter(({ text }) => (text.match(REF_WORD) ?? []).some((word) => isShownMark(word, shown)));
+  return named.length > 0 ? named.map((prose) => issueAt(REPORT_REPLY_ISSUES.refInProse, prose.path)) : talkIssues(value, material);
 }
+const talkIssues = (value: unknown, material: EndGameMaterial): readonly Issue[] => processTalkIssues(value, END_GAME_PROSE, material.questionLine);
+/** What an AI was shown: the material, and the answer with its numbered lines where it read one. */
+const shownWith = ({ refs, ordinaryRefWords, wordsOfRef }: EndGameMaterial, draft: EndGameDraft | null): ShownToAi =>
+  shownToAi({ draft, refs, ordinary: ordinaryRefWords, wordsOfRef });
 
 /** The answer alone, without what a dig changed: only it can refuse a writer's reply. */
 function answerOf({ moved: _moved, settled: _settled, still_open: _stillOpen, ...answer }: WriterReply): WriterReply {
   return answer;
 }
 const draftOf = (reply: WriterReply): EndGameDraft => Object.freeze({ ...answerOf(reply), checking_changed: reply.checking_changed ?? null }) as EndGameDraft;
-
-/** A ref that has no place in the member at `path`; `ofTheOtherKind`: the refs the AI was shown that are not of the kind meant there. */
-const wrongRef = (name: string, ofTheOtherKind: ReadonlySet<string>, path: readonly (string | number)[]): Issue =>
-  issueAt(ofTheOtherKind.has(name) ? FORM_BROKEN : UNKNOWN_ID, path);
 
 /** The members of each of the two plain texts whose length the writer decides, and the draft without each. The title is short by its own limit. */
 const PLAIN_TEXT_MEMBERS: readonly (readonly (readonly [name: string, without: Partial<EndGameDraft>])[])[] = Object.freeze([
@@ -358,17 +373,17 @@ function tooLongIssues(draft: EndGameDraft): readonly Issue[] {
   return issues.length > 0 ? issues : [issueAt(FORM_BROKEN, ["parts"])];
 }
 
-function writerIssues(reply: WriterReply, call: EndGameCall, lineRefs: ReadonlySet<string>): readonly Issue[] {
+/** The refs were read already (`tidyWriter`): one that is still unknown here is a reply that knows none. */
+function writerIssues(reply: WriterReply, call: EndGameCall, shown: ShownToAi): readonly Issue[] {
   const { refs } = call.material;
   const unknown = (names: readonly string[]): boolean => names.some((name) => !refs.has(name));
   const wrongRefs = [
     ...reply.parts.flatMap((part, at) => part.lines.flatMap((line, on) =>
       (unknown(line.rests_on) ? [issueAt(REPORT_REPLY_ISSUES.unknownRef, ["parts", at, "lines", on, "rests_on"])] : []))),
-    ...reply.choices.flatMap((choice, at) => (unknown(choice.rests_on) ? [issueAt(REPORT_REPLY_ISSUES.unknownRef, ["choices", at, "rests_on"])] : [])),
-    ...reply.entries.flatMap((entry, at) => (unknown([entry.entry]) ? [wrongRef(entry.entry, lineRefs, ["entries", at, "entry"])] : []))
+    ...reply.choices.flatMap((choice, at) => (unknown(choice.rests_on) ? [issueAt(REPORT_REPLY_ISSUES.unknownRef, ["choices", at, "rests_on"])] : []))
   ];
   if (wrongRefs.length > 0) return wrongRefs;
-  const prose = proseIssues(answerOf(reply), call.material, lineRefs);
+  const prose = proseIssues(answerOf(reply), call.material, shown);
   if (prose.length > 0) return prose;
   const draft = draftOf(reply);
   return call.fits(draft) ? [] : tooLongIssues(draft);
@@ -379,9 +394,9 @@ function writerIssues(reply: WriterReply, call: EndGameCall, lineRefs: ReadonlyS
  * language is left out ("" or null) and never sends the whole answer back, as in every main-answer update (`answerUpdateDraftOf`, whose
  * rules on sentences and on the dug point are the caller's, since this file does not know the dig).
  */
-function updateOf(reply: WriterReply, call: EndGameCall, lineRefs: ReadonlySet<string>): AnswerUpdateFields {
+function updateOf(reply: WriterReply, call: EndGameCall, shown: ShownToAi): AnswerUpdateFields {
   const sound = (part: Readonly<Record<string, unknown>>): boolean =>
-    proseIssues(part, call.material, lineRefs).length === 0 && (call.languageCheck?.(part) ?? []).length === 0;
+    proseIssues(part, call.material, shown).length === 0 && (call.languageCheck?.(part) ?? []).length === 0;
   const text = (name: "moved" | "settled", max: number): string => {
     const said = (reply[name] ?? "").trim();
     return said.length <= max && sound({ [name]: said }) ? said : "";
@@ -403,14 +418,14 @@ function framedWith(call: EndGameCall, contract: PromptContract, material: reado
   }
 }
 
-type Asked<T> = Readonly<{ maker: StoryRoleMaker; callSiteKey: string; role: "SYNTHESIZER" | "EVALUATOR";
+type Asked<T, M extends Tidied> = Readonly<{ maker: StoryRoleMaker; callSiteKey: string; role: "SYNTHESIZER" | "EVALUATOR";
   contract: PromptContract; own: readonly FramedMaterialField[]; bound: ProviderCallRequest["bound"];
-  read: (content: string, reply: ModelReplyFacts | undefined) => Read<T> }>;
+  form: ReplyForm<T, M> }>;
 
 /** One call's request, and what remembers the reply it accepted: `own` stands between the shared fields and the closing ones. */
-function requestOf<T>(call: EndGameCall, input: Asked<T>) {
+function requestOf<T, M extends Tidied>(call: EndGameCall, input: Asked<T, M>) {
   const framed = framedWith(call, input.contract, [...call.material.shared, ...input.own, ...call.material.closing]);
-  const reading = rememberingAcceptedReply((content, reply) => input.read(content, reply).classification);
+  const reading = rememberingAcceptedReply((content, reply) => readReply(content, reply, input.form, call.languageCheck).classification);
   const request: ProviderCallRequest = Object.freeze({
     runId: call.runId, subjectItemId: call.subjectItemId, callSiteKey: input.callSiteKey, role: input.role, lane: call.lane,
     preferredResponseFormat: "json_object" as const, bound: input.bound, contractHash: call.contractHash, providerRef: input.maker.providerRef,
@@ -422,13 +437,22 @@ function requestOf<T>(call: EndGameCall, input: Asked<T>) {
   return { request, reading };
 }
 
+/** What the last reply of a refused call broke, in codes; none for any other failure. */
+function refusedFor(error: unknown): Readonly<{ codes?: readonly string[] }> {
+  if (!(error instanceof ProviderContentUnacceptedError)) return {};
+  const issues = refusalIssuesOfRefusal({ parseStatus: error.lastParseStatus, parseError: error.lastParseError, names: new Set() }) ?? [];
+  return { codes: [...new Set(issues.map((issue) => issue.code))] };
+}
+
 /** Throws what the call throws. */
-async function ask<T>(call: EndGameCall, input: Asked<T>): Promise<Readonly<{ value: T; said: unknown; record: StoryCallRecord }>> {
+async function ask<T, M extends Tidied>(call: EndGameCall, input: Asked<T, M>, log: EndGameCall["log"]): Promise<ReadReply<T, M> & Readonly<{ record: StoryCallRecord }>> {
   const { request, reading } = requestOf(call, input);
   const result = await call.send(input.maker, request);
-  const read = input.read(result.content, reading.acceptedAs(result.content).reply);
-  if (read.value === null) throw new TypedDomainError("END_GAME_CONTENT_INVALID", read.classification.parseStatus);
-  return Object.freeze({ value: read.value, said: read.said, record: Object.freeze({ artifactRef: result.rawArtifactRef, callSiteKey: input.callSiteKey,
+  const { classification, reply } = readReply(result.content, reading.acceptedAs(result.content).reply, input.form, call.languageCheck);
+  if (reply === null) throw new TypedDomainError("END_GAME_CONTENT_INVALID", classification.parseStatus);
+  const repairs = contentRepairsOf(classification);
+  if (repairs.length > 0) log("END_GAME_REPLY_MENDED", { callSiteKey: input.callSiteKey, repairs });
+  return Object.freeze({ ...reply, record: Object.freeze({ artifactRef: result.rawArtifactRef, callSiteKey: input.callSiteKey,
     lineage: Object.freeze({ maker: result.maker, model_id: result.model, transport: result.provider, provider_ref: input.maker.providerRef }) }) });
 }
 
@@ -470,6 +494,14 @@ const marksOfReply = (said: unknown, answer: WriterReply): Marks => Object.freez
   inside: replyProseFieldsAt(answerOf(answer), END_GAME_PROSE).reduce((sum, { text }) => sum + marksIn(text), 0)
 });
 
+type FindingTexts = NonNullable<EndGameFinding["shown"]>;
+/** The checker's gap `at` as a person may read it, or null when nothing of it is left. */
+const gapForPerson = (reply: CheckReply, at: number, { cut }: Tidied, shown: ShownToAi): FindingTexts | null =>
+  findingForPerson({ found: reply.gaps[at]!.gap, why: null }, { found: cut?.has(`gaps.${String(at)}.gap`) === true, why: false }, shown);
+/** Only a finding a person reads in other words than the writer does has `shown`. */
+const shownWhenOther = (own: FindingTexts, told: FindingTexts | null): Pick<EndGameFinding, "shown"> =>
+  (told === null || (told.found === own.found && told.why === own.why) ? {} : { shown: Object.freeze(told) });
+
 /** A writer's reply as the loop holds it: who wrote it and as what, and the writers that failed before it. */
 type Draft = Readonly<{ draft: EndGameDraft; update: AnswerUpdateFields | null; record: StoryCallRecord; maker: StoryRoleMaker; backup: boolean;
   failedRefs: readonly string[]; marks: Marks }>;
@@ -502,15 +534,15 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
     repair: Readonly<{ draft: EndGameDraft; findings: readonly EndGameFinding[] }> | null): Promise<Draft> => {
     const schema = (repair === null ? (call.afterDig ? EndGameWriteAfterDigReplySchema : EndGameWriteReplySchema)
       : call.afterDig ? EndGameRepairAfterDigReplySchema : EndGameRepairReplySchema) as unknown as z.ZodType<WriterReply>;
-    const lineRefs: ReadonlySet<string> = repair === null ? new Set() : lineRefsOf(repair.draft);
+    const shown = shownWith(call.material, repair === null ? null : repair.draft);
     const { value, said, record } = await ask(call, {
       maker, callSiteKey: call.keyOf(step, backup), role: "SYNTHESIZER", contract: repair === null ? call.contracts.write : call.contracts.repair,
       own: repair === null ? [] : [field("your_answer", call.textOf(repair.draft)),
         field("findings", JSON.stringify(repair.findings.map((finding) => Object.fromEntries(END_GAME_FINDING_FIELDS.map((name) => [name, finding[name]])))))],
       bound: call.writerBound,
-      read: (content, reply) => readReply(content, reply, schema, (said) => writerIssues(said, call, lineRefs), call.languageCheck, answerOf)
-    });
-    return Object.freeze({ draft: draftOf(value), update: call.afterDig ? updateOf(value, call, lineRefs) : null, record, maker, backup, failedRefs,
+      form: { schema, tidy: (reply, repairs) => tidyWriter(reply, shown, repairs, WRITER_PROSE), issuesOf: (reply) => writerIssues(reply, call, shown), spoken: answerOf }
+    }, log);
+    return Object.freeze({ draft: draftOf(value), update: call.afterDig ? updateOf(value, call, shown) : null, record, maker, backup, failedRefs,
       marks: marksOfReply(said, value) });
   };
 
@@ -540,25 +572,25 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
   const first = outcome.body;
 
   /* ---- the checker, or a backup checker */
-  const reading = (step: "CHECK" | "CHECK_AGAIN", maker: StoryRoleMaker, backup: boolean, candidate: Draft): Asked<CheckReply> => {
-    const lineRefs = lineRefsOf(candidate.draft);
+  const reading = (step: "CHECK" | "CHECK_AGAIN", maker: StoryRoleMaker, backup: boolean, candidate: Draft): Asked<CheckReply, Tidied> => {
+    const shown = shownWith(call.material, candidate.draft);
     const changed = candidate.update === null ? [] : call.updateFields?.(candidate.update) ?? [];
     return {
       maker, callSiteKey: call.keyOf(step, backup), role: "EVALUATOR", contract: call.contracts.check,
       own: [field("candidate_answer", call.textOf(candidate.draft)), ...changed], bound: call.checkerBound,
-      read: (content, reply) => readReply<CheckReply>(content, reply, EndGameCheckReplySchema, (said) => {
-        const wrongRefs = said.gaps.flatMap((gap, at) => [
-          ...(gap.entry !== null && !call.material.refs.has(gap.entry) ? [wrongRef(gap.entry, lineRefs, ["gaps", at, "entry"])] : []),
-          ...(gap.line !== null && !lineRefs.has(gap.line) ? [wrongRef(gap.line, call.material.refs, ["gaps", at, "line"])] : [])]);
-        return wrongRefs.length > 0 ? wrongRefs : proseIssues(said, call.material, lineRefs);
-      }, call.languageCheck, (said) => said)
+      form: { schema: EndGameCheckReplySchema, tidy: (reply, repairs) => tidyCheck(reply, shown, repairs, step === "CHECK_AGAIN"), spoken: (reply) => reply,
+        issuesOf: (reply, mended) => {
+          const unread = reply.gaps.flatMap((_gap, at) => (gapForPerson(reply, at, mended, shown) === null ? [issueAt(REPORT_REPLY_ISSUES.refInProse, ["gaps", at, "gap"])] : []));
+          return unread.length > 0 ? unread : talkIssues(reply, call.material);
+        } }
     };
   };
   const checkWith = (step: "CHECK" | "CHECK_AGAIN", maker: StoryRoleMaker, backup: boolean) =>
     async ({ candidate }: Readonly<{ candidate: Draft }>): Promise<Checked> => {
-      const { value, record } = await ask(call, reading(step, maker, backup, candidate));
-      const gaps = value.gaps.map((gap): EndGameFinding =>
-        Object.freeze({ by: "CHECK", line: gap.line, entry: gap.entry, found: gap.gap, why: null, change: gap.change }));
+      const { value, mended, record } = await ask(call, reading(step, maker, backup, candidate), log);
+      const shown = shownWith(call.material, candidate.draft);
+      const gaps = value.gaps.map((gap, at): EndGameFinding => Object.freeze({ by: "CHECK", line: gap.line, entry: gap.entry, found: gap.gap, why: null,
+        change: gap.change, ...shownWhenOther({ found: gap.gap, why: null }, gapForPerson(value, at, mended, shown)) }));
       return { ...record, gaps, verdict: { satisfied: gaps.length === 0, objection: null } };
     };
   /** Who checks now: the planned checker, or the backup that took over, which then reads the repaired answer too. */
@@ -584,7 +616,7 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
         return checked.gaps;
       } catch (error) {
         if (call.endsCopy(error)) throw error;
-        log("END_GAME_CHECK_FAILED", { step, reason: storyFailureCause(error) });
+        log("END_GAME_CHECK_FAILED", { step, reason: storyFailureCause(error), ...refusedFor(error) });
         failed.add(checking.maker.providerRef);
         if (checking.backup) failedCheckers.push(checking.maker.providerRef);
         const signal = storyCheckerBackupSignalOf(error);
@@ -627,19 +659,23 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
   const lost: EndGameLostAttack[] = [];
   /** What one attacker found, or null when it gave no answer. */
   const attack = async ({ n, seat }: EndGameAttacker): Promise<readonly EndGameFinding[] | null> => {
-    const lineRefs = lineRefsOf(first.draft);
+    const shown = shownWith(call.material, first.draft);
+    const forPerson = ({ found, why }: AttackReply, { cut }: Tidied): FindingTexts | null => (found === null ? null
+      : findingForPerson({ found, why }, { found: cut?.has("found") === true, why: cut?.has("why") === true }, shown));
     try {
-      const { value } = await ask<AttackReply>(call, {
+      const { value, mended } = await ask(call, {
         maker: seat, callSiteKey: call.attackKeyOf(n), role: "EVALUATOR", contract: call.contracts.attack,
         own: [field("candidate_answer", call.textOf(first.draft))], bound: call.checkerBound,
-        read: (content, reply) => readReply<AttackReply>(content, reply, EndGameAttackReplySchema, (said) =>
-          (said.line !== null && !lineRefs.has(said.line) ? [wrongRef(said.line, call.material.refs, ["line"])] : proseIssues(said, call.material, lineRefs)),
-        call.languageCheck, (said) => said)
-      });
-      return value.found === null ? [] : [Object.freeze({ by: "ATTACK", line: value.line, entry: null, found: value.found, why: value.why, change: value.fix })];
+        form: { schema: EndGameAttackReplySchema, tidy: (reply, repairs) => tidyAttack(reply, shown, repairs), spoken: (reply) => reply,
+          issuesOf: (reply, tidied) => (reply.found !== null && forPerson(reply, tidied) === null ? [issueAt(REPORT_REPLY_ISSUES.refInProse, ["found"])]
+            : talkIssues(reply, call.material)) }
+      }, log);
+      const { found, why, fix, line } = value;
+      return found === null ? [] : [Object.freeze({ by: "ATTACK", line, entry: mended.entry, found, why, change: fix,
+        ...shownWhenOther({ found, why }, forPerson(value, mended)) })];
     } catch (error) {
       if (call.endsCopy(error)) throw error;
-      log("END_GAME_ATTACK_FAILED", { n, reason: storyFailureCause(error) });
+      log("END_GAME_ATTACK_FAILED", { n, reason: storyFailureCause(error), ...refusedFor(error) });
       lost.push(Object.freeze({ n, providerRef: seat.providerRef, error }));
       return null;
     }
@@ -686,7 +722,7 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
     left = call.codeGaps(repaired.draft);
   } catch (error) {
     if (call.endsCopy(error)) throw error;
-    log("END_GAME_REPAIR_FAILED", { reason: storyFailureCause(error) });
+    log("END_GAME_REPAIR_FAILED", { reason: storyFailureCause(error), ...refusedFor(error) });
     return written(first, false, findings);
   }
   if (!call.secondReading) return written(repaired, true, left);

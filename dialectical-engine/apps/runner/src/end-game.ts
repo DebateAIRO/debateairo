@@ -403,6 +403,8 @@ export async function endGameMaterialWithin(input: EndGameMaterialParts): Promis
       material: Object.freeze({ shared, closing: fields.filter((entry) => CLOSING_FIELDS.has(entry.name)),
         refs: new Set([...built.material.index.refs, ...pages?.sources.keys() ?? [], ...notebook.entries.map((entry) => entry.ref)]),
         questionLine: dossierInput.question.line,
+        // Read when a mark is told in words: a dig adds the texts of its own paths to the map after this.
+        wordsOfRef: (ref: string) => textsOfRef.get(ref)?.[0] ?? null,
         ordinaryRefWords: endGameOrdinaryRefWordsOf(shared.filter((entry) => !input.lineNumbered.includes(entry.name)).map((entry) => entry.content)) }),
       notebook, textsOfRef, nodesOfRef: input.nodesOfRefs(notebook), sources, pages: pages !== null,
       cuts: Object.freeze([...pointCutsOf(built, dossierInput.first.paths), ...pageCuts]), dossier: built
@@ -586,9 +588,10 @@ function checkOnRecordOf(input: EndGameRunInput): Pick<EndGameCall, "checkOnReco
   return { checkOnRecord: Object.freeze({ checkerRef: at("CHECK", false).includes(planned) ? planned : at("CHECK", true)[0] ?? null }) };
 }
 
-/** What the checker and the attackers still object to, for a person: what was found and why, never the change it asked the writer for. */
+/** What the checker and the attackers still object to, for a person: what was found and why, without the marks the
+ * AIs use among themselves (`shown`), never the change it asked the writer for. */
 export const standingOf = (findings: readonly EndGameFinding[]): readonly EndGameStanding[] => findings.filter((finding) => finding.by !== "CODE")
-  .map(({ line, entry, found, why }) => Object.freeze({ line, entry, text: said(found, why).join(" ") }));
+  .map(({ line, entry, found, why, shown = { found, why } }) => Object.freeze({ line, entry, text: said(shown.found, shown.why).join(" ") }));
 
 /**
  * The finished answer as its row will be read back: the contract takes the spaces off the edges of its texts, so what is served and stored

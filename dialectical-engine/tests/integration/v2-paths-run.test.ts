@@ -1385,6 +1385,55 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     expect(notebook.written).toMatchObject({ attempt: 1 });
   }, 900_000);
 
+  /** An answer's numbered lines as an attacker is shown them, and the first whose words no other line has and that is longer than a mark. */
+  const rowsShown = (request: GateRequest) => materialOf(request).fields.find((entry) => entry.name === "candidate_answer")!.content.split("\n")
+    .flatMap((row) => { const told = /^(L\d+) (.*)$/u.exec(row); return told === null ? [] : [{ ref: told[1]!, words: told[2]! }]; });
+  const ownRow = (request: GateRequest) => {
+    const rows = rowsShown(request);
+    return rows.find(({ words }) => words.length > 32 && rows.filter((row) => row.words === words).length === 1)!;
+  };
+  /** The six ways of saying which line, two for each attacker, that the reader once refused whole: what the reply says, and the code it is stored with. */
+  type Said = Readonly<{ found: string; line: unknown }>;
+  const SIX: readonly (readonly [code: string, line: "own" | null, say: (row: Readonly<{ ref: string; words: string }>, found: string) => Said])[] = [
+    ["LINE_COPY_MATCHED", "own", (row, found) => ({ found, line: row.words.replace(/ \[.*$/u, "") })],
+    ["LINE_NOT_FOUND", null, (_row, found) => ({ found, line: "L99" })],
+    ["LINE_COPY_MATCHED", "own", (row, found) => ({ found, line: row.words })],
+    ["MARK_IN_TEXT_TOLD", "own", (row, found) => ({ found: `${found} It is in ${row.ref}.`, line: row.ref })],
+    ["LINE_MARK_READ", "own", (row, found) => ({ found, line: Number(row.ref.slice(1)) })],
+    ["LINE_COPY_MATCHED", "own", (row, found) => ({ found, line: `${row.ref} ${row.words}` })]
+  ];
+  it.each([[0, 2, 4], [1, 3, 5]])("three attackers answer in the forms that were once refused (%i, %i, %i): each is taken at its first reply and all three findings reach the repair",
+    async (...forms) => {
+      const names = forms.map((form) => `Finding ${String(form + 1)} stands.`);
+      const seats: string[] = [];
+      let row: ReturnType<typeof ownRow> | null = null;
+      const script = argued(() => ({ content: "not an answer" }));
+      const run = await recipeRun(`end-game-six-${forms.join("")}`, { endGameAttackers: 3, before: (request, chat) => {
+        if (request.kind !== "END_GAME_ATTACK") return script(request, chat);
+        row = ownRow(request);
+        const at = seats.push(request.model) - 1;
+        return { content: JSON.stringify({ why: null, fix: FOUND_FIX, ...SIX[forms[at]!]![2](row, names[at]!), ...(at === 0 ? { why: FOUND_WHY } : {}) }) };
+      } });
+      // Three attackers, three calls: nobody was asked a second time.
+      expect(run.gates.requests.filter((request) => request.kind === "END_GAME_ATTACK")).toHaveLength(3);
+      expect((await answerKeys(run.runId)).filter((key) => key.startsWith("ENDGAME:ATTACK:")).sort()).toEqual([1, 2, 3].map((n) => `ENDGAME:ATTACK:${String(n)} OK`));
+      const findings = findingsOf(run.gates.requests.find((request) => request.kind === "END_GAME_REPAIR")!);
+      forms.forEach((form, at) => {
+        const finding = findings.find((one) => one.found.startsWith(names[at]!));
+        expect(finding, names[at]).toMatchObject({ line: SIX[form]![1] === null ? null : row!.ref, change: FOUND_FIX });
+      });
+      // The repair was refused, so all three stand on the page, and no mark of the AIs among them.
+      const stored = JSON.stringify((await storedEndGame(run.runId))!);
+      for (const name of names) expect(stored).toContain(name);
+      expect(stored).not.toMatch(/It is in L\d/u);
+      // Each reply is kept with the code of its mend, and none of a refusal.
+      const kept = await q(database.pool, `SELECT a.reply_repairs, a.refusal_issues FROM ledger.raw_artifact a JOIN ledger.ledger_entry e ON e.raw_artifact_ref = a.raw_artifact_id
+        WHERE e.run_id = $1 AND e.call_site_key LIKE 'ENDGAME:ATTACK:%'`, run.runId);
+      expect(kept).toHaveLength(3);
+      for (const form of forms) expect(kept.some((reply) => (reply.reply_repairs as string[] | null)?.includes(SIX[form]![0]) === true), SIX[form]![0]).toBe(true);
+      expect(kept.every((reply) => reply.refusal_issues === null)).toBe(true);
+    }, 900_000);
+
   /** A store that ends its copy at the answer's write: before the parts are stored, or right after. */
   const losingStore = (when: "BEFORE" | "AFTER"): PathResultsStore => new (class extends PostgresPathResultsRepository {
     override async recordEndGame(input: Parameters<PathResultsStore["recordEndGame"]>[0]): ReturnType<PathResultsStore["recordEndGame"]> {

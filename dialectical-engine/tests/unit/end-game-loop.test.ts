@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { END_GAME_LIMITS, endGamePlainFits } from "@debateai/contract";
 import { TypedDomainError, replyLanguageCheckFor } from "@debateai/kernel";
 import {
-  CONTENT_FOLLOW_UP_SENTENCES, ProviderCallFailedError, ProviderContentUnacceptedError, readPromptFrame, type PromptContract, type PromptPacket,
+  CONTENT_FOLLOW_UP_SENTENCES, ProviderCallFailedError, ProviderContentUnacceptedError, contentRepairsOf, readPromptFrame, type PromptContract, type PromptPacket,
   type ProviderCallRequest, type ProviderCallResult, type ProviderGateway
 } from "@debateai/providers";
 import {
@@ -175,6 +175,14 @@ async function followUpAfter(input: Readonly<{ firstReply: unknown }>, options: 
 /** Where the follow-up at `key` says the reply is wrong, and the limit it states there. */
 const placeAt = (key: string): readonly (string | undefined)[] => ["machine_rejection_path", "machine_rejection_limit"]
   .map((name) => framesOf(callAt(key).packets[1]!).fields.find((entry) => entry.name === name)?.content);
+/** What code mended in the reply taken at `key`, as the log names it; undefined when it was taken as it came. */
+const mendedAt = (key: string): unknown => logged.find(({ event, detail }) => event === "END_GAME_REPLY_MENDED" && detail.callSiteKey === key)?.detail.repairs;
+/** The one draft line of a first reply that needed no follow-up. */
+const lineTaken = async (firstReply: unknown) => {
+  const taken = written(await run({ replies: { WRITE: firstReply } })).draft;
+  expect(callAt("WRITE").packets).toHaveLength(1);
+  return taken.parts[0]!.lines[0]!;
+};
 const written = (result: EndGameWritten) => {
   if (result.outcome !== "WRITTEN") throw new Error(`not written: ${result.failureCode} ${result.cause}`);
   return result;
@@ -555,7 +563,7 @@ describe("when an AI cannot be had", () => {
 
 describe("what a reply is refused for: always one of the sentences there are", () => {
   const { SCHEMA_FAILED, INVESTIGATION_REPORT_REF_NOT_IN_THE_MATERIAL: UNKNOWN_REF, INVESTIGATION_REPORT_REF_IN_PROSE: REF_IN_PROSE,
-    WEB_REPLY_UNKNOWN_ID: UNKNOWN_ID, TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE: PROCESS_TALK, TEXT_NOT_IN_QUESTION_LANGUAGE: OTHER_LANGUAGE } = CONTENT_FOLLOW_UP_SENTENCES;
+    TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE: PROCESS_TALK, TEXT_NOT_IN_QUESTION_LANGUAGE: OTHER_LANGUAGE } = CONTENT_FOLLOW_UP_SENTENCES;
   const ROMANIAN = "Aluatul trebuie lăsat la rece peste noapte, pentru că altfel miezul se usucă foarte repede și nu mai este bun după două zile.";
 
   it("an answer longer than the plain text may be", async () => {
@@ -639,18 +647,24 @@ describe("what a reply is refused for: always one of the sentences there are", (
     });
   });
 
-  it("each is told at the member it is in, a line break and a wrong ref too", async () => {
+  it("each is told at the member it is in, a line break and an answer resting on nothing it was shown too", async () => {
     const place = async (firstReply: unknown) => { await followUpAfter({ firstReply }); return placeAt("WRITE")[0]; };
-    expect(await place({ ...ANSWER, title: "One\ntwo" })).toBe("title");
-    expect(await place({ ...ANSWER, parts: [{ heading: "One\ntwo", lines: ANSWER.parts[0]!.lines }] })).toBe("parts.0.heading");
     expect(await place(withLine({ text: "One\ntwo" }))).toBe("parts.0.lines.0.text");
-    expect(await place(withLine({ state: "still_open", why: "They differ.", other: "One\ntwo" }))).toBe("parts.0.lines.0.other");
-    expect(await place(withLine({ rests_on: ["N9"] }))).toBe("parts.0.lines.0.rests_on");
-    expect(await place({ ...ANSWER, entries: [{ entry: "N9", used: true, why: null }] })).toBe("entries.0.entry");
-    await run({ replies: { CHECK: [{ gaps: [GAP, { ...GAP, line: "L4" }] }, NO_GAPS] } });
-    expect(placeAt("CHECK")[0]).toBe("gaps.1.line");
-    await run({ attackers: 1, replies: { "ATTACK 1": [{ ...ATTACK, line: "L4" }, NOTHING] } });
-    expect(placeAt("ATTACK 1")[0]).toBe("line");
+    expect(await place({ ...withLine({ rests_on: ["N9"] }), choices: [] })).toBe("parts.0.lines.0.rests_on");
+    await run({ replies: { CHECK: [{ gaps: [GAP, { ...GAP, gap: "The earlier answer had one." }] }, NO_GAPS] } });
+    expect(placeAt("CHECK")[0]).toBe("gaps.1.gap");
+    // A gap that says nothing is left out before the others are read; the place named is still the reply's own.
+    await run({ replies: { CHECK: [{ gaps: [{ ...GAP, gap: "" }, GAP, { ...GAP, gap: "The earlier answer had one." }] }, NO_GAPS] } });
+    expect(placeAt("CHECK")[0]).toBe("gaps.2.gap");
+    await run({ attackers: 1, replies: { "ATTACK 1": [{ ...ATTACK, why: "The earlier answer had one." }, NOTHING] } });
+    expect(placeAt("ATTACK 1")[0]).toBe("why");
+  });
+
+  it("a title, a heading or another option on two lines is put on one", async () => {
+    const { draft } = written(await run({ replies: { WRITE: { ...ANSWER, title: "One\ntwo", parts: [{ heading: "Dough\n\nand rest",
+      lines: [line("Sugar: 120 g", { state: "still_open", why: "They differ.", other: "150 g\nor less" })] }] } } }));
+    expect(draft).toMatchObject({ title: "One two", parts: [{ heading: "Dough and rest", lines: [{ other: "150 g or less" }] }] });
+    expect(mendedAt("WRITE")).toEqual(["LINE_BREAK_JOINED"]);
   });
 
   it("more gaps than an answer may have lines", async () => {
@@ -661,19 +675,22 @@ describe("what a reply is refused for: always one of the sentences there are", (
     expect(reasonAt("CHECK")).toBe(SCHEMA_FAILED);
   });
 
-  it("an entry set aside without a reason, a blank one included; a reason is not needed for one that was used", async () => {
-    const anEntryNotUsedWithoutAReason = { ...ANSWER, entries: [{ entry: "N3", used: false, why: null }] };
-    expect(await followUpAfter({ firstReply: anEntryNotUsedWithoutAReason })).toBe(SCHEMA_FAILED);
-    expect(await followUpAfter({ firstReply: { ...ANSWER, entries: [{ entry: "N3", used: false, why: " " }] } })).toBe(SCHEMA_FAILED);
+  it("an entry set aside without a reason, or one the notebook does not have, is left out of the list; the answer stands, and code says which entry is missing", async () => {
+    for (const why of [null, " "]) {
+      const { draft } = written(await run({ replies: { WRITE: { ...ANSWER, entries: [ANSWER.entries[0], { entry: "N3", used: false, why }] } } }));
+      expect(draft.entries).toEqual([ANSWER.entries[0]]);
+      expect(mendedAt("WRITE")).toEqual(["ENTRY_LEFT_OUT"]);
+    }
+    for (const entry of ["N9", "L1"]) {
+      expect(written(await run({ replies: { WRITE: { ...ANSWER, entries: [...ANSWER.entries, { entry, used: true, why: null }] } } })).draft.entries).toEqual(ANSWER.entries);
+    }
     expect(await followUpAfter({ firstReply: ANSWER })).toBeUndefined();
+    expect(mendedAt("WRITE")).toBeUndefined();
   });
 
   it.each([
     ["still open without saying why", { state: "still_open", other: "150 g", why: null }],
-    ["settled, with another option", { other: "150 g" }],
-    ["settled, with a reason why it is open", { why: "The paths differ." }],
-    ["not argued, and resting on something", { state: "not_argued", rests_on: ["N2"] }],
-    ["a state that is not one", { state: "SETTLED" }],
+    ["a state that is not one", { state: "agreed" }],
     ["a line of two lines", { text: "Butter: 180 g\nSugar: 120 g" }],
     ["a line that is too long", { text: "x".repeat(END_GAME_LIMITS.lineMaxChars + 1) }],
     ["another option that is too long", { state: "still_open", why: "They differ.", other: "x".repeat(END_GAME_LIMITS.noteMaxChars + 1) }],
@@ -682,48 +699,76 @@ describe("what a reply is refused for: always one of the sentences there are", (
     expect(await followUpAfter({ firstReply: withLine(over) })).toBe(SCHEMA_FAILED);
   });
 
+  it("what belongs to another state is dropped, and the state is read in any spelling", async () => {
+    const settled = { text: "Butter: 180 g", state: "SETTLED", other: null, why: null, rests_on: ["N2"] };
+    expect(await lineTaken(withLine({ other: "150 g" }))).toEqual(settled);
+    expect(await lineTaken(withLine({ why: "The paths differ." }))).toEqual(settled);
+    expect(mendedAt("WRITE")).toEqual(["LINE_NOTE_DROPPED"]);
+    // A line the writer itself says nobody argued never gains a support.
+    expect(await lineTaken(withLine({ state: "not_argued", rests_on: ["N2"] }))).toEqual({ ...settled, state: "NOT_ARGUED", rests_on: [] });
+    expect(await lineTaken(withLine({ state: "Settled" }))).toEqual(settled);
+    expect(mendedAt("WRITE")).toEqual(["LINE_STATE_READ"]);
+    expect(await lineTaken(withLine({ state: "Still open", why: "They differ.", other: "150 g" }))).toMatchObject({ state: "STILL_OPEN", other: "150 g", why: "They differ." });
+  });
+
   it("still open with no other option is allowed, and a blank text where null is meant reads as null", async () => {
     expect(await followUpAfter({ firstReply: withLine({ state: "still_open", other: "", why: "The paths differ." }) })).toBeUndefined();
     expect(written(await run({ replies: { WRITE: withLine({ other: "", why: " " }) } })).draft.parts[0]!.lines[0]).toMatchObject({ other: null, why: null });
   });
 
-  it("a ref the material does not give, wherever a reply names one", async () => {
-    expect(await followUpAfter({ firstReply: withLine({ rests_on: ["N9"] }) })).toBe(UNKNOWN_REF);
-    expect(await followUpAfter({ firstReply: { ...ANSWER, choices: [{ ...ANSWER.choices[0]!, rests_on: ["A7"] }] } })).toBe(UNKNOWN_REF);
-    expect(await followUpAfter({ firstReply: { ...ANSWER, entries: [{ entry: "N9", used: true, why: null }] } })).toBe(UNKNOWN_ID);
-    for (const wrong of [{ entry: "N9" }, { line: "L4" }]) {
-      await run({ replies: { CHECK: [{ gaps: [{ ...GAP, ...wrong }] }, NO_GAPS] } });
-      expect(reasonAt("CHECK"), JSON.stringify(wrong)).toBe(UNKNOWN_ID);
-    }
-    await run({ attackers: 1, replies: { "ATTACK 1": [{ ...ATTACK, line: "L4" }, NOTHING] } });
-    expect(reasonAt("ATTACK 1")).toBe(UNKNOWN_ID);
+  it("support the material does not hold is left out, so a line claims no more than it can show; an answer that knows none is sent back", async () => {
+    expect(await lineTaken(withLine({ rests_on: ["N9", "N2"] }))).toMatchObject({ rests_on: ["N2"] });
+    expect(mendedAt("WRITE")).toEqual(["SUPPORT_NOT_FOUND"]);
+    expect(await lineTaken(withLine({ rests_on: ["N9"] }))).toMatchObject({ state: "SETTLED", rests_on: [] });
+    expect(await lineTaken(withLine({ rests_on: ["[n2]"] }))).toMatchObject({ rests_on: ["N2"] });
+    expect(mendedAt("WRITE")).toEqual(["SUPPORT_MARK_READ"]);
+    const { draft } = written(await run({ replies: { WRITE: { ...ANSWER, choices: [{ ...ANSWER.choices[0]!, rests_on: ["A7", "A1"] }] } } }));
+    expect(draft.choices[0]!.rests_on).toEqual(["A1"]);
+    expect(await followUpAfter({ firstReply: { ...withLine({ rests_on: ["N9"] }), choices: [{ ...ANSWER.choices[0]!, rests_on: ["A7"] }] } })).toBe(UNKNOWN_REF);
   });
 
-  it("a ref the AI was shown, in a member of the other kind: a value the form does not allow there, never a ref it was not shown", async () => {
-    for (const [wrong, place] of [[{ line: "N2" }, "gaps.0.line"], [{ entry: "L1" }, "gaps.0.entry"]] as const) {
-      await run({ replies: { CHECK: [{ gaps: [{ ...GAP, ...wrong }] }, NO_GAPS] } });
-      expect([reasonAt("CHECK"), placeAt("CHECK")[0]]).toEqual([SCHEMA_FAILED, place]);
-    }
-    await run({ attackers: 1, replies: { "ATTACK 1": [{ ...ATTACK, line: "N2" }, NOTHING] } });
-    expect([reasonAt("ATTACK 1"), placeAt("ATTACK 1")[0]]).toEqual([SCHEMA_FAILED, "line"]);
-    // The repairing writer reads the numbered lines of its own answer; the first writing has none.
-    const entries = [{ entry: "L1", used: true, why: null }];
-    await run({ check: "gap", replies: { REPAIR: [{ ...REPAIRED, entries }, REPAIRED] } });
-    expect([reasonAt("REPAIR"), placeAt("REPAIR")[0]]).toEqual([SCHEMA_FAILED, "entries.0.entry"]);
-    expect(await followUpAfter({ firstReply: { ...ANSWER, entries } })).toBe(UNKNOWN_ID);
+  it("a finding on a line or an entry nobody can tell is kept, on the answer as a whole", async () => {
+    const found = async (options: Options, key: string) => {
+      const { standing } = written(await run({ ...options, repair: "fails" }));
+      expect(callAt(key).packets).toHaveLength(1);
+      return standing[0];
+    };
+    expect(await found({ replies: { CHECK: { gaps: [{ ...GAP, line: "L4", entry: "N9" }] } } }, "CHECK")).toMatchObject({ found: GAP.gap, line: null, entry: null });
+    expect(mendedAt("CHECK")).toEqual(["LINE_NOT_FOUND", "ENTRY_NOT_FOUND"]);
+    expect(await found({ attackers: 1, replies: { "ATTACK 1": { ...ATTACK, line: "L4" } } }, "ATTACK 1")).toMatchObject({ found: ATTACK.found, line: null });
+    expect(mendedAt("ATTACK 1")).toEqual(["LINE_NOT_FOUND"]);
+    // The mark of an entry where the line is asked, or the other way round, goes where it belongs.
+    expect(await found({ replies: { CHECK: { gaps: [{ ...GAP, line: "N2", entry: null }] } } }, "CHECK")).toMatchObject({ line: null, entry: "N2" });
+    expect(await found({ replies: { CHECK: { gaps: [{ ...GAP, line: null, entry: "L1" }] } } }, "CHECK")).toMatchObject({ line: "L1", entry: null });
+    expect(await found({ attackers: 1, replies: { "ATTACK 1": { ...ATTACK, line: "N2" } } }, "ATTACK 1")).toMatchObject({ line: null, entry: "N2" });
+    expect(mendedAt("ATTACK 1")).toEqual(["LINE_AND_ENTRY_SWAPPED"]);
   });
 
-  it("a ref in a text a person may read, the checker's and the attackers' included", async () => {
-    for (const firstReply of [withLine({ text: "Butter as in N2: 180 g" }), { ...ANSWER, title: "The cake of A1" }, { ...ANSWER, what_next: "Do what P4 says." },
-      { ...ANSWER, entries: [{ entry: "N3", used: false, why: "N2 says it better." }] }]) expect(await followUpAfter({ firstReply })).toBe(REF_IN_PROSE);
-    await run({ replies: { CHECK: [{ gaps: [{ ...GAP, gap: "Line L2 gives no temperature." }] }, NO_GAPS] } });
-    expect(reasonAt("CHECK")).toBe(REF_IN_PROSE);
-    for (const wrong of [{ found: "The base in L3 burns." }, { why: "Because N2 is wrong." }]) {
-      await run({ attackers: 1, replies: { "ATTACK 1": [{ ...ATTACK, ...wrong }, NOTHING] } });
-      expect(reasonAt("ATTACK 1")).toBe(REF_IN_PROSE);
+  it("a ref in the answer's own texts; in a note beside them, or in brackets, it is told in words or taken out", async () => {
+    for (const firstReply of [withLine({ text: "Butter as in N2: 180 g" }), { ...ANSWER, title: "The cake of A1" }, { ...ANSWER, what_next: "Do what P4 says." }]) {
+      expect(await followUpAfter({ firstReply })).toBe(REF_IN_PROSE);
     }
-    await run({ check: "gap", replies: { REPAIR: [{ ...REPAIRED, checking_changed: "The oven line L2 changed." }, REPAIRED] } });
-    expect(reasonAt("REPAIR")).toBe(REF_IN_PROSE);
+    const material = { shared: SHARED, closing: [], refs: new Set(["N1", "N2", "N3", "A1"]), questionLine: QUESTION,
+      wordsOfRef: (ref: string) => (ref === "N2" ? "Butter: 180 g in all" : null) };
+    const taken = written(await run({ over: { material }, replies: { WRITE: { ...ANSWER, what_next: "Buy strong flour first (N2, A1).",
+      entries: [{ entry: "N3", used: false, why: "N2 says it better." }] } } })).draft;
+    expect(taken).toMatchObject({ what_next: "Buy strong flour first.", entries: [{ why: "\"Butter: 180 g in all\" says it better." }] });
+    expect(mendedAt("WRITE")).toEqual(["MARK_IN_TEXT_TOLD"]);
+    const repaired = written(await run({ check: "gap", replies: { REPAIR: { ...REPAIRED, checking_changed: "The sugar line L2 changed." } } }));
+    expect(repaired).toMatchObject({ repaired: true, draft: { checking_changed: "The sugar line \"Sugar: 120 g\" changed." } });
+  });
+
+  it("a ref in a finding is no reason to refuse it: the writer reads the AI's words, a person reads the line's", async () => {
+    const check = written(await run({ replies: { CHECK: { gaps: [{ ...GAP, gap: "Line L2 gives no temperature." }] } }, repair: "fails" }));
+    expect(check.standing[0]).toMatchObject({ found: "Line L2 gives no temperature.", shown: { found: "Line \"Sugar: 120 g\" gives no temperature.", why: null } });
+    const attack = written(await run({ attackers: 1, replies: { "ATTACK 1": { ...ATTACK, found: "The base in L3 burns.", why: "Because N2 is wrong (L1)." } }, repair: "fails" }));
+    // N2 has no words here, so only its mark goes.
+    expect(attack.standing[0]).toMatchObject({ found: "The base in L3 burns.",
+      shown: { found: "The base in \"Rest it overnight in the fridge\" burns.", why: "Because is wrong." } });
+    expect(JSON.parse(fieldOf("REPAIR", "findings"))[0]).toEqual({ line: "L3", entry: null, found: "The base in L3 burns.", why: "Because N2 is wrong (L1).", change: ATTACK.fix });
+    expect(mendedAt("ATTACK 1")).toEqual(["MARK_IN_TEXT_TOLD"]);
+    // A finding without a mark is held as it always was.
+    expect(written(await run({ check: "gap", repair: "fails" })).standing[0]).not.toHaveProperty("shown");
   });
 
   it("the exact change is for the writer alone, so it may name a ref; and a word the material uses itself is no ref", async () => {
@@ -748,16 +793,89 @@ describe("what a reply is refused for: always one of the sentences there are", (
     }
   });
 
-  it("a finding whose texts are too long, and one that is only half there", async () => {
-    const long = "x".repeat(END_GAME_LIMITS.reasonMaxChars + 1);
-    for (const member of ["gap", "change"]) {
-      await run({ replies: { CHECK: [{ gaps: [{ ...GAP, [member]: long }] }, NO_GAPS] } });
-      expect(reasonAt("CHECK")).toBe(SCHEMA_FAILED);
+  it("a finding whose texts are too long is cut for the writer, and one that is only half there is used; only one that says nothing is sent back", async () => {
+    const max = END_GAME_LIMITS.reasonMaxChars;
+    const long = `The base burns. ${"word ".repeat(max / 5)}`;
+    const standing = async (options: Options) => written(await run({ ...options, repair: "fails" })).standing[0]!;
+    for (const [options, name] of [[{ replies: { CHECK: { gaps: [{ ...GAP, gap: long }] } } }, "found"], [{ replies: { CHECK: { gaps: [{ ...GAP, change: long }] } } }, "change"],
+      [{ attackers: 1, replies: { "ATTACK 1": { ...ATTACK, found: long } } }, "found"], [{ attackers: 1, replies: { "ATTACK 1": { ...ATTACK, fix: long } } }, "change"]] as const) {
+      const finding = await standing(options);
+      expect(finding[name]!.length).toBeLessThanOrEqual(max);
+      expect(finding[name]!.length).toBeGreaterThan(max - 20);
+      // A person never reads half a sentence of it.
+      if (name === "found") expect(finding.shown!.found).toBe("The base burns.");
     }
-    for (const wrong of [{ found: long }, { why: long }, { fix: long }, { why: null }, { fix: null }, { found: null }]) {
-      await run({ attackers: 1, replies: { "ATTACK 1": [{ ...ATTACK, ...wrong }, NOTHING] } });
-      expect(reasonAt("ATTACK 1")).toBe(SCHEMA_FAILED);
+    for (const half of [{ why: null }, { fix: null }, { why: undefined, fix: undefined }]) {
+      expect(await standing({ attackers: 1, replies: { "ATTACK 1": { ...ATTACK, ...half } } })).toMatchObject({ found: ATTACK.found, line: "L3" });
+      expect(mendedAt("ATTACK 1")).toEqual(["FINDING_PART_MISSING"]);
     }
+    await run({ attackers: 1, replies: { "ATTACK 1": [{ ...ATTACK, found: null }, NOTHING] } });
+    expect(reasonAt("ATTACK 1")).toBe(SCHEMA_FAILED);
+    await run({ replies: { CHECK: [{ gaps: [{ ...GAP, gap: null }] }, NO_GAPS] } });
+    expect(reasonAt("CHECK")).toBe(SCHEMA_FAILED);
+  });
+
+  it("the second reading is for a person alone, so nothing of it is cut or left out: it is sent back", async () => {
+    for (const gaps of [[{ ...GAP, gap: "x".repeat(END_GAME_LIMITS.reasonMaxChars + 1) }], [GAP, { ...GAP, gap: "" }]]) {
+      await run({ check: "gap", secondReading: true, replies: { CHECK_AGAIN: [{ gaps }, NO_GAPS] } });
+      expect(reasonAt("CHECK_AGAIN")).toBe(SCHEMA_FAILED);
+    }
+  });
+
+  it("one gap that says nothing never costs the others", async () => {
+    const { standing } = written(await run({ repair: "fails", replies: { CHECK: { gaps: [{ ...GAP, gap: " " }, GAP, "not a gap"] } } }));
+    expect(standing.map((finding) => finding.found)).toEqual([GAP.gap]);
+    expect(mendedAt("CHECK")).toEqual(["FINDING_LEFT_OUT"]);
+  });
+});
+
+describe("the six replies the reader once refused, two for each of three attackers", () => {
+  const MARKED = "Rest it overnight in the fridge [not argued in this debate]";
+  const SIX: readonly (readonly [string, Record<string, unknown>, string | null, string])[] = [
+    ["the line copied whole, longer than a mark", { line: "Rest it overnight in the fridge" }, "L3", "LINE_COPY_MATCHED"],
+    ["a line the answer does not have", { line: "L14" }, null, "LINE_NOT_FOUND"],
+    ["the line copied with its state", { line: MARKED }, "L3", "LINE_COPY_MATCHED"],
+    ["a mark in the text", { found: "Nobody argued L3, and the base will burn.", line: "L3" }, "L3", "MARK_IN_TEXT_TOLD"],
+    ["the line as a number", { line: 3 }, "L3", "LINE_MARK_READ"],
+    ["the mark, then the line copied", { line: `L3 ${MARKED}` }, "L3", "LINE_COPY_MATCHED"]
+  ];
+  it.each(SIX)("%s: taken at the first reply, and it reaches the one repair", async (_name, over, ref, code) => {
+    const reply = { ...ATTACK, ...over };
+    const result = written(await run({ attackers: 1, replies: { "ATTACK 1": reply } }));
+    expect(result).toMatchObject({ attacked: 1, repaired: true });
+    expect(callAt("ATTACK 1").packets).toHaveLength(1);
+    expect(JSON.parse(fieldOf("REPAIR", "findings"))).toEqual([{ line: ref, entry: null, found: reply.found, why: ATTACK.why, change: ATTACK.fix }]);
+    // The gateway stores the code with the reply.
+    const read = callAt("ATTACK 1").request.classifyContent!(JSON.stringify(reply), { finishReason: "stop" });
+    expect(contentRepairsOf(read)).toEqual([code]);
+    expect(mendedAt("ATTACK 1")).toEqual([code]);
+  });
+
+  it.each<readonly [string, unknown, string | null, string]>([
+    ["a list of one mark", ["L3"], "L3", "LINE_MARK_READ"],
+    ["a list of the mark and its words", ["L3", MARKED], "L3", "LINE_MARK_READ"],
+    ["an object with the number", { number: 3 }, "L3", "LINE_MARK_READ"],
+    ["a list of two lines", ["L1", "L3"], null, "LINE_NOT_FOUND"],
+    ["a truth value", true, null, "LINE_NOT_FOUND"],
+    ["nothing at all, the member left out", undefined, null, "LINE_NOT_FOUND"]
+  ])("the line given as %s: the finding is used, on that line when one alone is meant", async (_name, line, ref, code) => {
+    await run({ attackers: 1, replies: { "ATTACK 1": { ...ATTACK, line } } });
+    expect(callAt("ATTACK 1").packets).toHaveLength(1);
+    expect(JSON.parse(fieldOf("REPAIR", "findings"))).toMatchObject([{ line: ref, found: ATTACK.found }]);
+    expect(mendedAt("ATTACK 1")).toEqual([code]);
+  });
+
+  it("three attackers, each answering in one of these forms: all three findings are used", async () => {
+    const replies = Object.fromEntries([0, 1, 4].map((at, n) => [`ATTACK ${String(n + 1)}`, { ...ATTACK, found: `Finding ${String(n + 1)}.`, ...SIX[at]![1] }]));
+    expect(written(await run({ attackers: 3, replies }))).toMatchObject({ attacked: 3, repaired: true });
+    expect(logged.some(({ event }) => event === "END_GAME_ATTACK_FAILED")).toBe(false);
+    expect((JSON.parse(fieldOf("REPAIR", "findings")) as { found: string }[]).map(({ found }) => found)).toEqual(["Finding 1.", "Finding 2.", "Finding 3."]);
+  });
+
+  it("a reply still refused says in the log what it broke, in codes and never in words", async () => {
+    await run({ attackers: 1, replies: { "ATTACK 1": { ...ATTACK, found: "The earlier answer was better." } } });
+    expect(logged.find(({ event }) => event === "END_GAME_ATTACK_FAILED")!.detail)
+      .toEqual({ runId: "run-1", n: 1, reason: "PROVIDER_CONTENT_UNACCEPTED", codes: ["TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE"] });
   });
 });
 

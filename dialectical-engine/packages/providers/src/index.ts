@@ -3863,6 +3863,7 @@ export {
   contentRepairsOf,
   decodedRepairsOf,
   decodeModelJson,
+  END_GAME_REPLY_REPAIRS,
   MAP_REPLY_SALVAGE_REPAIRS,
   MODEL_JSON_STRUCTURE_REPAIRS,
   modelJsonFenceBody,
