@@ -10,7 +10,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EndGame, Notebook, PathGapRound, PathOutcome, TrustWord } from "@debateai/contract";
 import type { StoredStartPathSet } from "@debateai/db";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { TypedDomainError, type PathId } from "@debateai/kernel";
 import {
   PREVIEW_V2_FINAL_SEATS, ProviderContentUnacceptedError, type PromptPacket, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway
@@ -446,10 +446,23 @@ describe("a stop that ends this copy, met inside a path's or the main answer's c
     expect(code.includes(["turnNow: began.turn, steer: (notebookHash) => {",
       "const answeredBy = endGameAnsweredBy(calls.mainAnswerBook, { contractHash: engineContractHash(), notebookHash });",
       "const turn = endGameTurnOf(answeredBy, began.turn);",
-      "return { turn, answeredBy, ...(oneCompany ? oneCompanyAttackersFor({ count: endGameAttackers, turn, answeredBy, gateway: calls.mainAnswerGateway })",
-      ": { attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany, modelOf: (ref) => ref }) }) }; },"].join(" ")), "the wires of `steer`").toBe(true);
+      "return { turn, answeredBy, ...(oneCompany ? oneCompanyAttackersFor({ count: writesEndGame.attackers, turn, answeredBy, gateway: calls.mainAnswerGateway })",
+      ": { attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: writesEndGame.attackers, turn, answeredBy, oneCompany, modelOf: (ref) => ref }) }) }; },"].join(" ")), "the wires of `steer`").toBe(true);
     // Stage 2, Task 33a: what every saved point cites, read off the whole list of them, the openings with it (`runner-engine-wiring` pins that list).
     expect(code.includes("citedExtracts: new Set([...webCited.values()].map((extract) => extract.id)), turnNow: began.turn,"), "what the saved points cite").toBe(true);
+    // Stage 2, Task 35c: what is left over is argued by the run's own members, through the very gateway of its final calls (so its queue and its
+    // stops hold), over a record of its own; the step stands before the turn is chosen. Free is handed none, and when the answer is no end game the site pays.
+    const step = code.slice(code.indexOf("const leftovers = pathsFree ? undefined : leftoversStepOf({"), code.indexOf("endGame = await runEndGame({"));
+    for (const wire of ["wanted: writesEndGame.brief, places: leftoverPlaces,", "members: pathsCheckerBackups.candidates, oneCompany,", "mainAnswerBook: calls.mainAnswerBook,",
+      "readBook: () => readReplayBook(this.pool, run.runId, LEFTOVERS_SUBJECT),",
+      "gatewayOver: (book) => pathsStops.guard(replayingGateway(book, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls)),",
+      "structureReplay, waiveCalls, bound: settings.judgeBound, endsCopy, log: pathsLog });"]) expect(step.includes(wire), wire).toBe(true);
+    expect(/\.\.\.\(leftovers === undefined \? \{\} : \{ leftovers \}\),[^;]*? turnNow: began\.turn,/u.test(code), "it stands before the turn").toBe(true);
+    expect(code.includes("if (writesEndGame !== null && endGame === null) await waiveLeftoverCalls(); if (endGame === null && pathsFinalSeats !== null) {"), "the site pays for them").toBe(true);
+    // The answer after a dig is written from another place, which never hears of the step.
+    const files = (await readdir(new URL("../../apps/runner/src/", import.meta.url))).filter((file) => file.endsWith(".ts"));
+    const naming = await Promise.all(files.map(async (file) => ((await readFile(new URL(`../../apps/runner/src/${file}`, import.meta.url), "utf8")).includes("/leftovers-run.js\"") ? [file] : [])));
+    expect(naming.flat()).toEqual(["index.ts"]);
     // Its calls go through the gateway over the record: with the plain one a continued debate would buy its answered calls again.
     expect(/await runEndGame\(\{ [^;]*? seats: calls\.mainAnswerSeats, gateway: calls\.mainAnswerGateway, writerBackups: /u.test(code), "the end game's gateway").toBe(true);
     expect(source.match(/settings\.pathResults!\.recordEndGame\(/gu)).toHaveLength(1);

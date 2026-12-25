@@ -1277,6 +1277,20 @@ export async function waiveTurnCalls(pool: Pick<Pool, "query">, runId: string, s
   return waived;
 }
 
+/**
+ * The site takes over every attempt charged under one subject of a debate, whatever its call (0165's call waiver, as `waiveRedoneCalls`), each once:
+ * the calls of a step whose whole result came to nothing. How many were written now.
+ */
+export async function waiveSubjectCalls(pool: Pick<Pool, "query">, runId: string, subjectItemId: string): Promise<number> {
+  const rows = await pool.query<{ attempt_id: string }>(
+    `SELECT DISTINCT entry.attempt_id::text AS attempt_id FROM ledger.ledger_entry AS entry
+      WHERE entry.run_id = $1 AND entry.subject_item_id = $2 AND entry.action_kind = 'MODEL_CALL' AND entry.attempt_id IS NOT NULL`, [runId, subjectItemId]);
+  const ids = rows.rows.map((row) => row.attempt_id);
+  let waived = 0;
+  for (let at = 0; at < ids.length; at += 1000) waived += await waiveRedoneCalls(pool, runId, ids.slice(at, at + 1000));
+  return waived;
+}
+
 /** The reply a structure-repair call's recorded prompt asked to be copied (its `broken_reply` field), or null when it cannot be read. */
 export function copiedReplyOf(promptText: string | null): string | null {
   if (promptText === null) return null;

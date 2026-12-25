@@ -237,6 +237,7 @@ import {
   END_GAME_LAST_TRY, END_GAME_STORED_MEANWHILE, END_GAME_UNEXPECTED_ERROR, END_GAME_WRITE_FAILED, endGameAnsweredBy, endGameAttackersFor, endGameLastAttackerFor,
   endGameKeysOfTurn, endGameLastTryOf, endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame, type AnsweredBy
 } from "./end-game.js";
+import { LEFTOVERS_SUBJECT, leftoverPlacesArgued, leftoversStepOf } from "./leftovers-run.js";
 import { purposeLinesHarm, type EndGame } from "@debateai/contract";
 import { fitStoryPathsToTokenLine } from "./token-line.js";
 import { closingRandomBytes } from "./investigation-close.js";
@@ -374,7 +375,7 @@ import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type Ru
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
   callWaiverAlarm, EMPTY_REPLAY_BOOK, panelPathCallSiteKey, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain,
-  waiveOlderEndGame, waiveOpenAt, waiveRedoneCalls, waiveTurnCalls,
+  waiveOlderEndGame, waiveOpenAt, waiveRedoneCalls, waiveSubjectCalls, waiveTurnCalls,
   type ReplayBook
 } from "./run-replay.js";
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
@@ -6558,6 +6559,14 @@ export class WalkingSkeletonRunner {
         callWaiverAlarm("CALL_WAIVER_NOT_WRITTEN", { runId: run.runId, subjectItemId: PATHS_MAIN_ANSWER_SUBJECT, callSiteKey: siteKey }, error);
       }
     };
+    /** As `waiveMainAnswerCall`, for every call of the step that argues what the debate left over: the answer they were for was not written. */
+    const waiveLeftoverCalls = async (): Promise<void> => {
+      try {
+        await waiveSubjectCalls(this.pool, run.runId, LEFTOVERS_SUBJECT);
+      } catch (error) {
+        callWaiverAlarm("CALL_WAIVER_NOT_WRITTEN", { runId: run.runId, subjectItemId: LEFTOVERS_SUBJECT }, error);
+      }
+    };
     /** The skipped turn's row on the team's list (core.run_turn_skip), once per turn; a row that could not be written leaves one line. */
     const recordTurnSkip = async (step: OwnErrorSkipStep, cause: "IN_TURN" | "NOT_SAVED", siteKey: string, error: unknown): Promise<void> => {
       const code = runnerFailureCodeOf(error);
@@ -9111,9 +9120,11 @@ export class WalkingSkeletonRunner {
           : shapePositionsForTodaysOpening({ answers: shapeAnswerCount, pointsPerAnswer: shapeRun.shape.pointsPerAnswer });
     /** What this run writes for its person (`writesEndGameOf`), null when nothing was asked for: the rounds below and the end game read this one value. */
     const writesEndGame = writesEndGameOf({ role: answerRole?.role ?? null, attackers: pathsShape?.endGameAttackers, lines: pathsPurposeLines });
+    /** How many things left open the paid rounds this plan holds back may argue, before the answer is written (./leftovers-run.ts). */
+    let leftoverPlaces = 0;
     const shapePlan: ShapePlan | null = shapeRun === null || shapePositions === null ? null : (() => {
       const paid = { roundsPerPoint: shapeRun.shape.scrutinyRoundsPerPoint, pointsPerDebate: shapeRun.shape.scrutinyPointsPerDebate };
-      return buildKeptShapePlan({
+      const kept = buildKeptShapePlan({
         positions: shapePositions, depth: expansionDepth, scrutiny: paid,
         // V4 start step, Task 53: paths are not rivals, so a path debate's plan has no cross-reply.
         ...(pathsShape === null ? {} : { cross: false })
@@ -9121,6 +9132,8 @@ export class WalkingSkeletonRunner {
       // Stage 2, Task 35a: a marked run argues only the rounds it keeps. Every later reader of the rounds takes them from this plan.
       leftoverPlacesOf({ writesEndGame: writesEndGame !== null, holdsRounds, rounds: paid.roundsPerPoint, points: paid.pointsPerDebate }).rounds,
       replayBook.recordedWords.map((recorded) => recorded.callSiteKey));
+      leftoverPlaces = leftoverPlacesArgued(paid, kept);
+      return kept;
     })();
     // V4 start step, Task 53: the plan must stay inside what the receipt priced, for the paths it argues (fewer paths price fewer sites).
     if (pathsShape !== null && shapePlan !== null && pathsSetStored !== null
@@ -13679,12 +13692,20 @@ export class WalkingSkeletonRunner {
             // An end game already stored is the debate's answer all the same: `runEndGame` reads it first and asks nobody.
             ordinary = ordinaryAnswerOnRecord(calls.mainAnswerBook) && await pathsStops.store.readEndGame(run.runId, "first") === null;
             if (ordinary) throw new TypedDomainError(END_GAME_WRITE_FAILED, "The debate's ordinary answer is already on record");
+            // What the debate left over is argued first, by its own members through the gateway of its final calls, on a record of its own.
+            const leftovers = pathsFree ? undefined : leftoversStepOf({ runId: run.runId, question: pathsQuestion, wanted: writesEndGame.brief, places: leftoverPlaces,
+              members: pathsCheckerBackups.candidates, oneCompany,
+              modelOf: (ref) => pathsFinalMembers.find((member) => member.providerRef === ref)?.model ?? ref, mainAnswerBook: calls.mainAnswerBook,
+              readBook: () => readReplayBook(this.pool, run.runId, LEFTOVERS_SUBJECT),
+              gatewayOver: (book) => pathsStops.guard(replayingGateway(book, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls)),
+              structureReplay, waiveCalls, bound: settings.judgeBound, endsCopy, log: pathsLog });
             endGame = await runEndGame({ runId: run.runId, free: pathsFree, answerWords: mainAnswerWords, question: pathsQuestion, paths,
               seats: calls.mainAnswerSeats, gateway: calls.mainAnswerGateway, writerBackups: calls.mainAnswerWriterBackups,
               checkerBackups: calls.mainAnswerCheckerBackups, tokenCount: pathsTokenCount, log: pathsLog, brief: writesEndGame.brief,
               askedFor: writesEndGame.askedFor, harm: purposeLinesHarm(pathsPurposeLines), gap: pathsGapRound, packs: webPacks,
               pageLinkOf: pageLinkReaderOf(this.pool, run.runId, endsCopy),
               rootStatements: new Map([...pathJobPaths].map(([pathId, path]) => [pathId, path.statement])),
+              ...(leftovers === undefined ? {} : { leftovers }),
               // Every saved point's, the openings counted: an example none of them cites is one of the things the debate left over.
               citedExtracts: new Set([...webCited.values()].map((extract) => extract.id)),
               turnNow: began.turn,
@@ -13715,6 +13736,8 @@ export class WalkingSkeletonRunner {
             }
           }
         }
+        // Whichever way it came to no end game: what was argued for it served nobody.
+        if (writesEndGame !== null && endGame === null) await waiveLeftoverCalls();
         if (endGame === null && pathsFinalSeats !== null) {
           try {
             const { mainAnswerGateway, mainAnswerWriterBackups, mainAnswerCheckerBackups, mainAnswerSeats } = await mainAnswerCallsOnce();

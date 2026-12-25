@@ -13,11 +13,11 @@ import {
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import {
   END_GAME_ATTACK_CONTRACT_ID, END_GAME_CHECK_CONTRACT_ID, END_GAME_REPAIR_CONTRACT_ID, END_GAME_REPAIR_V2_CONTRACT_ID, END_GAME_WRITE_CONTRACT_ID,
-  END_GAME_WRITE_V2_CONTRACT_ID, endGameAttackKey, type StoryBackupCandidate
+  END_GAME_WRITE_V2_CONTRACT_ID, endGameAttackKey, type LeftoverArgued, type StoryBackupCandidate
 } from "@debateai/story";
 import {
   END_GAME_WRITE_FAILED, buildsOnOf, endGameAnsweredBy, endGameAttackersFor, endGameLastAttackerFor, endGameCallSiteKey, endGameKeysOfTurn, endGameLastTryOf, endGameMaterialOf, endGameMaterialWithin,
-  endGameNotebookHash, endGameNotebookOf, endGamePartsOf, endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame, type EndGameRunInput, type EndGameServed
+  endGameNotebookHash, endGameNotebookOf, endGamePartsOf, endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame, type EndGameLeftovers, type EndGameRunInput, type EndGameServed
 } from "../../apps/runner/src/end-game.js";
 import {
   callCreditsOf, contractIdOf, createReplayBook, endGameTurnAt, notebookHashOf, recordedCallWordsOf, recordedCalls, replayingGateway, waiveOlderEndGame, type RecordedAttempt, type ReplayBook
@@ -27,7 +27,8 @@ import { holdRunPassages, passageRecordedPacket, releaseRunPassages } from "../.
 import { attackerSeats } from "../../apps/runner/src/end-game-seats.js";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsDossierInput, type PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
-import { notebookWithArgued } from "../../apps/runner/src/notebook.js";
+import { leftoverSpareBytes } from "../../apps/runner/src/leftovers.js";
+import { leftoversOf, notebookWithArgued } from "../../apps/runner/src/notebook.js";
 import { pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewritePoint, type PathRewriteQuestion } from "../../apps/runner/src/path-rewrite-material.js";
 import { fitDossierToTokenLine } from "../../apps/runner/src/token-line.js";
 import { debateWebPacks, type WebPack, type WebPackPage } from "../../apps/runner/src/web-packs.js";
@@ -1016,6 +1017,154 @@ describe("runEndGame", () => {
     expect(copy.logged).toContain(JSON.stringify({ event: "END_GAME_PATHS_WITHOUT_SETTLED", runId: RUN, paths: 1 }));
     expect(copy.logged.join("\n")).not.toMatch(/panettone|Butter|Sugar|soft/u);
   });
+});
+
+/* ----------------------------------------------------------------- what the debate left over, argued before the writing (Task 35c) */
+
+describe("what the debate left over is argued before the answer is written", () => {
+  /** Seven things the debate says are missing: seven leftovers, in this order. */
+  const MISSING = ["How is it stored?", "Which flour?", "Which tin?", "How is it frozen?", "How is it glazed?", "How warm is the room?", "How is it hung?"];
+  const missing = (count = MISSING.length): Partial<EndGameRunInput> => ({ gap: { points: MISSING.slice(0, count).map((text) => ({ text, path_id: null })) } });
+  const AGREED: LeftoverArgued = { argument: "It dries out. — In a bag.", reply: "In a bag, five days. — It holds.", agrees: true, change: "In a bag.", answerNow: "In a bag, five days." };
+  type Asked = Parameters<EndGameLeftovers["argue"]>[0];
+  /** The step as the run is handed it, with stand-in AIs that agree on every leftover they are given room for. */
+  const stepOf = (over: Partial<EndGameLeftovers> = {}, said: LeftoverArgued = AGREED) => {
+    const asked: Asked[] = [];
+    const did: string[] = [];
+    const step: EndGameLeftovers = { places: 6, spareBytes: leftoverSpareBytes, writingBegan: () => false, waiveRest: async () => { did.push("WAIVED_REST"); },
+      argue: async (input) => {
+        asked.push(input);
+        did.push("ARGUED");
+        return new Map(leftoversOf(input.notebook).slice(0, input.places).map((entry) => [entry.ref, said]));
+      }, ...over };
+    return { step, asked, did };
+  };
+  const notebookOfCall = (request: ProviderCallRequest): NotebookEntry[] =>
+    JSON.parse(readPromptFrame(request.packet).fields.find((field) => field.name === "notebook")!.content) as NotebookEntry[];
+  const eventsOf = (copy: ReturnType<typeof copyOf>, event: string): readonly Record<string, unknown>[] =>
+    copy.logged.map((entry) => JSON.parse(entry) as Record<string, unknown>).filter((entry) => entry.event === event);
+
+  it("six of seven: what the two AIs said is in the notebook every call of the answer reads and in the one that is stored; the seventh is not checked", async () => {
+    const { store, written } = storeOf();
+    const { step, asked, did } = stepOf();
+    const copy = copyOf({ store: { ...store, recordEndGame: async (row) => { did.push("STORED"); return await store.recordEndGame(row); } }, over: { ...missing(), leftovers: step },
+      script: says((key) => { if (key.startsWith("COMPOSER:")) did.push("WRITTEN"); return undefined; }) });
+    await copy.run();
+    expect(did).toEqual(["ARGUED", "WRITTEN", "STORED", "WAIVED_REST"]);
+    expect(asked.map(({ places, onRecordOnly }) => [places, onRecordOnly])).toEqual([[6, false]]);
+    // It is handed the notebook as the debate left it, and what stands at the end of every call.
+    expect(leftoversOf(asked[0]!.notebook).map((entry) => entry.text)).toEqual(MISSING);
+    for (const request of copy.requests) {
+      const gaps = notebookOfCall(request).filter((entry) => MISSING.includes(entry.text));
+      expect(gaps.map((entry) => entry.argument ?? null)).toEqual([...MISSING.slice(0, 6).map(() => AGREED.argument), null]);
+    }
+    expect(written[0]!.notebook.entries.filter((entry) => entry.reply === AGREED.reply).map((entry) => entry.status)).toEqual(MISSING.slice(0, 6).map(() => "ARGUED"));
+    expect(written[0]!.endGame.open.filter((one) => one.mark === "NOT_CHECKED").map((one) => one.text)).toEqual([MISSING[6]]);
+  });
+
+  it("a debate that is told of no such step is written as ever; one that found nothing to argue asks nobody and is written the same", async () => {
+    const plain = copyOf();
+    await plain.run();
+    const { step } = stepOf();
+    const none = copyOf({ over: { leftovers: step } });
+    await none.run();
+    const askedOf = (copy: ReturnType<typeof copyOf>) => copy.requests.map((request) => [request.callSiteKey, request.providerRef, readPromptFrame(request.packet).fields]);
+    expect(askedOf(none)).toEqual(askedOf(plain));
+  });
+
+  it("an answer that is stored already is read back: nothing is argued", async () => {
+    const { store } = storeOf();
+    await copyOf({ store, over: missing() }).run();
+    const { step, asked, did } = stepOf();
+    await copyOf({ store, over: { ...missing(), leftovers: step } }).run();
+    expect([asked, did]).toEqual([[], []]);
+  });
+
+  it("once a writing is on record, whole pairs are read back and nothing new is argued; the room is not asked again", async () => {
+    const { step, asked } = stepOf({ writingBegan: () => true });
+    await copyOf({ over: { ...missing(), leftovers: step } }).run();
+    expect(asked.map(({ places, onRecordOnly }) => [places, onRecordOnly])).toEqual([[0, true]]);
+  });
+
+  it("the writing is steered by the notebook with what was argued in it, so an older answer beside another notebook never stands for it", async () => {
+    const hashes: (string | null)[] = [];
+    const steering = (over: Partial<EndGameRunInput>) => { const copy = copyOf({ over }); const { steer } = copy.input;
+      return runEndGame({ ...copy.input, steer: (hash) => { hashes.push(hash); return steer(hash); } }); };
+    await steering(missing());
+    await steering({ ...missing(), leftovers: stepOf().step });
+    await steering({ ...missing(), leftovers: stepOf({ writingBegan: () => true, argue: stepOf().step.argue }).step });
+    expect(new Set(hashes).size).toBe(2);
+    expect(hashes[2]).toBe(hashes[0]);
+  });
+
+  it("a debate too wide for the end game: nothing is argued, and nothing is written", async () => {
+    const { step, asked, did } = stepOf();
+    const copy = copyOf({ over: { ...missing(), brief: padded("A recipe.", 300_000), leftovers: step } });
+    expect(await runEndGame(copy.input)).toBeNull();
+    expect([asked, did, copy.requests]).toEqual([[], [], []]);
+  });
+
+  it("a stop of this copy met while they argue leaves as it came: nothing is written, nothing stored, nothing handed to the site", async () => {
+    const { store, written } = storeOf();
+    const { step, did } = stepOf({ argue: async () => { throw STOP; } });
+    const copy = copyOf({ store, over: { ...missing(), leftovers: step } });
+    await expect(copy.run()).rejects.toBe(STOP);
+    expect([copy.requests, written, did]).toEqual([[], [], []]);
+  });
+
+  it("what is left open on the step's record goes to the site only by the copy that stored the answer", async () => {
+    const { step, did } = stepOf();
+    await copyOf({ store: storeOf("RUN_ERASED").store, over: { ...missing(), leftovers: step } }).run();
+    expect(did).toEqual(["ARGUED"]);
+  });
+
+  /** How long the person's wish must be for the leftovers to have room for `count` and no more, beside a debate that is itself uncut. */
+  const briefWithRoomFor = async (count: number): Promise<string> => {
+    const input = (chars: number) => ({ ...copyOf().input, ...missing(), brief: padded("A recipe.", chars) });
+    const fits = async (chars: number, spare: number): Promise<boolean> => {
+      const made = await endGameNotebookOf(input(chars));
+      const built = await endGameMaterialWithin({ ...endGamePartsOf(input(chars), made.notebook, made.linkOf), log: () => undefined, spareBytes: leftoverSpareBytes(spare) });
+      return built !== null && built.gapRoom && built.cuts.length === 0;
+    };
+    for (let chars = 1_000; chars < 300_000; chars += 4_000) if (await fits(chars, count) && !(await fits(chars, count + 1))) return padded("A recipe.", chars);
+    throw new Error("no such debate");
+  };
+
+  it("fewer are argued when all of them would push something out of the answer's material: as many as there is room for, none when there is none", async () => {
+    for (const room of [3, 1, 0]) {
+      const { store, written } = storeOf();
+      const { step, asked } = stepOf();
+      const copy = copyOf({ store, over: { ...missing(), brief: await briefWithRoomFor(room), leftovers: step } });
+      await copy.run();
+      expect([room, asked.map(({ places }) => places)]).toEqual([room, [room]]);
+      // The person never reads that the debate was too long because of this step.
+      expect([eventsOf(copy, "END_GAME_MATERIAL")[0]!.cuts, written[0]!.endGame.shortened]).toEqual([[], undefined]);
+      expect(eventsOf(copy, "LEFTOVERS_ROOM")).toEqual([{ event: "LEFTOVERS_ROOM", runId: RUN, found: 7, places: 6, room }]);
+      expect(eventsOf(copy, "END_GAME_GAP_ROOM_GIVEN_UP")).toEqual([]);
+    }
+  }, 60_000);
+
+  it("the answer's material is made of what was really said, not with the room that was measured: the longest replies cut nothing", async () => {
+    const long = (letter: string): string => letter.repeat(1_000);
+    const longest: LeftoverArgued = { argument: `${long("ж")} — ${long("ш")}`, reply: `${long("щ")} — ${long("ю")}`, agrees: false, change: long("ш"), answerNow: long("щ") };
+    const { store, written } = storeOf();
+    const { step } = stepOf({}, longest);
+    const copy = copyOf({ store, over: { ...missing(), brief: await briefWithRoomFor(3), leftovers: step } });
+    await copy.run();
+    expect([eventsOf(copy, "END_GAME_MATERIAL")[0]!.cuts, written[0]!.endGame.shortened]).toEqual([[], undefined]);
+    expect(notebookOfCall(copy.requests[0]!).filter((entry) => entry.argument === longest.argument)).toHaveLength(3);
+  }, 60_000);
+
+  it("a debate that is itself over the line keeps its own cuts, and the step adds none to them", async () => {
+    const paths = [heavyPath(1, 12, 7_000), heavyPath(2, 12, 7_000)];
+    const own = (await materialOf({ paths, ...missing() }))!.cuts;
+    const { step, asked } = stepOf();
+    const copy = copyOf({ over: { paths, ...missing(), leftovers: step } });
+    await copy.run();
+    expect(own).toEqual(["POINTS_SIX"]);
+    expect(eventsOf(copy, "END_GAME_MATERIAL")[0]!.cuts).toEqual(own);
+    expect(asked[0]!.places).toBeGreaterThan(0);
+  }, 60_000);
 });
 
 describe("buildsOnOf", () => {

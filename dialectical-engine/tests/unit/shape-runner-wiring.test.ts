@@ -188,5 +188,7 @@ describe("the extra rounds a debate argues: one plan, and every reader of the ro
     expect(plan).toContain("const paid = { roundsPerPoint: shapeRun.shape.scrutinyRoundsPerPoint, pointsPerDebate: shapeRun.shape.scrutinyPointsPerDebate };");
     expect(plan).toContain("leftoverPlacesOf({ writesEndGame: writesEndGame !== null, holdsRounds, rounds: paid.roundsPerPoint, points: paid.pointsPerDebate }).rounds");
     expect(plan).toContain("replayBook.recordedWords.map((recorded) => recorded.callSiteKey)");
+    // Task 35c: the places come from the plan that is argued, so a debate that argues every paid round after all has none.
+    expect(plan).toContain("leftoverPlaces = leftoverPlacesArgued(paid, kept);");
   });
 });

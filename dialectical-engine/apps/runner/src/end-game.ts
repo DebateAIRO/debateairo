@@ -14,7 +14,7 @@ import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import type { ComposedSegment } from "@debateai/serve";
 import {
   END_GAME_PROSE, endGameAttackKey, endGameContractsOf, endGameOrdinaryRefWordsOf, endGameText, gapSentenceOf, notebookForAi, writeEndGame,
-  type EndGameCall, type EndGameDraft, type EndGameFinding, type EndGameMaterial, type EndGameStep, type StoryCheckerBackups, type StoryRoleMaker
+  type EndGameCall, type EndGameDraft, type EndGameFinding, type EndGameMaterial, type EndGameStep, type LeftoverArgued, type StoryCheckerBackups, type StoryRoleMaker
 } from "@debateai/story";
 import { endGameGaps, finishEndGame, wouldChangeCountsOf, type EndGameStanding } from "./end-game-checks.js";
 import { attackerSeats, oneCompanyAttackerSeats, oneCompanyLastAttacker } from "./end-game-seats.js";
@@ -22,7 +22,7 @@ import { endsThisCopy } from "./engine-judging.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { closingRandomBytes } from "./investigation-close.js";
 import { dossierFieldsWith, dossierRefsOf, investigationReportGuard, type Dossier, type DossierInput } from "./investigation-dossier.js";
-import { examplePageIdsOf, exampleSourcesOf, notebookOf, packOfExample, withExamplesNotRead, type DigPack, type PageLinks } from "./notebook.js";
+import { examplePageIdsOf, exampleSourcesOf, leftoversOf, notebookOf, notebookWithArgued, packOfExample, withExamplesNotRead, type DigPack, type PageLinks } from "./notebook.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsDossierInput, refToNodeOf, type PathsDossierPath, type PathsMainAnswerInput } from "./paths-main-answer.js";
 import { passageRecordedPacket } from "./passage-record.js";
 import { END_GAME_CONTRACT, notebookHashOf, type EndGameNow, type ReplayBook } from "./run-replay.js";
@@ -195,9 +195,26 @@ export type EndGameRunInput = PathsMainAnswerInput & Readonly<{
   /** Hands an older release's open charges at this turn's keys to the site, once `request`, this turn's writing, is answered (./run-replay.ts
    * `waiveOlderEndGame`); it never throws. Absent: nothing to hand over. */
   waiveOlder?: (request: ProviderCallRequest, siteKeys: readonly string[]) => Promise<void>;
+  /** The step that argues what the debate left over, before the writing. Absent: this run argues none of it. */
+  leftovers?: EndGameLeftovers;
   store: Pick<PathResultsStore, "recordEndGame" | "readEndGame" | "readNotebook">;
   /** A stop that ends this copy: it leaves as it came. */
   endsCopy: (error: unknown) => boolean;
+}>;
+
+/** What the writing asks of the step that argues what the debate left over (./leftovers-run.ts makes it for one run). */
+export type EndGameLeftovers = Readonly<{
+  /** The most that may be argued: the places the held rounds left. */
+  places: number;
+  /** The room to leave free beside the material for what may be said of `count` of them, in bytes. */
+  spareBytes: (count: number) => number;
+  /** Whether a writing of this debate's end game is on record, of any release: from then on nothing new is argued. */
+  writingBegan: () => boolean;
+  /** What the two AIs said of each that was argued, by its ref. `onRecordOnly`: only what an earlier copy argued whole is read back. */
+  argue: (input: Readonly<{ notebook: Notebook; places: number; onRecordOnly: boolean; exampleTextOf: (entry: NotebookEntry) => string | null;
+    closing: readonly FramedMaterialField[] }>) => Promise<ReadonlyMap<string, LeftoverArgued>>;
+  /** The answer is stored: the charges of the step's earlier calls that nothing used go to the site; it never throws. */
+  waiveRest: () => Promise<void>;
 }>;
 
 /**
@@ -416,16 +433,21 @@ export type EndGameMaterialParts = Readonly<{
   nodesOfRefs: (notebook: Notebook) => ReadonlyMap<string, readonly string[]>;
   /** Room to leave free beside the material's own fields, in bytes: what the caller may still add. None when absent. */
   spareBytes?: number;
+  /** The notebook whose entries the room for code's gaps is counted from. Its own when absent. */
+  gapRoomOf?: Notebook;
   tokenCount: EndGameRunInput["tokenCount"];
   log: EndGameRunInput["log"];
 }>;
+
+/** The material, the dossier as it was fitted, and whether the room for code's gaps was kept. */
+export type EndGameMaterialFitted = EndGameMaterialBuilt & Readonly<{ dossier: Dossier; gapRoom: boolean }>;
 
 /**
  * The parts within the size line. Over it they are cut (`EndGameCut`), the notebook never: an example whose text had to go is marked as not
  * read in full, so no example is said to be read that was not. Null when it is too large at every try (`MATERIAL_TRIES`), the sizes logged;
  * so whether the parts fit with room for something more is asked by `spareBytes`.
  */
-export async function endGameMaterialWithin(input: EndGameMaterialParts): Promise<(EndGameMaterialBuilt & Readonly<{ dossier: Dossier }>) | null> {
+export async function endGameMaterialWithin(input: EndGameMaterialParts): Promise<EndGameMaterialFitted | null> {
   const { dossierInput, refs, whole, sourceOf, examples } = input;
   let last: string | null = null;
   const pageCuts: EndGameCut[] = [];
@@ -445,12 +467,13 @@ export async function endGameMaterialWithin(input: EndGameMaterialParts): Promis
     const extra = [materialField("wanted", input.wanted), materialField("notebook", notebookForAi(notebook)),
       ...(pages === null ? [] : [materialField("pages", pages.json)]), ...input.told];
     const addedBytes = fieldBytes(extra) + instructionRoomBytes(input.afterDig);
-    const built = await fitDossierToTokenLine(dossierInput, input.tokenCount, input.log, addedBytes + (input.spareBytes ?? 0) + (gapRoom ? gapRoomBytes(notebook) : 0));
+    const roomForGaps = gapRoomBytes(input.gapRoomOf === undefined ? notebook : withExamplesNotRead(input.gapRoomOf, notRead));
+    const built = await fitDossierToTokenLine(dossierInput, input.tokenCount, input.log, addedBytes + (input.spareBytes ?? 0) + (gapRoom ? roomForGaps : 0));
     if (built.kind === "TOO_LARGE") {
       sizes = { bodyBytes: built.bodyBytes, addedBytes };
       continue;
     }
-    if (!gapRoom) input.log(END_GAME_GAP_ROOM_GIVEN_UP, { ...counts, gapRoomBytes: gapRoomBytes(notebook) });
+    if (!gapRoom) input.log(END_GAME_GAP_ROOM_GIVEN_UP, { ...counts, gapRoomBytes: roomForGaps });
     const length = built.material.answerWriter.filter((entry) => entry.name === "answer_length");
     const fields = dossierFieldsWith(dossierInput, built, [...extra, ...length]);
     const shared = fields.filter((entry) => !CLOSING_FIELDS.has(entry.name));
@@ -475,7 +498,7 @@ export async function endGameMaterialWithin(input: EndGameMaterialParts): Promis
         questionLine: dossierInput.question.line,
         ordinaryRefWords: endGameOrdinaryRefWordsOf(shared.filter((entry) => !input.lineNumbered.includes(entry.name)).map((entry) => entry.content)) }),
       notebook, textsOfRef, nodesOfRef: input.nodesOfRefs(notebook), sources, pages: pages !== null,
-      cuts: Object.freeze([...pointCutsOf(built, dossierInput.first.paths), ...pageCuts]), dossier: built
+      cuts: Object.freeze([...pointCutsOf(built, dossierInput.first.paths), ...pageCuts]), dossier: built, gapRoom
     });
   }
   input.log(END_GAME_MATERIAL_TOO_LARGE, { ...counts, ...sizes });
@@ -507,6 +530,48 @@ export function endGamePartsOf(input: EndGameRunInput, notebook: Notebook, linkO
 export async function endGameMaterialOf(input: EndGameRunInput): Promise<EndGameMaterialBuilt | null> {
   const { notebook, linkOf } = await endGameNotebookOf(input);
   return endGameMaterialWithin(endGamePartsOf(input, notebook, linkOf));
+}
+
+/** Whether a material holds as much of the debate as `whole` does: no cut more, the points no shorter, the room for code's gaps still there. */
+const holdsAsMuch = (built: EndGameMaterialFitted | null, whole: EndGameMaterialFitted): built is EndGameMaterialFitted =>
+  built !== null && built.cuts.length <= whole.cuts.length && built.dossier.ladderAt <= whole.dossier.ladderAt && (built.gapRoom || !whole.gapRoom);
+
+/** The most leftovers, up to `most`, that what is said of them may be added for while the material holds as much as `whole`. */
+async function leftoversWithRoom(parts: EndGameMaterialParts, whole: EndGameMaterialFitted, most: number, spareBytes: EndGameLeftovers["spareBytes"]): Promise<number> {
+  const fits = async (count: number): Promise<boolean> =>
+    holdsAsMuch(await endGameMaterialWithin({ ...parts, spareBytes: spareBytes(count), log: () => undefined }), whole);
+  let [room, tooMany] = [0, most + 1];
+  for (let count = most; room < tooMany - 1; count = Math.floor((room + tooMany) / 2)) {
+    if (await fits(count)) room = count;
+    else tooMany = count;
+  }
+  return room;
+}
+
+/**
+ * The material of a debate whose leftovers are argued first (design 2026-12-22, part 5). The room for what may be said is measured and only so many
+ * are argued as cost the answer nothing it would have held without them; the material itself is then made of what was really said. The room for
+ * code's gaps, which counts every box of an entry once more, gives way before anything the writer reads: it is then counted without what was argued.
+ *
+ * Once a writing of this debate is on record nothing new is argued: what an earlier copy argued whole is read back, so the notebook is again the
+ * one that writing read. Null, asking nobody: the debate has no material without the step either.
+ */
+async function materialWithLeftovers(input: EndGameRunInput, step: EndGameLeftovers): Promise<EndGameMaterialBuilt | null> {
+  const { notebook, linkOf } = await endGameNotebookOf(input);
+  const parts = endGamePartsOf(input, notebook, linkOf);
+  const whole = await endGameMaterialWithin(parts);
+  if (whole === null) return null;
+  const onRecordOnly = step.writingBegan();
+  const found = leftoversOf(notebook).length;
+  const most = Math.min(found, step.places);
+  const places = onRecordOnly ? 0 : await leftoversWithRoom(parts, whole, most, step.spareBytes);
+  if (!onRecordOnly && places < most) input.log("LEFTOVERS_ROOM", { found, places: step.places, room: places });
+  const argued = await step.argue({ notebook, places, onRecordOnly, exampleTextOf: (entry) => parts.sourceOf.get(entry.ref)?.quote ?? null,
+    closing: whole.material.closing });
+  if (argued.size === 0) return whole;
+  const after = endGamePartsOf(input, notebookWithArgued(notebook, argued), linkOf);
+  const built = await endGameMaterialWithin({ ...after, log: () => undefined });
+  return holdsAsMuch(built, whole) ? built : await endGameMaterialWithin({ ...after, gapRoomOf: notebook });
 }
 
 /* ----------------------------------------------------------------- the pages the answer names */
@@ -711,7 +776,7 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed 
   };
   const stored = await storedAnswer(input);
   if (stored !== null) return stored;
-  const built = await endGameMaterialOf({ ...input, log });
+  const built = input.leftovers === undefined ? await endGameMaterialOf({ ...input, log }) : await materialWithLeftovers({ ...input, log }, input.leftovers);
   if (built === null) return null;
   const withoutSettled = input.paths.filter((path) => path.outcome !== null && path.outcome.state !== "FAILED" && path.outcome.settled === undefined).length;
   if (withoutSettled > 0) log("END_GAME_PATHS_WITHOUT_SETTLED", { paths: withoutSettled });
@@ -767,7 +832,10 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed 
   try {
     const recorded = await input.store.recordEndGame({ runId: input.runId, version: "first", endGame,
       notebook: { ...finished.notebook, written: writing } });
-    if (recorded === "RECORDED") return answer;
+    if (recorded === "RECORDED") {
+      await input.leftovers?.waiveRest();
+      return answer;
+    }
     log("END_GAME_NOT_RECORDED", { outcome: recorded });
     // An erased debate serves nothing: the serve step's own write is refused.
     return recorded === "ALREADY" ? await storedAnswer(input, { notebook: finished.notebook, written: writing }) ?? answer : answer;
