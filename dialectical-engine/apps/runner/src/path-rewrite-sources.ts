@@ -1,5 +1,6 @@
 import {
-  PATH_ID_PATTERN, PathSettlesSchema, PublicMaterialSchema, PurposeLinesSchema, purposeLinesMaterial, readingLevelOf, StoryBodySchema, StoryFateSchema, type PathOutcome,
+  PATH_ID_PATTERN, PathSettlesSchema, PublicMaterialSchema, PurposeLinesSchema, purposeLinesMaterial, readingLevelOf, StoryBodySchema, StoryFateSchema,
+  parseEndGamePlace, type NotebookEntry, type PathOutcome,
   type PathSettles, type PublicMaterial,
   type PurposeLines, type StoryFate
 } from "@debateai/contract";
@@ -357,6 +358,42 @@ export function digPathsForStore(digPaths: readonly PathRewriteDigPath[]): Reado
     Object.freeze({ ...path, extracts: path.extracts.map(({ pointId, label }) => Object.freeze({ pointId, label })) })) });
 }
 
+/**
+ * Whether the notebook of a version of the debate `root` may be read for its author's own private dig: the first answer's always, a later one's only when
+ * it stands on the author's own page and its parts may be read there (own-page-rows.ts `holdsParts`).
+ */
+async function holdsNotesOf(pool: Pool, root: string, version: string): Promise<boolean> {
+  if (version === "first") return true;
+  const found = (await ownPageRowsOf(pool, root).versions()).find(({ row }) => row.update_id.toLowerCase() === version.toLowerCase());
+  return found !== undefined && await found.holdsParts();
+}
+/**
+ * The notebook's entry a private dig of the debate `root` was started from, as its ask's mark names it by version and ref. Null: no mark, a mark that names no
+ * entry (a dig from anywhere else, or on a point no entry stands behind), or a version whose notes are not its author's to read.
+ */
+async function markedEntryOf(pool: Pool, root: string, askContract: unknown): Promise<NotebookEntry | null> {
+  const mark = digEndGameOfAskContract(askContract);
+  if (mark === null || mark.version === null || mark.ref === null || !await holdsNotesOf(pool, root, mark.version)) return null;
+  const notebook = await new PostgresPathResultsRepository(pool).readNotebook(root, mark.version);
+  return notebook?.entries.find((entry) => entry.ref === mark.ref) ?? null;
+}
+/**
+ * What a private dig under the main question of `root` was started from, when that is an open point of the debate's answer: such a dig has no pick, and the
+ * one place it was joined under (`places`) says only which version and where in its list. `card`: that place with the entry's own words, as a pick on a card has
+ * them; `point`: the entry, for the notebook to find it by. Null for a dig from anywhere else, when the entry does not read, and for a dig that was erased.
+ */
+export async function openPointCardOf(pool: Pool, root: string, digRunId: string, places: readonly string[]): Promise<OpenPointCard | null> {
+  const place = places[0];
+  if (places.length !== 1 || place === undefined || parseEndGamePlace(place) === null) return null;
+  const ask = await new RunRepository(pool).readStoredAsk(digRunId).catch((error: unknown) => {
+    if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return null;
+    throw error;
+  });
+  const entry = ask === null ? null : await markedEntryOf(pool, root, ask.askContract);
+  return entry === null ? null : Object.freeze({ card: Object.freeze({ place, text: entry.text }), point: Object.freeze({ path_id: entry.path_id, text: entry.text }) });
+}
+export type OpenPointCard = Readonly<{ card: Readonly<{ place: string; text: string }>; point: Pick<NotebookEntry, "path_id" | "text"> }>;
+
 export function postgresPathRewriteSources(pool: Pool): PathRewriteSources {
   const picks = new PostgresDigPicksRunnerRepository(pool);
   const digModel = new PostgresDigModelRunnerRepository(pool);
@@ -391,16 +428,6 @@ export function postgresPathRewriteSources(pool: Pool): PathRewriteSources {
     const fate = StoryFateSchema.safeParse(written?.fate);
     if (written === null || typeof written.line !== "string" || typeof written.summary !== "string" || !fate.success) return unread("base update text");
     return Object.freeze({ line: written.line, summary: written.summary, fate: fate.data });
-  };
-
-  /**
-   * Whether the notebook of a version of the debate `root` may be read for its author's own private dig: the first answer's always, a later one's only when
-   * it stands on the author's own page and its parts may be read there (own-page-rows.ts `holdsParts`).
-   */
-  const holdsNotesOf = async (root: string, version: string): Promise<boolean> => {
-    if (version === "first") return true;
-    const found = (await ownPageRowsOf(pool, root).versions()).find(({ row }) => row.update_id.toLowerCase() === version.toLowerCase());
-    return found !== undefined && await found.holdsParts();
   };
 
   /** A debate's newest answer version; 1 when it has none stored yet. */
@@ -544,15 +571,13 @@ export function postgresPathRewriteSources(pool: Pool): PathRewriteSources {
           readingLevel: readingLevelOf(ask.depthParams), language: null });
       }
       // The end game, stage 2: the mark of a dig in a debate with an end game, and the entry of that debate's notebook it was started from.
-      const mark = digEndGameOfAskContract(ask.askContract);
-      const notebook = mark === null || mark.version === null || mark.ref === null || publicDig || !await holdsNotesOf(root, mark.version) ? null
-        : await pathResults.readNotebook(root, mark.version);
+      const marked = digEndGameOfAskContract(ask.askContract) !== null;
       return Object.freeze({
         parentRunId: own.parentRunId, positionRef: own.positionRef, level, free: ask.planTier === "free", question,
         picks: Object.freeze(own.picks.map((pick) => Object.freeze({ text: pick.text, by: pick.author }))),
         // What the dig itself asked, with the lines it carried (a dig from its brief: the person's answers and the note for the debaters).
         digQuestion: ask.questionLine,
-        ...(mark === null ? {} : { endGame: Object.freeze({ dug: notebook?.entries.find((entry) => entry.ref === mark.ref) ?? null }) })
+        ...(marked ? { endGame: Object.freeze({ dug: publicDig ? null : await markedEntryOf(pool, root, ask.askContract) }) } : {})
       });
     },
     parentPathOf: async ({ parentRunId, positionRef, items, ...base }): Promise<PathRewriteParentPath> => {

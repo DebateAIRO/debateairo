@@ -1,5 +1,5 @@
 import { randomBytes as cryptoRandomBytes } from "node:crypto";
-import { endGamePlainFits, endGamePlainTexts, type CorrectedEndGame, type EndGame, type Notebook, type NotebookEntry, type PathId, type PathSettles } from "@debateai/contract";
+import { PUBLIC_OPEN_POINT_PLACE, endGamePlainFits, endGamePlainTexts, parseEndGamePlace, type CorrectedEndGame, type EndGame, type Notebook, type NotebookEntry, type PathId, type PathSettles } from "@debateai/contract";
 import { TypedDomainError, backupCheckerCallSiteKey, replyLanguageCheckFor } from "@debateai/kernel";
 import type { FramedMaterialField, ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
@@ -152,13 +152,15 @@ export function dugPathOf(input: DossierInput, dug: DugPath): DossierPath | null
 }
 
 /**
- * What a path was dug from, as two digs of the same thing name it alike: a left-out item or an open point by its place, a card by the very
- * question asked. Null when it hangs on anything else, or on nothing known.
+ * What a path was dug from, as two digs of the same thing name it alike: a left-out item, an objection or an open point of a public page's answer by its place, a
+ * card by the very question asked, an open point of a person's own answer by its words: its place names a version, so it is another one after each update.
+ * Null when it hangs on anything else, or on nothing known.
  */
 function dugFromOf(path: DossierPath): readonly string[] | null {
-  const { places = [], question = "" } = path.added ?? {};
-  if (places.length === 0 || !places.every((place) => place === "w" || /^(?:o:\d+$|more-)/u.test(place))) return null;
-  return places.map((place) => (place === "w" ? `w ${question}` : place));
+  const { places = [], question = "", card } = path.added ?? {};
+  const from = places.map((place) => (place === "w" ? `w ${question}` : parseEndGamePlace(place) !== null ? card !== undefined && `eg ${card.text}`
+    : (PUBLIC_OPEN_POINT_PLACE.test(place) || /^(?:o:\d+$|more-)/u.test(place)) && place));
+  return from.length === 0 || !from.every((one) => one !== false) ? null : from;
 }
 /**
  * The added paths without an answer whose every item, point or card a NEWER dig found an answer to: nothing is missing there any more.

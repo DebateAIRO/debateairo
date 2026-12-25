@@ -516,6 +516,14 @@ describe("the notebook a dig's version is written from", () => {
     expect(after({ places: ["w"] }, { places: ["w"] })).toEqual([]);
     expect(after({ places: ["w"] }, { places: ["w"], question: "Would b1 help? " })).toEqual(["PATH_FAILED"]);
     expect(after({ places: ["more-kp07"] }, { places: ["more-kp08"] })).toEqual(["PATH_FAILED"]);
+    // Task 36: an open point of a public page's answer is known by its place, which is its words; one of the person's own by its words, for its place names a version.
+    const [point, other] = [`op:${"0a".repeat(16)}`, `op:${"0b".repeat(16)}`];
+    expect(after({ places: [point] }, { places: [point] })).toEqual([]);
+    expect(after({ places: [point] }, { places: [other] })).toEqual(["PATH_FAILED"]);
+    const own = (place: string, text?: string) => ({ places: [place], card: text === undefined ? undefined as never : { place, text } });
+    expect(after(own("eg:first:1", "Butter: 180 g"), own(`eg:${UPDATE_ID}:0`, "Butter: 180 g"))).toEqual([]);
+    expect(after(own("eg:first:1", "Butter: 180 g"), own("eg:first:1", "Salt: 8 g"))).toEqual(["PATH_FAILED"]);
+    expect(after(own("eg:first:1"), own("eg:first:1"))).toEqual(["PATH_FAILED"]);                            // nobody knows what they were
     expect(after({ places: [] }, { places: [] })).toEqual(["PATH_FAILED"]);
     // A path combined from two items has its answer only when both were dug again; one that hangs on a point of its own keeps its word.
     expect(after({ places: ["more-kp07", "more-kp08"] }, { places: ["more-kp07"] })).toEqual(["PATH_FAILED"]);

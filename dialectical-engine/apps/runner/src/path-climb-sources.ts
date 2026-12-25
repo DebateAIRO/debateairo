@@ -1,7 +1,7 @@
 import { PathSettlesSchema, StoryFateSchema } from "@debateai/contract";
 import {
   MAIN_ANSWER_UPDATE_CARRIER, PATH_RESULT_CARRIERS, PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository,
-  PostgresPathResultsRepository, PostgresPublicDebateRunnerRepository, PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun,
+  PostgresInvestigationRunnerRepository, PostgresPathResultsRepository, PostgresPublicDebateRunnerRepository, PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun,
   encryptAttestedContentForRun, endGamePartOf, notebookPartOf, withRunContentLease, type CryptoEnvelope, type PathLineEntry, type Pool, type WebSealed
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
@@ -14,7 +14,7 @@ import { pathDigFindsOf } from "./path-dig-finds.js";
 import { ownPageLineOf, ownPageRowsOf } from "./own-page-rows.js";
 import type { AddedPath, MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
 import { childStatementOf, isCardPlace } from "./path-rewrite-material.js";
-import { postgresPathRewriteSources, storedDigPathsOf } from "./path-rewrite-sources.js";
+import { openPointCardOf, postgresPathRewriteSources, storedDigPathsOf } from "./path-rewrite-sources.js";
 import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
 import { readDebateWebPacks } from "./web-packs.js";
 
@@ -113,6 +113,7 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
   const picks = new PostgresDigPicksRunnerRepository(pool);
   const runs = new RunRepository(pool);
   const startPaths = new PostgresStartPathsStore(pool);
+  const investigations = new PostgresInvestigationRunnerRepository(pool);
   const pathResults = new PostgresPathResultsRepository(pool);
   const sources = postgresPathRewriteSources(pool);
   const closing = postgresInvestigationCloseSources(pool, log);
@@ -137,9 +138,11 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
     const place = path.viewpoints.map((viewpoint) => own.picks.find((pick) => pick.pickNo === viewpoint.pickNo)?.place)
       .find((candidate): candidate is string => candidate !== undefined && candidate.startsWith("more-"));
     const ask = await runs.readStoredAsk(runId);
-    // The card under the main question the dig was started from (what would change the answer, an objection, a left-out path, an open
-    // point of the answer): its first pick on one, whose words are the card's.
-    const card = own.picks.find((pick) => isCardPlace(pick.place));
+    // The card under the main question the dig was started from (what would change the answer, an objection, a left-out path): its first pick on
+    // one, whose words are the card's. A dig on an open point of the answer has no pick: the point's own entry has the words.
+    const joinedAt = async () => (await investigations.ofRun(next.root_run_id))?.members.find((member) => member.run_id.toLowerCase() === runId.toLowerCase())?.places ?? [];
+    const card = own.picks.find((pick) => isCardPlace(pick.place))
+      ?? (own.picks.length === 0 ? (await openPointCardOf(pool, next.root_run_id, runId, await joinedAt()))?.card : undefined);
     return Object.freeze({ rootRunId: next.root_run_id, positionRef: place ?? `${path.pathId}@${runId.toLowerCase()}`, free: ask?.planTier === "free",
       ...(card === undefined ? {} : { card: Object.freeze({ place: card.place, text: card.text }) }) });
   };

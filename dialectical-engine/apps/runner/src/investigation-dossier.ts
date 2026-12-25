@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  DigResultFields, INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type DigResult, type DigResultBasis, type DigStillOpen, type PathId, type StoryFate,
+  DigResultFields, INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type DigResult, type DigResultBasis, type DigStillOpen, type NotebookEntry, type PathId, type StoryFate,
   type TrustMark, type TrustWord, type PathSettles
 } from "@debateai/contract";
 import { TypedDomainError, withQuestionLanguageField, withReaderField } from "@debateai/kernel";
@@ -207,12 +207,13 @@ export type DossierPath = Readonly<{
   /**
    * On a path a dig under the main question added: which one it is, the dig's run and the path's id there, since `ref` is a name two digs of
    * one item share but for its "#2". `name`: what the map calls it, without that; `question`: as stored; `places`: what it was dug from on the
-   * map ("w", "o:<n>", "more-<id>"; a point's own place), none when not known; `card`: the first of its own picks on a card. Read by code
-   * alone, never by the material or the fingerprint. Absent: a path of the first debate itself. `alsoSettled`: on a public page a card makes
+   * map ("w", "o:<n>", "more-<id>"; an open point of the answer; a point's own place), none when not known; `card`: the first of its own picks
+   * on a card, or the open point it was started from, whose entry of the notebook is `point`. Read by code alone, never by the material or the
+   * fingerprint. Absent: a path of the first debate itself. `alsoSettled`: on a public page a card makes
    * one path whatever its digs argued it by, and these are what each of their paths says beside that path's own text; absent: nothing more.
    */
   added?: Readonly<{ runId: string; pathId: string; name: string; question: string; places: readonly string[]; card?: Readonly<{ place: string; text: string }>;
-    alsoSettled?: readonly string[] }>;
+    point?: Pick<NotebookEntry, "path_id" | "text">; alsoSettled?: readonly string[] }>;
 }>;
 
 /** A verdict on the person's own words: helped, did not help or not settled, for the path or the main question, and why. */

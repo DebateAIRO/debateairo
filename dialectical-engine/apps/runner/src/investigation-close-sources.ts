@@ -29,7 +29,7 @@ import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-re
 import { configuredStepRoles, type ReturnedForSteps, type RunSeatedModels } from "./final-step-backups.js";
 import { pathsGoalStated } from "./paths-main-answer.js";
 import { backfillShownQuotes } from "./passage-sweep.js";
-import { itemsOfRow, pathOutcomeBaseOf, pointsOf, pointsUnderRoot, storedDigPathsOf } from "./path-rewrite-sources.js";
+import { itemsOfRow, openPointCardOf, pathOutcomeBaseOf, pointsOf, pointsUnderRoot, storedDigPathsOf, type OpenPointCard } from "./path-rewrite-sources.js";
 import { trustWordsOf } from "./trust-words.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
 import { settleLateSiteShare } from "./late-work-sources.js";
@@ -554,6 +554,8 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       }
     }
     const picksOf = new Map<string, DigPicksRead | null>();
+    /** The digs under the main question that were started from an open point of the answer. */
+    const pointCards = new Map<string, OpenPointCard>();
     for (const member of members) {
       if (hidden.has(member.run_id.toLowerCase())) continue;
       const own = await picks.read(member.run_id);
@@ -614,7 +616,10 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       // main-answer version written for it. And the card under the main question it was dug from, when its first pick names one.
       const fromRewrite = turn !== null && turn.state !== "FAILED" && turn.state !== "WRITING" ? (await openRewrite(turn).catch(() => null))?.result ?? null : null;
       const result = fromRewrite ?? (own?.positionRef === null ? await addedPathResultOf(root, member.run_id) : null);
-      const cardPick = own?.positionRef === null ? own.picks.find((pick) => isCardPlace(pick.place)) : undefined;
+      const pointCard = own?.positionRef === null && own.picks.length === 0 && parentRunId.toLowerCase() === root.toLowerCase()
+        ? await openPointCardOf(pool, root, member.run_id, member.places ?? []) : null;
+      if (pointCard !== null) pointCards.set(member.run_id.toLowerCase(), pointCard);
+      const cardPick = pointCard?.card ?? (own?.positionRef === null ? own.picks.find((pick) => isCardPlace(pick.place)) : undefined);
       digs.push(Object.freeze({
         runId: member.run_id, parentRunId, positionRef: own?.positionRef ?? null, level: Math.max(1, level),
         finishedAt: new Date(Date.parse(turn?.taken_at ?? member.joined_at)).toISOString(),
@@ -663,7 +668,8 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
         for (const path of ofDig) {
           const own = pathRun.set.paths.find((candidate) => candidate.pathId === path.ref);
           const ownPicks = (own?.viewpoints ?? []).flatMap((viewpoint) => picked.find((pick) => pick.pickNo === viewpoint.pickNo) ?? []);
-          const card = ownPicks.find((pick) => isCardPlace(pick.place));
+          const pointCard = pointCards.get(dig.runId.toLowerCase());
+          const card = pointCard?.card ?? ownPicks.find((pick) => isCardPlace(pick.place));
           const place = ownPicks.map((pick) => pick.place).find((candidate) => candidate.startsWith("more-"));
           const name = place ?? `${path.ref}@${dig.runId.toLowerCase()}`;
           let ref = name;
@@ -674,7 +680,7 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
           paths.push(Object.freeze({ ...path, ref, sources: await sourcesOfPoints(pool, dig.runId, path.points),
             added: Object.freeze({ runId: dig.runId, pathId: path.ref, name, question: own?.question ?? path.storyLine,
               places: Object.freeze(ownPicks.length > 0 ? [...new Set(ownPicks.map((pick) => pick.place))] : picked.length === 0 && joinedAt.length === 1 ? [...joinedAt] : []),
-              ...(card === undefined ? {} : { card: Object.freeze({ place: card.place, text: card.text }) }) }),
+              ...(card === undefined ? {} : { card: Object.freeze({ place: card.place, text: card.text }) }), ...(pointCard === undefined ? {} : { point: pointCard.point }) }),
             ...(path.stored === undefined ? {} : { stored: Object.freeze({ ...path.stored, pathId: null }) }) }));
           firstPointRuns.push([dig.runId, ids]);
         }
