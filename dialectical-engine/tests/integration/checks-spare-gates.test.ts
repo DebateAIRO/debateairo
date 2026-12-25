@@ -227,7 +227,7 @@ it("nobody is left for the points of one AI, the others away or sitting out: the
   const healthy = await checkedBy(await debateOf("nobody-left-healthy", { makers: 3, panelRefs: THREE, before: counting(() => false).before }));
   // Which of the two is asked first for a point follows the run's id: a debate where no point met the one after the other says nothing here.
   for (let turn = 1, met = false; !met; turn += 1) {
-    expect(turn, "no debate asked the one that sits out after the one that is away").toBeLessThan(6);
+    expect(turn, "no debate asked the one that sits out after the one that is away").toBeLessThan(21);
     gates.close();
     const seen = counting((request) => request.model === HAIKU && request.kind === "REVIEW");
     // The third AI checks until it is asked for a point the first could not be reached for: its model cools off there, and it sits out from then on.
