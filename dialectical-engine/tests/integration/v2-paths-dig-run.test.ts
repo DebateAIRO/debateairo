@@ -18,7 +18,8 @@ import {
   PostgresDigPicksRunnerRepository, PostgresPathResultsRepository, PostgresStartPathsStore, decryptContentForRun, encryptAttestedContentForRun, endGamePartOf,
   migrate, notebookPartOf, withRunContentLease, type CryptoEnvelope, type Pool
 } from "@debateai/db";
-import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
+import { CostEnvelopeGuard, DIG_UPDATE_CALL_ALLOWANCES, PostgresModelSpendStore, estimateDigUpdatesMicros } from "@debateai/budget";
+import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import { TypedDomainError } from "@debateai/kernel";
 import type { ProviderCallRequest, ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { ServeRepository } from "@debateai/serve";
@@ -851,6 +852,77 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect(own.get("b2")!.packs.length).toBeGreaterThan(0);
     await visitorsDig(parentId, digId);
     expect((await finds()).size).toBe(0);
+  }, 2_400_000);
+
+  /*
+   * The review of Task 33b, point 6. A dig's finds and its page's example go into the writer's packet, which is larger than before. Here every
+   * call reports what it read as a token for three bytes (more than English takes), and every token costs one micro-unit.
+   */
+  it("a dig that brought items and an example is charged for its one writing and its one check and no more, inside what was told before it", async () => {
+    const price = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
+    const guard = new CostEnvelopeGuard({ store: new PostgresModelSpendStore(database.pool), policy: { perRunCeilingMicros: 1_000_000_000,
+      closingCeilingMicros: 1_000_000_000, dailyCeilingMicros: Number.MAX_SAFE_INTEGER, perStoryCeilingMicros: 1_000_000_000 } });
+    const admitAll: ProviderCostEnvelopeSeam = { assertCallAllowed: () => undefined, recordCall: () => undefined, assertUsageReported: () => undefined };
+    const money: PreviewRunnerMoney = { buildCostEnvelopeSeam: () => () => admitAll, buildStoryCostEnvelopeSeam: () => () => admitAll,
+      buildDigStepsCostEnvelopeSeam: () => (runId) => guard.answerUpdateSeam({ runId, price, requireReportedUsage: true }),
+      providerPrices: new Map(TARGETS.map((target) => [target.providerRef, price])) };
+    const OUTPUT = 500;
+    const readTokens = (request: GateRequest): number => Math.ceil(Buffer.byteLength(JSON.stringify(request.body), "utf8") / 3);
+    const usage = (request: GateRequest) => ({ input: readTokens(request), output: OUTPUT });
+    const parentId = (await parentOf("v2-dig-charge-parent")).debate.runId;
+    const items = (request: GateRequest, chat: string): GateOverride | null => request.kind !== "PATH_REWRITE_WRITER" ? null
+      : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_REWRITE_WRITER", chat, "en")) as object, settled: "Forty-five metres are enough." }) };
+    const digOf = (label: string, positionRef: string, over: Partial<Parameters<typeof runOnFive>[1]> = {}) => runOnFive(label, { plan: "plus", count: 2, set: digSet,
+      dig: { parentRunId: parentId, positionRef }, purposeLines: runs.RESULT_LINES, askContract: { dig_run: true, dig_end_game: { version: null, ref: null }, dig_on_page: false },
+      money, usage, before: (request, chat) => answerAs("After the dig")(request) ?? items(request, chat), ...over });
+    // Beside it, a dig that read no page: nothing of a page is in its packet.
+    const plain = await digOf("v2-dig-charge-plain", "b1");
+    const rich = await digOf("v2-dig-charge-example", "b2", { web: "PLUS", pageText: longPage });
+    const asked = (dig: typeof rich) => dig.gates.requests.filter((request) => request.kind.startsWith("END_GAME_"));
+    const charged = async (runId: string) => (await q(database.pool, `SELECT entry.call_site_key AS key, spend.charge_micros::int AS micros, spend.attempt_id::text AS attempt,
+        EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waiver WHERE waiver.attempt_id = spend.attempt_id) AS site
+      FROM ledger.model_spend AS spend JOIN ledger.ledger_entry AS entry ON entry.run_id = spend.run_id AND entry.attempt_id = spend.attempt_id
+      WHERE spend.run_id=$1 AND entry.action_kind='MODEL_CALL' ORDER BY entry.sequence`, runId)) as { key: string; micros: number; attempt: string; site: boolean }[];
+    const answerCharges = async (runId: string) => (await charged(runId)).filter((row) => row.key.startsWith("ANSWER_UPDATE:"));
+
+    // The packet did grow, by the example; the calls did not: one writing and one check, whatever the dig brought.
+    expect(fieldOf(asked(rich)[0]!, "pages")).toContain("in step 7 the crew marks 16 metres of the quay");
+    expect(readTokens(asked(rich)[0]!)).toBeGreaterThan(readTokens(asked(plain)[0]!));
+    for (const dig of [plain, rich]) {
+      expect(await keysOf(dig.debate.runId)).toEqual(UPDATE_KEYS);
+      expect(asked(dig).map((request) => request.kind)).toEqual(["END_GAME_WRITE", "END_GAME_CHECK"]);
+      // Each call is charged once, for what it read and wrote, to the dig's person; the site takes none over.
+      const rows = await answerCharges(dig.debate.runId);
+      expect(rows.map((row) => [row.key, row.micros, row.site])).toEqual([["ANSWER_UPDATE:ANSWER:1", readTokens(asked(dig)[0]!) + OUTPUT, false],
+        ["ANSWER_UPDATE:ANSWER_CHECK:1", readTokens(asked(dig)[1]!) + OUTPUT, false]]);
+      expect(new Set(rows.map((row) => row.attempt)).size).toBe(2);
+    }
+    // Nothing of a dig is charged to the debate it is of.
+    expect(await answerCharges(parentId)).toEqual([]);
+
+    // The most one answer can cost is what it was: the same limit on what each call writes, the same tries and the same rounds.
+    const limits = (dig: typeof rich) => asked(dig).map((request) => (request.body as { max_tokens?: number }).max_tokens);
+    expect(limits(rich)).toEqual(limits(plain));
+    expect(limits(rich).every((limit) => typeof limit === "number")).toBe(true);
+    expect(INVESTIGATION_REPORT_POLICY).toMatchObject({ maxRounds: 2, freeMaxRounds: 1, answerBound: { maxAttempts: 3, tokenCeiling: 16_384 },
+      checkerBound: { maxAttempts: 3, tokenCeiling: 32_768 } });
+
+    // What the person was told before the dig holds: its rewrite and its answer took less, and the writer read less than was reckoned for it.
+    const told = estimateDigUpdatesMicros({ level: 1, free: false }, { readerOne: price, topReaders: price });
+    const took = await charged(rich.debate.runId);
+    expect(took.map((row) => row.key).filter((key) => !key.startsWith("PATH_REWRITE:SUGGEST:")))
+      .toEqual(["PATH_REWRITE:WRITER:1", "PATH_REWRITE:CHECKER:1", "ANSWER_UPDATE:ANSWER:1", "ANSWER_UPDATE:ANSWER_CHECK:1"]);
+    // All of its own steps together, the path's next suggestions among them, which the figure counts elsewhere.
+    expect(took.reduce((sum, row) => sum + row.micros, 0)).toBeLessThanOrEqual(told);
+    expect(readTokens(asked(rich)[0]!)).toBeLessThanOrEqual(DIG_UPDATE_CALL_ALLOWANCES.answerInputTokens);
+
+    // The same step again, by another copy: no call, and no charge.
+    const before = [await charged(rich.debate.runId), await charged(parentId)];
+    const gates = await harness.startGates({}, { unbilled: [] }, answerAs("Never asked"), undefined, usage);
+    const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY, pathRewrite: true, money });
+    expect(await advanceTree(composed.treeSweep!.tree, rich.debate.runId)).toBe("ANSWER_UPDATED");
+    expect(gates.requests.filter((request) => request.kind !== "PROBE")).toEqual([]);
+    expect([await charged(rich.debate.runId), await charged(parentId)]).toEqual(before);
   }, 2_400_000);
 
   it("a notebook too large for one writing: the ordinary update, one writing and one check, and the person gets its text without a structure", async () => {

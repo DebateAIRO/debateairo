@@ -19,7 +19,7 @@ import { scriptedShapeAnswers } from "./debate-shape-harness.js";
 import { laterStepContent, settlesOfLines } from "./gate-later-steps.js";
 import { PATHS_SETTINGS, materialOf, pathsShapeOf, pathsWebSettings, plannedSearchFor, readEveryPage, storedPathsOf } from "./paths-run-harness.js";
 import { FIVE_MAKER_REFS, OWNER_CALL_CONCURRENCY, type PreviewRunnerMoney, type previewDebateHarness } from "./preview-debate-harness.js";
-import type { GateOverride, GateRequest } from "./preview-gate-stubs.js";
+import type { GateOverride, GateRequest, StubUsage } from "./preview-gate-stubs.js";
 import type { StoryEncryptedOwner } from "./storyEncryptedOwner.js";
 
 /** A brief's three candidates for the parent's card, made up: one path each. */
@@ -81,6 +81,8 @@ export function digRunHarness(ports: Readonly<{ harness: ReturnType<typeof previ
     meanwhile?: (runId: string) => Promise<void>;
     /** A hosted runner's money, the dig's own steps' seam with it (absent: nothing is charged). */
     money?: PreviewRunnerMoney;
+    /** The tokens each answered call reports (absent: 100 in, 50 out). */
+    usage?: (request: GateRequest, chat: string) => StubUsage | null;
     /** What the tree's updates log. */
     treeLog?: (event: string, detail: Record<string, unknown>) => void }>) {
     const source = options.dig === undefined && options.card === undefined && options.onPublicPage === undefined ? "MENU" : "DIG_PICKS";
@@ -122,7 +124,7 @@ export function digRunHarness(ports: Readonly<{ harness: ReturnType<typeof previ
       search: (request: PerplexitySearchRequest, signal?: AbortSignal) => { searchModes.push(request.mode); return port.search(request, signal).then(readAs); } }) });
     // GLM answers (a debate script names no unbilled model), so the rewrite and the final steps sit in Haiku and GLM.
     const gates = await harness.startGates({}, { unbilled: [] }, (request, chat) => options.before?.(request, chat)
-      ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat));
+      ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat), undefined, options.usage);
     const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY,
       debateShape: { mapContractHash: mapPromptContractHash() }, engine: { engineContractHash: engineContractHash() },
       ...(webSearch === undefined ? {} : { webSearch }), pathRewrite: true,
