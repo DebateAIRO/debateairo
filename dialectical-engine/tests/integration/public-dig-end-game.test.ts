@@ -4252,6 +4252,7 @@ const rowsWrittenBy = (run: string) => rowsOf<{ step: number; outcome: string | 
      LEFT JOIN identity.path_update AS path_update ON path_update.update_id = turn.update_id WHERE turn.run_id=$1 ORDER BY turn.taken_at`, [run]);
 
 describe("the team takes words off the page while a turn of a visitor's dig is being written", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
   const outcomeOf = async (run: string) => (await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))!.outcome;
   const DROPPED = { outcome: "FAILED", failure_code: PAGE_REVIEWED, kept: false };
 

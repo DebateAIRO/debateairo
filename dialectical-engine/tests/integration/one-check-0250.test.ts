@@ -723,6 +723,9 @@ describe("0250: one check for a dig of a public debate, and a refused dig re-ope
     await hide(second);
     expect(await outcomeOf(written)).toBe("UNAVAILABLE");
     expect((await database.pool.query("SELECT outcome FROM identity.path_update WHERE update_id=$1", [roundUpdateIdOf(written, 2)])).rows).toEqual([{ outcome: "READY" }]);
+    // A verdict that lands after the hide (the check's last call was on its way) is not taken: nothing goes on the page on it.
+    expect(await verdict(written, 2, roundUpdateIdOf(written, 2), "ALLOWED")).toBe("ALREADY");
+    expect(await outcomeOf(written)).toBe("UNAVAILABLE");
   }, 300_000);
 
   it("each part's kept answer: only for the round open, rounds kept apart, never changed, nobody else's to read, and gone with its contribution", async () => {
