@@ -1639,6 +1639,20 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     const mine = world({ title: "The author's own" });
     await ownDig(debate, mine, true);
     expect(JSON.stringify(mine.sent)).not.toMatch(inTheAnswer);
+    // WHERE the amount stands in what a later dig of that path is sent. A dig that changes nothing writes no answer and is told the amount nowhere; one that writes the
+    // answer again is told it inside the answer before it, when the answer's own check let it through, and in no other box.
+    const boxesWith = ({ sent }: World, text: string): readonly string[] => [...new Set(sent.flatMap((packet) =>
+      [...(packet.messages[0]!.content.includes(text) ? ["the instruction"] : []), ...[...fieldsOf(packet)].filter(([, content]) => content.includes(text)).map(([name]) => name)]))];
+    expect([boxesWith(next, "170 g"), boxesWith(mine, "170 g")]).toEqual([[], []]);
+    const minesAgain = world({ title: "The author's next", items: adds("Glaze: sugar") });
+    await ownDig(debate, minesAgain, true);
+    const nextAgain = world({ title: "The one after", items: adds("Glaze: sugar") });
+    await visitorDig(debate, nextAgain, { marked: true });
+    for (const later of [minesAgain, nextAgain]) {
+      expect(later.answerCalls()).toContain(WRITE);
+      expect(JSON.stringify(later.sent)).not.toMatch(inTheAnswer);
+      expect(boxesWith(later, "170 g")).toEqual(refusedText === "170 g" ? [] : ["earlier_answer"]);
+    }
   }, 600_000);
 
   it("a dig with nothing typed whose rewrite is in items goes to the one check as every dig: refused, it stays private and the page keeps its items; allowed, the page shows its own; charged as any dig's", async () => {
