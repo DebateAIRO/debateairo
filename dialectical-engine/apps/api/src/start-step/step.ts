@@ -380,7 +380,8 @@ export function createStartStep(deps: Readonly<{
         const seam = deps.charges.seamFor({ ownerRef, funding, kind, target, tryRef });
         return calls === undefined && answer === undefined ? seam : Object.freeze({ ...seam, recordCall: (observed: Parameters<typeof seam.recordCall>[0]) => {
           onPaid();
-          return answer === undefined ? seam.recordCall(observed) : answer.take(async () => { await seam.recordCall(observed); });
+          return answer === undefined ? seam.recordCall(observed)
+            : answer.take({ onThePerson: async () => { await seam.recordCall(observed); }, onTheSite: async () => { await seam.recordForSite(observed); } });
         } });
       } });
     if (calls === undefined) return callerWith(() => undefined);
