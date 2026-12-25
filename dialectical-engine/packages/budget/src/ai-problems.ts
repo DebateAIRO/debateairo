@@ -92,7 +92,8 @@ export interface AiProblemsSpanAnswer {
   calls: readonly Readonly<{ site: string; model: string; sends: number }>[];
   lines: readonly AiProblemsLineAnswer[];
   latest: readonly AiProblemsRowAnswer[];
-  rescued: readonly AiRescuedAnswer[];
+  /** Absent in an earlier version's answer, which does not count them. */
+  rescued?: readonly AiRescuedAnswer[];
   tasks: Readonly<{ reports: TaskList<AiProblemsReportAnswer>; stories: TaskList<AiProblemsStoryAnswer>; debates: TaskList<AiProblemsDebateAnswer> }>;
 }
 
@@ -334,7 +335,7 @@ export function buildAiProblemsPage(answer: AiProblemsSpanAnswer, days: number):
   return Object.freeze({
     days, from: answer.from, to: answer.to, sends: whole(answer.sends, "sends"), problems: whole(answer.problems, "problems"),
     lines_total: arranged.length, lines: Object.freeze(arranged.slice(0, AI_PROBLEM_LINES_SHOWN)), latest: Object.freeze(latest),
-    rescued: rescuedLines(answer.rescued, sends),
+    rescued: rescuedLines(answer.rescued ?? [], sends),
     tasks: answer.tasks
   });
 }

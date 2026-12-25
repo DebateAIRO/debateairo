@@ -195,6 +195,8 @@ describe("the replies the site put right", () => {
   });
 
   it("the contract takes the page of a server of the release before, and a code only, never words", () => {
+    const { rescued: _none, ...earlier } = answer();
+    expect(buildAiProblemsPage(earlier, 7)).toEqual(buildAiProblemsPage(answer(), 7));
     const { rescued: _rescued, ...before } = buildAiProblemsPage(answer(), 7);
     expect(contract.AiProblemsPageSchema.parse(before)).toEqual(before);
     const page = buildAiProblemsPage(answer({ rescued: [rescued()] }), 7);
