@@ -20,7 +20,7 @@ import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { createRunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
 import { laterStepContent, settlesOfLines } from "../support/gate-later-steps.js";
 import { PATHS_SETTINGS, admittedPathsRun, composedPathsRunner, materialOf, readEveryPage, type PathsDebateOptions } from "../support/paths-run-harness.js";
-import { DEEPSEEK, GLM, HAIKU, MIMO, OWNER_CALL_CONCURRENCY, QWEN, TARGETS, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney } from "../support/preview-debate-harness.js";
+import { DEEPSEEK, GLM, HAIKU, MIMO, OLDER_RELEASE_HASH, OWNER_CALL_CONCURRENCY, QWEN, TARGETS, olderReleaseWording, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney } from "../support/preview-debate-harness.js";
 import type { GateOverride, GateRecord, GateRequest } from "../support/preview-gate-stubs.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -292,10 +292,10 @@ describe("a stop in the middle, another copy, another release: nobody pays a cal
   }, 900_000);
 
   /** A copy that is lost once the answer is written and before it is checked. */
-  const lostBeforeTheCheck = async (debate: AdmittedRun, options: PathsDebateOptions) => {
+  const lostBeforeTheCheck = async (debate: AdmittedRun, options: PathsDebateOptions, olderSeal = false) => {
     const lost = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
       if (request.callSiteKey.startsWith("POST_COMPOSE_R9:")) throw LOST();
-      return request;
+      return olderSeal && request.callSiteKey.startsWith("COMPOSER:") ? { ...request, contractHash: OLDER_RELEASE_HASH } : request;
     } });
     expect(await endedWith(lost, debate)).toMatchObject({ code: "RUNNER_CLAIM_LOST" });
     await landed(lost);
@@ -362,9 +362,33 @@ describe("a stop in the middle, another copy, another release: nobody pays a cal
     expect(paidByPerson(all).filter((key) => key.startsWith("COMPOSER:"))).toHaveLength(1);
   }, 900_000);
 
-  it("an upload to a release without the step, and back: nothing fails, no call is bought again, and the answer is written once for the person", async () => {
+  it.each([["whose seal alone is another", false], ["whose words are others", true]] as const)(
+    "stopped after the arguing and before the writing, and taken on by a release %s: no paid answer is thrown away or paid twice", async (_, otherWords) => {
+      const options = optionsOf(`upload-${otherWords ? "words" : "seal"}`);
+      const debate = await debateOf(options);
+      const argued = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
+        if (request.callSiteKey.startsWith("COMPOSER:")) throw LOST();
+        if (!isLeftover(request.callSiteKey)) return request;
+        return otherWords ? olderReleaseWording(request) : { ...request, contractHash: OLDER_RELEASE_HASH };
+      } });
+      expect(await endedWith(argued, debate)).toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+      await landed(argued);
+      await lapse(debate.workItemId);
+      const next = await goesOn(debate, options);
+      // What two AIs said about other words is not taken for these: it is asked anew, and the site pays the older ones.
+      expect(askedLeftovers(next.gates.requests)).toBe(otherWords ? 12 : 0);
+      const all = await leftoverCharges(debate.runId);
+      expect([all.length, paidByPerson(all)]).toEqual([otherWords ? 24 : 12, KEYS(1, 2, 3, 4, 5, 6)]);
+      expect(all.filter((charge) => charge.person).reduce((sum, charge) => sum + charge.micros, 0)).toBe(12 * all[0]!.micros);
+      const { endGame, notebook } = await stored(debate.runId);
+      expect([endGame === null, argumentsIn(notebook)]).toEqual([false, 6]);
+      expect(paidByPerson(await charges(debate.runId)).filter((key) => key.startsWith("COMPOSER:"))).toHaveLength(1);
+    }, 900_000);
+
+  it.each([["of the same seal", false], ["of an older seal", true]] as const)(
+    "an upload to a release %s without the step, and back: nothing fails, no call is bought again, and the answer is written once for the person", async (_, olderSeal) => {
     // Stopped after the arguing and before the writing; then the release before takes it, is stopped before its check, and this one ends it.
-    const options = optionsOf("way-back");
+    const options = optionsOf(`way-back${olderSeal ? "-older" : ""}`);
     const debate = await debateOf(options);
     const argued = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
       if (request.callSiteKey.startsWith("COMPOSER:")) throw LOST();
@@ -376,7 +400,7 @@ describe("a stop in the middle, another copy, another release: nobody pays a cal
     const before = await leftoverCharges(debate.runId);
     expect(paidByPerson(before)).toEqual(KEYS(1, 2, 3, 4, 5, 6));
     step.off = true;
-    const older = await lostBeforeTheCheck(debate, options);
+    const older = await lostBeforeTheCheck(debate, options, olderSeal);
     expect([askedLeftovers(older.gates.requests), kinds(older.gates.requests, "END_GAME_")]).toEqual([0, ["END_GAME_WRITE"]]);
     step.off = false;
     const next = await goesOn(debate, options);
