@@ -124,15 +124,16 @@ const findingText = words(L.reasonMaxChars);
 /** At most as many gaps as an answer may have lines: a guard against a runaway, never a number a real check comes near. */
 const GAPS_MAX = L.partsMax * L.linesPerPartMax;
 export const EndGameCheckReplySchema = z.object({
-  gaps: z.array(z.object({ gap: findingText, entry: refOrNull, line: refOrNull, change: orNull(findingText) }).strict()).max(GAPS_MAX)
+  gaps: z.array(z.object({ gap: findingText, entry: refOrNull, line: refOrNull, change: findingText }).strict()).max(GAPS_MAX)
 }).strict();
-/** An attacker found something, with why and the fix where it gave them, or it found nothing and all four are null. */
+/** An attacker found something, and then says why and gives the fix, or it found nothing and all four are null. */
 export const EndGameAttackReplySchema = z.object({ found: orNull(findingText), why: orNull(findingText), fix: orNull(findingText), line: refOrNull }).strict()
   .superRefine((reply, context) => {
-    if (reply.found !== null) return;
-    for (const member of ["why", "fix", "line"] as const) {
-      if (reply[member] !== null) context.addIssue({ code: "custom", path: [member], message: FORM_BROKEN });
+    const nothing = reply.found === null;
+    for (const member of ["why", "fix"] as const) {
+      if ((reply[member] === null) !== nothing) context.addIssue({ code: "custom", path: [member], message: FORM_BROKEN });
     }
+    if (nothing && reply.line !== null) context.addIssue({ code: "custom", path: ["line"], message: FORM_BROKEN });
   });
 
 type WriterReply = z.infer<typeof EndGameWriteReplySchema> & Readonly<{ checking_changed?: string }> & Partial<AnswerUpdateFields>;
@@ -298,14 +299,13 @@ function readReply<T, M extends Tidied>(content: string, reply: ModelReplyFacts 
   };
   const decoded = decodeModelJson(content, reply, { trailingObjectAccepted: (value) => {
     const { mended, parsed } = read(value);
-    return parsed.success && mended.unclear === undefined && form.issuesOf(parsed.data, mended).length === 0;
+    return parsed.success && form.issuesOf(parsed.data, mended).length === 0;
   } });
   if (!decoded.ok) return { classification: { parseStatus: "PARSE_FAILED", parseError: decoded.error }, reply: null };
   const { repairs, mended, parsed } = read(decoded.value);
   const refused = (issues: readonly unknown[]): Read<T, M> =>
     ({ classification: { parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify(inReplyOrder(issues, mended.kept)) }, reply: null });
   if (!parsed.success) return refused(parsed.error.issues);
-  if (mended.unclear !== undefined) return refused(mended.unclear.map((path) => issueAt(FORM_BROKEN, path)));
   const own = form.issuesOf(parsed.data, mended);
   const issues = own.length === 0 ? language?.(form.spoken(parsed.data)) ?? [] : own;
   if (issues.length > 0) return refused(issues);

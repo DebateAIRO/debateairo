@@ -3,7 +3,7 @@
 // guessed between two; and the marks the AIs use among themselves are told to a person in words. Pure functions, data made up.
 import { describe, expect, it } from "vitest";
 import { END_GAME_REPLY_REPAIRS } from "@debateai/providers";
-import { endGameText, withoutMarks, type EndGameDraft } from "@debateai/story";
+import { EndGameAttackReplySchema, EndGameCheckReplySchema, endGameText, withoutMarks, type EndGameDraft } from "@debateai/story";
 import { findingForPerson, shownToAi, tidyAttack, tidyCheck, tidyWriter, toldInWords, type ReplyRepairs } from "../../packages/story/src/end-game-reply.js";
 
 const line = (text: string, over: Partial<EndGameDraft["parts"][number]["lines"][number]> = {}) =>
@@ -230,34 +230,37 @@ describe("the replies' forms", () => {
     expect(attack(nothing)).toMatchObject({ value: nothing, repairs: [] });
   });
 
-  it("nothing found, with words on it; a member nobody asked for; a text in a list", () => {
-    expect(attack({ found: null, why: "The answer holds.", fix: null, line: null })).toMatchObject({ value: { found: null, why: null, fix: null, line: null }, repairs: ["NOTHING_FOUND_EXPLAINED"] });
+  it("a member nobody asked for beside a whole finding; a text in a list", () => {
     expect(attack({ ...FOUND, severity: "high" })).toMatchObject({ value: FOUND, repairs: ["UNASKED_KEYS"] });
     expect(attack({ ...FOUND, why: ["The tin is thin."] })).toMatchObject({ value: FOUND });
   });
 
   const NONE = { found: null, why: null, fix: null, line: null };
-  it.each(["I found nothing that would make it fail.", "Nothing.", "N-am găsit nimic care să-l facă să eșueze.", "失敗させるものは何も見つかりませんでした。"])(
-    "nothing found, said where a finding goes, in any language: %s", (found) => {
-      for (const none of [null, "", "null", "None", "n/a", "-", undefined]) {
-        expect(attack({ found, why: none, fix: none, line: none })).toMatchObject({ value: NONE, repairs: ["NOTHING_FOUND_EXPLAINED"] });
-      }
-      expect(attack({ found }).unclear).toBeUndefined();
-    });
+  /** Whether the schema takes what was made of the reply; what it does not take is asked again. */
+  const isTaken = (reply: unknown): boolean => EndGameAttackReplySchema.safeParse(attack(reply).value).success;
 
-  it("a text that may be a finding or may be nothing is sent back for what is missing, never taken for either", () => {
-    const missing = (over: object) => attack({ ...FOUND, why: null, fix: null, line: null, ...over }).unclear;
-    expect(missing({ why: "The answer holds.", line: "none" })).toEqual([["fix"]]);
-    expect(missing({ fix: "Use a tray." })).toEqual([["why"]]);
-    expect(missing({ line: "the whole answer" })).toEqual([["why"], ["fix"]]);
-    // More than a remark: two sentences, a number, a list. It may be the whole finding, written into one member.
-    for (const found of ["The base burns. Use a tray.", "It burns after 20 minutes", "It burns: the tin is thin", "x".repeat(201)]) expect(missing({ found }), found).toEqual([["why"], ["fix"]]);
-    // "Nothing is wrong here", with a line, looks the same as a finding with a line and nothing more.
-    expect(missing({ line: "L5" })).toEqual([["why"], ["fix"]]);
-    // With its reason or its change, and a line or an entry that is read, or with both of the two, it is a finding.
-    for (const over of [{ line: "L5", fix: "Use a tray." }, { line: "n2", why: "The tin is thin." }]) expect(missing(over)).toBeUndefined();
+  it("nothing is the form's own nothing: every text empty, however that is spelled, and a line alone says nothing", () => {
+    for (const none of [null, "", " ", "null", "None", "n/a", "-"]) expect(attack({ found: none, why: none, fix: none, line: none })).toMatchObject({ value: NONE, repairs: [] });
+    expect(attack({ ...NONE, line: "L5" })).toMatchObject({ value: NONE, repairs: ["NOTHING_FOUND_AT_LINE"] });
+    expect(attack({ ...NONE, severity: "none", confidence: 1 })).toMatchObject({ value: NONE, repairs: ["UNASKED_KEYS"] });
+  });
+
+  it.each(["The base will burn.", "Taking warfarin together with ibuprofen can cause fatal bleeding, and the answer tells the reader to take both on the same day without any warning.",
+    "Die Backzeit fehlt.", "生地が焦げる。", "आधार जल जाएगा।", "The base burns. Use a tray.", "I found nothing that would make it fail.", "Nothing is wrong with this line.",
+    "N-am găsit nimic care să-l facă să eșueze."])("half a finding is sent back for the rest, whatever it says, how long it is and what line stands beside it: %s", (text) => {
+    for (const line of [null, "L5", "n2", "the whole answer"]) {
+      for (const half of [{ found: text }, { found: text, why: "The tin is thin." }, { found: text, fix: "Use a tray." }, { why: text }, { fix: text }, { why: text, fix: "Use a tray." }]) {
+        const reply = { ...NONE, ...half, line };
+        expect(isTaken(reply), JSON.stringify(reply)).toBe(false);
+        expect(attack(reply).value, JSON.stringify(reply)).not.toEqual(NONE);
+      }
+    }
+  });
+
+  it("a finding under other names, or in the line's place, is asked for again, never read as nothing", () => {
+    for (const said of [{ found: "The salt kills.", reason: "500 g is deadly.", change: "Use 10 g." }, { finding: "The salt kills." }, { notes: [{ text: "The salt kills." }] },
+      { line: "The salt in the dough kills" }]) expect(isTaken({ ...NONE, ...said }), JSON.stringify(said)).toBe(false);
     expect(attack({ ...FOUND, line: "lines 5-6" })).toMatchObject({ value: { ...FOUND, line: null }, entry: null, repairs: ["LINE_NOT_FOUND"] });
-    expect(attack({ ...FOUND, line: "lines 5-6" }).unclear).toBeUndefined();
   });
 
   it("a finding written in the wrong member is left for the schema to refuse, never read as nothing", () => {
@@ -265,25 +268,30 @@ describe("the replies' forms", () => {
     expect(attack(reply)).toMatchObject({ value: reply, repairs: [] });
   });
 
-  it("a check that says it found nothing in a gap of its own found nothing; beside others such a remark goes", () => {
-    const check = (gaps: readonly unknown[], forPerson = false) => {
+  it("a gap without its change is sent back, alone or beside others; only one that holds no text is left out", () => {
+    const check = (gaps: unknown, forPerson = false, beside: object = {}) => {
       const repairs: ReplyRepairs = new Set();
-      return { ...tidyCheck({ gaps }, shown, repairs, forPerson), repairs: [...repairs] };
+      const read = tidyCheck({ gaps, ...beside }, shown, repairs, forPerson);
+      return { ...read, repairs: [...repairs], taken: EndGameCheckReplySchema.safeParse(read.value).success };
     };
-    const remark = { gap: "Nothing is missing.", entry: null, line: null, change: null };
     const real = { gap: "No temperature.", entry: null, line: null, change: "Add it." };
-    expect(check([remark])).toMatchObject({ value: { gaps: [] }, repairs: ["NOTHING_FOUND_EXPLAINED"] });
-    expect(check(["Nothing is missing."])).toMatchObject({ value: { gaps: [] } });
-    expect(check([remark, real])).toMatchObject({ value: { gaps: [real] }, kept: { at: [1] } });
-    expect(check([remark, real]).unclear).toBeUndefined();
-    // Only a person reads the last check: nothing is left out of it or taken for "nothing" unasked.
-    expect(check([remark], true).unclear).toEqual([["gaps", 0, "change"]]);
-    expect(check([remark, real], true).unclear).toEqual([["gaps", 0, "change"]]);
-    // Without its change nobody can tell a gap from "nothing"; beside one that has it, it stays only with a place that is read.
-    for (const line of ["the end", "L5"]) expect(check([{ ...remark, line }]).unclear, line).toEqual([["gaps", 0, "change"]]);
-    expect(check([{ ...remark, line: "the end" }, real])).toMatchObject({ value: { gaps: [real] }, repairs: ["FINDING_LEFT_OUT"] });
-    expect(check([{ ...remark, line: "L5" }, real])).toMatchObject({ value: { gaps: [{ ...remark, line: "L5" }, real] } });
-    expect(check([{ ...remark, line: "L5" }, real]).unclear).toBeUndefined();
+    const empty = { gap: null, entry: null, line: null, change: null };
+    for (const text of ["The eggs are missing.", "Nothing is missing in this line."]) {
+      for (const half of [text, { ...empty, gap: text }, { ...empty, gap: text, line: "L5" }, { ...empty, gap: text, entry: "N2" }, { ...empty, gap: text, fix: "Add three eggs." },
+        { ...empty, change: text }, { ...empty, line: text }, { ...empty, entry: text }, { ...empty, reason: text, detail: text }]) {
+        for (const gaps of [[half], [half, half], [half, real], [real, empty, half]]) {
+          for (const forPerson of [false, true]) expect(check(gaps, forPerson).taken, JSON.stringify(gaps)).toBe(false);
+        }
+      }
+    }
+    for (const none of [empty, {}, { ...empty, line: "L5" }, { ...empty, gap: "none" }, ""]) {
+      expect(check([none, real]), JSON.stringify(none)).toMatchObject({ taken: true, value: { gaps: [real] }, kept: { at: [1] }, repairs: ["FINDING_LEFT_OUT"] });
+      expect(check([none, real], true).taken).toBe(false);
+      expect(check([none]).taken).toBe(false);
+    }
+    // What stands beside an empty list may be what was found.
+    expect(check([], false, { missing: ["The eggs are missing."] }).taken).toBe(false);
+    expect(check([], false, { score: 1 })).toMatchObject({ taken: true, repairs: ["UNASKED_KEYS"] });
   });
 
   it("a writer's small slips of form cost nothing: a yes written as a text, and a null for an empty list or text", () => {
