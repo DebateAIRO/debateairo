@@ -451,12 +451,14 @@ async function visitorStarts(debate: Debate, place: Place = {}, digger?: StoryEn
 }
 /**
  * A private dig of the owner's on their debate's path, with a view of their own. `how`: the place of an open point of their answer, from there
- * with nothing typed; or true, marked as a dig in a debate with an end game; or a path of `how.run`, a dig of theirs.
+ * with nothing typed; or true, marked as a dig in a debate with an end game; or a path of `how.run`, a dig of theirs; or `how.mark`, marked with the
+ * entry of a version's notes it was started from.
  */
-async function ownDig(debate: Omit<Debate, "ref">, by: World, how?: string | true | Readonly<{ run: string; position: string }>, giveUp?: Readonly<{ giveUpMs?: number }>): Promise<string> {
+async function ownDig(debate: Omit<Debate, "ref">, by: World, how?: string | true | Readonly<{ run: string; position: string }> | Readonly<{ mark: Readonly<{ version: string; ref: string }> }>, giveUp?: Readonly<{ giveUpMs?: number }>): Promise<string> {
   const from = typeof how === "string" ? how : undefined;
-  const under = typeof how === "object" ? how : { run: debate.root, position: debate.position };
-  const run = await createEncryptedStoryRun(database.pool, debate.author, "Does malt keep it soft?", undefined, { digRun: true, planTier: "premium", ...(how === true ? { askContract: MARKED } : {}) });
+  const under = typeof how === "object" && "run" in how ? how : { run: debate.root, position: debate.position };
+  const askContract = how === true ? MARKED : typeof how === "object" && "mark" in how ? { ...MARKED, dig_end_game: how.mark } : undefined;
+  const run = await createEncryptedStoryRun(database.pool, debate.author, "Does malt keep it soft?", undefined, { digRun: true, planTier: "premium", ...(askContract === undefined ? {} : { askContract }) });
   // From an open point the link keeps the point's place and its path beside it, as `joinAtStart` sends them.
   const places = from === undefined ? [`path:${under.position}`] : [from, `path:${under.position}`];
   expect((await new PostgresInvestigationRepository(api).join({ ownerRef: debate.author.ownerRef, parentRunId: under.run, childRunId: run, places, mode: "quick" })).outcome).toBe("JOINED");
@@ -1931,6 +1933,19 @@ describe("the author's next private dig and their report build on their own page
       expect(JSON.stringify(own)).not.toContain("STRUCTURE-ALONE");
       expect(said.mock.calls.map(([line]) => JSON.parse(String(line)) as unknown)).toEqual([{ event: "serve.page_check_unread", run_id: debate.root, diagnostic: "TypeError" }]);
     }, 300_000);
+
+  it.each(TAKEN_AS)("the author's private dig started from an entry of the notes of %s public version the page took %s: it is told the entry only when the page keeps the notes (%s)", async (whose, _how, kept) => {
+    const debate = await published();
+    const version = await inForceOf(debate, whose);
+    withNote(debate, version);
+    await pageTakes(kept);
+    const by = world({ title: "Mine", line: PRIVATE_FIND });
+    const run = await ownDig(debate, by, { mark: { version: version.update_id, ref: "N99" } });
+    expect(await rewriteOf(run)).toEqual([{ outcome: "READY", failure_code: null }]);
+    expect(sentBy(by).includes("NOTE-ALONE")).toBe(kept);
+    // Without the entry the dig is said to start from the person's own words, as every dig with one pick is.
+    expect([...new Set(rewritesOf(by).flatMap((packet) => fieldsOf(packet).get("dug") ?? []))]).toEqual([JSON.stringify({ kind: "a point under a path", text: kept ? NOTE : "Malt keeps it soft." })]);
+  }, 300_000);
 
   it.each([["an end game", publicEndGame()], ["no end game", null]] as const)(
     "a visitor's version the page refused, never checked or has not looked at yet is in nothing the author's private dig or report reads (%s)", async (_what, game) => {

@@ -13,7 +13,7 @@ import {
 import { TypedDomainError } from "@debateai/kernel";
 import { readStoryEnrichment } from "@debateai/story";
 import type { DossierText } from "./investigation-dossier.js";
-import { ownPageLineOf, ownerOfRun } from "./own-page-rows.js";
+import { ownPageLineOf, ownPageRowsOf, ownerOfRun } from "./own-page-rows.js";
 import { outcomeWithIdsHere } from "./path-outcomes.js";
 import type {
   PathRewriteDigPath, PathRewriteExtract, PathRewriteParentPath, PathRewritePoint
@@ -34,6 +34,8 @@ import { digEndGameOfAskContract } from "./result-debate.js";
  *    of the digger's own public digs is as far as it goes. Above that dig is a public debate, which a private dig reads the way
  *    the public lane does (public-tree-sources.ts): the main question is that dig's copy of the page, with no place, time or
  *    purpose lines, and nothing of the debate's author's own run.
+ *    The entry a dig was started from is read from the notes of that version only while they may be read for the author (`holdsNotesOf`); else the dig
+ *    is said to start from what the person picked.
  *  - `parentPathOf`: the path on the parent's latest story (its line and fate; the map's path ids, "<ref>#2" for a
  *    position argued twice), its text replaced by the base rewrite's (0134, opened under that dig's key) when there is
  *    one; its points are the story path's points (each node's own words), each pointing at the point it argues when that
@@ -391,6 +393,16 @@ export function postgresPathRewriteSources(pool: Pool): PathRewriteSources {
     return Object.freeze({ line: written.line, summary: written.summary, fate: fate.data });
   };
 
+  /**
+   * Whether the notebook of a version of the debate `root` may be read for its author's own private dig: the first answer's always, a later one's only when
+   * it stands on the author's own page and its parts may be read there (own-page-rows.ts `holdsParts`).
+   */
+  const holdsNotesOf = async (root: string, version: string): Promise<boolean> => {
+    if (version === "first") return true;
+    const found = (await ownPageRowsOf(pool, root).versions()).find(({ row }) => row.update_id.toLowerCase() === version.toLowerCase());
+    return found !== undefined && await found.holdsParts();
+  };
+
   /** A debate's newest answer version; 1 when it has none stored yet. */
   const answerVersionOf = async (runId: string): Promise<number> => {
     const version = (await pool.query<{ answer_version: number }>(
@@ -533,7 +545,7 @@ export function postgresPathRewriteSources(pool: Pool): PathRewriteSources {
       }
       // The end game, stage 2: the mark of a dig in a debate with an end game, and the entry of that debate's notebook it was started from.
       const mark = digEndGameOfAskContract(ask.askContract);
-      const notebook = mark === null || mark.version === null || mark.ref === null || publicDig ? null
+      const notebook = mark === null || mark.version === null || mark.ref === null || publicDig || !await holdsNotesOf(root, mark.version) ? null
         : await pathResults.readNotebook(root, mark.version);
       return Object.freeze({
         parentRunId: own.parentRunId, positionRef: own.positionRef, level, free: ask.planTier === "free", question,
