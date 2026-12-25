@@ -235,7 +235,7 @@ import {
 } from "./path-outcomes.js";
 import { trustRulePointOf } from "./trust-words.js";
 import { writerPointsOf, writerTrustOf } from "./writer-trust.js";
-import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
+import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, pathsMainAnswerCallSiteOf, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
 // The end game: in a debate that asks for a thing, the main answer is that thing.
 import {
   END_GAME_LAST_TRY, END_GAME_STORED_MEANWHILE, END_GAME_UNEXPECTED_ERROR, END_GAME_WRITE_FAILED, endGameAnsweredBy, endGameAttackersFor, endGameLastAttackerFor,
@@ -372,7 +372,7 @@ import { resultDebateOfRun, resultLegMark } from "./result-debate.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
-  callWaiverAlarm, EMPTY_REPLAY_BOOK, lastAnswerRowsOf, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveOpenAt, waiveRedoneCalls,
+  callWaiverAlarm, EMPTY_REPLAY_BOOK, endGameOfAnotherSeal, lastAnswerRowsOf, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveOpenAt, waiveRedoneCalls,
   waiveTurnCalls,
   type ReplayBook
 } from "./run-replay.js";
@@ -12030,14 +12030,30 @@ export class WalkingSkeletonRunner {
         : Object.freeze({ writer: seat(writer), checker: seat(checker) });
     };
     const pathsFinalSeats = pathsFinalSeatsFor(pathsFinalMembers);
+    /**
+     * One answer's seats by its record: who wrote its first draft and who checked it keep those places, though the usual AI of the seat, away
+     * then, is back. `wrote` and `checked`: who was answered there as the seat's own, never in another's place. A one-company debate's
+     * checkers have their own list (`pathsCheckersNow`).
+     */
+    const pathsSeatsKept = (members: typeof pathsFinalMembers, answered: Readonly<{ wrote: readonly string[]; checked: readonly string[] }>):
+      PathOutcomesJob["seats"] | null => {
+      const seats = members === pathsFinalMembers ? pathsFinalSeats : pathsFinalSeatsFor(members);
+      if (places === null || seats === null) return seats;
+      const kept = (own: PathOutcomesSeat, there: readonly string[]): PathOutcomesSeat => {
+        const member = there.includes(own.providerRef) ? undefined : members.find((candidate) => candidate.providerRef === there.at(-1));
+        return member === undefined ? own : Object.freeze({ providerRef: member.providerRef, model: member.model, maker: member.maker });
+      };
+      const writer = kept(seats.writer, answered.wrote);
+      const checker = oneCompany ? seats.checker : kept(seats.checker, answered.checked);
+      return !oneCompany && writer.maker === checker.maker ? seats : Object.freeze({ writer, checker });
+    };
     if (oneCompany) finalWriterRef = pathsFinalSeats?.writer.providerRef ?? null;
     /**
      * Who may check an answer of a one-company debate whose step starts now (`answeredHere`: who an earlier copy asked to check it and got
      * answered), off the same ordered list as its points' reviewers and to its end: the other companies' AIs, at most
      * ANSWER_BACKUPS_PER_SITE of them, the company's other models, then the writer's own.
      */
-    const pathsCheckersNow = (answeredHere: readonly string[], members = pathsFinalMembers): ReturnType<typeof oneCompanyCheckers> => {
-      const seats = members === pathsFinalMembers ? pathsFinalSeats : pathsFinalSeatsFor(members);
+    const pathsCheckersNow = (answeredHere: readonly string[], members = pathsFinalMembers, seats = pathsFinalSeats): ReturnType<typeof oneCompanyCheckers> => {
       if (!oneCompany || seats === null) return [];
       const inOrder = oneCompanyCheckers({ writerRef: seats.writer.providerRef, company: members.map((member) => member.providerRef),
         firstModel: PREVIEW_V2_FINAL_SEATS.checker, answeredHere })
@@ -12067,11 +12083,9 @@ export class WalkingSkeletonRunner {
         lastAttacker: (writerRef, lost) => endGameLastAttackerFor(seating(writerRef))(writerRef, lost) };
     };
     /** The final seats with the first of those checkers; with nobody on the list, and on every other run, the seats above. */
-    const pathsSeatsWith = ([checker]: ReturnType<typeof pathsCheckersNow>, members = pathsFinalMembers): PathOutcomesJob["seats"] | null => {
-      const seats = members === pathsFinalMembers ? pathsFinalSeats : pathsFinalSeatsFor(members);
-      return checker === undefined || seats === null ? seats : Object.freeze({ writer: seats.writer,
+    const pathsSeatsWith = <T extends PathOutcomesJob["seats"] | null>([checker]: ReturnType<typeof pathsCheckersNow>, seats: T): T | PathOutcomesJob["seats"] =>
+      checker === undefined || seats === null ? seats : Object.freeze({ writer: seats.writer,
         checker: Object.freeze({ providerRef: checker.providerRef, model: checker.model, maker: checker.maker }) });
-    };
     /** Who takes over when the first cannot complete its check: the rest of the list, asked through `provider`. None when it is alone on it. */
     const pathsCheckersAfter = (checkers: ReturnType<typeof pathsCheckersNow>, provider: ProviderGateway): StoryCheckerBackups => Object.freeze({
       sameCompany: true as const,
@@ -12234,21 +12248,21 @@ export class WalkingSkeletonRunner {
           // Whoever wrote or checked this path's answer before keeps that place, though it is away now.
           const members = pathsMembersFor(book);
           const pathBackups = members === pathsFinalMembers ? pathsCheckerBackups : pathsCheckerBackupsOf(members);
-          const seatsOnRecord = members === pathsFinalMembers ? pathOutcomesBase.seats : pathsFinalSeatsFor(members) ?? pathOutcomesBase.seats;
           const backupsOf = (answered: readonly string[]): StoryCheckerBackups => Object.freeze({ ...pathBackups,
             candidates: Object.freeze(askedFirstThenCheapest(pathBackups.candidates, (candidate) => candidate.providerRef,
               (candidate) => members.find((member) => member.providerRef === candidate.providerRef)?.model, answered)
               .filter((candidate) => pathsMayStandIn(candidate.providerRef, answered))
               .map((candidate) => Object.freeze({ ...candidate, provider: gateway }))) });
+          const checkerSite = pathOutcomeCallSiteKey("CHECKER", jobPath.pathNo, 1).slice(0, -1);
+          const checkedBy = book.answeredBy((key) => key.startsWith(checkerSite) && firstCheckerKeyOfBackup(key) === null);
+          const seatsOnRecord = pathsSeatsKept(members, { wrote: [], checked: checkedBy }) ?? pathOutcomesBase.seats;
           const writerSite = pathOutcomeCallSiteKey("WRITER", jobPath.pathNo, 1);
           const firstWrittenBy = book.answeredBy((key) => key === writerSite);
           // An earlier copy's first write answered by a backup: this copy goes to it first, and its answer comes back from the record.
           const backupWroteEarlier = firstWrittenBy.find((ref) => ref !== seatsOnRecord.writer.providerRef);
-          const checkerSite = pathOutcomeCallSiteKey("CHECKER", jobPath.pathNo, 1).slice(0, -1);
-          const checkedBy = book.answeredBy((key) => key.startsWith(checkerSite) && firstCheckerKeyOfBackup(key) === null);
-          const ownCheckers = pathsCheckersNow(checkedBy, members);
+          const ownCheckers = pathsCheckersNow(checkedBy, members, seatsOnRecord);
           return runPathOutcomeFor(pathOutcomesJobFor({ base: Object.freeze({ ...pathOutcomesBase, gateway,
-            seats: pathsSeatsWith(ownCheckers, members) ?? seatsOnRecord,
+            seats: pathsSeatsWith(ownCheckers, seatsOnRecord),
             ...(backupWroteEarlier === undefined ? {} : { backupWroteEarlier }),
             // A one-company debate: a backup writer of the company (never the writer nor its checker), and its own list's next checkers.
             writerBackups: oneCompany ? Object.freeze({ ...backupsOf(firstWrittenBy), sameCompany: true as const }) : backupsOf(firstWrittenBy),
@@ -13710,8 +13724,10 @@ export class WalkingSkeletonRunner {
           const writersAsked = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => key.startsWith("COMPOSER:SYNTHESIZER:")));
           // A one-company debate: a backup writer of the company (never the writer nor its checker), and its own list's next checkers.
           const mainAnswerWriterBackups = oneCompany ? Object.freeze({ ...writersAsked, sameCompany: true as const }) : writersAsked;
-          const mainAnswerCheckers = pathsCheckersNow(mainAnswerBook.answeredBy((key) =>
-            key.startsWith("POST_COMPOSE_R9:EVALUATOR:") && firstCheckerKeyOfBackup(key) === null), members);
+          const checkedBefore = mainAnswerBook.answeredBy((key) => key.startsWith("POST_COMPOSE_R9:EVALUATOR:") && firstCheckerKeyOfBackup(key) === null);
+          const seatsOnRecord = pathsSeatsKept(members, { checked: checkedBefore, wrote: mainAnswerBook.answeredBy((key, contractId, recordedHash) =>
+            key === pathsMainAnswerCallSiteOf("ANSWER", 1) && !endGameOfAnotherSeal(contractId, recordedHash, engineSeal)) });
+          const mainAnswerCheckers = pathsCheckersNow(checkedBefore, members, seatsOnRecord);
           const backupsAnswered = mainAnswerBook.answeredBy((key) => firstCheckerKeyOfBackup(key) !== null);
           // Of a one-company debate too, one who already checked in another's place stays among them, whatever the list says now.
           const mainAnswerCheckerBackups = oneCompany ? pathsCheckersAfter([...mainAnswerCheckers,
@@ -13720,7 +13736,7 @@ export class WalkingSkeletonRunner {
           // Its attackers keep their own seats by the record (`endGameAttackersFor`), so their list stays in its usual order.
           const mainAnswerAttackers = (attackedBy: readonly string[]): StoryCheckerBackups => mainAnswerBackupsOf(attackedBy, []);
           return Object.freeze({ mainAnswerBook, mainAnswerGateway, mainAnswerAttackers, mainAnswerWriterBackups, mainAnswerCheckerBackups,
-            mainAnswerSeats: pathsSeatsWith(mainAnswerCheckers, members) });
+            mainAnswerSeats: pathsSeatsWith(mainAnswerCheckers, seatsOnRecord) });
         };
         /**
          * THE END GAME (./end-game.ts): in a debate that asks for a thing, that thing is the main answer, on the main answer's own calls and

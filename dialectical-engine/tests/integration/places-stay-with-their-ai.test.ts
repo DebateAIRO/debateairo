@@ -11,6 +11,7 @@ import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { placeOf } from "../../apps/runner/src/run-replay.js";
 import { PICKS } from "../support/dig-run-harness.js";
+import { OBJECTION } from "../support/investigation-close-world.js";
 import { admittedPathsRun, composedPathsRunner, type PathsDebateOptions } from "../support/paths-run-harness.js";
 import {
   DEEPSEEK, FIVE_MAKER_REFS, GLM, HAIKU, MIMO, QWEN, TARGETS, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney
@@ -205,6 +206,15 @@ describe("a debate lost in the middle of its arguing", () => {
     expect(picked.pointsBefore.filter((point) => !picked.pointsAfter.includes(point))).toEqual([]);
   }, 900_000);
 
+  for (const model of [MIMO, DEEPSEEK, HAIKU, GLM]) {
+    it(`${shortOf(model)} was away when the debate began and is there at the pickup: nobody gives a place back to it`, async () => {
+      const opts = optionsOf(`places-came-later-${shortOf(model)}`);
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await lostAfterSomeCalls(world, debate, { ...opts, probeScripts: { [model]: GONE } }, LATE);
+      allKept(await pickedUp(debate, opts));
+    }, 900_000);
+  }
+
   it("three copies, each with other AIs: every answer still stands where it was given", async () => {
     const opts = optionsOf("places-three-copies");
     const { debate } = await admittedPathsRun(harness, database.pool, opts);
@@ -239,13 +249,17 @@ describe("a point whose words are new", () => {
     const opts = optionsOf("places-new-words-deep", { depth: 2 });
     const { debate } = await admittedPathsRun(harness, database.pool, opts);
     await lostAfterSomeCalls(world, debate, opts, LATE);
-    const point = (await callsOf(debate.runId)).find((call) => call.ok && /^JUDGE:critic:root1:r1:/u.test(call.site))!;
-    const writer = await askedOtherwise(debate, point.site, true);
+    // A point of the second path that has replies of its own.
+    const site = String((await database.pool.query(`SELECT said.call_site_key AS site FROM core.node AS point
+        JOIN ledger.ledger_entry AS said ON said.run_id=point.run_id AND said.raw_artifact_ref::text=point.provenance_ref::text AND said.action_kind='MODEL_CALL'
+      WHERE point.run_id=$1 AND said.call_site_key LIKE 'JUDGE:%:root1:r1:%' AND EXISTS (SELECT 1 FROM core.node AS reply WHERE reply.parent_node_id=point.node_id)
+      ORDER BY 1 LIMIT 1`, [debate.runId])).rows[0]!.site);
+    const writer = await askedOtherwise(debate, site, true);
     const picked = await pickedUp(debate, opts, TARGETS.filter((target) => target.providerRef === writer).map((target) => target.model));
     const again = picked.boughtAgain.filter((call) => call.startsWith("JUDGE:") && !call.startsWith("JUDGE:review:"));
     // The point itself and what stands under it, all on its path; `pickedUp` has checked that nothing older hangs under it.
-    expect(again.some((call) => call.startsWith(`${point.site}|`))).toBe(true);
-    expect(again.length).toBeGreaterThan(1);
+    expect(again.some((call) => call.startsWith(`${site}|`))).toBe(true);
+    expect(picked.pointsBefore.filter((point) => !picked.pointsAfter.includes(point)).length).toBeGreaterThan(1);
     expect(again.filter((call) => !/^JUDGE:[a-z]+:root1:/u.test(call))).toEqual([]);
   }, 900_000);
 
@@ -285,7 +299,7 @@ describe("the points nobody could judge", () => {
   it("one that is away and has no answer for what is asked now gives its place to another, once", async () => {
     const opts = optionsOf("places-looked-into-anew", { before: untold });
     const { debate } = await admittedPathsRun(harness, database.pool, opts);
-    await lostAfterSomeCalls(world, debate, opts, LATE);
+    await lostAfterSomeCalls(world, debate, opts, { kind: "PATH_OUTCOME_WRITER", nth: 1 });
     const looked = lookedInto(await callsOf(debate.runId))[0]!;
     await askedOtherwise(debate, looked.site);
     const picked = await pickedUp(debate, opts, [modelOf(looked.actor)]);
@@ -296,20 +310,46 @@ describe("the points nobody could judge", () => {
   }, 900_000);
 });
 
+const THING: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A plan I can follow",
+  result: true, brief: "A plan for the quay with each step in order." }] }) as PurposeLines;
+/** Every tester finds something, so the answer is repaired. */
+const FAULT_FOUND = (request: GateRequest) => request.kind !== "END_GAME_ATTACK" ? null
+  : { content: JSON.stringify({ found: "The second step has no measure.", why: "Nobody can follow it as it is.", fix: "Say how long the second step takes.", line: "L1" }) };
+
 describe("the answers after the arguing", () => {
-  const THING: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A plan I can follow",
-    result: true, brief: "A plan for the quay with each step in order." }] }) as PurposeLines;
   for (const [name, away] of [["its writer", [HAIKU]], ["its checker", [GLM]], ["the writer and the checker", [HAIKU, GLM]]] as const) {
     it(`a thing asked for, written and checked, without ${name}: who wrote, tested and checked is not asked again`, async () => {
       const opts = optionsOf(`places-thing-${String(away.length)}-${shortOf(away[0])}`, { purposeLines: THING, endGameAttackers: 2 });
       const { debate } = await admittedPathsRun(harness, database.pool, opts);
-      // Every tester finds something, so the answer is repaired; the copy is lost at that repair.
-      await lostAfterSomeCalls(world, debate, { ...opts, before: (request) => request.kind !== "END_GAME_ATTACK" ? null
-        : { content: JSON.stringify({ found: "The second step has no measure.", why: "Nobody can follow it as it is.", fix: "Say how long the second step takes.", line: "L1" }) } },
-      "END_GAME_REPAIR");
+      // The copy is lost at the answer's repair.
+      await lostAfterSomeCalls(world, debate, { ...opts, before: FAULT_FOUND }, "END_GAME_REPAIR");
       const picked = await pickedUp(debate, opts, away);
       expect(picked.before.filter((call) => call.ok && call.site.startsWith("ENDGAME")).length).toBeGreaterThan(0);
       expect(picked.before.some((call) => call.ok && call.site.startsWith("COMPOSER:"))).toBe(true);
+      allKept(picked);
+    }, 900_000);
+  }
+});
+
+describe("an answer written while the usual writer or checker was away", () => {
+  for (const [name, model] of [["writer", HAIKU], ["checker", GLM]] as const) {
+    it(`the ${name} is back while the main answer is repaired: whoever wrote and checked it keeps that place`, async () => {
+      const opts = optionsOf(`places-main-${name}-back`);
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      // Its check objects, and the copy is lost while it is written the second time.
+      await lostAfterSomeCalls(world, debate, { ...opts, probeScripts: { [model]: GONE },
+        before: (request) => request.kind === "REPORT_ANSWER_CHECK" ? { content: OBJECTION } : null }, { kind: "REPORT_ANSWER", nth: 2 });
+      const picked = await pickedUp(debate, opts);
+      for (const step of ["COMPOSER:", "POST_COMPOSE_R9:"]) expect(picked.before.some((call) => call.ok && call.site.startsWith(step))).toBe(true);
+      allKept(picked);
+    }, 900_000);
+
+    it(`the ${name} is back while a thing asked for is tested: whoever wrote, checked and tested it keeps that place`, async () => {
+      const opts = optionsOf(`places-thing-${name}-back`, { purposeLines: THING, endGameAttackers: 2 });
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await lostAfterSomeCalls(world, debate, { ...opts, probeScripts: { [model]: GONE }, before: FAULT_FOUND }, "END_GAME_REPAIR");
+      const picked = await pickedUp(debate, opts);
+      expect(picked.before.some((call) => call.ok && call.site.startsWith("ENDGAME"))).toBe(true);
       allKept(picked);
     }, 900_000);
   }
