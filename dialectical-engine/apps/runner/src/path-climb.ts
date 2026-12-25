@@ -880,7 +880,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       log: (event, detail) => log(event, { runId, step: level.step, ...detail })
     }).finally(seats.over);
     review.goOn();
-    // The dig's own row is stored with no look of the store's own, and the page's one check would read it next: so it is looked at once more here.
+    // The dig's own row is stored with no look of the store's own: looked at once more here, so a text written from words taken off meanwhile is not kept.
     if (own) await review.look();
     const outcome = written.outcome;
     if (outcome.outcome === "FAILED") {

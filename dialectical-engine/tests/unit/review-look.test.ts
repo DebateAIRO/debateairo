@@ -80,7 +80,7 @@ describe("the team takes words off the page while a dig's rewrite is being writt
     ["while the writer writes: the checker is not asked", 1, fitting, [WRITER]],
     ["while the writer writes a reply nobody can read: it is not asked to repair it, nor is another writer", 1, () => "not json", [WRITER]],
     ["while the checker reads, its reply unreadable: neither it nor another checker is asked again", 2, (packet) => (isChecker(packet) ? "not json" : fittingRewrite(packet)), [WRITER, CHECKER]],
-    ["while the checker reads, and it is satisfied: the text is not kept, so the page's check is not given it", 2, fitting, [WRITER, CHECKER]],
+    ["while the checker reads, and it is satisfied: the text is not kept", 2, fitting, [WRITER, CHECKER]],
     ["while the checker reads, and it objects: the writer is not asked for a better text, and the one objected to is not kept", 2, (packet) => (isChecker(packet) ? OBJECTION : fittingRewrite(packet)), [WRITER, CHECKER]]
   ])("%s", async (_what, takenAt, says, calls) => {
     const turn = turnOf({ says, takenAt });

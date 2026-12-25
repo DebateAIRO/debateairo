@@ -4308,6 +4308,51 @@ describe("the team takes words off the page while a turn of a visitor's dig is b
       expect(await partsOf(debate.root)).toEqual(parts);
     }, LOOK_LIMIT_MS);
 
+  // The page's one check of the dig's own text, a step after its writing: one call for each kind of text, each given the path's text from before.
+  const DIG_CHECK = "public.dig-check.v1";
+  const verdictsOf = (run: string) => rowsOf("SELECT round, verdict FROM dig_check.verdict WHERE dig_run_id=$1", [run]);
+  const checkedParts = (by: World) => by.sent.filter((packet) => contractOf(packet) === DIG_CHECK).map((packet) => fieldsOf(packet).get("part"));
+
+  it("nothing taken: the page's one check asks one call for each kind of text, and the dig goes on the page", async () => {
+    const { debate } = await pageToReview();
+    const by = world({ title: "Checked whole" });
+    const { run } = await visitorDig(debate, by);
+    expect([checkedParts(by).length, new Set(checkedParts(by)).size]).toEqual([2, 2]);
+    expect([await verdictsOf(run), await outcomeOf(run)]).toEqual([[{ round: 1, verdict: "ALLOWED" }], "ALLOWED"]);
+  }, LOOK_LIMIT_MS);
+
+  it.each([["answers its first call", {}], ["gives a reply nobody can read", { noDigCheck: () => true }]] as const)(
+    "the page's one check, while an AI %s: no later call of it is made, no verdict is kept, and nothing goes on the page or is asked again", async (_when, script) => {
+      const { debate, take } = await pageToReview();
+      const { by, after, gone, holding } = actedDuring(DIG_CHECK, { title: "Never on the page", line: "Only this dig says it.", ...script }, take);
+      const { run } = await visitorDig(debate, by);
+      expect(gone()).toContain(TAKEN_OFF);
+      expect([after(), holding()]).toEqual([[], []]);
+      expect([await verdictsOf(run), await outcomeOf(run)]).toEqual([[], "UNAVAILABLE"]);
+      expect(await callsOf(run, "CONTRIBUTION_CHECK")).toBe(1);
+      await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0, now: () => new Date(Date.now() + 25 * 60 * 60_000) });
+      await pageSweep();
+      expect(after()).toEqual([]);
+      expect(JSON.stringify(await page(debate))).not.toContain("Only this dig says it.");
+      const later = await visitorDig(debate, world({ title: "The dig after" }));
+      expect(await outcomeOf(later.run)).toBe("ALLOWED");
+    }, LOOK_LIMIT_MS);
+
+  it("the look fails between two calls of the page's one check: no verdict, and the next try asks only the kind of text not answered yet", async () => {
+    const debate = await published();
+    const { by, after } = actedDuring(DIG_CHECK, { title: "Checked in two tries" }, async () => {
+      vi.spyOn(PostgresPublicDebateRunnerRepository.prototype, "readContribution").mockRejectedValueOnce(Object.assign(new Error("connection lost"), { code: "08006" }));
+    });
+    const { run } = await visitorStarts(debate);
+    await settled(run, by, {});
+    expect(after()).toEqual([]);
+    expect([await verdictsOf(run), await outcomeOf(run)]).toEqual([[], null]);
+    await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0, now: () => new Date(Date.now() + 60 * 60_000) });
+    expect([checkedParts(by).length, new Set(checkedParts(by)).size]).toEqual([2, 2]);
+    expect(by.sent.map(contractOf).filter((contract) => contract === TEXT_WRITE || contract === OWN_CHECK)).toEqual([TEXT_WRITE, OWN_CHECK]);
+    expect([await verdictsOf(run), await outcomeOf(run)]).toEqual([[{ round: 1, verdict: "ALLOWED" }], "ALLOWED"]);
+  }, LOOK_LIMIT_MS);
+
   it("the look itself fails: the checker is not asked and nothing is stored; the next try asks the checker alone", async () => {
     const debate = await published();
     const { by, after } = actedDuring(TEXT_WRITE, { title: "Written once" }, async () => {

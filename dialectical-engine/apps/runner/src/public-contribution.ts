@@ -38,6 +38,7 @@ import { digPathsForStore } from "./path-rewrite-sources.js";
 import { restsOnUnshown } from "./own-page-rows.js";
 import { releaseRunPassages } from "./passage-record.js";
 import { openPublicMaterial, publicPathBeforeOf, publicReportDossierOf, publicTreePortsOf } from "./public-tree-sources.js";
+import { reviewWatch, type ReviewWatch } from "./review-look.js";
 import { readReplayBook, replayingGateway } from "./run-replay.js";
 import { runVersionMapper, type RunVersionMapper } from "./run-settings.js";
 
@@ -258,10 +259,10 @@ export async function digCheckMakersOfRun(roles: Pick<PathRewriteRoles, "oneComp
  * call's texts is no answer either: the next maker is asked.
  */
 async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, digRunId: string, round: number, part: number,
-  input: PublicDigCheckInput, offer: RoundOffer | null, lease: StepLease): Promise<Readonly<{ result: DigCheckCallResult; by: string | null }>> {
+  input: PublicDigCheckInput, offer: RoundOffer | null, lease: StepLease, review: ReviewWatch): Promise<Readonly<{ result: DigCheckCallResult; by: string | null }>> {
   let over: () => void = () => undefined;
   try {
-    return await askCall(settings, dig, digRunId, round, part, input, offer, lease, async () => {
+    return await askCall(settings, dig, digRunId, round, part, input, offer, lease, review, async () => {
       const returned = await settings.roles.returnedFor?.(digRunId);
       over = returned?.over ?? over;
       return returned?.checkers ?? [];
@@ -273,7 +274,7 @@ async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, 
 
 /** `runCall`, with the AIs of another company that can check a one-company dig now (`back`, asked only for such a dig). */
 async function askCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, digRunId: string, round: number, part: number, input: PublicDigCheckInput,
-  offer: RoundOffer | null, lease: StepLease, back: () => Promise<readonly StoryRoleMaker[]>): Promise<Readonly<{ result: DigCheckCallResult; by: string | null }>> {
+  offer: RoundOffer | null, lease: StepLease, review: ReviewWatch, back: () => Promise<readonly StoryRoleMaker[]>): Promise<Readonly<{ result: DigCheckCallResult; by: string | null }>> {
   const framed = framedPublicDigCheck(input);
   const resolve = (ref: string | null | undefined): StoryRoleMaker | null => ref === null || ref === undefined ? null : settings.roles.resolveProvider?.(ref) ?? null;
   const backups = backupCandidatesOfRun(settings.roles, digRunId, dig.free).filter((candidate) => candidate.providerRef !== settings.checkerRoleRef)
@@ -314,7 +315,7 @@ async function askCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, 
         buildRepairPacket: (rejected: RejectedProviderContent) => sent === framed.packet ? buildFramedRepairPrompt(framed, schemaFailureLocator(rejected))
           : appendFramedRejection(sent, schemaFailureLocator(rejected))
       });
-      const result: ProviderCallResult = await lease(() => gateway.call(request));
+      const result: ProviderCallResult = await lease(() => gateway.call(review.looked(request)));
       const parsed = parseStructuredArtifact(result.content, PublicDigCheckReplySchema, reading.acceptedAs(result.content).reply);
       if (parsed.kind !== "PARSED") continue;
       const reply: PublicDigCheckReply = parsed.value;
@@ -333,6 +334,7 @@ async function askCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, 
       return Object.freeze({ result: Object.freeze({ kind: "ANSWERED" as const, call: input.call, reply }), by: maker.providerRef });
     } catch (error) {
       settings.log("PUBLIC_CONTRIBUTION_CHECK_CALL_FAILED", { runId: digRunId, round: at + 1, part, code: codeOf(error) });
+      if (review.stopped()) return unavailable;
     }
   }
   return unavailable;
@@ -341,10 +343,11 @@ async function askCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, 
 /**
  * THE ONE CHECK of a round: every kind of the dig's texts in calls of one kind each (`digCheckCallsOf`), one verdict from them all
  * (`combineDigCheckCalls`): a refusal in any call refuses, a call no AI could answer makes the round UNAVAILABLE, never a pass.
+ * `review`: the team's review is looked at before every packet of it (./review-look.ts). A check it stops is UNAVAILABLE: no later call is made.
  */
 async function runCheck(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, digRunId: string, round: number,
   context: Readonly<{ question: string; pathBefore: string; personWrote: readonly string[] }>, calls: readonly DigCheckCall[],
-  refused: ReadonlyMap<string, ReadonlySet<string>>, offer: RoundOffer | null, lease: StepLease): Promise<Readonly<{ verdict: DigCheckVerdict; writers: DigOfferWriters }>> {
+  refused: ReadonlyMap<string, ReadonlySet<string>>, offer: RoundOffer | null, lease: StepLease, review: ReviewWatch): Promise<Readonly<{ verdict: DigCheckVerdict; writers: DigOfferWriters }>> {
   const checks = new PostgresDigCheckRunnerRepository(settings.pool);
   const pool = settings.pool;
   // A part already answered in this round keeps its answer, with the AI that gave it: a later try asks again only the parts that did not
@@ -373,7 +376,7 @@ async function runCheck(settings: PublicTreeRunnerSettings, dig: PathRewriteDig,
       results.push(Object.freeze({ kind: "ANSWERED" as const, call, reply: answered.reply }));
       continue;
     }
-    const { result, by } = await runCall(settings, dig, digRunId, round, part, input, offer, lease);
+    const { result, by } = await runCall(settings, dig, digRunId, round, part, input, offer, lease, review);
     if (result.kind === "ANSWERED") {
       note(call, result.reply, by);
       const sealed = await withRunContentLease(pool, [digRunId], () => encryptAttestedContentForRun(pool, digRunId, DIG_CHECK_PART_ANSWER_CARRIER,
@@ -381,6 +384,7 @@ async function runCheck(settings: PublicTreeRunnerSettings, dig: PathRewriteDig,
       if (sealed !== null) await checks.recordPartAnswer(digRunId, round, key, sealed).catch(() => undefined);
     }
     results.push(result);
+    if (review.stopped()) break;
   }
   const writers: DigOfferWriters = Object.freeze(Object.fromEntries([...wrote].flatMap(([kind, by]) => by === null ? [] : [[kind, by] as const])));
   return Object.freeze({ verdict: combineDigCheckCalls(results, refused), writers });
@@ -720,8 +724,15 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
   if (smallCheck && !small) settings.log("PUBLIC_CONTRIBUTION_OFFER_UNPLACED", { runId: digRunId, round });
   // An offer taken as it was is read as one even when the full calls read it (what it rewrote could not be placed), and after its path
   // moved (the dig's own paths and points are carried from it; the rewritten path was written again).
+  const review = reviewWatch(tree.ports.reviewSeen === undefined ? undefined : () => tree.ports.reviewSeen!("OWN_REWRITE"));
   const { verdict: outcome, writers } = await runCheck(settings, dig, digRunId, round, { question: dig.question.line, pathBefore, personWrote: small ? [] : personWrote },
-    offerCalls ?? digCheckCallsOf(texts), refused, asProposed === null ? null : { writers: asProposed.writers, pathWrittenAgain: !smallCheck }, lease);
+    offerCalls ?? digCheckCallsOf(texts), refused, asProposed === null ? null : { writers: asProposed.writers, pathWrittenAgain: !smallCheck }, lease, review);
+  if (review.seen() !== null) {
+    // The team reviewed the page while the check was asked: hiding it settled the dig UNAVAILABLE at once (0150), so it stays private and its path is
+    // free. No verdict is kept, and no later pass comes back to it.
+    settings.delays?.cleared(digRunId);
+    return;
+  }
   if (small) settings.log("PUBLIC_CONTRIBUTION_OFFER_CHECKED", { runId: digRunId, round, outcome: outcome.kind });
   const checkRef = digCheckIdOf(digRunId, round);
   if (outcome.kind === "UNAVAILABLE") {

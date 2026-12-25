@@ -29,6 +29,8 @@ export type ReviewWatch = Readonly<{
   look: () => Promise<void>;
   /** Throws when an earlier look stopped the turn. */
   goOn: () => void;
+  /** Whether a look stopped the turn: it found something, or it failed. */
+  stopped: () => boolean;
   /** What the look found; null: nothing, or the look itself failed. */
   seen: () => ReviewSeen | null;
 }>;
@@ -58,5 +60,5 @@ export function reviewWatch(ask: ReviewLook | undefined): ReviewWatch {
       await request.admitAttempt?.(attempt);
     }
   };
-  return Object.freeze({ looked, look, goOn, seen: () => found });
+  return Object.freeze({ looked, look, goOn, stopped: () => stop !== null, seen: () => found });
 }
