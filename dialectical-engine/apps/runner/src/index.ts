@@ -227,7 +227,7 @@ import { LivenessRepository, verdictDerivationOfPaths } from "@debateai/serve";
 import { storyLengthField, withoutStoryNodeIds } from "@debateai/story";
 import {
   PATH_OUTCOME_FAILED, pathCopyStops, pathInvestigationShares, pathOutcomeSubjectOf, pathOutcomesJobFor, pathReviewFactsOf, pathRunInvestigationsOf, oneCompanyFinalSeatsOf, pathsFinalSeatsOf,
-  runPathChains, runPathOutcomeFor, type PathOutcomesJob, type PathOutcomesPath, type PathOutcomesSeat
+  outcomeWithIdsHere, runPathChains, runPathOutcomeFor, type PathOutcomesJob, type PathOutcomesPath, type PathOutcomesSeat
 } from "./path-outcomes.js";
 import { trustRulePointOf } from "./trust-words.js";
 import { writerPointsOf, writerTrustOf } from "./writer-trust.js";
@@ -13604,8 +13604,9 @@ export class WalkingSkeletonRunner {
         const outcomes = pathOutcomes!;
         const paths: readonly PathsDossierPath[] = pathsRunPaths!.map((path) => {
           const jobPath = pathJobPaths.get(path.pathId);
+          const outcome = outcomes.get(path.pathId);
           return Object.freeze({ pathId: path.pathId, rootNodeId: jobPath?.rootNodeId ?? null, title: path.title, question: path.question,
-            ownWords: path.ownWords, outcome: outcomes.get(path.pathId) ?? null,
+            ownWords: path.ownWords, outcome: outcome === undefined ? null : outcomeWithIdsHere(outcome, (nodeId) => replayBook.nodeIdHere(nodeId)),
             // How sure the calls may sound: in a one-company debate never surer than "Still argued" on a checked point (writer-trust.ts).
             points: oneCompanyChecked === null ? jobPath?.points ?? [] : writerPointsOf(jobPath?.points ?? [], oneCompanyChecked),
             sources: jobPath?.sources ?? [] });

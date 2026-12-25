@@ -1359,9 +1359,12 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     const openLines = endGame.parts[0]!.lines.filter((line) => line.state === "STILL_OPEN");
     expect(openLines[0]).toMatchObject({ other: OPEN_OTHER, why: OPEN_WHY });
     expect(openLines.map((line) => line.text)).toEqual(notebook.entries.filter((entry) => entry.status === "OPEN").map((entry) => entry.text));
-    // What no path argued is listed, never dropped.
-    for (const entry of notebook.entries.filter((one) => one.status === "NOT_ARGUED")) {
-      expect(endGame.open).toContainEqual({ text: entry.text, mark: "NOT_CHECKED", would_change: null });
+    // What no path argued is listed, never dropped: with its path's reason for not taking it, set aside with that reason; else still open.
+    const unargued = notebook.entries.filter((one) => one.status === "NOT_ARGUED");
+    expect(unargued.some((entry) => entry.reason !== null)).toBe(true);
+    for (const entry of unargued) {
+      if (entry.reason === null) expect(endGame.open).toContainEqual({ text: entry.text, mark: "NOT_CHECKED", would_change: null });
+      else expect(endGame.set_aside).toContainEqual({ what: entry.what ?? entry.text, why: entry.reason, reason: null });
     }
     expect(notebook.entries.filter((entry) => entry.kind === "SETTLED").every((entry) => endGame.parts[0]!.lines.some((line) => line.text === entry.text))).toBe(true);
     // Neither the exact change an AI asked for nor its words are in what a person may read.

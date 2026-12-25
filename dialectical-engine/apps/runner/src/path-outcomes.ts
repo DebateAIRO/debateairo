@@ -386,6 +386,18 @@ export async function runPathOutcomeFor(job: PathOutcomesJob, pathId: PathId): P
   return outcome;
 }
 
+/**
+ * A stored outcome with its points under the ids they have in this copy (`idHere`, the replay book's `nodeIdHere`). A copy that takes a debate on
+ * saves its points anew under ids of its own, and a path's answer read back still names an earlier copy's: without this the path's reasons
+ * for not taking a point would find no point, and the answer's writer would be asked, and paid, for other words than the first time.
+ */
+export function outcomeWithIdsHere(outcome: PathOutcome, idHere: (nodeId: string) => string): PathOutcome {
+  const { settles } = outcome;
+  return { ...outcome, rests_on: outcome.rests_on.map(idHere), ...(settles === undefined ? {} : { settles: { ...settles,
+    items: settles.items.map((one) => ({ ...one, rests_on: one.rests_on.map(idHere) })),
+    not_taken: settles.not_taken.map((one) => ({ ...one, point: idHere(one.point) })) } }) };
+}
+
 /** Every path of the job through `runPathOutcomeFor`, all at once; the map in the job's path order. */
 export async function runPathOutcomes(job: PathOutcomesJob): Promise<ReadonlyMap<PathId, PathOutcome>> {
   const outcomes = await Promise.all(job.paths.map((path) => runPathOutcomeFor(job, path.pathId)));

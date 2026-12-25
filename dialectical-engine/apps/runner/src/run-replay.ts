@@ -420,6 +420,11 @@ export interface ReplayBook {
    * claim, a new node).
    */
   siteNodeId(nodeId: string): string;
+  /**
+   * The other way round: the node of THIS copy (`adopt`) that an earlier copy, any of them, saved as `nodeId` from the same reply; `nodeId`
+   * itself otherwise. What an earlier copy stored names the points by its own ids.
+   */
+  nodeIdHere(nodeId: string): string;
   /** The recorded answer to this request, consumed, or null. `contractHash`: what the request is asked under. */
   take(request: ReplayRequest): TakenReplay | null;
   /** Whether `take` would hand out an answer to this request now; nothing is taken, counted or settled by asking. */
@@ -700,13 +705,16 @@ export function createReplayBook(input: Readonly<{
   /** The call families (`callFamilyOf`) an earlier copy's answer was taken from: a new batch in one of them is a redo too. */
   const wipedFamilies = new Set(credits.filter((credit) => credit.wiped).map((credit) => callFamilyOf(credit.callSiteKey)));
   const earliestByReply = new Map<string, string>();
+  const replyOfEarlier = new Map<string, string>();
   for (const node of input.earlierNodes) {
     if (node.provenanceRef === null) continue;
     const reply = node.provenanceRef.toLowerCase();
     if (!earliestByReply.has(reply)) earliestByReply.set(reply, node.nodeId.toLowerCase());
+    replyOfEarlier.set(node.nodeId.toLowerCase(), reply);
   }
   const earlierNodes = input.earlierNodes.length;
   const siteNode = new Map<string, string>();
+  const nodeByReply = new Map<string, string>();
   const barred: string[] = [];
   /** Each opened step's member sites, and which of them have stood. */
   const steps: Array<Readonly<{ sites: readonly string[]; stood: Set<string> }>> = [];
@@ -906,10 +914,15 @@ export function createReplayBook(input: Readonly<{
     adopt(nodeId, provenanceRef) {
       const earliest = earliestByReply.get(provenanceRef.toLowerCase());
       if (earliest !== undefined) siteNode.set(nodeId.toLowerCase(), earliest);
+      nodeByReply.set(provenanceRef.toLowerCase(), nodeId);
       takenOver.add(provenanceRef.toLowerCase());
     },
     siteNodeId(nodeId) {
       return siteNode.get(nodeId.toLowerCase()) ?? nodeId;
+    },
+    nodeIdHere(nodeId) {
+      const reply = replyOfEarlier.get(nodeId.toLowerCase());
+      return reply === undefined ? nodeId : nodeByReply.get(reply) ?? nodeId;
     },
     take(request) {
       const found = answerTo(request);

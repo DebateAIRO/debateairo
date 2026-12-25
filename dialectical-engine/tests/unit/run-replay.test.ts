@@ -308,8 +308,12 @@ describe("the replay book and the replaying gateway", () => {
       earlierNodes: [{ nodeId: first, provenanceRef: "author-reply" }, { nodeId: second, provenanceRef: "AUTHOR-REPLY" }]
     });
     expect(book.siteNodeId(now)).toBe(now);
+    expect(book.nodeIdHere(first)).toBe(first);
     book.adopt(now, "author-reply");
     expect(book.siteNodeId(now)).toBe(first);
+    // What either copy stored names the point by its own id: here it is this copy's.
+    expect([first, second.toUpperCase(), now, "44444444-4444-4444-8444-444444444444"].map((id) => book.nodeIdHere(id)))
+      .toEqual([now, now, now, "44444444-4444-4444-8444-444444444444"]);
     expect(book.siteNodeId("44444444-4444-4444-8444-444444444444")).toBe("44444444-4444-4444-8444-444444444444");
     const { sent, inner } = vendor();
     expect((await replayingGateway(book, inner).call(request(`JUDGE:review:${book.siteNodeId(now)}:seat:main`, "review"))).content).toBe(answer);
