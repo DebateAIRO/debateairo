@@ -81,6 +81,15 @@ describe("what the API puts in a dig's copy of a page that shows an end game", (
     expect(materialOf({ updates: [answerRow()], pieces: { ...PIECES, [UPDATE_ID]: pieceOf(LATER, newer) } }).end_game_base).toEqual({ end_game: LATER, notebook: newer });
   });
 
+  // Task 31f keeps, in a page's first piece, the path each open point belongs to. The page's read says it; a dig gets it from its own open point.
+  it("the first version is handed on without the path the page keeps of an open point, so stage 1 reads the copy; a later version keeps its places in the notebook", () => {
+    const keeping = (game: EndGame, dig: NonNullable<EndGame["open"][number]["dig"]>): EndGame => ({ ...game, open: game.open.map((item, at) => (at === 0 ? { ...item, dig } : item)) });
+    const pieces = { ...PIECES, first: pieceOf(keeping(GAME, { ref: null, path_id: "b1" })) };
+    expect(materialOf({ pieces }).end_game_base).toEqual({ end_game: GAME, notebook: READ_BOOK });
+    const later = keeping(LATER, { ref: "N2", path_id: "b1" });
+    expect(materialOf({ updates: [answerRow()], pieces: { ...pieces, [UPDATE_ID]: pieceOf(later) } }).end_game_base).toEqual({ end_game: later, notebook: READ_BOOK });
+  });
+
   it("the page itself never carries it, and is the page every reader has", () => {
     const { debate } = pageForDig({ updates: [answerRow()] });
     expect(debate).toEqual(mergedPublicDebate(SNAPSHOT, inputOf({ updates: [answerRow()] })));

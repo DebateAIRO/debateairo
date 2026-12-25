@@ -408,11 +408,21 @@ function plainEndGameBaseOf(debate: PublicDebate, harm: boolean): PublicEndGameB
   return base.success ? base.data : null;
 }
 
+/** An end game whose open points carry no `dig` that names a path and no entry. */
+const withoutBarePaths = (endGame: EndGame): EndGame => ({ ...endGame, open: endGame.open.map((item) => {
+  if (item.dig === undefined || item.dig.ref !== null) return item;
+  const { dig: _dig, ...rest } = item;
+  return rest;
+}) });
+
 /**
  * What a dig on this page writes the whole answer again from (`PublicEndGameBaseSchema`); null when its first debate had no end game. The
  * structure and the notebook stored beside the version the page shows, while staff changed nothing. Which entries a line rests on, and how
  * the answer was written, are left out of the notebook: the check before publishing reads neither. Once staff changed the page nothing stored
  * is handed on (`servedEndGameOf` says why), and neither is a piece that is gone, does not read or is not of the text shown: the plain texts.
+ * The first version's open points go without a `dig` that names no entry of the notebook, only the path the page keeps for its own read: a dig's
+ * copy says the path of its own point (`open_point`), and stage 1's runner, which can serve beside this one or after it, refuses the whole copy
+ * for that member.
  * `rewrittenAt`: when each rewritten path's shown text was written, for `page_items`; their items are the page's own (none once staff changed it).
  */
 function endGameBaseOf(debate: PublicDebate, input: Readonly<{ shown: ShownAnswer; piece: unknown; advice: boolean | null; changed: boolean; hadEndGame: boolean;
@@ -423,7 +433,8 @@ function endGameBaseOf(debate: PublicDebate, input: Readonly<{ shown: ShownAnswe
   const withItems = (base: PublicEndGameBase | null): PublicEndGameBase | null => (base === null || Object.keys(pageItems).length === 0 ? base : { ...base, page_items: pageItems });
   const parsed = PublicEndGamePieceSchema.safeParse(input.piece);
   const piece = parsed.success && sameTexts(endGamePlainTexts(parsed.data.end_game), input.shown.written) ? parsed.data : null;
-  return withItems(piece !== null && !input.changed ? { end_game: piece.end_game, notebook: { ...piece.notebook, rests_on: [], written: null } }
+  return withItems(piece !== null && !input.changed ? { end_game: input.shown.piece === "first" ? withoutBarePaths(piece.end_game) : piece.end_game,
+    notebook: { ...piece.notebook, rests_on: [], written: null } }
     : plainEndGameBaseOf(debate, piece?.end_game.harm ?? input.advice ?? true));
 }
 
