@@ -99,6 +99,20 @@ describe("the report button's state and its addresses", () => {
 });
 
 describe("GET and HEAD /public/debate/{public_ref}/report/pdf", () => {
+  it("the PDF's own guard, whatever the read holds: it is made from nothing that names the AI company or the model of a point, even from a read that names both", async () => {
+    const page = twoReports();
+    const lineage = { maker: "Anthropic", model_id: "claude-haiku-5-5" };
+    const named = PublicDebateSchema.parse({ ...page, answer: { ...page.answer, nodes: page.answer.nodes!.map((node) => ({ ...node,
+      maker_lineage: lineage, review: node.review === null ? null : { ...node.review, reviewer_lineage: lineage } })) } });
+    expect(JSON.stringify(named)).toContain("claude-haiku-5-5");
+    const made: string[] = [];
+    for (const version of [null, 1]) {
+      await handlePublicReportRequest(input({ version, render: async (given) => { made.push(JSON.stringify([given.question, given.version, given.totals])); return Buffer.from("%PDF-"); } }, named));
+    }
+    expect(made).toHaveLength(2);
+    for (const one of made) expect(one).not.toMatch(/anthropic|claude|model_id|maker/iu);
+  });
+
   it("sends the newest report for any visitor, with no session: the debate's question, the totals of now, no web line", async () => {
     let made: Made | null = null;
     const response = await handlePublicReportRequest(input({ render: async (given) => { made = given; return Buffer.from("%PDF-"); } }));
