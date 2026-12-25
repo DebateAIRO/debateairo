@@ -648,7 +648,7 @@ export const AiProblemLineSchema = z.object({
 export type AiProblemLine = z.infer<typeof AiProblemLineSchema>;
 /**
  * One "Rescued" line, after the problems' lines and counted among none of them: `count` of the step's `sends` by that AI came back in another
- * form than asked and were put right by code and used, with nobody asked again. `issues`: the codes of what was put right, the most first.
+ * form than asked and could still be used, at the first or a later send. `issues`: the codes of what was put right or left out, the most first.
  */
 export const AiRescuedLineSchema = z.object({
     step: AiProblemStepSchema, name: AiCostStepNameSchema, words: z.string().max(200).nullable(), model: AiProblemModelSchema, kind: z.literal("RESCUED"),
