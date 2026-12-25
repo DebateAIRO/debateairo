@@ -5408,11 +5408,13 @@ The points, each to be done first but for the exceptions above:
     sealed code ("Stage 2 of the end game moves the engine seal again", above).
   - *The release that serves before it is a stage 1 that holds both repairs of point (i):* an answer recorded before
     never stands for other points, and what is asked anew is charged once. It is the release that a way back goes to.
-  - *The estimate of the daily pots and the settings check count the reading of complete examples.* Built in part.
-    When a debate asks for a thing, the AIs also read complete examples of it on web pages, and that costs money. Both
-    count it for a new debate that asks for a thing, and the settings check counts it for a dig as well. Not built yet:
-    when a person digs into a debate that has such an answer, the site's own estimate leaves it out, so that dig can cost
-    more than was set aside for it.
+  - *The estimate of the daily pots and the settings check count the reading of complete examples.* Built for every new
+    debate and every new dig. When a debate asks for a thing, the AIs also read complete examples of it on web pages, and
+    that costs money. Both count it for a new debate that asks for a thing, and for a new dig into a debate that has such
+    an answer. Left as it is: while a dig runs or waits, what the site holds for it leaves this reading out, so another
+    debate may start on a pot that is short by that much. For one such dig that is 3.80 cents for one path at standard
+    scrutiny, and at most 64.66 cents, for seven paths at exhaustive scrutiny, when the AIs are GLM, DeepSeek, MiMo and
+    Haiku; with GPT-6 Luna beside them it is 4.70 and 79.91 cents. Nobody's quota is wrong by it.
   - *A person is told when a complete example was lost.* Built in part. For example, Ana asks for a bread recipe, and a
     page with a whole recipe was found but could not be kept. Her page then names that page under "Set aside, and why", as
     not read in full. It is so after a person's own private dig on their own debate too. Not built yet: nothing says so
