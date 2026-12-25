@@ -41,11 +41,25 @@ const REST_OF_A_PAGE_NAME = restOf(PAGE_NAMES);
 /** Without the fold "AI calls": "... then Open AI calls are made" are calls to the company. */
 const REST_OF_A_PAGE = restOf(PAGE_NAMES.filter((name) => !/^AI(?: calls|-aanroepen)$/u.test(name)));
 
-const eitherCapital = (words: readonly string[]) => words.map((word) => `[${word[0]!.toUpperCase()}${word[0]!}]${word.slice(1)}`).join("|");
-/** After these words, "Open" inside a sentence is something to press, in English and Dutch ... */
-const PRESS = eitherCapital(["click","click on","tap","tap on","press","press on","klik","klik op","klikt u op","tik op","druk op"]);
-/** ... and after these it is, where a page's name follows. */
-const CHOOSE = eitherCapital(["choose","select","pick","then","kies","selecteer","dan","daarna","vervolgens"]);
+const eitherCapital = (words: string) => words.split("|").map((word) => `[${word[0]!.toUpperCase()}${word[0]!}]${word.slice(1)}`).join("|");
+/**
+ * After these words "Open", inside a sentence, is something to press or choose. English and Dutch only: in no other language of the site is
+ * "open" the word on a button. "press" and "dan" are other words too ("the press", "beter dan"), and "we choose" tells the person nothing, so
+ * some count only where an instruction stands: at the start, after a mark, or after a word such as "and" or "can".
+ */
+const PRESS = `(?<!(?<!\\p{L})(?:${eitherCapital("the|a|de|we|they|wij|ze")}) )(?:${eitherCapital("click|click on|tap|tap on|press|press on|klik|klik op|klikt u op|tik op|druk op")})`;
+const CHOOSE = `(?:(?<![\\p{L}\\p{N}'’] ?)(?:${eitherCapital("choose|select|pick|kies|selecteer|dan")})`
+  + `|(?<=(?<!\\p{L})(?:${eitherCapital("and|or|then|can|to|should|must|may|please|now|just|you|en|of|dan|nu|kunt u|kun je")}) )(?:${eitherCapital("choose|select|pick|kies|selecteer|dan")})`
+  + `|${eitherCapital("then|daarna|vervolgens")})`;
+
+/**
+ * Where the name of a page ends inside a sentence: before a mark, a line's end, or a word with which an instruction goes on. Before any other
+ * word it is part of a longer name or the subject of a sentence, and then the company's ("Open AI transparency standards", "... rules apply").
+ * So it is before the rest of an address, the sign of a trade mark, and another name ("... and Google").
+ */
+const NAME_ENDS = `(?: (?:page|link|button|pagina|knop)(?!\\p{L}))?(?![*_\`]*(?:['’./]\\p{L}|-?[\\p{L}\\p{N}]| ?(?:[®©]|\\((?:TM|R|C)\\))|(?: |\\n(?=\\p{Ll}))(?!(?:`
+  + "(?:and|or|en)(?! (?!AI )\\p{Lu})|from|in|at|on|under|below|near|to|for|if|when|next|here|there|now|again|onderaan|bovenaan|onder|op|bij|via|vanuit|aan|om|voor|naar|als|hier|daar|nu"
+  + ")(?!\\p{L}))[\\p{L}\\p{N}]))";
 
 /** In one word, with a hyphen, a dot or an underscore, "OpenAI" is always the company. "IA" is how Spanish, French and others write "AI". */
 const JOINED = "(?: ?[-_]|[-_] ?|\\.)?";
@@ -60,8 +74,6 @@ const IN_ANY_CASE = new RegExp(`${START}(?:${[
   // In two words it is the company wherever it stands, unless the words that follow make it the way to one of our own pages: "Open AI
   // transparency" is an instruction; "Open AI models", "Open AI is ..." and "Open AI" alone are the name.
   `open (?:ai|ia)(?!${REST_OF_A_PAGE_NAME})`,
-  // After one of these words "open" is no instruction, whatever follows.
-  "(?<=\\b(?:by|from|through|via|with|using|uses?|in|of)[ \\n])open (?:ai|ia)",
   // "anthropic" is an English adjective in one expression; with a capital it is the company there too.
   `anthropic(?! principle${END})${ENDING}`,
   // Claudette and Claudel are people.
@@ -95,12 +107,24 @@ const AS_WRITTEN = new RegExp(`${START}(?:${[
 
 /**
  * "Open AI" with its capital inside a sentence. A capital there is a name's, so it is the company even before one of our page names
- * ("The Open AI transparency hub"), unless the word before it tells the person to open that page.
+ * ("The Open AI transparency hub"), unless the words around it tell the person to open that page.
+ * (A Hindi word may end in a sign that is no letter.)
  */
-const INSIDE_A_SENTENCE = new RegExp(`${START}(?<=\\p{L} ?)(?:${[
+const INSIDE_A_SENTENCE = new RegExp(`${START}(?<=[\\p{L}\\p{M}] ?)(?:${[
   `(?<!(?<!\\p{L})(?:${PRESS}|${CHOOSE}) )Open (?:AI|IA)`,
-  `(?<=(?<!\\p{L})(?:${CHOOSE}) )Open (?:AI|IA)(?!${REST_OF_A_PAGE})`
+  `Open (?:AI|IA)(?!(?:${REST_OF_A_PAGE_NAME})${NAME_ENDS})`,
+  `(?<=(?<!\\p{L})${CHOOSE} )Open (?:AI|IA)(?!${REST_OF_A_PAGE})`
 ].join("|")})${END}`,"u");
+
+/**
+ * Words after which even a small "open" is no instruction, on the same line only: a new line begins a new sentence or step ("Log in", then
+ * "Open AI transparency"). "in" alone may belong to "log in", and "of" is Dutch for "or", so they do not count.
+ */
+const NO_INSTRUCTION = "(?<=\\b(?:by|from|through|via|with|using|uses?|(?:sent|made|written|used) in) )";
+const AFTER_A_SMALL_WORD = new RegExp(`${NO_INSTRUCTION}open (?:ai|ia)${END}`,"iu");
+/** A line that ends in "by" or "from" can also be broken inside a sentence, so there our page's name must end as it does inside one. */
+const AFTER_A_LINE_WITH_BY = new RegExp(`(?<=\\b(?:[Bb]y|[Ff]rom)\\n)(?:[Oo]pen|OPEN) (?:[Aa]i|AI)${END}(?!(?:${REST_OF_A_PAGE_NAME})${NAME_ENDS})`,"u");
+const OPEN_ON_TWO_LINES = new RegExp(`(?<![A-Za-z])open\\n(?=(?:ai|ia)(?![- ]*\\p{L}|'\\p{L}))|(?:${NO_INSTRUCTION}|(?<=\\b(?:by|from)\\n))open\\n(?=(?:ai|ia))`,"giu");
 
 /** The same names as other alphabets write them. A word of a script with spaces stands whole, with the endings of its language. */
 const OTHER_SCRIPTS = new RegExp([
@@ -131,7 +155,7 @@ const tidy = (text: string) => text
   // A line may end inside "Open AI" after a capital. After a small letter only where nothing goes on: "... stays open" and "AI models ..."
   // on the next line are two sentences.
   .replace(/(?<![A-Za-z])(Open|OPEN)\n(?=A[Ii.]|IA)/gu,"$1 ")
-  .replace(/(?<![A-Za-z])open\n(?=(?:ai|ia)(?![- ]*\p{L}|'\p{L}))|(?<=\b(?:by|from|through|via|with|using|uses?|in|of)[ \n])open\n(?=(?:ai|ia))/giu,"open ")
+  .replace(OPEN_ON_TWO_LINES,"open ")
   .replace(/(?<![A-Za-z])(?:A[. ]I|a\.i)\b\.?/gu,"AI");
 
 /**
@@ -143,8 +167,8 @@ export function namesAiProduct(text: string): boolean {
   // Without the signs of a trade mark, and the marks of bold or code that may stand around half a name.
   const bare = tidy(text.replace(/[™®℠©]/gu," ").normalize("NFKC").replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}*`]/gu,""));
   const latin = (value: string) => value.replace(LOOKALIKE,(letter) => LOOKALIKES[letter]!);
-  // A page's name in bold or in quotes is no longer inside the sentence, so that rule reads the text with its marks.
-  return [written,latin(written)].some((value) => INSIDE_A_SENTENCE.test(value))
+  // A page's name in bold or in quotes is no longer inside the sentence, so these rules read the text with its marks.
+  return [written,latin(written)].some((value) => INSIDE_A_SENTENCE.test(value) || AFTER_A_SMALL_WORD.test(value) || AFTER_A_LINE_WITH_BY.test(value))
     || [written,bare,latin(written),latin(bare)].some((value) => IN_ANY_CASE.test(value) || AS_WRITTEN.test(value))
     || OTHER_SCRIPTS.test(bare);
 }

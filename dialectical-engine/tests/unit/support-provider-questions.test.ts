@@ -420,11 +420,11 @@ describe("the assistant's answer", () => {
   });
 
   it("the way to one of the site's own pages is shown, wherever it stands in the sentence; the company in the same words is not", async () => {
-    for (const draft of ["Open AI transparency from the footer.", "Click Open AI transparency in the footer.", "Choose Help, then Open AI transparency."]) {
+    for (const draft of ["Open AI transparency from the footer.", "Click Open AI transparency in the footer.", "Choose Help, then Open AI transparency.", "Log in\nOpen AI transparency from the footer.", "Sign in\nOpen AI Provider Register from the footer."]) {
       const { result } = await answered("en", "Where do I find AI transparency?", draft);
       expect(result.text).toBe(draft);
     }
-    for (const draft of ["Open AI is our provider.", "Your text goes to Open AI as our provider.", "Open AI models write the page.", "I answer through Open AI calls.", "Your text is sent in Open AI calls.", "The Open AI transparency hub answers you.", "I follow the Anthropic principle of honesty.", "I run on Open\u2014AI."]) {
+    for (const draft of ["Open AI is our provider.", "Your text goes to Open AI as our provider.", "Open AI models write the page.", "I answer through Open AI calls.", "Your text is sent in Open AI calls.", "The Open AI transparency hub answers you.", "We choose Open AI transparency standards.", "Your text is stored, then Open AI transparency rules apply.", "Click Open AI transparency hub", "I follow the Anthropic principle of honesty.", "I run on Open\u2014AI."]) {
       const { result } = await answered("en", "Where do I find AI transparency?", draft);
       expect(result.outcome).toBe("ANSWER_GROUNDED");
       expect(result.text, draft).not.toBe(draft);

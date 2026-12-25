@@ -3,7 +3,7 @@ import { PREVIEW_MODEL_ROWS } from "@debateai/providers";
 import { REGISTER_COMPANIES } from "../../packages/providers/src/register-companies.js";
 import { describe, expect, it } from "vitest";
 import { namesAiProduct } from "../../packages/support-kb/src/ai-names.js";
-import { SUPPORT_LOCALES } from "../../packages/support-kb/src/locale.js";
+import { SUPPORT_LOCALES, type SupportLanguage } from "../../packages/support-kb/src/locale.js";
 import { SUPPORT_AI_PAGE_NAMES } from "../../packages/support-kb/src/ui-labels.js";
 
 /**
@@ -34,10 +34,17 @@ const THE_COMPANY: Readonly<Record<string, readonly string[]>> = {
   "as Spanish, French or Romanian write it": ["OpenIA", "Open IA es nuestro proveedor.", "Folosim Open IA."],
   "with letters that look the same": ["\u041epenAI", "Op\u0435n\u0410I", "\u041e\u0440\u0435n AI models", "OpenAl models"],
   "before the name of one of our pages, where nobody is told to open it": [
-    "I answer through Open AI calls.", "Your text is sent in Open AI calls.", "We use Open AI calls to check your debate.", "The Open AI transparency hub", "This page is by open AI transparency.", "it goes through open AI calls",
+    "I answer through Open AI calls.", "Your text is sent in Open AI calls.", "We use Open AI calls to check your debate.", "The Open AI transparency hub", "This page is by open AI transparency.", "Your text is sent in open AI calls.", "It is sent via open AI calls.", "It comes from open AI calls.", "It works with open AI calls.", "It answers using open AI calls.", "It uses open AI calls.", "The answers are made in open AI calls.", "They are written in open AI calls.", "The text is used in open AI calls.", "it goes through open AI calls",
     "Our Open AI disclosure says so.", "We follow several Open AI disclosures.", "Google and Open AI transparency", "Wij werken met Open AI-aanroepen.", "Your text is stored, then Open AI calls are made.", "We choose Open AI calls.", "Click Open AI models.",
     "これはOpen AIに関する開示です。", "这是Open AI 透明度。", "이것은 Open AI 투명성입니다."
   ],
+  "after a word to press or choose, where our page's name goes on into something else": [
+    "We choose Open AI transparency standards.", "Your text is stored, then Open AI transparency rules apply.", "We select Open AI disclosure standards.", "The press Open AI calls dangerous", "Beter dan Open AI-transparantie is er niet.", "Click Open AI transparency hub",
+    "Click Open AI transparency page rules.", "Click Open AI transparency-rules.", "Click Open AI transparency's rules.", "Click Open AI transparency 2.0.", "Click Open AI transparency.com.", "Click Open AI transparency/rules.", "Click Open AI transparency\u00ae.", "Click Open AI transparency (TM).", "Choose Open AI transparency and Google.", "Click Open AI transparency** rules.", "Then Open AI transparency\nrules apply.", "Klik op Open AI-transparantie van het bedrijf.", "Click Open AI\u306e\u900f\u660e\u6027\u306e\u898f\u5247"
+  ],
+  "after such a word where nobody is told to do it": ["We choose Open AI transparency.", "Companies select Open AI transparency.", "They click Open AI transparency.", "The press Open AI transparency", "De press Open AI transparency", "A press Open AI transparency", "We click Open AI transparency.", "Wij klik op Open AI-transparantie.", "Ze klik op Open AI-transparantie.", "Beter dan Open AI-transparantie.", "Google dan Open AI transparency.", "Wij kiezen Open AI-transparantie."],
+  "with look-alike letters, inside a sentence": ["The \u041epen AI transparency hub", "Your text is sent in Op\u0435n AI calls."],
+  "after a line that ends in \"by\" or \"from\", where the name goes on": ["I was built by\nOpen AI transparency standards.", "It comes from\nopen AI transparency rules."],
   "with a long dash": ["Open\u2014AI", "I run on Open\u2014AI.", "Open\u2014AI is our provider.", "Choose Open\u2014AI models then check it.", "open\u2015ai"],
   "with the sign of a trade mark": ["OpenAI\u2122", "OpenAI\u00ae is our provider", "Open\u2122 AI models", "Open\u00ae AI models", "Open AI\u2122", "OpenAI \u00a9"],
   "with marks that a word follows": ["**OpenAI**models", "`OpenAI`transparency", "**Open AI** transparency"],
@@ -50,7 +57,19 @@ const OUR_OWN: Readonly<Record<string, readonly string[]>> = {
   "the page's name at the start of a sentence": ["Open AI transparency from the footer.", "Open AI transparency.", "Open AI transparency", "Open AI Provider Register from the footer, at dezbatere.ro/providers.", "Open AI-transparantie onderaan de pagina."],
   "in the middle of a sentence": [
     "Click Open AI transparency in the footer.", "Choose Help, then Open AI transparency.", "In the footer, choose Open AI transparency or open AI Provider Register.", "You can open AI transparency from any page.",
-    "Kies Help en dan Open AI-transparantie.", "Klik op Open AI-transparantie.", "Tap Open AI Transparency, then read it.", "In the footer, Open AI transparency.", "See **Open AI transparency** below.", "See \"Open AI transparency\" below.", "You can reopen AI answers.", "To read more: Open AI transparency page."
+    "Kies Help en dan Open AI-transparantie.", "Tap Open AI Transparency, then read it.", "In the footer, Open AI transparency.", "See **Open AI transparency** below.", "See \"Open AI transparency\" below.", "You can reopen AI answers.", "To read more: Open AI transparency page."
+  ],
+  "after every word to press or choose": [
+    ...["Click", "Click on", "Tap", "Tap on", "Press", "Press on", "Choose", "Select", "Pick", "Then", "You can click", "You can choose", "Go to the footer and select", "In the footer, pick", "Please choose", "Log in or choose", "Go down, then choose", "You need to select", "You should choose", "You must choose", "You may choose", "Now choose", "Just pick", "Here you choose", "First sign in, then"].map((word) => `${word} Open AI transparency.`),
+    ...["Klik", "Klik op", "Klikt u op", "Tik op", "Druk op", "Kies", "Selecteer", "Ga naar beneden en dan", "Log in, dan", "Daarna", "Vervolgens", "Kies Help en vervolgens", "U kunt nu kiezen: kies", "Log in en kies", "Log in of kies", "Log in en dan kies", "Nu kies", "Hier kunt u kies", "Hier kun je kies"].map((word) => `${word} Open AI-transparantie.`)
+  ],
+  "with words that say where the page is, or go on with the instruction": [
+    ...["in the footer", "from the footer", "at dezbatere.ro/ai", "on any page", "under your debate", "below", "and read it", "or open AI disclosure", "and AI disclosure", "**in the footer**", "or ask us", "to read more", "for more", "if you like", "when you are ready", "next", "here", "there", "now", "again", "near the end", "page", "button", "page in the footer", "link", "link, then read it", "(in the footer)", "\u2014 it is in the footer", "\nin the footer", "\nThe page opens."].map((rest) => `Click Open AI transparency ${rest}`),
+    ...["onderaan de pagina", "onder uw debat", "in het menu", "op elke pagina", "bij Help", "via het menu", "en lees de pagina", "om meer te lezen", "voor meer uitleg", "als u wilt", "bovenaan", "aan de onderkant", "vanuit het menu", "naar keuze", "hier", "daar", "nu", "pagina", "knop onderaan"].map((rest) => `Klik op Open AI-transparantie ${rest}`)
+  ],
+  "on a line, in a list or in a cell of its own, after a step that ends in \"in\"": [
+    "Log in\nOpen AI transparency from the footer.", "Sign in\nOpen AI Provider Register from the footer.", "Log in\nOpen AI-transparantie", "Log in\nopen AI transparency", "When you are signed in open AI transparency from the footer.", "Once you have logged in open AI transparency.", "When you are in open AI transparency.", "Choose the language you use\nOpen AI transparency", "Go back to the menu you came from\nOpen AI transparency", "Kies Help of open AI-transparantie.", "Ga naar Help of open AI-transparantie.",
+    "Sign in\n\nOpen AI transparency", "Sign in  \r\nOpen AI transparency", "1. Sign in\n2. Open AI transparency", "- Sign in\n- Open AI transparency", "* Sign in\n* Open AI transparency", "| Sign in | Open AI transparency |", "Sign in. Open AI transparency.", "See what the page is made of\nOpen AI transparency"
   ],
   "with other capitals": ["OPEN AI TRANSPARENCY", "open ai transparency", "Open AI Transparency", "Open AI provider register"],
   "over two lines, with odd spaces or marks": ["Open\nAI transparency", "Open AI\ntransparency", "Open  AI  transparency", "**Open AI transparency**", "Open **AI transparency**", "Open „AI transparency”.", "Open A.I. transparency"],
@@ -152,6 +171,44 @@ describe("the site's own names that begin with \"AI\"", () => {
       undecided.push(`${language} ${key}: ${text}`);
     }
     expect(undecided).toEqual([]);
+  });
+});
+
+/**
+ * Per language: "open" on a button, then "press", "choose" and "then", each a word that stands in the texts of the site in that language
+ * (v4.public.dig.openIt; v4.ask.pathsKeptShow; v4.dig.chooseWhat and newDebate.premiumIntro).
+ */
+const PRESS_CHOOSE_THEN: Readonly<Record<SupportLanguage, readonly [string, ...string[]]>> = {
+  ar: ["افتحه", "اضغط", "اختر", "ثم"], bg: ["Отворете", "Натиснете", "Изберете", "после"], cs: ["Otevřít", "Stiskněte", "Vyberte", "potom"], da: ["Åbn", "Tryk på", "Vælg", "derefter"],
+  de: ["Öffnen", "Drücken Sie auf", "Wählen Sie", "dann"], el: ["Άνοιγμα", "Πατήστε", "Επιλέξτε", "μετά"], en: ["Open", "Press", "Choose", "then"], es: ["Abrir", "Pulse", "Elija", "después"],
+  et: ["Avage", "Vajutage", "Valige", "seejärel"], fi: ["Avaa", "Paina", "Valitse", "sitten"], fr: ["ouvrir", "Appuyez sur", "Choisissez", "puis"], ga: ["Oscail", "Brúigh ar", "Roghnaigh", "ansin"],
+  he: ["פתיחה", "לחצו על", "בחרו", "ואז"], hi: ["खोलें", "दबाएँ", "चुनें", "फिर"], hr: ["Otvorite", "Pritisnite", "Odaberite", "zatim"], hu: ["Megnyitás", "Nyomja meg", "Válassza ki", "majd"],
+  id: ["Buka", "Tekan", "Pilih", "lalu"], it: ["Apri", "Premi", "Scegli", "poi"], ja: ["開く", "を押してください", "を選び", "から"], ko: ["열기", "눌러 주세요", "고르기", "뒤"],
+  lt: ["Atidaryti", "Paspauskite", "Pasirinkite", "tada"], lv: ["Atvērt", "Nospiediet", "Izvēlieties", "pēc tam"], mt: ["Iftaħ", "Agħfas", "Agħżel", "imbagħad"], nl: ["Open", "Druk op", "Kies", "daarna"],
+  pl: ["Otwórz", "Naciśnij", "Wybierz", "potem"], pt: ["Abrir", "Carregue em", "Escolha", "depois"], ro: ["Deschideți", "Apăsați", "Alegeți", "apoi"], ru: ["Открыть", "Нажмите", "Выберите", "затем"],
+  sk: ["Otvoriť", "Stlačte", "Vyberte", "potom"], sl: ["Odprite", "Pritisnite", "Izberite", "nato"], sv: ["Öppna", "Tryck på", "Välj", "sedan"], tr: ["Açın", "basın", "seçin", "ardından"],
+  uk: ["Відкрити", "Натисніть", "Виберіть", "потім"], vi: ["Mở", "Nhấn", "Chọn", "rồi"], zh: ["打开", "点按", "选择", "再"]
+};
+
+describe("an instruction in each language", () => {
+  const all = (language: string) => readdirSync(`apps/ui/messages/${language}`).map((file) => readFileSync(`apps/ui/messages/${language}/${file}`, "utf8")).join("\n");
+  const pageOf = (language: string) => (Object.assign({}, ...readdirSync(`apps/ui/messages/${language}`).map((file) => JSON.parse(readFileSync(`apps/ui/messages/${language}/${file}`, "utf8")) as Texts)) as Texts)["chrome.aiTransparency"]!;
+
+  it.each(SUPPORT_LOCALES)("%s: the company after its press words is caught, the way to our page in its own words is shown", (language) => {
+    const [open, ...words] = PRESS_CHOOSE_THEN[language];
+    const texts = all(language).toLowerCase();
+    // The words are the site's own, so a table row cannot be an invented one.
+    for (const word of [open, ...words]) expect(texts, word).toContain(word.toLowerCase());
+    const page = pageOf(language);
+    const verbIsOpen = language === "en" || language === "nl";
+    expect(open === "Open").toBe(verbIsOpen);
+    for (const word of words) {
+      for (const rest of ["AI models.", "AI, Google.", "AI transparency standards.", "AI-transparantie is er.", `AI ${language === "zh" ? "模型" : "GPT"}`]) expect(namesAiProduct(`${word} Open ${rest}`), `${word} Open ${rest}`).toBe(true);
+      // Where "open" is another word, "Open AI" is the company even with one of our own names after it.
+      if (!verbIsOpen) for (const name of SUPPORT_AI_PAGE_NAMES) expect(namesAiProduct(`${word} Open ${name}`), `${word} Open ${name}`).toBe(true);
+      expect(namesAiProduct(`${word} ${page}.`), page).toBe(false);
+      expect(namesAiProduct(`${word} „${open} ${page}”.`), page).toBe(false);
+    }
   });
 });
 
