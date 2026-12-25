@@ -1713,7 +1713,8 @@ function versionTermsFallback(gate: PreviewBudgetGateSettings, version: number):
     VERSION_TERMS_FALLBACK_SAID.add(version);
     console.error(JSON.stringify({ event: "api.preview_estimate.version_terms_fallback", version }));
   }
-  return previewVersionTermsOf(gate);
+  // Whether that version writes end games is not known, so a dig that runs on it is held with its examples, whatever the API's own version writes.
+  return Object.freeze({ ...previewVersionTermsOf(gate), writesEndGames: true });
 }
 
 /**

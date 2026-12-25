@@ -420,6 +420,19 @@ describe("a new debate the day cannot carry", () => {
     expect(withReading > plain).toBe(true);
   });
 
+  it("a running dig whose own settings version cannot be read is held with the reading, also where the settings in force write no end game", async () => {
+    const { basis, plain, withReading } = await mintedDig(true, {});
+    const running: PreviewUnfinishedRun = Object.freeze({ basis, panel: PANEL, phase: "DEBATE", registerVersion: 5, storyTier: "low" });
+    const heldAt = async (termsForVersion: PreviewBudgetGateSettings["termsForVersion"]): Promise<bigint> => {
+      const gate: PreviewBudgetGateSettings = { ...site(0n, [running]).gate, writesEndGames: false, termsForVersion };
+      return (await previewAdmissionFigures(gate, { basis, panel: PANEL, storyTier: "low" })).held.get("deepinfra")!.nanoUsd;
+    };
+    const writes = await heldAt(async () => ({ ...VERSION, writesEndGames: true }));
+    expect(writes - await heldAt(async () => ({ ...VERSION, writesEndGames: false }))).toBe(withReading - plain);
+    // Not known counts as yes: the dig may have been marked before end games were switched off.
+    expect(await heldAt(async () => { throw new Error("VERSION_UNREADABLE"); })).toBe(writes);
+  });
+
   /** The line's own look at a run that waits, on a pot of `left`: every AI answers, and every gate clears its own count. */
   const look = (left: bigint, receipt: Receipt) => {
     const state = (provider: string) => async () => ({ provider, state: "active", windowOpen: true, enabledModels: [GLM, DEEPSEEK, HAIKU], trials: { clearsFrom: 1 },
