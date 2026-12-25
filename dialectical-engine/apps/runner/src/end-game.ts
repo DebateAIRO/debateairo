@@ -17,6 +17,7 @@ import {
   type EndGameCall, type EndGameDraft, type EndGameFinding, type EndGameMaterial, type EndGameStep, type StoryCheckerBackups, type StoryRoleMaker
 } from "@debateai/story";
 import { endGameGaps, finishEndGame, type EndGameStanding } from "./end-game-checks.js";
+import type { CompaniesAway } from "./companies-away.js";
 import { attackerSeats, oneCompanyAttackerSeats, oneCompanyLastAttacker } from "./end-game-seats.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { engineContractHash } from "./engine-contracts.js";
@@ -176,6 +177,8 @@ export type EndGameRunInput = PathsMainAnswerInput & Readonly<{
   /** Hands an earlier turn's calls at one key to the site; it never throws. Absent: nothing to hand over. */
   waiveTurn?: (callSiteKey: string) => Promise<void>;
   store: Pick<PathResultsStore, "recordEndGame" | "readEndGame" | "readNotebook">;
+  /** Asked before an answer that nobody could check is stored (./companies-away.ts). Absent: it is stored at once. */
+  companiesAway?: CompaniesAway;
   /** A stop that ends this copy: it leaves as it came. */
   endsCopy: (error: unknown) => boolean;
 }>;
@@ -657,6 +660,8 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed 
     endsCopy: input.endsCopy, log
   });
   if (written.outcome === "FAILED") throw new TypedDomainError(END_GAME_WRITE_FAILED, "No AI could write the answer");
+  const nobodyChecked = written.checked ? null : input.companiesAway?.ensureEnough("RESULT") ?? null;
+  if (nobodyChecked !== null) await nobodyChecked;
 
   const { draft } = written;
   const restsOn = [...draft.parts.flatMap((part) => part.lines), ...draft.choices].flatMap((item) => item.rests_on);
