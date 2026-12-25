@@ -162,14 +162,30 @@ export const isBackAs = (what: string, item: string, before: readonly string[]):
   || ((namesItem(what, item) || beginsItem(what, item)) && !before.some((text) => itemForm(text) === itemForm(item)));
 /** A text's words, a figure parted from its unit: "180g" is "180 g". */
 const partedWordsOf = (text: string): readonly string[] => textWordsOf(text.replace(/(\p{Nd})(?=\p{L})/gu, "$1 "));
-/** The figures of a text with the sign right before each, a minus too: "-18 °C" is not "18 °C", nor "1/2" "1 2". */
-const signedFiguresOf = (text: string): string => (text.match(/(?:(?<![^\s(:])-|[~≈<>≤≥±]\s*)?\p{Nd}+(?:[.,:/⁄]\p{Nd}+)*/gu) ?? []).map((figure) => figure.replace(/\s/gu, "")).join(" ");
-/** Whether two texts are the same words in the same order, written a little differently: a space, a sign between name and amount, a capital. */
-function isRespelt(one: string, other: string): boolean {
-  const [left, right] = [itemForm(one), itemForm(other)];
-  const [words, others] = [partedWordsOf(left), partedWordsOf(right)];
-  return words.length > 0 && words.length === others.length && words.every((word, at) => word === others[at]) && signedFiguresOf(left) === signedFiguresOf(right);
+/** Whether two texts are the same words in the same order, whatever signs are among them. That finds a pair, and says nothing of whether it is one item. */
+function hasSameWords(one: string, other: string): boolean {
+  const [words, others] = [partedWordsOf(one), partedWordsOf(other)];
+  return words.length > 0 && words.length === others.length && words.every((word, at) => word === others[at]);
 }
+/** A long dash that parts a name from what follows it, no figure or colon before it: "Butter – 180 g". */
+const DASH_AFTER_NAME = /^([^\p{Nd}:]*\p{L}\)?\s+)[\u2013\u2014](?=\s)/u;
+/**
+ * A text with every sign in it but those that carry no weight (colon, comma, semicolon, full stop, bracket, dash), a figure parted from its unit. One of
+ * those counts too where it may belong to a figure: between two, a point or comma right before one, or a minus before one or before its sign ("- $5").
+ */
+function signedFormOf(text: string): string {
+  const form = itemForm(text.replace(DASH_AFTER_NAME, "$1")).replace(/(\p{Nd})(?=\p{L})/gu, "$1 ");
+  return form.replace(/[:;,.()[\]{}-]/gu, (sign: string, at: number) => {
+    const [before, after] = [form.slice(0, at), form.slice(at + 1)];
+    return (sign === "-" && /^[\s.,\p{S}]*\p{Nd}/u.test(after)) || (/[.,]/u.test(sign) && /^\p{Nd}/u.test(after))
+      || (/\p{Nd}[\s:;,.()[\]{}-]*$/u.test(before) && /^[\s:;,.()[\]{}-]*\p{Nd}/u.test(after)) ? sign : " ";
+  }).replace(/\s+/gu, " ").replace(/ ?([^\p{L}\p{M}\p{N} ]) ?/gu, "$1").trim();
+}
+/**
+ * Whether two texts are the same words and signs in the same order, written a little differently: a space, a colon or dash between name and amount, a
+ * capital. "€500" is not "$500", ".5 g" not "5 g". In doubt they are not: that costs one ask at most, and a correction is never lost.
+ */
+const isRespelt = (one: string, other: string): boolean => textWordsOf(one).length > 0 && signedFormOf(one) === signedFormOf(other);
 const amountWordsOf = (text: string): readonly string[] => {
   const words = partedWordsOf(leadOf(text).rest);
   return words.slice(words.findIndex((word) => /\p{Nd}/u.test(word)));
@@ -233,8 +249,8 @@ export type ItemsMayGo = Readonly<{ items: readonly PathItem[]; heldUp: Readonly
  * missing and one item alone that is new rests on a point of the dig, the new one is the missing one changed, if it holds most of its words.
  * Anything less sure is null, so that at worst an item stands twice.
  *
- * `mayGo`, for a rewrite whose AI may say why an item goes and what replaces it: right after an item's own text, one is found by the same words written
- * a little differently (`isRespelt`), then by the item that says it `replaces` it, word for word: at once where that is it (`isTheReplaced`), else after
+ * `mayGo`, for a rewrite whose AI may say why an item goes and what replaces it: right after an item's own text, one is found by the same words in
+ * the same order (`hasSameWords`), then by the item that says it `replaces` it, word for word: at once where that is it (`isTheReplaced`), else after
  * every item that has its name; and a refusal answers for an item only with a point of the dig that held up, and
  * only for the one item it names. Which item stands in an earlier one's place is all this says: whether it may is `replacementsNotProven`'s to say.
  * `refuses`: whether a refusal's words are an item's; a stored one's may be cut.
@@ -258,7 +274,7 @@ export function earlierItemsIn(earlier: readonly Readonly<{ item: string }>[], d
   const goes = (what: string, point: string, item: string): boolean => (mayGo === undefined ? refuses(what, item) : refusesTheItem(mayGo, texts, { what, point }, item));
   find(by(itemForm));
   if (mayGo !== undefined) {
-    find(isRespelt);
+    find(hasSameWords);
     find(() => true, (index, at) => isTheReplaced(draft, digRefs, mayGo, index, at));
   }
   find(by(numberedItemNameOf));

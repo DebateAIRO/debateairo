@@ -124,10 +124,24 @@ describe("where each earlier item is, once an AI may say why it goes and what re
     for (const [was, now] of [["Butter: 180 g", "180 g of butter"], ["Freezer: 18 \u00b0C", "Freezer: -18 \u00b0C"], ["Rest 1/2 hour", "Rest 1 2 hour"], ["Bake 30 minutes at 230 \u00b0C", "Bake 230 minutes at 30 \u00b0C"], ["Salt: 8 g", "Salt: < 8 g"]] as const) {
       expect(respelt(was, now), now).toEqual([false]);
     }
+    for (const [was, now] of [["Flour: 1.5 kg", "Flour: 15 kg"], ["Butter: 2 x 180 g", "Butter: 2180 g"], ["Butter: 180 g", "Butter: 180"], ["Do not bake, 5 minutes", "Do bake, 5 minutes"], ["Rest: 10-20 minutes", "Rest: 10 20 minutes"],
+      ["Tax: 5 % of 6", "Tax: 5 of 6 %"], ["Budget: $500", "Budget: -$500"]] as const) expect(respelt(was, now), now).toEqual([false]);
+    for (const [was, now] of [["Budget: $500", "Budget: $ 500"], ["Budget: $500", "Budget \u2013 $500"], ["Freezer: -18 \u00b0C", "Freezer: \u2212 18\u00b0C"], ["Tax: 5 %", "Tax: 5%"], ["Flour (all-purpose): 1.5 kg", "Flour, all purpose: 1.5kg"]] as const) {
+      expect(respelt(was, now), now).toEqual([true]);
+    }
     // Its other side the same way, and it keeps the points the reply names.
     expect(notProvenOf([item("Yeast: 7 g", { disputed: true, other: "5 g" })], [{ item: "Yeast: 7g", disputed: true, other: "5g", rests_on: ["P3"] }]))
       .toEqual([{ place: 0, at: 0, own: item("Yeast: 7 g", { disputed: true, other: "5 g", rests_on: ["P3"] }), respelt: true }]);
   });
+
+  // The re-review of fix round 3: a sign may be all that a point corrects.
+  it.each([["Budget: $500", "Budget: \u20ac500"], ["Salt: 5 g", "Salt: .5 g"], ["Fee: 5 %", "Fee: 5"], ["Rest: 5'", "Rest: 5\""], ["Freezer: - 18 \u00b0C", "Freezer: 18 \u00b0C"]])(
+    "\"%s\" to \"%s\" is a correction, either way round: proven it stands, and without a proof it is asked for and the old words stay", (one, other) => {
+      for (const [was, now] of [[one, other], [other, one]] as const) {
+        expect(notProvenOf([item(was)], [{ item: now, rests_on: ["P3"] }]), now).toEqual([]);
+        expect(notProvenOf([item(was)], [{ item: now }]), now).toEqual([{ place: 0, at: 0, own: item(was) }]);
+      }
+    });
 
   it("the same item in other words needs no point: the same amounts, the same dispute, nothing new under it", () => {
     const step = item("Bake 30 minutes at 230 °C", { rests_on: ["id-P1"] });

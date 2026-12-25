@@ -840,6 +840,18 @@ describe("an AI says why an item goes, and which item another one replaces", () 
       }
     });
 
+    it("a sign alone that a point corrects is a change: the new amount stands at once, on that point, and is told", async () => {
+      const [was, now] = ["Yeast: 7 g", "Yeast: .7 g"];
+      const run = await digOn(pathWorld(), { write: withItem(was, { item: now, rests_on: ["P3"] }) });
+      expect([run.vendors.haiku.bodies.length, itemsOf(run)[2], run.content!.result, eventsOf(run, "PATH_REWRITE_REPLACEMENT_NOT_TAKEN")]).toEqual([1, [now, true], "NARROWED", []]);
+    });
+
+    it("a sign alone that nothing corrects never stands beside the old one, an amount in a currency either", async () => {
+      const settles = settlesOf([item("Budget: $500", { rests_on: ["old-1"] }), ...BEFORE.items.slice(1)], [...BEFORE.not_taken]);
+      const run = await digOn(pathWorld({ settled: settledTextOf(settles), settles }), { write: withItem("Budget: $500", { item: "Budget: \u20ac500" }) });
+      expect([run.vendors.haiku.bodies.length, itemsOf(run), run.content!.result]).toEqual([2, [["Budget: $500", false], ...REST], "UNMOVED"]);
+    });
+
     /** What the dig writes on its own path, and what each level above does with the items below it. */
     const levels = (own: Script, above: (packet: PromptPacket, below: readonly string[]) => string): Script => (packet, call) =>
       (contractIdOf(packet).includes("climb") ? above(packet, digPathsOf(packet)[0]!.statement.split("\n").slice(1)) : own(packet, call));
