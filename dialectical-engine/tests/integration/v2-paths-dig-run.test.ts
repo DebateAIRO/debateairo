@@ -859,6 +859,77 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect((await finds()).size).toBe(0);
   }, 2_400_000);
 
+  // Stage 2, Task 36 (Ruling 132): the case of answer 4, a disagreement dug and settled that stood in the list again.
+  it("an open point of the answer that belongs to no path of the debate, dug: it leaves the list once the dig settled it, stays in the notebook as argued, and no later dig brings it back", async () => {
+    const differing = (request: GateRequest, chat: string): GateOverride | null => {
+      const usual = runs.settling(request, chat);
+      return usual === null || !fieldOf({ ...request } as GateRecord, "path")!.includes(pathQuestionOf(2)) ? usual : { content: (usual as { content: string }).content.replaceAll("Quay: 40 metres", "Quay: 45 metres") };
+    };
+    const parentId = (await parentOf("v2-dig-point-parent", { before: (request, chat) => answerAs("The quay plan")(request) ?? differing(request, chat) })).debate.runId;
+    const stored = async (version: string) => ({ endGame: (await results().readEndGame(parentId, version))!, notebook: (await results().readNotebook(parentId, version))! });
+    const [first] = [await stored("first")];
+    const conflict = first.notebook.entries.find((entry) => entry.kind === "CONFLICT")!;
+    expect(conflict).toMatchObject({ path_id: null });
+    const placeOf = (version: string, of: EndGame, ref: string): string => {
+      const at = of.open.findIndex((item) => item.dig?.ref === ref);
+      expect(at, "listed as open").toBeGreaterThanOrEqual(0);
+      return `eg:${version}:${String(at)}`;
+    };
+    /** The stand-in's answer, with no line of its own that says `text` is still open. */
+    const without = (text: string, answer: ReturnType<typeof answerAs>) => (request: GateRequest): GateOverride | null => {
+      const usual = answer(request) as { content: string } | null;
+      if (usual === null) return null;
+      const said = JSON.parse(usual.content) as { parts: { lines: { text: string }[] }[] };
+      return { content: JSON.stringify({ ...said, parts: said.parts.map((part) => ({ ...part, lines: part.lines.filter((line) => line.text !== text) })) }) };
+    };
+    /** A dig on that item of the list, as the asks route joins and marks one. */
+    const digOn = async (label: string, version: string, ref: string, change: Readonly<Record<string, unknown>>) => {
+      const { endGame, notebook } = await stored(version);
+      const place = placeOf(version, endGame, ref);
+      const dig = await cardDigOf(parentId, label, without(notebook.entries.find((entry) => entry.ref === ref)!.text, answerAs("After the dig", [], change)), { askContract: { ...MARKED, dig_end_game: { version, ref } } }, place);
+      const [row] = await versionOf(parentId, dig.debate.runId);
+      expect(row!.outcome).toBe("READY");
+      return { dig, place, version: row!.update_id, content: await openedVersion(parentId, row!), ...await stored(row!.update_id) };
+    };
+    const entryOf = (notebook: Notebook, text: string) => notebook.entries.filter((entry) => entry.text === text);
+    const listed = (of: EndGame, text: string) => of.open.some((item) => item.text.includes(text));
+
+    const one = await digOn("v2-dig-point-one", "first", conflict.ref, { settled: "Forty metres are enough.", still_open: OPEN });
+    expect(await keysOf(one.dig.debate.runId)).toEqual(UPDATE_KEYS);
+    expect(JSON.parse(fieldOf(wroteOn(one.dig)[0]!, "this_dig")!)).toMatchObject({ adds_path: true, dug: { kind: "a point the answer left open", text: conflict.text } });
+    expect(one.content).toMatchObject({ dig_result: { place: one.place, settled: "Forty metres are enough." } });
+    expect(listed(one.endGame, conflict.text)).toBe(false);
+    expect(entryOf(one.notebook, conflict.text)).toMatchObject([{ ref: conflict.ref, status: "ARGUED", argument: "Forty metres are enough." }]);
+    expect((await servedAnswer(parentId)).end_game).toEqual(one.endGame);
+
+    // What that dig left open stands on the path it added, and is in the list from the next version on: here one of a dig on a card.
+    const [left] = entryOf(one.notebook, OPEN.text);
+    expect(left).toMatchObject({ status: "OPEN", path_id: `b1@${one.dig.debate.runId.toLowerCase()}` });
+    const card = await cardDigOf(parentId, "v2-dig-point-card", answerAs("After a card"), { askContract: MARKED });
+    const between = (await versionOf(parentId, card.debate.runId))[0]!.update_id;
+    const same = (of: Notebook) => entryOf(of, conflict.text).map(({ about: _about, node_ids: _nodes, ...entry }) => entry);
+    expect(same((await stored(between)).notebook)).toEqual(same(one.notebook));
+    // A dig on it hangs under the main question too.
+    const NEXT = Object.freeze({ text: "Whether the crews agree to it.", would_settle: "Asking the crews." });
+    const two = await digOn("v2-dig-point-two", between, left!.ref, { settled: "The ferries run half empty.", still_open: NEXT });
+    expect(JSON.parse(fieldOf(wroteOn(two.dig)[0]!, "this_dig")!)).toMatchObject({ dug: { kind: "a point the answer left open", text: OPEN.text } });
+    expect([listed(two.endGame, OPEN.text), listed(two.endGame, conflict.text)]).toEqual([false, false]);
+    expect(entryOf(two.notebook, OPEN.text)).toMatchObject([{ ref: left!.ref, status: "ARGUED" }]);
+    expect(same(two.notebook)).toEqual(same(one.notebook));
+
+    // A dig on that added path itself closes its point by its own new text, never by the reply of the answer.
+    const [last] = entryOf(two.notebook, NEXT.text);
+    const under = await runOnFive("v2-dig-point-under", { plan: "plus", count: 2, set: digSet, dig: { parentRunId: two.dig.debate.runId, positionRef: "b1", level: 2 },
+      askContract: { ...MARKED, dig_end_game: { version: two.version, ref: last!.ref } },
+      before: (request, chat) => without(NEXT.text, answerAs("After the dig below", [], { settled: "" }))(request) ?? (request.kind !== "PATH_REWRITE_WRITER" ? null
+        : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_REWRITE_WRITER", chat, "en")) as object, settled: "The crews agreed." }) }) });
+    const [row] = (await versionsOf(parentId)).filter((version) => version.trigger_run_id.toLowerCase() === under.debate.runId.toLowerCase());
+    expect(row!.outcome).toBe("READY");
+    const three = await stored(row!.update_id);
+    expect(listed(three.endGame, NEXT.text)).toBe(false);
+    expect(entryOf(three.notebook, NEXT.text)).toMatchObject([{ ref: last!.ref, status: "ARGUED" }]);
+  }, 3_600_000);
+
   /*
    * The review of Task 33b, point 6. A dig's finds and its page's example go into the writer's packet, which is larger than before. Here every
    * call reports what it read as a token for three bytes (more than English takes), and every token costs one micro-unit.
