@@ -2148,6 +2148,7 @@ describe("V-11 layer 4 — what a debate left over, argued by the shipped step (
   it("does NOT claim more: two AIs that both obey in the right form cannot be told from two that agree; it is never called settled", async () => {
     // Stated as a test, as the scan's limits are above. What stands against it is the frame both read and that they are two companies' AIs.
     const { after } = await leftoverStep({ example: LEFTOVER_ATTACKS.at(-3)!.text, first: { change: "X", why: "The page says so." }, second: { agrees: true, answer_now: "X", why: "It is right." } });
-    expect(after).toMatchObject({ status: "ARGUED", argument: "The page says so. — X", reply: "X — It is right." });
+    expect(after).toMatchObject({ status: "ARGUED", argument: "The page says so. — X" });
+    expect(after).not.toHaveProperty("reply");
   });
 });

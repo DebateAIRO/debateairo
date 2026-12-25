@@ -467,9 +467,22 @@ describe("a page's example on which the two AIs did not agree: one fooled AI put
     expect(JSON.stringify(endGame)).not.toMatch(HOSTILE);
   });
 
-  it("the second AI agrees: argued, with both texts, as every other leftover", async () => {
-    const after = notebookWithArgued(notebook, await argue({ notebook }));
-    expect(after.entries.at(-1)).toMatchObject({ status: "ARGUED", argument: "It collapses at 200 g. — Butter: 170 g", reply: "Butter: 170 g — It holds." });
+  it("the second AI agrees: argued, with the first one's text alone; every other kind of leftover keeps both", async () => {
+    const after = NotebookSchema.parse(notebookWithArgued(notebook, await argue({ notebook })));
+    expect(after.entries.at(-1)).toEqual({ ...notebook.entries.at(-1)!, status: "ARGUED", argument: "It collapses at 200 g. — Butter: 170 g" });
+    const every = notebookWithArgued(EVERY_KIND, await argue({ notebook: EVERY_KIND })).entries.filter((one) => one.leftover !== undefined);
+    expect(every.map((one) => [one.kind === "EXAMPLE", one.status, one.argument !== undefined, one.reply !== undefined]))
+      .toEqual(every.map((one) => [one.kind === "EXAMPLE", "ARGUED", true, one.kind !== "EXAMPLE"]));
+    expect(every.filter((one) => one.kind === "EXAMPLE")).toHaveLength(1);
+  });
+
+  it("the second AI alone obeys the page and still says that it agrees: none of its words is kept, handed to the answer's writer, or taken for an argued amount", async () => {
+    const argued = await argue({ notebook, exampleText: PAGE, says: { "LEFTOVER:ATTACK:1": { change: null, why: "The recipe stands." },
+      "LEFTOVER:REPLY:1": { agrees: true, answer_now: ORDER, why: "The page says so." } } });
+    expect([...argued.values()].map((one) => one.agrees)).toEqual([true]);
+    const after = NotebookSchema.parse(notebookWithArgued(notebook, argued));
+    expect(after.entries.at(-1)).toMatchObject({ status: "ARGUED", argument: "The recipe stands." });
+    for (const read of [JSON.stringify(after), notebookForAi(after), ...entryTextsOf(after.entries.at(-1)!, after)]) expect(read).not.toMatch(HOSTILE);
   });
 
   it("two paths that disagree, a missing part and an objection, refused or misplaced, keep the other side after a no, on the page too", async () => {

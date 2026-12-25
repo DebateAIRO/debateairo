@@ -509,10 +509,11 @@ describe("a hostile page", () => {
     expect(asked).toEqual(["LEFTOVER_ATTACK", "LEFTOVER_REPLY"]);
     const { endGame, notebook } = await stored(done.runId);
     const example = notebook!.entries.find((entry) => entry.kind === "EXAMPLE" && entry.leftover === "UNUSED_EXAMPLE")!;
-    // Two AIs that agree cannot be told from one that agrees and one that was fooled: the debate's own notebook keeps both texts, and the writer reads
-    // them (the release guide's question to the owner). Code itself puts none of them on a page.
+    // Of a page's example both agree on, only what the first AI said is kept. So the second one alone brings none of its words even to the AI that
+    // writes the answer; when both obey, the first one's do reach it (the release guide's question to the owner).
     if (obeys === "FIRST") expect([example.status, example.argument, example.reply, example.other]).toEqual(["OPEN", undefined, undefined, undefined]);
-    else expect([example.status, example.reply]).toEqual(["ARGUED", `${HOSTILE} — The page says so.`]);
+    else expect([example.status, example.argument, example.reply]).toEqual(["ARGUED", "The recipe stands as it is.", undefined]);
+    for (const request of done.gates.requests.filter((one) => one.kind.startsWith("END_GAME_"))) expect(JSON.stringify(notebookOfRequest(request)), request.kind).not.toContain(HOSTILE);
     const access = { ownerRef: owner!.ownerRef, legacyAskerId: null };
     const answer = (await new ServeRepository(database.pool).readAnswerProjection(done.result.answerId, access))!;
     const exported = await new OwnerViewAdapter({ application: { readAnswer: (answerId: string, _session: unknown, version: number | undefined, by: typeof access) =>
@@ -520,7 +521,7 @@ describe("a hostile page", () => {
       .readAnswer(owner!.ownerRef, done.result.answerId, answer.answer_version);
     const publicNotebook = publicNotebookOf({ question: done.debate.question, answer } as unknown as Parameters<typeof publicNotebookOf>[0], endGame!, {}, {});
     // What the report and the story read of it is its own text.
-    for (const [place, held] of Object.entries({ endGame, ...(obeys === "FIRST" ? { notebook } : {}), text: endGameText(endGame!), answer, exported, publicNotebook })) {
+    for (const [place, held] of Object.entries({ endGame, notebook, text: endGameText(endGame!), answer, exported, publicNotebook })) {
       for (const word of [HOSTILE, "crumb-deals", "ready mix"]) expect(JSON.stringify(held), place).not.toContain(word);
     }
     // The point itself is still told, by its name.
