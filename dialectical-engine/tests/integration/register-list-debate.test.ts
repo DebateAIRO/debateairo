@@ -5,7 +5,8 @@
 //  3. too few other companies at the first pickup: a stop of ours, no AI asked, the whole quota given back, never put in line to wait for it;
 //  4. too few at a later pickup, or none at all: it can never be finished, so it is set aside with its whole quota given back, everything it
 //     saved kept, and no Continue;
-//  5. another company that is only away: a failure of ours with Continue, which finishes the debate without the AI that may not be asked.
+//  5. another company that is only away: a failure of ours with Continue, which finishes the debate without the AI that may not be asked;
+//  6. another company that a mistake in the server's list keeps out: the same Continue, never set aside, since correcting the list cures it.
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { readRunQuotaUsed } from "@debateai/budget";
@@ -140,5 +141,34 @@ describe("a debate that names an AI whose company may not be asked", () => {
     expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
     expect(ofQwen(gates)).toEqual([]);
     expect(await rows("SELECT terminal FROM serve.answer WHERE run_id=$1", debate.runId)).toEqual([{ terminal: "SERVED" }]);
+  }, 900_000);
+
+  it("a listed company kept out by a mistake in the server's list is not gone for good: Continue stays, and finishes the debate once the list is right", async () => {
+    const { registerList: _none, ...before } = options("list-mistake", { panelRefs: [DS, MIMO_REF, QWEN_REF], pin: ITS_ROLES });
+    const { debate } = await admittedPathsRun(harness, database.pool, before);
+    await lostAfterSomeCalls(world, debate, before);
+    const saved = await savedWork(world, debate.runId);
+    /** The model the debate was admitted with no longer matches the one at the address: written on the debate, since the gates' addresses are fixed. */
+    const mismatch = async (from: string, to: string) => {
+      const client = await database.pool.connect();
+      try {
+        await client.query("SET session_replication_role = replica");
+        const changed = await client.query("UPDATE core.run SET discovered_panel = replace(discovered_panel::text, $2, $3)::jsonb WHERE run_id=$1 AND discovered_panel::text LIKE '%' || $2 || '%'",
+          [debate.runId, from, to]);
+        expect(changed.rowCount).toBe(1);
+      } finally {
+        await client.query("SET session_replication_role = DEFAULT").finally(() => client.release());
+      }
+    };
+    await mismatch(MIMO, "XiaomiMiMo/another-model");
+    const now = { ...before, registerList: true as const };
+    expect(await dispatchedUntilEnded(world, debate, now)).toMatchObject({ answers: ["RETRY_PARKED", "FAILED ONE_COMPANY_LEFT_LATER"], asked: 0,
+      mark: "CONTINUABLE", waivers: [], served: [] });
+    expect(await savedWork(world, debate.runId)).toEqual(saved);
+    await mismatch("XiaomiMiMo/another-model", MIMO);
+    expect(await pressedContinue(world, { ownerRef: owner!.ownerRef, runId: debate.runId })).toEqual({ kind: "CONTINUING" });
+    const { gates, composed } = await composedPathsRunner(harness, debate, now);
+    expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+    expect(ofQwen(gates)).toEqual([]);
   }, 900_000);
 });
