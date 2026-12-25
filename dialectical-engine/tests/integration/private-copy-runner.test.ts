@@ -635,7 +635,8 @@ describe("a dig kept private lands on the person's own copy of the public debate
     } }, logged);
     const run = await heldDig(bo, debate, world);
     expect((await store().readDig(run))?.state).toBe("UNDER_REVIEW");
-    // The writer's and the checker's calls were made and paid; their row is not written, and the dig neither failed nor ended.
+    // The writer's call was made and paid; the checker is not asked while the page is hidden (review-look.ts), no row is written, and the dig neither failed nor ended.
+    expect(world.sent.filter((packet) => isChecker(packet))).toEqual([]);
     expect((await lineRowsOf(run)).map((row) => row.outcome)).toEqual([null]);
     expect(await answersOf(run)).toEqual([]);
     expect(await endsOf(run)).toEqual([]);
@@ -651,8 +652,8 @@ describe("a dig kept private lands on the person's own copy of the public debate
     expect(world.sent.length).toBe(asked);
     expect((await lineRowsOf(run)).map((row) => row.outcome)).toEqual([null]);
     expect(await troubleOf(run)).toEqual([]);
-    // Put back: the dig goes on from what is paid. Nothing the dig read changed, so the writer's and the checker's answers are replayed
-    // free and only the main answer is bought.
+    // Put back: the dig goes on from what is paid. Nothing the dig read changed, so the writer's answer is replayed free; its checker, never
+    // asked before, and the main answer are bought.
     await reviewStep(debate, 2, "REPUBLISH");
     expect((await sweepHeldCopies({ ...world.composed.publicTree, staleMs: 0 })).advanced).toBe(1);
     expect((await lineRowsOf(run)).map((row) => row.outcome)).toEqual(["READY"]);
@@ -660,11 +661,11 @@ describe("a dig kept private lands on the person's own copy of the public debate
     expect(await endsOf(run)).toEqual([{ round: 0, outcome: "WRITTEN", failure_code: null }]);
     expect(world.sent.filter(isOwnWriter)).toHaveLength(1);
     expect(world.sent.slice(asked).filter(isRewriteWriter)).toEqual([]);
-    // The checker's answer too was replayed, never asked again.
+    // The checker is asked once in all, now.
     expect(world.sent.filter((packet) => isChecker(packet))).toHaveLength(1);
-    expect(world.sent.slice(asked).filter((packet) => isChecker(packet))).toEqual([]);
-    // Exactly: the rewrite's charges are what they were, and the only new charges are the main answer's calls just sent.
-    expect(await spentOf(run, "PATH_CLIMB")).toBe(paidSteps);
+    expect(world.sent.slice(asked).filter((packet) => isChecker(packet))).toHaveLength(1);
+    // Exactly: the rewrite's charges are its writer's and its checker's one call (each costs the same here), and the only new charges are the calls just sent.
+    expect(await spentOf(run, "PATH_CLIMB")).toBe(2 * paidSteps);
     expect(world.sent.length - asked).toBeGreaterThan(0);
     expect(await chargesOf(run)).toBe(paid + (world.sent.length - asked));
     expect(await waivedOf(run)).toBe(0);
@@ -720,12 +721,14 @@ describe("a dig kept private lands on the person's own copy of the public debate
     expect(writers[1]).not.toContain(PATH_LINE);
     // The step bought again is the site's (0165's call waiver): the earlier round's paid calls are taken over, so the person pays for the
     // step once, as before the review, and the site carries the repeat.
-    // Exactly the earlier round's paid calls of the step (its writer and its checker) are waived, for exactly what the person paid for them.
+    // Exactly the earlier round's paid call of the step (its writer; its checker was never asked) is waived, for exactly what the person paid for it.
     expect(await waivedOf(run)).toBe(paidBefore);
     expect(Number((await rowsOf<{ total: string }>(`SELECT coalesce(sum(spend.charge_micros),0)::text AS total FROM ledger.model_spend AS spend
       JOIN ledger.model_spend_call_waiver AS waiver ON waiver.attempt_id = spend.attempt_id WHERE spend.run_id=$1`, [run]))[0]!.total)).toBe(personBefore);
-    expect(await personOf(run, "PATH_CLIMB")).toBe(personBefore);
-    expect(await spentOf(run, "PATH_CLIMB")).toBeGreaterThan(personBefore);
+    // The person pays the step once: one writer's call and one checker's (each costs the same here); the site carries the writer's first one.
+    expect(paidBefore).toBe(1);
+    expect(await personOf(run, "PATH_CLIMB")).toBe(2 * personBefore);
+    expect(await spentOf(run, "PATH_CLIMB")).toBe(3 * personBefore);
     // The round the review ended used up none of the person's retries.
     expect((await rowsOf<{ used: number }>("SELECT held_copy.retries_used($1, 2::smallint) AS used", [run]))[0]!.used).toBe(0);
   }, 300_000);
@@ -755,9 +758,10 @@ describe("a dig kept private lands on the person's own copy of the public debate
     expect(await rowsOf("SELECT 1 FROM held_copy.material_check WHERE run_id=$1", [run])).toHaveLength(1);
     expect(await advanceHeldDig(world.composed.publicTree, run)).toBe("FINISHED");
     expect((await lineRowsOf(run)).map((row) => row.outcome)).toEqual(["FAILED", "READY"]);
-    // The writer's and the checker's answers are replayed; only the main answer is bought.
+    // The writer's answer is replayed; its checker, never asked before, and the main answer are bought.
     expect(world.sent.slice(asked).filter(isRewriteWriter)).toEqual([]);
-    expect(world.sent.slice(asked).filter((packet) => isChecker(packet))).toEqual([]);
+    expect(world.sent.slice(0, asked).filter((packet) => isChecker(packet))).toEqual([]);
+    expect(world.sent.slice(asked).filter((packet) => isChecker(packet))).toHaveLength(1);
     expect(await waivedOf(run)).toBe(0);
   }, 300_000);
 
@@ -785,12 +789,14 @@ describe("a dig kept private lands on the person's own copy of the public debate
     expect(await asOwner(bo, () => privateCopyRetry(ports, { ownerRef: bo.ownerRef, publicationRef: debate.ref, runId: run, now: new Date() }))).toEqual({ state: "REOPENED" });
     expect((await store().readNewestMaterial(run))?.material_id).not.toBe(first.material_id);
     expect(await advanceHeldDig(world.composed.publicTree, run)).toBe("FINISHED");
-    // The redone rewrite is hers for nothing: the writer's and the checker's answers are replayed from the record (the words are the same),
-    // so no AI is asked again and nothing more is charged to her for it.
-    expect(world.sent.slice(asked).filter((packet) => isRewriteWriter(packet) || isChecker(packet))).toEqual([]);
-    expect(await personOf(run, "PATH_CLIMB")).toBe(charged);
-    // Her whole spend for the dig grew only by the main answer, which the first round never reached: nothing redone is charged again.
-    expect(await personAllOf(run) - whole).toBe(await personOf(run, "ANSWER_UPDATE"));
+    // The redone writing is hers for nothing: the writer's answer is replayed from the record (the words are the same), so it is not asked again and
+    // nothing more is charged to her for it. The checker, whom the first round never asked, is bought once (each call costs the same here).
+    expect(world.sent.slice(asked).filter(isRewriteWriter)).toEqual([]);
+    expect(world.sent.slice(0, asked).filter((packet) => isChecker(packet))).toEqual([]);
+    expect(world.sent.slice(asked).filter((packet) => isChecker(packet))).toHaveLength(1);
+    expect(await personOf(run, "PATH_CLIMB")).toBe(2 * charged);
+    // Her whole spend for the dig grew only by that check and the main answer, which the first round never reached: nothing redone is charged again.
+    expect(await personAllOf(run) - whole).toBe(charged + await personOf(run, "ANSWER_UPDATE"));
   }, 300_000);
 
   it("a review step landing while Try again reads the page: nothing is confirmed or re-opened, the answer is \"try again in a moment\", and the next read goes on", async () => {
@@ -935,8 +941,9 @@ describe("a dig kept private lands on the person's own copy of the public debate
       throw new Error("unreachable");
     } });
     const run = await heldDig(bo, debate, first, { parentRunId: above, positionRef: found });
-    // Its writer did not answer, so the climb waits; its next turn finds the page reviewed.
-    expect(await endsOf(run)).toEqual([]);
+    // Its writer did not answer, and the look before the next try finds the page reviewed: the round ends in the same pass, and no other AI is asked.
+    expect(first.sent.filter(isClimbWriter)).toHaveLength(1);
+    expect(await endsOf(run)).toEqual([{ round: 0, outcome: "PARTLY", failure_code: "HELD_COPY_PAGE_REVIEWED" }]);
     expect(await advanceHeldDig(first.composed.publicTree, run)).toBe("FINISHED");
     expect(await endsOf(run)).toEqual([{ round: 0, outcome: "PARTLY", failure_code: "HELD_COPY_PAGE_REVIEWED" }]);
     const ports = copyPorts();
