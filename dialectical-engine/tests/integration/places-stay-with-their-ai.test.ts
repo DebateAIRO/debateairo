@@ -16,6 +16,8 @@ import {
   DEEPSEEK, FIVE_MAKER_REFS, GLM, HAIKU, MIMO, QWEN, TARGETS, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney
 } from "../support/preview-debate-harness.js";
 import { GONE, lostAfterSomeCalls } from "../support/stopped-debate-harness.js";
+import type { GateRequest } from "../support/preview-gate-stubs.js";
+import { requestedReviewEdges, reviewArtifact, withRequestDerivedBearings } from "../support/reviewBearings.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
@@ -144,6 +146,15 @@ describe("a debate lost after its reviews and picked up with fewer AIs", () => {
     }, 900_000);
   }
 
+  it("argued two rounds deep, with two away: the replies to replies stay too", async () => {
+    const opts = optionsOf("places-stay-deep", { depth: 2 });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, opts, LATE);
+    const picked = await pickedUp(debate, opts, [MIMO, GLM]);
+    expect(picked.pointsBefore.some((point) => point.includes("|2|"))).toBe(true);
+    allKept(picked);
+  }, 900_000);
+
   it("with the points graded a path at a time: the grades stay with their graders", async () => {
     const opts = optionsOf("places-stay-grouped", { panelScoring: "PER_PATH" });
     const { debate } = await admittedPathsRun(harness, database.pool, opts);
@@ -203,30 +214,47 @@ describe("a debate lost in the middle of its arguing", () => {
   }, 900_000);
 });
 
+/** The answer at `site` is on record for a prompt nobody asks now. Whose it was. */
+async function askedOtherwise(debate: AdmittedRun, site: string, laterRelease = false): Promise<string> {
+  const seed = await database.pool.connect();
+  try {
+    await seed.query("BEGIN");
+    await seed.query("SET LOCAL session_replication_role = 'replica'");
+    const answered = (await seed.query<{ attempt_id: string; actor_ref: string }>(`SELECT attempt_id::text, actor_ref FROM ledger.ledger_entry
+      WHERE run_id=$1 AND call_site_key=$2 AND outcome='OK' AND action_kind='MODEL_CALL'`, [debate.runId, site])).rows;
+    expect(answered).toHaveLength(1);
+    await seed.query("UPDATE ledger.call_prompt SET content_ciphertext=NULL, prompt_fingerprint=$2, prompt_text='[]' WHERE attempt_id=$1",
+      [answered[0]!.attempt_id, "0".repeat(64)]);
+    // Every other answer was asked under an earlier release, whose answers stand although the prompts of now read otherwise.
+    if (laterRelease) await seed.query("UPDATE ledger.ledger_entry SET contract_hash=$3 WHERE run_id=$1 AND action_kind='MODEL_CALL' AND attempt_id::text<>$2",
+      [debate.runId, answered[0]!.attempt_id, "1".repeat(64)]);
+    await seed.query("COMMIT");
+    return answered[0]!.actor_ref;
+  } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
+}
+
 describe("a point whose words are new", () => {
-  /** The second path's opening is on record for a prompt nobody asks now, and its AI is away: another AI opens the path in other words. */
-  const reopened = async (debate: AdmittedRun, laterRelease: boolean): Promise<string> => {
-    const seed = await database.pool.connect();
-    try {
-      await seed.query("BEGIN");
-      await seed.query("SET LOCAL session_replication_role = 'replica'");
-      const opening = (await seed.query<{ attempt_id: string; actor_ref: string }>(`SELECT attempt_id::text, actor_ref FROM ledger.ledger_entry
-        WHERE run_id=$1 AND call_site_key='JUDGE:root:secondary' AND outcome='OK' AND action_kind='MODEL_CALL'`, [debate.runId])).rows;
-      expect(opening).toHaveLength(1);
-      await seed.query("UPDATE ledger.call_prompt SET content_ciphertext=NULL, prompt_fingerprint=$2, prompt_text='[]' WHERE attempt_id=$1", [opening[0]!.attempt_id, "0".repeat(64)]);
-      // Every other answer was asked under an earlier release, whose answers stand although the prompts of now read otherwise.
-      if (laterRelease) await seed.query("UPDATE ledger.ledger_entry SET contract_hash=$3 WHERE run_id=$1 AND action_kind='MODEL_CALL' AND attempt_id::text<>$2",
-        [debate.runId, opening[0]!.attempt_id, "1".repeat(64)]);
-      await seed.query("COMMIT");
-      return opening[0]!.actor_ref;
-    } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
-  };
+  // The second path's opening is asked anew while its AI is away: another AI opens the path in other words.
+  it("two rounds deep: a reply to a reply is never read under words it was not written for", async () => {
+    const opts = optionsOf("places-new-words-deep", { depth: 2 });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, opts, LATE);
+    const point = (await callsOf(debate.runId)).find((call) => call.ok && /^JUDGE:critic:root1:r1:/u.test(call.site))!;
+    const writer = await askedOtherwise(debate, point.site, true);
+    const picked = await pickedUp(debate, opts, TARGETS.filter((target) => target.providerRef === writer).map((target) => target.model));
+    const again = picked.boughtAgain.filter((call) => call.startsWith("JUDGE:") && !call.startsWith("JUDGE:review:"));
+    // The point itself and what stands under it, all on its path; `pickedUp` has checked that nothing older hangs under it.
+    expect(again.some((call) => call.startsWith(`${point.site}|`))).toBe(true);
+    expect(again.length).toBeGreaterThan(1);
+    expect(again.filter((call) => !/^JUDGE:[a-z]+:root1:/u.test(call))).toEqual([]);
+  }, 900_000);
+
   for (const laterRelease of [false, true]) {
     it(`one path is opened anew${laterRelease ? " by a later release" : ""}: what stands under it is asked again, no old answer hangs under the new words, the other paths stay`, async () => {
       const opts = optionsOf(`places-new-words${laterRelease ? "-release" : ""}`);
       const { debate } = await admittedPathsRun(harness, database.pool, opts);
       await lostAfterSomeCalls(world, debate, opts, LATE);
-      const opener = await reopened(debate, laterRelease);
+      const opener = await askedOtherwise(debate, "JUDGE:root:secondary", laterRelease);
       const picked = await pickedUp(debate, opts, TARGETS.filter((target) => target.providerRef === opener).map((target) => target.model));
       const again = picked.boughtAgain.filter((call) => call.startsWith("JUDGE:") && !call.startsWith("JUDGE:review:"));
       expect(again.some((call) => call.startsWith("JUDGE:root:secondary"))).toBe(true);
@@ -236,6 +264,36 @@ describe("a point whose words are new", () => {
       expect(picked.pointsBefore.filter((point) => picked.pointsAfter.includes(point)).length).toBe(picked.pointsBefore.length - again.length);
     }, 900_000);
   }
+});
+
+describe("the points nobody could judge", () => {
+  // Every point's review cannot tell, so each path has its own looked into, by an AI that neither wrote nor reviewed it.
+  const untold = (request: GateRequest, chat: string) => request.kind === "REVIEW" && requestedReviewEdges(chat).length > 0
+    ? { content: withRequestDerivedBearings(reviewArtifact("cannot-assess", ["The reviewer could not tell whether this point holds."]), chat) } : null;
+  const lookedInto = (calls: readonly Call[]) => calls.filter((call) => call.ok && call.site.startsWith("VERDICT:investigate:"));
+  const modelOf = (actor: string): string => TARGETS.find((target) => target.providerRef === actor)!.model;
+
+  it("whoever looked into a point keeps it, though it is away", async () => {
+    const opts = optionsOf("places-looked-into", { before: untold });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, opts, LATE);
+    const looked = lookedInto(await callsOf(debate.runId));
+    expect(looked.length).toBeGreaterThan(0);
+    allKept(await pickedUp(debate, opts, [modelOf(looked[0]!.actor)]));
+  }, 900_000);
+
+  it("one that is away and has no answer for what is asked now gives its place to another, once", async () => {
+    const opts = optionsOf("places-looked-into-anew", { before: untold });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, opts, LATE);
+    const looked = lookedInto(await callsOf(debate.runId))[0]!;
+    await askedOtherwise(debate, looked.site);
+    const picked = await pickedUp(debate, opts, [modelOf(looked.actor)]);
+    const now = picked.after.filter((call) => call.site === looked.site);
+    expect(now.map((call) => call.ok)).toEqual([true]);
+    expect(now[0]!.actor).not.toBe(looked.actor);
+    expect(picked.boughtAgain.filter((call) => !call.startsWith("PATH_OUTCOME:") && !call.startsWith(`${looked.site}|`))).toEqual([]);
+  }, 900_000);
 });
 
 describe("the answers after the arguing", () => {

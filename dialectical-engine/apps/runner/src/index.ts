@@ -65,6 +65,8 @@ import {
   PointInvestigationRepository,
   VerdictVoteRepository,
   askComparingJudge,
+  pickPointInvestigator,
+  type PointInvestigationCandidate,
   type PointInvestigationSeat,
   type StoredVerdictVote,
   WEB_RESEARCHED_CALL_SITE_PREFIX,
@@ -11816,6 +11818,21 @@ export class WalkingSkeletonRunner {
       const investigatorSeat = new Map<PointInvestigationSeat, RunSeat>();
       const fairFor = (authorMaker: string, reviewerMaker: string) => (member: Readonly<{ maker: string }>): boolean =>
         member.maker !== authorMaker && member.maker !== reviewerMaker;
+      const investigatorsFor = (candidate: PointInvestigationCandidate, callSiteKey: string): readonly PointInvestigationSeat[] => {
+        const fair = fairFor(candidate.authorMaker, candidate.reviewerMaker);
+        // Whoever investigated here before still does.
+        const onRecord = seatOnRecord(debateKey(callSiteKey), seatBook.reviewer, undefined, fair);
+        return (onRecord === null ? seatBook.reviewer : [onRecord]).flatMap((seat) => {
+          if (seatSitsOut(seat) && seat !== onRecord) return [];
+          const first = seatCaller.plan(seat, debateKey(callSiteKey), { eligible: fair });
+          if (first === null) return [];
+          const identity: PointInvestigationSeat = Object.freeze({ maker: first.maker, providerRef: first.providerRef });
+          investigatorSeat.set(identity, seat);
+          return [identity];
+        });
+      };
+      const investigatorTurn = (callSiteKey: string): number =>
+        seatRotationOffset({ runId: run.runId, role: "REVIEWER", callSiteKey: debateKey(callSiteKey) });
       const investigated = await runPointInvestigations({
         engine: share === undefined ? engineSettings
           : Object.freeze({ ...engineSettings, investigate: Object.freeze({ maxPerDebate: share.slots }) }),
@@ -11823,24 +11840,12 @@ export class WalkingSkeletonRunner {
         candidates: engineInvestigationCandidates({ source, cannotAssess, reviews, honestScores }),
         spendStopped: runBodyBudgetStop !== null,
         arguingMakers: scope.arguingMakers,
-        seatsFor: (candidate, callSiteKey) => {
-          const fair = fairFor(candidate.authorMaker, candidate.reviewerMaker);
-          // Whoever investigated here before still does.
-          const onRecord = seatOnRecord(debateKey(callSiteKey), seatBook.reviewer, undefined, fair);
-          return (onRecord === null ? seatBook.reviewer : [onRecord]).flatMap((seat) => {
-            if (seatSitsOut(seat) && seat !== onRecord) return [];
-            const first = seatCaller.plan(seat, debateKey(callSiteKey), { eligible: fair });
-            if (first === null) return [];
-            const identity: PointInvestigationSeat = Object.freeze({ maker: first.maker, providerRef: first.providerRef });
-            investigatorSeat.set(identity, seat);
-            return [identity];
-          });
-        },
-        rotationOffsetOf: (callSiteKey) => seatRotationOffset({ runId: run.runId, role: "REVIEWER", callSiteKey: debateKey(callSiteKey) }),
+        seatsFor: investigatorsFor,
+        rotationOffsetOf: investigatorTurn,
         materialOf: (nodeId) => pointInvestigationMaterialOf(source, nodeId),
         call: async ({ callSiteKey: plannedKey, investigator, candidate, material }) => {
           const callSiteKey = debateKey(plannedKey);
-          const seat = investigatorSeat.get(investigator);
+          let seat = investigatorSeat.get(investigator);
           if (seat === undefined) {
             logPointInvestigation("INVESTIGATION_UNAVAILABLE", { runId: run.runId, callSiteKey, code: "INVESTIGATOR_SEAT_UNPLANNED" });
             return Object.freeze({ kind: "UNAVAILABLE" as const });
@@ -11848,38 +11853,48 @@ export class WalkingSkeletonRunner {
           const fair = fairFor(candidate.authorMaker, candidate.reviewerMaker);
           // B9: a call moved to a cheaper maker never lands on the point's author or its reviewer either.
           movedCallBars.set(callSiteKey, fair);
-          try {
-            const answered = await seatCaller.callSeat({
-              seat,
-              callSiteKey,
-              eligible: fair,
-              fair,
-              call: (member, memberCallSiteKey) => member.judge.investigatePoint({
-                runId: run.runId,
-                subjectItemId: claimed.workItemId,
-                callSiteKey: memberCallSiteKey,
-                providerRef: member.providerRef,
-                contractHash: engineSeal,
-                bound: guidedCallBound(settings.judgeBound, "investigator", lengthGuidance),
-                material,
-                length: lengthGuide,
-                argumentLanguageName: run.argumentLanguageName,
-                ...shapeLanguageInput,
-              })
-            });
-            // R2a W3: the maker that answered is neither the author's nor the reviewer's (a breach is a code defect).
-            assertFairInvestigator(answered.value.maker, candidate);
-            return Object.freeze({ kind: "ANSWERED" as const, answer: Object.freeze({
-              reply: answered.value.reply,
-              rawArtifactRef: answered.value.provenanceRef,
-              maker: answered.value.maker,
-              providerRef: actualAuthor(callSiteKey, answered.member).providerRef,
-              modelId: answered.value.model
-            }) });
-          } catch (error) {
-            if (pointInvestigationFailureOutcome(error) === "RETHROW") throw error;
-            logPointInvestigation("INVESTIGATION_UNAVAILABLE", { runId: run.runId, callSiteKey, code: pointInvestigationFailureCode(error) });
-            return Object.freeze({ kind: "UNAVAILABLE" as const });
+          for (;;) {
+            const asked: RunSeat = seat;
+            try {
+              const answered = await seatCaller.callSeat({
+                seat: asked,
+                callSiteKey,
+                eligible: fair,
+                fair,
+                call: (member, memberCallSiteKey) => member.judge.investigatePoint({
+                  runId: run.runId,
+                  subjectItemId: claimed.workItemId,
+                  callSiteKey: memberCallSiteKey,
+                  providerRef: member.providerRef,
+                  contractHash: engineSeal,
+                  bound: guidedCallBound(settings.judgeBound, "investigator", lengthGuidance),
+                  material,
+                  length: lengthGuide,
+                  argumentLanguageName: run.argumentLanguageName,
+                  ...shapeLanguageInput,
+                })
+              });
+              // R2a W3: the maker that answered is neither the author's nor the reviewer's (a breach is a code defect).
+              assertFairInvestigator(answered.value.maker, candidate);
+              return Object.freeze({ kind: "ANSWERED" as const, answer: Object.freeze({
+                reply: answered.value.reply,
+                rawArtifactRef: answered.value.provenanceRef,
+                maker: answered.value.maker,
+                providerRef: actualAuthor(callSiteKey, answered.member).providerRef,
+                modelId: answered.value.model
+              }) });
+            } catch (error) {
+              // Refused unsent, for its AI is away or sits out: another one that may investigate the point does it now.
+              if (places !== null && refusedUnsent(error)) {
+                const next = pickPointInvestigator({ seats: investigatorsFor(candidate, plannedKey), authorMaker: candidate.authorMaker,
+                  reviewerMaker: candidate.reviewerMaker, arguingMakers: scope.arguingMakers, rotationOffset: investigatorTurn(plannedKey) });
+                const nextSeat = next === null ? undefined : investigatorSeat.get(next);
+                if (nextSeat !== undefined && nextSeat !== asked) { seat = nextSeat; continue; }
+              }
+              if (pointInvestigationFailureOutcome(error) === "RETHROW") throw error;
+              logPointInvestigation("INVESTIGATION_UNAVAILABLE", { runId: run.runId, callSiteKey, code: pointInvestigationFailureCode(error) });
+              return Object.freeze({ kind: "UNAVAILABLE" as const });
+            }
           }
         }
       });
