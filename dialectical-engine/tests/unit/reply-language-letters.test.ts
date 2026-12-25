@@ -17,6 +17,8 @@ const read = (name: string): Record<string, readonly string[]> =>
 const GOOD = read("dense-abbreviations");
 /** Forty sentences of the website in each Latin-script language, drawn once. */
 const SITE = read("site-sentences");
+/** Sixty-five everyday words in each Latin-script language, in the same order: forty-five nouns, then twenty describing words. */
+const WORDS = read("everyday-words") as unknown as Record<string, string>;
 const LISTED = Object.entries(OWN_ABBREVIATIONS);
 const latin = (tag: string): ReplyLanguageExpectation => ({ tag, script: "Latin" });
 const refused = (tag: string, text: string): boolean => replyTextLanguageVerdict(latin(tag), text) === "OTHER";
@@ -29,7 +31,9 @@ const capital = (word: string): string => word.toUpperCase();
 describe("the letter tables", () => {
   it("are exactly the ones the counts were measured with, one for each language with a listed abbreviation", () => {
     expect(Object.keys(REPLY_LETTER_PATTERNS).sort()).toEqual(Object.keys(OWN_ABBREVIATIONS).sort());
-    // A table built again (tools/reply-language-letters/build.ts) changes this line, and every other test here must stay green.
+    // Building the table again is a change of the rule, not routine: one sentence more in the site's texts moves most weights, and
+    // with them verdicts and the limits in reply-language.ts. Do it only on purpose, measure the good and the wrong-language
+    // sets again, live against new, and only then change this line.
     expect(createHash("sha256").update(JSON.stringify(REPLY_LETTER_PATTERNS)).digest("hex")).toBe("63c88039abb271f641315fb3227dd41da81887376fa62206f6612a2e7732da3f");
   });
 
@@ -43,11 +47,21 @@ describe("the letter tables", () => {
 });
 
 describe("good replies that repeat their own abbreviation", () => {
-  /** Good lines still refused: too short for one chance word ("kita"), or two words that follow each other are spelled like no other. */
+  /**
+   * Good lines still refused: a chance word among few ("kita"), two words in a row the table does not know, or, for most, too few
+   * different words to tell the language from a close one, which is why a list of headings in that one is refused too.
+   */
   const STILL_REFUSED = [
     "Pagrindinė prielaida: DI pažanga tęsis. Kita prielaida: DI kaina kris. Trečia: DI priežiūra veiks.",
     "MI tērzēšanas boti, MI tulki, MI redaktori maina žurnālistiku.",
-    "ES tarifi sadārdzina preces, ES sankcijas darbojas lēni, ES vienotība trausla."
+    "ES tarifi sadārdzina preces, ES sankcijas darbojas lēni, ES vienotība trausla.",
+    "DI vairuotojas nepavargsta. DI vairuotojas negeria. DI vairuotojas klysta rūke.",
+    "DI kaina kris. DI poveikis liks. DI klaidos brangs.",
+    "DI menas pigus, DI muzika vienoda, DI romanai nuobodūs.",
+    "Trūkst MI auditoru, MI standartu, MI tiesu prakses.",
+    "KI-Kunst, KI-Musik, KI-Texte: Wem gehören Urheberrechte?",
+    "KI braucht Strom, KI braucht Wasser, KI braucht Daten.",
+    "SUA investesc mult. SUA exportă tehnologie. SUA impun taxe vamale."
   ];
 
   it.each(Object.entries(GOOD))("%s: none is refused, but for the lines named above", (tag, lines) => {
@@ -60,10 +74,12 @@ describe("good replies that repeat their own abbreviation", () => {
   });
 
   it("nor is one refused as a quotation in another language inside a good text", () => {
-    const quoting = "Ataskaitoje rašoma: „DI modelis brangus, DI rizika valdoma, DI kaina krenta“, todėl savivaldybė turėtų ieškoti kitų pajamų.";
+    const quoting = "Ataskaitoje rašoma: „DI sistemos klysta, DI modeliai brangiai kainuoja, DI pagalba gydytojams naudinga“, todėl savivaldybė turėtų ieškoti kitų pajamų.";
     expect(replyTextHasForeignQuote(latin("lt"), quoting)).toBe(false);
     expect(replyTextHasForeignQuote(latin("lt"), quoting.replaceAll("DI", "di"))).toBe(true);
     expect(replyLanguageIssues(latin("lt"), [{ path: ["statement"], text: quoting }])).toEqual([]);
+    // With too little to go by a quotation is read as before, whatever stands beside the abbreviation.
+    expect(replyTextHasForeignQuote(latin("lt"), "Ataskaitoje rašoma: „DI kaina krenta, DI kaina kris, DI kaina auga“.")).toBe(true);
   });
 
   it("one name in another spelling does not refuse a good reply; words that follow each other in another language do", () => {
@@ -94,6 +110,75 @@ describe("the evidence against a text is counted wherever it stands", () => {
 
   it("a passage of plainly spelled foreign words is refused, though no two of them in a row are clearly foreign", () => {
     expect(refused("lt", "bendrų DI standartų | bendrų DI standartų (frame: the next 5 years. Time; bendrų DI standartų")).toBe(true);
+  });
+});
+
+describe("headings, lists and table rows of a few words", () => {
+  const heading = (tag: string, abbreviation: string) => (word: string): string => tag === "de" ? `${abbreviation}-${word}` : `${abbreviation} ${word}`;
+
+  it.each([
+    ["lv", "ES rizika | ES nauda | ES kaina"],
+    ["de", "KI-benefit | KI-budget | KI-debt"],
+    ["ro", "SUA price | SUA law | SUA control"],
+    ["pl", "SI korist | SI zakon | SI obrana"],
+    ["lt", "DI risiko | DI pris | DI forsvar"],
+    ["lt", "ES riziko | ES škoda | ES škola"],
+    ["et", "EL familja | EL tabib | EL kontroll"]
+  ])("wholly in another language they are refused, although no word looks foreign: %s expected, %s", (tag, text) => {
+    expect(refused(tag, text)).toBe(true);
+    expect(refused(tag, text.replaceAll(" | ", "\n- "))).toBe(true);
+  });
+
+  /** Close languages in which five or more words can be picked, one by one, that all look right; drawn lists are refused here too. */
+  const SISTERS = ["lt for lv", "fi for et"];
+
+  it.each(LISTED)("%s: no list of two to twelve everyday words of another language passes, drawn or picked for looking right", (tag, abbreviations) => {
+    let seed = 7;
+    const draw = (limit: number): number => {
+      seed = Math.imul(seed, 1_103_515_245) + 12_345 & 0x7fffffff;
+      return (seed >>> 8) % limit;
+    };
+    const through: string[] = [];
+    let compared = 0;
+    for (const [language, line] of Object.entries(WORDS)) {
+      if (language === tag) continue;
+      const words = line.split(" ");
+      // A word both languages write the same ("arm" in German and Dutch) is no foreign word.
+      const own = new Set(WORDS[tag]!.toLowerCase().split(" "));
+      const likest = words.filter((word) => !own.has(word.toLowerCase()))
+        .sort((left, right) => letterPatternScore(tag, right.toLowerCase()) - letterPatternScore(tag, left.toLowerCase()));
+      const picked = SISTERS.includes(`${language} for ${tag}`) ? 4 : 12;
+      const lists = Array.from({ length: 11 }, (_, index) => index + 2).flatMap((length) => [
+        likest.slice(0, Math.min(length, picked)),
+        ...Array.from({ length: 25 }, () => Array.from({ length }, () => words[draw(words.length)]!))
+      ]);
+      for (const abbreviation of abbreviations) {
+        for (const list of lists) {
+          const text = list.map(heading(tag, abbreviation)).join(" | ");
+          if (!refused(tag, turned(text, abbreviations, small))) continue;
+          compared += 1;
+          if (!refused(tag, text)) through.push(`${language}: ${text}`);
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(5000);
+    expect(through).toEqual([]);
+  });
+
+  it("a good list with too little to go by gets the verdict it always had; a little more, and it passes", () => {
+    expect(refused("lt", "DI rizika | DI nauda | DI kaina")).toBe(true);
+    expect(refused("lt", "DI rizika | DI nauda | DI kaina | DI klaidų žala įmonėms")).toBe(false);
+  });
+
+  it("a word repeated is evidence once", () => {
+    expect(refused("lv", "MI vaikas, MI saugumas, MI vaikas, MI saugumas, MI vaikas, MI saugumas, MI vaikas, MI saugumas")).toBe(true);
+  });
+
+  it("below the evidence, letters that only the expected language writes beside each use still excuse its word for AI", () => {
+    expect(refused("lt", "DI etiketė ant vaizdo, DI etiketė ant garso, DI etiketė ant teksto.")).toBe(false);
+    expect(refused("lt", "DI etiketė ant vaizdo, DI etiketė ant garso, DI etiketė ant teksto.".replaceAll("DI", "ES"))).toBe(true);
+    // The three "ES" have no such neighbours; the three "DI" beside them excuse nothing but themselves.
+    expect(refused("lt", "DI etiketė ant vaizdo, DI etiketė ant garso, DI etiketė ant teksto. ES, ES, ES")).toBe(true);
   });
 });
 

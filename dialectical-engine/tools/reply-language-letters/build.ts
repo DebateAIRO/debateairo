@@ -11,7 +11,11 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
  *
  *   pnpm exec tsx tools/reply-language-letters/build.ts
  *
- * A new table changes which replies are refused: tests/unit/reply-language-own-abbreviations.test.ts must stay green with it.
+ * BUILDING IT AGAIN IS A CHANGE OF THE RULE, not routine. A translator's edit does not need it, and one sentence more in one
+ * language moves most of that language's weights, so verdicts change. Build only on purpose, then measure again which good
+ * replies are refused and which wrong-language ones pass, set the limits of `ENOUGH_EVIDENCE` anew, and keep
+ * tests/unit/reply-language-letters.test.ts (it holds the table's fingerprint) and
+ * tests/unit/reply-language-own-abbreviations.test.ts green.
  */
 const ROOT = new URL("../../", import.meta.url);
 const LANGUAGES = ["cs", "da", "de", "en", "es", "et", "fi", "fr", "ga", "hr", "hu", "id", "it", "lt", "lv", "mt", "nl", "pl", "pt", "ro",

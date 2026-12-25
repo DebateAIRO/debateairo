@@ -282,7 +282,7 @@ function quotedSpanIsForeign(expected: ReplyLanguageExpectation, span: string): 
     const ownOnly = hits((word) => own.has(word) && !vocabulary.has(word));
     const otherOnly = hits((word) => vocabulary.has(word) && !own.has(word));
     if (otherOnly >= FOREIGN_QUOTE_MIN_HITS && otherOnly >= 3 * ownOnly + 2
-      && !ownAbbreviationsExplain(expected.tag, vocabulary, body, otherOnly)) return true;
+      && !ownAbbreviationsExplain(expected.tag, otherTag, body, otherOnly)) return true;
   }
   return false;
 }
@@ -377,21 +377,86 @@ function spelledAsExpectedThroughout(tag: string, words: readonly string[]): boo
   return foreign < FOREIGN_SCORE_PER_WORD * scores.length;
 }
 
+/**
+ * What the different words of a text must score together before their spelling is trusted, by expected language. Each limit
+ * stands above every list of three or four of 65 everyday words of any other language, and above the longer lists that could be
+ * picked for looking most like the expected one, but for two sister languages (Lithuanian words for Latvian, Finnish ones for
+ * Estonian): there a list of five or more picked so still passes, one drawn at random does not. A lower limit lets lists through.
+ */
+const ENOUGH_EVIDENCE: Readonly<Record<string, number>> = Object.freeze({ de: 12, et: 12, hu: 11, lt: 12, lv: 15, pl: 12, ro: 11 });
+/** How strongly the different words speak for `tag`'s language together; a word repeated says nothing new. */
+function spellingEvidence(tag: string, words: readonly string[]): number {
+  return [...new Set(words.map((word) => word.toLocaleLowerCase("en-US")))].reduce((sum, word) => sum + letterPatternScore(tag, word), 0);
+}
+
+/** The abbreviations whose neighbours may make up for missing evidence; every other one needs `ENOUGH_EVIDENCE`. */
+const NEIGHBOUR_ABBREVIATIONS: Readonly<Record<string, string>> = Object.freeze({ lt: "di", lv: "mi" });
+/** A word in small letters, its first letter perhaps a capital ("Mūsų", "paslaugų"), never one all in capitals. */
+const SMALL_LETTER_WORD = /^\p{Lu}?\p{Ll}+$/u;
+/** So many words on each side of an abbreviation must hold the letters that only the expected language writes. */
+const TELLING_WORDS = 2;
+/** How many of a text's abbreviations may stand among own words without such letters. */
+const MAX_PLAIN_ABBREVIATIONS = 1;
+
+/** Whether a passage's letters rule out every Latin-script interface language but `tag`'s, capitalised names not read. */
+function onlyThisLanguageWrites(tag: string, passage: string): boolean {
+  return [...REPLY_VOCABULARY.keys()].every((other) => other === tag || foreignLatinLetterCount(passage, other) > 0);
+}
+
+/**
+ * Whether all `hits` in a text are the expected language's word for AI standing among its own words. The word before and the
+ * word after, in the same clause, are in small letters the expected language writes, and one of them has a letter the other
+ * language never writes ("Mūsų DI paslaugų"). A close language may share most letters (Latvian writes š, ž and ū as Lithuanian
+ * does), so the two words on each side must also hold, for every other language, a letter that it never writes. One
+ * abbreviation may lack these letters ("valdo DI modelius") in a clause where another has them. One hit of any other kind, or
+ * one small-letter word with a letter the expected language never writes, and the answer is no.
+ */
+function neighboursExplain(tag: string, otherTag: string, text: string, hits: number): boolean {
+  const abbreviation = Object.hasOwn(NEIGHBOUR_ABBREVIATIONS, tag) ? NEIGHBOUR_ABBREVIATIONS[tag]! : null;
+  if (abbreviation === null || !REPLY_VOCABULARY.get(otherTag)!.has(abbreviation) || foreignLatinLetterCount(text, tag) > 0) return false;
+  const isOwn = (word: string): boolean => SMALL_LETTER_WORD.test(word) && foreignLatinLetterCount(word.toLocaleLowerCase("en-US"), tag) === 0;
+  const isNeverOther = (word: string): boolean => foreignLatinLetterCount(word.toLocaleLowerCase("en-US"), otherTag) > 0;
+  let marked = 0;
+  let plain = 0;
+  for (const clause of text.split(/[.!?\n,;:()–—]/u)) {
+    const words = clause.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+    let markedHere = 0;
+    let plainHere = 0;
+    words.forEach((word, index) => {
+      if (!/^\p{Lu}+$/u.test(word) || word.toLocaleLowerCase("en-US") !== abbreviation) return;
+      const neighbours = [words[index - 1], words[index + 1]].filter((neighbour) => neighbour !== undefined);
+      if (!neighbours.every(isOwn)) return;
+      const around = words.slice(Math.max(0, index - TELLING_WORDS), index + TELLING_WORDS + 1).join(" ");
+      if (neighbours.some(isNeverOther) && onlyThisLanguageWrites(tag, around)) markedHere += 1;
+      else plainHere += 1;
+    });
+    if (markedHere === 0) continue;
+    marked += markedHere;
+    plain += plainHere;
+  }
+  return marked + Math.min(plain, MAX_PLAIN_ABBREVIATIONS) === hits;
+}
+
 /** Of so many words, one may be another language's small word by chance ("kita" is Lithuanian for "another", Indonesian for "we"). */
 const WORDS_PER_CHANCE_HIT = 20;
 
 /**
- * Whether the small words of `vocabulary`'s language found in a text (`hits`, those the expected language does not have) are the
+ * Whether the small words of `otherTag`'s language found in a text (`hits`, those the expected language does not have) are the
  * expected language's own abbreviations, in a text that is the expected language throughout. Capitals alone do not tell the two
  * apart (an Italian passage in capitals is full of "DI", also after a good Lithuanian sentence), so the rest of the text must.
+ * A list of a few words is often too little for that ("ES rizika | ES nauda | ES kaina" is Lithuanian and looks Latvian):
+ * without enough evidence FOR the expected language the neighbours of each abbreviation must show it too
+ * (`neighboursExplain`).
  */
-function ownAbbreviationsExplain(tag: string, vocabulary: ReadonlySet<string>, text: string, hits: number): boolean {
+function ownAbbreviationsExplain(tag: string, otherTag: string, text: string, hits: number): boolean {
   if (!Object.hasOwn(OWN_ABBREVIATIONS, tag)) return false;
+  const vocabulary = REPLY_VOCABULARY.get(otherTag)!;
   const shared = new Set(OWN_ABBREVIATIONS[tag]!.filter((word) => vocabulary.has(word.toLocaleLowerCase("en-US"))));
   const all = plainWords(text);
-  const explained = all.filter((word) => shared.has(word)).length;
   const words = all.filter((word) => !OWN_ABBREVIATIONS[tag]!.includes(word));
-  return explained > 0 && (hits - explained) * WORDS_PER_CHANCE_HIT <= words.length && spelledAsExpectedThroughout(tag, words);
+  const explained = all.filter((word) => shared.has(word)).length;
+  return explained > 0 && (hits - explained) * WORDS_PER_CHANCE_HIT <= words.length && spelledAsExpectedThroughout(tag, words)
+    && (spellingEvidence(tag, words) >= ENOUGH_EVIDENCE[tag]! || neighboursExplain(tag, otherTag, text, hits));
 }
 
 /**
@@ -417,7 +482,7 @@ function latinVerdict(tag: string, text: string): ReplyLanguageVerdict {
     const ownOnly = hits((word) => expected.has(word) && !vocabulary.has(word));
     const otherOnly = hits((word) => vocabulary.has(word) && !expected.has(word));
     if (otherOnly >= MIN_OTHER_HITS && otherOnly >= 3 * ownOnly + 2
-      && !ownAbbreviationsExplain(tag, vocabulary, normalized, otherOnly)) return "OTHER";
+      && !ownAbbreviationsExplain(tag, otherTag, normalized, otherOnly)) return "OTHER";
     strongestOther = Math.max(strongestOther, hits((word) => vocabulary.has(word)));
   }
   return own >= 2 && own >= strongestOther ? "EXPECTED" : "UNSURE";
