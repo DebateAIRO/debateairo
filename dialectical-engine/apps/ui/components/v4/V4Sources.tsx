@@ -3,7 +3,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { cutQuoteAtWordEdge, type WebOtherPage, type WebResearched, type WebSearchStatus, type WebSource } from "@debateai/contract";
 import { I } from "@/components/ui/kit";
-import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { formatDate, formatList, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { quotedPassageLink, sourceItemId } from "@/lib/v4/sourceCodes";
 import type { V4WebNote } from "@/lib/v4/types";
 
@@ -181,13 +181,7 @@ export function V4SourceList(props: Readonly<{ sources: readonly WebSource[] | u
  */
 export function sourcesLine(sources: readonly WebSource[], catalog: MessageCatalog, locale: string): string {
   const sites = [...new Set(sources.map((source) => source.site.trim()).filter((site) => site.length > 0))];
-  let named: string;
-  try {
-    named = new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(sites);
-  } catch {
-    named = sites.join(", ");
-  }
-  return t(catalog, "v4.web.sourcesFrom", { sites: named });
+  return t(catalog, "v4.web.sourcesFrom", { sites: formatList(locale, sites) });
 }
 
 /**
