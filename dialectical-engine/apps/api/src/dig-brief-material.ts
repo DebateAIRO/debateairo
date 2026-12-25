@@ -1,6 +1,6 @@
 import { openTextsOf } from "./dig-admission.js";
 import { publicMaterialOf } from "./public-tree.js";
-import { openPointPathOf, parseEndGamePlace, trustOfPoint, type Answer, type EndGame, type OpenNow, type PublicDebate, type StoryBody, type TrustRulePoint } from "@debateai/contract";
+import { isPublicAddedPathRef, openPointPathOf, parseEndGamePlace, trustOfPoint, type Answer, type EndGame, type OpenNow, type PathId, type PublicDebate, type PublicDebatePage, type StoryBody, type TrustRulePoint } from "@debateai/contract";
 import type { DigBriefBesideItem, DigBriefBesidePath, DigBriefMaterial } from "@debateai/judgement";
 
 /**
@@ -154,6 +154,19 @@ function endGameOpenOf(endGame: EndGame, version: string): NonNullable<DigBriefS
   return { version, points: endGame.open.flatMap((item, index) => (item.dig === undefined ? []
     : [{ index, text: item.text, pathId: item.dig.path_id, line: open.find((line) => item.text.startsWith(sidesOf(line))) ?? null }])) };
 }
+/**
+ * The page's own open points as such a list, by the places its read gives them (`dig_place`): one that lands on a path it adds, or has added,
+ * belongs to none and hangs under the question. Null: the read says no places.
+ */
+export function openListOfPage(debate: Pick<PublicDebatePage, "end_game">): OpenList | null {
+  const endGame = debate.end_game;
+  if (endGame === undefined || "corrected" in endGame) return null;
+  const version = endGame.open.flatMap(({ dig_place: place }) => (place === undefined ? [] : parseEndGamePlace(place)?.version ?? []))[0];
+  return version === undefined ? null : Object.freeze({ version, endGame: { ...endGame, open: endGame.open.map((item) => (item.dig_lands_on === undefined ? item
+    : { ...item, dig: { ref: null, path_id: isPublicAddedPathRef(item.dig_lands_on) ? null : item.dig_lands_on as PathId } })) } });
+}
+/** An end game whose open points a place counts, and which version of the answer it is. */
+export type OpenList = Readonly<{ endGame: EndGame; version: string }>;
 /** A line still open as the answer's list writes it: its words, and its other side in brackets (its reason follows). */
 const sidesOf = (line: Readonly<{ text: string; other: string }>): string => `${line.text} (${line.other})`;
 /**
@@ -229,11 +242,11 @@ export async function ownBriefSourceOf(reads: Readonly<{ readRunOneCompanyShown?
 
 /**
  * A public page, as anyone may read it: its paths at their newest text (contributions included), and what each dig changed in them.
- * Under a contribution (`digRef`), the dig's own paths and its own line stand for the main answer there. `own`: the owner's own answer in force,
- * for a dig on an open point from their own page of it: its place counts the owner's list, which can be longer, so the points keep that list's
- * numbers, and only those whose very words the page shows as open are there. Absent (a visitor): no place of the owner's list names a point.
+ * Under a contribution (`digRef`), the dig's own paths and its own line stand for the main answer there. `list`: whose open
+ * points a place counts. The page's own when absent (a dig from the public page, anybody's); the owner's answer in force for a dig from their own
+ * page of it, whose list can be longer, so the points keep that list's numbers, and only those whose very words the page shows as open are there.
  */
-export function briefSourceOfPublic(debate: PublicDebate, digRef: string | null, now: Date, own: Readonly<{ endGame: EndGame; version: string }> | null = null): DigBriefSource | null {
+export function briefSourceOfPublic(debate: PublicDebate, digRef: string | null, now: Date, list: OpenList | null = openListOfPage(debate)): DigBriefSource | null {
   const material = publicMaterialOf(debate, { now });
   const nodes = (debate.answer.nodes ?? []) as readonly NodeLike[];
   const changedOf = (ref: string): readonly string[] => material.digs.filter((dig) => dig.position_ref === ref).at(-1)?.what_changed ?? [];
@@ -263,7 +276,7 @@ export function briefSourceOfPublic(debate: PublicDebate, digRef: string | null,
     leftOut: [],
     loosePoints: looseOf(nodes, paths, oneCompany),
     openPoints: openPointsOf(debate.open_now),
-    ...(own === null ? {} : { endGameOpen: { version: own.version, points: endGameOpenOf(own.endGame, own.version).points.filter((point) => shown.has(point.text)) } })
+    ...(list === null ? {} : { endGameOpen: { version: list.version, points: endGameOpenOf(list.endGame, list.version).points.filter((point) => shown.has(point.text)) } })
   });
 }
 
@@ -273,7 +286,7 @@ export function briefSourceOfPublic(debate: PublicDebate, digRef: string | null,
  * the dig is on, brings its question and nothing else of the own answer.
  */
 export function briefSourceOfOwnersPublicDig(debate: PublicDebate, digRef: string | null, leftOut: Readonly<{ id: string; question: string }> | null,
-  now: Date, own: Readonly<{ endGame: EndGame; version: string }> | null = null): DigBriefSource | null {
+  now: Date, own: OpenList | null = null): DigBriefSource | null {
   const source = briefSourceOfPublic(debate, digRef, now, own);
   return source === null || leftOut === null ? source : Object.freeze({ ...source, leftOut: [Object.freeze({ id: leftOut.id, question: oneLine(leftOut.question) })] });
 }

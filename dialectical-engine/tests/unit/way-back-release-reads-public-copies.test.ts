@@ -11,7 +11,7 @@ import { mergedPublicDebate, pathCopyOf, publicAnswerCopyOf, publicReportCopyOf,
 import { buildPublicDebateBody } from "../../apps/api/src/publications.js";
 import { fittedReportContent, type InvestigationReportContent } from "../../apps/runner/src/investigation-close.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
-import { PUBLIC_SETTLED, endGameAnswer, publicEndGame } from "../support/public-end-game-fixture.js";
+import { PUBLIC_SETTLED, endGameAnswer, pageEndGame, publicEndGame } from "../support/public-end-game-fixture.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 
 /*
@@ -420,6 +420,14 @@ describe(`the release that must stay a way back (${WAY_BACK_RELEASE}) reads ever
     const read = wayBackSnapshot(stored);
     expect(issuesOf(read)).toEqual([]);
     expect(read.data!.answer.summary_segments[0]!.text).toContain("Butter: 180 g");
+  });
+
+  // Task 31f: where a reader's dig on an open point starts is said by the page's read alone. The answer a copy is made from has no member for it.
+  it("a page's own places to dig its open points from are in no stored copy: an answer that says them is refused, so none can be made from it", async () => {
+    const stored = await storedSnapshot(publicEndGame());
+    const placed = pageEndGame({ open: publicEndGame().open.map((item, at) => ({ ...item, dig_place: `eg:first:${String(at)}`, dig_lands_on: "b1" as const })) });
+    await expect(storedSnapshot(placed)).rejects.toThrow(/dig_place.*dig_lands_on/u);
+    expect(JSON.stringify(stored)).not.toMatch(/dig_place|dig_lands_on/u);
   });
 
   it("a main-answer version's copy whose sealed text carries more than its words keeps the words alone, and the members it picks parse", () => {

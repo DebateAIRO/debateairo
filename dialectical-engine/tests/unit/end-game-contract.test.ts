@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AnswerBranchSchema, AnswerSchema, AskParentSchema, CorrectedEndGameSchema, DIG_CHECK_POINTER, DIG_OPEN_POINT_GONE, DigLinkPlaceSchema, DigOpenPointGoneSchema, contractInventory,
-  END_GAME_LIMITS, EndGameSchema, InvestigationReportVersionSchema, NOTEBOOK_LEFTOVER_ORDER, NOTEBOOK_LIMITS, NotebookSchema, OwnerPublicChangesSchema,
+  END_GAME_LIMITS, EndGameSchema, PageEndGameSchema, PublicDebatePageSchema, InvestigationReportVersionSchema, NOTEBOOK_LEFTOVER_ORDER, NOTEBOOK_LIMITS, NotebookSchema, OwnerPublicChangesSchema,
   PUBLIC_DIG_TEXT_POINTER, PublicBranchesSchema, PublicDebateSchema, PublicReportVersionSchema, endGamePlaceOf, endGamePlainFits, endGamePlainTexts, parseEndGamePlace,
   publicBranchesOf, settledItemsOf, type CorrectedEndGame, type EndGame, type EndGameLine, type Notebook, type NotebookEntry
 } from "../../packages/contract/src/index.js";
@@ -315,6 +315,26 @@ describe("stage 2: what an end game may say beside its texts", () => {
   it("none of the three is ever plain text, and a corrected end game takes none", () => {
     expect(endGamePlainTexts(marked)).toEqual(endGamePlainTexts(game));
     for (const more of [{ shortened: true }, { open: marked.open }, { parts: marked.parts }]) expect(refused(CorrectedEndGameSchema, { ...correctedGame, ...more })).toBe(true);
+  });
+
+  // Stage 2, Task 31f: where a reader of a public page digs an open point from, and which path that dig lands on.
+  it("a public page's open point may say where a dig starts and which path it lands on: two names of places, held to their forms, so neither can carry a text; never plain text", () => {
+    const placed = (more: unknown) => ({ ...game, open: [{ ...game.open[0]!, ...(more as object) }] });
+    const HEX = "0123456789abcdef0123456789abcdef";
+    for (const more of [{ dig_place: "eg:first:0", dig_lands_on: "b1" }, { dig_place: `eg:${UPDATE_ID}:12`, dig_lands_on: `added:op:${HEX}` }]) {
+      expect(PageEndGameSchema.parse(placed(more))).toEqual(placed(more));
+      expect(endGamePlainTexts(PageEndGameSchema.parse(placed(more)))).toEqual(endGamePlainTexts(game));
+      expect(refused(CorrectedEndGameSchema, { ...correctedGame, ...more })).toBe(true);
+      // The page's read alone: the form everything stored has refuses either.
+      for (const one of Object.entries(more)) expect(refused(EndGameSchema, placed(Object.fromEntries([one]))), one[0]).toBe(true);
+      expect([refused(PublicDebatePageSchema.shape.end_game, placed(more)), refused(PublicDebateSchema.shape.end_game, placed(more))]).toEqual([false, true]);
+    }
+    // The two shapes of a public debate, the one that is stored and the one its page reads, differ in nothing else.
+    expect(Object.keys(PublicDebatePageSchema.shape)).toEqual(Object.keys(PublicDebateSchema.shape));
+    for (const place of ["", "eg:first", "eg:first:01", "eg:first:0\n", "eg:other:0", "w", "path:b1", `op:${HEX}`, "the butter"]) expect(refused(PageEndGameSchema, placed({ dig_place: place })), JSON.stringify(place)).toBe(true);
+    for (const path of ["", "b0", "b9", "b1\n", "path:b1", `op:${HEX}`, "added:w", "added:o:1", `added:op:${HEX.slice(1)}`, `added:op:${HEX}\n`, `added:op:${HEX.toUpperCase()}`, "the butter"]) {
+      expect(refused(PageEndGameSchema, placed({ dig_lands_on: path })), JSON.stringify(path)).toBe(true);
+    }
   });
 
   // The rendering is frozen (Ruling 92): what stage 1 stored is served with its structure only while these stay equal.

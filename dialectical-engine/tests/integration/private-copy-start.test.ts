@@ -10,14 +10,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PublicDebateSchema, PublicMaterialSchema, type AskRequest, type PublicDebate } from "@debateai/contract";
+import { PublicDebateSchema, PublicMaterialSchema, endGamePlainTexts, publicAddedPathRefOf, publicAdvicePieceOf, type AskRequest, type EndGame, type PageEndGame, type PublicDebate } from "@debateai/contract";
 import { ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek } from "../../packages/crypto/src/index.js";
 import {
   PostgresDigModelRepository, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository,
   PostgresPublicTreeRunnerRepository, PostgresPublicationRepository, configureContentEncryption, contentCipherFor, createPool, crossAccountPool, decryptContentForRun,
   encryptAttestedContentForRun, migrate, withRunContentLease, type Pool
 } from "@debateai/db";
-import { PostgresOwnPageReader } from "@debateai/serve";
+import { PostgresOwnPageReader, publicOpenPointPlaceOf } from "@debateai/serve";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, type PlanId } from "@debateai/register";
 import { PostgresHeldCopyRunnerRepository } from "../../packages/db/src/held-copy.js";
 import { buildApi, type ApiOptions } from "../../apps/api/src/index.js";
@@ -28,6 +28,7 @@ import { joinPrivateCopyAtStart, privateCopyPortsOf } from "../../apps/api/src/p
 import { TEST_APP_ORIGIN, persistLiveSession, testHttpIdentity, testSessionApplication, testSessionHeaders, type TestHttpIdentity } from "../support/httpSession.js";
 import { inAccountRequest, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
+import { publicEndGame } from "../support/public-end-game-fixture.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
@@ -73,26 +74,45 @@ async function seeded(statements: ReadonlyArray<readonly [string, readonly unkno
   } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
 }
 
-/** A finished debate of `author`'s with two paths (b1, c2), and `objections` under its main question, published as the transition publishes it. */
-async function publishedDebate(author: Person, objections: readonly string[] = []): Promise<Debate> {
+/**
+ * A finished debate of `author`'s with two paths (b1, c2), and `objections` under its main question, published as the transition publishes it. `game`:
+ * its answer is the thing the person asked for, beside the page's first copy as the publish writes it (0281).
+ */
+async function publishedDebate(author: Person, objections: readonly string[] = [], game?: EndGame): Promise<Debate> {
   const root = await createEncryptedStoryRun(database.pool, author.owner, QUESTION);
   await persistTerminalRun({ pool: database.pool, runId: root, fixtureKey: randomUUID(), factBundle: FACTS });
   const ref = randomUUID();
   const at = new Date();
   const snapshot = PublicDebateSchema.parse({ public_ref: ref, author_pseudonym: `name-${author.owner.userId.slice(0, 8)}`, published_at: at.toISOString(), question: QUESTION,
-    answer: { terminal: "COMPONENTS_ONLY", verdict: null, verdict_available: false, confidence_band: null, summary_segments: [{ text: "The first answer." }], badges: [],
+    answer: { terminal: "COMPONENTS_ONLY", verdict: null, verdict_available: false, confidence_band: null, summary_segments: (game === undefined ? ["The first answer."] : endGamePlainTexts(game)).map((text) => ({ text })), badges: [],
       residual_objections: [...objections], reversal_point: "none", as_of: at.toISOString(), nodes: [], edges: [], tree_included: false },
     story_short: { headline: "Headline.", summary: "Summary.", confidence: "Fairly sure.", reviewer_note: null, change: { text: "What would change it.", node_refs: [] },
       paths: [{ position_ref: "b1", fate: "HELD_UP", line: PUBLIC_LINE, node_refs: [] }, { position_ref: "c2", fate: "FELL", line: "Ridership would not fill it.", node_refs: [] }] } });
   const prepared = await publicationCipher.create(ref, root);
   const content = prepared.encrypt(snapshot);
+  const pieces = game === undefined ? null : [prepared.encrypt({ v: 1, end_game: game, settled: {}, notebook: { v: 1, entries: [], rests_on: [], written: null } }),
+    prepared.encrypt(publicAdvicePieceOf(false))] as const;
   prepared.close();
   await seeded([
     ["INSERT INTO core.publication_ref_tombstone (ref,ref_kind,created_at) VALUES ($1,'publication_ref',now())", [ref]],
     ["INSERT INTO serve.publication_snapshot (publication_ref,run_id,format_version,content_ciphertext,created_at) VALUES ($1,$2,1,$3::jsonb,$4)", [ref, root, JSON.stringify(content), at]],
     [`INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
       VALUES ($1,$2,$3,'PUBLISHED',$4,2,'PUBLIC_INDEXED_V1',now(),ledger.allocate_sequence())`, [randomUUID(), root, ref, randomUUID()]]]);
+  if (pieces !== null) expect(await new PostgresPublicPageRepository(logins!.apiPools().system).recordResult(ref, author.owner.ownerRef, ...pieces)).toBe("RECORDED");
   return { root, ref };
+}
+
+/** The page's answer written again since, by the dig that changed `position`: a version of its own, with no structure beside it. */
+async function laterAnswer(debate: Debate, position: string): Promise<void> {
+  const { rows: [dig] } = await database.pool.query<{ run: string; seq: number }>(`SELECT dig_run_id AS run, (SELECT count(*)::int + 1 FROM identity.public_debate_update WHERE publication_ref=$1) AS seq
+    FROM identity.public_debate_update WHERE publication_ref=$1 AND position_ref=$2`, [debate.ref, position]);
+  const prepared = await publicationCipher.open(debate.ref, debate.root);
+  const content = prepared.encrypt({ v: 1, segments: ["A later answer of the page."], written_at: new Date().toISOString() });
+  prepared.close();
+  const row = randomUUID();
+  await seeded([[`INSERT INTO identity.public_debate_update (publication_ref,update_seq,update_id,kind,position_ref,dig_run_id,content_ciphertext)
+      VALUES ($1,$2,$3,'MAIN_ANSWER',NULL,$4,$5::jsonb)`, [debate.ref, dig!.seq, row, dig!.run, JSON.stringify(content)]],
+    ["INSERT INTO identity.public_update_ref (update_id,public_ref) VALUES ($1,$2)", [row, randomUUID()]]]);
 }
 
 /** Someone's dig on the page at `position`, allowed and copied onto it under the publication's key, as the page's sweep copies one. */
@@ -133,6 +153,7 @@ const publications = () => {
     readUpdates: (ref) => new PostgresPublicDebateRunnerRepository(request).readPageUpdates(ref),
     readReports: (ref) => new PostgresPublicPageRepository(request).readReports(ref),
     readReportOutcomes: (ref) => new PostgresPublicPageRepository(request).readReportOutcomes(ref),
+    readResult: (ref) => new PostgresPublicPageRepository(request).readResult(ref),
     readOverlay: (ref) => new PostgresPublicReviewRepository(request).readOverlay(ref),
     isHeld: (ref) => new PostgresPublicReviewRepository(request).isHeld(ref)
   });
@@ -345,6 +366,68 @@ describe("Start keeps a dig on the person's private copy of a public debate", ()
     expect(await store().readDig(under)).toMatchObject({ parent_kind: "HELD", parent_run_id: first, position_ref: "x1", dig_level: 2, dig_order: 2 });
     expect(await count("identity.public_contribution", "dig_run_id=$1", [under])).toBe(0);
     await http.close();
+  }, 300_000);
+});
+
+describe("an open point of the copy's own answer (Task 31g)", () => {
+  const [NO_PATH, ON_PATH] = ["Whether the storms close it is still argued.", "Nobody checked the winter fares."] as const;
+  const GAME = publicEndGame({ open: [{ text: NO_PATH, mark: "STILL_OPEN", would_change: null }, { text: ON_PATH, mark: "NOT_CHECKED", would_change: null, dig: { ref: null, path_id: "b1" } }] });
+  const POINT_REF = publicAddedPathRefOf(publicOpenPointPlaceOf(NO_PATH))!;
+  const from = (debate: Debate, place: string, keepPrivate = true) => ({ public_parent: { public_ref: debate.ref, places: [place], mode: "quick" as const, ...(keepPrivate ? { keep_private: true } : {}) } });
+  const copyRead = (http: ReturnType<typeof site>["http"], who: Person, debate: Debate, query = "?reads_points=1") =>
+    http.inject({ method: "GET", url: `/v1/account/private-copies/${debate.ref}/debate${query}`, headers: testSessionHeaders(who.identity) });
+
+  it("the page's answer changed since: the copy's page still names its own points, each is dug on the copy by that place, and nothing of it reaches the public tree", async () => {
+    const [ana, bo, cy] = [await person(), await person("PLUS"), await person()];
+    const debate = await publishedDebate(ana, [], GAME);
+    const { http, ask, submitted } = site(bo, { runs: [] });
+    // The box on the public page, from the page's own list: the database takes the place the server made, and the copy is made now.
+    const first = await ask(from(debate, "eg:first:0"));
+    expect(first.statusCode, first.body).toBe(202);
+    expect(await store().readDig(submitted[0]!)).toMatchObject({ dig_order: 1, position_ref: POINT_REF });
+    await pageChange(cy, debate, "c2", "Someone's later change to c2.");
+    await laterAnswer(debate, "c2");
+    const before = JSON.stringify(await page(debate.ref));
+    expect(before).toContain("A later answer of the page.");
+    expect(before).not.toContain("dig_place");
+    const shown = (await copyRead(http, bo, debate)).json() as { debate: PublicDebate };
+    expect((shown.debate.end_game as PageEndGame).open.map((item) => [item.text, item.dig_place, item.dig_lands_on])).toEqual([[NO_PATH, "eg:first:0", POINT_REF], [ON_PATH, "eg:first:1", "b1"]]);
+    expect((await copyRead(http, bo, debate, "")).body).not.toMatch(/dig_place|dig_lands_on/u);
+    // Each of its points, by the copy's list alone; and the first once more, as a card sent again is taken too.
+    for (const [place, ref] of [["eg:first:0", POINT_REF], ["eg:first:1", "b1"], ["eg:first:0", POINT_REF]] as const) {
+      const answer = await ask(from(debate, place));
+      expect(answer.statusCode, answer.body).toBe(202);
+      const run = submitted.at(-1)!;
+      expect(await store().readDig(run)).toMatchObject({ position_ref: ref, parent_kind: "PUBLIC", parent_run_id: debate.root, dig_level: 1 });
+      const material = await copyMaterial(run);
+      expect(ref === "b1" ? material!.open_point : material!.card).toEqual(ref === "b1" ? { text: ON_PATH, path_id: "b1" } : { place: publicOpenPointPlaceOf(NO_PATH), text: NO_PATH });
+      expect((await database.pool.query("SELECT nothing_typed FROM identity.dig_pick_set WHERE run_id=$1", [run])).rows).toEqual([{ nothing_typed: false }]);
+      expect(await count("identity.public_contribution", "dig_run_id=$1", [run])).toBe(0);
+      expect(await count("identity.public_material", "run_id=$1", [run])).toBe(0);
+    }
+    expect(submitted).toHaveLength(4);
+    expect(await count("identity.public_card_hold", "publication_ref=$1", [debate.ref])).toBe(0);
+    expect(JSON.stringify(await page(debate.ref))).toBe(before);
+    await http.close();
+  }, 300_000);
+
+  it("without the box, from anybody else, on Free, or gone: refused with its own code; a point the public debate has dug since the copy was made too; nothing is made", async () => {
+    const [ana, bo, cy, free] = [await person(), await person("PLUS"), await person("PLUS"), await person("FREE")];
+    const debate = await publishedDebate(ana, [], GAME);
+    const { http, ask, submitted } = site(bo, { runs: [] });
+    expect((await ask(onPage(debate, "c2", true))).statusCode).toBe(202);
+    await pageChange(cy, debate, POINT_REF, "The public debate's own path for that point.");
+    await laterAnswer(debate, POINT_REF);
+    const [others, frees] = [site(cy, { runs: [] }), site(free, { runs: [] })];
+    for (const [send, place, box, said] of [[ask, "eg:first:1", false, [400, "DIG_OPEN_POINT_GONE"]], [ask, "eg:first:9", true, [400, "DIG_OPEN_POINT_GONE"]],
+      [others.ask, "eg:first:1", true, [400, "DIG_OPEN_POINT_GONE"]], [frees.ask, "eg:first:1", true, [403, "KEEP_PRIVATE_NEEDS_PAID_PLAN"]],
+      [ask, "eg:first:0", true, [409, "KEEP_PRIVATE_PLACE_NEWER"]]] as const) {
+      const refused = await send(from(debate, place, box));
+      expect([refused.statusCode, (refused.json() as { error: string }).error], `${place} ${String(box)}`).toEqual(said);
+    }
+    expect([submitted.length, others.submitted, frees.submitted]).toEqual([1, [], []]);
+    expect(await count("held_copy.copy", "publication_ref=$1", [debate.ref])).toBe(1);
+    for (const one of [http, others.http, frees.http]) await one.close();
   }, 300_000);
 });
 

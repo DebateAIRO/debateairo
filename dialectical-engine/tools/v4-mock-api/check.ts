@@ -989,6 +989,19 @@ await step("a dig from an open point of the answer: on its path, its brief, and 
   must(refused === "DIG_OPEN_POINT_GONE", `a point that is gone is refused (got ${refused})`);
   return "eg:first:0 on path b1, then DIG_OPEN_POINT_GONE";
 }, (value: string) => value);
+await step("a dig from an open point of a public page: by the place the page gives it, one at a time, and refused once it is gone", async () => {
+  const page = await client.readPublicDebate(PUBLIC.debate);
+  const point: Loose = (page.end_game as Loose).open.find((item: Loose) => item.dig_place !== undefined);
+  must(typeof point?.dig_place === "string" && String(point.dig_lands_on).startsWith("added:op:"), "the page says where a dig starts and which path it adds");
+  const press = (place: string) => client.submitAsk(publicAsk({ public_ref: PUBLIC.debate, places: [place], mode: "quick" }));
+  const codeOf = async (place: string): Promise<string> => press(place).then(() => "STARTED", (failure: unknown) => (failure as { serverCode?: string }).serverCode ?? String(failure));
+  must((await client.digBrief({ public_ref: PUBLIC.debate, place: point.dig_place })).source === "AI", "its brief");
+  await press(point.dig_place);
+  const said = [await codeOf(point.dig_place), await codeOf("eg:first:99")];
+  must(JSON.stringify(said) === JSON.stringify(["PUBLIC_DIG_CARD_DIGGING", "DIG_OPEN_POINT_GONE"]), `the second press and a point that is gone (got ${said.join(", ")})`);
+  must(((await client.readPublicDebate(PUBLIC.debate)) as Loose).held_cards.includes(String(point.dig_lands_on).slice("added:".length)), "the page says the point is taken");
+  return `${String(point.dig_place)}, then ${said.join(", ")}`;
+}, (value: string) => value);
 await step("the debate whose answer could not be written keeps its paths", async () => {
   const run: Loose = await client.readRun(END_GAME_FAILED.runRef);
   const paths: Loose = mapModel.v4FailedWritingPaths(run);

@@ -7,8 +7,8 @@ import { PublicDebateSchema, PublicMaterialSchema, publicNotebookOf, type DigPic
 import type { PublicCardTaken } from "@debateai/db";
 import { publicOpenPointPlaceOf } from "@debateai/serve";
 import type { OpenPoint } from "../../apps/api/src/dig-admission.js";
-import { admitPublicDig, publicMaterialOf } from "../../apps/api/src/public-tree.js";
-import { publicEndGame } from "../support/public-end-game-fixture.js";
+import { admitPublicDig, publicMaterialOf, publicOpenPointAt } from "../../apps/api/src/public-tree.js";
+import { pageEndGame, publicEndGame } from "../support/public-end-game-fixture.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
 const seeded = PublicDebateSchema.parse(seedPublicDebates()[0]);
@@ -244,6 +244,69 @@ describe("a dig on an open point of the owner's own answer, which the page shows
     for (const parent of [parentAt([PLACE, `path:${path}`]), parentAt(["w", PLACE]), parentAt([PLACE], [view(PLACE)]), parentAt([`path:${path}`], [view(PLACE)])]) {
       expect(await admit({ reader: owns(SHOWN), parent })).toEqual({ kind: "MALFORMED", reason: "PICKS_NOT_ON_ONE_PATH" });
     }
+  });
+});
+
+describe("anybody's dig on an open point of the page itself, by its place in the page's own list (stage 2, Task 31f)", () => {
+  const path = PAGE.story_short!.paths[0]!.position_ref;
+  const [ON_PATH, CONFLICT, SETTLED, ELSEWHERE, TOO_LONG] = ["Nobody checked the salt.", "The two paths disagree on the rise: 12 or 18 hours.", "Candied peel goes in last.", "On a path the page has no more.", "x".repeat(40_001)];
+  const CONFLICT_PLACE = publicOpenPointPlaceOf(CONFLICT);
+  const LATER = "c6000000-0000-4000-8000-000000000001";
+  const item = (text: string, more: object = {}) => ({ text, mark: "STILL_OPEN" as const, would_change: null, ...more });
+  /** The page as its read gives it to a reader. The fixture's paths have no `b<n>` names, so its first one is named so here. */
+  const named = { ...PAGE, story_short: { ...PAGE.story_short!, paths: PAGE.story_short!.paths.map((one, at) => (at === 0 ? { ...one, position_ref: "b1" } : one)) } } as PublicDebate;
+  const page = (version = "first") => ({ ...named, end_game: pageEndGame({ open: [item(ON_PATH, { dig_place: `eg:${version}:0`, dig_lands_on: "b1" }),
+    item(CONFLICT, { dig_place: `eg:${version}:1`, dig_lands_on: `added:${CONFLICT_PLACE}` }), { ...item(SETTLED), mark: "SETTLED_LEFT_OUT" }, item(ELSEWHERE),
+    item(TOO_LONG, { dig_place: `eg:${version}:4`, dig_lands_on: "b1" })] }) }) as PublicDebate;
+  const admit = (parent: PublicDigParent, on: PublicDebate = page(), input: Parameters<typeof portsOf>[1] = {}, free = true) => {
+    const { ports, asked } = portsOf(on, input);
+    return admitPublicDig({ parent, free }, { ...ports, pageOpenPoints: true }).then((admission) => ({ admission, asked }));
+  };
+  const GONE = { kind: "MALFORMED", reason: "OPEN_POINT_GONE" };
+
+  it("publicOpenPointAt: the item of the version the page shows, in the page's words, on the path it lands on; nothing else is one", () => {
+    expect(publicOpenPointAt(page(), { version: "first", index: 0 })).toEqual({ version: "first", ref: null, pathId: "b1", text: ON_PATH });
+    expect(publicOpenPointAt(page(), { version: "first", index: 1 })).toEqual({ version: "first", ref: null, pathId: null, text: CONFLICT });
+    for (const place of [{ version: "first", index: 2 }, { version: "first", index: 3 }, { version: "first", index: 99 }, { version: LATER, index: 0 }]) expect(publicOpenPointAt(page(), place), JSON.stringify(place)).toBeNull();
+    expect(publicOpenPointAt(page(LATER), { version: LATER, index: 0 })?.text).toBe(ON_PATH);
+    for (const other of [PAGE, { ...PAGE, end_game: publicEndGame() }, { ...PAGE, end_game: { harm: false, corrected: { answer: [ON_PATH], details: [] } } }] as PublicDebate[]) {
+      expect(publicOpenPointAt(other, { version: "first", index: 0 })).toBeNull();
+    }
+  });
+
+  it("a point of a path lands on it, with the page's words for the dig's copy; one of no path is a card of its own, named by its words", async () => {
+    const onPath = await admit(parentAt(["eg:first:0"]));
+    expect(onPath.admission).toMatchObject({ kind: "ADMIT", positionRef: "b1", parentRunId: ROOT, places: ["eg:first:0"], picks: [], openPoint: { text: ON_PATH, path_id: "b1" } });
+    expect(onPath.admission).not.toHaveProperty("card");
+    expect(onPath.asked).toEqual([]);
+    const conflict = await admit(parentAt(["eg:first:1"]));
+    expect(conflict.admission).toMatchObject({ kind: "ADMIT", positionRef: `added:${CONFLICT_PLACE}`, card: { place: CONFLICT_PLACE, text: CONFLICT } });
+    expect(conflict.asked).toEqual([PAGE.public_ref]);
+  });
+
+  it("somebody is digging it, or dug it; its path is on the page: the dig lands there and asks nothing of the cards", async () => {
+    for (const state of ["DIGGING", "DUG"] as const) expect((await admit(parentAt(["eg:first:1"]), page(), { states: { [`added:${CONFLICT_PLACE}`]: state } })).admission).toEqual({ kind: "CARD_TAKEN", state });
+    const added = { ...seeded.contributions![0]!, position_ref: `added:${CONFLICT_PLACE}`, added_path: true as const, own_rewrite: true, on_ref: null };
+    const there = await admit(parentAt(["eg:first:1"]), { ...page(), contributions: [added] });
+    expect(there.admission).toMatchObject({ kind: "ADMIT", positionRef: `added:${CONFLICT_PLACE}` });
+    expect(there.admission).not.toHaveProperty("card");
+    expect(there.asked).toEqual([]);
+  });
+
+  it("gone: another version, no such item, one settled, one that says no place, a place of another form, words no copy can hold, a path the page has no more, and under a dig", async () => {
+    for (const place of [`eg:${LATER}:0`, "eg:first:99", "eg:first:2", "eg:first:3", "eg:first:01", "eg:first:4"]) expect((await admit(parentAt([place]))).admission, place).toEqual(GONE);
+    expect((await admit(parentAt(["eg:first:0"]), { ...page(), story_short: PAGE.story_short! })).admission).toEqual(GONE);
+    expect((await admit(parentAt(["eg:first:0"], [], { dig_ref: seeded.contributions![0]!.update_ref! }))).admission).toEqual(GONE);
+  });
+
+  it("comes alone; and the two lists are never mixed: without this word the page's own places are gone, and with it the owner's list is not asked", async () => {
+    for (const parent of [parentAt(["eg:first:0", "w"]), parentAt(["w", "eg:first:1"]), parentAt(["eg:first:1"], [view("eg:first:1")])]) {
+      expect((await admit(parent)).admission).toEqual({ kind: "MALFORMED", reason: "PICKS_NOT_ON_ONE_PATH" });
+    }
+    expect(await admitPublicDig({ parent: parentAt(["eg:first:0"]), free: true }, portsOf(page()).ports)).toEqual(GONE);
+    const owners = async (): Promise<OpenPoint> => { throw new Error("the owner's list is not asked"); };
+    expect(await admitPublicDig({ parent: parentAt(["eg:first:0"]), free: true }, { ...portsOf(page()).ports, pageOpenPoints: true, readOwnOpenPoint: owners })).toMatchObject({ kind: "ADMIT", positionRef: "b1" });
+    expect(path).not.toBe("b1");
   });
 });
 

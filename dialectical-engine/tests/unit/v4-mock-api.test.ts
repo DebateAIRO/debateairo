@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { publicOpenPointPlaceOf } from "@debateai/serve";
+import { admitPublicDig, withoutOpenPlaces } from "../../apps/api/src/public-tree.js";
 import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
 import {
   AnswerDigSchema, AnswerPathRewritesSchema, AnswerSchema, AnswerWebSchema, AskParentSchema, AskRoomResponseSchema, AskRequestSchema,
   AnswerIndexSchema, AskRoomQuerySchema, BillingUsageResponseSchema, cutQuoteAtWordEdge, DebateInvestigationSchema, DIG_LEVEL_MAX, EndGameSchema, DigSuggestionSchema,
-  InvestigationReportsSchema, MonthPauseSchema, NodeSchema, PathRewriteSchema, RunProjectionSchema, UsageBorrowSchema, WebOtherPageSchema, WebPathSchema,
-  WebSourceSchema
+  InvestigationReportsSchema, MonthPauseSchema, NodeSchema, PathRewriteSchema, PublicDebatePageSchema, PublicDebateSchema, RunProjectionSchema, UsageBorrowSchema, WebOtherPageSchema, WebPathSchema,
+  WebSourceSchema, type PageEndGame
 } from "../../packages/contract/src/index.js";
 import {
   askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerOf, endGameFailedRunOf, endGameSceneInvestigation, openPointOfAnswer, SEED_NODE_IDS
@@ -1231,6 +1233,42 @@ describe("V4 mock API: the debates whose answer is the thing asked for (the end 
     expect(openPointOfAnswer(dug, `eg:${dug.end_game_version!}:0`)).toMatchObject({ path_id: "b2" });
     expect(dug.main_answer!.current!.dug_by).toBe("OWNER");
     expect(dug.end_game!.parts.flatMap((part) => part.lines).filter((line) => line.changed === true)).toHaveLength(1);
+  });
+
+  it("a public page says where a dig on each open point starts, and the press is answered as the API answers it: alone, one at a time, gone when the page moved on (Task 31f)", async () => {
+    const { publicPageWithPlaces, publicPointAnswer } = await import("../../tools/v4-mock-api/end-game-seed.js");
+    const { PUBLIC_REF_OPEN_POINT, seedOpenPointPage, seedPublicDebates } = await import("../../tools/v4-mock-api/public-seed.js");
+    const seeded = seedPublicDebates().find((page) => page.end_game !== undefined)!;
+    const page = PublicDebatePageSchema.parse(publicPageWithPlaces(seeded));
+    const open = (page.end_game as PageEndGame).open;
+    expect(open.map((item) => item.dig_place)).toEqual(open.map((item, at) => (item.mark === "SETTLED_LEFT_OUT" ? undefined : `eg:first:${String(at)}`)));
+    expect(withoutOpenPlaces(page)).toEqual(PublicDebateSchema.parse(seeded));
+    // The same press through the API's own admission, over the very same page: the same answer.
+    const real = (places: readonly string[], more: object, taken: readonly string[] = []) => admitPublicDig({ parent: { public_ref: page.public_ref, places, mode: "quick", ...more } as never, free: true }, {
+      readPublicDebate: async () => page, pageOpenPoints: true, tree: { readDigParent: async () => ({ parent_run_id: "00000000-0000-4000-8000-000000000001", level: 1 }),
+        readCards: async () => ({ taken: new Map(taken.map((card) => [`added:${card}`, "DIGGING"])), arriving: new Set(), joined: new Map() }) } as never });
+    const at = open.findIndex((item) => item.dig_place !== undefined);
+    const card = publicOpenPointPlaceOf(open[at]!.text);
+    const place = `eg:first:${String(at)}`;
+    expect(publicPointAnswer(seeded, { places: [place] }, [])).toEqual({ card });
+    expect(await real([place], {})).toMatchObject({ kind: "ADMIT", card: { place: card } });
+    expect([publicPointAnswer(seeded, { places: [place] }, [card]), await real([place], {}, [card])]).toEqual([{ status: 409, error: "PUBLIC_DIG_CARD_DIGGING" }, { kind: "CARD_TAKEN", state: "DIGGING" }]);
+    for (const [places, more, error, reason] of [[["eg:first:99"], {}, "DIG_OPEN_POINT_GONE", "OPEN_POINT_GONE"], [[place], { dig_ref: "f4100000-0000-4000-8000-000000000009" }, "DIG_OPEN_POINT_GONE", "OPEN_POINT_GONE"],
+      [[place, "w"], {}, "DIG_PICKS_ONE_PATH", "PICKS_NOT_ON_ONE_PATH"], [[place], { picks: [{ kind: "OWN_VIEW", suggestion_id: null, place, text: "Mine." }] }, "DIG_PICKS_ONE_PATH", "PICKS_NOT_ON_ONE_PATH"]] as const) {
+      expect(publicPointAnswer(seeded, { places, ...more } as Parameters<typeof publicPointAnswer>[1], []), error).toEqual({ status: 400, error });
+      expect(await real(places, more), error).toEqual({ kind: "MALFORMED", reason });
+    }
+    expect(publicPointAnswer(seeded, { places: ["w"] }, [])).toBeUndefined();
+    // Once a dig wrote the answer again, the places name that version, and the first one's name nothing.
+    const later = PublicDebatePageSchema.parse(publicPageWithPlaces(seedOpenPointPage()));
+    expect(later.public_ref).toBe(PUBLIC_REF_OPEN_POINT);
+    const [moved] = (later.end_game as PageEndGame).open;
+    expect(moved!.dig_place).toMatch(/^eg:[0-9a-f-]{36}:0$/u);
+    expect([publicPointAnswer(seedOpenPointPage(), { places: ["eg:first:0"] }, []), publicPointAnswer(seedOpenPointPage(), { places: [moved!.dig_place!] }, [])])
+      .toEqual([{ status: 400, error: "DIG_OPEN_POINT_GONE" }, { card: publicOpenPointPlaceOf(moved!.text) }]);
+    // A page staff corrected shows no single point.
+    const corrected = { ...seeded, end_game: { harm: false, corrected: { answer: ["A line"], details: [] } } };
+    expect([publicPageWithPlaces(corrected), publicPointAnswer(corrected, { places: [place] }, [])]).toEqual([corrected, { status: 400, error: "DIG_OPEN_POINT_GONE" }]);
   });
 
   it("the recipe and the Hebrew loaf are served a finished report whose version carries the thing asked for; the other two have none", () => {

@@ -4279,7 +4279,14 @@ describe('the end game in the guide: the way back, what people and the team see'
           'For a dig into a debate without such an answer that is about one percent too much, so on an almost empty day a new debate, or that dig itself while it waits, may wait longer.',
           'Second: a dig started without picking anything is known by its one path. A first debate that makes its own single path would be counted as such a dig. At today\'s widths (3, 5 and 7 paths) there is none.',
         '*A person is told when a complete example was lost.* Built in part.', 'under "Set aside, and why", as not read in full', 'It is so after a person\'s own private dig on their own debate too.',
-          'Not built yet: nothing says so when the same page still has another example that was kept, or when the example was lost in a dig on a public page, in a dig on a private copy of another person\'s debate, or in a private dig on a path whose newest words a dig on the public page wrote.', '*The button "Dig into this" beside an open point waits for the rule that every dig on a public debate is checked.*']
+          'Not built yet: nothing says so when the same page still has another example that was kept, or when the example was lost in a dig on a public page, in a dig on a private copy of another person\'s debate, or in a private dig on a path whose newest words a dig on the public page wrote.', '*The button "Dig into this" beside an open point waits for the rule that every dig on a public debate is checked.*',
+          'Once this release is uploaded, the server already takes a dig on an open point of a public debate, from anybody signed in who sends the request by hand, button or not.',
+          'That first dig is always checked before the page shows it. A later dig on the path it added (its name begins with `path:added:op:`) follows the ordinary rule: with nothing typed and no page read, it goes onto the public page without that check.',
+          'Three separate things must be in before any button.',
+          'First, the rule itself: EVERY dig on a public debate is checked before it goes onto the public page. It is the owner\'s decision, it is being built on the owner\'s other computer, and this code does not hold it: no task of stage 2 brings it.',
+          'Second, Task 31e: the AIs are told that what was dug is an open point of the answer. It checks nothing.',
+          'Third, Task 36: an open point leaves the list once a dig has settled it.',
+          'With the second and the third in and the first missing, this stop still holds.']
     };
     for (const [letter, sentences] of Object.entries(points)) for (const sentence of sentences) expect(flat(stopPoint(letter)), `(${letter}) ${sentence}`).toContain(sentence);
     // What (b) promises of the owner's yes stands in the two lists the operator asks it from.

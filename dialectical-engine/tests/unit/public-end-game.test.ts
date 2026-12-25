@@ -6,16 +6,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AnswerSchema, CorrectedEndGameSchema, EndGameSchema, NotebookSchema, PublicAdvicePieceSchema, PublicBranchesSchema, PublicDebateSchema, PublicEndGamePieceSchema,
-  endGamePlainTexts, publicAdvicePieceOf, publicNotebookOf, settledItemsOf, type Answer, type EndGame, type Notebook, type PathSettles, type PublicDebate, type SettledItem
+  endGamePlainTexts, publicAddedPathRefOf, publicAdvicePieceOf, publicNotebookOf, settledItemsOf, type Answer, type EndGame, type Notebook, type PageEndGame, type PathSettles, type PublicDebate, type SettledItem
 } from "@debateai/contract";
 import type { CryptoEnvelope } from "@debateai/crypto";
+import { publicOpenPointPlaceOf } from "@debateai/serve";
 import type { PostgresPublicationRepository, PublicPageUpdateRead, PublicReportCopyRead, PublicResultPieceRead } from "@debateai/db";
 import { MemoryPublicationKeyStore, PublicationCipher, loadKek } from "../../packages/crypto/src/index.js";
 import { createPublicationContentCheck, PublicationJudgeFailure } from "../../apps/api/src/publication-check/check.js";
 import { CHECKED_TEXT_PATHS, extractCheckedText, packJudgeCalls } from "../../apps/api/src/publication-check/material.js";
 import {
-  checkedAnswerSnapshot, checkedPathSnapshot, correctedPiece, mergedPublicDebate, pathCopyOf, publicAnswerCopyOf, publicDebateOfStoredCopy, publicEndGameOf, publicPageCorrected,
-  storedPublicCopyOf, textPiecesOf, versionPieceFrom, type PublicReviewOverlay
+  checkedAnswerSnapshot, checkedPathSnapshot, correctedPiece, mergedPublicDebate, mergedPublicPage, pathCopyOf, publicAnswerCopyOf, publicDebateOfStoredCopy, publicEndGameOf,
+  publicMaterialOf, publicPageCorrected, withoutOpenPlaces,
+  storedPublicCopyOf, textPiecesOf, versionPieceFrom, type AddedPageUpdate, type PublicReviewOverlay
 } from "../../apps/api/src/public-tree.js";
 import {
   buildPublicDebate, buildPublicDebateBody, publicCopyDigestOf, PostgresPublicationApplication, PublicDebateUnavailableError, type PublicEndGameReader, type PublicPageReader
@@ -80,8 +82,8 @@ const overlayOf = (corrections: readonly Correction[]): PublicReviewOverlay => (
   piece_kind: one.kind ?? "SNAPSHOT", piece_key: one.key ?? PUBLICATION, pointer: one.pointer, content: { text: one.text } as never })) });
 /** The page as it reads: `pieces` as the database names them, opened. */
 const merged = (snapshot: PublicDebate, input: Readonly<{ pieces?: Readonly<Record<string, unknown>>; updates?: readonly PublicPageUpdateRead[]; reports?: readonly PublicReportCopyRead[];
-  corrections?: readonly Correction[]; hadEndGame?: boolean }> = {}): PublicDebate =>
-  mergedPublicDebate(snapshot, { updates: input.updates ?? [], reports: input.reports ?? [], open: (envelope) => envelope,
+  corrections?: readonly Correction[]; hadEndGame?: boolean; openPlaces?: true }> = {}): PublicDebate =>
+  mergedPublicDebate(snapshot, { updates: input.updates ?? [], reports: input.reports ?? [], open: (envelope) => envelope, ...(input.openPlaces === undefined ? {} : { openPlaces: true }),
     pieces: new Map(Object.entries(input.pieces ?? {})), ...(input.corrections === undefined ? {} : { overlay: overlayOf(input.corrections) }),
     ...(input.hadEndGame === undefined ? {} : { hadEndGame: input.hadEndGame }) });
 const ALL = { first: pieceOf(GAME), advice: publicAdvicePieceOf(false) };
@@ -354,6 +356,11 @@ describe("a public copy leaves out what is the owner's own, and shows what each 
     parts: GAME.parts.map((part) => ({ ...part, lines: part.lines.map((line) => ({ ...line, changed: true })) })),
     open: GAME.open.map((item, at) => (item.mark === "SETTLED_LEFT_OUT" ? item : { ...item, dig: { ref: `N${String(at + 1)}`, path_id: at === 0 ? "b1" : null, ...(at === 1 ? { only_you: true } : {}) } })) });
   const MARKS = /"dig":|"changed":true|"only_you"/u;
+  const PLACES = /dig_place|dig_lands_on/u;
+  /** The page's first copy with its story, whose lines are the paths a page shows (`publicPathIndexOf`). */
+  const withStory = async (): Promise<PublicDebate> => PublicDebateSchema.parse({ ...await firstCopy(), story_short: { headline: "H", summary: "S", confidence: "C", change: { text: "X", node_refs: [] }, reviewer_note: null,
+    paths: ["b1", "b2"].map((position_ref) => ({ position_ref, fate: "HELD_UP", line: `Path ${position_ref} holds.`, node_refs: [] })) } });
+  const placesOf = (page: PublicDebate) => (page.end_game as PageEndGame).open.map((item) => [item.dig_place, item.dig_lands_on]);
   const PLAIN = { ...GAME, unchecked: true as const, shortened: true as const };
   const ITEMS: readonly SettledItem[] = [{ text: "Butter: 180 g", open: true, other: "200 g" }, { text: "Strong flour: 250 g", open: false, other: null }];
   const SETTLES: PathSettles = { items: [{ item: "Butter: 190 g", rests_on: ["n1"], disputed: true, other: null }], not_taken: [{ point: "n2", what: "PRIVATE-REFUSAL", why: "PRIVATE-WHY", path_id: null }], nothing_settled: null };
@@ -461,6 +468,68 @@ describe("a public copy leaves out what is the owner's own, and shows what each 
     expect(itemsOn(merged(snapshot, { updates: [dug, pathRow(2, "b1")], pieces: WITH_ITEMS }))).toEqual([undefined, undefined]);
     // A dig under a dig changes that dig's own path, not the debate's.
     expect(itemsOn(merged(snapshot, { updates: [pathRow(1, "b2"), pathRow(2, "b1", { on_ref: UPDATE_ID, settled_items: ITEMS.slice(1) })], pieces: WITH_ITEMS }))).toEqual([ITEMS, undefined]);
+  });
+
+  // Task 31f: a reader digs an open point by its place in the page's own list.
+  it("the page as a reader opens it gives each open point the place a dig starts from and the path it lands on; no report, no base of a dig and no other read has either", async () => {
+    const snapshot = await withStory();
+    const [first, second, third] = GAME.open.map((item) => publicAddedPathRefOf(publicOpenPointPlaceOf(item.text))!);
+    const onFirst = { ...ALL, first: pieceOf({ ...GAME, open: GAME.open.map((item, at) => (at === 0 ? { ...item, dig: { ref: null, path_id: "b1" } } : item)) }) };
+    const page = merged(snapshot, { pieces: onFirst, reports: [reportRow(REPORT_COPY)], openPlaces: true });
+    expect(placesOf(page)).toEqual([["eg:first:0", "b1"], ["eg:first:1", second], ["eg:first:2", third], [undefined, undefined]]);
+    expect({ ...page.end_game, open: null }).toEqual({ ...GAME, open: null });
+    expect(JSON.stringify(page)).not.toMatch(MARKS);
+    expect(JSON.stringify(page.reports)).not.toMatch(PLACES);
+    // A page published before its points kept their path: each is dug as a path of its own.
+    expect(placesOf(merged(snapshot, { pieces: ALL, openPlaces: true }))[0]).toEqual(["eg:first:0", first]);
+    expect(JSON.stringify(merged(snapshot, { pieces: onFirst }))).not.toMatch(PLACES);
+    const read = mergedPublicPage(snapshot, { updates: [], reports: [], open: (envelope) => envelope, pieces: new Map(Object.entries(onFirst)), openPlaces: true, forDig: { hadEndGame: true } });
+    expect(read.endGameBase).not.toBeNull();
+    expect(JSON.stringify([read.endGameBase, publicMaterialOf(read.debate, { now: new Date(AT), endGameBase: read.endGameBase ?? null })])).not.toMatch(PLACES);
+    expect(JSON.stringify([publicEndGameOf(page.end_game as EndGame), versionPieceFrom(page.end_game as EndGame, { v: 1, entries: [], rests_on: [], written: null })])).not.toMatch(PLACES);
+  });
+
+  it("on a later version the place names that version; none on a corrected page, one without a structure, or on a point whose path the page does not show", async () => {
+    const snapshot = await withStory();
+    const later = publicEndGame({ title: "Overnight panettone", choices: [], open: [{ text: "The yolk count.", mark: "STILL_OPEN", would_change: null, dig: { ref: "N3", path_id: "b2" } },
+      { text: "On a path the page never had.", mark: "STILL_OPEN", would_change: null, dig: { ref: "N4", path_id: "b7" } }] });
+    const updates = [updateRow(1, answerCopy(later))];
+    const pieces = { ...ALL, [UPDATE_ID]: pieceOf(later, {}) };
+    expect(placesOf(merged(snapshot, { updates, pieces, openPlaces: true }))).toEqual([[`eg:${UPDATE_ID}:0`, "b2"], [undefined, undefined]]);
+    for (const page of [merged(snapshot, { updates, pieces: ALL, openPlaces: true }), merged(snapshot, { pieces: ALL, openPlaces: true, corrections: [{ pointer: FIRST_TEXT, text: "Corrected." }] }),
+      merged(snapshot, { pieces: ALL, openPlaces: true, corrections: [{ pointer: "/question", text: "Corrected?" }] }), merged(snapshot, { openPlaces: true })]) expect(JSON.stringify(page)).not.toMatch(PLACES);
+  });
+
+  it("served only to a page that says it reads open points: any other gets the page exactly as before, so a page of an older release, which refuses a member it does not know, still reads it", async () => {
+    const snapshot = await firstCopy();
+    const debate = merged(snapshot, { pieces: ALL, openPlaces: true });
+    const api = buildApi({ application: {} as AskApplication, sessions: testSessionApplication([testHttpIdentity("nobody-signed-in")]), allowedOrigin: TEST_APP_ORIGIN,
+      publications: { readPublicDebate: async () => debate } as never });
+    const read = async (query: string) => (await api.inject({ method: "GET", url: `/v1/public/debates/${PUBLICATION}${query}` })).json() as PublicDebate;
+    const before = merged(snapshot, { pieces: ALL });
+    for (const query of ["", "?reads_cards=1"]) expect((await read(query)).end_game, query).toEqual(before.end_game);
+    for (const query of ["?reads_points=1", "?reads_cards=1&reads_points=1"]) expect((await read(query)).end_game, query).toEqual(debate.end_game);
+    // The strict shape a page of the release before has: an open item without the two members.
+    const older = EndGameSchema;
+    expect(older.safeParse((await read("?reads_cards=1")).end_game).success).toBe(true);
+    expect(older.safeParse((await read("?reads_cards=1&reads_points=1")).end_game).success).toBe(false);
+    await api.close();
+  });
+
+  it("a debate as it is published keeps, beside its first copy, which path each open point belongs to: a name and no more; nothing of it in the body, the stored copy or what is checked", async () => {
+    const cipher = keys();
+    const calls: PageCalls = { recorded: [] };
+    const answer = recipe({ text: OWNERS, inForce: OWNERS });
+    expect(JSON.stringify((await builtOf(answer, partsOf(OWNERS))).body)).not.toMatch(MARKS);
+    expect(await applicationOf(pageReader(calls), partsOf(OWNERS), cipher).publishFreeDebate({ runId: RUN, answer, owner: { ...OWNER }, purposeLines: null, source: SOURCE, contentCheck: allow, endCheck, lease: leaseOf(answer),
+      store: { prepare: async () => ({ outcome: "PREPARED", grantTokenHash: "hash" }), refuse: async () => "RECORDED", publish: async () => "PUBLISHED" } })).toBe("PUBLISHED");
+    const { publicationRef, first } = calls.recorded[0]!;
+    const own = await cipher.open(publicationRef, RUN);
+    const piece = PublicEndGamePieceSchema.parse(own.decrypt(first!));
+    own.close();
+    expect(piece.end_game.open.map((item) => item.dig)).toEqual([{ ref: null, path_id: "b1" }, undefined, undefined, undefined]);
+    expect(piece.end_game).toEqual({ ...PLAIN, open: PLAIN.open.map((item, at) => (at === 0 ? { ...item, dig: { ref: null, path_id: "b1" } } : item)) });
+    expect(JSON.stringify(piece)).not.toMatch(/only_you|"changed":true/u);
   });
 
   it("a piece stored before there were items reads as before, and one that has them is written whole", async () => {
@@ -1248,9 +1317,26 @@ describe("the public read merges the pieces in, and serves the page without them
   it("the page shows the end game its first piece holds, and asks nothing more when the flag reads", async () => {
     const runHasEndGame = vi.fn(async () => true);
     const page = await (await readHarness(rows(ALL), () => ({ runHasEndGame }))).readPublicDebate(PUBLICATION);
-    expect(page?.end_game).toEqual(GAME);
+    expect(withoutOpenPlaces(page!).end_game).toEqual(GAME);
     expect(page).not.toHaveProperty("advice_line");
     expect(runHasEndGame).not.toHaveBeenCalled();
+  });
+
+  it("a reader's page and a dig's read of it give each open point its place, and so does a person's private copy, by its own version (Task 31g); what a dig starts from holds none", async () => {
+    const application = await readHarness(rows(ALL));
+    const places = (page: PublicDebate | null | undefined) => (page!.end_game as PageEndGame).open.map((item) => item.dig_place);
+    const expected = ["eg:first:0", "eg:first:1", "eg:first:2", undefined];
+    expect(places(await application.readPublicDebate(PUBLICATION))).toEqual(expected);
+    const forDig = await application.readPublicPageForDig(PUBLICATION);
+    expect(places(forDig?.debate)).toEqual(expected);
+    expect(JSON.stringify(forDig?.endGameBase)).not.toMatch(/dig_place|dig_lands_on/u);
+    expect(places(await application.readPublicDebateAsOf(PUBLICATION, { at: AT, seq: 0 }, []))).toEqual(expected);
+    const mine = "0f0f0f0f-0000-4000-8000-00000000000a";
+    const row: AddedPageUpdate = { update: { update_seq: 1, update_id: mine, kind: "MAIN_ANSWER", position_ref: null, recorded_at: AT, contributed_at: null, contributor: null },
+      value: { ...answerCopy(), segments: endGamePlainTexts(LATER) }, piece: PublicEndGamePieceSchema.parse(pieceOf(LATER, {})) };
+    for (const read of [await application.readPublicDebateAsOf(PUBLICATION, { at: AT, seq: 0 }, [row]), (await application.readPublicPageForDig(PUBLICATION, { asOf: { at: AT, seq: 0 }, added: [row] }))?.debate]) {
+      expect(places(read)).toEqual(LATER.open.map((item, index) => (item.mark === "SETTLED_LEFT_OUT" ? undefined : `eg:${mine}:${String(index)}`)));
+    }
   });
 
   it("a newer main answer under its own public reference; the one-company fact keeps its own rule beside it", async () => {
@@ -1279,7 +1365,7 @@ describe("the public read merges the pieces in, and serves the page without them
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const application = await readHarness((seal) => { const read = rows(ALL)(seal); return async () => { asked(); return read(); }; },
       () => ({ readUpdates: async () => { await Promise.race([piecesAsked, never]); return []; } }));
-    expect((await application.readPublicDebate(PUBLICATION))?.end_game).toEqual(GAME);
+    expect(withoutOpenPlaces((await application.readPublicDebate(PUBLICATION))!).end_game).toEqual(GAME);
   });
 
   it("which cards a row was made of is read after the rows: read before, a path that lands meanwhile would come without its cards", async () => {

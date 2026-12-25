@@ -35,15 +35,16 @@
 import { randomUUID } from "node:crypto";
 import { exhaustive } from "@debateai/kernel";
 import { publicAddedPathRefOf } from "../../packages/contract/src/web.js";
+import { publicPageWithPlaces, publicPointAnswer } from "./end-game-seed.js";
 import {
   AskAcceptedSchema, OwnPrivateCopySchema, PrivateCopyDebateSchema, PrivateCopyDeleteAnswerSchema, PrivateCopyListSchema, PrivateCopyOfferSchema, PrivateCopyPageSchema,
-  PrivateCopyRetryAnswerSchema, PrivateCopyStartRefusedSchema, type PrivateCopyDigState
+  PrivateCopyRetryAnswerSchema, PrivateCopyStartRefusedSchema, endGamePlainTexts, type EndGame, type PrivateCopyDigState
 } from "../../packages/contract/src/index.js";
 import { PUBLIC_REF, PUBLIC_REF_BIKES, PUBLIC_UPDATE_REF } from "./public-seed.js";
 
 export const PRIVATE_COPY_SCENES = ["OFF", "OFFERED", "FREE", "ONE_DIG", "UNDER_FINDING", "UNDER_PUBLIC", "RUNNING", "NOT_FINISHED", "CANNOT_RETRY",
   "STRAY", "UNDER_REVIEW", "TAKEN_DOWN", "DELETE_WAITS", "PAGE_REVIEWED", "PAGE_CLOSED", "RETRY_UNAVAILABLE",
-  "REVIEW_CHANGED", "REVIEW_HIDDEN", "REVIEW_BOTH", "CLOSED_DATED", "RETRY_HIDDEN"] as const;
+  "REVIEW_CHANGED", "REVIEW_HIDDEN", "REVIEW_BOTH", "CLOSED_DATED", "RETRY_HIDDEN", "OWN_ANSWER"] as const;
 export type PrivateCopyScene = (typeof PRIVATE_COPY_SCENES)[number];
 /**
  * What the person's list of private copies says (GET /v1/account/private-copies): AUTO (default: their one copy of the first public page as
@@ -100,6 +101,17 @@ const UNDER_ROW = Object.freeze({
   dig_paths: [{ position_ref: "p-stops", line: "Lit, staffed stops bring night riders: held up.", fate: "HELD_UP", points: ["Riders said safety mattered more than the fare."] }]
 });
 
+/** The copy's own answer in the scene OWN_ANSWER, a version its first dig wrote: the thing asked for, with two open points no path of the copy holds. */
+const OWN_END_GAME: EndGame = Object.freeze<EndGame>({
+  asked_for: "a plan our city can follow", title: "Better service first, by night too",
+  parts: [{ heading: "The first year", lines: [{ text: "Night buses every 15 minutes", state: "SETTLED", other: null, why: null, unargued_amount: false }] }],
+  choices: [{ choice: "Service before free fares", why: "It wins back the most drivers." }],
+  reasons: { why_this_version: "Late-shift workers left their cars.", stands_against: "Night drivers cost more.", what_next: "Try three lines this winter." },
+  open: [{ text: "Whether the night buses need staffed stops", mark: "STILL_OPEN", would_change: null },
+    { text: "What a night driver costs", mark: "NOT_CHECKED", would_change: null }],
+  set_aside: [], checking_changed: null, builds_on: [], harm: false
+});
+
 const written = (run: string, position: string, under: string | null, ref: string): Dig =>
   ({ run_ref: run, state: "WRITTEN", can_retry: false, position_ref: position, under_ref: under, dig_ref: ref });
 
@@ -108,7 +120,7 @@ function copyOfScene(scene: PrivateCopyScene): Copy | null {
   const open = (digs: Dig[], contributions: Record<string, unknown>[], strays: string[] = []): Copy => ({ state: "OPEN", digs, strays, contributions });
   switch (scene) {
     case "OFF": case "OFFERED": case "FREE": return null;
-    case "ONE_DIG": case "DELETE_WAITS": return open([first], [FIRST_ROW]);
+    case "ONE_DIG": case "DELETE_WAITS": case "OWN_ANSWER": return open([first], [FIRST_ROW]);
     case "UNDER_FINDING": return open([first, written(COPY_RUNS.under, "p-night", COPY_DIG_REFS.first, COPY_DIG_REFS.under)], [FIRST_ROW, UNDER_ROW]);
     // A dig under the path a public dig found ("Small towns…", under "Free fares for everyone"), not finished: named by that public dig's
     // reference, as the API names it, so the page shows it at its exact place.
@@ -146,7 +158,7 @@ const refusedWith = (code: string): MockAnswer => ({ status: code === "KEEP_PRIV
 
 /** What Start is asked to keep private: the page's dig with the box ticked, or a dig under a place one of the copy's digs found. */
 export type CopyStartAsk = Readonly<{ publicParent?: Readonly<{ public_ref: string; dig_ref?: string; places: readonly string[]; keep_private?: boolean;
-  picks?: readonly Readonly<{ text: string }>[] }>; parentRunId?: string; parentPlaces?: readonly string[]; parentPicks?: readonly Readonly<{ text: string }>[];
+  picks?: readonly Readonly<{ text: string; place?: string }>[] }>; parentRunId?: string; parentPlaces?: readonly string[]; parentPicks?: readonly Readonly<{ text: string }>[];
   /** The box ticked on the author's own map of their public debate (the server found the parent is the author's run of the first page). */
   authorKeepsPrivate?: true }>;
 
@@ -201,11 +213,17 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
       strays: c.strays.map((run) => ({ run_ref: run })), waiting: false, delete_target: c.digs[0]?.run_ref ?? c.strays[0] ?? null,
       ...reviewFacts(c.review) };
   };
+  /** The version of the copy's own answer; undefined: it shows the public page's. */
+  const ownVersion = (): string | undefined => (scene === "OWN_ANSWER" ? COPY_DIG_REFS.first : undefined);
+  /** An open point a kept dig, or its brief, names, on the copy's own list (the page's, while there is no copy); undefined: it names none. */
+  const pointOf = (asked: Parameters<typeof publicPointAnswer>[1]) => publicPointAnswer((debate()?.debate as Record<string, unknown> | undefined) ?? input.publicPage() ?? {}, asked, [], ownVersion());
   const debate = (): Record<string, unknown> | null => {
     const base = input.publicPage();
     if (base === undefined || copy === null) return null;
     const own = copy.contributions.flatMap((row) => (typeof row.update_ref === "string" ? [row.update_ref] : []));
-    return { private_copy: ownCopy(), debate: { ...base, contributions: [...((base.contributions as unknown[] | undefined) ?? []), ...copy.contributions] },
+    const answer = scene !== "OWN_ANSWER" ? {} : { end_game: OWN_END_GAME, main_answer_update: { updated_at: "2026-12-04T08:20:00.000Z", segments: endGamePlainTexts(OWN_END_GAME).map((text) => ({ text })) } };
+    // As the API: each open point says where a dig on it starts (server.ts takes that off for a page that does not say it knows such points).
+    return { private_copy: ownCopy(), debate: publicPageWithPlaces({ ...base, ...answer, contributions: [...((base.contributions as typeof copy.contributions | undefined) ?? []), ...copy.contributions] }, ownVersion()),
       ...(own.length === 0 ? {} : { own_refs: own }) };
   };
 
@@ -325,6 +343,8 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
       case "UNAVAILABLE": return { kind: "REFUSED", answer: refusedWith("PRIVATE_COPY_UNAVAILABLE") };
       default: return exhaustive(start);
     }
+    const point = ask.publicParent?.keep_private === true ? pointOf(ask.publicParent) : undefined;
+    if (point !== undefined && "error" in point) return { kind: "REFUSED", answer: { status: point.status, body: { error: point.error, message: point.error } } };
     if (copy === null) copy = { state: "OPEN", digs: [], strays: [], contributions: [] };
     // The author's map names the debate's own places, as the public page does.
     const fromParent = underCopyDig !== null || ask.authorKeepsPrivate === true;
@@ -333,7 +353,7 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
     // Under a public dig's path: named by that public dig's reference, as the API names it.
     const under = underCopyDig !== null ? { under_ref: underCopyDig.dig_ref ?? null } : { under_ref: ask.publicParent?.dig_ref ?? null };
     madeDigs.add(runRef);
-    copy.digs.push({ run_ref: runRef, state: "RUNNING", can_retry: false, position_ref: positionOf(places[0]), ...under, writtenAt: now + input.runSeconds * 1000,
+    copy.digs.push({ run_ref: runRef, state: "RUNNING", can_retry: false, position_ref: positionOf(point === undefined ? places[0] : point.card), ...under, writtenAt: now + input.runSeconds * 1000,
       ...(picks?.[0] === undefined ? {} : { view: picks[0].text }) });
     return { kind: "ACCEPTED", extra: { on_private_copy: ownCopy() } };
   }
@@ -347,7 +367,7 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
    */
   function briefOf(body: unknown): MockAnswer | null {
     if (body === null || typeof body !== "object") return null;
-    const asked = body as Readonly<{ keep_private?: unknown; public_ref?: unknown; parent_run_id?: unknown }>;
+    const asked = body as Readonly<{ keep_private?: unknown; public_ref?: unknown; parent_run_id?: unknown; place?: unknown; dig_ref?: string }>;
     const keep = asked.keep_private === true;
     const underCopyDig = typeof asked.parent_run_id === "string" && (copy?.digs.some((dig) => dig.run_ref === (asked.parent_run_id as string).toLowerCase()) ?? false);
     if (!keep && !underCopyDig) return null;
@@ -358,7 +378,10 @@ export function createPrivateCopyMock(input: Readonly<{ runSeconds: number; publ
       return { status: 404, body: { error: "RUN_NOT_FOUND" } };
     }
     switch (start) {
-      case "ACCEPT": case "NOT_JOINED": return null;
+      case "ACCEPT": case "NOT_JOINED": {
+        const point = keep && typeof asked.place === "string" ? pointOf({ places: [asked.place], dig_ref: asked.dig_ref }) : undefined;
+        return point !== undefined && "error" in point ? { status: point.status, body: { error: point.error, message: point.error } } : null;
+      }
       case "NEEDS_PAID_PLAN": case "PLACE_NEWER": case "DEBATE_HIDDEN": case "TOO_DEEP": return refusedWith(`KEEP_PRIVATE_${start}`);
       // The brief route has no "not offered" of its own: with the site's switch off its request is malformed.
       case "NOT_OFFERED": return keep ? { status: 400, body: { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" } } : null;

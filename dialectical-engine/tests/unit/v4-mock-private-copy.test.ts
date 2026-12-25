@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PrivateCopyDebateSchema, PrivateCopyListSchema, PrivateCopyPageSchema } from "../../packages/contract/src/index.js";
+import { PrivateCopyDebateSchema, PrivateCopyListSchema, PrivateCopyPageSchema, type PageEndGame } from "../../packages/contract/src/index.js";
 import { PUBLIC_REF, PUBLIC_UPDATE_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import {
   COPY_DIG_REFS, COPY_RUNS, createPrivateCopyMock, PRIVATE_COPY_LISTS, PRIVATE_COPY_SCENES, PRIVATE_COPY_STARTS, privateCopySamples
@@ -50,6 +50,32 @@ describe("the private copy in the mock", () => {
     ]);
     const debate = PrivateCopyDebateSchema.parse(get(mock, "debate")!.body);
     expect(debate.debate.contributions!.filter((one) => one.contributor === null).map((one) => one.update_ref)).toEqual([COPY_DIG_REFS.first, COPY_DIG_REFS.under]);
+  });
+
+  it("a copy with an answer of its own says where a dig on each open point of it starts; a dig from one lands on the path it adds, and one that is gone is refused (Task 31g)", () => {
+    const mock = mockIn("OWN_ANSWER");
+    const shown = () => PrivateCopyDebateSchema.parse(get(mock, "debate")!.body).debate;
+    const [first, second] = (shown().end_game as PageEndGame).open;
+    // Its version is the copy's own dig's, never the public page's.
+    expect([first!.dig_place, second!.dig_place]).toEqual([`eg:${COPY_DIG_REFS.first}:0`, `eg:${COPY_DIG_REFS.first}:1`]);
+    expect(first!.dig_lands_on).toMatch(/^added:op:[0-9a-f]{32}$/u);
+    const kept = (place: string, more: object = {}) => ({ public_ref: PUBLIC_REF, places: [place], keep_private: true, ...more });
+    expect(mock.briefOf({ public_ref: PUBLIC_REF, place: first!.dig_place, keep_private: true })).toBeNull();
+    expect(mock.startOf({ publicParent: kept(first!.dig_place!) }, COPY_RUNS.third, NOW)).toMatchObject({ kind: "ACCEPTED", extra: { on_private_copy: { dig_count: 2 } } });
+    expect(PrivateCopyPageSchema.parse(get(mock)!.body).digs.at(-1)).toMatchObject({ state: "RUNNING", position_ref: first!.dig_lands_on });
+    const gone = { status: 400, body: { error: "DIG_OPEN_POINT_GONE", message: "DIG_OPEN_POINT_GONE" } };
+    for (const place of ["eg:first:0", `eg:${COPY_DIG_REFS.first}:9`]) {
+      expect(mock.briefOf({ public_ref: PUBLIC_REF, place, keep_private: true }), place).toEqual(gone);
+      expect(mock.startOf({ publicParent: kept(place) }, COPY_RUNS.third, NOW), place).toEqual({ kind: "REFUSED", answer: gone });
+    }
+    // Any other scene's copy has no answer of its own, as before.
+    expect(get(mockIn("ONE_DIG"), "debate")!.body).not.toHaveProperty("debate.end_game");
+  });
+
+  it("the stand-in server says those places only to a page that says it knows them, and never asks the public page's list about a dig kept private", () => {
+    const source = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    expect(source).toContain("withoutPlaces(");
+    expect(source).toContain('"keep_private" in briefed.data');
   });
 
   it("a dig under a public dig's path is named by that public dig's reference, as the API names it; under a private finding by its rewrite", () => {

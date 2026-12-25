@@ -2,10 +2,14 @@
  * Stage 1 "one answer", Task 13: the end game a public page shows, for tests. One made-up recipe with every member the page serves, a line
  * of each state and an item of each mark, parsed with the contract's own schemas so a fixture is always a legal end game.
  */
-import { AnswerSchema, EndGameSchema, endGamePlainTexts, pathIdOf, type Answer, type EndGame } from "@debateai/contract";
+import { AnswerSchema, EndGameSchema, PageEndGameSchema, endGamePlainTexts, pathIdOf, type Answer, type EndGame, type PageEndGame } from "@debateai/contract";
 import { branchFixture, branchesFixture, outcomeFixture } from "./branchesFixture.js";
 import { buildFairShapedAnswer } from "./v2uiFixtures.js";
 
+/** The same as a page's read gives it, whose open points may say where a dig on them starts (Task 31f). */
+export function pageEndGame({ open, ...change }: Partial<PageEndGame>): PageEndGame {
+  return PageEndGameSchema.parse({ ...publicEndGame(change), ...(open === undefined ? {} : { open }) });
+}
 export function publicEndGame(change: Partial<EndGame> = {}): EndGame {
   return EndGameSchema.parse({
     asked_for: "A panettone recipe I can bake at home", title: "Two-day panettone",

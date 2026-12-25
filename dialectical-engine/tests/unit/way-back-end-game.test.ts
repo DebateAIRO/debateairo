@@ -12,7 +12,7 @@ import { z } from "zod";
 import {
   AnswerLengthSchema, DIG_MODEL_LIMITS, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema,
   InvestigationReportSourceSchema, InvestigationReportStorySchema, PathIdSchema, PathOutcomeSchema, PathSettlesSchema, PathTextSchema, PointOfViewVerdictSchema,
-  NotebookSchema, PurposeLinesSchema, ScrutinySchema, StoryBodySchema, TrustWordSchema, EndGameSchema, endGamePlainTexts, type AnswerStory, type EndGame, type Notebook
+  NotebookSchema, PublicDebateSchema, PublicEndGamePieceSchema, PurposeLinesSchema, ScrutinySchema, StoryBodySchema, TrustWordSchema, EndGameSchema, endGamePlainTexts, publicNotebookOf, type AnswerStory, type EndGame, type Notebook
 } from "@debateai/contract";
 import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS } from "@debateai/kernel";
 import {
@@ -20,7 +20,7 @@ import {
   debateShapeStartStepStartValues, endGamePolicyFor, isShapeReceiptV2, resolveDebateShapeV2
 } from "@debateai/register";
 import { endGameMembersOf } from "@debateai/serve";
-import { publicEndGameOf, versionPieceFrom } from "../../apps/api/src/public-tree.js";
+import { mergedPublicPage, publicEndGameOf, publicMaterialOf, versionPieceFrom } from "../../apps/api/src/public-tree.js";
 import { publishableCallsOf } from "../../apps/api/src/publications.js";
 import { finishEndGame } from "../../apps/runner/src/end-game-checks.js";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
@@ -32,6 +32,7 @@ import { heldRoundsAskContractMember } from "../../apps/api/src/start-paths-at-a
 import { buildKeptShapePlan, shapePositionsFromPaths, type PathsRunPath } from "../../apps/runner/src/path-plan.js";
 import { digEndGameOfAskContract, digOnPageOfAskContract, digRunOfAskContract, readsOwnExamplesOf, resultDebateOf } from "../../apps/runner/src/result-debate.js";
 import { buildScrutinyLegs, buildShapePlan } from "../../apps/runner/src/shape-plan.js";
+import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import * as savedQuestions from "../fixtures/way-back-835a6d892/saved-questions.js";
 import * as wayBack from "../fixtures/way-back-78fcd1745/strict-shapes.js";
 
@@ -458,6 +459,26 @@ describe("the way back to stage 1 (8abc4fc320): a finished answer with an open p
     for (const read of [{ ...own, open: [POINT] }, { ...own, open: [] }, publicEndGameOf(own)]) expect(StageOneEndGameSchema.safeParse(read).success).toBe(true);
     // A version written after a dig keeps the place beside the page, so stage 1 refuses that one too.
     expect(StageOneEndGameSchema.safeParse(versionPieceFrom(own, NotebookSchema.parse({ v: 1, rests_on: [], written: null, entries: [] })).end_game).success).toBe(false);
+  });
+
+  // Stage 2, Task 31f: a page published now keeps, of each open point, the path it belongs to. What a dig there starts from is read by both releases' runners.
+  it("the first dig on a page published now, whose answer has an open point of a path: what it starts from holds no member stage 1 does not know, nor one the first part refuses", () => {
+    const ofPage: EndGame = { ...END_GAME, open: [{ ...POINT, dig: { ref: null, path_id: "b2" } }, { ...POINT, text: "Nobody checked the salt." }] };
+    const seeded = PublicDebateSchema.parse(seedPublicDebates()[0]);
+    const { contributions: _c, main_answer_update: _m, reports: _r, ...first } = seeded;
+    const page = PublicDebateSchema.parse({ ...first, answer: { ...first.answer, summary_segments: endGamePlainTexts(ofPage).map((text) => ({ text })) } });
+    const piece = PublicEndGamePieceSchema.parse({ v: 1, end_game: ofPage, settled: {}, notebook: publicNotebookOf(page, publicEndGameOf(ofPage), {}, {}) });
+    const read = mergedPublicPage(page, { updates: [], reports: [], open: (envelope) => envelope, pieces: new Map([["first", piece]]) as never, forDig: { hadEndGame: true } });
+    const base = JSON.parse(JSON.stringify(publicMaterialOf(read.debate, { now: new Date("2026-12-25T10:00:00.000Z"), endGameBase: read.endGameBase ?? null }).end_game_base)) as { end_game: EndGame; notebook: Notebook };
+    // The piece itself stage 1 refuses, for that one member: its page is plain text there (the guide's "A person's own debates" says the same of theirs).
+    expect(StageOneEndGameSchema.safeParse(piece.end_game).error?.issues.map((issue) => "keys" in issue ? issue.keys : null)).toEqual([["dig"]]);
+    expect(StageOneEndGameSchema.parse(base.end_game)).toEqual(publicEndGameOf(ofPage));
+    expect(Object.keys(base).sort()).toEqual(["end_game", "notebook"]);
+    const members = [...new Set(base.notebook.entries.flatMap((entry) => Object.keys(entry)))].sort();
+    expect(members).toEqual(["attack", "kind", "node_ids", "page", "path", "path_id", "reason", "ref", "status", "text"]);
+    expect(base.notebook.entries.map((entry) => entry.kind)).not.toContain("CONFLICT");
+    // The first part's own shapes of both (its digests are held above).
+    expect([EndGameSchema.parse(base.end_game), NotebookSchema.parse(base.notebook)]).toEqual([base.end_game, base.notebook]);
   });
 
   // Stage 1 reads an answer it refuses as none (its packages/db `readEndGame`); what is served then is decided by `endGameMembersOf`, whose rule is unchanged since.
