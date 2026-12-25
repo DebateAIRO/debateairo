@@ -465,7 +465,7 @@ const endGamePackets = async (change: string): Promise<Readonly<{ write: PromptP
         trust: "STILL_ARGUED", rests_on: [], settled: "Running costs: 4 million" },
       points: [{ id: "point:c", text: CLEAN_STATEMENT, onId: null, side: "for", trust: null, disputed: false }], sources: [] }],
     seats: { writer: { providerRef: "ref-writer", model: "m1", maker: "Company 1" }, checker: { providerRef: "ref-checker", model: "m2", maker: "Company 2" } },
-    gap: null, packs: LEG_SOURCES, pageLinkOf: async () => null, rootStatements: new Map(), turnNow: 0,
+    gap: null, packs: LEG_SOURCES, pageLinkOf: async () => null, rootStatements: new Map(), citedExtracts: new Set(), turnNow: 0,
     steer: () => ({ turn: 0, answeredBy: () => [], attackersFor: () => [] }),
     store: { readEndGame: async () => null, readNotebook: async () => null, recordEndGame: async () => "RECORDED" },
     // The repair's packet is all this row wants, so the debate stops there; a stop leaves the step as it came.

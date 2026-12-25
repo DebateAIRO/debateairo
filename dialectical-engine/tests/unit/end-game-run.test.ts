@@ -62,7 +62,7 @@ const pack = (pathRef: string, pages: readonly (readonly [WebPackPage, readonly 
 });
 const PATHS: readonly PathsDossierPath[] = [
   path(1, { outcome: settling("Butter: 180 g\nCold rise: 12 hours"), points: [point("p-1", "Butter in three additions.", { side: "for" }),
-    point("a-1", "The rise is too short."), point("r-1", "Give it 14 hours then.", { onId: "a-1", side: "for" })] }),
+    point("a-1", "The rise is too short."), point("r-1", "Give it 14 hours then.", { onId: "a-1" })] }),
   path(2, { outcome: settling("Sugar: 120 g", { rests_on: ["p-2"] }), points: [point("p-2", "Sugar feeds the yeast.", { side: "for" })] })
 ];
 
@@ -157,7 +157,7 @@ function copyOf(options: Readonly<{ script?: Says; book?: Map<string, string>; r
     runId: RUN, free: options.plan === "free", answerWords: 300, question: QUESTION, paths: PATHS, gateway, tokenCount: undefined,
     seats: { writer: { providerRef: WRITER, model: "m1", maker: COMPANY[WRITER]! }, checker: { providerRef: CHECKER, model: "m2", maker: COMPANY[CHECKER]! } },
     writerBackups: backups, checkerBackups: backups, log: (event, detail) => { logged.push(JSON.stringify({ event, ...detail })); },
-    brief: BRIEF, askedFor: ASKED_FOR, harm: false, gap: null, packs: null, pageLinkOf: async () => null, rootStatements: new Map(),
+    brief: BRIEF, askedFor: ASKED_FOR, harm: false, gap: null, packs: null, pageLinkOf: async () => null, rootStatements: new Map(), citedExtracts: new Set(),
     turnNow: options.now ?? 0, steer: (notebookHash) => {
       const answeredBy = options.record === undefined ? standIn : endGameAnsweredBy(options.record, { contractHash: engineContractHash(), notebookHash });
       const turn = endGameTurnOf(answeredBy, options.now ?? 0);
@@ -426,7 +426,7 @@ const wide = (count: number, words: string, attacks: number, chars: number): rea
   return path(at + 1, { title: long(`T${no}`, 60), question: long(`Q${no}`, 150),
     outcome: settling(Array.from({ length: 12 }, (__, row) => long(`${String(100 * (at + 1) + row)} g`, 100)).join("\n"),
       { text: { line: long(`L${no}`, 160), summary: long(`S${no}`, 600), fate: "HELD_UP" }, rests_on: [`a-${no}-0`] }),
-    points: [...each(attacks, (id) => point(`a-${id}`, long(`A${id}`, chars))), ...each(attacks, (id) => point(`r-${id}`, long(`R${id}`, chars), { onId: `a-${id}`, side: "for" }))] });
+    points: [...each(attacks, (id) => point(`a-${id}`, long(`A${id}`, chars))), ...each(attacks, (id) => point(`r-${id}`, long(`R${id}`, chars), { onId: `a-${id}` }))] });
 });
 
 describe("endGameMaterialOf", () => {
@@ -445,10 +445,20 @@ describe("endGameMaterialOf", () => {
   });
 
   // Stage 2, Task 33a: the material is made in three steps, so the extra step can ask for a notebook and measure it before the answer is written.
+  it("the last cut keeps every example a saved point cites, an opening's too, which no point of a path does; two on one page are two texts", async () => {
+    const [cited, other] = [example("Cited by an opening", 16_000), example("Cited by nobody", 90_000)];
+    const packs = debateWebPacks([pack("b1", [[page("both"), [cited, other]]])].map((held) => ({ ...held, extracts: held.extracts.map((one) => ({ ...one, example: true as const })) })));
+    const built = (await materialOf({ paths: [heavyPath(1, 12, 60_000), heavyPath(2, 12, 60_000)], packs, citedExtracts: new Set(["S1-10"]) }))!;
+    const [kept, left] = examplesOf(built.notebook);
+    expect(built.cuts).toContain("UNUSED_EXAMPLES");
+    expect([kept!.status, kept!.leftover, left!.status, left!.leftover]).toEqual(["FOUND", undefined, "SET_ASIDE", "UNUSED_EXAMPLE"]);
+    expect([built.textsOfRef.get(kept!.ref), built.textsOfRef.get(left!.ref)]).toEqual([["Page both", cited], ["Page both"]]);
+  });
+
   const STAGE_ONE: Partial<EndGameRunInput> = {
     paths: [path(1, { outcome: settling("Butter: 180 g\nCold rise: 12 hours"), points: [point("p-1", "Butter in three additions.", { side: "for" }),
       point("a-1", "The rise is too short."), point("r-1", "Give it 14 hours then.", { onId: "a-1" })] }), PATHS[1]!],
-    packs: debateWebPacks([pack("b1", [[page("p1"), [example("One", 600), "Butter keeps it soft."]]])]), rootStatements: new Map([["b1", "The root says 38 hours."]])
+    packs: debateWebPacks([pack("b1", [[page("p1"), [example("One", 600), "Butter keeps it soft."]]])]), rootStatements: new Map([["b1", "The root says 38 hours."]]), citedExtracts: new Set(["S1-10"])
   };
   const STAGE_ONE_DIGEST = "4d474930b153d45d5204891ecd9519de646a9804578fdc79256130e98f2bd140";
   const digestOf = (built: Awaited<ReturnType<typeof endGameMaterialOf>>): string => createHash("sha256").update(JSON.stringify([built!.material.shared, built!.material.closing,

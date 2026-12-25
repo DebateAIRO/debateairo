@@ -6,10 +6,12 @@
 import { describe, expect, it } from "vitest";
 import { NotebookSchema, PUBLIC_DIG_TEXT_POINTER, PathSettlesSchema, publicNotebookOf, settledItemsOf, settledTextOf, type Notebook, type PathSettles, type PublicDebate, type PublicMaterial } from "@debateai/contract";
 import { DIG_TEXT_POINTER, applyDigVersion, digCheckCallsOf, digPublicTextsOf, digTextMaxChars, isRemovablePointer, offerCheckCallsOf, type DigVersion } from "@debateai/judgement";
-import { itemsOfAVersion } from "../../apps/runner/src/end-game-checks.js";
+import { finishEndGame, itemsOfAVersion } from "../../apps/runner/src/end-game-checks.js";
+import { leftoversOf, notebookOf, notebookWithArgued } from "../../apps/runner/src/notebook.js";
 import { resultOfRewrite } from "../../apps/runner/src/path-change.js";
 import { childStatementOf } from "../../apps/runner/src/path-rewrite-material.js";
 import { pageTextTimeOf, publicItemsBeforeOf, settlesMemberOf } from "../../apps/runner/src/public-end-game.js";
+import { debateWebPacks } from "../../apps/runner/src/web-packs.js";
 import { publicEndGame } from "../support/public-end-game-fixture.js";
 
 type Item = PathSettles["items"][number];
@@ -36,6 +38,39 @@ const row = (over: Readonly<Record<string, unknown>> = {}) => ({ text: { line: "
 const FIRST = settles([item("Flour: 500 g"), item("Yeast: 5 g", { rests_on: ["p1"] })]);
 
 describe("what a path of a public page settles before a dig", () => {
+  // Stage 2, Task 33a: the debate's own notebook holds what was left over, the paths' reasons and what two AIs said of a point; the page's holds none of it.
+  it("of what the debate left over, a page's notebook has the page's own texts alone: no kind, no reason, no place, nothing two AIs said", () => {
+    const [one, two] = [settles([item("Butter: 180 g", { rests_on: ["p1"] })], { not_taken: [{ point: "p2", what: "Use margarine", why: "REASON of the path.", path_id: null },
+      { point: "p3", what: "Rise longer", why: "REASON of the other.", path_id: "b2" }] }), settles([item("Butter: 200 g")])];
+    const point = (id: string, text: string) => ({ id, text, onId: null, side: "against" as const, trust: null, disputed: false });
+    const path = (pathId: "b1" | "b2", title: string, own: PathSettles, points: ReturnType<typeof point>[]) => ({ pathId, rootNodeId: `root-${pathId}`, title, question: `${title}?`, ownWords: [], sources: [], points,
+      outcome: { state: "READY" as const, text: { line: LINE, summary: "Two bakes showed it.", fate: "HELD_UP" as const }, what_changed: [], view: null, trust: null, rests_on: [], settled: settledTextOf(own), settles: own } });
+    const first = notebookOf({ brief: "A recipe.", gap: { points: [{ text: "How is it stored?", path_id: null }] }, citedExtracts: new Set(),
+      packs: debateWebPacks([{ pathRef: "b1", pages: [{ pageId: "PAGE-ID", rank: 1, title: "A home panettone", site: "bakery.example", date: null, readDepth: "whole" }],
+        extracts: [{ label: "S1-1", pageId: "PAGE-ID", quote: "The words of the example.", example: true }] }]),
+      paths: [path("b1", "The dough", one, [point("p1", "Less butter."), point("p2", "Margarine keeps."), point("p3", "The rise is short."), point("p4", "Use 7 eggs.")]), path("b2", "The oven", two, [])] });
+    const conflict = leftoversOf(first)[0]!;
+    const book = notebookWithArgued(first, new Map([[conflict.ref, { argument: "ARGUMENT", reply: "REPLY", agrees: false, change: "CHANGE", answerNow: "NOW" }]]));
+    expect(new Set(book.entries.map((held) => held.leftover))).toEqual(new Set([undefined, "CONFLICT", "MISPLACED", "UNTAKEN_FIX", "UNUSED_EXAMPLE", "MISSING_PART"]));
+    // The answer says nothing of any of them, so the page lists each.
+    const { endGame } = finishEndGame({ draft: { title: "Panettone", parts: [{ heading: null, lines: [{ text: "Bake it.", state: "NOT_ARGUED", other: null, why: null, rests_on: [] }] }], choices: [], entries: [],
+      would_change: [], why_this_version: "It holds up.", stands_against: "", what_next: "Bake it once.", checking_changed: null }, notebook: book, standing: [], askedFor: "A recipe", harm: false, buildsOn: null,
+      textsOfRef: new Map(), alwaysArgued: [] });
+    const page = { question: "Which panettone?", answer: {}, branches: { paths: [{ path_id: "b1", title: "The dough" }, { path_id: "b2", title: "The oven" }] } } as unknown as PublicDebate;
+    const shown = publicNotebookOf(page, endGame, { b1: settledTextOf(one), b2: settledTextOf(two) }, { b1: settledItemsOf(one), b2: settledItemsOf(two) });
+    expect(NotebookSchema.parse(shown)).toEqual(shown);
+    const pageTexts = new Set(["A recipe", "Butter: 180 g", "Butter: 200 g", ...endGame.open.map((held) => held.text)]);
+    for (const held of shown.entries) {
+      expect(Object.keys(held).sort()).toEqual(["attack", "kind", "node_ids", "page", "path", "path_id", "reason", "ref", "status", "text"]);
+      expect([held.reason, held.page, held.node_ids]).toEqual([null, null, []]);
+      expect(pageTexts.has(held.text), held.text).toBe(true);
+    }
+    expect(shown.entries.some((held) => held.kind === "CONFLICT")).toBe(false);
+    expect(JSON.stringify(shown)).not.toMatch(/REASON|ARGUMENT|REPLY|NOW|margarine|S1-1|PAGE-ID|The words of the example/u);
+    // The other side of a point two AIs did not agree on is on the page as the open list writes one, in the page's own words.
+    expect(shown.entries.filter((held) => held.text.includes("CHANGE")).map((held) => [held.kind, held.status, held.text])).toEqual([["GAP", "OPEN", `${conflict.text} (CHANGE)`]]);
+  });
+
   it("the page's own notebook: every settled entry of that path, as an item that names no point", () => {
     expect(publicItemsBeforeOf(pageWith(), "b1", [], true)).toEqual(FROM_THE_PAGE);
     expect(publicItemsBeforeOf(pageWith(), "B1", [], true)).toEqual(FROM_THE_PAGE);

@@ -2,17 +2,20 @@
 // The end game, stage 1, Task 2 (design 2026-12-22, part 4): THE NOTEBOOK OF A DEBATE, built by code from what the run stored. Its entries'
 // order, kinds and statuses; no entry cut; an example once per page across the paths, named by the page's title; what counts as an example
 // (Ruling 9); an example not read in full; and the notebook after a dig: the dug path's settled entries replaced, every other ref kept, no
-// ref used again. Data made up.
+// ref used again. Stage 2, Task 33a: what the debate left over, by its kind, and what the notebook says once it is argued. Data made up.
 import { describe, expect, it } from "vitest";
-import { NotebookSchema, settledTextOf, type Notebook, type PathOutcome, type PathSettles } from "@debateai/contract";
-import { notebookForAi } from "@debateai/story";
+import { z } from "zod";
+import { END_GAME_LIMITS, EndGameSourceSchema, NotebookSchema, PathSettlesSchema, settledTextOf, wholeText, type Notebook, type NotebookEntry, type PathOutcome, type PathSettles } from "@debateai/contract";
+import { notebookForAi, type LeftoverArgued } from "@debateai/story";
 import type { PathId } from "@debateai/kernel";
-import { examplePageIdsOf, exampleSourcesOf, isExampleExtract, notebookAfterDig, notebookOf, notebookWithPublicDig, withExamplesNotRead } from "../../apps/runner/src/notebook.js";
+import { examplePageIdsOf, exampleSourcesOf, isExampleExtract, leftoversOf, notebookAfterDig, notebookOf, notebookWithArgued, notebookWithPublicDig, withExamplesNotRead } from "../../apps/runner/src/notebook.js";
 import type { PathRewritePoint } from "../../apps/runner/src/path-rewrite-material.js";
 import type { PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
 import { debateWebPacks, type WebPack, type WebPackPage } from "../../apps/runner/src/web-packs.js";
 
 type BookInput = Parameters<typeof notebookOf>[0];
+/** No saved point cites a page. */
+const NOTHING_CITED: ReadonlySet<string> = new Set();
 
 const BRIEF = "A full recipe with amounts, steps and times for one large panettone.";
 const FAILED: PathOutcome = { state: "FAILED", text: null, what_changed: [], view: null, trust: null, rests_on: [] };
@@ -44,7 +47,7 @@ const PATHS: readonly PathsDossierPath[] = [
     outcome: settling("Butter: 180 g\nCold rise: 12 hours", ["p-1"]),
     points: [
       point("p-1", "Butter in three additions.", { side: "for" }),
-      point("a-1", "The rise is too short; make it 12 hours."), point("r-1", "Twelve hours it is.", { onId: "A-1", side: "for" }),
+      point("a-1", "The rise is too short; make it 12 hours."), point("r-1", "Twelve hours it is.", { onId: "A-1" }),
       point("a-2", "Use 200 g of butter.", { disputed: true }), point("r-2", "180 g is enough.", { onId: "a-2" }),
       point("a-3", "The tin is too small.")
     ]
@@ -52,7 +55,7 @@ const PATHS: readonly PathsDossierPath[] = [
   path(2, { outcome: FAILED })
 ];
 const BASE: BookInput = {
-  brief: BRIEF, paths: PATHS, gap: { points: [{ text: "Nobody said how to store it.", path_id: null }] }, packs: packsOf(pack("b1", page("page-1")))
+  brief: BRIEF, paths: PATHS, gap: { points: [{ text: "Nobody said how to store it.", path_id: null }] }, packs: packsOf(pack("b1", page("page-1"))), citedExtracts: NOTHING_CITED
 };
 const book = notebookOf(BASE);
 /** The same notebook once its answer was written: its lines' refs and its writing filled. */
@@ -84,7 +87,7 @@ describe("notebookOf", () => {
   });
 
   it("keeps the paths in the order given, a path with no outcome as one without an answer, its attacks kept", () => {
-    const entries = notebookOf({ brief: BRIEF, gap: null, packs: null,
+    const entries = notebookOf({ brief: BRIEF, gap: null, packs: null, citedExtracts: NOTHING_CITED,
       paths: [path(3, { outcome: null, points: [point("a-9", "It dries out.")] }), path(1)] }).entries;
     expect(entries.map((e) => [e.ref, e.kind, e.path_id, e.text])).toEqual([["N1", "BRIEF", null, BRIEF],
       ["N2", "PATH_FAILED", "b3", "What does path 3 ask?"], ["N3", "ATTACK", "b3", "It dries out."], ["N4", "SETTLED", "b1", "Item of path 1"]]);
@@ -138,9 +141,9 @@ describe("notebookOf: a path that says item by item what it settled (stage 2)", 
     expect(JSON.stringify(told)).not.toContain("(200 g)");
   });
 
-  it("an objection the path did not take has its reason beside it, and keeps how it ended", () => {
+  it("an objection the path did not take is set aside with its reason beside it, and keeps how the arguing on it ended", () => {
     const refused = own(SETTLES).entries.find((e) => e.text === "The tin is too small.")!;
-    expect(refused).toMatchObject({ kind: "ATTACK", status: "NOT_ARGUED", attack: "UNANSWERED", what: "Use a larger tin", reason: "The tin holds one loaf of this size.", node_ids: ["a-3"] });
+    expect(refused).toMatchObject({ kind: "ATTACK", status: "SET_ASIDE", attack: "UNANSWERED", what: "Use a larger tin", reason: "The tin holds one loaf of this size.", node_ids: ["a-3"] });
     expect(own(SETTLES).entries.filter((e) => e.reason !== null)).toHaveLength(1);
     expect(notebookForAi(own(SETTLES))).toContain("The tin holds one loaf of this size.");
   });
@@ -260,6 +263,295 @@ describe("the examples found on pages", () => {
 
   it("keeps the answer's lines and its writing as given when it sets an example aside", () => {
     expect(withExamplesNotRead(served, ["N8"])).toMatchObject({ rests_on: served.rests_on, written: served.written });
+  });
+});
+
+describe("what the debate left over (stage 2)", () => {
+  const settles = (items: readonly (string | Partial<PathSettles["items"][number]>)[], over: Partial<PathSettles> = {}): PathSettles => PathSettlesSchema.parse({
+    items: items.map((one) => ({ item: "", rests_on: [], disputed: false, other: null, ...(typeof one === "string" ? { item: one } : one) })), not_taken: [], nothing_settled: null, ...over });
+  const inItems = (of: PathSettles): PathOutcome => ({ ...settling(settledTextOf(of), ["p-1"]), settles: of });
+  const titled = (no: number, title: string, of: PathSettles, over: Partial<PathsDossierPath> = {}) => path(no, { title, outcome: inItems(of), ...over });
+  const bookOf = (paths: readonly PathsDossierPath[], over: Partial<BookInput> = {}): Notebook => notebookOf({ ...BASE, gap: null, packs: null, paths, ...over });
+  const ofKind = (notebook: Notebook, kind: NotebookEntry["kind"]) => notebook.entries.filter((entry) => entry.kind === kind);
+  const withText = (notebook: Notebook, text: string): NotebookEntry => notebook.entries.find((entry) => entry.text === text)!;
+  type Item = Parameters<typeof settles>[0][number];
+  const twoPaths = (one: Item, other: Item): Notebook => bookOf([titled(1, "The formula", settles([one])), titled(2, "The schedule", settles([other]))]);
+  const conflicts = (one: Item, other: Item) => ofKind(twoPaths(one, other), "CONFLICT");
+  const plain = (text: string): string => text.replace(/[\u2068\u2069]/gu, "");
+
+  describe("two paths that settled the same thing differently", () => {
+    it("are one entry about both, with both paths' titles and items, each half keeping its own direction", () => {
+      const notebook = twoPaths({ item: "Butter: 180 g", rests_on: ["p-1"] }, { item: "Butter: 200 g", rests_on: ["p-2"] });
+      const [conflict, ...others] = ofKind(notebook, "CONFLICT");
+      expect(others).toEqual([]);
+      expect(conflict).toMatchObject({ ref: "N4", status: "NOT_ARGUED", leftover: "CONFLICT", about: ["N2", "N3"], path_id: null, path: null, attack: null, node_ids: ["p-1", "p-2"] });
+      expect(conflict!.text).toBe("\u2068The formula — Butter: 180 g\u2069 / \u2068The schedule — Butter: 200 g\u2069");
+      expect(plain(conflict!.text)).toBe("The formula — Butter: 180 g / The schedule — Butter: 200 g");
+      expect(NotebookSchema.parse(notebook)).toEqual(notebook);
+      expect((JSON.parse(notebookForAi(notebook)) as { kind: string }[]).at(-1)!.kind).toBe("two paths settled this differently");
+    });
+
+    it("are none when the amounts are the same however written, when the things differ, or when one side holds the other's amount already", () => {
+      expect(conflicts("Butter: 180 g", "butter ..... ١٨٠ g")).toEqual([]);
+      expect(conflicts("Rising time: 12 hours", "Baking time: 45 minutes")).toEqual([]);
+      expect(conflicts({ item: "Butter: 180 g", disputed: true, other: "200 g" }, "Butter: 200 g")).toEqual([]);
+      expect(conflicts("Butter: 200 g", { item: "Butter: 180 g", disputed: true, other: "200 g" })).toEqual([]);
+      expect(conflicts({ item: "Butter: 180 g", disputed: true, other: "220 g" }, "Butter: 200 g")).toHaveLength(1);
+      expect(conflicts("Use soft butter", "Use cold butter")).toEqual([]);
+    });
+
+    it("the number that tells two things of one path apart is part of their name; one that counts a list is not", () => {
+      const weeks = (first: string, second: string) => settles([`1. Woche: ${first}`, `2. Woche: ${second}`]);
+      const of = (one: PathSettles, other: PathSettles) => ofKind(bookOf([titled(1, "A", one), titled(2, "B", other)]), "CONFLICT").map((entry) => plain(entry.text));
+      expect(of(weeks("3 km", "5 km"), weeks("3 km", "5 km"))).toEqual([]);
+      expect(of(weeks("3 km", "5 km"), weeks("3 km", "6 km"))).toEqual(["A — 2. Woche: 5 km / B — 2. Woche: 6 km"]);
+      expect(of(settles(["1. Butter: 180 g"]), settles(["3. Butter: 180 g"]))).toEqual([]);
+    });
+
+    it("of three paths, one entry a differing pair of neighbours; a path that says the thing twice agrees when one of its two does", () => {
+      const three = (...amounts: string[]) => ofKind(bookOf(amounts.map((amount, at) => titled(at + 1, `T${String(at + 1)}`, settles([`Butter: ${amount}`])))), "CONFLICT").map((entry) => entry.about);
+      expect(three("180 g", "200 g", "220 g")).toEqual([["N2", "N3"], ["N3", "N4"]]);
+      expect(three("180 g", "180 g", "220 g")).toEqual([["N3", "N4"]]);
+      expect(ofKind(bookOf([titled(1, "A", settles(["Water: 100 g", "Water: 50 g"])), titled(2, "B", settles(["Water: 50 g"]))]), "CONFLICT")).toEqual([]);
+    });
+
+    it("stand after every path's entries and before the examples and the gap round's points", () => {
+      const notebook = bookOf([titled(1, "A", settles(["Butter: 180 g"])), titled(2, "B", settles(["Butter: 200 g"]))], { packs: BASE.packs, gap: BASE.gap });
+      expect(notebook.entries.map((entry) => entry.kind)).toEqual(["BRIEF", "SETTLED", "SETTLED", "CONFLICT", "EXAMPLE", "GAP"]);
+      expect(notebook.entries.map((entry) => entry.ref)).toEqual(["N1", "N2", "N3", "N4", "N5", "N6"]);
+    });
+  });
+
+  describe("an objection to a path's answer", () => {
+    const POINTS = [point("taken", "Rest it longer."), point("refused", "The tin is wrong."), point("disputed", "The oven is too hot.", { disputed: true }),
+      point("elsewhere", "The rise is too short."), point("silent", "It dries out.")];
+    const notTaken = (id: string, pathId: PathId | null = null, over: Partial<PathSettles["not_taken"][number]> = {}) => ({ point: id, what: `What ${id} asks`, why: `Why not ${id}.`, path_id: pathId, ...over });
+    const [B1, B2] = ["b1" as PathId, "b2" as PathId];
+    const of = (points: readonly PathRewritePoint[], own: PathSettles) => bookOf([titled(1, "The formula", own, { points }), titled(2, "The schedule", settles(["Rise: cold"]))]);
+
+    it("ends as its path said: taken is argued; refused is set aside, or open when the judges dispute it; another path's is misplaced; unnamed, as the arguing left it", () => {
+      const notebook = of(POINTS, settles([{ item: "Rest: overnight", rests_on: ["TAKEN"] }], { not_taken: [notTaken("refused"), notTaken("disputed"), notTaken("elsewhere", B2)] }));
+      expect(ofKind(notebook, "ATTACK").map((entry) => [entry.node_ids[0], entry.status, entry.leftover ?? null, entry.reason !== null, entry.belongs_to ?? null])).toEqual([
+        ["taken", "ARGUED", null, false, null], ["refused", "SET_ASIDE", null, true, null], ["disputed", "OPEN", null, true, null],
+        ["elsewhere", "NOT_ARGUED", "MISPLACED", true, "b2"], ["silent", "NOT_ARGUED", null, false, null]]);
+      expect(ofKind(notebook, "ATTACK").map((entry) => entry.attack)).toEqual([null, "UNANSWERED", "DISPUTED", "UNANSWERED", "UNANSWERED"]);
+      expect(ofKind(notebook, "ATTACK").map((entry) => entry.text)).toEqual(POINTS.map((one) => one.text));
+      expect(NotebookSchema.parse(notebook)).toEqual(notebook);
+      const told = JSON.parse(notebookForAi(notebook)) as Record<string, unknown>[];
+      expect(told.find((one) => one.text === "The rise is too short.")).toMatchObject({ belongs_to: "The schedule", reason: "Why not elsewhere." });
+    });
+
+    it("named twice among the refusals it is one entry with both reasons; sent to its own path, or to one the debate does not have, it is only refused", () => {
+      const twice = ofKind(of([POINTS[1]!], settles(["Rest: overnight"], { not_taken: [notTaken("refused"), notTaken("refused", null, { why: "And it is dear." })] })), "ATTACK");
+      expect(twice).toMatchObject([{ status: "SET_ASIDE", reason: "Why not refused. And it is dear." }]);
+      for (const pathId of [B1, "b8" as PathId]) {
+        const [only] = ofKind(of([POINTS[1]!], settles(["Rest: overnight"], { not_taken: [notTaken("refused", pathId)] })), "ATTACK");
+        expect(only).toMatchObject({ status: "SET_ASIDE" });
+        expect(only).not.toHaveProperty("leftover");
+      }
+    });
+
+    it("is answered only by a point that speaks against it; what stands on it for it is kept behind the entry all the same", () => {
+      const ending = (side: PathRewritePoint["side"]) => ofKind(of([POINTS[4]!, point("on-it", "So it does.", { onId: "SILENT", side })], settles(["Rest: overnight"])), "ATTACK")
+        .map((entry) => [entry.attack, entry.status, entry.node_ids]);
+      expect(ending("for")).toEqual([["UNANSWERED", "NOT_ARGUED", ["silent", "on-it"]]]);
+      expect(ending(null)).toEqual([["UNANSWERED", "NOT_ARGUED", ["silent", "on-it"]]]);
+      expect(ending("against")).toEqual([["ANSWERED", "ARGUED", ["silent", "on-it"]]]);
+    });
+
+    it("unanswered, with an amount no item of its path holds, is a fix not taken, also when the path said why; one the path holds, answered, disputed or taken is none", () => {
+      const fix = (text: string, over: Partial<PathRewritePoint> = {}, more: Partial<PathSettles> = {}, items: readonly Item[] = [{ item: "Butter: 180 g", disputed: true, other: "200 g" }]) =>
+        ofKind(of([point("fix", text, over), point("reply", "No.", { onId: over.trust === null ? "fix" : "nothing" })], settles(items, more)), "ATTACK")[0]!.leftover;
+      expect(fix("Use 170 g of butter.")).toBe("UNTAKEN_FIX");
+      expect(fix("Use 170 g of butter.", {}, { not_taken: [notTaken("fix")] })).toBe("UNTAKEN_FIX");
+      expect(fix("Use 170 g of butter.", {}, { not_taken: [notTaken("fix", B2)] })).toBe("MISPLACED");
+      expect(fix("Use ١٨٠ g of butter.")).toBeUndefined();
+      expect(fix("Use 200 g of butter.")).toBeUndefined();
+      expect(fix("Use less butter.")).toBeUndefined();
+      expect(fix("Use 170 g of butter.", { trust: null })).toBeUndefined();
+      expect(fix("Use 170 g of butter.", { disputed: true })).toBeUndefined();
+      expect(fix("Use 170 g of butter.", {}, {}, [{ item: "Butter: less", rests_on: ["fix"] }])).toBeUndefined();
+    });
+
+    it("is read so too in a debate whose paths were not written in items: its settled lines are what it holds", () => {
+      const [short, held] = ofKind(bookOf([path(1, { outcome: settling("Cold rise: 12 hours"), points: [point("a", "Make it 14 hours."), point("b", "12 hours is long.")] })]), "ATTACK");
+      expect([short!.leftover, held!.leftover]).toEqual(["UNTAKEN_FIX", undefined]);
+    });
+  });
+
+  it("a part is missing where a path has no answer, where it settled nothing, and where nobody took a point of the whole question; their status stays", () => {
+    const notebook = bookOf([path(1, { outcome: FAILED }), titled(2, "The schedule", settles([], { nothing_settled: "Nothing the answer can use." }))],
+      { gap: { points: [{ text: "Which tin?", path_id: "b2" as PathId }, { text: "How to store it?", path_id: null }] } });
+    expect(notebook.entries.slice(1).map((entry) => [entry.kind, entry.status, entry.leftover ?? null])).toEqual([["PATH_FAILED", "NOT_ARGUED", "MISSING_PART"],
+      ["GAP", "NOT_ARGUED", "MISSING_PART"], ["GAP", "FOUND", null], ["GAP", "NOT_ARGUED", "MISSING_PART"]]);
+  });
+
+  describe("the examples of the pages", () => {
+    type Kept = WebPack["extracts"][number];
+    const extract = (label: string, quote: string, over: Partial<Kept> = {}): Kept => ({ label, pageId: "page-1", quote, example: true, ...over });
+    const unmarked = (label: string, quote: string): Kept => ({ label, pageId: "page-1", quote });
+    const LETTER = "Dear Ms Rossi, I am leaving my post at the end of the month.";
+    const TWO_AMOUNTS = "Flour 500 g, butter 180 g, some eggs.";
+    const SHORT = padded("Flour 500 g, butter 180 g, 4 eggs.", 300);
+    const packOf = (pathRef: string, extracts: readonly Kept[], pages: readonly WebPackPage[] = [page("page-1")]): WebPack => ({ pathRef, pages, extracts });
+    const withPacks = (packs: readonly WebPack[], cited: readonly string[] = []) => bookOf(PATHS, { packs: packsOf(...packs), citedExtracts: new Set(cited) });
+    const textsIn = (notebook: Notebook, packs: readonly WebPack[]) => {
+      const sources = exampleSourcesOf(notebook, packsOf(...packs), new Map());
+      return ofKind(notebook, "EXAMPLE").map((entry) => sources.get(entry.ref)?.quote ?? null);
+    };
+
+    it("every one a reader marked has its own entry, with its place, whatever its length, its amounts and the others on its page", () => {
+      for (const [packs, quotes] of [
+        [[packOf("b1", [extract("S1-1", TWO_AMOUNTS)])], [TWO_AMOUNTS]], [[packOf("b1", [extract("S1-1", SHORT)])], [SHORT]],
+        [[packOf("b1", [extract("S1-1", SHORT), extract("S1-2", LETTER), unmarked("S1-3", "A fact: 3, 4 and 5.")])], [SHORT, LETTER]],
+        [[packOf("b1", [extract("S1-1", SHORT)]), packOf("b2", [extract("S2-1", LETTER)])], [SHORT, LETTER]]
+      ] as const) {
+        const notebook = withPacks(packs);
+        expect(textsIn(notebook, packs)).toEqual(quotes);
+        expect(ofKind(notebook, "EXAMPLE").map((entry) => [entry.status, entry.text, entry.leftover])).toEqual(quotes.map(() => ["FOUND", "Example page", "UNUSED_EXAMPLE"]));
+        expect(NotebookSchema.parse(notebook)).toEqual(notebook);
+      }
+      const [first, second] = ofKind(withPacks([packOf("b1", [extract("S1-1", SHORT)]), packOf("b2", [extract("S2-1", LETTER)])]), "EXAMPLE");
+      expect([first!.extract, second!.extract]).toEqual([{ dig: null, path_id: "b1", label: "S1-1" }, { dig: null, path_id: "b2", label: "S2-1" }]);
+    });
+
+    it("the same text is listed once, under the first path that keeps it; whichever of its places a point cites, it is used", () => {
+      const packs = [packOf("b1", [extract("S1-1", LETTER)]), packOf("b2", [extract("S2-1", LETTER), extract("S2-2", SHORT)])];
+      expect(ofKind(withPacks(packs), "EXAMPLE").map((entry) => entry.extract!.label)).toEqual(["S1-1", "S2-2"]);
+      expect(ofKind(withPacks(packs, ["S2-1"]), "EXAMPLE").map((entry) => entry.leftover ?? null)).toEqual([null, "UNUSED_EXAMPLE"]);
+      expect(ofKind(withPacks(packs, ["S1-1", "S2-2"]), "EXAMPLE").every((entry) => !("leftover" in entry))).toBe(true);
+    });
+
+    it("on a page no reader marked, the longest that reads as one stands for the page, with its place; cited, it is used", () => {
+      const longer = padded("Flour 500 g, butter 180 g, 4 eggs, 7 g yeast.", 700);
+      const packs = [packOf("b1", [unmarked("S1-1", threeAmounts400Chars), unmarked("S1-2", longer)])];
+      expect(textsIn(withPacks(packs), packs)).toEqual([longer]);
+      expect(ofKind(withPacks(packs), "EXAMPLE")).toMatchObject([{ extract: { dig: null, path_id: "b1", label: "S1-2" }, leftover: "UNUSED_EXAMPLE" }]);
+      for (const label of ["S1-1", "S1-2"]) expect(ofKind(withPacks(packs, [label]), "EXAMPLE")[0]).not.toHaveProperty("leftover");
+    });
+
+    it("one that was lost is set aside, no text is ever given for it, and it is no leftover: there is nothing left to argue", () => {
+      const packs = [packOf("b1", [], [page("page-1", { exampleLost: true })]), packOf("b2", [extract("S2-1", LETTER, { pageId: "page-2" })], [page("page-2", { title: "Another page" })])];
+      const notebook = withPacks(packs);
+      expect(ofKind(notebook, "EXAMPLE").map((entry) => [entry.text, entry.status, entry.leftover ?? null, entry.extract?.label ?? null])).toEqual([
+        ["Another page", "FOUND", "UNUSED_EXAMPLE", "S2-1"], ["Example page", "SET_ASIDE", null, null]]);
+      expect(textsIn(notebook, packs)).toEqual([LETTER, null]);
+    });
+
+    it("a notebook written before the places were kept finds its texts as it did; a place whose pack is gone, or that a dig read, gives none", () => {
+      const packs = [packOf("b1", [extract("S1-1", SHORT)])];
+      const notebook = withPacks(packs);
+      const [entry] = ofKind(notebook, "EXAMPLE");
+      const { extract: _place, leftover: _kind, ...older } = entry!;
+      const having = (one: NotebookEntry): Notebook => ({ ...notebook, entries: [one] });
+      expect(textsIn(having(older), packs)).toEqual([SHORT]);
+      expect(exampleSourcesOf(notebook, null, new Map()).size).toBe(0);
+      expect(textsIn(having({ ...entry!, extract: { ...entry!.extract!, dig: "a-dig" } }), packs)).toEqual([null]);
+    });
+
+    it("set aside for want of room, unless it was argued", () => {
+      const notebook = withPacks([packOf("b1", [extract("S1-1", SHORT)])]);
+      const { ref } = ofKind(notebook, "EXAMPLE")[0]!;
+      const argued = notebookWithArgued(notebook, new Map([[ref, SAYS({ agrees: true })]]));
+      expect(ofKind(withExamplesNotRead(notebook, [ref]), "EXAMPLE")[0]!.status).toBe("SET_ASIDE");
+      expect(ofKind(withExamplesNotRead(argued, [ref]), "EXAMPLE")[0]!.status).toBe("ARGUED");
+    });
+  });
+
+  const SAYS = (over: Partial<LeftoverArgued> = {}): LeftoverArgued => ({ argument: "The schedule is right.", reply: "Take 200 g.", agrees: false, change: null, answerNow: "Butter: 200 g", ...over });
+  /** One leftover of every kind, two missing parts, and one of everything that is none. */
+  const everything = bookOf([
+    titled(1, "The formula", settles(["Butter: 180 g"], { not_taken: [{ point: "far", what: "A longer rise", why: "It is the schedule's.", path_id: "b2" as PathId }] }),
+      { points: [point("far", "The rise is too short."), point("fix", "Use 7 eggs."), point("plain", "It dries out.")] }),
+    titled(2, "The schedule", settles(["Butter: 200 g"])), path(3, { outcome: FAILED })],
+  { packs: BASE.packs, gap: BASE.gap });
+
+  it("are listed in the order they are argued, then in the notebook's own; what is argued already is no more among them", () => {
+    expect(leftoversOf(everything).map((entry) => entry.leftover)).toEqual(["CONFLICT", "MISSING_PART", "MISSING_PART", "UNTAKEN_FIX", "UNUSED_EXAMPLE", "MISPLACED"]);
+    expect(leftoversOf(everything).map((entry) => entry.kind)).toEqual(["CONFLICT", "PATH_FAILED", "GAP", "ATTACK", "EXAMPLE", "ATTACK"]);
+    const [first, ...rest] = leftoversOf(everything);
+    expect(leftoversOf(notebookWithArgued(everything, new Map([[first!.ref, SAYS()]])))).toEqual(rest);
+    expect(leftoversOf(book).every((entry) => entry.leftover !== undefined)).toBe(true);
+  });
+
+  it("argued: what both AIs said stands beside it; agreed, it is argued; else open with the change, or what the answer should now hold", () => {
+    const { ref } = leftoversOf(everything).find((entry) => entry.leftover === "UNTAKEN_FIX")!;
+    const after = (over: Partial<LeftoverArgued>) => notebookWithArgued(everything, new Map([[ref, SAYS(over)]])).entries.find((entry) => entry.ref === ref)!;
+    expect(after({ agrees: true })).toMatchObject({ status: "ARGUED", attack: null, argument: "The schedule is right.", reply: "Take 200 g.", leftover: "UNTAKEN_FIX" });
+    expect(after({ agrees: true })).not.toHaveProperty("other");
+    expect(after({ change: "Butter: 170 g" })).toMatchObject({ status: "OPEN", attack: null, other: "Butter: 170 g" });
+    for (const change of [null, "", "  \n"]) expect(after({ change })).toMatchObject({ status: "OPEN", other: "Butter: 200 g" });
+    expect(after({ change: "", answerNow: "x\n".repeat(500) }).other).toBe("x\n".repeat(500).trim());
+    expect(after({ change: "", answerNow: "x\n".repeat(500) }).other).toHaveLength(999);
+    const notebook = notebookWithArgued(everything, new Map([[ref, SAYS()], ["N999", SAYS()], ["N2", SAYS()]]));
+    expect(notebook.entries.filter((entry, at) => entry !== everything.entries[at]).map((entry) => entry.ref)).toEqual([ref]);
+    expect(NotebookSchema.parse(notebook)).toEqual(notebook);
+  });
+
+  it("argued already, what a path settled nothing of still goes once a dig settles something there", () => {
+    const nothing = bookOf([titled(1, "The formula", settles([], { nothing_settled: "Nothing the answer can use." }))]);
+    const argued = notebookWithArgued(nothing, new Map([["N2", SAYS()]]));
+    const after = notebookAfterDig(argued, { pathId: "b1", path: "The formula", settled: ["Butter: 200 g holds up."], stillOpen: null, nodeIds: [] });
+    expect(ofKind(after, "GAP")).toEqual([]);
+  });
+
+  it("every path has an entry with its title, so an objection sent to it can say where it belongs: at least its answer's own line", () => {
+    const { settled: _settled, ...unknown } = settling("not stored");
+    const notebook = bookOf([titled(1, "The formula", settles(["Butter: 180 g"], { not_taken: [{ point: "far", what: "A longer rise", why: "It is the schedule's.", path_id: "b2" as PathId }] }),
+      { points: [point("far", "The rise is too short.")] }), path(2, { title: "The schedule", outcome: unknown })]);
+    expect(notebook.entries.filter((entry) => entry.path_id === "b2")).toMatchObject([{ kind: "SETTLED", status: "SETTLED", text: "A cold rise holds up.", path: "The schedule" }]);
+    expect(notebookForAi(notebook)).toContain(`"belongs_to":"The schedule"`);
+  });
+
+  it("over 300 generated debates: a notebook the contract takes, every conflict about two items, every path an objection belongs to told by its title", () => {
+    let seed = 20_261_225;
+    const next = (below: number): number => { seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0; return Math.floor((seed / 2 ** 32) * below); };
+    const oneOf = <T,>(items: readonly T[]): T => items[next(items.length)]!;
+    const seen = new Set<string>();
+    for (let made = 0; made < 300; made += 1) {
+      const count = 1 + next(4);
+      const paths = Array.from({ length: count }, (_, at): PathsDossierPath => {
+        const points = Array.from({ length: next(5) }, (__, no) => point(`p${String(at)}-${String(no)}`, `${oneOf(["Use 170 g", "Rest it", "Bake 45 minutes"])} (${String(at)})`,
+          { side: oneOf(["for", "against", null] as const), disputed: next(3) === 0, onId: no > 0 && next(3) === 0 ? `p${String(at)}-0` : null }));
+        const kept = points.map((one) => one.id);
+        const free = kept.filter(() => next(2) === 0);
+        const items = Array.from({ length: next(4) }, (): Item => { const disputed = next(3) === 0;
+          return { item: `${oneOf(["Butter", "Sugar", "1. Woche", "2. Woche"])}: ${oneOf(["180", "200", "١٨٠"])} g`, rests_on: kept.filter((id) => !free.includes(id) && next(2) === 0), disputed,
+            other: disputed && next(2) === 0 ? "200 g" : null }; });
+        const own = settles(items, { nothing_settled: items.length === 0 ? "Nothing the answer can use." : null,
+          not_taken: free.map((id) => ({ point: id, what: "A change", why: "It does not fit.", path_id: next(2) === 0 ? null : `b${String(1 + next(count))}` as PathId })) });
+        const { settled: _settled, ...unknown } = settling("not stored");
+        return titled(at + 1, `Title ${String(at + 1)}`, own, { points, ...(next(6) === 0 ? { outcome: FAILED } : next(6) === 0 ? { outcome: unknown } : {}) });
+      });
+      const notebook = bookOf(paths, { packs: next(2) === 0 ? BASE.packs : null, gap: next(2) === 0 ? BASE.gap : null });
+      expect(NotebookSchema.parse(notebook)).toEqual(notebook);
+      const titles = new Set(paths.map((one) => one.title));
+      expect(new Set(notebook.entries.flatMap((entry) => (entry.path_id === null ? [] : [entry.path])))).toEqual(titles);
+      const told = JSON.parse(notebookForAi(notebook)) as Record<string, unknown>[];
+      notebook.entries.forEach((entry, at) => {
+        seen.add(entry.leftover ?? "none");
+        expect("belongs_to" in told[at]!, entry.ref).toBe(entry.belongs_to !== undefined);
+        if (entry.belongs_to !== undefined) expect(titles).toContain(told[at]!.belongs_to);
+        for (const ref of entry.about ?? []) expect(notebook.entries.find((one) => one.ref === ref)!.kind).toBe("SETTLED");
+      });
+    }
+    expect([...seen].sort()).toEqual(["CONFLICT", "MISPLACED", "MISSING_PART", "UNTAKEN_FIX", "UNUSED_EXAMPLE", "none"].sort());
+  });
+
+  // Ruling 195. The form a notebook was read by before stage 2 (packages/contract/src/notebook.ts at 04abbd609b), copied: after a way back it reads what
+  // this release stored. One it refuses is passed over for the newest it can read; when none reads, the dig ends with END_GAME_NOTEBOOK_UNREAD
+  // (tests/integration/v2-paths-dig-run.test.ts holds both ends of that choice).
+  it("the way back: stage 1's strict form reads a notebook with nothing left over, and refuses one that holds a conflict or any of the new members", () => {
+    const id = z.string().min(1);
+    const words = wholeText.max(END_GAME_LIMITS.entryTextMaxChars);
+    const stageOne = z.object({ v: z.literal(1), entries: z.array(z.object({ ref: z.string().regex(/^N[1-9][0-9]*$/u),
+      kind: z.enum(["BRIEF", "SETTLED", "ATTACK", "EXAMPLE", "GAP", "PATH_FAILED"]), status: z.enum(["FOUND", "ARGUED", "SETTLED", "OPEN", "SET_ASIDE", "NOT_ARGUED"]),
+      path_id: id.nullable(), path: words.nullable(), text: wholeText, attack: z.enum(["ANSWERED", "DISPUTED", "UNANSWERED"]).nullable(), page: EndGameSourceSchema.nullable(),
+      reason: words.nullable(), node_ids: z.array(id) }).strict()), rests_on: z.array(z.unknown()), written: z.null() }).strict();
+    const reads = (notebook: Notebook): boolean => stageOne.safeParse(notebook).success;
+    expect(reads(bookOf([path(1), path(2, { points: [point("a", "It dries out.")] })]))).toBe(true);
+    expect(reads(twoPaths("Butter: 180 g", "Butter: 200 g"))).toBe(false);
+    expect(leftoversOf(everything).map((entry) => reads({ ...everything, entries: [entry] }))).toEqual([false, false, false, false, false, false]);
   });
 });
 

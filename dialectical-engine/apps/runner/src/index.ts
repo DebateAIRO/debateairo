@@ -13676,6 +13676,8 @@ export class WalkingSkeletonRunner {
               askedFor: endGameAskedFor, harm: purposeLinesHarm(pathsPurposeLines), gap: pathsGapRound, packs: webPacks,
               pageLinkOf: pageLinkReaderOf(this.pool, run.runId, endsCopy),
               rootStatements: new Map([...pathJobPaths].map(([pathId, path]) => [pathId, path.statement])),
+              // Every saved point's, the openings counted: an example none of them cites is one of the things the debate left over.
+              citedExtracts: new Set([...webCited.values()].map((extract) => extract.id)),
               turnNow: began.turn,
               // Only what an earlier copy got answered beside this very notebook steers the writing (Task 23b).
               steer: (notebookHash) => {

@@ -448,6 +448,8 @@ describe("a stop that ends this copy, met inside a path's or the main answer's c
       "const turn = endGameTurnOf(answeredBy, began.turn);",
       "return { turn, answeredBy, ...(oneCompany ? oneCompanyAttackersFor({ count: endGameAttackers, turn, answeredBy, gateway: calls.mainAnswerGateway })",
       ": { attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany, modelOf: (ref) => ref }) }) }; },"].join(" ")), "the wires of `steer`").toBe(true);
+    // Stage 2, Task 33a: what every saved point cites, read off the whole list of them, the openings with it (`runner-engine-wiring` pins that list).
+    expect(code.includes("citedExtracts: new Set([...webCited.values()].map((extract) => extract.id)), turnNow: began.turn,"), "what the saved points cite").toBe(true);
     // Its calls go through the gateway over the record: with the plain one a continued debate would buy its answered calls again.
     expect(/await runEndGame\(\{ [^;]*? seats: calls\.mainAnswerSeats, gateway: calls\.mainAnswerGateway, writerBackups: /u.test(code), "the end game's gateway").toBe(true);
     expect(source.match(/settings\.pathResults!\.recordEndGame\(/gu)).toHaveLength(1);

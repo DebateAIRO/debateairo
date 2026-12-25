@@ -35,7 +35,7 @@ const AMOUNT_START = /^[~≈<>±]?(?:\.?\p{Nd}|[\u00BC-\u00BE\u2150-\u215E])/u;
  * "(180 g)" and "2、3 分钟" start with none. Texts are stored with their markers.
  *
  * Many languages write a date or a week the same way ("24. Dezember", "1. Woche"), so a number is left out of a comparison only where it
- * counts a list: `NumberedLine.listed` for an answer's line, `settledItemsOf` for a settled item's name.
+ * counts a list: `NumberedLine.listed` for an answer's line, `namedItemsOf` for a settled item's name.
  */
 const BULLET = /^\s*(?:[•‣◦▪●]\s*|[-–—*]\s+)(?=\S)/u;
 const LEADING_NUMBER = /^\s*(?:(\p{Nd}+)(?:[.．]?[)）]|[.．、](?![)）]))|[(（](\p{Nd}+)[)）])(?!\p{Nd})\s*(?=[^\s:])/u;
@@ -256,20 +256,20 @@ function runsWithout(runs: readonly string[], taken: readonly string[]): string[
   return left;
 }
 
-/** A settled item with an amount. `number`: the number before it, or null. `toldByNumber`: that number is part of `name`; else it only
- *  counts a list. */
-type SettledItem = Item & Readonly<{ number: string | null; toldByNumber: boolean }>;
+/** An item with an amount, as an entry of the notebook holds it. `number`: the number before it, or null. `toldByNumber`: that number is part
+ *  of `name`; else it only counts a list. */
+type NamedItem = Item & Readonly<{ number: string | null; toldByNumber: boolean }>;
 
 /**
- * The settled items with an amount, by their entry's ref. The number before an item is part of its name when the same path settled another
- * item of that name under another number ("1. Woche", "2. Woche"): there it tells the two apart.
+ * Those of the entries that are an item with an amount, by their ref. The number before an item is part of its name when the same path has
+ * another item of that name under another number ("1. Woche", "2. Woche"): there it tells the two apart.
  */
-function settledItemsOf(notebook: Notebook): ReadonlyMap<string, SettledItem> {
-  const read = notebook.entries.flatMap((entry) => {
-    const item = entry.status === "SETTLED" ? itemOf(entry.text) : null;
+export function namedItemsOf(entries: readonly NotebookEntry[]): ReadonlyMap<string, NamedItem> {
+  const read = entries.flatMap((entry) => {
+    const item = itemOf(entry.text);
     return item === null ? [] : [{ entry, item, form: nameForm(item.name), number: leadOf(entry.text).number }];
   });
-  return new Map(read.filter(({ item }) => item.amounts.length > 0).map((one): [string, SettledItem] => {
+  return new Map(read.filter(({ item }) => item.amounts.length > 0).map((one): [string, NamedItem] => {
     const toldApart = read.some((other) => other.entry.path_id === one.entry.path_id && other.form === one.form
       && other.number !== null && other.number !== one.number);
     return [one.entry.ref, one.number !== null && toldApart
@@ -278,11 +278,13 @@ function settledItemsOf(notebook: Notebook): ReadonlyMap<string, SettledItem> {
   }));
 }
 
+const settledNamedItems = (notebook: Notebook): ReadonlyMap<string, NamedItem> => namedItemsOf(notebook.entries.filter((entry) => entry.status === "SETTLED"));
+
 /**
  * Whether a line that holds the item's name holds all its amounts too. The name's own numbers ("Weeks 1 and 2") are not amounts, nor is the
  * number before the line, which `name` holds already when it tells the item apart.
  */
-function holdsAmounts(line: DraftLine, item: SettledItem): boolean {
+function holdsAmounts(line: DraftLine, item: NamedItem): boolean {
   const before = item.toldByNumber ? null : leadOf(line.text).number;
   const runs = runsWithout(amountRunsOf(line.text), [...(before === null ? [] : [before]), ...amountRunsOf(item.name)]);
   return item.amounts.every((amount) => runs.includes(amount));
@@ -301,7 +303,7 @@ const linesRestingOn = (draft: EndGameDraft, ref: string): DraftLine[] =>
   draft.parts.flatMap((part) => part.lines).filter((line) => line.rests_on.includes(ref));
 const isUnreadExample = (entry: NotebookEntry): boolean => entry.kind === "EXAMPLE" && entry.status === "SET_ASIDE";
 
-function isCovered(draft: EndGameDraft, entry: NotebookEntry, items: ReadonlyMap<string, SettledItem>): boolean {
+function isCovered(draft: EndGameDraft, entry: NotebookEntry, items: ReadonlyMap<string, NamedItem>): boolean {
   if (entry.kind === "BRIEF" || isUnreadExample(entry)) return true;
   if (setAsideWhy(draft, entry.ref) !== null || draft.choices.some((choice) => choice.rests_on.includes(entry.ref))) return true;
   const resting = linesRestingOn(draft, entry.ref);
@@ -310,7 +312,7 @@ function isCovered(draft: EndGameDraft, entry: NotebookEntry, items: ReadonlyMap
   if (item !== undefined) return resting.some((line) => line.state === "STILL_OPEN" || (holdsName(line.text, item.name) && holdsAmounts(line, item)));
   return resting.length > 0 || draft.entries.some((named) => named.entry === entry.ref && named.used);
 }
-const uncoveredEntries = (draft: EndGameDraft, notebook: Notebook, items: ReadonlyMap<string, SettledItem>): NotebookEntry[] =>
+const uncoveredEntries = (draft: EndGameDraft, notebook: Notebook, items: ReadonlyMap<string, NamedItem>): NotebookEntry[] =>
   notebook.entries.filter((entry) => !isCovered(draft, entry, items));
 
 /** `listed`: the number before the line counts a list, so it is no amount. */
@@ -354,7 +356,7 @@ const amountsOfLine = (numbered: NumberedLine, open: boolean): string[] =>
  * Whether a line gives an amount that no text of what it rests on holds, nor any of `alwaysArgued`. When the line names a settled item and
  * gives another amount of it, the number before the item is not taken for that amount ("3. Eggs: 2" does not argue "Eggs: 3").
  */
-function amountNotFound(numbered: NumberedLine, open: boolean, sources: AmountSources, items: ReadonlyMap<string, SettledItem>): boolean {
+function amountNotFound(numbered: NumberedLine, open: boolean, sources: AmountSources, items: ReadonlyMap<string, NamedItem>): boolean {
   const { line } = numbered;
   if (line.state === "NOT_ARGUED") return false;
   let amounts = amountsOfLine(numbered, open);
@@ -377,7 +379,7 @@ function amountNotFound(numbered: NumberedLine, open: boolean, sources: AmountSo
 
 /** The gap an uncovered entry makes, the first that applies, or null (Ruling 8: a gap point and an unanswered attack are only listed). */
 function gapOfEntry(draft: EndGameDraft, entry: NotebookEntry, lines: readonly NumberedLine[],
-  items: ReadonlyMap<string, SettledItem>): EndGameGap | null {
+  items: ReadonlyMap<string, NamedItem>): EndGameGap | null {
   if (entry.kind === "GAP" || entry.attack === "UNANSWERED") return null;
   const item = items.get(entry.ref);
   if (item !== undefined) {
@@ -397,7 +399,7 @@ function gapOfEntry(draft: EndGameDraft, entry: NotebookEntry, lines: readonly N
  */
 export function endGameGaps(input: Readonly<{ draft: EndGameDraft; notebook: Notebook } & AmountSources>): readonly EndGameGap[] {
   const lines = numberedParts(input.draft).flatMap((part) => part.lines);
-  const items = settledItemsOf(input.notebook);
+  const items = settledNamedItems(input.notebook);
   return [
     ...uncoveredEntries(input.draft, input.notebook, items).flatMap((entry) => gapOfEntry(input.draft, entry, lines, items) ?? []),
     ...lines.filter((numbered) => amountNotFound(numbered, numbered.line.state === "STILL_OPEN", input, items))
@@ -406,7 +408,8 @@ export function endGameGaps(input: Readonly<{ draft: EndGameDraft; notebook: Not
 }
 
 type OpenItem = EndGame["open"][number];
-/** Ruling 8: the mark of an entry the answer leaves out, by its status alone. Only an example is ever SET_ASIDE, and it is not listed here. */
+/** Ruling 8: the mark of an entry the answer leaves out, by its status alone. A SET_ASIDE one, an example not read in full or an objection its path
+ *  refused with a reason, is never listed here: it stands under what was set aside. */
 const LEFT_OUT_MARK = Object.freeze({
   OPEN: "STILL_OPEN",
   NOT_ARGUED: "NOT_CHECKED",
@@ -452,7 +455,7 @@ export function finishEndGame(input: Readonly<{ draft: EndGameDraft; notebook: N
   harm: boolean; buildsOn: EndGame["builds_on"] } & AmountSources>): Readonly<{ endGame: EndGame; notebook: Notebook }> {
   const { draft, notebook } = input;
   const numbered = numberedParts(draft);
-  const items = settledItemsOf(notebook);
+  const items = settledNamedItems(notebook);
   const lineOf = new Map<string, DraftLine>(numbered.flatMap((part) => part.lines).map(({ ref, line }) => [ref, line]));
   const whyOf = new Map<string, string | null>([...lineOf].map(([ref, line]) => [ref, said(line.why)]));
   const opened = new Set<string>();

@@ -529,6 +529,18 @@ describe("what a path left disputed, or refused with a reason, in the finished a
     expect(finish(sample).endGame.parts[0]!.lines[0]).toMatchObject({ state: "STILL_OPEN", other: "200 g", unargued_amount: false });
   });
 
+  // Task 33a brings these entries; Task 34 makes this case true. No round argued them, or the path itself said why it left them, so nothing is wrong
+  // with an answer that names none of them, and a gap may cost a repair: they are only listed.
+  it("an entry nobody argued, or that its path set aside, asks for no repair when the writer names it nowhere", () => {
+    const left: readonly NotebookEntry[] = [
+      entry(2, "CONFLICT", "NOT_ARGUED", "The formula — Butter: 180 g / The schedule — Butter: 200 g", { leftover: "CONFLICT", about: ["N8", "N9"] }),
+      entry(3, "PATH_FAILED", "NOT_ARGUED", "Which tin?", { leftover: "MISSING_PART" }),
+      entry(4, "ATTACK", "NOT_ARGUED", "The rise is too short.", { attack: "ANSWERED", what: "A longer rise", reason: "It is the schedule's.", leftover: "MISPLACED", belongs_to: "b2" }),
+      entry(5, "ATTACK", "SET_ASIDE", "Bake it with steam.", { attack: "ANSWERED", what: "Steam", reason: "A home oven has none." })];
+    const base = caseOf([]);
+    expect(endGameGaps({ ...base, notebook: { ...base.notebook, entries: [...left] } }).map((gap) => `${gap.kind} ${gap.entry ?? ""}`)).toEqual([]);
+  });
+
   it("what the path refused with a reason, and the answer says nothing of, is set aside with that reason; the writer's own reason stands before it", () => {
     const asideOf = (sample: Finish) => finish(sample).endGame.set_aside;
     expect(asideOf(caseOf([]))).toEqual([{ what: "Use a larger tin", why: "It holds one loaf.", reason: null }, { what: "A longer rest", why: "The dough is ready.", reason: null }]);

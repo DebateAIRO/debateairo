@@ -180,6 +180,8 @@ export type EndGameRunInput = PathsMainAnswerInput & Readonly<{
   gap: PathGapRound | null;
   /** The debate's packs; null: it kept no page. */
   packs: DebateWebPacks | null;
+  /** The label of every page extract a saved point cites, the openings counted (`notebookOf`). */
+  citedExtracts: ReadonlySet<string>;
   /** A page's address from its sealed row; null when it has none or it cannot be read. */
   pageLinkOf: (pageId: string) => Promise<string | null>;
   /** Each path's root statement as the root argued it, by path id: what a line that rests on the path may take an amount from. */
@@ -244,7 +246,7 @@ export const materialField = (name: string, content: string): FramedMaterialFiel
 const bytesOf = (text: string): number => Buffer.byteLength(JSON.stringify(text), "utf8");
 export const said = (...texts: readonly (string | null | undefined)[]): string[] => texts.filter((text): text is string => typeof text === "string" && text.trim() !== "");
 
-/** An example as `pages` may hold it: the page and the text to keep whole, and whether a path of the debate cites that page. */
+/** An example as `pages` may hold it: the page and the text to keep whole, and whether the debate cites it, or a path of it cites that page. */
 export type EndGameExample = Readonly<{ pathId: string; pageId: string; quote: string; cited: boolean }>;
 /** How much of the pages goes: every text a pack shows and every example; the examples alone; the examples a path cites. */
 type PageTexts = "ALL" | "EXAMPLES" | "CITED_EXAMPLES";
@@ -364,7 +366,7 @@ function textsOfRefs(input: EndGameRunInput, notebook: Notebook, exampleText: (e
   return texts;
 }
 
-/** The notebook's examples whose text the packs hold: the page of each, and whether a path of the debate cites it. */
+/** The notebook's examples whose text the packs hold: the page of each, and whether it is used: a saved point cites it (its entry is no leftover), or a path cites its page. */
 export function endGameExamplesOf(notebook: Notebook, packs: DebateWebPacks | null, linkOf: PageLinks, paths: readonly Pick<PathsDossierPath, "sources">[])
   : Readonly<{ sourceOf: ReturnType<typeof exampleSourcesOf>; examples: readonly EndGameExample[] }> {
   const sourceOf = exampleSourcesOf(notebook, packs, linkOf);
@@ -373,7 +375,7 @@ export function endGameExamplesOf(notebook: Notebook, packs: DebateWebPacks | nu
     const pack = entry.path_id === null ? undefined : packs?.packOf(entry.path_id);
     const page = pack?.pages.find((candidate) => candidate.pageId === source?.pageId);
     return source === undefined || pack === undefined || page === undefined ? []
-      : [{ pathId: entry.path_id!, ...source, cited: paths.some((path) => citesPage(path, page, pack)) }];
+      : [{ pathId: entry.path_id!, ...source, cited: (entry.extract !== undefined && entry.leftover !== "UNUSED_EXAMPLE") || paths.some((path) => citesPage(path, page, pack)) }];
   }) });
 }
 
@@ -464,7 +466,8 @@ export async function endGameMaterialWithin(input: EndGameMaterialParts): Promis
 export async function endGameNotebookOf(input: EndGameRunInput): Promise<Readonly<{ notebook: Notebook; linkOf: PageLinks }>> {
   const linkOf: PageLinks = new Map(await Promise.all(examplePageIdsOf(input.paths, input.packs).map(async (pageId) =>
     [pageId, await input.pageLinkOf(pageId)] as const)));
-  return Object.freeze({ notebook: notebookOf({ brief: input.brief, paths: input.paths, gap: input.gap, packs: input.packs, linkOf }), linkOf });
+  return Object.freeze({ notebook: notebookOf({ brief: input.brief, paths: input.paths, gap: input.gap, packs: input.packs, linkOf,
+    citedExtracts: input.citedExtracts }), linkOf });
 }
 
 /** What the first answer's material is made of, from its notebook: the main answer's dossier, what the person asked for, the pages and the examples. */
