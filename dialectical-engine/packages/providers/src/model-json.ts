@@ -131,16 +131,19 @@ export type StructureSalvageRepair = typeof STRUCTURE_SALVAGE_REPAIRS[number];
  *  · LINE_AND_ENTRY_SWAPPED: a line's mark where the entry is asked, or the other way round;
  *  · MARK_IN_TEXT_TOLD: a mark in a text, told to a person in the words it stands for;
  *  · FINDING_PART_MISSING: a finding without its reason or its change; FINDING_TEXT_CUT: one of its texts over the limit, cut for the writer;
- *  · FINDING_LEFT_OUT: a gap that says nothing, beside others that do; NOTHING_FOUND_EXPLAINED: nothing found, and words on it;
+ *  · FINDING_LEFT_OUT: a gap that says nothing, beside others that do; NOTHING_FOUND_EXPLAINED: nothing found, and words on it, or that written
+ *    where a finding goes;
  *  · SUPPORT_MARK_READ, SUPPORT_NOT_FOUND: what a line or a choice rests on, read from another spelling, or left out as unknown;
- *  · LINE_STATE_READ: a line's state in another spelling; LINE_NOTE_DROPPED: what belongs to another state; LINE_BREAK_JOINED: a title, a
- *    heading or another option on one line; ENTRY_LEFT_OUT: an entry nobody can tell, or set aside without a reason;
+ *  · LINE_STATE_READ: a line's state in another spelling; LINE_DISPUTE_KEPT: a line called settled that gives the other option and
+ *    why the two differ, read as still open; LINE_NOTE_DROPPED: such a note on a line nobody argued; LINE_BREAK_JOINED: a title, a heading or
+ *    another option on one line; ENTRY_USED_READ: a yes or no written as a text; ENTRY_LEFT_OUT: an entry nobody can tell, set aside without a
+ *    reason, or with no word on whether it was used; EMPTY_MEMBER_READ: a null where an empty list or text is meant;
  *  · DIG_PART_LEFT_OUT: what a dig left open, not in its form.
  */
 export const END_GAME_REPLY_REPAIRS = Object.freeze(["LINE_MARK_READ", "LINE_COPY_MATCHED", "LINE_NOT_FOUND", "ENTRY_MARK_READ", "ENTRY_COPY_MATCHED",
   "ENTRY_NOT_FOUND", "LINE_AND_ENTRY_SWAPPED", "MARK_IN_TEXT_TOLD", "FINDING_PART_MISSING", "FINDING_TEXT_CUT", "FINDING_LEFT_OUT",
-  "NOTHING_FOUND_EXPLAINED", "SUPPORT_MARK_READ", "SUPPORT_NOT_FOUND", "LINE_STATE_READ", "LINE_NOTE_DROPPED", "LINE_BREAK_JOINED", "ENTRY_LEFT_OUT",
-  "DIG_PART_LEFT_OUT"] as const);
+  "NOTHING_FOUND_EXPLAINED", "SUPPORT_MARK_READ", "SUPPORT_NOT_FOUND", "LINE_STATE_READ", "LINE_DISPUTE_KEPT", "LINE_NOTE_DROPPED", "LINE_BREAK_JOINED",
+  "ENTRY_USED_READ", "ENTRY_LEFT_OUT", "EMPTY_MEMBER_READ", "DIG_PART_LEFT_OUT"] as const);
 export type EndGameReplyRepair = typeof END_GAME_REPLY_REPAIRS[number];
 /**
  * The repair codes a classification can name (`ContentClassification.jsonRepair`): the decode repairs (`ModelJsonDecodeRepair`),
