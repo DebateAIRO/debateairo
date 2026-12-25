@@ -287,6 +287,8 @@ type Script = { title: string; line?: string;
   refuseOwn?: boolean;
   /** The one check gives nothing usable while this says so. */
   noDigCheck?: () => boolean; checkEndGame?: boolean; checkOwn?: boolean; checkLevel?: boolean; result?: Readonly<Record<string, unknown>>;
+  /** What the answer's check replies first, one reply a call, before its good one. */
+  checkFirst?: string[];
   /** The text of an ordinary update. */
   ordinary?: string;
   /** Written under another release's words and seal: every call of the answer. */
@@ -308,6 +310,7 @@ function world(script: Script) {
       }
       return JSON.stringify({ call, verdict: "ALLOWED", reason: null, problem_texts: [], proposal: null, possibly_illegal: false });
     }
+    if (contract === CHECK && (script.checkFirst?.length ?? 0) > 0) return script.checkFirst!.shift()!;
     if (contract === CHECK) return script.checkEndGame === false ? "not json" : JSON.stringify({ gaps: [] });
     if (contract === WRITE) return endGameReply(fieldsOf(packet).get("notebook")!, script.title);
     if (contract === "answer-update-check.v1" && script.checkEndGame === false) return "not json";
@@ -627,6 +630,31 @@ describe("a visitor's dig writes the whole answer again", () => {
     return { person: of(false), site: of(true) };
   };
   const ONE_VERSION = ["ANSWER_UPDATE:ANSWER:1", "ANSWER_UPDATE:ANSWER_CHECK:1"];
+
+  it("a check our own rule refused is the site's, one that is no reply in the form is the digger's; asked by a later copy, the digger still pays one check", async () => {
+    const half = JSON.stringify({ gaps: [{ gap: "The eggs are missing.", entry: null, line: null, change: null }] });
+    const [WRITING, CHECKING] = ONE_VERSION as [string, string];
+    const debate = await published();
+    const { run } = await visitorDig(debate, world({ title: "Checked at the second reply", checkFirst: [half] }), { card: "w" });
+    expect((await versionBy(debate, run)).outcome).toBe("READY");
+    expect(await answerPaid(run)).toEqual({ person: ONE_VERSION, site: [CHECKING] });
+
+    const theirs = await visitorDig(await published(), world({ title: "No form at first", checkFirst: ["The eggs are missing."] }), { card: "w" });
+    expect((await answerPaid(theirs.run)).person).toEqual([WRITING, CHECKING, CHECKING]);
+
+    const other = await published();
+    const never = await visitorDig(other, world({ title: "Never read", checkFirst: Array.from({ length: 40 }, () => half) }), { card: "w" });
+    expect((await versionsOf(other)).filter((row) => row.outcome.startsWith("READY"))).toEqual([]);
+    const refused = await answerPaid(never.run);
+    expect(refused.person).toEqual([WRITING]);
+    expect(refused.site.length).toBeGreaterThan(1);
+    expect(refused.site.every((key) => key.startsWith(CHECKING) || key.includes("ANSWER_CHECK:1"))).toBe(true);
+    const later = world({ title: "Never written" });
+    await sweeps(later);
+    await sweeps(later);
+    expect(later.answerCalls()).toEqual([CHECK]);
+    expect(await answerPaid(never.run)).toEqual({ person: ONE_VERSION, site: refused.site });
+  }, 300_000);
 
   it("a dig's version written, not stored, and written again under another seal is charged once", async () => {
     const debate = await published();

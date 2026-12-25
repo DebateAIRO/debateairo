@@ -561,10 +561,11 @@ describe("when an AI cannot be had", () => {
   });
 });
 
+const ROMANIAN = "Aluatul trebuie lăsat la rece peste noapte, pentru că altfel miezul se usucă foarte repede și nu mai este bun după două zile.";
+
 describe("what a reply is refused for: always one of the sentences there are", () => {
   const { SCHEMA_FAILED, INVESTIGATION_REPORT_REF_NOT_IN_THE_MATERIAL: UNKNOWN_REF, INVESTIGATION_REPORT_REF_IN_PROSE: REF_IN_PROSE,
     TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE: PROCESS_TALK, TEXT_NOT_IN_QUESTION_LANGUAGE: OTHER_LANGUAGE } = CONTENT_FOLLOW_UP_SENTENCES;
-  const ROMANIAN = "Aluatul trebuie lăsat la rece peste noapte, pentru că altfel miezul se usucă foarte repede și nu mai este bun după două zile.";
 
   it("an answer longer than the plain text may be", async () => {
     const longerThanThePlainTextLimit = { ...ANSWER, parts: [{ heading: null, lines: Array.from({ length: 40 }, (_, at) => line(`Knead the dough well, step ${String(at)}`)) }] };
@@ -901,6 +902,41 @@ describe("what a reply is refused for: always one of the sentences there are", (
     const { standing } = written(await run({ repair: "fails", replies: { CHECK: { gaps: [{ gap: " ", entry: null, line: null, change: null }, GAP] } } }));
     expect(standing.map((finding) => finding.found)).toEqual([GAP.gap]);
     expect(mendedAt("CHECK")).toEqual(["FINDING_LEFT_OUT"]);
+  });
+});
+
+describe("who pays for a refused reply: the reader says it with the refusal", () => {
+  const payerOf = (key: string, reply: unknown, finishReason = "stop"): string => {
+    const read = callAt(key).request.classifyContent!(typeof reply === "string" ? reply : JSON.stringify(reply), { finishReason });
+    expect(read.parseStatus, JSON.stringify(reply)).not.toBe("PARSED");
+    return "sitePays" in read && read.sitePays === true ? "SITE" : "PERSON";
+  };
+
+  it("every call of the answer, its repair and second reading and those after a dig too: ours when the reply holds a text, the AI's when it holds none", async () => {
+    for (const options of [{ attackers: 1 }, { afterDig: true }] satisfies Options[]) {
+      await run({ ...options, check: "gap", secondReading: true });
+      const keys = asked.map(({ request }) => request.callSiteKey);
+      expect(keys).toEqual(expect.arrayContaining(["WRITE", "CHECK", "REPAIR", "CHECK_AGAIN", ...("attackers" in options ? ["ATTACK 1"] : [])]));
+      for (const key of keys) {
+        expect(payerOf(key, { findings: [{ what: "The base burns." }] }), key).toBe("SITE");
+        for (const none of [{}, { findings: [] }, { gaps: [{}], found: {}, title: " ", score: 3 }]) expect(payerOf(key, none), key).toBe("PERSON");
+        expect(payerOf(key, { findings: [{ what: "The base burns." }] }, "length"), key).toBe("PERSON");
+        for (const noForm of ["", "The base burns.", "{\"found\": \"The base"]) expect(payerOf(key, noForm), key).toBe("PERSON");
+      }
+    }
+  });
+
+  it("each rule of the reader's, and the one that is the AI's fault: another language", async () => {
+    await run({ attackers: 1 });
+    for (const reply of [{ ...NOTHING, found: "Nothing is wrong." }, { ...ATTACK, found: null }, { ...ATTACK, why: "The earlier answer had one." }]) expect(payerOf("ATTACK 1", reply)).toBe("SITE");
+    expect(payerOf("ATTACK 1", { ...ATTACK, why: ROMANIAN })).toBe("PERSON");
+    for (const gap of [{ ...GAP, change: null }, { ...GAP, gap: "The earlier answer had one." }]) expect(payerOf("CHECK", { gaps: [GAP, gap] })).toBe("SITE");
+    expect(payerOf("CHECK", { gaps: [{ ...GAP, gap: ROMANIAN }] })).toBe("PERSON");
+    for (const over of [{ title: "x".repeat(1_000) }, { title: "The cake of A1" }, { parts: [] }, { why_this_version: "Compared with the earlier answer it stays soft longer." }]) {
+      expect(payerOf("WRITE", { ...ANSWER, ...over })).toBe("SITE");
+    }
+    expect(payerOf("WRITE", { ...withLine({ rests_on: ["N9"] }), choices: [{ ...ANSWER.choices[0]!, rests_on: ["A7"] }] })).toBe("SITE");
+    expect(payerOf("WRITE", { ...ANSWER, why_this_version: ROMANIAN })).toBe("PERSON");
   });
 });
 

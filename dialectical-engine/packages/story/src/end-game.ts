@@ -16,8 +16,9 @@ import {
 } from "./backup.js";
 import { marksIn, withoutEndMarks } from "./end-game-prompts.js";
 import {
-  REF_WORD, findingForPerson, isShownMark, shownToAi, tidyAttack, tidyCheck, tidyWriter, type ReplyRepairs, type ShownToAi, type Tidied
+  REF_WORD, findingForPerson, holdsText, isShownMark, shownToAi, tidyAttack, tidyCheck, tidyWriter, type ReplyRepairs, type ShownToAi, type Tidied
 } from "./end-game-reply.js";
+import { refusalPayerOf } from "./end-game-payer.js";
 import { REPORT_REPLY_ISSUES, type OverallAnswerCall } from "./investigation-report.js";
 import { storyFailureCause, storyFailureCode, type StoryCallRecord, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 import type { StoryRoleMaker } from "./writer.js";
@@ -290,6 +291,10 @@ const inReplyOrder = (issues: readonly unknown[], kept: Tidied["kept"]): readonl
     return at === undefined ? issue : { ...issue, path: [kept.member, at, ...issue.path!.slice(2)] };
   }));
 
+/** The rules a refusal names, each once. */
+const codesOf = (refusal: Readonly<{ parseStatus: string; parseError: string }>): readonly string[] =>
+  [...new Set((refusalIssuesOfRefusal({ ...refusal, names: new Set() }) ?? []).map((issue) => issue.code))];
+
 function readReply<T, M extends Tidied>(content: string, reply: ModelReplyFacts | undefined, form: ReplyForm<T, M>,
   language: EndGameCall["languageCheck"]): Read<T, M> {
   const read = (said: unknown) => {
@@ -303,8 +308,11 @@ function readReply<T, M extends Tidied>(content: string, reply: ModelReplyFacts 
   } });
   if (!decoded.ok) return { classification: { parseStatus: "PARSE_FAILED", parseError: decoded.error }, reply: null };
   const { repairs, mended, parsed } = read(decoded.value);
-  const refused = (issues: readonly unknown[]): Read<T, M> =>
-    ({ classification: { parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify(inReplyOrder(issues, mended.kept)) }, reply: null });
+  const refused = (issues: readonly unknown[]): Read<T, M> => {
+    const refusal = { parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify(inReplyOrder(issues, mended.kept)) } as const;
+    const payer = refusalPayerOf({ codes: codesOf(refusal), holdsText: holdsText(decoded.value), isWhole: reply?.finishReason !== "length" });
+    return { classification: { ...refusal, ...(payer === "SITE" ? { sitePays: true as const } : {}) }, reply: null };
+  };
   if (!parsed.success) return refused(parsed.error.issues);
   const own = form.issuesOf(parsed.data, mended);
   const issues = own.length === 0 ? language?.(form.spoken(parsed.data)) ?? [] : own;
@@ -444,8 +452,7 @@ function requestOf<T, M extends Tidied>(call: EndGameCall, input: Asked<T, M>) {
 /** What the last reply of a refused call broke, in codes; none for any other failure. */
 function refusedFor(error: unknown): Readonly<{ codes?: readonly string[] }> {
   if (!(error instanceof ProviderContentUnacceptedError)) return {};
-  const issues = refusalIssuesOfRefusal({ parseStatus: error.lastParseStatus, parseError: error.lastParseError, names: new Set() }) ?? [];
-  return { codes: [...new Set(issues.map((issue) => issue.code))] };
+  return { codes: codesOf({ parseStatus: error.lastParseStatus, parseError: error.lastParseError }) };
 }
 
 /** Throws what the call throws. */
