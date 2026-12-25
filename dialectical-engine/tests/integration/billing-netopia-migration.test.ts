@@ -2,12 +2,18 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { migrate } from "@debateai/db";
+import { migrate as migrateItself, type Pool } from "@debateai/db";
 import { loadMigrationPlan } from "../../packages/db/src/migration-lineage.js";
 import { seedDevLineage108, seedDevLineage110 } from "../support/devLineage108.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { FORWARD_STEPS } from "../support/forward-chain-steps.js";
 import { createSystemTwin } from "../support/rls-logins.js";
+
+/**
+ * migrate(), its refusal handed on by its message alone. Vitest keeps the error of every awaited expectation until its test ends, and a
+ * refusal of migrate() holds the whole migration plan: the thousand of them below would fill the memory.
+ */
+const migrate = (pool: Pool) => migrateItself(pool).catch((error: Error) => { throw new Error(error.message); });
 
 /**
  * Spec 2026-10-05 §2.5 and review finding SR-16: 0111 applies on a database that already holds xMoney-era rows (the
