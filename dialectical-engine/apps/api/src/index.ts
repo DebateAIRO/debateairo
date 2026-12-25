@@ -6124,6 +6124,8 @@ export function buildApi(given: ApiOptions): FastifyInstance {
       const cards = cardsOfDig(publicAdmission.card);
       const runId = randomUUID();
       const taken = await tree.holdCards({ ownerRef: owner.ownerRef, publicationRef: publicAdmission.publicationRef, runId, positionRefs: cardRefsOfDig(publicAdmission.card) });
+      // Nothing starts: the checks Start made are the site's.
+      if (taken.outcome === "CARD_TAKEN" || taken.outcome === "NOT_PUBLIC") await startBill?.end(false);
       if (taken.outcome === "CARD_TAKEN") return refusedWith(cardTakenAnswer(taken.state, cards.length === 1 ? undefined : publicAddedPathPlaceOf(taken.cardRef) ?? undefined));
       if (taken.outcome === "NOT_PUBLIC") return refusedWith({ status: 404, body: PublicDigNotFoundSchema.parse({ error: "RUN_NOT_FOUND", message: "PUBLIC_DIG_NOT_PUBLIC" }) });
       reservation.cards = Object.freeze({ tree, ownerRef: owner.ownerRef, runId });

@@ -12,6 +12,7 @@ import {
 } from "@debateai/contract";
 import type { DigBriefMaterial } from "@debateai/judgement";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, debateShapePolicyStartValues, debateShapeStartStepStartValues, type PlanId } from "@debateai/register";
+import type { CheckBill } from "../../apps/api/src/check-charge.js";
 import type { DigJoinPort } from "../../apps/api/src/dig-admission.js";
 import { MadeByNewerReleaseError } from "../../apps/api/src/made-by-newer-release.js";
 import type { PrivateCopyPorts } from "../../apps/api/src/private-copy.js";
@@ -78,7 +79,9 @@ type Setup = Readonly<{ /** The person's copy as its whole page, its state, and 
   /** The root of the page as its publication names it; null: not found. */
   target?: string | null;
   /** The cards and open points of the page that are not free, by their paths' references; and what the hold right before the charge says. */
-  states?: Readonly<Record<string, "DIGGING" | "DUG">>; hold?: "HELD" | "NOT_PUBLIC" | "DIGGING" | "DUG" }>;
+  states?: Readonly<Record<string, "DIGGING" | "DUG">>; hold?: "HELD" | "NOT_PUBLIC" | "DIGGING" | "DUG";
+  /** Where the checks Start makes are counted, once it has ended: on the person, or as the site's own. */
+  counted?: ("PERSON" | "SITE")[] }>;
 
 /** The routes over one published debate of the person's. */
 function apiOver(setup: Setup = {}) {
@@ -126,7 +129,12 @@ function apiOver(setup: Setup = {}) {
     application, releaseKey: OWN_RELEASE, sessions: { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => "given" }, allowedOrigin: TEST_APP_ORIGIN, startStepKey: KEY,
     admissionView: async () => ({ registerVersion: 31, debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() }, modelScorecardInForce: false }),
     askBilling: { plans: PLANS, coarseFit: {}, clock: () => new Date(AT), entitlements: { current: async () => ({ planId: setup.plan ?? "PLUS", eventId: "3c1d5e7f-9a2b-4c6d-8e0f-1a3b5c7d9e2f" }) } },
-    questionCheck: { check: async (...args: unknown[]) => { checked.push(args); return { outcome: "PASS" as const }; } },
+    questionCheck: { check: async (...args: unknown[]) => {
+      checked.push(args);
+      await (args[1] as Readonly<{ bill?: CheckBill }> | undefined)?.bill?.count({ provider: "p", model: "m", chargeMicros: 7, inputTokens: 1, outputTokens: 1 }, async () => { setup.counted!.push("SITE"); });
+      return { outcome: "PASS" as const };
+    } },
+    ...(setup.counted === undefined ? {} : { checkCharges: { billFor: () => ({ count: async () => { setup.counted!.push("PERSON"); } }) } }),
     digBrief: { read: async (_owner: string, material: DigBriefMaterial) => { seen.push(material); return { source: "AI" as const, brief: BRIEF }; } },
     digModel: { readDigLevel: async (ownerRef: string, runId: string) => (ownerRef === OWNER && runId === RUN && own !== null ? 0 : null), readPause: async () => null,
       resume: async () => "NOT_OWNED" as const, readDigRootHasEndGame: async () => true },
@@ -822,5 +830,18 @@ describe("keep this dig private, on a point the public page shows", () => {
     expect([sent.statusCode, sent.json()]).toEqual([400, GONE]);
     h.untouched();
     await h.api.close();
+  });
+});
+
+/* The review of the whole, 25 Dec 2026 (C-2). */
+describe("the checks Start made for a press that lost", () => {
+  it("are the site's own cost, recorded as it, when somebody else has the point or the page went away meanwhile; a press that starts its dig pays its own", async () => {
+    for (const [hold, status, whose] of [["DIGGING", 409, "SITE"], ["NOT_PUBLIC", 404, "SITE"], ["HELD", 202, "PERSON"]] as const) {
+      const counted: ("PERSON" | "SITE")[] = [];
+      const h = apiOver({ hold, counted });
+      const sent = await h.ask(at(SHOWN_CONFLICT));
+      expect([sent.statusCode, h.checked.length, counted], hold).toEqual([status, 1, [whose]]);
+      await h.api.close();
+    }
   });
 });
