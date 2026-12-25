@@ -1309,7 +1309,8 @@ export type PublicPageSweepDeps = Readonly<{
 
 /**
  * Stage 1, Task 13: what the sweep reads and writes for a later version's end game. `readEndGame` and `readNotebook`: the version's two parts,
- * by its own id, under the debate it is sealed under (0280); null when there is none, a throw when they cannot be read now. `recordPiece`: the
+ * by its own id, under the debate it is sealed under (0280); null when there is none and when this release does not know its form, a throw when
+ * they cannot be read now. `readEndGameVersions`: which versions of that debate have an end game, by name alone. `recordPiece`: the
  * version's piece on the page (0281), before the version itself. `nodeIdsOf`: the points the page lists now; null when the page cannot be read
  * now, and the version then waits for the next pass. `changedByReview`: whether staff changed the page: no version's end game is served there
  * any more (`servedEndGameOf`), so none is checked or kept, and a version is never refused for a text no page would show; it is read only to
@@ -1318,6 +1319,7 @@ export type PublicPageSweepDeps = Readonly<{
 export type PublicEndGameSweep = Readonly<{
   changedByReview(publicationRef: string): Promise<boolean>;
   readEndGame(runId: string, version: string): Promise<EndGame | null>;
+  readEndGameVersions(runId: string): Promise<ReadonlySet<string>>;
   readNotebook(runId: string, version: string): Promise<Notebook | null>;
   recordPiece(publicationRef: string, updateId: string, content: CryptoEnvelope): Promise<"RECORDED" | "ALREADY" | "NOT_FOUND">;
   nodeIdsOf(publicationRef: string): Promise<readonly string[] | null>;
@@ -1398,7 +1400,9 @@ function notebookTextsOf(piece: PublicEndGamePiece): readonly string[] {
 async function endGamePieceOf(ports: PublicEndGameSweep, owed: PublicPageOwed, segments: readonly string[]): Promise<Readonly<{ piece: PublicEndGamePiece | null; hasEndGame: boolean }>> {
   const changed = await ports.changedByReview(owed.publication_ref);
   const endGame = await ports.readEndGame(owed.sealed_run_id, owed.source_id);
-  if (endGame === null) return { piece: null, hasEndGame: false };
+  // After a way back a version may be kept in a form only the later release knows. It reads as none, so its name is asked: named, it was written
+  // as the thing asked for and its text waits for its check.
+  if (endGame === null) return { piece: null, hasEndGame: (await ports.readEndGameVersions(owed.sealed_run_id)).has(owed.source_id.toLowerCase()) };
   if (changed || !sameTexts(endGamePlainTexts(endGame), segments)) return { piece: null, hasEndGame: true };
   const notebook = await ports.readNotebook(owed.sealed_run_id, owed.source_id);
   if (notebook === null) return { piece: null, hasEndGame: true };

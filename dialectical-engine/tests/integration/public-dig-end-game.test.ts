@@ -205,7 +205,7 @@ const pageSweep = (contentCheck: PublicationContentCheck = allowEverything, more
     return publication === null ? null : readPageCounts(api, { publicationRef, rootRunId: publication.runId, publishedAt: publication.publishedAt, digRunId });
   },
   endGames: {
-    readEndGame: (runId, version) => new PostgresPathResultsRepository(api).readEndGame(runId, version), readNotebook: (runId, version) => new PostgresPathResultsRepository(api).readNotebook(runId, version),
+    readEndGame: (runId, version) => new PostgresPathResultsRepository(api).readEndGame(runId, version), readEndGameVersions: (runId) => new PostgresPathResultsRepository(api).readEndGameVersions(runId), readNotebook: (runId, version) => new PostgresPathResultsRepository(api).readNotebook(runId, version),
     recordPiece: (ref, updateId, content) => new PostgresPublicPageRepository(api).recordUpdateResult(ref, updateId, content),
     changedByReview: async (ref) => (await new PostgresPublicReviewRepository(api).readOverlay(ref))?.changed === true,
     nodeIdsOf: async (ref) => (await application().readPublicDebate(ref, { withOneCompany: false }))?.answer.nodes?.map((one) => one.node_id) ?? null

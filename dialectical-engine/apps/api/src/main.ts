@@ -3146,6 +3146,7 @@ if (publications !== undefined) {
       // A later version's end game goes on the page with it (0280's parts, 0281's piece).
       endGames: {
         readEndGame: (runId, version) => new PostgresPathResultsRepository(pool).readEndGame(runId, version),
+        readEndGameVersions: (runId) => new PostgresPathResultsRepository(pool).readEndGameVersions(runId),
         readNotebook: (runId, version) => new PostgresPathResultsRepository(pool).readNotebook(runId, version),
         recordPiece: (publicationRef, updateId, content) => publicPage.recordUpdateResult(publicationRef, updateId, content),
         // Once staff changed the page no version's end game is served there. A page no longer public answers no overlay; nothing is copied to it.

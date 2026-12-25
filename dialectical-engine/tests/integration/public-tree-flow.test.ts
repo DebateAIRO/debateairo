@@ -397,6 +397,7 @@ const storedPiecesOf = async (ref: string): Promise<ReadonlyMap<string, CryptoEn
 /** The page's sweep's end-game reads and writer, as main.ts wires them. */
 const sweepEndGames = () => ({
   readEndGame: (runId: string, version: string) => new PostgresPathResultsRepository(api).readEndGame(runId, version),
+  readEndGameVersions: (runId: string) => new PostgresPathResultsRepository(api).readEndGameVersions(runId),
   readNotebook: (runId: string, version: string) => new PostgresPathResultsRepository(api).readNotebook(runId, version),
   recordPiece: (ref: string, updateId: string, content: CryptoEnvelope) => new PostgresPublicPageRepository(api).recordUpdateResult(ref, updateId, content),
   changedByReview: async (ref: string) => (await new PostgresPublicReviewRepository(api).readOverlay(ref))?.changed === true,
@@ -6560,7 +6561,7 @@ async function delegate(): Promise<Actor> {
     expect((await page(ordinary.ref)).main_answer_update!.segments).toEqual([{ text: "A plain newer answer." }]);
   }, 180_000);
 
-  it("a quiet dig's answer kept in a form only a later release knows never goes public unchecked: it waits for its check, goes as its plain text once allowed, and stays off the page when refused", async () => {
+  it("a quiet dig's answer kept in a form only a later release knows never goes public unchecked: it waits for its check, goes as its plain text once allowed, and stays off the page when refused; whether it has one not readable now, it waits, and past the give-up it is checked", async () => {
     const later = publicEndGame({ title: "Overnight panettone", harm: true });
     // What a way back leaves behind: the version's plain texts read as ever, its end game carries a member this release does not know.
     const unknown = { ...later, from_a_later_release: true };
@@ -6593,11 +6594,24 @@ async function delegate(): Promise<Actor> {
     expect(shown).not.toHaveProperty("end_game");
     expect((await storedPiecesOf(waits.ref)).has(waitsId)).toBe(false);
 
-    const refused = await endGamePage({ game: HEALTH });
+    // The version alone has one, not the debate's first answer: it is asked by its own name.
+    const refused = await endGamePage({ first: null, inForce: null });
     const refusedId = await newerVersion(refused, later, "ALLOWED", true, unknown);
     await pageSweep(answering({ outcome: "UNSURE", statement: { ground: "UNSURE" } as never }), { digChecks });
     await held(refused, refusedId);
     expect((await database.pool.query<{ code: string }>("SELECT code FROM identity.public_page_skip WHERE source_id=$1", [refusedId])).rows).toEqual([{ code: "REFUSED" }]);
+
+    // Which versions have an end game cannot be read now: nothing is known of this one, so it waits unasked, and past the give-up it is checked.
+    const unnamed = await endGamePage({ game: HEALTH });
+    const unnamedId = await newerVersion(unnamed, later, "ALLOWED", true, unknown);
+    const broken = { ...sweepEndGames(), readEndGameVersions: async (): Promise<never> => { throw new Error("connection reset"); } };
+    read.length = 0;
+    await pageSweep(answering({ outcome: "ALLOW" }), { digChecks, endGames: broken });
+    await held(unnamed, unnamedId);
+    expect(read).toEqual([]);
+    await pageSweep(answering({ outcome: "ALLOW" }), { digChecks, endGames: broken, giveUpMs: 0 });
+    expect(read).toEqual([[...endGamePlainTexts(later)]]);
+    expect((await updatesOf(unnamed.ref)).map((row) => row.update_id)).toContain(unnamedId);
     expect(unchecked).toEqual([]);
   }, 180_000);
 
