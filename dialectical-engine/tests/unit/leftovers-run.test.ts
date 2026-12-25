@@ -52,7 +52,7 @@ function copyOf(copy: Copy = {}) {
   const step = leftoversStepOf({ runId: RUN, question: { line: "How do I bake one large panettone?", language: null }, wanted: "A full recipe.", places: copy.places ?? 6,
     members: ["red/one", "green/one", "blue/one"].map((providerRef) => ({ providerRef, maker: providerRef.split("/")[0]! })), oneCompany: false, modelOf: (ref) => ref,
     mainAnswerBook: bookOf(copy.writing ?? []), readBook: async () => { reads += 1; return bookOf(copy.record ?? []); },
-    gatewayOver: (book) => replayingGateway(book, vendor, undefined, false, waiveCalls), structureReplay: false, waiveCalls,
+    senderOver: (book) => { const over = replayingGateway(book, vendor, undefined, false, waiveCalls); return (request) => over.call(request); }, structureReplay: false, waiveCalls,
     bound: { maxAttempts: 3, tokenCeiling: 16_384, deadlineMs: 300_000 }, endsCopy: (error) => error === STOP, log: () => undefined }, copy.sealed ?? SEALED);
   const argue = (over: Partial<Parameters<NonNullable<typeof step>["argue"]>[0]> = {}) => step!.argue({ notebook: NOTEBOOK, places: step!.places, onRecordOnly: false,
     exampleTextOf: () => null, closing: [materialField("reader", "Plain words.")], ...over });

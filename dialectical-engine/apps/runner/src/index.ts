@@ -13697,7 +13697,10 @@ export class WalkingSkeletonRunner {
               members: pathsCheckerBackups.candidates, oneCompany,
               modelOf: (ref) => pathsFinalMembers.find((member) => member.providerRef === ref)?.model ?? ref, mainAnswerBook: calls.mainAnswerBook,
               readBook: () => readReplayBook(this.pool, run.runId, LEFTOVERS_SUBJECT),
-              gatewayOver: (book) => pathsStops.guard(replayingGateway(book, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls)),
+              senderOver: (book) => {
+                const gateway = pathsStops.guard(replayingGateway(book, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls));
+                return (request) => gateway.call(request);
+              },
               structureReplay, waiveCalls, bound: settings.judgeBound, endsCopy, log: pathsLog });
             endGame = await runEndGame({ runId: run.runId, free: pathsFree, answerWords: mainAnswerWords, question: pathsQuestion, paths,
               seats: calls.mainAnswerSeats, gateway: calls.mainAnswerGateway, writerBackups: calls.mainAnswerWriterBackups,

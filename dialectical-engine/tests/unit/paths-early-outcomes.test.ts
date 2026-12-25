@@ -455,7 +455,7 @@ describe("a stop that ends this copy, met inside a path's or the main answer's c
     const step = code.slice(code.indexOf("const leftovers = pathsFree ? undefined : leftoversStepOf({"), code.indexOf("endGame = await runEndGame({"));
     for (const wire of ["wanted: writesEndGame.brief, places: leftoverPlaces,", "members: pathsCheckerBackups.candidates, oneCompany,", "mainAnswerBook: calls.mainAnswerBook,",
       "readBook: () => readReplayBook(this.pool, run.runId, LEFTOVERS_SUBJECT),",
-      "gatewayOver: (book) => pathsStops.guard(replayingGateway(book, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls)),",
+      "senderOver: (book) => { const gateway = pathsStops.guard(replayingGateway(book, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls)); return (request) => gateway.call(request); },",
       "structureReplay, waiveCalls, bound: settings.judgeBound, endsCopy, log: pathsLog });"]) expect(step.includes(wire), wire).toBe(true);
     expect(/\.\.\.\(leftovers === undefined \? \{\} : \{ leftovers \}\),[^;]*? turnNow: began\.turn,/u.test(code), "it stands before the turn").toBe(true);
     expect(code.includes("if (writesEndGame !== null && endGame === null) await waiveLeftoverCalls(); if (endGame === null && pathsFinalSeats !== null) {"), "the site pays for them").toBe(true);

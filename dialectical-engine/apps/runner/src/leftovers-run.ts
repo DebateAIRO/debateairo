@@ -1,6 +1,6 @@
 import { randomBytes as cryptoRandomBytes } from "node:crypto";
 import type { QuestionLanguage } from "@debateai/kernel";
-import type { ProviderCallRequest, ProviderGateway } from "@debateai/providers";
+import type { ProviderCallRequest, ProviderCallResult } from "@debateai/providers";
 import { LEFTOVER_SEALED_CONTRACTS, type EndGameCall } from "@debateai/story";
 import type { EndGameLeftovers } from "./end-game.js";
 import { ENGINE_SEALED_CONTRACT_IDS, engineContractHash } from "./engine-contracts.js";
@@ -42,8 +42,8 @@ export type LeftoversOfRun = Readonly<{
   mainAnswerBook: Pick<ReplayBook, "answeredBy">;
   /** Reads the step's own record. Read twice: what is on it is asked before the first call, which uses a book up. */
   readBook: () => Promise<ReplayBook>;
-  /** The gateway its calls go through, over that record: the debate's own, so its queue and its stops hold here too. */
-  gatewayOver: (book: ReplayBook) => ProviderGateway;
+  /** Sends one of its calls, over that record: the runner's own way (./index.ts), under the debate's lease, its queue and its stops. */
+  senderOver: (book: ReplayBook) => (request: ProviderCallRequest) => Promise<ProviderCallResult>;
   structureReplay: boolean;
   waiveCalls: (runId: string, attemptIds: readonly string[]) => Promise<void>;
   bound: ProviderCallRequest["bound"];
@@ -70,13 +70,13 @@ export function leftoversStepOf(run: LeftoversOfRun, sealed: readonly string[] =
       }
       const book = await run.readBook();
       own = book;
-      const gateway = run.gatewayOver(book);
+      const send = run.senderOver(book);
       const step = { notebook, exampleTextOf, shared: leftoverSharedOf(run.question.line, run.wanted), call: Object.freeze({
-        runId: run.runId, subjectItemId: LEFTOVERS_SUBJECT, contractHash: engineContractHash(), closing, send: (_to: unknown, request: ProviderCallRequest) => gateway.call(request),
+        runId: run.runId, subjectItemId: LEFTOVERS_SUBJECT, contractHash: engineContractHash(), closing, send: (_to: unknown, request: ProviderCallRequest) => send(request),
         guard: investigationReportGuard, languageCheck: leftoverLanguageCheckFor(run.question.line, run.question.language),
         randomBytes: closingRandomBytes(cryptoRandomBytes(32)), bound: run.bound, endsCopy: run.endsCopy, log: run.log
       }) };
-      const members = run.members.map((member) => Object.freeze({ ...member, provider: gateway }));
+      const members = run.members.map((member) => Object.freeze({ ...member, provider: Object.freeze({ call: send }) }));
       const held = await leftoversOnRecord({ ...step, members, oneCompany: run.oneCompany, modelOf: run.modelOf, book: asked, structureReplay: run.structureReplay });
       return await argueLeftovers({ ...step, ...held, places, onRecordOnly });
     },
