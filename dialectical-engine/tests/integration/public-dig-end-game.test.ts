@@ -652,7 +652,7 @@ describe("a visitor's dig writes the whole answer again", () => {
     expect(who.ownerRef).not.toBe(debate.author.ownerRef);
   }, 300_000);
 
-  // Stage 2, Task 31e. The dig is admitted, held and joined by the server's own functions (Task 31d), from the author's own page: only they reach a point of no path.
+  // Stage 2, Task 31e. The dig is admitted, held and joined by the server's own functions (Task 31d), here from the author's own page; a reader's dig on such a point is Task 31f's case below.
   it("a dig from a point the answer left open: the writer and the check of its new path are told so, and no AI reads that a path was left out", async () => {
     const debate = await published();
     const by = world({ title: "The point's panettone" });
