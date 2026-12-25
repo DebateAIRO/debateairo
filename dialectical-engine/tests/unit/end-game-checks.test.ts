@@ -541,6 +541,17 @@ describe("what a path left disputed, or refused with a reason, in the finished a
     expect(endGameGaps({ ...base, notebook: { ...base.notebook, entries: [...left] } }).map((gap) => `${gap.kind} ${gap.entry ?? ""}`)).toEqual([]);
   });
 
+  it("a refused objection the writer says it used, on no line, still stands under what was set aside with its reason, and asks for no repair; on a line, it is not listed", () => {
+    const refused = entry(2, "ATTACK", "SET_ASIDE", "Bake it with steam.", { attack: "ANSWERED", what: "Steam", reason: "A home oven has none." });
+    const told = (restsOn: readonly string[]) => {
+      const base = caseOf([]);
+      const input: Finish = { ...base, draft: { ...base.draft, parts: [{ heading: null, lines: [line("Bake it dry", { rests_on: restsOn })] }], entries: [used("N2")] }, notebook: { ...base.notebook, entries: [refused] } };
+      return { gaps: endGameGaps(input), aside: finish(input).endGame.set_aside };
+    };
+    expect(told([])).toEqual({ gaps: [], aside: [{ what: "Steam", why: "A home oven has none.", reason: null }] });
+    expect(told(["N2"])).toEqual({ gaps: [], aside: [] });
+  });
+
   it("what the path refused with a reason, and the answer says nothing of, is set aside with that reason; the writer's own reason stands before it", () => {
     const asideOf = (sample: Finish) => finish(sample).endGame.set_aside;
     expect(asideOf(caseOf([]))).toEqual([{ what: "Use a larger tin", why: "It holds one loaf.", reason: null }, { what: "A longer rest", why: "The dough is ready.", reason: null }]);

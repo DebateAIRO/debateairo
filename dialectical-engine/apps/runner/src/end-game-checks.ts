@@ -307,6 +307,8 @@ function isCovered(draft: EndGameDraft, entry: NotebookEntry, items: ReadonlyMap
   if (entry.kind === "BRIEF" || isUnreadExample(entry)) return true;
   if (setAsideWhy(draft, entry.ref) !== null || draft.choices.some((choice) => choice.rests_on.includes(entry.ref))) return true;
   const resting = linesRestingOn(draft, entry.ref);
+  // One its path refused: the writer's bare "used" shows nobody anything, so it stands under what was set aside unless a line rests on it.
+  if (entry.status === "SET_ASIDE") return resting.length > 0;
   if (entry.status === "OPEN" || entry.status === "NOT_ARGUED") return resting.some((line) => line.state !== "SETTLED");
   const item = items.get(entry.ref);
   if (item !== undefined) return resting.some((line) => line.state === "STILL_OPEN" || (holdsName(line.text, item.name) && holdsAmounts(line, item)));
@@ -377,10 +379,10 @@ function amountNotFound(numbered: NumberedLine, open: boolean, sources: AmountSo
   return amounts.some((amount) => !argued.has(amount));
 }
 
-/** The gap an uncovered entry makes, the first that applies, or null (Ruling 8: a gap point and an unanswered attack are only listed). */
+/** The gap an uncovered entry makes, the first that applies, or null (Ruling 8: a gap point, an unanswered attack and what its path set aside are only listed). */
 function gapOfEntry(draft: EndGameDraft, entry: NotebookEntry, lines: readonly NumberedLine[],
   items: ReadonlyMap<string, NamedItem>): EndGameGap | null {
-  if (entry.kind === "GAP" || entry.attack === "UNANSWERED") return null;
+  if (entry.kind === "GAP" || entry.attack === "UNANSWERED" || entry.status === "SET_ASIDE") return null;
   const item = items.get(entry.ref);
   if (item !== undefined) {
     const differs = lines.find(({ line }) => line.rests_on.includes(entry.ref) && holdsName(line.text, item.name));
