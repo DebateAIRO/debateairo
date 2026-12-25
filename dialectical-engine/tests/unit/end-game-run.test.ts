@@ -548,6 +548,20 @@ describe("runEndGame", () => {
     expect(backup.endGame).not.toHaveProperty("unchecked");
   });
 
+  it("an answer nobody could check is asked about before it is stored: a copy that has to wait stores nothing; a checked one is not asked about", async () => {
+    const noCheck = says((key) => (key.startsWith("POST_COMPOSE_R9:EVALUATOR:1") ? down() : undefined));
+    const asked: string[] = [];
+    const { store, written } = storeOf();
+    await expect(copyOf({ store, script: noCheck, over: { companiesAway: { ensureEnough: (moment) => { asked.push(moment); return Promise.reject(STOP); } } } }).run())
+      .rejects.toBe(STOP);
+    expect([asked, written]).toEqual([["RESULT"], []]);
+    // Going on, it is stored as it always was.
+    await copyOf({ store, script: noCheck, over: { companiesAway: { ensureEnough: () => null } } }).run();
+    expect(written[0]!.endGame.unchecked).toBe(true);
+    await copyOf({ over: { companiesAway: { ensureEnough: (moment) => { asked.push(moment); return null; } } } }).run();
+    expect(asked).toEqual(["RESULT"]);
+  });
+
   it("makes exactly the most calls the price counts: three on Free, six with two attackers, seven with three", async () => {
     const finding = says((key) => (key.startsWith("ENDGAME:") ? ATTACK : key === "POST_COMPOSE_R9:EVALUATOR:1" ? { gaps: [GAP] } : undefined));
     for (const [plan, calls] of [["free", 3], ["plus", 6], ["pro", 7]] as const) {
