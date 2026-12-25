@@ -252,6 +252,14 @@ describe("a question about something else is left alone", () => {
     ] as const) expect(providerQuestion(query, language), query).toBeNull();
   });
 
+  it("signing in, signing up and a password, whatever company or AI is named with them", () => {
+    for (const [language, query] of [
+      ["en", "Sign in with ChatGPT?"], ["en", "Can I log in with Claude?"], ["en", "Is my ChatGPT login enough?"], ["en", "Sign up with Gemini?"], ["en", "Which company gets my password?"], ["en", "Lost my Claude passkey?"],
+      ["en", "I forgot my ChatGPT code"], ["en", "Recover my Claude account?"], ["ro", "Mă autentific cu ChatGPT?"], ["ro", "Ce companii primesc parola mea?"], ["de", "Welche Firma bekommt mein Passwort?"],
+      ["fr", "Quelle entreprise reçoit mon mot de passe ?"], ["cs", "Která firma dostává moje heslo?"], ["ja", "ChatGPTでログインできますか?"], ["ja", "どの会社が私のパスワードを受け取りますか?"]
+    ] as const) expect(providerQuestion(query, language), query).toBeNull();
+  });
+
   it("a question that only shares words with the answer about the providers does not cite it", () => {
     for (const query of ["Which company runs this site?", "Which company receives the invoice?", "Who may do any job on the lists?"]) expect(found("en", query).sourceIds, query).not.toContain("product-identity");
   });
