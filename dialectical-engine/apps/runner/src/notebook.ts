@@ -3,7 +3,7 @@ import {
 } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import type { LeftoverArgued } from "@debateai/story";
-import { nameForm, namedItemsOf } from "./end-game-checks.js";
+import { itemNumbersOf, nameForm, namedItemsOf } from "./end-game-checks.js";
 import type { PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathsDossierPath } from "./paths-main-answer.js";
 import { amountRunsOf } from "./result-amounts.js";
@@ -97,9 +97,9 @@ function objectionEndOf(attack: PathRewritePoint, standingOnIt: readonly PathRew
 
 /**
  * One path's entries. A path whose stored answer says nothing on what it settled (`settled` absent) has neither a settled entry nor one
- * without an answer: it has an answer, and what it settled is not known. Its attacks are listed as any other path's; a point it refused with
+ * without an answer: it has an answer, and what it settled was not kept. Its attacks are listed as any other path's; a point it refused with
  * a reason is one too, wherever it stands in the arguing. With none of these either, the path would have no entry and nothing would give its
- * title: its answer's own line is its entry then. `pathIds`: the debate's paths, one of which an objection may belong to.
+ * title: its answer's own line stands for what it settled then. `pathIds`: the debate's paths, one of which an objection may belong to.
  */
 function pathEntriesOf(path: PathsDossierPath, pathIds: ReadonlySet<string>): NewEntry[] {
   const from = { path_id: path.pathId, path: path.title };
@@ -124,12 +124,17 @@ function pathEntriesOf(path: PathsDossierPath, pathIds: ReadonlySet<string>): Ne
 
 /* ----------------------------------------------------------------- what two paths settled differently */
 
-/** An item with an amount, of one path; `amounts` and `other`: the runs of digits of the item and of its other side. */
-type Settling = Readonly<{ entry: NotebookEntry; amounts: readonly string[]; other: readonly string[] }>;
-/** Whether two items of one name say the same: the same amounts, or one's other side already holds the other's. */
+/** An item with an amount, of one path; `amounts` and `other`: the runs of digits of the item and of its other side; `numbers`: its amount's, each whole. */
+type Settling = Readonly<{ entry: NotebookEntry; amounts: readonly string[]; other: readonly string[]; numbers: readonly string[] }>;
+/** Whether the shorter list begins the longer one: "12 hours" and "12 hours at 4 °C" are one amount, the second with a detail. */
+const begins = (one: readonly string[], other: readonly string[]): boolean => {
+  const [short, long] = one.length <= other.length ? [one, other] : [other, one];
+  return short.every((number, at) => number === long[at]);
+};
+/** Whether two items of one name say the same: the same amounts, one's with a detail more, or one's other side already holds the other's. */
 const agree = (one: Settling, other: Settling): boolean => {
   const same = one.amounts.length === other.amounts.length && one.amounts.every((amount, at) => amount === other.amounts[at]);
-  return same || other.amounts.every((amount) => one.other.includes(amount)) || one.amounts.every((amount) => other.other.includes(amount));
+  return same || begins(one.numbers, other.numbers) || other.amounts.every((amount) => one.other.includes(amount)) || one.amounts.every((amount) => other.other.includes(amount));
 };
 /** L32, OWNER WORDING — approved 24 Dec 2026 as shown: `{path title} — {item} / {path title} — {item}`, each half keeping its own direction (U+2068, U+2069). */
 const halfOf = ({ entry }: Settling): string => `\u2068${entry.path ?? ""} — ${entry.text}\u2069`;
@@ -150,7 +155,7 @@ function conflictEntriesOf(entries: readonly NotebookEntry[]): NewEntry[] {
     const name = nameForm(item.name);
     const paths = byName.get(name) ?? [];
     byName.set(name, paths);
-    const settling: Settling = { entry, amounts: item.amounts, other: amountRunsOf(entry.other ?? "") };
+    const settling: Settling = { entry, amounts: item.amounts, other: amountRunsOf(entry.other ?? ""), numbers: itemNumbersOf(entry.text) };
     if (paths.at(-1)?.[0]!.entry.path_id === entry.path_id) paths.at(-1)!.push(settling);
     else paths.push([settling]);
   }

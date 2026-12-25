@@ -300,6 +300,19 @@ describe("what the debate left over (stage 2)", () => {
       expect(conflicts("Use soft butter", "Use cold butter")).toEqual([]);
     });
 
+    it("are none when one only adds a detail to the other's amount; numbers are read whole, so another amount stays a disagreement", () => {
+      for (const [one, other] of [["Rise: 12 hours", "Rise: 12 hours at 4 °C"], ["Butter: 180 g", "Butter: 180 g (6.3 oz)"], ["Oven: 170 °C", "Oven: 170 °C for 45 minutes"]] as const) {
+        expect(conflicts(one, other), other).toEqual([]);
+        expect(conflicts(other, one), other).toEqual([]);
+      }
+      expect(conflicts("Flour: 1 kg", "Flour: 1.5 kg")).toHaveLength(1);
+      expect(conflicts("Flour: 1.5 kg", "Flour: 1 kg")).toHaveLength(1);
+      expect(conflicts("Flour: 1.5 kg", "Flour: 1,5 kg")).toEqual([]);
+      expect(conflicts("Rise: 12 hours at 4 °C", "Rise: 12 hours at 26 °C")).toHaveLength(1);
+      // Known and accepted: a second amount after a shared first one reads as a detail. Both items still stand in the notebook.
+      expect(conflicts("Butter: 180 g", "Butter: 180 g plus 20 g")).toEqual([]);
+    });
+
     it("the number that tells two things of one path apart is part of their name; one that counts a list is not", () => {
       const weeks = (first: string, second: string) => settles([`1. Woche: ${first}`, `2. Woche: ${second}`]);
       const of = (one: PathSettles, other: PathSettles) => ofKind(bookOf([titled(1, "A", one), titled(2, "B", other)]), "CONFLICT").map((entry) => plain(entry.text));

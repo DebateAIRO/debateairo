@@ -50,20 +50,28 @@ const numberedText = (number: string, rest: string): string => `${number}. ${res
 
 type Item = Readonly<{ name: string; amounts: readonly string[] }>;
 
-/**
- * A line as a name, without its list marker, and the amounts of its tail (none for "½ cup"), or null when it is one plain line. The marker
- * has no say in whether the line is an item, which stays the page's rule.
- */
-export function itemOf(line: string): Item | null {
+/** A line's name, as written, and its amount side, or null when it is one plain line: the page's rule. */
+function sidesOf(line: string): Readonly<{ name: string; tail: string }> | null {
   for (const rule of [LEADER, COLON]) {
     const match = rule.exec(line);
     if (match === null) continue;
     const name = match[1]!.trim();
     const tail = match[2]!.trim();
-    if (name !== "" && AMOUNT_START.test(tail) && [...tail].length <= AMOUNT_SIDE_MAX) return { name: leadOf(name).rest, amounts: amountRunsOf(tail) };
+    if (name !== "" && AMOUNT_START.test(tail) && [...tail].length <= AMOUNT_SIDE_MAX) return { name, tail };
   }
   return null;
 }
+/**
+ * A line as a name, without its list marker, and the amounts of its tail (none for "½ cup"), or null when it is one plain line. The marker
+ * has no say in whether the line is an item, which stays the page's rule.
+ */
+export function itemOf(line: string): Item | null {
+  const sides = sidesOf(line);
+  return sides === null ? null : { name: leadOf(sides.name).rest, amounts: amountRunsOf(sides.tail) };
+}
+/** The numbers of an item's amount side, in order, each read whole: "1.5" is one, and the same as "1,5". None for a plain line. */
+export const itemNumbersOf = (line: string): readonly string[] =>
+  [...(sidesOf(line)?.tail ?? "").matchAll(NUMBERS)].map((match) => amountRunsOf(match[0]).join("."));
 
 /** A text as names are compared: one form of each character, no upper or lower case, no dot leaders, single spaces. */
 export const nameForm = (text: string): string =>
