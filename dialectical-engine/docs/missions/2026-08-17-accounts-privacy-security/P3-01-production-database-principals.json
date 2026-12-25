@@ -5069,6 +5069,22 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.read_public_point_state(uuid,text)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0303_public_open_point_hold.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.hold_public_point(uuid,uuid,uuid,text)",
+        "EXECUTE ON FUNCTION identity.join_public_point(uuid,uuid,uuid,uuid,text)",
+        "EXECUTE ON FUNCTION identity.release_public_point(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_runtime",
+      "source": "migrations/0303_public_open_point_hold.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_public_points(uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

@@ -2180,6 +2180,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0297: Start's hold of the cards a public dig is about, the dig's join with every one of them, and the release of a hold no run came of;
     // each asks identity.request_owner_matches before anything else, as 0147's join does.
     "identity.hold_public_cards(uuid,uuid,uuid,text[])", "identity.join_public_cards(uuid,uuid,uuid,uuid,text[])", "identity.release_public_cards(uuid,uuid)",
+    // 0303: the same three steps for one open point of the page; each asks identity.request_owner_matches as 0297's do.
+    "identity.hold_public_point(uuid,uuid,uuid,text)", "identity.join_public_point(uuid,uuid,uuid,uuid,text)", "identity.release_public_point(uuid,uuid)",
     "identity.open_public_flag(uuid,uuid,uuid,jsonb,integer,integer,integer)", "identity.open_public_report(uuid,uuid,uuid,boolean)",
     "identity.read_age_check_outcome(uuid)",
     // 0192: the country the request's own account chose at sign-up, asked as read_age_check_outcome asks of the account's own record.
@@ -2547,6 +2549,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_public_cards(uuid)",
     // 0302: the same three words for an open point of the page too; no run, account or text. The API asks this one; 0202's stays for the release before.
     "identity.read_public_point_state(uuid,text)",
+    // 0303: which open points of a public debate are being dug; their references alone, no run, account or text.
+    "identity.read_public_points(uuid)",
     "identity.run_release_now(uuid)", "identity.run_settings_version_now(uuid)", "register.read_active_settings_version()",
     "register.read_passed_settings_versions(text)", "register.read_support_configuration_status()", "register.settings_version_passed(text,bigint)",
     "staff.read_independent_alert_readiness(text,uuid)", "staff.read_internal_funding_policy()", "staff.read_internal_funding_policy_at(bigint)",
