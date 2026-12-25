@@ -10311,9 +10311,11 @@ line ends when the reader closes the tab, and Caddy, left to its own habits, wri
 IP address, the line's address with the debate's id in it, and the browser. The same happens when any page is cut while
 it loads, and when no website answers. The site keeps no list of who read which debate, so none of that may be written.
 
-This server's Caddyfile, as recorded, has `log { output discard }` in its global options: that throws away every line
-Caddy would write, its own errors too. No site in the file has a `log` of its own. `caddy-slots.mjs` and every step that
-changes the Caddyfile leave those lines as they are. LINELOOK reads that this is so on the server. It changes nothing
+This server's Caddyfile has `log { output discard }` in its global options: that throws away every line Caddy would
+write, its own errors too, except the lines of a site with a `log` of its own. Such a site's `log` must say
+`output discard` too: every log of the web server, the file's own and each site's, has its output discarded.
+`caddy-slots.mjs` and every step that changes the Caddyfile leave those lines as they are. LINELOOK reads that this is so
+on the server, and names the log, and the server that uses it, when one is not thrown away. It changes nothing
 and restarts nothing. It prints counts and days, never a line of the journal and never the file it read (which holds the
 site password's hash).
 
@@ -10331,7 +10333,9 @@ set -euo pipefail
 AD=$(cad adapt --config "$C" --adapter caddyfile 2>/dev/null) || { echo "LINELOOK_NOT_DONE: Caddy could not read the live Caddyfile: ask"; exit 1; }
 LG=$(jq -er '[(.logging.logs // {}) | to_entries[] | "\(.key) \(.value.writer.output // "journal")"] | join(", ")' <<<"$AD" 2>/dev/null) && AL=$(jq -er '[.apps.http.servers[] | select(has("logs"))] | length' <<<"$AD" 2>/dev/null) || { echo "LINELOOK_NOT_DONE: what Caddy read out of its file is not a web server's settings: ask"; exit 1; }
 echo "Caddy's lines go to: ${LG:-journal}; servers with an access log: $AL"
-[ "$LG" = "default discard" ] && [ "$AL" = 0 ] || { echo "LINELOOK_NOT_DONE: the live Caddyfile does not throw Caddy's lines away, so it would write who read which debate: ask"; exit 1; }
+# Every logger must discard, and "default" must be there: without it Caddy makes its own, which writes to the journal. A server may name a logger only if that one discards; a name that no logger has is judged by "default". Prints none, or each one that fails.
+BAD=$(jq -er '(.logging.logs // {}) as $l | def to: $l[.].writer.output // "journal"; [($l + {default: $l.default} | keys[] | select(to != "discard") | "\(.) goes to \(to)"), (.apps.http.servers | to_entries[] | select(.value | has("logs")) | .key as $s | [.value.logs | (.default_logger_name // "default"), ((.logger_names // {})[])] | flatten | map(. as $n | if $l | has($n) then $n else "default" end) | unique[] | select(to != "discard") | "server \($s) uses \(.)")] | if . == [] then "none" else join(", ") end' <<<"$AD" 2>/dev/null) || { echo "LINELOOK_NOT_DONE: what Caddy read out of its file is not a web server's settings: ask"; exit 1; }
+[ "$BAD" = none ] || { echo "LINELOOK_NOT_DONE: the live Caddyfile does not throw Caddy's lines away ($BAD), so it would write who read which debate: ask"; exit 1; }
 # Whether Caddy runs and has started since the live Caddyfile was last written (the same line as in MAIN-SITE.md's HEALTH1).
 cnew() { local v s; [ "$(systemctl is-active caddy || true)" = active ] || return 1; v=$(systemctl show -p ActiveEnterTimestamp --value caddy 2>/dev/null || true); [ -n "$v" ] && [ "$v" != n/a ] || return 1; s=$(date -d "$v" +%s 2>/dev/null) || return 1; [ "$s" -ge "$(stat -c %Y "$C")" ]; }
 cnew || { echo "LINELOOK_NOT_DONE: Caddy does not run, or has not started since the live Caddyfile was written, so it may run an older file: ask"; exit 1; }
