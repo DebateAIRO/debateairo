@@ -20,7 +20,7 @@ import {
 import { PATH_REWRITE_POLICY } from "@debateai/register";
 import { notCheckedCodeOf, publicReportCallSiteKey, type StoryRoleMaker, type StoryWriteInput } from "@debateai/story";
 import type { ProviderTargetPrice } from "@debateai/budget";
-import { MAIN_ANSWER_PAGE_REVIEWED } from "./dig-retry.js";
+import { MAIN_ANSWER_COPY_OUTDATED, MAIN_ANSWER_PAGE_REVIEWED } from "./dig-retry.js";
 import { settlesOpenPoint } from "./end-game-after-dig.js";
 import { itemsOfAVersion } from "./end-game-checks.js";
 import { engineContractHash } from "./engine-contracts.js";
@@ -823,8 +823,8 @@ async function settledItsPoint(settings: PublicTreeRunnerSettings, digRunId: str
   try {
     return settlesOpenPoint((await treeSettingsOf(settings, digRunId).ports.answerInputOf(contribution.root_run_id, null))?.point);
   } catch (error) {
-    // Staff changed the page since: nothing is written from the dig's copy of it.
-    if (codeOf(error) === MAIN_ANSWER_PAGE_REVIEWED) return false;
+    // Staff changed the page since, or the dig's copy of it holds none of its end game: nothing is written from that copy, now or later.
+    if ([MAIN_ANSWER_PAGE_REVIEWED, MAIN_ANSWER_COPY_OUTDATED].some((code) => code === codeOf(error))) return false;
     throw error;
   }
 }

@@ -1205,6 +1205,19 @@ describe("a private dig from an open point of one's own published debate runs to
       expect(await openOn(debate)).toEqual([SALT]);
     }, 300_000);
 
+    // The re-review of Task 36's fix round (F-1).
+    it("a dig that settles it by confirming its path, on a copy of the release before: it ends at once, with no new version and the point still open, and the page is ongoing no more", async () => {
+      const debate = await crusted();
+      const by = confirming("Never written");
+      const { run, material } = await visitorDig(debate, by, { pagePoint: CRUST, marked: true, copyOfTheReleaseBefore: true });
+      expect(material).not.toHaveProperty("end_game_base");
+      expect(await rowsOf("SELECT outcome, changed FROM identity.path_update WHERE run_id=$1", [run])).toEqual([{ outcome: "READY", changed: false }]);
+      expect(await rowsOf("SELECT identity.dig_is_settled($1) AS done, identity.public_tree_ongoing($2) AS ongoing", [run, debate.ref])).toEqual([{ done: true, ongoing: false }]);
+      expect([by.answerCalls(), await versionsOf(debate)]).toEqual([[], []]);
+      expect((await page(debate)).end_game).toMatchObject({ title: GAME.title });
+      expect(await openOn(debate)).toEqual([CRUST, SALT]);
+    }, 300_000);
+
     it.each([["of no path", YOLKS], ["of one of the debate's paths", CRUST]] as const)("a dig on a point %s that settles it, refused by the page's check: the page stays as it was and the point stays open, with no line marked, and somebody else settles it", async (_what, point) => {
       const debate = await (point === YOLKS ? published({ more: gaps }) : crusted());
       const before = (await page(debate)).end_game;
