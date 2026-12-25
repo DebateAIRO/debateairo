@@ -350,6 +350,10 @@ describe('the runbook says what the end-of-debate check does by itself on this s
     expect(read('apps/api/src/main.ts')).toContain('(line) => console.error(line), new PostgresCheckDeletedPublicPageRepository(pool)');
     // The panel an owner asks for the approval in.
     expect(read('apps/ui/components/PublicationControl.tsx')).toContain('<PublicationReviewPanel');
+    // The debate's page draws the panel for a marked Free debate: the page draws V4MakePublic, and that draws V4TeamApproval.
+    expect(read('apps/ui/components/v4/V4DebateClient.tsx')).toContain('<V4MakePublic runId={servedRunId}');
+    expect(read('apps/ui/components/v4/V4MakePublic.tsx')).toContain('return pressless ? <V4TeamApproval runId={runId}');
+    expect(read('apps/ui/components/v4/V4TeamApproval.tsx')).toContain('<PublicationReviewPanel');
   });
 
   it('6b: decision 1, the AICHECK reading and the test of 6b.2 step 4 say that a Free debate waits for the end-of-debate check', () => {
