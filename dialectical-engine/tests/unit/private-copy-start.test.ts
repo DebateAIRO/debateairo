@@ -17,7 +17,11 @@ import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gat
 import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/contract.js";
 import { PRIVATE_COPY_READ_LIMIT_MS, joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyDelete, privateCopyPageOf, privateCopyPortsOf, privateCopyRetry, privateCopyRowsOf, type PrivateCopyDig, type PrivateCopyPorts } from "../../apps/api/src/private-copy.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
+import { HELD_COPY_MATERIAL_CARRIER } from "../../packages/db/src/held-copy.js";
+import { publicOpenPointPlaceOf } from "@debateai/serve";
+import { publicMaterialOf } from "../../apps/api/src/public-tree.js";
 import { pageForDigOver } from "../support/page-for-dig.js";
+import { publicEndGame } from "../support/public-end-game-fixture.js";
 
 /** The copy's own digs' receipt read (their one-company fact, apps/api private-copy.ts): no receipt here, so each reads as several companies. */
 const NO_RECEIPT_POOL = { query: async () => ({ rows: [] }) } as never;
@@ -68,6 +72,9 @@ const pageWith = (contributions: readonly unknown[] = []): PublicDebate => Publi
   story_short: { headline: "Headline.", summary: "Summary.", confidence: "Fairly sure.", reviewer_note: null, change: { text: "What would change it.", node_refs: [] },
     paths: [{ position_ref: "pos-a", fate: "HELD_UP", line: "PUBLIC-PATH-LINE", node_refs: [] }, { position_ref: "b1", fate: "FELL", line: "Another public line.", node_refs: [] }] },
   ...(contributions.length === 0 ? {} : { contributions }) });
+
+/** The same page with an end game, whose first open point is "The yolk count is still argued.". */
+const withGame = (): PublicDebate => PublicDebateSchema.parse({ ...pageWith(), end_game: publicEndGame() });
 
 type Copy = NonNullable<Awaited<ReturnType<PrivateCopyPorts["copies"]["readOwnCopy"]>>>;
 const copyOf = (extra: Partial<Copy> = {}): Copy => ({ copy_id: COPY_ID, publication_ref: PUBLIC_REF, root_run_id: PUBLIC_ROOT, made_at: MADE_AT,
@@ -707,6 +714,21 @@ describe("the join after Start: \"nothing typed\" is never kept for a dig that h
     expect(kept.map((material) => (material as { card?: unknown }).card)).toEqual([{ place: "o:0", text: "The corrected objection." }, undefined]);
   });
 
+  it("an open point of the page's answer: of no path, its words are read again from that page and left out once it shows them no longer; of a path, they go in beside it only while it shows both (Task 31d)", async () => {
+    const kept: Array<{ card?: unknown; open_point?: unknown }> = [];
+    const well = ports(async () => "RECORDED", { digOrder: 1, holdsPrivateText: false });
+    const over = (debate: PublicDebate): PrivateCopyPorts => ({ ...well, readPublicPageForDig: async () => ({ debate, endGameBase: null }),
+      copies: { ...well.copies, recordMaterial: async (_owner, _id, _run, material) => { kept.push((material as unknown as { envelope: { sealed: { content: { card?: unknown } } } }).envelope.sealed.content); return "RECORDED"; } } });
+    const text = "The yolk count is still argued.";
+    const place = publicOpenPointPlaceOf(text);
+    for (const debate of [withGame(), pageWith()]) {
+      await joinPrivateCopyAtStart(over(debate), { ...input, card: { place, text } });
+      await joinPrivateCopyAtStart(over(debate), { ...input, openPoint: { text, path_id: "pos-a" } });
+    }
+    await joinPrivateCopyAtStart(over(withGame()), { ...input, openPoint: { text, path_id: "a-path-it-does-not-show" } });
+    expect(kept.map(({ card, open_point: point }) => [card, point])).toEqual([[{ place, text }, undefined], [undefined, { text, path_id: "pos-a" }], [undefined, undefined], [undefined, undefined], [undefined, undefined]]);
+  });
+
   it("a page read that fails, for the copy's first dig and a later one: the dig is on the copy all the same, its picks kept, no material, and a code in the log", async () => {
     for (const digOrder of [1, 2]) {
       const kept: string[] = [];
@@ -875,6 +897,25 @@ describe("a dig's \"try again\" keeps missing material before its re-open", () =
   });
 });
 
+describe("a dig's \"try again\" on an open point whose material was never kept (Task 31d)", () => {
+  it("the point's words are read from the page, by the name in the path's reference; nobody else's list is asked, and a page that shows them no longer leaves them out", async () => {
+    const text = "The yolk count is still argued.";
+    const place = publicOpenPointPlaceOf(text);
+    const asked: string[] = [];
+    const cards: unknown[] = [];
+    for (const debate of [withGame(), pageWith()]) {
+      const ports = { pool: {} as never, readPublicPageForDig: async () => ({ debate, endGameBase: null }),
+        copies: { readOwnPage: async () => ({ page_state: "OPEN", copy: copyOf({ digs: [{ dig_run_id: RUN_ID, dig_order: 1, parent_kind: "PUBLIC", parent_run_id: PUBLIC_ROOT, parent_update_id: null,
+            parent_public_ref: null, position_ref: `added:${place}`, dig_level: 1, holds_private_text: false, copy_version: 1, joined_at: MADE_AT, finished: true }] }),
+            ends: [{ run_id: RUN_ID, round: 0, ended: true, outcome: "UNWRITTEN", failure_code: "HELD_COPY_MATERIAL_UNREAD", reopenable: true }], strays: [], reserved: false, delete_target: RUN_ID }),
+          reopenDig: async () => "REOPENED", readOwnTextRevision: async () => 0,
+          recordMaterial: async (_owner: string, _id: string, _run: string, material: unknown) => { cards.push((material as { envelope: { sealed: { content: { card?: unknown } } } }).envelope.sealed.content.card); return "RECORDED"; } } } as unknown as PrivateCopyPorts;
+      expect(await privateCopyRetry(ports, { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date(), leftOutText: async (_root, one) => { asked.push(one); return "Somebody's own list."; } })).toEqual({ state: "REOPENED" });
+    }
+    expect([cards, asked]).toEqual([[{ place, text }, undefined], []]);
+  });
+});
+
 describe("a dig's \"try again\" after a review reads the page as it reads now (0265)", () => {
   const reviewedEnd = { run_id: RUN_ID, round: 0, ended: true, outcome: "UNWRITTEN" as const, failure_code: "HELD_COPY_PAGE_REVIEWED", reopenable: true };
   const portsAnswering = (order: string[], doors: Readonly<{ reviewed?: boolean; pageFails?: boolean }> | null) => ({
@@ -912,6 +953,32 @@ describe("a dig's \"try again\" after a review reads the page as it reads now (0
     expect(await privateCopyRetry(portsAnswering([], { reviewed: true, pageFails: true }), { ownerRef: OWNER, publicationRef: PUBLIC_REF, runId: RUN_ID, now: new Date(),
       log: (line) => { lines.push(line); } })).toBe("UNAVAILABLE");
     expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([{ kind: "DEBATEAI_PRIVATE_COPY_DIG", code: "PRIVATE_COPY_MATERIAL_FAILED" }]);
+  });
+
+  it("a dig on an open point after a review (Task 31d): words the page still shows are the words already paid for; words the team took out are in nothing its AIs read again", async () => {
+    const text = "The yolk count is still argued.";
+    const place = publicOpenPointPlaceOf(text);
+    const retried = async (first: Readonly<{ card?: unknown; open_point?: unknown }>, now: PublicDebate, positionRef: string) => {
+      const [order, fresh] = [[] as string[], [] as unknown[]];
+      const base = portsAnswering(order, { reviewed: true });
+      const dig = { dig_run_id: RUN_ID, dig_order: 1, parent_kind: "PUBLIC", parent_run_id: PUBLIC_ROOT, parent_update_id: null, parent_public_ref: null, position_ref: positionRef, dig_level: 1,
+        holds_private_text: false, copy_version: 1, joined_at: MADE_AT, finished: true };
+      const content = { sealed: { runId: RUN_ID, carrier: HELD_COPY_MATERIAL_CARRIER, id: RUN_ID, content: { ...publicMaterialOf(withGame(), { now: new Date(MADE_AT) }), ...first } } };
+      const answer = await retry({ ...base, readPublicPageForDig: async () => ({ debate: now, endGameBase: null }),
+        copies: { ...base.copies, readOwnPage: async () => ({ page_state: "OPEN", copy: copyOf({ digs: [dig] as never }), ends: [reviewedEnd], strays: [], reserved: false, delete_target: RUN_ID }),
+          readOwnNewestMaterial: async () => ({ material_id: RUN_ID, fresh: false, content, reviewed: true, text_revision: 3 }),
+          recordFreshMaterial: async (_owner: string, _id: string, _run: string, sealed: unknown) => { order.push("recordFreshMaterial"); fresh.push((sealed as { envelope: { sealed: { content: unknown } } }).envelope.sealed.content); return "RECORDED"; } } } as unknown as PrivateCopyPorts);
+      expect(answer).toEqual({ state: "REOPENED" });
+      return { order, fresh };
+    };
+    const [ofNoPath, ofPath] = [{ card: { place, text } }, { open_point: { text, path_id: "pos-a" } }];
+    for (const [first, ref] of [[ofNoPath, `added:${place}`], [ofPath, "pos-a"]] as const) {
+      expect(await retried(first, withGame(), ref)).toEqual({ order: ["confirmMaterial", "reopenDig"], fresh: [] });
+      const after = await retried(first, pageWith(), ref);
+      expect(after.order).toEqual(["recordFreshMaterial", "reopenDig"]);
+      expect(after.fresh).toHaveLength(1);
+      expect(JSON.stringify(after.fresh)).not.toContain(text);
+    }
   });
 
   it("with no door for material after a review, only material never kept is kept, as before", async () => {

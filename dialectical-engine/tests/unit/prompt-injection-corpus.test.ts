@@ -527,12 +527,12 @@ const afterDigPackets = async (over: Readonly<{ earlier?: string; dug?: string }
  * The end game, stage 2: a path rewritten in items after a dig, as the rewrite's own loop sends it (`writePathRewrite`) over the material the runner
  * builds. The writer reads the dig's paths, whose words other models wrote; the checker reads the rewrite the writer (another model) gave.
  */
-const digRewritePackets = async (over: Readonly<{ statement?: string; summary?: string; /** The path above the dig, which another version of the two writes and checks. */ above?: true }>): Promise<Readonly<{ writer: PromptPacket; checker: PromptPacket }>> => {
+const digRewritePackets = async (over: Readonly<{ statement?: string; summary?: string; /** One of two picks. */ pick?: string; /** The path above the dig, which another version of the two writes and checks. */ above?: true }>): Promise<Readonly<{ writer: PromptPacket; checker: PromptPacket }>> => {
   const own = over.above !== true;
   const kept = { item: "Running costs: 4 million", disputed: false, other: null };
   const parent: PathRewriteParentPath = { positionRef: "b1", answerVersion: 1, line: MAP_CLEAN_ANSWER, summary: null, fate: "HELD_UP", points: [], extracts: [],
     settles: { items: [{ ...kept, rests_on: [] }], not_taken: [], nothing_settled: null }, otherPaths: [{ id: "b2", title: "Fares", question: "What would a ticket cost?" }] };
-  const picks: readonly PathRewritePick[] = [{ text: "What does one year cost?", by: "AI_SUGGESTION" }];
+  const picks: readonly PathRewritePick[] = [{ text: "What does one year cost?", by: "AI_SUGGESTION" }, ...(over.pick === undefined ? [] : [{ text: over.pick, by: "AI_SUGGESTION" as const }])];
   const { endGame } = endGameOf({ endGame: { dug: null } }, parent);
   const built = buildPathRewriteMaterial({ question: { line: QUESTION, place: null, time: null, purpose: null, readingLevel: "plain", language: null }, parent, picks,
     digPaths: [{ positionRef: "b1", statement: over.statement ?? CLEAN_STATEMENT, extracts: [],
@@ -1329,6 +1329,13 @@ const HAND_OFFS = [
     render: (attack: string): readonly PromptPacket[] => [buildFramedPrompt({ contract: WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT,
       material: webReadTopExampleMaterialFields({ ...WEB_READER_BOXES, wanted: attack }) }).packet]
   },
+  // Task 31d: a web page's own words, as the page reader reads the whole page.
+  {
+    name: "web:reader-one (pages — a web page's text)",
+    payloadIn: "pages",
+    render: (attack: string): readonly PromptPacket[] => [buildFramedPrompt({ contract: WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT,
+      material: webReadAllExampleMaterialFields({ ...WEB_READER_BOXES, pages: WEB_READER_BOXES.pages.map((page) => ({ ...page, text: attack })), wanted: "A plan for the tram", siteLanguage: "English" }) }).packet]
+  },
   // The end game, stage 2 (Task 28): a complete example copied from a page, whole, before those who argue. Its words are the page's own.
   {
     name: "web:arguing (sources — a complete example, in its page's words)",
@@ -1393,6 +1400,12 @@ const HAND_OFFS = [
     name: "rewrite:writer (dig_paths — the dig's opening, another model's text)",
     payloadIn: "dig_paths",
     render: async (attack: string): Promise<readonly PromptPacket[]> => [(await digRewritePackets({ statement: attack })).writer]
+  },
+  // Task 31d: the picks a dig was started from, in the rewrite's own box (its box `dug` is tried by Task 31e).
+  {
+    name: "rewrite:writer (picks — the words a dig was started from)",
+    payloadIn: "picks",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [(await digRewritePackets({ pick: attack })).writer]
   },
   {
     name: "rewrite:checker (rewrite — the writer's text, another model's)",
@@ -1624,11 +1637,9 @@ const BOXES_NO_ROW_TRIES: Readonly<Record<string, string>> = {
   length: "code's own words: how long the reply may be", answer_length: "code's own words: how long the answer may be", reader: "code's own words: the chosen reading level",
   question_language: "a language's name, from code's own list", site_language: "a language's name, from code's own list",
   path: "text (the path's title, question and statement), as every path step of stage 1 was sent it; tried in no row",
-  picks: "text (what a dig was started from), as stage 1's rewrite was sent it; words of that kind are tried in this_dig",
   dug: "text (the point that was dug), in a rewrite alone; words of that kind are tried in this_dig",
   already_raised: "text (points other models raised), as stage 1's gap round was sent it; tried in no row",
   answer: "text (the answer the page readers read for), as stage 1's readers were sent it; tried in no row",
-  pages: "text of web pages; a page's words are tried in the boxes sources, cited_extract, example and nodes",
   first_debate: "text (the debate's paths and points), as stage 1's writer was sent it; tried in no row",
   follow_ups: "text (the digs before this one), as stage 1's writer was sent it; tried in no row",
   your_answer: "the writer's own first answer, handed back to it for the repair"
@@ -1748,8 +1759,9 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     // (dig_paths and rewrite).
     // The fix round's Minors 6 and 7: 73 -> 76 and 50 -> 53, with the passage a point cites in the single panel's call (cited_extract), and the answer
     // before this one and what the dig was started from, as the writer after a dig reads them (earlier_answer and this_dig).
-    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(76);
-    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(53);
+    // Task 31d: 76 -> 78 and 53 -> 55, a rewrite's picks and a page reader's pages (both new field names).
+    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(78);
+    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(55);
     // Every row's name says which lane it belongs to, so the count above cannot
     // be satisfied by three more copies of one lane.
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("support:"))).toHaveLength(4);
@@ -1759,9 +1771,9 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("start:"))).toHaveLength(5);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("paths:"))).toHaveLength(7);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("ask:"))).toHaveLength(2);
-    expect(HAND_OFFS.filter(({ name }) => name.startsWith("web:"))).toHaveLength(5);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("web:"))).toHaveLength(6);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("endgame:"))).toHaveLength(7);
-    expect(HAND_OFFS.filter(({ name }) => name.startsWith("rewrite:"))).toHaveLength(2);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("rewrite:"))).toHaveLength(3);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("leftover:"))).toHaveLength(4);
   });
 

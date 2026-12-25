@@ -19,7 +19,7 @@ import {
   PUBLIC_REPORT_CARRIER_MARK, PostgresPublicationCheckRecordRepository, RunRepository, withOwnerAskAdmissionLease,
   PostgresCheckDeletedPublicPageRepository, PostgresSynthesisCheckErasureRepository, SynthesisCheckErasureCoordinator, outsideRequestScope, PostgresDigCheckRunnerRepository, DIG_CHECK_VERDICT_CARRIER, digCheckSealIdOf
 } from "@debateai/db";
-import { PostgresOwnPageReader, ServeRepository, SynthesisCheckRepository, makerKeysOf, readRowsOfRuns, readRunCallRows, runCallCountsByKind, runCallsOf, runTotalsOf, synthesisCheckWindowMs } from "@debateai/serve";
+import { PostgresOwnPageReader, publicOpenPointPlaceOf, ServeRepository, SynthesisCheckRepository, makerKeysOf, readRowsOfRuns, readRunCallRows, runCallCountsByKind, runCallsOf, runTotalsOf, synthesisCheckWindowMs } from "@debateai/serve";
 import { renderMail } from "@debateai/mail-templates";
 import { MemoryTemplatedMailSender } from "../../apps/api/src/mail-channel.js";
 import { ModerationStatementReconciler, PublicFlagAnswerReconciler } from "../../apps/api/src/moderation-statements.js";
@@ -43,6 +43,7 @@ import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { readAlreadyInvestigated } from "../../apps/runner/src/investigation-digest.js";
 import { readRunReceiptOneCompany } from "../../apps/api/src/web-researched.js";
 import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, publicPageSweepMemory, textPiecesOf, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicMaterialOf, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
+import { accountMemoryStoreFrom } from "../../apps/api/src/account-memory.js";
 import { RepositoryAnswerStoryApplication } from "../../apps/api/src/stories.js";
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
 import { newStartStepKey, signDigBriefWords, signStartCombine, startMembersHash, startPickTextsHash, startPublicDigContextOf } from "../../apps/api/src/start-step/signing.js";
@@ -176,6 +177,8 @@ async function publishedDebate(author: StoryEncryptedOwner, shape: Readonly<{ st
   ownObjections?: readonly string[]; pointDisputed?: true;
   /** What would change the answer, as the author's story and the page say it. */
   change?: string;
+  /** The main answer's texts on the page; "The first answer." by default. */
+  answer?: readonly string[];
   /** What the author does while the debate is still private, once its story is written (a private dig of its path, say). */
   whilePrivate?: (root: string, position: string) => Promise<void> }> = {}): Promise<Readonly<{ root: string; ref: string; position: string; snapshot: PublicDebate }>> {
   const root = await createEncryptedStoryRun(database.pool, author, shape.ownQuestion ?? QUESTION);
@@ -193,7 +196,7 @@ async function publishedDebate(author: StoryEncryptedOwner, shape: Readonly<{ st
     rounds: 1, artifactRefs: [randomUUID()], body: story, reservation: null, verdictBasis: null, pointNumbers: null, languageTag: "en", storytellerRepairs: 0 })).toBe("INSERTED");
   await shape.whilePrivate?.(root, position);
   const snapshot = PublicDebateSchema.parse({ public_ref: ref, author_pseudonym: pseudonymOf(author), published_at: at.toISOString(), question: QUESTION,
-    answer: { terminal: "COMPONENTS_ONLY", verdict: null, verdict_available: false, confidence_band: null, summary_segments: [{ text: "The first answer." }], badges: [], residual_objections: [...(shape.objections ?? [])], reversal_point: "none",
+    answer: { terminal: "COMPONENTS_ONLY", verdict: null, verdict_available: false, confidence_band: null, summary_segments: (shape.answer ?? ["The first answer."]).map((text) => ({ text })), badges: [], residual_objections: [...(shape.objections ?? [])], reversal_point: "none",
       as_of: at.toISOString(), nodes: [{ ...node(POINT, POINT_TEXT), ...(shape.pointDisputed !== true ? {} : { review: { outcome: "dispute", reasons: ["The counts are old."], provenance_ref: "REDACTED_OWNER_ONLY",
         reviewer_lineage: { maker: "maker-b", model_id: "model-b", transport: "openai-compatible-http", provider_ref: "REDACTED_OWNER_ONLY" } } }) }], edges: [], tree_included: true },
     // Task 56h: a debate published before its story was written (the Free sweep's give-up) shows no story and no path.
@@ -1445,12 +1448,13 @@ const askWith = (parent: Readonly<{ public_parent: object } | { parent: object }
  * the owner's stored answer offers one path left out before Start, and is read only with the owner's own access. `beforeRun`: awaited in `submit`
  * before the run is made (after the ask's admission, before its join), so a test can hold presses there. `startedBy`: whose ask started each run.
  * `cards`: whether several cards may be linked into one dig (absent: the site's own switch), and what happens right before a Start takes its
- * cards, once its admission found them free.
+ * cards, once its admission found them free. `own`: the owner's stored answer in place of the usual one; the site then also keeps dig links, as
+ * main.ts wires them.
  */
 function routeFor(people: readonly StoryEncryptedOwner[], debate: Readonly<{ root: string }>, owner: StoryEncryptedOwner, beforeRun?: () => Promise<void>,
   pages: PostgresPublicationApplication = application(),
   marks: (ref: string) => Promise<PublicPageMark | null> = (ref) => new PostgresPublicReviewRepository(api).readPageMark(ref),
-  cards: Readonly<{ linked?: boolean; beforeHold?: (ownerRef: string) => Promise<void> }> = {}, cleanedVersions?: ApiOptions["cleanedVersions"]) {
+  cards: Readonly<{ linked?: boolean; beforeHold?: (ownerRef: string) => Promise<void>; own?: Answer }> = {}, cleanedVersions?: ApiOptions["cleanedVersions"]) {
   const tree = new PostgresPublicTreeRepository(api);
   const holdCards = tree.holdCards.bind(tree);
   tree.holdCards = async (input) => { await cards.beforeHold?.(input.ownerRef); return holdCards(input); };
@@ -1474,11 +1478,12 @@ function routeFor(people: readonly StoryEncryptedOwner[], debate: Readonly<{ roo
     },
     withContentLease: <T>(_id: string, use: () => Promise<T>) => use(),
     readRunAnswer: async (runId: string, _session: unknown, ownership: Readonly<{ ownerRef: string | null }>) =>
-      runId === debate.root && ownership.ownerRef === owner.ownerRef ? { branches: { more: [{ more_id: "more-kp07", title: "A bridge", question: LEFT_OUT, is_new: false }] } } : null
+      runId === debate.root && ownership.ownerRef === owner.ownerRef ? cards.own ?? { branches: { more: [{ more_id: "more-kp07", title: "A bridge", question: LEFT_OUT, is_new: false }] } } : null
   } as unknown as ApiOptions["application"];
   const route = buildApi({ application: app, sessions: testSessionApplication([...identities.values()]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never,
     questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, ...(cleanedVersions === undefined ? {} : { cleanedVersions }),
     ...(cards.linked === undefined ? {} : { linkedPublicCards: cards.linked }),
+    ...(cards.own === undefined ? {} : { accountMemory: accountMemoryStoreFrom((text, values) => api.query(text, values)) }),
     publicTree: { pool: api, tree, contributions: new PostgresPublicDebateRepository(api), ownPage: new PostgresOwnPageReader(api), readPublicDebate: (ref, read) => pages.readPublicDebate(ref, read),
       readPublicPageForDig: (ref, read) => pages.readPublicPageForDig(ref, undefined, read),
       readPageMark: marks } });
@@ -1541,8 +1546,27 @@ function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[])
   };
   return { press, ask, briefOf, key, handOvers, close: () => http.close() };
 }
+/**
+ * A published debate whose page has an end game (`publicEndGame`), and its owner's own answer with the same open points: none belongs to a path, and
+ * each but the settled one can be dug. `YOLK`: the first of them, by its place there and by the name the server gives it.
+ */
+async function debateWithPoints(author: StoryEncryptedOwner) {
+  const game = publicEndGame();
+  // The page shows an end game only beside its own text.
+  const debate = await publishedDebate(author, { answer: endGamePlainTexts(game) });
+  await recordPagePieces(debate, author.ownerRef);
+  const inForce = publicEndGame({ open: game.open.map((item, at) => (item.mark === "SETTLED_LEFT_OUT" ? item : { ...item, dig: { ref: `N${String(at + 1)}`, path_id: null } })) });
+  const own = AnswerSchema.parse({ ...endGameAnswer({ runId: debate.root, text: game, inForce }), end_game_version: "first" });
+  return { ...debate, own };
+}
+const YOLK = Object.freeze({ text: "The yolk count is still argued.", place: publicOpenPointPlaceOf("The yolk count is still argued."), ref: publicAddedPathRefOf(publicOpenPointPlaceOf("The yolk count is still argued."))! });
+/** What the owner's own map sends for that point. */
+const askPoint = (root: string, over: object = {}) => ({ parent: { parent_run_id: root, places: ["eg:first:0"], mode: "quick", ...over } });
+/** The holds open points of a page have now, by their references. */
+const pointHoldsOf = async (ref: string) => (await database.pool.query<{ position_ref: string }>("SELECT position_ref FROM identity.public_point_hold WHERE publication_ref=$1 ORDER BY 1", [ref]))
+  .rows.map((row) => row.position_ref);
 /** The copy of the page sealed for a dig, as the runner opens it. */
-async function copyOf(run: string): Promise<Readonly<{ card?: Readonly<{ place: string; text: string; linked?: readonly Readonly<{ place: string; text: string }>[] }> }>> {
+async function copyOf(run: string): Promise<Readonly<{ open_point?: Readonly<{ text: string; path_id: string }>; card?: Readonly<{ place: string; text: string; linked?: readonly Readonly<{ place: string; text: string }>[] }> }>> {
   const material = (await new PostgresPublicTreeRunnerRepository(runner).readMaterial(run))!;
   return withRunContentLease(runner, [run], () => decryptContentForRun<{ card?: { place: string; text: string } }>(runner, run, PUBLIC_MATERIAL_CARRIER, run, material.content, {}));
 }
@@ -1738,6 +1762,21 @@ describe("a dig on a card under the main question, through the asks route", () =
     await route.close();
   });
 
+  /** The page's own read as a page asks for it: one that says it reads the cards, and one of a release before them, which does not. */
+  const pageRead = (route: ReturnType<typeof routeFor>["route"], ref: string, query = "?reads_cards=1") => route.inject({ method: "GET", url: `/v1/public/debates/${ref}${query}` });
+  const heldOn = async (route: ReturnType<typeof routeFor>["route"], ref: string) => (await pageRead(route, ref)).json().held_cards as unknown;
+  /** Every Start of a test waits right before it takes its cards until `count` are there, so each of them was admitted on free cards. */
+  const together = (count: number) => {
+    let entered = 0;
+    let open: () => void = () => undefined;
+    const all = new Promise<void>((resolve) => { open = resolve; });
+    return async (): Promise<void> => {
+      entered += 1;
+      if (entered >= count) open();
+      await Promise.race([all, new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error("ONE_PRESS_NEVER_CAME")), 60_000))]);
+    };
+  };
+
   describe("several linked cards in one dig", () => {
     const OBJECTIONS = [OBJECTION, "Buses fill up at rush hour.", "The pier's steel comes from one mill."];
     const askCards = (ref: string, places: readonly string[], more: object = {}) => ({ public_parent: { public_ref: ref, places: [...places], mode: "quick", ...more } });
@@ -1745,21 +1784,6 @@ describe("a dig on a card under the main question, through the asks route", () =
       .rows.map((row) => row.position_ref);
     const alsoOf = async (run: string) => (await database.pool.query<{ card_no: number; position_ref: string }>(
       "SELECT card_no,position_ref FROM identity.public_dig_also_card WHERE dig_run_id=$1 ORDER BY 1", [run])).rows;
-    /** The page's own read as a page asks for it: one that says it reads the cards, and one of a release before them, which does not. */
-    const pageRead = (route: ReturnType<typeof routeFor>["route"], ref: string, query = "?reads_cards=1") => route.inject({ method: "GET", url: `/v1/public/debates/${ref}${query}` });
-    const heldOn = async (route: ReturnType<typeof routeFor>["route"], ref: string) => (await pageRead(route, ref)).json().held_cards as unknown;
-    /** Every Start of a test waits right before it takes its cards until `count` are there, so each of them was admitted on free cards. */
-    const together = (count: number) => {
-      let entered = 0;
-      let open: () => void = () => undefined;
-      const all = new Promise<void>((resolve) => { open = resolve; });
-      return async (): Promise<void> => {
-        entered += 1;
-        if (entered >= count) open();
-        await Promise.race([all, new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error("ONE_PRESS_NEVER_CAME")), 60_000))]);
-      };
-    };
-
     it("two cards, one dig: both are held while it runs, it adds one path named after the first card and written from both, and both cards then say that path", async () => {
       const [ana, dan, eve] = [await account(), await account(), await account()];
       const debate = await publishedDebate(ana, { objections: OBJECTIONS });
@@ -2006,6 +2030,170 @@ describe("a dig on a card under the main question, through the asks route", () =
       expect((await copyOf(run)).card).toEqual({ place: "w", text: CHANGE_TEXT, linked: [{ place: "o:0", text: "CORRECTED-OBJECTION." }] });
       await route.close();
     });
+  });
+
+  describe("an open point of the page's answer that belongs to no path, from its owner's own map (Task 31d)", () => {
+    const BOTH = "?reads_cards=1&reads_points=1";
+    const contributionOf = (run: string) => new PostgresPublicDebateRunnerRepository(runner).readContribution(run);
+
+    it("one dig: the point is held as a card is, its path is written from the page's own words, stands on the page, and is then dug as any path; the server links it; only a page that knows such points is told", async () => {
+      const [ana, dan] = [await account(), await account()];
+      const debate = await debateWithPoints(ana);
+      const world = vendors();
+      const { route, ask, started } = routeFor([ana, dan], debate, ana, undefined, undefined, undefined, { own: debate.own });
+      const owners = publicChangesRoute([ana]);
+      const reads = async (query: string) => [(await pageRead(route, debate.ref, query)).body, (await owners.read(ana, debate.root, query)).body];
+      const before = { plain: await reads(""), cards: await reads("?reads_cards=1") };
+      const answer = await ask(ana, askPoint(debate.root));
+      expect(answer.statusCode, answer.body).toBe(202);
+      expect(answer.json().public_dig_not_joined).toBeUndefined();
+      const run = answer.json().run_ref as string;
+      expect(await contributionOf(run)).toMatchObject({ parent_run_id: debate.root, position_ref: YOLK.ref, outcome: null });
+      expect(await pointHoldsOf(debate.ref)).toEqual([]);
+      expect(await copyOf(run)).toMatchObject({ card: { place: YOLK.place, text: YOLK.text } });
+      expect(await copyOf(run)).not.toHaveProperty("open_point");
+      // The server's own link, under the place it was sent with and under the name that does not move.
+      expect((await database.pool.query("SELECT parent_run_id,places,mode FROM identity.dig_link WHERE child_run_id=$1", [run])).rows)
+        .toEqual([{ parent_run_id: debate.root, places: ["eg:first:0", YOLK.place], mode: "quick" }]);
+      // While it runs: a page that knows such points is told that it is taken, never by whom or with what words; every other page reads what it read before.
+      for (const body of await reads(BOTH)) {
+        expect(JSON.parse(body).held_cards).toEqual([YOLK.place]);
+        for (const word of [run, ana.ownerRef]) expect(body).not.toContain(word);
+      }
+      expect({ plain: await reads(""), cards: await reads("?reads_cards=1") }).toEqual(before);
+      const second = await ask(ana, askPoint(debate.root));
+      expect([second.statusCode, second.json()]).toEqual([409, { error: "PUBLIC_DIG_CARD_DIGGING", message: "PUBLIC_DIG_CARD_DIGGING" }]);
+      // Another point of the same answer is free all the while.
+      const other = await ask(ana, askPoint(debate.root, { places: ["eg:first:1"] }));
+      expect(other.statusCode, other.body).toBe(202);
+      await seeded([["UPDATE identity.public_contribution SET outcome='REFUSED', checked_at=now() WHERE dig_run_id=$1", [other.json().run_ref]]]);
+      await settled(run, world);
+      const [writer] = writersOf(world.sent);
+      expect(pathLineOf(writer!)).toBe(YOLK.text);
+      // Allowed, its path not on the page yet: still nobody else's.
+      await sweepPublicTree({ ...world.composed.publicTree, reports: world.reports, staleMs: 0 });
+      await pageSweep();
+      const shown = JSON.parse((await reads(BOTH))[0]!) as PublicDebate;
+      expect(shown.contributions).toEqual([expect.objectContaining({ position_ref: YOLK.ref, added_path: true, contributor: pseudonymOf(ana) })]);
+      expect(shown.held_cards).toEqual([]);
+      const [mine, older] = [BOTH, "?reads_cards=1"].map(async (query) => (await owners.read(ana, debate.root, query)).json());
+      expect((await mine).added_paths).toEqual([expect.objectContaining({ position_ref: YOLK.ref })]);
+      expect((await older).added_paths).toEqual([]);
+      expect(JSON.stringify(await older)).not.toContain("op:");
+      // The page's answer was written again after the dig and lists no open point: none is dug from it. The path stays, and is dug as any path.
+      expect((await ask(ana, askPoint(debate.root))).json()).toEqual({ error: "DIG_OPEN_POINT_GONE", message: "DIG_OPEN_POINT_GONE" });
+      const again = await ask(dan, { public_parent: { public_ref: debate.ref, places: [`path:${YOLK.ref}`], mode: "quick" } });
+      expect(again.statusCode, again.body).toBe(202);
+      expect(await contributionOf(again.json().run_ref as string)).toMatchObject({ position_ref: YOLK.ref, outcome: null });
+      expect(await copyOf(again.json().run_ref as string)).not.toHaveProperty("card");
+      expect(started).toHaveLength(3);
+      await owners.close();
+      await route.close();
+    }, 240_000);
+
+    it("two people press the same point in the same second: one goes on; the other is told it is being dug, and nothing of theirs starts, is kept or is paid for", async () => {
+      const [ana, mihai] = [await account(), await account()];
+      const debate = await debateWithPoints(ana);
+      // Two presses that were both let in while the point was free.
+      const pair = routeFor([ana], debate, ana, undefined, undefined, undefined, { own: debate.own, beforeHold: together(2) });
+      const answers = await Promise.all([pair.ask(ana, askPoint(debate.root)), pair.ask(ana, askPoint(debate.root))]);
+      expect(answers.map((answer) => answer.statusCode).sort()).toEqual([202, 409]);
+      expect(answers.find((answer) => answer.statusCode === 409)!.json()).toEqual({ error: "PUBLIC_DIG_CARD_DIGGING", message: "PUBLIC_DIG_CARD_DIGGING" });
+      expect(pair.started).toHaveLength(1);
+      expect((await database.pool.query("SELECT dig_run_id FROM identity.public_contribution WHERE publication_ref=$1", [debate.ref])).rows).toEqual([{ dig_run_id: pair.started[0] }]);
+      expect(await pointHoldsOf(debate.ref)).toEqual([]);
+      await pair.route.close();
+      // Somebody else's Start takes the other point between this one's admission and its hold.
+      const taken = publicAddedPathRefOf(publicOpenPointPlaceOf("Nobody checked the salt."))!;
+      const theirs = randomUUID();
+      const late = routeFor([ana], debate, ana, undefined, undefined, undefined, { own: debate.own, beforeHold: async () => {
+        expect(await new PostgresPublicTreeRepository(api).holdCards({ ownerRef: mihai.ownerRef, publicationRef: debate.ref, runId: theirs, positionRefs: [taken] })).toEqual({ outcome: "HELD" });
+      } });
+      const told = await late.ask(ana, askPoint(debate.root, { places: ["eg:first:1"] }));
+      expect([told.statusCode, told.json(), late.started]).toEqual([409, { error: "PUBLIC_DIG_CARD_DIGGING", message: "PUBLIC_DIG_CARD_DIGGING" }, []]);
+      // Told, they gave nothing of the other's back.
+      expect(await pointHoldsOf(debate.ref)).toEqual([taken]);
+      expect(told.body).not.toContain(mihai.ownerRef);
+      await late.route.close();
+    }, 240_000);
+
+    it("a dig that ended with nothing, one the check refused, and a Start whose run was never made leave the point open to anybody, and hold nothing", async () => {
+      const ana = await account();
+      const debate = await debateWithPoints(ana);
+      let fails = true;
+      // What is held right before each run is made.
+      const seen: Array<readonly string[]> = [];
+      const { route, ask } = routeFor([ana], debate, ana, async () => {
+        seen.push(await outsideRequestScope(() => pointHoldsOf(debate.ref)));
+        if (fails) throw new Error("NO_RUN");
+      }, undefined, undefined, { own: debate.own });
+      const held = async () => (await pageRead(route, debate.ref, BOTH)).json().held_cards as unknown;
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try { expect((await ask(ana, askPoint(debate.root))).statusCode).toBeGreaterThanOrEqual(500); } finally { logged.mockRestore(); }
+      expect([seen, await pointHoldsOf(debate.ref), await held()]).toEqual([[[YOLK.ref]], [], []]);
+      fails = false;
+      const started = await ask(ana, askPoint(debate.root));
+      expect([started.statusCode, started.json().public_dig_not_joined], started.body).toEqual([202, undefined]);
+      const first = started.json().run_ref as string;
+      expect(await held()).toEqual([YOLK.place]);
+      await persistTerminalRun({ pool: database.pool, runId: first, fixtureKey: randomUUID(), factBundle: FACTS });
+      await seeded([["UPDATE core.work_item SET state='FAILED', terminal_reason='TEST_FAILED' WHERE run_id=$1", [first]]]);
+      expect(await held()).toEqual([]);
+      const second = await ask(ana, askPoint(debate.root));
+      expect(second.statusCode, second.body).toBe(202);
+      const world = vendors({ refuseWhen: () => true, propose: () => ({ problem: ["line"], texts: [] }) });
+      await settled(second.json().run_ref as string, world);
+      await settleAll(world);
+      expect(await contributionOf(second.json().run_ref as string)).toMatchObject({ outcome: "REFUSED" });
+      expect((await page(debate.ref)).contributions ?? []).toEqual([]);
+      expect([await pointHoldsOf(debate.ref), await held()]).toEqual([[], []]);
+      expect((await ask(ana, askPoint(debate.root))).statusCode).toBe(202);
+      await route.close();
+    }, 240_000);
+
+    it("the point is off the page by the time the dig joins: the dig is told so, the words are in no copy, no AI is sent them, and the point is given back", async () => {
+      const ana = await account();
+      const debate = await debateWithPoints(ana);
+      let gone = false;
+      const read = application();
+      const pages = { readPublicDebate: read.readPublicDebate.bind(read), readPublicPageForDig: async (...asked: Parameters<typeof read.readPublicPageForDig>) => {
+        const now = await read.readPublicPageForDig(...asked);
+        return !gone || now === null ? now : { ...now, debate: { ...now.debate, end_game: publicEndGame({ open: publicEndGame().open.slice(1) }) } };
+      } } as unknown as PostgresPublicationApplication;
+      const { route, ask } = routeFor([ana], debate, ana, async () => { gone = true; }, pages, undefined, { own: debate.own });
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      let answer: Awaited<ReturnType<typeof ask>>;
+      try { answer = await ask(ana, askPoint(debate.root)); } finally { logged.mockRestore(); }
+      await route.close();
+      expect([answer.statusCode, answer.json().public_dig_not_joined]).toEqual([202, true]);
+      const run = answer.json().run_ref as string;
+      expect(await new PostgresPublicTreeRunnerRepository(runner).readMaterial(run)).toBeNull();
+      const world = vendors();
+      await settled(run, world);
+      await settleAll(world);
+      expect(await contributionOf(run)).toMatchObject({ outcome: "UNAVAILABLE" });
+      expect(world.sent).toEqual([]);
+      expect(await pointHoldsOf(debate.ref)).toEqual([]);
+      expect((await database.pool.query("SELECT 1 FROM identity.dig_link WHERE child_run_id=$1", [run])).rows).toEqual([]);
+    }, 240_000);
+
+    it("a point that belongs to a path: its words go into the copy beside the path while the page shows both, read from the page at the join, and not once it shows them no longer", async () => {
+      const ana = await account();
+      const debate = await debateWithPoints(ana);
+      const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: debate.position, parentRunId: debate.root, publicationRef: debate.ref, places: ["eg:first:0"], mode: "quick", picks: [],
+        openPoint: { text: YOLK.text, path_id: debate.position } };
+      const joinedOver = async (change: (page: PublicDebate) => PublicDebate): Promise<string> => {
+        const run = await createEncryptedStoryRun(database.pool, ana, "Which yolk count holds?");
+        expect(await joinPublicDigAtStart({ ownerRef: ana.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api),
+          readPublicPageForDig: async (ref) => { const now = (await application().readPublicPageForDig(ref))!; return { ...now, debate: change(now.debate) }; }, log: () => undefined })).toBe("JOINED");
+        return run;
+      };
+      expect((await copyOf(await joinedOver((now) => now))).open_point).toEqual({ text: YOLK.text, path_id: debate.position });
+      const settledThere = (now: PublicDebate): PublicDebate => ({ ...now, end_game: publicEndGame({ open: [{ text: YOLK.text, mark: "SETTLED_LEFT_OUT", would_change: null }] }) });
+      const closed = await copyOf(await joinedOver(settledThere));
+      expect(closed).not.toHaveProperty("open_point");
+      expect(closed).not.toHaveProperty("card");
+    }, 240_000);
   });
 
   it("an objection: admitted with the page's own text for it; the writer and the check start from it, and the page gains its path and a main answer", async () => {
@@ -4926,6 +5114,67 @@ async function delegate(): Promise<Actor> {
         readPageMark: async () => ({ corrections: "same", pieces: after }), pause: async () => undefined, log: () => undefined })).toBe(outcome);
     });
   });
+
+  it("an open point's dig (Task 31d): stopped, then continued after the page's answer moved on without the point, it stands on its own words and buys nothing twice", async () => {
+    const ana = await account();
+    const debate = await debateWithPoints(ana);
+    const { route, ask } = routeFor([ana], debate, ana, undefined, undefined, undefined, { own: debate.own });
+    const run = (await ask(ana, askPoint(debate.root))).json().run_ref as string;
+    await seeded([[`INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind,reason,resumable_at,planned_calls,planned_searches,planned_micros)
+      VALUES ($1,1,$2,'PAUSED','MONTH_WALL',now()+interval '20 days',1,0,1)`, [run, ana.ownerRef]]]);
+    await newerVersion({ root: debate.root, ref: debate.ref, ana }, publicEndGame({ title: "Overnight panettone", open: [{ text: "The yolk count: six or eight, argued again.", mark: "STILL_OPEN", would_change: null }] }));
+    await pageSweep();
+    expect(JSON.stringify((await page(debate.ref)).end_game)).not.toContain(YOLK.text);
+    // The point is on no page now: nobody starts a dig on it, and the one that was stopped goes on.
+    const gone = await ask(ana, askPoint(debate.root));
+    expect([gone.statusCode, gone.json().error]).toEqual([400, "DIG_OPEN_POINT_GONE"]);
+    await seeded([["INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind) VALUES ($1,2,$2,'RESUMED')", [run, ana.ownerRef]]]);
+    const world = vendors();
+    const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    expect(await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId))).toBe(true);
+    const writers = world.sent.filter((packet) => isRewriteWriter(packet));
+    expect(writers.map((packet) => (JSON.parse(fieldsOf(packet).get("path")!) as { line: string }).line)).toEqual([YOLK.text]);
+    await settleAll(world);
+    const [bought, sent] = [await countOf(run), world.sent.length];
+    expect(bought).toBeGreaterThan(0);
+    expect((await page(debate.ref)).contributions).toEqual([expect.objectContaining({ position_ref: YOLK.ref, added_path: true })]);
+    // Taken up once more, as after a stop of the server: every call was answered, and none is bought again.
+    await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId));
+    await settleAll(world);
+    expect([await countOf(run), world.sent.length]).toEqual([bought, sent]);
+    // Once the page's answer lists the point again, a dig of it lands on the path it made, with no hold and no second path.
+    await newerVersion({ root: debate.root, ref: debate.ref, ana }, publicEndGame());
+    await pageSweep();
+    const later = await ask(ana, askPoint(debate.root));
+    expect(later.statusCode, later.body).toBe(202);
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(later.json().run_ref as string)).toMatchObject({ position_ref: YOLK.ref, outcome: null });
+    expect(await copyOf(later.json().run_ref as string)).not.toHaveProperty("card");
+    await route.close();
+  }, 240_000);
+
+  it("an open point's dig (Task 31d): the team takes the words off the page while it runs: they reach no AI, no page and no new dig", async () => {
+    const ana = await account();
+    const debate = await debateWithPoints(ana);
+    const { route, ask, started } = routeFor([ana], debate, ana, undefined, undefined, undefined, { own: debate.own });
+    const run = (await ask(ana, askPoint(debate.root))).json().run_ref as string;
+    expect((await copyOf(run)).card).toEqual({ place: YOLK.place, text: YOLK.text });
+    await act(owner, debate, "HIDE");
+    await act(owner, debate, "CORRECT", { kind: "SNAPSHOT", id: debate.ref, pointer: "/answer/summary_segments/1/text", text: "Words the team put there." });
+    await act(owner, debate, "REPUBLISH");
+    expect(JSON.stringify(await page(debate.ref))).not.toContain(YOLK.text);
+    const world = vendors();
+    const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    await runDigPathRewrite(world.composed.settings, settledSnapshot(run, world, workItemId));
+    await settleAll(world);
+    expect(everyPromptText(world.sent)).not.toContain(YOLK.text);
+    expect((await page(debate.ref)).contributions ?? []).toEqual([]);
+    const read = await route.inject({ method: "GET", url: `/v1/public/debates/${debate.ref}?reads_cards=1&reads_points=1` });
+    expect(read.json().held_cards).toEqual([]);
+    expect(read.body).not.toContain(YOLK.text);
+    const again = await ask(ana, askPoint(debate.root));
+    expect([again.statusCode, again.json().error, started]).toEqual([400, "DIG_OPEN_POINT_GONE", [run]]);
+    await route.close();
+  }, 240_000);
 
   it("a path made of two linked cards, taken out by a review: it leaves the page with both cards' states, neither card says it is dug, and both can be dug again", async () => {
     const [ana, eve] = [await account(), await account()];

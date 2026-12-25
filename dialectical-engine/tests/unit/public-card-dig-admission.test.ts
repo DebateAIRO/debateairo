@@ -230,9 +230,9 @@ describe("a dig on an open point of the owner's own answer, which the page shows
     expect(asked).toEqual([]);
   });
 
-  it("gone: not on the page, settled there, on no path or on one the page does not show, a corrected page, a page without a list, under a dig, and for anyone but the owner", async () => {
+  it("gone: not on the page, settled there, on a path the page does not show, a corrected page, a page without a list, under a dig, and for anyone but the owner", async () => {
     const corrected = PublicDebateSchema.parse({ ...PAGE, end_game: { harm: false, corrected: { answer: [SHOWN], details: [] } } });
-    for (const over of [{ reader: owns(OWNERS) }, { reader: owns(SETTLED) }, { reader: owns(SHOWN, null) }, { reader: owns(SHOWN, "b9") }, { reader: async () => null }, {},
+    for (const over of [{ reader: owns(OWNERS) }, { reader: owns(SETTLED) }, { reader: owns(SHOWN, "b9") }, { reader: async () => null }, {},
       { reader: owns(SHOWN), page: corrected }, { reader: owns(SHOWN), page: PAGE }, { reader: owns(SHOWN), parent: parentAt(["eg:first:01"]) }]) {
       expect(await admit(over)).toEqual(GONE);
     }

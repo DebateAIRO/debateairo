@@ -69,6 +69,7 @@ function serverWithout(unknown: readonly string[]) {
   });
   return { asks, client: { submitAsk } as unknown as ContractClient };
 }
+const BEFORE_START = "44444444-4444-4444-8444-444444444444";
 const ask = (client: ContractClient, waitForOthers = false) => createDebate("Should Harbour Town light the pier at night?", CONFIG, "cookie", client, undefined, undefined,
   undefined, waitForOthers ? { waitForOthers: true } : undefined, { digBriefRef: "brief.sig", digOnPublic: true });
 
@@ -101,6 +102,20 @@ describe("the ask", () => {
     const never = serverWithout(["question_line"]);
     await expect(ask(never.client)).rejects.toThrow("MALFORMED_REQUEST");
     expect(never.asks).toHaveLength(3);
+  });
+
+  it("a dig the page showed as one only the person sees says so in every shape it is sent again in (Task 31d): a server that would drop the word never gets the ask", async () => {
+    const parent = { parent_run_id: RUN, places: ["eg:first:0"], mode: "quick" as const, only_you: true as const };
+    const strict = serverWithout(["may_wait", "before_start_id", "dig_brief_ref"]);
+    expect(await createDebate("Should Harbour Town light the pier at night?", CONFIG, "cookie", strict.client, undefined, parent, undefined, undefined,
+      { digBriefRef: "brief.sig", digOnPublic: true, beforeStartId: BEFORE_START })).toEqual({ id: RUN });
+    expect(strict.asks).toHaveLength(4);
+    expect(strict.asks.map((sent) => sent.parent)).toEqual([parent, parent, parent, parent]);
+    // A server that does not know the word refuses every shape: the dig is never started without it.
+    const old: AskRequest[] = [];
+    const submitAsk = async (sent: AskRequest) => { old.push(sent); throw refused("MALFORMED_REQUEST"); };
+    await expect(createDebate("Should Harbour Town light the pier at night?", CONFIG, "cookie", { submitAsk } as unknown as ContractClient, undefined, parent)).rejects.toThrow("MALFORMED_REQUEST");
+    expect(old.every((sent) => sent.parent?.only_you === true)).toBe(true);
   });
 
   it("refused for any other reason is never sent again", async () => {

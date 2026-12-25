@@ -1,6 +1,6 @@
 import { readOneCompanyReceipts } from "@debateai/serve";
 import {
-  DIG_LEVEL_MAX, OwnPrivateCopySchema, publicAddedPathPlaceOf, PrivateCopyDeleteAnswerSchema, PrivateCopyListSchema, PrivateCopyPageSchema, PrivateCopyRetryAnswerSchema,
+  DIG_LEVEL_MAX, OwnPrivateCopySchema, publicAddedPathPlaceOf, PUBLIC_OPEN_POINT_PLACE, PrivateCopyDeleteAnswerSchema, PrivateCopyListSchema, PrivateCopyPageSchema, PrivateCopyRetryAnswerSchema,
   PrivateCopyStartRefusedSchema, type DigPick, type OwnPrivateCopy, type PrivateCopyDeleteAnswer, type PrivateCopyList, type PrivateCopyPage, type PrivateCopyRetryAnswer,
   type PrivateCopyStartRefused, type PublicDebate, type PublicEndGamePiece, type PublicMaterial, WEB_CONTRACT_LIMITS
 } from "@debateai/contract";
@@ -16,7 +16,7 @@ import {
   type OwnHeldCopy, type OwnHeldPage
 } from "../../../packages/db/src/held-copy.js";
 import { openTextsOf, type DigPickAuthor } from "./dig-admission.js";
-import { cardTextOf, pathCopyOf, publicAnswerCopyOf, sealedDigMaterial, versionPieceFrom, type AddedPageUpdate, type PublicCard, type PublicPageForDig } from "./public-tree.js";
+import { cardTextOf, openPointOnPage, pathCopyOf, publicAnswerCopyOf, sealedDigMaterial, versionPieceFrom, type AddedPageUpdate, type PublicCard, type PublicPageForDig } from "./public-tree.js";
 import type { PublicPageAsOf, PublicPageView } from "./publications.js";
 
 /**
@@ -411,7 +411,7 @@ export type PrivateCopyJoin =
  */
 export async function joinPrivateCopyAtStart(ports: PrivateCopyPorts, input: Readonly<{ ownerRef: string; childRunId: string; publicationRef: string;
   reservationId: string; picks: readonly DigPick[]; kept: readonly PrivateCopyPickStored[];
-  nothingTyped: boolean; card?: PublicCard; now: Date; log?: (line: string) => void }>): Promise<PrivateCopyJoin> {
+  nothingTyped: boolean; card?: PublicCard; openPoint?: PublicMaterial["open_point"]; now: Date; log?: (line: string) => void }>): Promise<PrivateCopyJoin> {
   const log = input.log ?? ((line: string) => console.error(line));
   const say = (code: string): void => { log(JSON.stringify({ kind: "DEBATEAI_PRIVATE_COPY_DIG", code })); };
   let joined: Awaited<ReturnType<PrivateCopyPorts["copies"]["joinReserved"]>>;
@@ -443,7 +443,8 @@ export async function joinPrivateCopyAtStart(ports: PrivateCopyPorts, input: Rea
       // The card's text from the same read as the rest of the material (the admission read the page a moment before). A card that page no
       // longer shows (a whole review ran meanwhile) is left out, so the dig ends with its final reason before any AI call on the copy.
       const card = input.card === undefined ? undefined : await cardNowOf(page.debate, input.card) ?? undefined;
-      const sealed = await sealedDigMaterial({ page, now: input.now, ...(card === undefined ? {} : { card }), log,
+      const openPoint = openPointOnPage(page.debate, input.openPoint);
+      const sealed = await sealedDigMaterial({ page, now: input.now, ...(card === undefined ? {} : { card }), ...(openPoint === undefined ? {} : { openPoint }), log,
         seal: materialSealer(ports.pool, input.childRunId, HELD_COPY_MATERIAL_CARRIER, materialId) });
       if (sealed === null) say("PRIVATE_COPY_NOT_SEALED");
       else {
@@ -791,13 +792,23 @@ function cardOfMaterial(material: unknown): PublicCard | undefined {
   return typeof place === "string" && typeof text === "string" ? Object.freeze({ place, text }) : undefined;
 }
 
+/** The open point of a path a dig's material carries, read from that material; undefined for any other dig. */
+function openPointOfMaterial(material: unknown): PublicMaterial["open_point"] {
+  const point = material !== null && typeof material === "object" ? (material as { open_point?: unknown }).open_point : undefined;
+  const { text, path_id: path } = (point ?? {}) as { text?: unknown; path_id?: unknown };
+  return typeof text === "string" && typeof path === "string" ? { text, path_id: path } : undefined;
+}
+
+/** Whether the page itself shows a card's text: what would change the answer ("w"), an objection ("o:<n>"), an open point of its answer ("op:<digest>"). */
+const onPageItself = (place: string): boolean => place === "w" || place.startsWith("o:") || PUBLIC_OPEN_POINT_PLACE.test(place);
+
 /**
- * A card's text as the page reads now: what would change the answer ("w") and an objection ("o:<n>") are read again from the page, as a
- * review may have corrected them; a path left out before Start has no public text, so the text kept for it stands. Null: the page no longer
+ * A card's text as the page reads now: whatever the page itself shows (`onPageItself`) is read again from it, as a
+ * review may have corrected or removed it; a path left out before Start has no public text, so the text kept for it stands. Null: the page no longer
  * shows that card.
  */
 async function cardNowOf(page: PublicDebate, card: PublicCard): Promise<PublicCard | null> {
-  if (card.place !== "w" && !card.place.startsWith("o:")) return card;
+  if (!onPageItself(card.place)) return card;
   const text = await cardTextOf(page, card.place, undefined);
   return text.length === 0 ? null : Object.freeze({ place: card.place, text });
 }
@@ -826,9 +837,10 @@ async function materialAfterReview(ports: PrivateCopyPorts, copy: OwnHeldCopy, i
       newest.fresh ? HELD_COPY_FRESH_MATERIAL_CARRIER : HELD_COPY_MATERIAL_CARRIER, newest.material_id, newest.content, null));
     const keptCard = cardOfMaterial(kept);
     const card = keptCard === undefined ? null : await cardNowOf(page.debate, keptCard);
+    const openPoint = openPointOnPage(page.debate, openPointOfMaterial(kept));
     // Sealed before it is compared: only a sealed copy tells whether it fits, and what is compared is what would be kept.
     const materialId = randomUUID();
-    const fresh = await sealedDigMaterial({ page, now: input.now, ...(card === null ? {} : { card }), ...(input.log === undefined ? {} : { log: input.log }),
+    const fresh = await sealedDigMaterial({ page, now: input.now, ...(card === null ? {} : { card }), ...(openPoint === undefined ? {} : { openPoint }), ...(input.log === undefined ? {} : { log: input.log }),
       seal: materialSealer(ports.pool, input.runId, HELD_COPY_FRESH_MATERIAL_CARRIER, materialId) });
     if (fresh === null) return "FAILED";
     if (materialWordsOf(kept) === materialWordsOf(fresh.material)) {
@@ -845,9 +857,10 @@ async function materialAfterReview(ports: PrivateCopyPorts, copy: OwnHeldCopy, i
 /**
  * The first material of a dig whose round ended because it was never kept, built and kept before its "try again" re-opens it, as Start
  * builds it: the page's text revision first, then the page, then the card (a dig on a card under the main question): read from the page for
- * "w" and "o:<n>", from the debate's owner's own list for a path left out before Start (`leftOutText`, the reader Start uses). KEPT: kept, or
+ * what the page itself shows (`onPageItself`), from the debate's owner's own list for a path left out before Start (`leftOutText`, the reader Start uses). KEPT: kept, or
  * nothing to keep (the door decides); FAILED: a read or the seal failed, which may pass (nothing re-opened). A card that can never be read (the
- * page or the owner's list no longer has it) is left out of the material, so the dig ends with its final reason, the card unread.
+ * page or the owner's list no longer has it) is left out of the material, so the dig ends with its final reason, the card unread. The words of an
+ * open point that belongs to a path are not known here and are left out too: the dig is then one on that path.
  */
 async function firstMaterial(ports: PrivateCopyPorts, copy: OwnHeldCopy, input: Readonly<{ ownerRef: string; publicationRef: string; runId: string;
   now: Date; leftOutText?: (rootRunId: string, place: string) => Promise<string | null>; log?: (line: string) => void }>): Promise<"KEPT" | "FAILED"> {
@@ -860,7 +873,7 @@ async function firstMaterial(ports: PrivateCopyPorts, copy: OwnHeldCopy, input: 
     const place = dig === undefined ? null : publicAddedPathPlaceOf(dig.position_ref);
     let card: PublicCard | null = null;
     if (place !== null) {
-      const text = place === "w" || place.startsWith("o:") ? await cardTextOf(page.debate, place, undefined)
+      const text = onPageItself(place) ? await cardTextOf(page.debate, place, undefined)
         : (await input.leftOutText?.(copy.root_run_id, place))?.trim() ?? "";
       card = text.length === 0 ? null : Object.freeze({ place, text });
     }
