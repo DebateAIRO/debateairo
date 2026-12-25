@@ -633,6 +633,7 @@ describe("a visitor's dig writes the whole answer again", () => {
     // The run ids meet (carried point 21): a version is there, and no update ended with nothing to write from.
     expect(await versionsOf(debate)).toEqual([expect.objectContaining({ trigger_run_id: run, outcome: "READY", failure_code: null })]);
     expect(by.answerCalls()).toEqual([WRITE, CHECK]);
+    expect(await rowsOf("SELECT call_site_key FROM ledger.ledger_entry WHERE run_id = ANY($1::uuid[]) AND call_site_key LIKE '%LEFTOVER:%'", [[run, debate.root]])).toEqual([]);
     expect(material.end_game_base).toEqual({ end_game: GAME, notebook: pageBook(debate.position) });
     // What its run works for, as the runner reads it (stage 2, Task 20); a run with no page of its own is told to look again.
     expect([await publicDigWish(runner, run), await publicDigWish(runner, debate.root)]).toEqual([{ wish: GAME.asked_for }, "NOT_JOINED_YET"]);
