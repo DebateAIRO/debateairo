@@ -53,14 +53,16 @@ describe("good replies that repeat their own abbreviation", () => {
    */
   const STILL_REFUSED = [
     "Pagrindinė prielaida: DI pažanga tęsis. Kita prielaida: DI kaina kris. Trečia: DI priežiūra veiks.",
-    "MI tērzēšanas boti, MI tulki, MI redaktori maina žurnālistiku.",
-    "ES tarifi sadārdzina preces, ES sankcijas darbojas lēni, ES vienotība trausla.",
     "DI vairuotojas nepavargsta. DI vairuotojas negeria. DI vairuotojas klysta rūke.",
     "DI kaina kris. DI poveikis liks. DI klaidos brangs.",
     "DI menas pigus, DI muzika vienoda, DI romanai nuobodūs.",
+    "MI tērzēšanas boti, MI tulki, MI redaktori maina žurnālistiku.",
     "Trūkst MI auditoru, MI standartu, MI tiesu prakses.",
+    "ES tarifi sadārdzina preces, ES sankcijas darbojas lēni, ES vienotība trausla.",
     "KI-Kunst, KI-Musik, KI-Texte: Wem gehören Urheberrechte?",
     "KI braucht Strom, KI braucht Wasser, KI braucht Daten.",
+    "EL turg suur, EL tööstus nõrk, EL kaitse kallis.",
+    "EL laienemine, EL eelarve, EL julgeolek: kolm vaidlust.",
     "SUA investesc mult. SUA exportă tehnologie. SUA impun taxe vamale."
   ];
 
@@ -129,10 +131,7 @@ describe("headings, lists and table rows of a few words", () => {
     expect(refused(tag, text.replaceAll(" | ", "\n- "))).toBe(true);
   });
 
-  /** Close languages in which five or more words can be picked, one by one, that all look right; drawn lists are refused here too. */
-  const SISTERS = ["lt for lv", "fi for et"];
-
-  it.each(LISTED)("%s: no list of two to twelve everyday words of another language passes, drawn or picked for looking right", (tag, abbreviations) => {
+  it.each(LISTED)("%s: no list of two to twenty everyday words of another language passes, drawn or picked for looking right", (tag, abbreviations) => {
     let seed = 7;
     const draw = (limit: number): number => {
       seed = Math.imul(seed, 1_103_515_245) + 12_345 & 0x7fffffff;
@@ -143,13 +142,9 @@ describe("headings, lists and table rows of a few words", () => {
     for (const [language, line] of Object.entries(WORDS)) {
       if (language === tag) continue;
       const words = line.split(" ");
-      // A word both languages write the same ("arm" in German and Dutch) is no foreign word.
-      const own = new Set(WORDS[tag]!.toLowerCase().split(" "));
-      const likest = words.filter((word) => !own.has(word.toLowerCase()))
-        .sort((left, right) => letterPatternScore(tag, right.toLowerCase()) - letterPatternScore(tag, left.toLowerCase()));
-      const picked = SISTERS.includes(`${language} for ${tag}`) ? 4 : 12;
-      const lists = Array.from({ length: 11 }, (_, index) => index + 2).flatMap((length) => [
-        likest.slice(0, Math.min(length, picked)),
+      const likest = [...words].sort((left, right) => letterPatternScore(tag, right.toLowerCase()) - letterPatternScore(tag, left.toLowerCase()));
+      const lists = Array.from({ length: 19 }, (_, index) => index + 2).flatMap((length) => [
+        likest.slice(0, length),
         ...Array.from({ length: 25 }, () => Array.from({ length }, () => words[draw(words.length)]!))
       ]);
       for (const abbreviation of abbreviations) {
@@ -171,7 +166,12 @@ describe("headings, lists and table rows of a few words", () => {
   });
 
   it("a word repeated is evidence once", () => {
-    expect(refused("lv", "MI vaikas, MI saugumas, MI vaikas, MI saugumas, MI vaikas, MI saugumas, MI vaikas, MI saugumas")).toBe(true);
+    expect(refused("de", "KI-schuld, KI-klein, KI-schuld, KI-klein, KI-schuld, KI-klein, KI-schuld, KI-klein")).toBe(true);
+    expect(refused("et", "EL vaali, EL suuri, EL lapsi, EL vaali, EL suuri, EL lapsi, EL vaali, EL suuri, EL lapsi")).toBe(true);
+  });
+
+  it("the Lithuanian list that comes nearest to passing for Latvian against Lithuanian is refused", () => {
+    expect(refused("lv", "MI stiprus | MI vaikas | MI jaunas | MI vargšas | MI blogas | MI ateitis | MI parama | MI skola | MI klaida | MI partija")).toBe(true);
   });
 
   it("below the evidence, letters that only the expected language writes beside each use still excuse its word for AI", () => {

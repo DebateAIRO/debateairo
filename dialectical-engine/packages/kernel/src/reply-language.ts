@@ -379,17 +379,30 @@ function spelledAsExpectedThroughout(tag: string, words: readonly string[]): boo
 
 /**
  * What the different words of a text must score together before their spelling is trusted, by expected language. Each limit
- * stands above every list of three or four of 65 everyday words of any other language, and above the longer lists that could be
- * picked for looking most like the expected one, but for two sister languages (Lithuanian words for Latvian, Finnish ones for
- * Estonian): there a list of five or more picked so still passes, one drawn at random does not. A lower limit lets lists through.
+ * stands above every list that can be picked from 65 everyday words of any other language, even one by one for looking most
+ * like the expected one; Lithuanian words for Latvian need `SISTER_MARGIN` too. A lower limit lets such lists through.
  */
-const ENOUGH_EVIDENCE: Readonly<Record<string, number>> = Object.freeze({ de: 12, et: 12, hu: 11, lt: 12, lv: 15, pl: 12, ro: 11 });
+const ENOUGH_EVIDENCE: Readonly<Record<string, number>> = Object.freeze({ de: 15.5, et: 15.5, hu: 11, lt: 12, lv: 15, pl: 12, ro: 11 });
+/**
+ * Lithuanian is spelled so much like Latvian that a list of its words can pass any limit good Latvian lines reach. The words must
+ * therefore also speak for Latvian by this much more than for Lithuanian: good lines do, no list of those Lithuanian words does.
+ */
+const SISTER_MARGIN: Readonly<Record<string, { readonly sister: string; readonly margin: number }>> = Object.freeze({ lv: { sister: "lt", margin: 22 } });
+
 /** How strongly the different words speak for `tag`'s language together; a word repeated says nothing new. */
 function spellingEvidence(tag: string, words: readonly string[]): number {
   return [...new Set(words.map((word) => word.toLocaleLowerCase("en-US")))].reduce((sum, word) => sum + letterPatternScore(tag, word), 0);
 }
 
-/** The abbreviations whose neighbours may make up for missing evidence; every other one needs `ENOUGH_EVIDENCE`. */
+/** Whether the words speak for `tag`'s language strongly enough to trust their spelling. */
+function enoughEvidence(tag: string, words: readonly string[]): boolean {
+  const evidence = spellingEvidence(tag, words);
+  if (evidence < ENOUGH_EVIDENCE[tag]!) return false;
+  const close = Object.hasOwn(SISTER_MARGIN, tag) ? SISTER_MARGIN[tag]! : null;
+  return close === null || evidence - spellingEvidence(close.sister, words) >= close.margin;
+}
+
+/** The abbreviations whose neighbours may make up for missing evidence; every other one needs `enoughEvidence`. */
 const NEIGHBOUR_ABBREVIATIONS: Readonly<Record<string, string>> = Object.freeze({ lt: "di", lv: "mi" });
 /** A word in small letters, its first letter perhaps a capital ("Mūsų", "paslaugų"), never one all in capitals. */
 const SMALL_LETTER_WORD = /^\p{Lu}?\p{Ll}+$/u;
@@ -456,7 +469,7 @@ function ownAbbreviationsExplain(tag: string, otherTag: string, text: string, hi
   const words = all.filter((word) => !OWN_ABBREVIATIONS[tag]!.includes(word));
   const explained = all.filter((word) => shared.has(word)).length;
   return explained > 0 && (hits - explained) * WORDS_PER_CHANCE_HIT <= words.length && spelledAsExpectedThroughout(tag, words)
-    && (spellingEvidence(tag, words) >= ENOUGH_EVIDENCE[tag]! || neighboursExplain(tag, otherTag, text, hits));
+    && (enoughEvidence(tag, words) || neighboursExplain(tag, otherTag, text, hits));
 }
 
 /**
