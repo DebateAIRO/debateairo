@@ -682,3 +682,35 @@ describe("the end game, stage 2, Task 28b: the mark and the price of a run that 
     expect(basis).toMatchObject({ formula_version: "DR-185-shape-v2-end-game", shape: { paths: 3, end_game_attackers: 2 } });
   });
 });
+
+/** The end game, stage 2, Task 35a: a thorough first debate that writes an answer says in its stored ask that half of its extra rounds wait. */
+describe("the end game, stage 2, Task 35a: the mark of a debate that holds rounds back, on every way submit writes a run", () => {
+  const ENDS: DebateShapePolicy = { ...POLICY_ON, endGameAttackers: END_GAME_ATTACKERS_START };
+  const PAID_PANEL = Object.freeze([member("development:codex-cli", "OpenAI", "gpt-5.6-sol"), member("development:claude-cli", "Anthropic", "claude-opus-5"),
+    member("development:grok-cli", "xAI", "grok-4.7-build")]);
+  const THING = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A plan", result: true as const, brief: "Every step, in order." })] }) as PurposeLines;
+  const THOROUGH = { depth: 2, depthMode: "adaptive", scrutiny: "deep", answerLength: "standard" } as const;
+  type Run = Readonly<{ name: string; quick?: true; free?: true; dig?: true; thing?: true; policy?: DebateShapePolicy }>;
+  const startedOf = async (run: Run, decision?: RoomDecision) => {
+    const plan = run.free === true ? "free" as const : "premium" as const;
+    const one = arrange({ policy: run.policy ?? ENDS, panel: run.free === true ? PANEL : PAID_PANEL, ...(decision === undefined ? {} : { decision }) });
+    await one.submit(ask({ plan_tier: plan, ...(run.quick === true || run.free === true ? {} : { depth_params: THOROUGH }), ...(run.dig === true ? { parent: digParent } : {}),
+      ...(run.thing === true ? { purpose_lines: THING } : {}) }),
+    handOver(run.dig === true ? VERIFIED_DIG : VERIFIED_MENU, { binding: { planKey: plan, settingsVersion: 1 } }), run.dig === true ? { rootResult: true } : undefined);
+    expect(one.started, run.name).toHaveLength(1);
+    vi.restoreAllMocks();
+    return one.started[0]! as unknown as Readonly<Record<"askContract" | "envelopeBasis", Readonly<Record<string, unknown>>>>;
+  };
+
+  it.each([["starts at once, with no room", undefined], ["starts at once", START], ["waits for room", WAIT]] as const)("a run that %s", async (_road, decision) => {
+    const { askContract, envelopeBasis } = await startedOf({ name: "a thorough debate that wants a thing", thing: true }, decision);
+    expect(askContract).toMatchObject({ held_rounds: true });
+    // What was paid for at most stays on the receipt, which says nothing of the mark.
+    expect(envelopeBasis).toMatchObject({ shape: { end_game_attackers: 2, scrutiny_rounds_per_point: 2, scrutiny_points_per_debate: 6 } });
+    expect(JSON.stringify(envelopeBasis)).not.toMatch(/held/iu);
+    for (const run of [{ name: "a quick look", quick: true, thing: true }, { name: "Free", free: true, thing: true }, { name: "a judgement" }, { name: "a dig", dig: true, thing: true },
+      { name: "the owner's switch off", thing: true, policy: { ...ENDS, endGame: false } }, { name: "a version from before end games", thing: true, policy: POLICY_ON }] as const) {
+      expect((await startedOf(run, decision)).askContract, run.name).not.toHaveProperty("held_rounds");
+    }
+  });
+});

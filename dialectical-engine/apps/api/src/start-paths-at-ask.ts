@@ -757,8 +757,27 @@ export function ownExamplesAskContractMember(envelopeBasis: Readonly<Record<stri
   return endGame && recordOf(envelopeBasis.web)?.kind === "PATHS" ? Object.freeze({ own_examples: true }) : Object.freeze({});
 }
 
-/** The run's ask-contract member for the carry-on box: `{ carry_on_to_report: true }` only on receipt v2, only when asked. */
+/**
+ * The end game, stage 2, Task 35a: a FIRST debate's member that says half of its extra rounds wait for what is left open, `{ held_rounds: true }`
+ * (apps/runner/src/result-debate.ts `holdsRoundsOf`), from its own receipt: it holds an end game, it has an extra round to hold, and at least two
+ * models take part (`panel_size`, one member a model), since one alone could not argue what is left open. Never a dig's: the caller knows. The
+ * price before Start leaves the held rounds out by the same facts (expected-room.ts `expectedPlanOf`). It stands in the ask, not in the
+ * receipt, whose strict form an older release would refuse; the receipt still says what was paid for at most.
+ */
+export function heldRoundsAskContractMember(envelopeBasis: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  const shape = isShapeReceiptV2(envelopeBasis) ? recordOf(envelopeBasis.shape) : null;
+  return shape !== null && shape.end_game_attackers !== undefined && Number(shape.scrutiny_rounds_per_point) > 0 && Number(envelopeBasis.panel_size) > 1
+    ? Object.freeze({ held_rounds: true }) : Object.freeze({});
+}
+
+/**
+ * The run's ask-contract members from its start: the carry-on box, `{ carry_on_to_report: true }`, only on receipt v2, only when asked; and, on a
+ * first debate, the rounds that wait (`heldRoundsAskContractMember`; the receipt of a dig, a public page's too, never holds an end game).
+ */
 export function startAskContractMember(start: AskStart | null, envelopeBasis: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
-  return start !== null && start.carryOnToReport && isShapeReceiptV2(envelopeBasis)
-    ? Object.freeze({ carry_on_to_report: true }) : Object.freeze({});
+  if (start === null) return Object.freeze({});
+  return Object.freeze({
+    ...(start.carryOnToReport && isShapeReceiptV2(envelopeBasis) ? { carry_on_to_report: true } : {}),
+    ...(start.parentRunId === null ? heldRoundsAskContractMember(envelopeBasis) : {})
+  });
 }

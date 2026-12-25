@@ -13,7 +13,7 @@ import { askStartShapeOf, normaliseAskForDebateShape, type AskStartShape } from 
 import { AskRefusal, type PlannedAskAdmission, type RunCreationSettings } from "./index.js";
 import { readPurposeLinesOf, recordPurposeLinesAtAsk, type OpenedPurposeLines, type PurposeLinesPort } from "./purpose-lines.js";
 import { runLanguageOf } from "./question-language/decider.js";
-import { ownExamplesAskContractMember, startPathsFit } from "./start-paths-at-ask.js";
+import { heldRoundsAskContractMember, ownExamplesAskContractMember, startPathsFit } from "./start-paths-at-ask.js";
 
 /**
  * Side-by-side uploads spec 2026-10-21 §4, O3 (Q1 → a; plan C task C10) — THE RE-ADMISSION PLAN. A debate that waited
@@ -235,6 +235,7 @@ export async function planReadmission(input: Readonly<{
  * the new evaluation minted receipt v2, as submit writes it (`startAskContractMember`). Intent first, part 2: a dig's mark (`dig_run`)
  * whenever the waiting run had it, and its mark for an answer (`dig_end_game`, `dig_on_page`) unchanged. Stage 2, Task 28b: the mark of a run
  * that reads its own examples (`own_examples`) is a dig's as it was stored; a first debate's is written anew from its new receipt, for it is a new run.
+ * Task 35a: so is the mark of a first debate whose extra rounds wait in part (`held_rounds`), gone when the new receipt holds no end game.
  */
 export function readmittedAskContract(plan: Extract<ReadmissionPlan, { kind: "READMIT" }>): Readonly<Record<string, unknown>> {
   const language = plan.stored.askContract.question_language;
@@ -253,7 +254,8 @@ export function readmittedAskContract(plan: Extract<ReadmissionPlan, { kind: "RE
     ...(plan.stored.askContract.dig_end_game === undefined ? {} : { dig_end_game: plan.stored.askContract.dig_end_game }),
     ...(plan.stored.askContract.dig_on_page === undefined ? {} : { dig_on_page: plan.stored.askContract.dig_on_page }),
     ...(plan.stored.askContract.dig_run !== true ? ownExamplesAskContractMember(plan.evaluation.envelopeBasis, false)
-      : plan.stored.askContract.own_examples === undefined ? {} : { own_examples: plan.stored.askContract.own_examples })
+      : plan.stored.askContract.own_examples === undefined ? {} : { own_examples: plan.stored.askContract.own_examples }),
+    ...(plan.stored.askContract.dig_run === true ? {} : heldRoundsAskContractMember(plan.evaluation.envelopeBasis))
   });
 }
 

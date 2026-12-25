@@ -1,6 +1,6 @@
 import { purposeLinesAskForResult, resultBriefOf, type PublicMaterial, type PurposeLines, type StartPathsSource } from "@debateai/contract";
 import type { AnswerLeg } from "@debateai/judgement";
-import { exhaustive } from "@debateai/kernel";
+import { exhaustive, heldScrutinyRoundsOf } from "@debateai/kernel";
 import type { RunWords } from "./run-words.js";
 import type { ShapeLegKind } from "./shape-plan.js";
 
@@ -79,10 +79,46 @@ export function readsOwnExamplesOf(askContract: unknown): boolean {
     && (askContract as Readonly<Record<string, unknown>>)[OWN_EXAMPLES_ASK_CONTRACT_MEMBER] === true;
 }
 
+/**
+ * The end game, stage 2, Task 35a: the ask contract's mark of a first debate that keeps half of its extra rounds for what is left open. Submit
+ * writes it at Start (apps/api/src/start-paths-at-ask.ts `heldRoundsAskContractMember`), where the price counted it so; re-admission writes it
+ * anew from the new receipt.
+ */
+export const HELD_ROUNDS_ASK_CONTRACT_MEMBER = "held_rounds";
+
+/** Whether a run holds rounds back: only when the member is exactly true, so a run stored before the member existed argues every round. */
+export function holdsRoundsOf(askContract: unknown): boolean {
+  return typeof askContract === "object" && askContract !== null
+    && (askContract as Readonly<Record<string, unknown>>)[HELD_ROUNDS_ASK_CONTRACT_MEMBER] === true;
+}
+
 /** What a run works for: FIRST writes the person's answer (a result debate); DIG is a dig in a debate that has one. */
 export type AnswerRole = "FIRST" | "DIG";
 /** The role and what the person wants of the answer, as they put it. */
 export type RunAnswerRole = Readonly<{ role: AnswerRole; wanted: string }>;
+
+/**
+ * WHETHER A RUN WRITES THE THING ITS PERSON ASKED FOR, pure (Ruling 107): the brief, the words it was asked in and how many AIs attack it (its
+ * receipt's count, Free's 0 included); null for every other run. The rounds held back and the end game itself both ask it, so that no round is
+ * held in a run that then writes no such answer.
+ */
+export function writesEndGameOf(input: Readonly<{ role: AnswerRole | null; attackers: number | undefined; lines: PurposeLines | null }>):
+  Readonly<{ brief: string; askedFor: string; attackers: number }> | null {
+  if (input.role !== "FIRST" || input.attackers === undefined) return null;
+  const brief = resultBriefOf(input.lines);
+  const askedFor = input.lines?.answers?.find((answer) => answer.result === true)?.answer;
+  return brief === null || askedFor === undefined ? null : Object.freeze({ brief, askedFor, attackers: input.attackers });
+}
+
+/**
+ * How many of the paid extra rounds are argued before the answer, and how many things left open the held ones could argue in their stead: a
+ * round's points each (`heldScrutinyRoundsOf`: half, rounded up, is held). Without an answer to write or without the mark: every round, no place.
+ */
+export function leftoverPlacesOf(input: Readonly<{ writesEndGame: boolean; holdsRounds: boolean; rounds: number; points: number }>):
+  Readonly<{ rounds: number; places: number }> {
+  const held = input.writesEndGame && input.holdsRounds ? heldScrutinyRoundsOf(input.rounds) : 0;
+  return Object.freeze({ rounds: input.rounds - held, places: held * input.points });
+}
 
 /**
  * What the page a dig was started on was asked for; null when its material holds no end game. A page staff corrected no longer says it: the

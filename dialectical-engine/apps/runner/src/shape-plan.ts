@@ -223,6 +223,22 @@ export function buildShapePlan(input: Readonly<{ positions: readonly ShapePositi
   });
 }
 
+/** The plan position a leg's key names (`legKey`), a backup's key included; no other call's key ends so. */
+const LEG_KEY_POSITION = /^JUDGE:(?:defender|critic):root\d+:r\d+:p(\d+)(?=:|$)/u;
+
+/**
+ * The end game, stage 2, Task 35a — THE PLAN WITH ONLY `keptRounds` OF ITS EXTRA ROUNDS, the first ones: their legs keep the keys they have in the
+ * whole plan, since the slots are numbered round by round. None kept: no point either, as a plan without extra rounds is built. `recorded`: the
+ * keys of the run's answered calls. When one is a leg the shorter plan does not hold, a release that knows no held round argued it before this
+ * copy took the run over; the whole plan is argued then, so that nothing the person paid for is left unused.
+ */
+export function buildKeptShapePlan(input: Parameters<typeof buildShapePlan>[0], keptRounds: number, recorded: readonly string[]): ShapePlan {
+  if (keptRounds >= input.scrutiny.roundsPerPoint) return buildShapePlan(input);
+  const kept = buildShapePlan({ ...input, scrutiny: { roundsPerPoint: keptRounds, pointsPerDebate: keptRounds === 0 ? 0 : input.scrutiny.pointsPerDebate } });
+  const past = recorded.some((key) => Number(LEG_KEY_POSITION.exec(key)?.[1] ?? -1) >= kept.totalPlannedNodes);
+  return past ? buildShapePlan(input) : kept;
+}
+
 /**
  * Spec §3.3 step 7: the scrutiny legs for the nodes scrutiny chose (in its rank order). Slot of rank q in scrutiny
  * round s: reply at start + ((s−1)·Qmax + q)·2, its defence right after; a node's first reply takes the next sibling

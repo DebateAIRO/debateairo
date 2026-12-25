@@ -611,6 +611,37 @@ describe("the waker re-admits a path debate with its paths and lines (Task 39)",
     }
   });
 
+  // The end game, stage 2, Task 35a: a thorough first debate keeps the mark that half of its extra rounds wait, taken from its new receipt.
+  it("a waiting thorough debate that asks for a thing: its held rounds are marked anew, by its new receipt alone; one whose new receipt holds no end game loses the mark, and a dig never gets it", async () => {
+    const paid = stored({ planTier: "premium", depthParams: Object.freeze({ depth: 2, depthMode: "adaptive", scrutiny: "deep", answerLength: "standard" }) });
+    const marked = { ...paid, askContract: Object.freeze({ ...paid.askContract, held_rounds: true }) };
+    const wokenOf = async (input: Waker, lines: PurposeLines) => {
+      const { application, started } = arrangeWaker({ panel: THREE_MAKERS, planId: "PLUS", policy: POLICY_END_GAME, receipt: END_GAME_RECEIPT, ...input });
+      parent.lines = lines;
+      await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });
+      vi.restoreAllMocks();
+      return started[0]!;
+    };
+    for (const one of [paid, marked]) {
+      const woken = await wokenOf({ stored: one }, RECIPE);
+      expect(woken.askContract).toMatchObject({ held_rounds: true });
+      // The receipt still says what was paid for at most: every round, which a release that does not know the mark argues.
+      expect(woken.envelopeBasis).toMatchObject({ shape: { scrutiny_rounds_per_point: 2, scrutiny_points_per_debate: 6 } });
+      // The owner's switch off meanwhile: a debate asked with an end game still writes it (stage 1, Task 5), so its receipt and its mark stay.
+      const switchedOff = await wokenOf({ stored: one, policy: POLICY_OFF }, RECIPE);
+      expect([switchedOff.askContract, switchedOff.envelopeBasis]).toMatchObject([{ held_rounds: true }, { shape: { end_game_attackers: 2 } }]);
+      // One whose new receipt holds none, whatever its stored ask says.
+      for (const [policy, lines] of [[POLICY_OFF, RECIPE], [POLICY_END_GAME, LINES]] as const) {
+        const without = await wokenOf({ stored: one, policy, receipt: TODAYS_RECEIPT }, lines);
+        expect((without.envelopeBasis as Readonly<{ shape: object }>).shape).not.toHaveProperty("end_game_attackers");
+        expect(without.askContract).not.toHaveProperty("held_rounds");
+      }
+      expect((await wokenOf({ stored: { ...one, askContract: { ...one.askContract, dig_run: true } }, receipt: TODAYS_RECEIPT }, RECIPE)).askContract).not.toHaveProperty("held_rounds");
+    }
+    // A quick look has no extra round to hold.
+    expect((await wokenOf({ stored: stored({ planTier: "premium" }) }, RECIPE)).askContract).not.toHaveProperty("held_rounds");
+  });
+
   it("v2 without a set (RUN_BUILT): nothing to copy, the lines are kept", async () => {
     const { application, order, recordedLines, started } = arrangeWaker({ set: null, copy: "NONE" });
     await expect(application.wakeWaitingRuns()).resolves.toMatchObject({ started: 1, failed: 0 });

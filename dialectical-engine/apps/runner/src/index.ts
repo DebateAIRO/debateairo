@@ -237,7 +237,7 @@ import {
   END_GAME_LAST_TRY, END_GAME_STORED_MEANWHILE, END_GAME_UNEXPECTED_ERROR, END_GAME_WRITE_FAILED, endGameAnsweredBy, endGameAttackersFor, endGameLastAttackerFor,
   endGameKeysOfTurn, endGameLastTryOf, endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame, type AnsweredBy
 } from "./end-game.js";
-import { purposeLinesHarm, resultBriefOf, type EndGame } from "@debateai/contract";
+import { purposeLinesHarm, type EndGame } from "@debateai/contract";
 import { fitStoryPathsToTokenLine } from "./token-line.js";
 import { closingRandomBytes } from "./investigation-close.js";
 // (Named for the paths here: the debate's own body never names the dig's rewrite, tests/unit/dig-no-story.test.ts.)
@@ -328,7 +328,7 @@ import {
   rootZeroMapMaterialCharsFor, rootZeroRoomAttempts, rootZeroRoomRefs, runMapStage, shapeEngineRootMaterial
 } from "./map-stage.js";
 import {
-  buildScrutinyLegs, buildShapePlan, shapeLegCanRun, shapePositionCount, shapePositionsForTodaysOpening, shapePositionsFromMap,
+  buildKeptShapePlan, buildScrutinyLegs, shapeLegCanRun, shapePositionCount, shapePositionsForTodaysOpening, shapePositionsFromMap,
   speaksAgainstAnswer, type ShapeLeg, type ShapePlan, type ShapePositionPlan
 } from "./shape-plan.js";
 import {
@@ -365,7 +365,9 @@ import {
 import { purposeLinesOf } from "./path-rewrite-sources.js";
 import { publicDigWish } from "./public-dig-wish.js";
 // Intent first, part 2: which arguing leg of a result debate takes the result wording.
-import { answerLegOf, answerRoleOfRun, gapWantedOf, judgesWantedOf, readsOwnExamplesOf, type JudgesWanted, type RunAnswerRole } from "./result-debate.js";
+import {
+  answerLegOf, answerRoleOfRun, gapWantedOf, holdsRoundsOf, judgesWantedOf, leftoverPlacesOf, readsOwnExamplesOf, writesEndGameOf, type JudgesWanted, type RunAnswerRole
+} from "./result-debate.js";
 import { openingOnRecord, runWordsOf, type RunWords } from "./run-words.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
@@ -8869,6 +8871,8 @@ export class WalkingSkeletonRunner {
     let answerRole: RunAnswerRole | null = null;
     // The end game, stage 2, Task 28b: whether this run's paths read their own examples, from its stored ask (read below, with its role).
     let ownExamples = false;
+    // The end game, stage 2, Task 35a: whether half of its extra rounds wait for what is left open, from the same stored ask.
+    let holdsRounds = false;
     /**
      * Task 23b: the words this debate began with (`runWordsOf`): its own record's, else this copy's role's. They pick the wording of each path's
      * opening, of every leg under it (`answerLegOf`), of its judges and of its gap round, so a copy that goes on asks nothing again.
@@ -8896,6 +8900,7 @@ export class WalkingSkeletonRunner {
         readAskContract: async () => {
           const askContract = (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null;
           ownExamples = readsOwnExamplesOf(askContract);
+          holdsRounds = holdsRoundsOf(askContract);
           return askContract;
         }, lines: pathsPurposeLines,
         receiptResult: pathsShape.endGameAttackers !== undefined,
@@ -9103,12 +9108,19 @@ export class WalkingSkeletonRunner {
       : pathsRunPaths !== null && pathsShape !== null ? shapePositionsFromPaths(pathsRunPaths, pathsShape.pointsPerPath)
         : shapeMapArgued ? shapeMapPositions
           : shapePositionsForTodaysOpening({ answers: shapeAnswerCount, pointsPerAnswer: shapeRun.shape.pointsPerAnswer });
-    const shapePlan: ShapePlan | null = shapeRun === null || shapePositions === null ? null : buildShapePlan({
-      positions: shapePositions, depth: expansionDepth,
-      scrutiny: { roundsPerPoint: shapeRun.shape.scrutinyRoundsPerPoint, pointsPerDebate: shapeRun.shape.scrutinyPointsPerDebate },
-      // V4 start step, Task 53: paths are not rivals, so a path debate's plan has no cross-reply.
-      ...(pathsShape === null ? {} : { cross: false })
-    });
+    /** What this run writes for its person (`writesEndGameOf`), null when nothing was asked for: the rounds below and the end game read this one value. */
+    const writesEndGame = writesEndGameOf({ role: answerRole?.role ?? null, attackers: pathsShape?.endGameAttackers, lines: pathsPurposeLines });
+    const shapePlan: ShapePlan | null = shapeRun === null || shapePositions === null ? null : (() => {
+      const paid = { roundsPerPoint: shapeRun.shape.scrutinyRoundsPerPoint, pointsPerDebate: shapeRun.shape.scrutinyPointsPerDebate };
+      return buildKeptShapePlan({
+        positions: shapePositions, depth: expansionDepth, scrutiny: paid,
+        // V4 start step, Task 53: paths are not rivals, so a path debate's plan has no cross-reply.
+        ...(pathsShape === null ? {} : { cross: false })
+      },
+      // Stage 2, Task 35a: a marked run argues only the rounds it keeps. Every later reader of the rounds takes them from this plan.
+      leftoverPlacesOf({ writesEndGame: writesEndGame !== null, holdsRounds, rounds: paid.roundsPerPoint, points: paid.pointsPerDebate }).rounds,
+      replayBook.recordedWords.map((recorded) => recorded.callSiteKey));
+    })();
     // V4 start step, Task 53: the plan must stay inside what the receipt priced, for the paths it argues (fewer paths price fewer sites).
     if (pathsShape !== null && shapePlan !== null && pathsSetStored !== null
       && !pathPlanFitsReceipt(shapePlan, { ...pathsShape, paths: pathsSetStored.paths.length }, expansionDepth)) {
@@ -13652,12 +13664,8 @@ export class WalkingSkeletonRunner {
          * lines name no thing takes the main answer below, as ever; so does one too wide for the end game (null: nobody was asked and nothing is stored). So it always gets an answer;
          * without an end game its story is told of no answer asked for either.
          */
-        const endGameAttackers = pathsShape?.endGameAttackers;
-        const endGameBrief = resultDebate ? resultBriefOf(pathsPurposeLines) : null;
-        const endGameAskedFor = pathsPurposeLines?.answers?.find((answer) => answer.result === true)?.answer;
         let endGame: Awaited<ReturnType<typeof endGameStoredMeanwhile>> = null;
-        const writesEndGame = endGameAttackers !== undefined && endGameBrief !== null && endGameAskedFor !== undefined;
-        if (writesEndGame) {
+        if (writesEndGame !== null) {
           const began = await settings.pathResults!.readEndGameTurn(run.runId);
           const endsCopy = (error: unknown): boolean => endsThisCopy(error) || keepAliveStop(error) || isMonthPausedStop(error);
           // An earlier copy already went on to the main answer below and got it answered: that answer is the one to finish. The end game is not
@@ -13672,8 +13680,8 @@ export class WalkingSkeletonRunner {
             if (ordinary) throw new TypedDomainError(END_GAME_WRITE_FAILED, "The debate's ordinary answer is already on record");
             endGame = await runEndGame({ runId: run.runId, free: pathsFree, answerWords: mainAnswerWords, question: pathsQuestion, paths,
               seats: calls.mainAnswerSeats, gateway: calls.mainAnswerGateway, writerBackups: calls.mainAnswerWriterBackups,
-              checkerBackups: calls.mainAnswerCheckerBackups, tokenCount: pathsTokenCount, log: pathsLog, brief: endGameBrief,
-              askedFor: endGameAskedFor, harm: purposeLinesHarm(pathsPurposeLines), gap: pathsGapRound, packs: webPacks,
+              checkerBackups: calls.mainAnswerCheckerBackups, tokenCount: pathsTokenCount, log: pathsLog, brief: writesEndGame.brief,
+              askedFor: writesEndGame.askedFor, harm: purposeLinesHarm(pathsPurposeLines), gap: pathsGapRound, packs: webPacks,
               pageLinkOf: pageLinkReaderOf(this.pool, run.runId, endsCopy),
               rootStatements: new Map([...pathJobPaths].map(([pathId, path]) => [pathId, path.statement])),
               // Every saved point's, the openings counted: an example none of them cites is one of the things the debate left over.
@@ -13684,8 +13692,8 @@ export class WalkingSkeletonRunner {
                 const answeredBy = endGameAnsweredBy(calls.mainAnswerBook, { contractHash: engineContractHash(), notebookHash });
                 const turn = endGameTurnOf(answeredBy, began.turn);
                 return { turn, answeredBy,
-                  ...(oneCompany ? oneCompanyAttackersFor({ count: endGameAttackers, turn, answeredBy, gateway: calls.mainAnswerGateway })
-                    : { attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany, modelOf: (ref) => ref }) }) };
+                  ...(oneCompany ? oneCompanyAttackersFor({ count: writesEndGame.attackers, turn, answeredBy, gateway: calls.mainAnswerGateway })
+                    : { attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: writesEndGame.attackers, turn, answeredBy, oneCompany, modelOf: (ref) => ref }) }) };
               },
               waiveTurn: waiveMainAnswerCall, waiveOlder: (request, siteKeys) => waiveOlderEndGame(calls.mainAnswerBook, request, siteKeys, waiveCalls),
               store: pathsStops.store, endsCopy });
@@ -13750,7 +13758,7 @@ export class WalkingSkeletonRunner {
           });
         }
         // Another copy may have written the end game this one could not: once stored, it is the answer.
-        if (writesEndGame && endGame === null) {
+        if (writesEndGame !== null && endGame === null) {
           endGame = await endGameStoredMeanwhile({ runId: run.runId, question: pathsQuestion, paths, answerWords: mainAnswerWords,
             store: pathsStops.store }, pathsServed);
           if (endGame !== null) {

@@ -16,9 +16,10 @@ import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
 import { END_GAME_SEALED_CONTRACTS, PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 import {
-  DIG_RUN_ASK_CONTRACT_MEMBER, OWN_EXAMPLES_ASK_CONTRACT_MEMBER, answerLegOf, answerRoleOfRun, digRunOfAskContract, gapWantedOf, judgesWantedOf, readsOwnExamplesOf, resultDebateOf
+  DIG_RUN_ASK_CONTRACT_MEMBER, HELD_ROUNDS_ASK_CONTRACT_MEMBER, OWN_EXAMPLES_ASK_CONTRACT_MEMBER, answerLegOf, answerRoleOfRun, digRunOfAskContract, gapWantedOf,
+  holdsRoundsOf, judgesWantedOf, leftoverPlacesOf, readsOwnExamplesOf, resultDebateOf, writesEndGameOf
 } from "../../apps/runner/src/result-debate.js";
-import { digAskContractMember, ownExamplesAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
+import { digAskContractMember, ownExamplesAskContractMember, startAskContractMember, type AskStart } from "../../apps/api/src/start-paths-at-ask.js";
 import { readmittedAskContract, type ReadmissionPlan } from "../../apps/api/src/readmission.js";
 import type { PurposeLines } from "@debateai/contract";
 import {
@@ -160,10 +161,14 @@ describe("the runner reads the flag once, from the stored lines, and hands it to
     expect(sliceOf("const pathOutcomesBase: Omit<PathOutcomesJob, \"paths\"> | null", "});")).toContain("result: resultDebate\n    });");
   });
 
-  it("the flag reaches exactly these four sites and its one assignment", () => {
-    // Six since Task 21 (the opening and the arguing legs read the run's role): declaration, assignment, menu, web step, answer so far, and the end game.
-    expect(RUNNER.match(/\bresultDebate\b/gu)).toHaveLength(6);
-    expect(RUNNER).toContain("const endGameBrief = resultDebate ? resultBriefOf(pathsPurposeLines) : null;");
+  it("the flag reaches exactly these three sites and its one assignment", () => {
+    // Five since Task 35a (the end game reads `writesEndGameOf`): declaration, assignment, menu, web step and answer so far.
+    expect(RUNNER.match(/\bresultDebate\b/gu)).toHaveLength(5);
+    // The plan and the end game ask one value whether the run writes an answer, so no round is held in a run that writes none.
+    expect(RUNNER.split("writesEndGameOf(")).toHaveLength(2);
+    expect(RUNNER).toContain("const writesEndGame = writesEndGameOf({ role: answerRole?.role ?? null, attackers: pathsShape?.endGameAttackers, lines: pathsPurposeLines });");
+    expect(RUNNER.split("leftoverPlacesOf({ writesEndGame: writesEndGame !== null, holdsRounds,")).toHaveLength(2);
+    expect(RUNNER).toContain("        if (writesEndGame !== null) {\n          const began = await settings.pathResults!.readEndGameTurn(run.runId);");
   });
 });
 
@@ -348,5 +353,96 @@ describe("the end game, stage 2, Task 28b: the stored ask says that a run's path
     expect(RUNNER).toContain("digKeepRoomMicros: rootZeroRoomMicros(true, webRootSourcesRoomBytes(ownExamples)), abandon: keepAliveStop,");
     // The older map-opened run is never a path debate, so it never has the mark and keeps today's room.
     expect(RUNNER.split("digKeepRoomMicros: rootZeroRoomMicros(true, WEB_DIG_ROOT_SOURCES_MAX_BYTES)")).toHaveLength(2);
+  });
+});
+
+/**
+ * The end game, stage 2, Task 35a: a first debate that writes an answer keeps half of its extra rounds for what is left open. Its stored ask says
+ * so, `held_rounds`, written at Start from the run's own receipt; a run stored without it argues every round.
+ */
+describe("the end game, stage 2, Task 35a: the stored ask says that half of the extra rounds wait", () => {
+  const POLICY: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues(), endGameAttackers: END_GAME_ATTACKERS_START };
+  const TERMS = { judgeMaxAttempts: 3, organMaxAttempts: 3, maxRecompose: 1, maxCooldownHoldsPerRun: 1, finalRetryAttempts: 1, branchingFactor: 2,
+    compositionSegmentCap: 4, fixedOrgansPerComposition: 6, reviewerCallsPerNode: 1, synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, maxDepth: 5 } as const;
+  const receipt = (over: Readonly<{ plan?: "free" | "plus"; thing?: boolean; scrutiny?: "standard" | "deep" | "exhaustive"; policy?: DebateShapePolicy; models?: number; oneCompany?: true }> = {}) => {
+    const plan = over.plan ?? "plus";
+    const models = over.models ?? 3;
+    return computeStructuralCeilingBasis({ ...TERMS, panelSize: models, depth: plan === "free" ? 1 : 2, backupSequencesProvisioned: 0,
+      ...(over.oneCompany === true ? { oneCompany: true as const } : {}),
+      shapeV2: resolveDebateShapeV2(over.policy ?? POLICY, plan, { depthMode: "adaptive", scrutiny: over.scrutiny ?? (plan === "free" ? "standard" : "deep"), answerLength: "standard",
+        paths: 3, pathsSource: "MENU", result: over.thing ?? true }, over.oneCompany === true ? 1 : models, over.oneCompany === true) });
+  };
+  const START = { shape: { paths: 3, pathsSource: "MENU" }, verified: null, purposeLines: null, carryOnToReport: false, parentRunId: null } as unknown as AskStart;
+  const DIG_START: AskStart = { ...START, parentRunId: "11111111-1111-4111-8111-111111111111" };
+  const { endGameAttackers: _off, ...POLICY_OFF } = POLICY;
+  const MARK = { held_rounds: true };
+
+  it("written at Start for a thorough first debate whose receipt holds an end game", () => {
+    expect(HELD_ROUNDS_ASK_CONTRACT_MEMBER).toBe("held_rounds");
+    for (const scrutiny of ["deep", "exhaustive"] as const) expect(startAskContractMember(START, receipt({ scrutiny }))).toEqual({ [HELD_ROUNDS_ASK_CONTRACT_MEMBER]: true });
+    expect(startAskContractMember({ ...START, carryOnToReport: true }, receipt())).toEqual({ carry_on_to_report: true, ...MARK });
+  });
+
+  it("not for a judgement, a dig, a version that writes no end game, or an older receipt", () => {
+    for (const [name, start, basis] of [["a judgement", START, receipt({ thing: false })], ["a dig", DIG_START, receipt({ thing: false })], ["a dig, whatever its receipt says", DIG_START, receipt()],
+      ["the switch off", START, receipt({ policy: POLICY_OFF })], ["no receipt of paths", START, {}], ["no start", null, receipt()]] as const) {
+      expect(startAskContractMember(start, basis), name).toEqual({});
+    }
+  });
+
+  it("not where there is no extra round to hold: Free, and a quick look on a paid plan", () => {
+    expect(startAskContractMember(START, receipt({ plan: "free" }))).toEqual({});
+    expect(startAskContractMember(START, receipt({ scrutiny: "standard" }))).toEqual({});
+  });
+
+  it("not with one model alone, since nobody else could argue what is left open; two models of one company are enough", () => {
+    expect(startAskContractMember(START, receipt({ models: 1, oneCompany: true }))).toEqual({});
+    expect(startAskContractMember(START, receipt({ models: 2, oneCompany: true }))).toEqual(MARK);
+    expect(startAskContractMember(START, receipt({ models: 2 }))).toEqual(MARK);
+  });
+
+  it("read only when exactly true; an ask stored before the member existed holds nothing", () => {
+    expect(holdsRoundsOf(MARK)).toBe(true);
+    for (const other of [{}, { held_rounds: "true" }, { held_rounds: 1 }, { held_rounds: false }, null, undefined, "held_rounds"]) {
+      expect(holdsRoundsOf(other), JSON.stringify(other)).toBe(false);
+    }
+  });
+
+  it("a waiting debate taken on again has it anew from its new receipt, and loses it when the settings write no end game; a dig never gets it", () => {
+    const planOf = (askContract: Readonly<Record<string, unknown>>, envelopeBasis: Readonly<Record<string, unknown>>) => ({ kind: "READMIT", stored: { askContract },
+      ask: { decision_scope: "personal", steering_presets: [], steering_annotations: [] },
+      evaluation: { envelopeBasis, criticUnavailableCap: { applied: false } } }) as unknown as Extract<ReadmissionPlan, { kind: "READMIT" }>;
+    const ask = { decision_scope: "personal" };
+    for (const stored of [ask, { ...ask, held_rounds: true }]) {
+      expect(readmittedAskContract(planOf(stored, receipt()))).toMatchObject(MARK);
+      for (const basis of [receipt({ policy: POLICY_OFF }), receipt({ thing: false }), receipt({ scrutiny: "standard" }), receipt({ models: 1, oneCompany: true }), {}]) {
+        expect(readmittedAskContract(planOf(stored, basis))).not.toHaveProperty("held_rounds");
+      }
+    }
+    expect(readmittedAskContract(planOf({ ...ask, dig_run: true, held_rounds: true }, receipt()))).not.toHaveProperty("held_rounds");
+  });
+
+  it("the runner reads it once, from the stored ask its role is read from", () => {
+    expect(RUNNER.split("holdsRoundsOf(")).toHaveLength(2);
+    expect(RUNNER).toContain("          ownExamples = readsOwnExamplesOf(askContract);\n          holdsRounds = holdsRoundsOf(askContract);\n          return askContract;");
+  });
+
+  it("writesEndGameOf: a first debate whose receipt holds an end game and whose lines name a thing; Free's 0 attackers count, no other run does", () => {
+    const answer = { question: "What do you want to get?", answer: "A recipe", result: true, brief: "A full panettone recipe" };
+    const lines = { answers: [answer] } as unknown as PurposeLines;
+    expect(writesEndGameOf({ role: "FIRST", attackers: 2, lines })).toEqual({ brief: "A full panettone recipe", askedFor: "A recipe", attackers: 2 });
+    expect(writesEndGameOf({ role: "FIRST", attackers: 0, lines })).toMatchObject({ attackers: 0 });
+    for (const other of [{ role: "FIRST", attackers: undefined, lines }, { role: "DIG", attackers: 2, lines }, { role: null, attackers: 2, lines }, { role: "FIRST", attackers: 2, lines: null },
+      { role: "FIRST", attackers: 2, lines: { answers: [{ ...answer, result: undefined }] } as unknown as PurposeLines }] as const) expect(writesEndGameOf(other)).toBeNull();
+  });
+
+  it("leftoverPlacesOf: half of the rounds, rounded up, wait, each a place for one leftover; nothing waits without an answer to write or without the mark", () => {
+    const held = { writesEndGame: true, holdsRounds: true };
+    expect(leftoverPlacesOf({ ...held, rounds: 2, points: 6 })).toEqual({ rounds: 1, places: 6 });
+    expect(leftoverPlacesOf({ ...held, rounds: 3, points: 15 })).toEqual({ rounds: 1, places: 30 });
+    expect(leftoverPlacesOf({ ...held, rounds: 1, points: 6 })).toEqual({ rounds: 0, places: 6 });
+    expect(leftoverPlacesOf({ ...held, rounds: 0, points: 0 })).toEqual({ rounds: 0, places: 0 });
+    expect(leftoverPlacesOf({ ...held, writesEndGame: false, rounds: 2, points: 6 })).toEqual({ rounds: 2, places: 0 });
+    expect(leftoverPlacesOf({ ...held, holdsRounds: false, rounds: 2, points: 6 })).toEqual({ rounds: 2, places: 0 });
   });
 });

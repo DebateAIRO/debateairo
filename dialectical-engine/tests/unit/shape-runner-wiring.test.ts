@@ -4,7 +4,10 @@
 // with no recorded writer failing typed. Pure helpers are tested as functions; their wiring is pinned in the source.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { buildShapePlan, shapeLegCanRun, shapePositionsForTodaysOpening } from "../../apps/runner/src/shape-plan.js";
+import { resolveDebateShapeV2, debateShapePolicyStartValues, debateShapeStartStepStartValues } from "@debateai/register";
+import { pathPlanFitsReceipt, shapePositionsFromPaths, type PathsRunPath } from "../../apps/runner/src/path-plan.js";
+import { leftoverPlacesOf } from "../../apps/runner/src/result-debate.js";
+import { buildKeptShapePlan, buildScrutinyLegs, buildShapePlan, shapeLegCanRun, shapePositionsForTodaysOpening, type ShapePlan } from "../../apps/runner/src/shape-plan.js";
 import { shapeMakerBar, shapeRootMakerBar } from "../../apps/runner/src/shape-seats.js";
 
 const RUNNER = readFileSync(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
@@ -123,5 +126,67 @@ describe("re-claim and cross-reply checks read the shape's own roots", () => {
     const cross = slice("const argueShapeCross = async (", "const recorded = recordedSlotBySite.get(shapeLeg.callSiteKey);");
     expect(cross).toContain("throw new TypedDomainError(\"DEBATE_ROOT_MISSING\"");
     expect(cross).not.toContain("if (writer === undefined) return;");
+  });
+});
+
+/**
+ * The end game, stage 2, Task 35a: a first debate that writes an answer, marked at Start, argues half of its extra rounds. The runner plans the
+ * rounds once and every later step reads the plan, so all of them hold for the same number; the receipt keeps what was paid for as the ceiling.
+ */
+describe("the extra rounds a debate argues: one plan, and every reader of the rounds follows it", () => {
+  const POLICY = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
+  const DEPTH = 2;
+  const receipt = resolveDebateShapeV2(POLICY, "plus", { depthMode: "adaptive", scrutiny: "deep", answerLength: "standard", paths: 3, pathsSource: "MENU" }, 4);
+  const paths = [1, 2, 3].map((pathNo): PathsRunPath => ({ pathNo, pathId: `b${String(pathNo)}` as PathsRunPath["pathId"], title: "T", question: "Q?", viewpoints: [], ownWords: [], gapPoints: [] }));
+  const paid = { rounds: receipt.scrutinyRoundsPerPoint, points: receipt.scrutinyPointsPerDebate };
+  const planned = (rounds: number, points: number) => ({ positions: shapePositionsFromPaths(paths, receipt.pointsPerPath), depth: DEPTH,
+    scrutiny: { roundsPerPoint: rounds, pointsPerDebate: points }, cross: false });
+  /** The plan a run argues, as the runner builds it: paid for `rounds`, marked or not, with these calls on record. */
+  const planOf = (holdsRounds: boolean, recorded: readonly string[] = [], rounds = paid.rounds): ShapePlan => buildKeptShapePlan(planned(rounds, paid.points),
+    leftoverPlacesOf({ writesEndGame: true, holdsRounds, rounds, points: paid.points }).rounds, recorded);
+  const chosen = Array.from({ length: paid.points }, (_one, at) => ({ position: at, rootIndex: at % 3 }));
+  const keysOf = (plan: ShapePlan) => buildScrutinyLegs({ plan, depth: DEPTH, selected: chosen }).map((leg) => leg.callSiteKey);
+
+  it("with the mark the first round's calls are the same calls, and the held round has none; without it every round is there", () => {
+    expect(paid).toEqual({ rounds: 2, points: 6 });
+    const [marked, unmarked] = [planOf(true), planOf(false)];
+    expect(unmarked).toEqual(buildShapePlan(planned(paid.rounds, paid.points)));
+    expect(keysOf(unmarked)).toHaveLength(24);
+    expect(keysOf(marked)).toEqual(keysOf(unmarked).slice(0, 12));
+    // What the runner takes from the plan: the slots, the review batches' ends, the nodes in all; all of one number of rounds.
+    for (const [plan, rounds] of [[marked, 1], [unmarked, 2]] as const) {
+      expect(plan.scrutiny).toMatchObject({ roundsPerNode: rounds, nodesPerDebate: 6, count: rounds * 12 });
+      expect(plan.totalPlannedNodes).toBe(plan.scrutiny.start + rounds * 12);
+      expect(pathPlanFitsReceipt(plan, receipt, DEPTH)).toBe(true);
+    }
+    expect(marked.scrutiny.start).toBe(unmarked.scrutiny.start);
+    expect(marked.legs).toEqual(unmarked.legs);
+  });
+
+  it("where the one extra round is held, the plan is one with no extra round and no point, as a quick look's", () => {
+    expect(planOf(true, [], 1)).toEqual(buildShapePlan(planned(0, 0)));
+    expect(planOf(true, [], 1).scrutiny.count).toBe(0);
+    expect(planOf(false, [], 1).scrutiny.count).toBe(12);
+  });
+
+  it("a copy that finds a held round's calls on record (a release before this one argued them) keeps every round, so what was paid for is used", () => {
+    const [marked, whole] = [planOf(true), planOf(false)];
+    const rounds = marked.legs.map((leg) => leg.callSiteKey);
+    const first = keysOf(whole).slice(0, 12);
+    const others = ["JUDGE", "JUDGE:root:1", "JUDGE:review:00000000-0000-4000-8000-0000000000p9", "PANEL:path:b1", "MAP:gap-paths:1"];
+    expect(planOf(true, [...others, ...rounds, ...first])).toEqual(marked);
+    for (const key of keysOf(whole).slice(12)) {
+      expect(planOf(true, [...rounds, ...first, key]), key).toEqual(whole);
+      expect(planOf(true, [`${key}:BACKUP`]), key).toEqual(whole);
+    }
+  });
+
+  it("the runner takes the paid rounds in one place only, the plan; the thresholds are no rounds", () => {
+    expect(RUNNER.match(/scrutinyRoundsPerPoint/gu)).toHaveLength(1);
+    expect(RUNNER.match(/scrutinyPointsPerDebate/gu)).toHaveLength(1);
+    const plan = slice("const shapePlan: ShapePlan | null = ", "// V4 start step, Task 53: the plan must stay inside");
+    expect(plan).toContain("const paid = { roundsPerPoint: shapeRun.shape.scrutinyRoundsPerPoint, pointsPerDebate: shapeRun.shape.scrutinyPointsPerDebate };");
+    expect(plan).toContain("leftoverPlacesOf({ writesEndGame: writesEndGame !== null, holdsRounds, rounds: paid.roundsPerPoint, points: paid.pointsPerDebate }).rounds");
+    expect(plan).toContain("replayBook.recordedWords.map((recorded) => recorded.callSiteKey)");
   });
 });
