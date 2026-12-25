@@ -491,17 +491,17 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       if (await endGamesAreVisitorsAlone(root)) return null;
       throw new TypedDomainError(END_GAME_NOTEBOOK_UNREAD, "The debate has an end game and no notebook of its owner's reads");
     }
+    const ownersEndGame = await pathResults.readEndGame(root, ownersVersion);
     for (const { row, byVisitor, holdsParts } of versions.slice(next + 1)) {
       if (!byVisitor) continue;
       if (!await holdsParts()) { passedOver(row.update_id); continue; }
       const visitors = await pathResults.readNotebook(root, row.update_id);
       const opened = await withRunContentLease(pool, [root], () => decryptContentForRun<unknown>(pool, root, MAIN_ANSWER_UPDATE_CARRIER, row.update_id, row.content!, null));
       if (visitors === null || !isRecord(opened) || typeof opened.position_ref !== "string") { passedOver(row.update_id); continue; }
-      notebook = notebookWithPublicDig(notebook, visitors, opened.position_ref);
+      notebook = notebookWithPublicDig(notebook, visitors, opened.position_ref, ownersEndGame?.open);
     }
     const inForce = versions.at(-1);
     const version = inForce?.row.update_id ?? "first";
-    const ownersEndGame = await pathResults.readEndGame(root, ownersVersion);
     const endGame = version === ownersVersion ? ownersEndGame : inForce !== undefined && await inForce.holdsParts() ? await pathResults.readEndGame(root, version) : null;
     return Object.freeze({ endGame, notebook, version, ownersEndGame });
   };

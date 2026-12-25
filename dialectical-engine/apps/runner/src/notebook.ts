@@ -550,7 +550,7 @@ export const refsOfPoint = (notebook: Notebook, point: PointDug): readonly strin
   notebook.entries.filter((entry) => isStillOpen(entry) && saysPoint(entry, point)).map((entry) => entry.ref);
 
 /**
- * The notebook with an open point closed (Ruling 132): each of `refs` still open there is argued now, and a leftover says what settled it. It is not taken
+ * The notebook with an open point closed (Ruling 132): each of `refs` still open there is argued now, and a leftover says what settled it, where that is known. It is not taken
  * out: the two paths of a disagreement still name different amounts, so the next dig would find it again, as new, where an argued one is kept
  * (`conflictsAgain`). What an earlier step left between two AIs (its other side, the reply) goes: that is what was settled.
  */
@@ -558,18 +558,42 @@ export function notebookWithPointClosed(notebook: Notebook, refs: ReadonlySet<st
   return refs.size === 0 ? notebook : { ...notebook, entries: notebook.entries.map((entry) => {
     if (!refs.has(entry.ref) || !isStillOpen(entry)) return entry;
     const { other: _other, reply: _reply, argument: _argument, ...rest } = entry;
-    return { ...rest, status: "ARGUED", ...(entry.leftover === undefined ? {} : { argument: settled.trim() }) };
+    return { ...rest, status: "ARGUED", ...(entry.leftover === undefined || settled.trim() === "" ? {} : { argument: settled.trim() }) };
   }) };
 }
 
 /**
  * The owner's notebook with what an allowed dig on the debate's public page changed: `positionRef`, the path it dug, settles what the
- * visitor's notebook says it settles, and what it left open there is added, once a text. Nothing else of the visitor's is taken, and
+ * visitor's notebook says it settles, an item still disputed among it, and what that notebook has there beside it is added, once each: what is left open, the
+ * objections set aside or sent to another path, and the examples, by their page alone, for the text of one is in a pack of the visitor's own dig, which
+ * nobody else's dig reads. What two paths then settle differently is looked for again (`conflictsAgain`). Nothing else of the visitor's is taken, and
  * nothing of the path is taken away when the visitor's notebook says nothing it settled. Read for the owner's own next dig, never stored.
+ *
+ * An open point the visitor's dig closed is closed here too. Their notebook says it as argued, in the page's words (`notebookWithPointClosed`: nothing else
+ * makes a gap or a disputed item argued there); `listed`, the open points of the owner's own answer, says which entry of this notebook stood behind those words.
  */
-export function notebookWithPublicDig(previous: Notebook, publicNotebook: Notebook, positionRef: string): Notebook {
+export function notebookWithPublicDig(previous: Notebook, publicNotebook: Notebook, positionRef: string, 
+  listed: readonly Readonly<{ text: string; dig?: Readonly<{ ref: string | null }> | undefined }>[] = []): Notebook {
+  const closed = publicNotebook.entries.filter((entry) => entry.status === "ARGUED" && (entry.kind === "GAP" || entry.kind === "SETTLED")).map((entry) => entry.text);
+  const refs = closed.flatMap((text) => [...refsOfPoint(previous, { text }), ...listed.filter((item) => item.text.trim() === text.trim()).flatMap((item) => item.dig?.ref ?? [])]);
+  const book = notebookWithPointClosed(previous, new Set(refs), "");
   const ofPath = (notebook: Notebook): readonly NotebookEntry[] => notebook.entries.filter((entry) => entry.path_id === positionRef);
-  const known = new Set(ofPath(previous).map((entry) => entry.text));
-  const added = ofPath(publicNotebook).filter((entry) => entry.kind === "SETTLED" || (entry.kind === "GAP" && entry.status === "OPEN" && !known.has(entry.text)));
-  return withPathEntries(previous, positionRef, added.map(({ ref: _ref, ...entry }) => entry));
+  const known = ofPath(book);
+  const isKnown = (entry: NotebookEntry): boolean => known.some((one) => one.kind === entry.kind
+    && (entry.page !== null && one.page !== null ? isEntryPage(one.page, entry.page) : one.text === entry.text || (entry.kind === "ATTACK" && one.node_ids.some((id) => id === entry.node_ids[0]))));
+  const paths = new Set(book.entries.map((entry) => entry.path_id));
+  const isTaken = (entry: NotebookEntry): boolean => entry.kind === "SETTLED" || (!isKnown(entry) && ((entry.kind === "GAP" && entry.status === "OPEN") || entry.kind === "EXAMPLE"
+    || (entry.kind === "ATTACK" && (entry.status === "SET_ASIDE" || entry.leftover === "MISPLACED"))));
+  const added = ofPath(publicNotebook).filter(isTaken).map(({ ref: _ref, extract: _extract, ...entry }): NewEntry => {
+    if (entry.belongs_to === undefined || paths.has(entry.belongs_to)) return entry;
+    // Sent to a path this notebook does not know: refused by its own, and nothing more.
+    const { belongs_to: _path, leftover: _leftover, ...refused } = entry;
+    return refused;
+  });
+  const joined = withPathEntries(book, positionRef, added);
+  if (!added.some((entry) => entry.kind === "SETTLED")) return joined;
+  const conflicts = joined.entries.filter((entry) => entry.kind === "CONFLICT");
+  const again = conflictsAgain(conflicts, joined.entries.filter((entry) => entry.kind !== "CONFLICT"), [...new Set(previous.entries.flatMap((entry) => entry.path_id ?? []))]);
+  const kept = joined.entries.flatMap((entry) => (entry.kind === "CONFLICT" ? again.kept.get(entry.ref) ?? [] : [entry]));
+  return { ...joined, entries: [...kept, ...numberedAfter(highestRefOf(joined), again.added)] };
 }

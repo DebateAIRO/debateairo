@@ -930,6 +930,61 @@ describe("notebookWithPublicDig", () => {
     expect(notebookWithPublicDig(privateBook, nothing, "b1").entries).toEqual(privateBook.entries);
   });
 
+  /* Stage 2, Task 36: what a visitor's notebook holds of the path beside what it settled, and the open point the visitor's dig closed. */
+  const withMore = (notebook: Notebook, ...more: readonly Partial<NotebookEntry>[]): Notebook => NotebookSchema.parse({ ...notebook, entries: [...notebook.entries,
+    ...more.map((over, at) => ({ ref: `N${String(900 + at)}`, kind: "GAP", status: "OPEN", path_id: "b1", path: "Path 1", text: "Text", attack: null, page: null, reason: null, node_ids: [], ...over }))] });
+
+  it("takes the path's disputed items, its refused and misplaced objections and its examples too, each once; an example by its page, never by a place in the visitor's pack", () => {
+    const found = { title: "A visitor's page", site: "loaf.example", link: "https://loaf.example/one" };
+    const theirs = withMore(visitorsBook, { kind: "SETTLED", text: "Salt: 5 g", other: "6 g" }, { kind: "ATTACK", status: "SET_ASIDE", text: "It is too salty.", reason: "Nobody tasted it.", node_ids: ["v-7"] },
+      { kind: "ATTACK", status: "OPEN", leftover: "MISPLACED", belongs_to: "b2", text: "The oven is too hot.", node_ids: ["v-8"] },
+      { kind: "ATTACK", status: "SET_ASIDE", leftover: "MISPLACED", belongs_to: "b7", text: "Sent to nowhere we know.", node_ids: ["v-9"] },
+      { kind: "EXAMPLE", status: "FOUND", text: found.title, page: found, extract: { dig: "77777777-7777-4777-8777-777777777777", path_id: "b1", label: "S1-1" } },
+      { kind: "ATTACK", status: "OPEN", text: "An objection on another path.", path_id: "b2", node_ids: ["v-10"] });
+    const both = notebookWithPublicDig(privateBook, theirs, "b1");
+    const taken = both.entries.filter((entry) => !privateBook.entries.some((held) => held.ref === entry.ref));
+    expect(taken.map((entry) => [entry.kind, entry.status, entry.text])).toEqual([["SETTLED", "SETTLED", "The visitor's line."], ["SETTLED", "SETTLED", "The visitor's summary."], ["GAP", "OPEN", "What the visitor left open."],
+      ["SETTLED", "OPEN", "Salt: 5 g"], ["ATTACK", "SET_ASIDE", "It is too salty."], ["ATTACK", "OPEN", "The oven is too hot."], ["ATTACK", "SET_ASIDE", "Sent to nowhere we know."], ["EXAMPLE", "FOUND", found.title]]);
+    expect(taken.find((entry) => entry.text === "The oven is too hot.")).toMatchObject({ belongs_to: "b2", leftover: "MISPLACED" });
+    expect(taken.find((entry) => entry.text === "Sent to nowhere we know.")).not.toHaveProperty("belongs_to");
+    expect(taken.at(-1)).toMatchObject({ page: found });
+    expect(taken.at(-1)).not.toHaveProperty("extract");
+    expect(NotebookSchema.parse(both)).toEqual(both);
+    const twice = notebookWithPublicDig(both, theirs, "b1");
+    expect(twice.entries.map((entry) => entry.text).sort()).toEqual(both.entries.map((entry) => entry.text).sort());
+  });
+
+  it("what two paths settle differently is looked for again: a new disagreement is there, one the visitor's dig ended is not, and no entry names an item that is gone", () => {
+    const amounts = (one: string, other: string) => notebookOf({ ...BASE, packs: null, gap: null, paths: [path(1, { outcome: settling(one) }), path(2, { outcome: settling(other) })] });
+    const items = (text: string) => ({ settled: [], settles: PathSettlesSchema.parse({ items: [{ item: text, rests_on: [], disputed: false, other: null }], not_taken: [], nothing_settled: null }) });
+    const conflictsIn = (notebook: Notebook) => notebook.entries.filter((entry) => entry.kind === "CONFLICT");
+    const withItems = (one: string, other: string): Notebook => notebookAfterDig(notebookAfterDig(amounts(one, other), { pathId: "b1", path: "Path 1", ...items(one), stillOpen: null, nodeIds: [] }), { pathId: "b2", path: "Path 2", ...items(other), stillOpen: null, nodeIds: [] });
+    const [differ, agree] = [withItems("Butter: 180 g", "Butter: 200 g"), withItems("Butter: 200 g", "Butter: 200 g")];
+    expect([conflictsIn(differ).length, conflictsIn(agree).length]).toEqual([1, 0]);
+    expect(conflictsIn(notebookWithPublicDig(differ, agree, "b1"))).toEqual([]);
+    const opened = notebookWithPublicDig(agree, differ, "b1");
+    expect(conflictsIn(opened)).toMatchObject([{ status: "NOT_ARGUED", text: expect.stringMatching(/180 g.*200 g/u) }]);
+    const kept = notebookWithPublicDig(differ, differ, "b1");
+    for (const notebook of [opened, kept]) for (const ref of conflictsIn(notebook)[0]!.about!) expect(notebook.entries.find((entry) => entry.ref === ref)?.kind).toBe("SETTLED");
+    expect(conflictsIn(kept).map((entry) => entry.ref)).toEqual(conflictsIn(differ).map((entry) => entry.ref));
+    expect(new Set(opened.entries.map((entry) => entry.ref)).size).toBe(opened.entries.length);
+  });
+
+  it("closes the open point the visitor's dig closed: by its words, or by the entry the owner's own list names behind the words the page shows; one the visitor's notebook has open stays", () => {
+    const POINT = "Nobody said how to store it.";
+    const mine = notebookWithLeftOpen(privateBook, { pathId: "b2", text: "Does it freeze?", nodeIds: [] });
+    const byWords = notebookWithPublicDig(mine, withMore(visitorsBook, { path_id: null, path: null, status: "ARGUED", text: POINT }), "added:op:0123456789abcdef0123456789abcdef");
+    expect(mine.entries.find((entry) => entry.text === POINT)!.status).toBe("NOT_ARGUED");
+    expect(byWords.entries.find((entry) => entry.text === POINT)!.status).toBe("ARGUED");
+    const shown = "Does it freeze? — Nobody tried.";
+    const theirs = withMore(visitorsBook, { path_id: null, path: null, status: "ARGUED", text: shown });
+    const { ref } = mine.entries.find((entry) => entry.text === "Does it freeze?")!;
+    const status = (notebook: Notebook) => notebook.entries.find((entry) => entry.ref === ref)!.status;
+    expect(status(notebookWithPublicDig(mine, theirs, "b1", [{ text: shown, dig: { ref } }]))).toBe("ARGUED");
+    expect(status(notebookWithPublicDig(mine, theirs, "b1"))).toBe("OPEN");
+    expect(status(notebookWithPublicDig(mine, withMore(visitorsBook, { path_id: null, path: null, text: shown }), "b1", [{ text: shown, dig: { ref } }]))).toBe("OPEN");
+  });
+
   it("takes away the path's missing answer when the visitor's dig gave it one", () => {
     const onFailed = notebookAfterDig(book, { pathId: "b2", path: "Path 2", settled: ["It holds after all."], stillOpen: null, nodeIds: [] });
     expect(notebookWithPublicDig(book, onFailed, "b2").entries.some((entry) => entry.kind === "PATH_FAILED")).toBe(false);
