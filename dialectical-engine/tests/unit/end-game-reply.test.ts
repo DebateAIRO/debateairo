@@ -56,7 +56,7 @@ describe("which line is meant", () => {
   });
 
   it.each<readonly [unknown, string]>([
-    ["L9", "a line there is not"], ["0", "no line zero"], ["2.5", "no number of a line"], ["Butter", "the start of two lines"], ["Bake at 1", "a number cut in two"],
+    ["L9", "a line there is not"], ["0", "no line zero"], ["2.5", "no number of a line"], ["Butter", "the start of two lines"], ["Bake at 1", "a number cut in two"], ["Bake at 170 °C for 5", "the same, in a copy long enough to be a part of a line"],
     ["Bake", "two lines"], ["180", "digits alone"], ["L4 or L5", "two lines named"], ["L4, L5", "two lines named"], [["L4", "L5"], "two lines given"],
     ["L4 Bake at 170 °C for 50 minutes", "the mark of one line and the words of another"], ["Line 1: Butter: 180 g", "the same, in words"],
     [["L4", "Bake at 170 °C for 50 minutes"], "a mark and another line's words, in a list"], [{ line: 4, entry: "L5" }, "two lines given by name"], [false, "no text"], [[], "an empty list"],
