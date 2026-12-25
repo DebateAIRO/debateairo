@@ -900,7 +900,6 @@ describe("the version a dig stores", () => {
         : key.includes("ANSWER_CHECK") ? { gaps } : undefined)) });
       expect(await tree.run()).toBe("ANSWER_UPDATED");
       expect(tree.keys().every((key) => [WRITE, CHECK, REPAIR, CHECK_AGAIN].includes(key as typeof WRITE))).toBe(true);      // the marks ask nobody
-      expect(JSON.stringify(tree.sent)).not.toContain("changed\":");
       return tree.parts[0]!.endGame.parts[0]!.lines.map((one) => one.changed);
     };
     const none = [undefined, undefined, undefined, undefined];
@@ -1373,4 +1372,69 @@ describe("the team takes words off the page while the answer is being written", 
     expect(await later.run()).toBe("ANSWER_UPDATED");
     expect([later.keys(), later.recorded.map((record) => record.outcome)]).toEqual([[CHECK], ["READY"]]);
   }, 20_000);
+});
+
+/* The review of the whole, 25 Dec 2026 (A-I1): one question that three paths have, 4, 5 and 4 euros, is two entries of the notebook. */
+describe("a disagreement of three paths, dug once", () => {
+  const fare = (ref: string, no: number, text: string) => entry(ref, "SETTLED", "SETTLED", text, { path_id: `b${String(no)}`, path: `Path ${String(no)}`, node_ids: [`f-${String(no)}`] });
+  const between = (ref: string, about: [string, string], text: string) => entry(ref, "CONFLICT", "NOT_ARGUED", text, { leftover: "CONFLICT", about });
+  const [ONE, OTHER] = ["Path 3 — Fare: 4 euros / Path 4 — Fare: 5 euros", "Path 4 — Fare: 5 euros / Path 5 — Fare: 4 euros"] as const;
+  const three: Notebook = NotebookSchema.parse({ ...BOOK, entries: [...BOOK.entries, fare("N6", 3, "Fare: 4 euros"), fare("N7", 4, "Fare: 5 euros"), fare("N8", 5, "Fare: 4 euros"),
+    between("N9", ["N6", "N7"], ONE), between("N10", ["N7", "N8"], OTHER)] });
+  /** The writer names neither entry, as one may of what is not argued. */
+  const dug = async (settled: string | null) => {
+    const tree = treeOf({ basis: basisOf({ notebook: three }), script: says((key) => (key.includes("ANSWER_CHECK") ? undefined : written({ entries: ["N1", ...[3, 4, 5, 6, 7, 8, 11, 12].map((no) => `N${String(no)}`)].map((ref) => ({ entry: ref, used: true, why: null })),
+      parts: [{ heading: null, lines: [["Boats: 5 an hour", "N11"], ["Buses: 6 an hour", "N3"], ["Fare: 4 euros", "N6"], ["Fare: 5 euros", "N7"], ["Fare: 4 euros", "N8"]].map(([text, ref]) => ({ text, state: "settled", other: null, why: null, rests_on: [ref] })) }] }))) });
+    const { answerInputOf } = tree.settings.ports;
+    await advanceTree({ ...tree.settings, ports: { ...tree.settings.ports, answerInputOf: async (...asked) => ({ ...(await answerInputOf(...asked))!, point: { refs: ["N9"], settled } }) } }, DIG);
+    const { endGame, notebook } = tree.parts[0]!;
+    return { listed: endGame.open.map((item) => item.text).filter((text) => text.includes("Fare")), status: notebook.entries.filter((one) => one.kind === "CONFLICT").map((one) => one.status) };
+  };
+
+  it("leaves the list whole, neither half as not checked nor as left out; settled by nothing, both stay", async () => {
+    expect(await dug("Four euros fills the boats.")).toEqual({ listed: [], status: ["ARGUED", "ARGUED"] });
+    expect(await dug(null)).toEqual({ listed: [ONE, OTHER], status: ["NOT_ARGUED", "NOT_ARGUED"] });
+  });
+});
+
+/* The review of the whole, 25 Dec 2026 (A-I2): a fix the person dug from the path's map, which the path has taken since. */
+describe("an objection of the path that a dig was started on", () => {
+  const FIX = "Run 5 an hour, not fewer.";
+  const book: Notebook = NotebookSchema.parse({ ...BOOK, entries: [...BOOK.entries,
+    entry("N6", "ATTACK", "NOT_ARGUED", FIX, { path_id: "b1", path: "The timetable", attack: "UNANSWERED", leftover: "UNTAKEN_FIX", node_ids: ["a-1"] })] });
+  const paths: readonly DossierPath[] = PATHS.map(({ added: _added, ...path }) => path);
+  const dugFrom = async (pick: string, item: string) => {
+    const dig = readyDig({ runId: DIG, positionRef: "b1", picks: [{ text: pick, by: "AI_SUGGESTION" }] });
+    const settles = PathSettlesSchema.parse({ items: [{ item, rests_on: [], disputed: false, other: null }], not_taken: [], nothing_settled: null });
+    const finds: PathDigFinds = { runId: DIG, settles, settled: "Five boats carry the morning.", packs: [], dug: null, privateDigs: [DIG] };
+    const tree = treeOf({ basis: basisOf({ notebook: book }), paths, digs: [dig],
+      over: { digOf: async () => ({ parentRunId: ROOT, positionRef: "b1", level: 1, free: false, question: treeInput().question, picks: [] }) as never, digFindsOf: async () => new Map([["b1", finds]]) },
+      script: says((key) => (key.includes("ANSWER_CHECK") ? undefined : written({ parts: [{ heading: null, lines: [{ text: item, state: "settled", other: null, why: null, rests_on: ["N7"] },
+        { text: "Buses: 6 an hour", state: "settled", other: null, why: null, rests_on: ["N3"] }] }], entries: ["N1", "N3", "N4", "N5", "N6", "N7"].map((ref) => ({ entry: ref, used: true, why: null })) }))) });
+    expect(await climbFrom(tree.settings, { digRunId: DIG, debateRunId: ROOT, positionRef: "b1", cause: { kind: "PATH_REWRITE", id: UPDATE_ID }, step: 1 })).toBe("ANSWER_UPDATED");
+    return tree.parts[0]!.endGame.open.filter((one) => one.text === FIX).map((one) => one.mark);
+  };
+
+  it("is not told as not checked once the path has what it asked for; else it is", async () => {
+    expect(await dugFrom(FIX, "Boats: 5 an hour")).toEqual([]);
+    expect(await dugFrom(FIX, "Boats: 4 an hour")).toEqual(["NOT_CHECKED"]);
+    expect(await dugFrom("Do the boats fit?", "Guards: 5 a boat")).toEqual(["NOT_CHECKED"]);
+  });
+});
+
+/* The review of the whole, 25 Dec 2026 (F-2). */
+describe("the mark of a line an earlier dig changed", () => {
+  it("reaches no AI: every call after a dig is the same, letter for letter, whether the answer before holds the mark or not", async () => {
+    const sentWith = async (over: Readonly<{ changed?: true; text?: string }>) => {
+      const endGame: EndGame = { ...BEFORE, parts: [{ heading: null, lines: [{ ...line("Boats: 4 an hour"), ...over }, line("Buses: 6 an hour")] }] };
+      const tree = treeOf({ over: { ownAnswer: true }, basis: basisOf({ endGame }) });
+      expect(await tree.run()).toBe("ANSWER_UPDATED");
+      return tree.sent.map(({ request }) => [request.callSiteKey, canonicalPromptFingerprint(request.packet.messages)]);
+    };
+    const [marked, plain, another] = [await sentWith({ changed: true }), await sentWith({}), await sentWith({ text: "Boats: 3 an hour" })];
+    expect(marked.map(([key]) => key)).toEqual([WRITE, CHECK]);
+    expect(marked).toEqual(plain);
+    // The line itself is read by both calls: had the mark been, the two would differ as these do.
+    for (const at of [0, 1]) expect(marked[at]![1]).not.toBe(another[at]![1]);
+  });
 });

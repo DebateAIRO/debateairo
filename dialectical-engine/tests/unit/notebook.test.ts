@@ -897,6 +897,143 @@ describe("notebookAfterDig, item by item (stage 2, Task 33b)", () => {
     expect(ofKind(after, "EXAMPLE")).toMatchObject([{ text: "Lost page", status: "SET_ASIDE" }]);
     expect(ofKind(after, "CONFLICT")).toMatchObject([{ status: "ARGUED", argument: SAYS.argument }]);
   });
+
+  /* The review of the whole, 25 Dec 2026 (A-I1): a disagreement is known by its item's name and its two amounts, never by the words of one pair of paths. */
+  describe("a disagreement a dig settled stays settled", () => {
+    const SETTLED = "Two bakes side by side: 180 g holds.";
+    const threeOf = (...texts: readonly string[]): Notebook => notebookOf({ ...BASE, packs: null, gap: null, paths: texts.map((text, at) => inItems(at + 1, `T${String(at + 1)}`, settles([text]))) });
+    const three = threeOf("Butter: 180 g", "Butter: 200 g", "Butter: 180 g");
+    /** The first disagreement, closed as the version of a dig started from it closes it. */
+    const closed = (notebook: Notebook): Notebook => notebookWithPointClosed(notebook, new Set(refsOfPoint(notebook, { path_id: null, text: ofKind(notebook, "CONFLICT")[0]!.text })), SETTLED);
+    const ends = (notebook: Notebook) => ofKind(notebook, "CONFLICT").map((entry) => [entry.status, entry.argument ?? null]);
+    const DONE = ["ARGUED", SETTLED];
+    const NEW = ["NOT_ARGUED", null];
+    const digOn = (no: number, ...items: readonly string[]) => dig({ pathId: `b${String(no)}`, path: `T${String(no)}`, settles: settles(items), order: ["b1", "b2", "b3"] });
+
+    it("of three paths, 180, 200 and 180 g: the one question is closed whole, and no later dig brings either half of it back", () => {
+      expect(ends(three)).toEqual([NEW, NEW]);
+      const after = closed(three);
+      expect(ends(after)).toEqual([DONE, DONE]);
+      const later = [digOn(3, "Butter: 180 g", "Tin: 1 l"), digOn(1, "Butter: 180 g", "Salt: 5 g"), digOn(2, "Butter: 200 g")].reduce((notebook, next) => notebookAfterDig(notebook, next), after);
+      expect(ends(later)).toEqual([DONE, DONE]);
+      expect(ofKind(later, "CONFLICT").map((entry) => entry.ref)).toEqual(ofKind(three, "CONFLICT").map((entry) => entry.ref));
+      [after, later].forEach(sound);
+    });
+
+    it("a third amount is another question: it stays open when the first is closed, and is a new one when a later dig brings it", () => {
+      expect(ends(closed(threeOf("Butter: 180 g", "Butter: 200 g", "Butter: 220 g")))).toEqual([DONE, NEW]);
+      expect(ends(closed(threeOf("Butter: 180 g", "Butter: 200 g", "Butter: 200 g")))).toEqual([DONE]);
+      expect(ends(notebookAfterDig(closed(three), digOn(3, "Butter: 220 g")))).toEqual([DONE, NEW]);
+      const both = notebookOf({ ...BASE, packs: null, gap: null, paths: [inItems(1, "T1", settles(["Butter: 180 g", "Sugar: 180 g"])), inItems(2, "T2", settles(["Butter: 200 g", "Sugar: 200 g"]))] });
+      expect(ends(closed(both))).toEqual([DONE, NEW]);
+    });
+
+    it("a later dig that only says the item in other words does not open it again; its entry is told in the words of now", () => {
+      const after = closed(before);
+      const { ref } = ofKind(before, "CONFLICT")[0]!;
+      for (const text of ["Butter: 180 g, cold", "Butter ..... 180 g", "BUTTER: 180g (soft)"]) {
+        const reworded = notebookAfterDig(after, dig({ settles: settles([text]) }));
+        expect(ends(reworded), text).toEqual([DONE]);
+        expect(ofKind(reworded, "CONFLICT")[0]).toMatchObject({ ref, text: expect.stringContaining(text) });
+        expect(ofKind(reworded, "CONFLICT")[0]!.about!.map((held) => reworded.entries.find((entry) => entry.ref === held)!.text)).toEqual([text, "Butter: 200 g"]);
+        sound(reworded);
+        // And once more, from those words to others.
+        expect(ends(notebookAfterDig(reworded, dig({ settles: settles(["Butter: 180 g, in cubes"]) })))).toEqual([DONE]);
+      }
+      // One that nobody argued, or on which two AIs did not agree, stays as open as it was.
+      expect(ends(notebookAfterDig(before, dig({ settles: settles(["Butter: 180 g, cold"]) })))).toEqual([NEW]);
+      const between = notebookWithArgued(before, new Map([[ref, { ...SAYS, agrees: false, change: "Take 190 g." }]]));
+      expect(ofKind(notebookAfterDig(between, dig({ settles: settles(["Butter: 180 g, cold"]) })), "CONFLICT")).toMatchObject([{ status: "OPEN", argument: SAYS.argument, reply: SAYS.reply, other: "Take 190 g." }]);
+    });
+
+    it("another amount, unit or sign is no other way to say it: the disagreement is open again", () => {
+      for (const text of ["Butter: 160 g", "Butter: 180 kg", "Butter: <180 g", "Butter: 180 g and 20 g of oil", "Butter: 1.80 g"]) {
+        expect(ends(notebookAfterDig(closed(before), dig({ settles: settles([text]) }))), text).toEqual([NEW]);
+      }
+    });
+
+    it("a path that comes in later with one of the two amounts opens nothing; the number that tells two things of one path apart still does", () => {
+      const joined = notebookAfterDig(closed(before), dig({ pathId: "b3", path: "The tin", settles: settles(["Butter: 180 g"]), order: ["b1", "b2", "b3"] }));
+      expect(ends(joined)).toEqual([DONE, DONE]);
+      sound(joined);
+      const weeks = (first: string, second: string) => settles([`1. Woche: ${first}`, `2. Woche: ${second}`]);
+      const running = closed(notebookOf({ ...BASE, packs: null, gap: null, paths: [inItems(1, "T1", weeks("5 km", "9 km")), inItems(2, "T2", weeks("6 km", "9 km"))] }));
+      const later = notebookAfterDig(notebookAfterDig(running, digOn(1, "1. Woche: 5 km", "2. Woche: 5 km")), digOn(2, "1. Woche: 6 km", "2. Woche: 6 km"));
+      expect(ends(later)).toEqual([DONE, NEW]);
+    });
+  });
+
+  /* The review of the whole, 25 Dec 2026 (A-I2): an objection of the dug path that nobody argued is judged again against what the path settles now, by code alone. */
+  describe("an earlier objection of the path, once a dig changed the path", () => {
+    const FIX = "Use 200 g of butter, 180 is too dry.";
+    const notTaken = (id: string, why: string, pathId: string | null = null) => ({ point: id, what: "More butter", why, path_id: pathId as PathId | null });
+    const having = (text = FIX, over: Partial<PathSettles> = {}): Notebook => notebookOf({ ...BASE, packs: null, gap: null, paths: [
+      inItems(1, "The formula", settles(["Butter: 180 g"], over), { points: [point("a-1", text)] }), inItems(2, "The schedule", settles(["Rise: 12 hours"]), { points: [point("a-2", text)] })] });
+    const objections = (notebook: Notebook) => ofKind(notebook, "ATTACK").map((entry) => [entry.node_ids[0], entry.status, entry.leftover ?? null, entry.reason]);
+    const OPEN = ["a-1", "NOT_ARGUED", "UNTAKEN_FIX", null];
+    const TAKEN = ["a-1", "ARGUED", null, null];
+    const ELSEWHERE = ["a-2", "NOT_ARGUED", "UNTAKEN_FIX", null];
+    const now = (item: string | Item, over: Partial<DigForNotebook> = {}, more: Partial<PathSettles> = {}) => dig({ settles: settles([item], more), ...over });
+
+    it("the path took it: an item rests on it, an item went for it, or the item it names has its amount now; it is argued, under its own number, and another path's stays", () => {
+      const book = having();
+      expect(objections(book)).toEqual([OPEN, ELSEWHERE]);
+      const went = now("Butter: 200 g", {}, { not_taken: [{ point: "a-1", what: "Butter: 180 g", why: "Too dry.", path_id: null }] });
+      for (const next of [now({ item: "Fat: plenty", rests_on: ["A-1"] }), went, now({ item: "Butter: 200 g", rests_on: ["d-1"] })]) {
+        const after = notebookAfterDig(book, next);
+        expect(objections(after).slice(0, 2)).toEqual([TAKEN, ELSEWHERE]);
+        expect(ofKind(after, "ATTACK")[0]).toMatchObject({ ref: ofKind(book, "ATTACK")[0]!.ref, text: FIX, attack: null });
+        sound(after);
+        // A later dig on another path leaves it so.
+        expect(objections(notebookAfterDig(after, dig({ pathId: "b3", path: "The tin", settles: settles(["Tin: 1 l"]) }))).slice(0, 2)).toEqual([TAKEN, ELSEWHERE]);
+      }
+    });
+
+    it("one that does not name its item is taken when the dig was started on that very objection, and only with its amount in the path", () => {
+      const book = having("Use 200 g, 180 is too dry.");
+      const startedOn = ["Use 200 g, 180 is too dry."];
+      expect(objections(notebookAfterDig(book, now("Butter: 200 g", { startedOn })))[0]).toEqual(TAKEN);
+      expect(objections(notebookAfterDig(book, now("Butter: 180 g", { startedOn })))[0]).toEqual(OPEN);
+      // Else the amount may be another thing's. It is then no fix the path lacks, as in a first debate, and still one nobody argued.
+      expect(objections(notebookAfterDig(book, now("Flour: 200 g")))[0]).toEqual(["a-1", "NOT_ARGUED", null, null]);
+    });
+
+    it("the path did not take it: it stays as it was; with a reason of the path's own it is set aside with that, as in a first debate", () => {
+      const book = having();
+      for (const next of [now("Butter: 180 g"), now("Butter: 190 g"), now("Salt: 5 g"), dig({ settles: null }), now("Butter: 200 g", { pathId: "b3", path: "The tin" })]) {
+        const after = notebookAfterDig(book, next);
+        expect(after.entries.filter((entry) => entry.kind === "ATTACK")).toEqual(ofKind(book, "ATTACK"));
+      }
+      expect(objections(notebookAfterDig(book, now("Butter: 180 g", {}, { not_taken: [notTaken("a-1", "It turned greasy.")] })))[0]).toEqual(["a-1", "SET_ASIDE", "UNTAKEN_FIX", "It turned greasy."]);
+      // Of two amounts one is not there: the fix is not taken.
+      const two = having("Use 200 g of butter and 12 g of salt.");
+      expect(objections(notebookAfterDig(two, now("Butter: 200 g")))[0]).toEqual(OPEN);
+      // Left disputed, it is the item that is open, with both sides; the objection is not told as taken.
+      expect(objections(notebookAfterDig(book, now({ item: "Butter: 180 g", disputed: true, other: "200 g" })))[0]).toEqual(["a-1", "NOT_ARGUED", null, null]);
+    });
+
+    it("one the path refused before, or sent to another path, loses that word once the path took it, and keeps it else", () => {
+      for (const [pathId, was] of [[null, ["a-1", "SET_ASIDE", "UNTAKEN_FIX", "It is enough."]], ["b2", ["a-1", "NOT_ARGUED", "MISPLACED", "It is enough."]]] as const) {
+        const book = having(FIX, { not_taken: [notTaken("a-1", "It is enough.", pathId)] });
+        expect(objections(book)[0]).toEqual(was);
+        expect(objections(notebookAfterDig(book, now("Salt: 5 g")))[0]).toEqual(was);
+        const after = notebookAfterDig(book, now({ item: "Butter: 200 g", rests_on: ["a-1"] }));
+        expect(objections(after)[0]).toEqual(TAKEN);
+        expect(ofKind(after, "ATTACK")[0]).not.toHaveProperty("belongs_to");
+        sound(after);
+      }
+    });
+
+    it("one that was argued, answered or left disputed is not judged again", () => {
+      const ended = notebookOf({ ...BASE, packs: null, gap: null, paths: [inItems(1, "The formula", settles(["Butter: 180 g"]), { points: [point("a-1", FIX), point("r-1", "No.", { onId: "a-1" }), point("a-3", FIX, { disputed: true })] })] });
+      expect(objections(ended)).toEqual([["a-1", "ARGUED", null, null], ["a-3", "OPEN", null, null]]);
+      expect(ofKind(notebookAfterDig(ended, now({ item: "Butter: 200 g", rests_on: ["a-1", "a-3"] })), "ATTACK")).toEqual(ofKind(ended, "ATTACK"));
+      const book = having();
+      const { ref } = ofKind(book, "ATTACK")[0]!;
+      const argued = notebookWithArgued(book, new Map([[ref, { ...SAYS, agrees: false }]]));
+      expect(ofKind(notebookAfterDig(argued, now("Butter: 200 g")), "ATTACK")).toEqual(ofKind(argued, "ATTACK"));
+    });
+  });
 });
 
 describe("notebookWithPublicDig", () => {
@@ -983,6 +1120,15 @@ describe("notebookWithPublicDig", () => {
     expect(status(notebookWithPublicDig(mine, theirs, "b1", [{ text: shown, dig: { ref } }]))).toBe("ARGUED");
     expect(status(notebookWithPublicDig(mine, theirs, "b1"))).toBe("OPEN");
     expect(status(notebookWithPublicDig(mine, withMore(visitorsBook, { path_id: null, path: null, text: shown }), "b1", [{ text: shown, dig: { ref } }]))).toBe("OPEN");
+  });
+
+  it("a disagreement that is settled in the owner's notebook stays so when the visitor's dig only says its item in other words", () => {
+    const items = (text: string) => ({ settled: [], settles: PathSettlesSchema.parse({ items: [{ item: text, rests_on: [], disputed: false, other: null }], not_taken: [], nothing_settled: null }), stillOpen: null, nodeIds: [] });
+    const own = notebookOf({ ...BASE, packs: null, gap: null, paths: [path(1, { outcome: settling("Butter: 180 g") }), path(2, { outcome: settling("Butter: 200 g") })] });
+    const conflict = own.entries.find((entry) => entry.kind === "CONFLICT")!;
+    const done = notebookWithPointClosed(own, new Set([conflict.ref]), "180 g holds.");
+    const visitors = notebookAfterDig(own, { pathId: "b1", path: "Path 1", ...items("Butter: 180 g, cold") });
+    expect(notebookWithPublicDig(done, visitors, "b1").entries.filter((entry) => entry.kind === "CONFLICT")).toMatchObject([{ ref: conflict.ref, status: "ARGUED", argument: "180 g holds." }]);
   });
 
   it("takes away the path's missing answer when the visitor's dig gave it one", () => {

@@ -14,7 +14,7 @@ import { amountRunsOf } from "./result-amounts.js";
  *  - settled without an amount, argued, found: a line that rests on it, or the writer's word that it was used (code cannot check more);
  *  - open, not argued: a line that rests on it and is itself still open or not argued, so a dispute never disappears under a settled line;
  *  - an objection its path took: also where an item that rests on it is taken in;
- *  - any of them: a choice that rests on it, or being set aside with a reason;
+ *  - any of them but what two AIs argued without agreeing: a choice that rests on it, or being set aside with a reason;
  *  - the brief, whatever its own path set aside or could not be read in full, and a leftover nobody argued: nothing. The answer always lists
  *    the last two (`finishEndGame`), so a writer that names them nowhere is asked for no repair.
  */
@@ -93,6 +93,12 @@ function holdsName(text: string, name: string): boolean {
     if (!cutsNumber) return true;
   }
   return false;
+}
+
+/** Whether a text says the name of an item, "NAME: AMOUNT". */
+export function namesItsName(text: string, item: string): boolean {
+  const named = itemOf(item);
+  return named !== null && holdsName(text, named.name);
 }
 
 const APOSTROPHES = /[\u2018\u2019\u201B\u02BC]/gu;
@@ -247,6 +253,13 @@ function sameAmounts(one: string, other: string): boolean {
     if (at !== -1) left.splice(at, 1);
     return at !== -1;
   }) && left.length === 0;
+}
+/** The signs of an amount side: what its signed form keeps beside its words. */
+const amountSignsOf = (tail: string): string => signedFormOf(tail).replace(/[\p{L}\p{M}]+/gu, " ").replace(/\s+/gu, " ").trim();
+/** Whether two items give the same amounts, their signs too, whatever other words stand beside them: "180 g" and "180 g, cold", but not ".5 g" and "5 g". */
+export function sameItemAmounts(one: string, other: string): boolean {
+  const [left, right] = [sidesOf(one), sidesOf(other)];
+  return left !== null && right !== null && sameAmounts(left.tail, right.tail) && amountSignsOf(left.tail) === amountSignsOf(right.tail);
 }
 /**
  * Whether `now` may be `before` said again in other words: the same amounts, the same dispute with the same other side, and no point under it that was
@@ -528,7 +541,7 @@ const isUnargued = (entry: NotebookEntry): boolean => entry.leftover !== undefin
  * status alone tells that it was argued. No other example is open.
  */
 export const isRefusedExample = (entry: NotebookEntry): boolean => entry.kind === "EXAMPLE" && entry.leftover !== undefined && entry.status === "OPEN";
-/** A leftover on which the two AIs of the extra step did not agree: listed as still open unless a line shows it so, and no gap. */
+/** A leftover on which the two AIs of the extra step did not agree: listed as still open unless a line shows it so, whatever the writer chose or set aside, and no gap. */
 const isDisagreed = (entry: NotebookEntry): boolean => isRefusedExample(entry) || (entry.status === "OPEN" && entry.argument !== undefined);
 
 /** The items that rest on an objection their path took: where one of them stands in the answer, so does the objection. */
@@ -539,7 +552,7 @@ const itemsMadeOf = (notebook: Notebook, objection: NotebookEntry): NotebookEntr
 
 function isCovered(draft: EndGameDraft, notebook: Notebook, entry: NotebookEntry, items: ReadonlyMap<string, NamedItem>): boolean {
   if (entry.kind === "BRIEF" || entry.status === "SET_ASIDE" || isUnargued(entry)) return true;
-  if (setAsideWhy(draft, entry.ref) !== null || (!isDisagreed(entry) && draft.choices.some((choice) => choice.rests_on.includes(entry.ref)))) return true;
+  if (!isDisagreed(entry) && (setAsideWhy(draft, entry.ref) !== null || draft.choices.some((choice) => choice.rests_on.includes(entry.ref)))) return true;
   const resting = linesRestingOn(draft, entry.ref);
   if (entry.status === "OPEN" || entry.status === "NOT_ARGUED") return resting.some((line) => line.state !== "SETTLED");
   const item = items.get(entry.ref);
@@ -696,11 +709,11 @@ const refusedByItsPath = (entry: NotebookEntry): boolean => entry.reason !== nul
 /**
  * What the answer set aside: the writer's reasons; the examples that were not read in full, whatever the writer says of those; and what a path
  * refused, with that path's reason, unless a line or a choice rests on it. The writer's bare "used" shows nobody anything, so it takes nothing
- * from the list. An objection is named in a few words where it has them.
+ * from the list. An objection is named in a few words where it has them. What nobody argued, or two AIs without agreeing, is open: no reason sets it aside.
  */
 const setAsideOf = (draft: EndGameDraft, notebook: Notebook): EndGame["set_aside"] =>
   saidOnce(notebook.entries.flatMap((entry): { entry: NotebookEntry; item: EndGame["set_aside"][number] }[] => {
-    if (entry.kind === "BRIEF" || isUnargued(entry)) return [];
+    if (entry.kind === "BRIEF" || isUnargued(entry) || isDisagreed(entry)) return [];
     if (isUnreadExample(entry)) return [{ entry, item: { what: entry.text, why: null, reason: "NOT_READ_IN_FULL" } }];
     const why = setAsideWhy(draft, entry.ref) ?? (refusedByItsPath(entry) && !isRestedOn(draft, entry.ref) ? entry.reason : null);
     return why === null ? [] : [{ entry, item: { what: entry.what ?? entry.text, why, reason: null } }];

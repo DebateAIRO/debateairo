@@ -2,8 +2,8 @@ import { END_GAME_LIMITS, type Notebook, type NotebookEntry } from "@debateai/co
 import { TypedDomainError, replyLanguageCheckFor, replyProseFieldsAt, type QuestionLanguage } from "@debateai/kernel";
 import type { FramedMaterialField } from "@debateai/providers";
 import {
-  HIDDEN_SIGN, LEFTOVER_ATTACK_CALL_SITE_PREFIX, LEFTOVER_PROSE, LEFTOVER_REPLY_CALL_SITE_PREFIX, REPORT_REPLY_ISSUES, argueLeftover,
-  endGameOrdinaryRefWordsOf, storyFailureCause, type LeftoverArgued, type LeftoverCall, type StoryBackupCandidate, type StoryRoleMaker
+  LEFTOVER_ATTACK_CALL_SITE_PREFIX, LEFTOVER_PROSE, LEFTOVER_REPLY_CALL_SITE_PREFIX, REPORT_REPLY_ISSUES, argueLeftover,
+  endGameOrdinaryRefWordsOf, holdsHiddenSign, storyFailureCause, type LeftoverArgued, type LeftoverCall, type StoryBackupCandidate, type StoryRoleMaker
 } from "@debateai/story";
 import { materialField, type AnsweredBy } from "./end-game.js";
 import { leftoversOf } from "./notebook.js";
@@ -82,8 +82,9 @@ const titleOf = (entry: NotebookEntry, notebook: Notebook): string | null =>
 /**
  * What the debate settled, as a list of texts within its box: the items of the point's own path first (of both paths, for a conflict), then the
  * others', each whole or not at all, told in the notebook's order. An item two paths settled differently is not told as settled: it is itself open.
+ * `leftOut`: how many found no room.
  */
-function settledAround(entry: NotebookEntry, notebook: Notebook): string {
+function settledAround(entry: NotebookEntry, notebook: Notebook): Readonly<{ told: string; leftOut: number }> {
   const inConflict = new Set(notebook.entries.flatMap((one) => one.about ?? []));
   const near = new Set([entry.path_id, entry.belongs_to, ...notebook.entries.filter((one) => entry.about?.includes(one.ref)).map((one) => one.path_id)]);
   const settled = notebook.entries.filter((one) => one.kind === "SETTLED" && one.status === "SETTLED" && !inConflict.has(one.ref));
@@ -98,7 +99,7 @@ function settledAround(entry: NotebookEntry, notebook: Notebook): string {
     size += more;
     kept.add(one);
   }
-  return JSON.stringify(settled.filter((one) => kept.has(one)).map(textOf));
+  return { told: JSON.stringify(settled.filter((one) => kept.has(one)).map(textOf)), leftOut: settled.length - kept.size };
 }
 
 /**
@@ -113,11 +114,14 @@ export function leftoverMaterialOf(entry: NotebookEntry, notebook: Notebook, exa
   const point = withTitle(titleOf(entry, notebook), entry.text);
   const example = entry.kind === "EXAMPLE" ? exampleText : undefined;
   if (bytesOf(point) > LEFTOVER_BOX_MAX_BYTES.open_point || example === null || bytesOf(example ?? "") > LEFTOVER_BOX_MAX_BYTES.example) return null;
-  return Object.freeze([materialField("open_point", point), materialField("settled_so_far", settledAround(entry, notebook)),
+  return Object.freeze([materialField("open_point", point), materialField("settled_so_far", settledAround(entry, notebook).told),
     ...(example === undefined ? [] : [materialField("example", example)])]);
 }
 
-/** The most bytes `count` argued leftovers can add to the writer's notebook: four texts each, of 1,000 characters of three bytes. */
+/**
+ * The most bytes `count` argued leftovers can add to the writer's notebook: four texts each, of 1,000 characters of three bytes. The fifth a point keeps when
+ * the second AI does not agree (its other side) is not counted: room for all five would let a debate of two paths argue five points where it argues six.
+ */
 export const leftoverSpareBytes = (count: number): number => count * 4 * 1_000 * 3;
 
 /* ----------------------------------------------------------------- the replies */
@@ -125,12 +129,9 @@ export const leftoverSpareBytes = (count: number): number => count * 4 * 1_000 *
 /** A word shaped like a notebook entry's ref. */
 const ENTRY_REF_WORD = /(?<![\p{L}\p{N}])N[1-9][0-9]*(?![\p{L}\p{N}])/gu;
 
-/** The two marks the text of a disagreement itself puts round its halves: honest where an AI quotes them. */
-const QUOTED_HALF_MARKS = /[\u2068\u2069]/gu;
-
 /**
  * The caller's check, after two more. A text with a sign nobody sees is refused by the rule of the answer's own `would_change` (packages/story
- * HIDDEN_SIGN), since a person may read each of these texts with something turned round or hidden in it. A text that names an entry of the notebook
+ * `holdsHiddenSign`), since a person may read each of these texts with something turned round or hidden in it. A text that names an entry of the notebook
  * is refused, in the words every such reply is asked again with, since a person cannot read "N3". A word of that shape the boxes themselves use
  * ("flour of type N3") may stand.
  */
@@ -139,7 +140,7 @@ function checkWithRefs(notebook: Notebook, material: readonly FramedMaterialFiel
   const refs = new Set(notebook.entries.map((entry) => entry.ref).filter((ref) => !ordinary.has(ref)));
   return (value) => {
     const texts = replyProseFieldsAt(value, LEFTOVER_PROSE);
-    const hiding = texts.filter((prose) => HIDDEN_SIGN.test(prose.text.replace(QUOTED_HALF_MARKS, "")));
+    const hiding = texts.filter((prose) => holdsHiddenSign(prose.text));
     if (hiding.length > 0) return hiding.map((prose) => ({ code: "custom", path: prose.path, message: "SCHEMA_FAILED" }));
     const naming = texts.filter((prose) => (prose.text.match(ENTRY_REF_WORD) ?? []).some((word) => refs.has(word)));
     return naming.length > 0 ? naming.map((prose) => ({ code: "custom", path: prose.path, message: REPORT_REPLY_ISSUES.refInProse })) : languageCheck?.(value) ?? [];
@@ -278,6 +279,8 @@ export async function argueLeftovers(input: LeftoverInputs & LeftoverHeld & Read
     if (next !== null) taken.push(next);
   }
   taken.sort((one, other) => one.n - other.n);
+  const leftOut = taken.map(({ entry }) => settledAround(entry, notebook).leftOut).filter((count) => count > 0);
+  if (leftOut.length > 0) log("LEFTOVERS_SETTLED_LEFT_OUT", { runId: call.runId, leftovers: leftOut.length, mostLeftOut: Math.max(...leftOut) });
 
   let stop: Readonly<{ error: unknown }> | null = null;
   const endsCopy = (error: unknown): boolean => {

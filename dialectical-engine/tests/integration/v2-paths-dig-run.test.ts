@@ -834,8 +834,9 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
       askContract: { ...MARKED, dig_end_game: { version: "first", ref: dugFrom!.ref } }, before: (request, chat) => answerAs("After the marked dig")(request) ?? inItems(request, chat) ?? agreeing(request, chat) });
     const digId = dig.debate.runId;
     expect((await new PostgresDigModelRunnerRepository(database.pool).readPathRewrites(parentId))!.paths.map((row) => [row.state, row.failure_code])).toEqual([["READY", null]]);
-    // The same two calls as ever.
+    // The same two calls as ever; and what a debate left over is argued in no dig.
     expect(await keysOf(digId)).toEqual(UPDATE_KEYS);
+    expect(dig.gates.requests.filter((request) => request.kind.startsWith("LEFTOVER_"))).toEqual([]);
     const version = (await versionsOf(parentId)).find((row) => row.trigger_run_id.toLowerCase() === digId.toLowerCase())!;
     const after = (await results().readNotebook(parentId, version.update_id))!;
     expect(after.entries.filter((entry) => entry.path_id === "b2" && entry.kind === "SETTLED").map((entry) => entry.text)).toEqual(["Quay: 45 metres", "Lanes: 3"]);

@@ -124,10 +124,14 @@ const WouldChangeOfSchema = z.object({ entry: z.string().trim().pipe(NotebookEnt
  * the zero-width space, the direction signs, the word joiner and its row, the byte-order mark and the tag characters. The two joiners
  * (U+200C, U+200D) are spelling in Persian, Hindi and others, so they are none.
  */
-export const HIDDEN_SIGN = /[\u0000-\u0008\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF9-\uFFFB\u{E0000}-\u{E007F}]/u;
+const HIDDEN_SIGN = /[\u0000-\u0008\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF9-\uFFFB\u{E0000}-\u{E007F}]/u;
+/** The two marks the text of a disagreement itself puts round its halves (apps/runner notebook.ts `halfOf`): honest where an AI quotes them. */
+const QUOTED_HALF_MARKS = /[\u2068\u2069]/gu;
+/** Whether a text a person may read holds a sign that hides or turns something in it; every AI's text about an open point is held to it. */
+export const holdsHiddenSign = (text: string): boolean => HIDDEN_SIGN.test(text.replace(QUOTED_HALF_MARKS, ""));
 /** A mark copied from the material goes first, as from a line's text; then one line in plain sight, at most as long as a note. */
 const WouldChangeTextSchema = z.preprocess((text) => (typeof text === "string" ? withoutEndMarks(text).text : text),
-  orNull(oneLineText(L.noteMaxChars).refine((text) => !HIDDEN_SIGN.test(text))));
+  orNull(oneLineText(L.noteMaxChars).refine((text) => !holdsHiddenSign(text))));
 const repairShape = { ...writeShape, checking_changed: words(L.checkingChangedMaxChars) };
 /** After a dig: what moved and what the dig settled and left open. Their sizes and texts never refuse the reply (`updateOf`). */
 const updateShape = { moved: z.string(), settled: z.string(), still_open: z.object({ text: z.string(), would_settle: z.string() }).strict().nullable() };

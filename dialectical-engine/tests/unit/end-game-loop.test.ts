@@ -870,6 +870,12 @@ describe("what an open point would change (stage 2)", () => {
     expect(await refusedOf([{ entry: "N2", text: "The crumb (می\u200Cشود) would be richer.\n" }])).toEqual([[{ entry: "N2", text: "The crumb (می\u200Cشود) would be richer." }], []]);
   });
 
+  it("the two marks a disagreement's own text holds are honest where the writer quotes them; every other direction sign beside them is not", async () => {
+    const quoted = "With \u2068The oven \u2014 Butter: 200 g\u2069 the crumb is richer.";
+    expect(await refusedOf([{ entry: "N2", text: quoted }])).toEqual([[{ entry: "N2", text: quoted }], []]);
+    for (const sign of ["\u2066", "\u2067", "\u202E", "\u200B"]) expect(await refusedOf([{ entry: "N2", text: `${quoted}${sign} Yes.` }]), JSON.stringify(sign)).toEqual([[], ["N2"]]);
+  });
+
   it("anything else in its place is no list, and the answer stands", async () => {
     for (const none of [null, "N2: richer", { entry: "N2", text: LINE }, 3, []]) expect(await saidOf(none), JSON.stringify(none)).toEqual([]);
   });

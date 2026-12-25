@@ -690,6 +690,21 @@ describe("every kind of leftover has its place, with what it would change (stage
     expect(gapNames(answer([argued(conflict)], { lines: [line("Butter: 170 g", { rests_on: ["N9"] })], named: [aside("N2", "Too much.")] }))).toEqual(["AMOUNT_NOT_FOUND L1"]);
   });
 
+  // The review of the whole, 25 Dec 2026 (A-I3): the design keeps such a point open, so the writer alone cannot set it aside.
+  it("one two AIs argued without agreeing stays open when the writer sets it aside with a reason, a page's example too; it asks for no repair, and one they agreed on may be set aside", () => {
+    const WHY = "It is the usual amount.";
+    const still = { text: `${conflict.text} (Butter: 200 g)`, mark: "STILL_OPEN", would_change: RICHER, dig: { ref: "N9", path_id: null } };
+    const sample = answer([disagreed(conflict)], { named: [aside("N9", WHY)], wouldChange: [{ entry: "N9", text: RICHER }] });
+    expect([openOf(sample), asideOf(sample), gapNames(sample)]).toEqual([[still], [], []]);
+    const page = answer([{ ...example, status: "OPEN" }], { named: [aside("N6", WHY)] });
+    expect([openOf(page).map((one) => [one.text, one.mark]), asideOf(page), gapNames(page)]).toEqual([[["A home panettone", "STILL_OPEN"]], [], []]);
+    // Shown on an open line it is told there, and once.
+    const shown = answer([disagreed(conflict)], { lines: [line("Butter: 180 g", { state: "STILL_OPEN", why: "Two AIs did not agree.", other: "200 g", rests_on: ["N2", "N9"] })], named: [aside("N9", WHY)] });
+    expect([openOf(shown).map((one) => one.text), asideOf(shown)]).toEqual([["Butter: 180 g (200 g) — Two AIs did not agree."], []]);
+    const agreed = answer([argued(conflict)], { named: [aside("N9", WHY)] });
+    expect([openOf(agreed), asideOf(agreed)]).toEqual([[], [{ what: conflict.text, why: WHY, reason: null }]]);
+  });
+
   describe("the other side of a disputed item", () => {
     const disputed = (other?: string): NotebookEntry => ({ ...item, status: "OPEN", ...(other === undefined ? {} : { other }) });
     const open = (text: string, over: Partial<DraftLine> = {}): DraftLine => line(text, { state: "STILL_OPEN", rests_on: ["N2"], ...over });

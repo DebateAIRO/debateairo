@@ -4214,8 +4214,8 @@ describe('the end game in the guide: the way back, what people and the team see'
     // Step 0303, beside it: one table and five functions of its own, 0302's rule asked inside it, and its ten minutes.
     for (const sentence of ['**Step 0303, who holds an open point.**', 'adds one table, `identity.public_point_hold`, and five functions', 'No earlier table, function or stored row changes.',
       'one dig starts and the other person is told, and nothing of the dig is charged to them.',
-      'If opening the box had given them a brief, that small call has already counted in their quota and stays counted, as for a card today.',
-      '**A question for the owner:** should the brief\'s call come back too, for cards and open points alike? Until the owner decides, it stays counted.', 'gives its point back after ten minutes', 'It goes first and stays on the way back, as step 0302 does',
+      'The small calls that person made before pressing Start have already counted in their quota and stay counted, as for a card today: the brief, if opening the box had given them one; the check at Next, if they pressed it; and putting several points together, if they did.',
+      '**A question for the owner:** should these small calls come back too, for cards and open points alike? Until the owner decides, they stay counted.', 'gives its point back after ten minutes', 'It goes first and stays on the way back, as step 0302 does',
       'The release before starts beside it and never reads the table.', '0303 is a working number too, and comes after 0302']) expect(step, sentence).toContain(sentence);
     const hold = read('migrations/0303_public_open_point_hold.sql');
     expect(hold.match(/^CREATE TABLE\b.*$/gmu)).toEqual(['CREATE TABLE IF NOT EXISTS identity.public_point_hold (']);
@@ -4237,13 +4237,13 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(flat(stopPoint('k'))).toContain('*The rounds a thorough debate holds back are used.* A thorough debate that writes an answer holds back half of its extra rounds, for what it leaves open (`held_rounds` in `apps/runner/src/result-debate.ts`). Two different AIs argue those points before the answer is written, with the instructions `leftover.attack.v1` and `leftover.reply.v1`. A commit that holds rounds back and has not sealed both: do not upload it, ask.');
     expect(read('apps/runner/src/result-debate.ts')).toContain('HELD_ROUNDS_ASK_CONTRACT_MEMBER = "held_rounds"');
     const seen = flat(policy.slice(policy.indexOf('\n### What people see after the switch\n'), policy.indexOf('\n### What the team can meet: the codes\n')));
-    expect(seen).toContain('**What Start shows for a thorough debate that writes an answer** can be a little too high for a while, never too low: once five such debates have finished, the figure comes from finished debates, and the older ones among them argued every extra round. If results are switched off again, a thorough debate without an answer part can be shown a price a little too low for up to 60 days: some of the finished debates its figure comes from held rounds back.');
+    expect(seen).toContain('**What Start shows for a thorough debate that writes an answer** can be a little too high for a while, and we do not expect it to be too low because of the held rounds: once five such debates have finished, the figure comes from finished debates, and the older ones among them argued every extra round. If results are switched off again, a thorough debate without an answer part can be shown a price a little too low for up to 60 days: some of the finished debates its figure comes from held rounds back.');
     expect(read('packages/budget/src/expected-estimate.ts')).toContain('const RUN_LOOKBACK_MS = 60 * 24 * 60 * 60 * 1_000;');
   });
 
   // Stage 2, Task 35c: the one limit of arguing what is left open that code cannot take away.
   it('asks the owner, before the upload, about the one way a hostile page can pass two AIs', () => {
-    expect(flat(stopPoint('k'))).toContain('*A question for the owner: is this limit accepted?* Two AIs argue a complete example from a web page. One fooled AI is not enough. When the first follows an order hidden in that page and the second says that it agrees, what the first wrote is kept as argued; what the second wrote never is. Code cannot tell that from two AIs that honestly agree. A person reads those words only when the AI that writes the answer uses them too and the AIs that check it let them pass. Ask the owner by name. No yes: do not upload.');
+    expect(flat(stopPoint('k'))).toContain('*A question for the owner: is this limit accepted?* Two AIs argue a complete example from a web page. One fooled AI is not enough. When the first follows an order hidden in that page and the second says that it agrees, what the first wrote is kept as argued, and it can then stand in the answer like any settled line, with no mark; what the second wrote never is. Code cannot tell that from two AIs that honestly agree. A person reads those words only when the AI that writes the answer uses them too and the AIs that check it let them pass. Ask the owner by name. No yes: do not upload.');
   });
 
   it('names every point to finish before that yes, (a) to (k), each true to the code', () => {
@@ -4373,7 +4373,8 @@ describe('the end game in the guide: the way back, what people and the team see'
     for (const line of ['toEqual(["3.80", "64.66"])', 'toEqual(["4.70", "79.91"])', 'expect(readingOf(basis, { hold: true })).toEqual(readingOf(basis, { digReadsOwnExamples: true }));',
       'it("THE FIRST EDGE, known and kept: ', 'it("THE FIRST EDGE in line: ', 'it("THE SECOND EDGE, known and kept: ']) expect(pots, 'correct point (k)').toContain(line);
     expect(read('apps/runner/src/public-contribution.ts'), 'every public dig is checked now: correct point (k)').toContain('if (!rewriteInItems && nothingNewCameIn(');
-    for (const sentence of ['What a thorough debate leaves open is argued before the answer is written: what two paths settled differently, what is missing, a fix with an amount that a path did not take, a complete example that nobody used, and an objection that belongs to another path. One AI proposes and one of another company answers it; in a debate on one company\'s AIs, another of its models does.', 'What it does not do yet:',
+    for (const sentence of ['What a thorough debate leaves open is argued before the answer is written: what two paths settled differently, what is missing, a fix with an amount that a path did not take, a complete example that nobody used, and an objection that belongs to another path. One AI proposes and one of another company answers it; in a debate on one company\'s AIs, another of its models does.',
+      'These calls do not pause at the person\'s month limit, as the rounds they replace could: they are inside the price shown before Start, up to 60 calls in the deepest setting.', 'What it does not do yet:',
       'not everything is argued. The rounds held back leave a number of places, and fewer when the debate is very long. What finds no place, or whose two AIs could not be asked, is listed as not checked;', 'nothing left open is argued in a quick look, on the Free plan, when only one AI is left, after a dig, or in a debate that began before this upload;', 'an objection that nobody answered and that names no new amount is not argued. The page lists it as not checked;',
       'the last check reads all that the debate found, but does not report on each entry',
       'What an open point would change is shown beside it', 'no AI of the answer reads that line again before its person does']) expect(flat(stopPoint('k')), sentence).toContain(sentence);
@@ -4382,7 +4383,8 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(flat(guide)).toContain('What two AIs already said about the points it left open is not used by stage 1, and stays charged to the person. '
       + 'Stage 1 also argues the round that was held back for those points, with its scores and reviews, and the person pays that too: such a debate can cost its person more than the price shown before Start (up to 60 calls more in a test with two paths). '
       + 'This happens only to a debate that stops or is paused and is continued while the older release serves, and to a question that waited in line and starts there. A debate that is running is finished by the release it began under. '
-      + 'No call is charged twice, and the debate still ends in its answer: near its person\'s month limit it can pause first, loses nothing, and goes on after that person presses Continue. A way back to the first part of stage 2 (`33cc8d2e17`) costs the person the same.');
+      + 'No call is charged twice, and the debate still ends in its answer: near its person\'s month limit it can pause first, loses nothing, and goes on after that person presses Continue. A way back to the first part of stage 2 (`33cc8d2e17`) costs the person the same. '
+      + 'That release also cannot read the copy of the page that a dig on an open point of a path starts from: on a public page such a dig waits, on a private copy it ends for good.');
     expect(flat(guide), 'the first part is not what this commit holds').not.toMatch(/This is the FIRST PART of stage 2|this first part does not do/u);
     expect(flat(stopPoint('k')), 'the page shows it, and two paths that differ are found: both sentences left the guide').not.toMatch(/the page does not show it|differently are not found/u);
     expect(read('apps/runner/src/end-game-checks.ts'), 'what it would change is not kept any more: correct point (k)').toContain('would_change: wouldChange.get(entry.ref) ?? null');
@@ -4547,6 +4549,7 @@ describe('the end game in the guide: the way back, what people and the team see'
       'what the dig itself found is kept, and the new answer is tried for 24 hours', 'It cannot at the first dig there either, when the page has a point the AIs did not agree on',
       // Task 34: an open point says where a dig from it starts, and stage 1 refuses an answer that says so (tests/unit/way-back-end-game.test.ts).
       'or an answer written after a dig that has an open point a person can dig, which is nearly every one',
+      'or a first answer, published under stage 2, that has an open point of one of its paths',
       'Stage 1 cannot read an answer that has an open point a person can dig, which is nearly every finished answer that stage 2 wrote there, nor one with a line that a dig changed, nor one that says the debate was too long to be read whole.',
       'When a dig has written it again, or when the debate has no short summary, its whole text stands on the page as plain paragraphs, the open points as sentences. Otherwise the page shows the short summary, and Bogdan\'s finished recipe itself is not on it; his report shows its own text without the recipe.',
       'The text stays, as plain paragraphs: a first answer with a short summary shows the summary, with the whole text one press away under "Read the whole answer"; any other shows the whole text, long paragraphs folded.',
@@ -4564,13 +4567,19 @@ describe('the end game in the guide: the way back, what people and the team see'
       'The same goes for a dig into an open point of a path, also when nobody dug there before: on a public page it waits for stage 2, on a private copy it ends for good.',
       'On a private copy it can be lost for good, as above.', 'So let these digs finish before you go back.',
       'A path that such a dig already added is not on the page while stage 1 serves, and is back when stage 2 is.',
-      '**So, before a way back from stage 2:** let the running debates and digs end, count the unfinished ones that began under stage 2, and continue none of them while stage 1 serves',
+      '**So, before a way back from stage 2:** let the running debates and digs end, wait until the answers of the digs on public pages are on their pages, count the unfinished ones that began under stage 2, and continue none of them while stage 1 serves',
+      // The review of the whole, 25 Dec 2026 (D-I1): `endGamePieceOf` reads an answer of a form it does not know as none, and only an answer without one may skip the check.
+      '*A dig that has ended is not enough: its new answer must be on its page too.* Stage 1 reads an answer in stage 2\'s form as "there is none", and it lets some answers without that form go onto a page without the page\'s check.',
+      'So a dig where nothing was typed and no web page was read, on a path whose text is not a list of items, could have its new answer put on a public page that nobody checked.',
+      'A dig whose answer the check refused, and a dig its person keeps private, need no such wait.',
+      'The cure in the code is still owed: it goes into stage 1 on `dev`, and into this work when it is joined with `dev`.',
       // Task 35c: a thorough question in line starts under stage 1 by itself, and stage 1 argues the round its price left out.
       '*Look at the line just before WB2.* A thorough question that waits there can start by itself under stage 1 and cost its person more than the price shown. Wait until no question is in line, or tell the owner how many are before you go on.',
       'it stops nothing, names no question, and does not say which one is thorough or a dig. So take each of them for a thorough one.',
       'The number leaves out a debate that started, found too few AIs and went back in line: that one starts there by itself too.',
       'When people cannot use the site, do not wait: tell the owner straight after WB2.',
       'WBCOUNT counts the debates', 'WBCOUNT does not count digs']) expect(told, sentence).toContain(sentence);
+    expect(read('apps/api/src/public-tree.ts'), 'the cure of the page\'s check is in: take "is still owed" out of the way back').toContain('unchecked = piece === null && ');
     // What the operator reads there is what the step prints, its number apart; and it counts the older list of the line, without those that went back in it.
     const count = scriptOf('WBCOUNT').lines.join('\n');
     for (const [read, printed] of [['`questions waiting in line: 2`', 'echo "questions waiting in line: $W"'],

@@ -319,6 +319,17 @@ describe("the size of the three boxes", () => {
   it("the room so many leftovers could ask of the writer's material: the longest four texts of each", () => {
     expect([0, 1, 6].map(leftoverSpareBytes)).toEqual([0, 12_000, 72_000]);
   });
+
+  it("settled items that find no room in the box are counted in one line of the log, without a word of them; none when all fit", async () => {
+    await argue({ notebook: withGaps(2) });
+    expect(logged.map(({ event }) => event)).toEqual(["LEFTOVERS"]);
+    const items = Array.from({ length: 40 }, (_, at) => entry(1 + at, "SETTLED", "SETTLED", `Item ${String(at)} ${"\u0219".repeat(200)}`, DOUGH));
+    const notebook = bookOf(...items, entry(41, "GAP", "NOT_ARGUED", "How is it stored?", { leftover: "MISSING_PART" }), entry(42, "GAP", "NOT_ARGUED", "Which tin?", { leftover: "MISSING_PART" }));
+    expect((await argue({ notebook })).size).toBe(2);
+    const told = (JSON.parse(settledIn(notebook, "N41")) as string[]).length;
+    expect(told).toBeLessThan(40);
+    expect(logged.filter(({ event }) => event === "LEFTOVERS_SETTLED_LEFT_OUT")).toEqual([{ event: "LEFTOVERS_SETTLED_LEFT_OUT", detail: { runId: "run-1", leftovers: 2, mostLeftOut: 40 - told } }]);
+  });
 });
 
 describe("a reply that may not be taken", () => {
