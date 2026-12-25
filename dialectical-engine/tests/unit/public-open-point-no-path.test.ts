@@ -2,6 +2,8 @@
 // The end game, stage 2, Task 31d: an open point of a public page's answer that belongs to no path, below the routes (those:
 // public-open-point-dig.test.ts): its admission from the page's own words, what the copy its AIs read holds of a dug open point, and which page is
 // told of such points (only one that says it knows them; a page of a release before parses these reads strictly). Made-up words and ids.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { OwnerPublicChangesSchema, PublicDebateSchema, PublicMaterialSchema, READS_OPEN_POINTS_QUERY, createContractClient, publicAddedPathRefOf, type EndGame, type PublicDebate } from "@debateai/contract";
 import type { PublicCardsRead } from "@debateai/db";
@@ -9,6 +11,7 @@ import { publicOpenPointPlaceOf } from "@debateai/serve";
 import type { OpenPoint } from "../../apps/api/src/dig-admission.js";
 import { admitPublicDig, heldCardsOf, ownerPublicChangesOf, pageWithoutOpenPoints, publicDigResultsOf, publicMaterialOf, publicOpenPointOf } from "../../apps/api/src/public-tree.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { mockDigBriefAnswer, serverMadePlaceRefusal } from "../../tools/v4-mock-api/dig-brief.js";
 import { publicEndGame } from "../support/public-end-game-fixture.js";
 
 const { contributions: _c, main_answer_update: _m, reports: _r, dug_cards: _d, open_now: _o, ...snapshot } = PublicDebateSchema.parse(seedPublicDebates()[0]);
@@ -133,5 +136,21 @@ describe("which page is told of open points being dug, and of the paths their di
     await client.readPublicDebate(PAGE.public_ref).catch(() => undefined);
     await client.readOwnerPublicChanges(ROOT).catch(() => undefined);
     expect(urls.map((url) => new URL(url).search)).toEqual([`?reads_cards=1&${READS_OPEN_POINTS_QUERY}=1`, `?reads_cards=1&${READS_OPEN_POINTS_QUERY}=1`]);
+  });
+});
+
+describe("the mock server the click test runs on", () => {
+  const REFUSED = { status: 400, body: { error: "PUBLIC_DIG_NEEDS_A_PATH", message: "PUBLIC_DIG_NEEDS_A_PATH" } };
+  it("takes the server's own name for an open point from nobody, as a place or a pick, at Start or for a brief; every other place goes on", () => {
+    expect(serverMadePlaceRefusal({ places: [PLACE] })).toEqual(REFUSED);
+    expect(serverMadePlaceRefusal({ places: ["w"], picks: [{ place: PLACE }] })).toEqual(REFUSED);
+    for (const place of ["w", "o:0", "eg:first:0", "path:b1", "open:b1", `path:${REF}`]) expect(serverMadePlaceRefusal({ places: [place], picks: [{ place }] }), place).toBeNull();
+    expect(mockDigBriefAnswer({ public_ref: PAGE.public_ref, place: PLACE }, "AI")).toMatchObject(REFUSED);
+    expect(mockDigBriefAnswer({ parent_run_id: ROOT, place: "eg:first:0" }, "AI")).toMatchObject({ status: 200, body: { source: "AI" } });
+  });
+  it("asks at Start too, and tells an owner's page of the paths of open points only when it says it knows them", () => {
+    const server = readFileSync(join(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    expect(server.slice(server.indexOf("async function postAsk("), server.indexOf("function sendProgress(")).split("serverMadePlaceRefusal(")).toHaveLength(2);
+    expect(server).toContain('query.get(C.READS_OPEN_POINTS_QUERY) === "1" ? reviewed : pageWithoutOpenPoints(C.PublicDebateSchema.parse(reviewed))');
   });
 });

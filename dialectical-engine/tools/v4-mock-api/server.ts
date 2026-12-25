@@ -71,13 +71,13 @@ import { routeStaff, setRightNowScene } from "./staff-seed.js";
 import { RIGHT_NOW_SCENES } from "./right-now-seed.js";
 import { gatesPage } from "./gates-seed.js";
 import { DIG_STALE_AT, DIG_STALE_SCENES, stalePageOf, staleRefusalOf, type DigStaleAt, type DigStaleScene } from "./stale-page.js";
-import { DIG_BRIEF_SCENES, mockCandidatePaths, mockDigBrief, mockDigBriefAnswer, type DigBriefScene } from "./dig-brief.js";
+import { DIG_BRIEF_SCENES, mockCandidatePaths, mockDigBrief, mockDigBriefAnswer, serverMadePlaceRefusal, type DigBriefScene } from "./dig-brief.js";
 import {
   EMAIL_CODES_STATES, markSignedIn, NEW_PASSKEY_SCENES, passkeyAfterSignInSamples, passkeyRouteReadsBody, passkeyScenes, routePasskeyAfterSignIn,
   RECOVERY_CODES_STATES, sessionOf, setEmailCodes, setNewPasskeyScene, setRecoveryCodes, takeGrant
 } from "./passkey-after-sign-in.js";
 import { publicList, publicVoteCounters, publicVoteSamples, routePublicVotes, setPublicVotesLogging, voteCountOf } from "./public-votes.js";
-import { ownerPublicChangesOf } from "../../apps/api/src/public-tree.js";
+import { ownerPublicChangesOf, pageWithoutOpenPoints } from "../../apps/api/src/public-tree.js";
 import {
   mockAnswerCarryOn, mockAnswerPathsPart, mockFirstClosingLeft, mockPathRunMs, mockPathRunOf, mockPathRunSamples, mockPathRunSelfCheck,
   mockReportRefusal, mockRunPathsPart, type MockPathRun
@@ -2159,6 +2159,15 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
     return;
   }
   const parent: DraftAskParent | null = parentParsed === null ? null : parentParsed.data as DraftAskParent;
+  // An open point by the server's own name for it is taken from nobody, on either road.
+  for (const asked of [parent, parsed.data.public_parent]) {
+    const serverMade = asked == null ? null : serverMadePlaceRefusal(asked);
+    if (serverMade !== null) {
+      log("REFUSED_PUBLIC_DIG_NEEDS_A_PATH", null);
+      sendJson(req, res, serverMade.status, serverMade.body);
+      return;
+    }
+  }
   // Decision 13: a dig named by a public page, refused as POST /v1/asks refuses it, before anything starts.
   const publicParent = parsed.data.public_parent;
   // A dig kept private (private-copy-seed.ts): the box ticked on the public page, or a dig under a place one of the copy's digs found. It is
@@ -3279,10 +3288,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       if (seeded === undefined || mockReview.get(String(visibility.public_ref))?.hidden === true) {
         return notFound(req, res, "DEBATE_NOT_FOUND", "This debate is not public.");
       }
-      const shown = mockReviewed(seeded);
+      const reviewed = mockReviewed(seeded);
+      const query = new URL(req.url ?? "/", "http://mock").searchParams;
+      // A path dug from an open point of the answer only for a page that says it knows such places, as the API does.
+      const shown = query.get(C.READS_OPEN_POINTS_QUERY) === "1" ? reviewed : pageWithoutOpenPoints(C.PublicDebateSchema.parse(reviewed));
       const changes = ownerPublicChangesOf(C.PublicDebateSchema.parse(shown));
       // Which cards are taken, and that they may be linked, only for a page that says it reads them, as on the public read.
-      if (new URL(req.url ?? "/", "http://mock").searchParams.get(C.READS_CARDS_QUERY) !== "1") return sendJson(req, res, 200, changes, C.OwnerPublicChangesSchema);
+      if (query.get(C.READS_CARDS_QUERY) !== "1") return sendJson(req, res, 200, changes, C.OwnerPublicChangesSchema);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const joined = (ref: string): any => (shown.contributions ?? []).find((one: any) => one.position_ref === ref && one.joined_cards !== undefined)?.joined_cards;
       return sendJson(req, res, 200, { ...changes,
