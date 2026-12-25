@@ -1127,6 +1127,26 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     expect(last).not.toContain("Honey: 20 g");
   }, 300_000);
 
+  // Stage 2, Task 33b: a dig's items now reach the notebook one by one, so both directions are asked for the notebook itself.
+  it("a dig the page did not keep gives the author's notebook nothing, and the author's private dig gives the page's nothing", async () => {
+    const debate = await published();
+    const refused = world({ title: "Refused", items: adds("REFUSED-ITEM: 1 g"), refuse: "items/1/item" });
+    const { run: kept } = await visitorDig(debate, refused, { marked: true });
+    expect((await new PostgresPublicDebateRunnerRepository(runner).readContribution(kept))!.outcome).toBe("REFUSED");
+
+    const authors = world({ title: "The author's", items: adds("AUTHORS-ITEM: 14 h") });
+    const mine = await ownDig(debate, authors, true);
+    const own = (await results().readNotebook(debate.root, (await versionBy(debate, mine)).update_id))!;
+    expect(textsOn(own, debate.position)).toContain("AUTHORS-ITEM: 14 h");
+    expect(JSON.stringify([own, authors.sent])).not.toContain("REFUSED-ITEM");
+
+    const visitors = world({ title: "A visitor's", items: adds("Yeast: 7 g") });
+    const { run } = await visitorDig(debate, visitors, { marked: true });
+    const pages = (await results().readNotebook(debate.root, (await versionBy(debate, run)).update_id))!;
+    expect(textsOn(pages, debate.position)).toEqual(expect.arrayContaining([BUTTER, "Yeast: 7 g"]));
+    expect(JSON.stringify([pages, visitors.sent, await page(debate)])).not.toMatch(/AUTHORS-ITEM|REFUSED-ITEM/u);
+  }, 300_000);
+
   it("why a dig did not take something is given to its own person's next digs alone, never to another person's, a visitor's or the author's private one", async () => {
     const WHY = "ANAS-REASON: it melts in her kitchen.";
     const debate = await published();

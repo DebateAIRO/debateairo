@@ -551,6 +551,7 @@ apps/runner/src/past-refusal-reasons.ts
 apps/runner/src/path-change.ts
 apps/runner/src/path-climb-sources.ts
 apps/runner/src/path-climb.ts
+apps/runner/src/path-dig-finds.ts
 apps/runner/src/path-outcomes.ts
 apps/runner/src/path-plan.ts
 apps/runner/src/path-progress.ts

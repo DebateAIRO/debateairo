@@ -12,7 +12,7 @@ import { z } from "zod";
 import {
   AnswerLengthSchema, DIG_MODEL_LIMITS, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema,
   InvestigationReportSourceSchema, InvestigationReportStorySchema, PathIdSchema, PathOutcomeSchema, PathTextSchema, PointOfViewVerdictSchema,
-  NotebookSchema, PurposeLinesSchema, ScrutinySchema, StoryBodySchema, TrustWordSchema, EndGameSchema, endGamePlainTexts, type AnswerStory, type EndGame
+  NotebookSchema, PurposeLinesSchema, ScrutinySchema, StoryBodySchema, TrustWordSchema, EndGameSchema, endGamePlainTexts, type AnswerStory, type EndGame, type Notebook
 } from "@debateai/contract";
 import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS } from "@debateai/kernel";
 import {
@@ -24,6 +24,7 @@ import { publicEndGameOf, versionPieceFrom } from "../../apps/api/src/public-tre
 import { publishableCallsOf } from "../../apps/api/src/publications.js";
 import { finishEndGame } from "../../apps/runner/src/end-game-checks.js";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
+import { notebookAfterDig } from "../../apps/runner/src/notebook.js";
 import { closingOf, memoryReports, settingsOver, team } from "../support/investigation-close-world.js";
 import { SETTLES_FIXTURE, branchFixture, branchesFixture, outcomeFixture, settlingOutcomeFixture } from "../support/branchesFixture.js";
 import * as savedQuestions from "../fixtures/way-back-835a6d892/saved-questions.js";
@@ -337,6 +338,37 @@ describe("the way back to the first part of stage 2 (33cc8d2e17): it reads a fin
     // What the draft alone holds, which entries' lines were refused, is stored nowhere.
     expect(JSON.stringify([endGame, notebook])).not.toContain("would_change_refused");
     expect([EndGameSchema.parse(JSON.parse(JSON.stringify(endGame))), NotebookSchema.parse(JSON.parse(JSON.stringify(notebook)))]).toEqual([endGame, notebook]);
+  });
+});
+
+/**
+ * Stage 2, Task 33b: a dig's finds come into the notes item by item. The first part of stage 2 reads such notes whole (their form is its own, above).
+ * Stage 1 reads none that hold a page's example, a refused objection or anything left over, as the release guide's stop point says: its next dig there goes
+ * on from the newest notes it does read, the first ones of a debate it wrote itself, and takes in the paths' words from the tree.
+ */
+describe("the way back from notes a dig's finds came into", () => {
+  const STAGE_ONE_MEMBERS = ["attack", "kind", "node_ids", "page", "path", "path_id", "reason", "ref", "status", "text"];
+  const entry = { page: null, node_ids: [], attack: null, reason: null };
+  const ofStageOne = NotebookSchema.parse({ v: 1, rests_on: [], written: null, entries: [{ ...entry, ref: "N1", kind: "SETTLED", status: "SETTLED", path_id: "b1", path: "The formula", text: "Butter: 180 g" },
+    { ...entry, ref: "N2", kind: "SETTLED", status: "SETTLED", path_id: "b2", path: "The schedule", text: "Butter: 200 g" }] });
+  const unknownToStageOne = (notebook: Notebook) => [...new Set(notebook.entries.flatMap((one) => [...Object.keys(one).filter((key) => !STAGE_ONE_MEMBERS.includes(key)), ...(one.kind === "CONFLICT" ? ["CONFLICT"] : [])]))].sort();
+  const dig = { pathId: "b1", path: "The formula", settled: ["It holds."], stillOpen: null, nodeIds: ["d-1"] };
+  const settles = { items: [{ item: "Butter: 190 g", rests_on: [], disputed: false, other: null }], not_taken: [], nothing_settled: null };
+  const page = { pageId: "page-1", rank: 1, title: "A recipe", site: "bakery.example", date: null, readDepth: "whole" as const };
+
+  it("with the dig's items, a disagreement and an example the first part of stage 2 reads them whole; stage 1 does not", () => {
+    const notes = notebookAfterDig(ofStageOne, { ...dig, settles, packs: [{ dig: "77777777-7777-4777-8777-777777777777", links: new Map(), cited: new Set(),
+      pack: { pathRef: "b1", pages: [page], extracts: [{ label: "S1-1", pageId: "page-1", quote: "Mix, rest, bake.", example: true }] } }] });
+    expect(NotebookSchema.parse(JSON.parse(JSON.stringify(notes)))).toEqual(notes);
+    expect(unknownToStageOne(notes)).toEqual(["CONFLICT", "about", "extract", "leftover"]);
+    // The notes before it are untouched, and stage 1's own.
+    expect(unknownToStageOne(ofStageOne)).toEqual([]);
+  });
+
+  it("where the dig brought nothing of these, stage 1 reads them as ever", () => {
+    const agreeing = { ...ofStageOne, entries: ofStageOne.entries.slice(0, 1) };
+    for (const now of [settles, null]) expect(unknownToStageOne(notebookAfterDig(agreeing, { ...dig, settles: now }))).toEqual([]);
+    expect(unknownToStageOne(notebookAfterDig(ofStageOne, dig))).toEqual([]);
   });
 });
 

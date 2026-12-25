@@ -49,7 +49,8 @@ export const END_GAME_EARLIER_ANSWER_UNREAD = "END_GAME_EARLIER_ANSWER_UNREAD" a
 
 /**
  * What the digs found on one first-level path, from what is stored: its newest FINISHED rewrite or climb, whichever dig wrote it, a failed one passed over.
- *  - `runId`: that dig; `settles`: what the text settles, item by item, null when it says it in no items; `settled`: "What this dig settled";
+ *  - `runId`: that dig; `settles`: what the text settles, item by item, null when it says it in no items; `settled`: "What this dig settled",
+ *    or, of a text with neither, the path's own line;
  *  - `packs`: the pages the path's digs read, each under the dig that read it; `dug`: the notebook's entry that dig was started from.
  * Of a path a dig added only `packs` is read: it has no items of its own, and its words come in as ever.
  */

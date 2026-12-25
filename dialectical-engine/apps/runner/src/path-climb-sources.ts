@@ -1,14 +1,16 @@
 import { PathSettlesSchema, StoryFateSchema } from "@debateai/contract";
 import {
   MAIN_ANSWER_UPDATE_CARRIER, PATH_RESULT_CARRIERS, PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository,
-  PostgresPathResultsRepository, PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun,
+  PostgresPathResultsRepository, PostgresPublicDebateRunnerRepository, PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun,
   encryptAttestedContentForRun, endGamePartOf, notebookPartOf, withRunContentLease, type CryptoEnvelope, type PathLineEntry, type Pool, type WebSealed
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import { pageLinkReaderOf } from "./end-game.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { postgresInvestigationCloseSources } from "./investigation-close-sources.js";
+import { examplePageIdsOf } from "./notebook.js";
 import type { PathTextAfter } from "./path-change.js";
+import { pathDigFindsOf } from "./path-dig-finds.js";
 import { ownPageLineOf, ownPageRowsOf } from "./own-page-rows.js";
 import type { AddedPath, MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
 import { childStatementOf } from "./path-rewrite-material.js";
@@ -182,6 +184,40 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
       notebook: await seal(pool, rootRunId, PATH_RESULT_CARRIERS.part, notebookPartOf(updateId), parts.notebook, "MAIN_ANSWER_ENCRYPTION_REQUIRED") }),
     pagesOf: async (rootRunId) => Object.freeze({ packs: await readDebateWebPacks({ pool, runId: rootRunId, abandon: endsThisCopy }),
       pageLinkOf: pageLinkReaderOf(pool, rootRunId) }),
+    digFindsOf: async (rootRunId, debate) => {
+      const contributions = new PostgresPublicDebateRunnerRepository(pool);
+      const line = await ownPageLineOf(pool, rootRunId, (await tree.readLine(rootRunId)) ?? [], log);
+      const rewrites = (await digModel.readPathRewrites(rootRunId))?.paths ?? [];
+      return pathDigFindsOf(debate, {
+        isPrivate: async (digRunId) => await contributions.readContribution(digRunId) === null,
+        newestOn: async (positionRef) => newestEntryOf(line, positionRef),
+        contentOf: async (entry) => {
+          const climbed = entry.source === "PATH_UPDATE";
+          const content = climbed ? entry.content : rewrites.find((one) => one.rewrite_id === entry.entry_id)?.content ?? null;
+          return withRunContentLease(pool, [entry.run_id], () => decryptContentForRun<unknown>(pool, entry.run_id, climbed ? PATH_UPDATE_CARRIER : PATH_REWRITE_CARRIER,
+            entry.entry_id!, content as CryptoEnvelope | null, null)).catch((error: unknown) => {
+            // An older dig that was erased: what it settled is gone, and the notebook keeps what it has.
+            if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return null;
+            throw error;
+          });
+        },
+        dugOf: async (digRunId) => {
+          const dug = (await sources.digOf(digRunId).catch((error: unknown) => {
+            // An older dig that no longer reads names no entry: the point it was started from then stays listed.
+            if (error instanceof TypedDomainError && error.code === "PATH_REWRITE_SOURCE_UNREAD") return null;
+            throw error;
+          }))?.endGame?.dug ?? null;
+          return dug === null ? null : Object.freeze({ path_id: dug.path_id, text: dug.text });
+        },
+        packsOf: async (digRunId) => {
+          const packs = await readDebateWebPacks({ pool, runId: digRunId, abandon: endsThisCopy });
+          const linkOf = pageLinkReaderOf(pool, digRunId);
+          return Promise.all((packs === null ? [] : await startPaths.readStartPathIds(digRunId) ?? []).flatMap((pathId) => packs!.packOf(pathId) ?? [])
+            .map(async (pack) => Object.freeze({ pack, links: new Map(await Promise.all(examplePageIdsOf([{ pathId: pack.pathRef }], packs)
+              .map(async (pageId) => [pageId, await linkOf(pageId)] as const))) })));
+        }
+      });
+    },
     openMainAnswer: async (rootRunId, row) => {
       const opened = await withRunContentLease(pool, [rootRunId], () => decryptContentForRun<unknown>(pool, rootRunId, MAIN_ANSWER_UPDATE_CARRIER,
         row.update_id, row.content, null));

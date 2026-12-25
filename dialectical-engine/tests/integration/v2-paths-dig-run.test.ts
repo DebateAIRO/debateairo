@@ -50,6 +50,7 @@ vi.mock("../../apps/runner/src/public-dig-wish.js", async (importOriginal) => {
 import { endGameText } from "@debateai/story";
 import { pointsOf, postgresPathRewriteSources } from "../../apps/runner/src/path-rewrite-sources.js";
 import { advanceTree } from "../../apps/runner/src/path-climb.js";
+import { postgresTreeUpdatePorts } from "../../apps/runner/src/path-climb-sources.js";
 import { copyDigFacts } from "../../apps/runner/src/held-copy-dig.js";
 import { giveBackEmptyDig, postgresEmptyDigPorts, sweepEmptyDigs, type EmptyDigPorts } from "../../apps/runner/src/empty-dig.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
@@ -765,11 +766,16 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect(await failedIn(again.debate.runId)).toEqual([]);
   }, 3_600_000);
 
-  it("a private dig of a path: the path settles what its new words say, what that dig left open is in the notebook; notebooks that are gone give way to the owner's older one", async () => {
+  it("a private dig of a path whose new text says nothing in items: the path keeps its items, its new words and what that dig left open are in the notebook; notebooks that are gone give way to the owner's older one", async () => {
     const parentId = (await parentOf("v2-dig-again-private-parent")).debate.runId;
     const book = (await results().readNotebook(parentId, "first"))!;
-    const leavingOpen = (request: GateRequest, chat: string): GateOverride | null => request.kind !== "PATH_REWRITE_WRITER" ? null
-      : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_REWRITE_WRITER", chat, "en")) as object, still_open: OPEN }) };
+    let newWords = "";
+    const leavingOpen = (request: GateRequest, chat: string): GateOverride | null => {
+      if (request.kind !== "PATH_REWRITE_WRITER") return null;
+      const usual = JSON.parse(laterStepContent("PATH_REWRITE_WRITER", chat, "en")) as { line: string };
+      newWords = usual.line;
+      return { content: JSON.stringify({ ...usual, still_open: OPEN }) };
+    };
     const dig = await runOnFive("v2-dig-again-private", { plan: "plus", count: 2, set: digSet, dig: { parentRunId: parentId, positionRef: "b2" },
       before: (request, chat) => answerAs("After the private dig")(request) ?? leavingOpen(request, chat) });
     expect(await keysOf(dig.debate.runId)).toEqual(UPDATE_KEYS);
@@ -781,14 +787,13 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect(content).toMatchObject({ position_ref: "b2", trigger: "PATH_REWRITE" });
     expect(content).not.toHaveProperty("dig_result");
     expect(content.segments).toEqual([...endGamePlainTexts(endGame)]);
-    // Only the dug path's settled lines gave way; every other entry is the first notebook's own.
-    const kept = book.entries.filter((entry) => !(entry.path_id === "b2" && entry.kind === "SETTLED"));
-    expect(bookAgain.entries.slice(0, kept.length)).toEqual(kept);
-    const added = bookAgain.entries.slice(kept.length);
+    // Nothing gave way (Ruling 95): every entry is the first notebook's own, and what the dig brought stands after them.
+    expect(bookAgain.entries.slice(0, book.entries.length)).toEqual(book.entries);
+    const added = bookAgain.entries.slice(book.entries.length);
     expect(added.every((entry) => entry.path_id === "b2")).toBe(true);
     expect(added.filter((entry) => entry.kind === "GAP")).toMatchObject([{ status: "OPEN", text: OPEN.text }]);
-    expect(added.filter((entry) => entry.kind === "SETTLED").length).toBeGreaterThan(0);
-    expect(added.map((entry) => entry.text)).not.toEqual(expect.arrayContaining([...SETTLED]));
+    expect(newWords).not.toBe("");
+    expect(added.filter((entry) => entry.kind !== "GAP" && entry.kind !== "ATTACK")).toMatchObject([{ kind: "SETTLED", status: "SETTLED", text: newWords }]);
     const served = await servedAnswer(parentId);
     expect(served.end_game).toEqual(endGame);
     expect(served.main_answer?.current?.segments.map((segment) => segment.text)).toEqual([...endGamePlainTexts(endGame)]);
@@ -804,6 +809,48 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect(logged).toEqual([`END_GAME_NOTEBOOK_PASSED_OVER ${version!.update_id}`]);
     await gone("notebook:first");
     await expect(basis()).rejects.toMatchObject({ code: "END_GAME_NOTEBOOK_UNREAD" });
+  }, 2_400_000);
+
+  it("a marked dig of a path follows it item by item: its new amounts take the old ones' place, the point it was started from goes, another amount than its neighbours' is a disagreement, and its page's example reaches the writer; nothing of it once it is a visitor's", async () => {
+    const parentId = (await parentOf("v2-dig-items-parent")).debate.runId;
+    const book = (await results().readNotebook(parentId, "first"))!;
+    const dugFrom = book.entries.find((entry) => entry.path_id === "b2" && entry.kind === "ATTACK");
+    expect(dugFrom, "an objection to dig").toBeDefined();
+    const inItems = (request: GateRequest, chat: string): GateOverride | null => {
+      if (request.kind !== "PATH_REWRITE_WRITER") return null;
+      const usual = JSON.parse(laterStepContent("PATH_REWRITE_WRITER", chat, "en")) as { items: { item: string }[]; not_taken: { point: string }[] };
+      // A point of the dig that the same reply does not say it left aside.
+      const digPaths = JSON.parse(materialOf(request).fields.find((field) => field.name === "dig_paths")!.content) as { points: { ref: string }[] }[];
+      const ref = digPaths.flatMap((path) => path.points.map((point) => point.ref)).find((one) => !usual.not_taken.some((left) => left.point === one))!;
+      return { content: JSON.stringify({ ...usual, items: usual.items.map((one) => (one.item.startsWith("Quay") ? { ...one, item: "Quay: 45 metres", rests_on: [ref] } : one)), settled: "Forty-five metres are enough." }) };
+    };
+    const dig = await runOnFive("v2-dig-items", { plan: "plus", count: 2, set: digSet, dig: { parentRunId: parentId, positionRef: "b2" }, web: "PLUS", pageText: longPage, purposeLines: runs.RESULT_LINES,
+      askContract: { ...MARKED, dig_end_game: { version: "first", ref: dugFrom!.ref } }, before: (request, chat) => answerAs("After the marked dig")(request) ?? inItems(request, chat) });
+    const digId = dig.debate.runId;
+    expect((await new PostgresDigModelRunnerRepository(database.pool).readPathRewrites(parentId))!.paths.map((row) => [row.state, row.failure_code])).toEqual([["READY", null]]);
+    // The same two calls as ever.
+    expect(await keysOf(digId)).toEqual(UPDATE_KEYS);
+    const version = (await versionsOf(parentId)).find((row) => row.trigger_run_id.toLowerCase() === digId.toLowerCase())!;
+    const after = (await results().readNotebook(parentId, version.update_id))!;
+    expect(after.entries.filter((entry) => entry.path_id === "b2" && entry.kind === "SETTLED").map((entry) => entry.text)).toEqual(["Quay: 45 metres", "Lanes: 3"]);
+    expect(after.entries.some((entry) => entry.ref === dugFrom!.ref)).toBe(false);
+    expect(after.entries.filter((entry) => entry.kind === "CONFLICT").map((entry) => entry.about!.map((ref) => after.entries.find((one) => one.ref === ref)!.text).sort())).toEqual([["Quay: 40 metres", "Quay: 45 metres"], ["Quay: 40 metres", "Quay: 45 metres"]]);
+    const examples = after.entries.filter((entry) => entry.kind === "EXAMPLE");
+    expect(examples.length).toBeGreaterThan(0);
+    expect(examples.every((entry) => entry.extract?.dig === digId && entry.path_id === "b2" && entry.status === "FOUND")).toBe(true);
+    const [write] = wroteOn(dig);
+    expect(fieldOf(write!, "pages")).toContain("in step 7 the crew marks 16 metres of the quay");
+    // What is read of the tree, and what is read once the page's own tables say that the dig is a visitor's.
+    const finds = async () => {
+      const ports = postgresTreeUpdatePorts(database.pool);
+      return ports.digFindsOf!(parentId, (await ports.answerInputOf(parentId, null))!.input);
+    };
+    const own = await finds();
+    expect([...own.keys()]).toEqual(["b2"]);
+    expect(own.get("b2")).toMatchObject({ runId: digId, settled: "Forty-five metres are enough.", dug: { path_id: "b2", text: dugFrom!.text } });
+    expect(own.get("b2")!.packs.length).toBeGreaterThan(0);
+    await visitorsDig(parentId, digId);
+    expect((await finds()).size).toBe(0);
   }, 2_400_000);
 
   it("a notebook too large for one writing: the ordinary update, one writing and one check, and the person gets its text without a structure", async () => {

@@ -28,7 +28,7 @@ import type { OwedSuggestions } from "./dig-suggestions-step.js";
 import { replayingGateway, waiveOlderUpdate, type ReplayBook } from "./run-replay.js";
 import { checkedStepSeatsOf } from "./final-step-backups.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, thrownMainAnswerCode, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
-import { MAIN_ANSWER_INPUT_EMPTY, dugPathOf, endGameSegmentsOf, writeEndGameAfterDig, type DugPath } from "./end-game-after-dig.js";
+import { MAIN_ANSWER_INPUT_EMPTY, dugPathOf, endGameSegmentsOf, writeEndGameAfterDig, type DugPath, type PathDigFinds } from "./end-game-after-dig.js";
 import type { DebateWebPacks } from "./web-packs.js";
 
 /**
@@ -171,6 +171,8 @@ export type TreeUpdatePorts = Readonly<{
   sealEndGameParts?: (rootRunId: string, updateId: AnswerVersionKey, parts: Readonly<{ endGame: EndGame; notebook: Notebook }>) => Promise<EndGameParts>;
   /** The first debate's own pages, whose words the notebook's examples are read in, and each page's address. Absent: none is read. */
   pagesOf?: (rootRunId: string) => Promise<Readonly<{ packs: DebateWebPacks | null; pageLinkOf: (pageId: string) => Promise<string | null> }>>;
+  /** What the tree's digs found, path by path, for the notebook of the answer written again. Absent (a public page's lane, a held copy): it is not read. */
+  digFindsOf?: (rootRunId: string, tree: InvestigationCloseInput["input"]) => Promise<ReadonlyMap<string, PathDigFinds>>;
   /**
    * The rows of a debate's line that the words are read from, when not all of it: on the author's own page, those of ./own-page-rows.ts. The row
    * that is written still names the newest of the whole line, as the database asks. Absent: the whole line.
@@ -1144,8 +1146,9 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     // ORDINARY goes on below, as for a debate without one.
     if (read.endGame !== null && ports.sealEndGameParts !== undefined && told !== null) {
       const pages = await ports.pagesOf?.(root) ?? { packs: null, pageLinkOf: async () => null };
+      const digs = await ports.digFindsOf?.(root, read.input);
       const again = await writeEndGameAfterDig({ runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), free: update.free,
-        input: read.input, basis: read.endGame, positionRef: told.ref, thisDig: { addsPath, dug }, ...pages, writer, checker,
+        input: read.input, basis: read.endGame, positionRef: told.ref, thisDig: { addsPath, dug }, ...(digs === undefined ? {} : { digs }), ...pages, writer, checker,
         writerBackups: { candidates: seats.backupCandidates, makers: seats.backupMakers, ...(oneCompany.backupSameCompany === true ? { sameCompany: true as const } : {}) },
         checkerBackups: oneCompany.checkerBackups ?? { candidates: seats.backupCandidates, makers: seats.backupMakers },
         tokenCount: settings.tokenCount, book, send, log: (event, detail) => log(event, { runId, ...detail }) });
