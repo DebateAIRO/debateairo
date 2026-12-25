@@ -4220,6 +4220,14 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(() => appliedForwardSteps({ forwardChain: [...chain.slice(0, at), arrived, ...chain.slice(at)] }, run)).toThrow('MIGRATION_FORWARD_CHAIN_ORDER');
   });
 
+  // Stage 2, Task 35a: half of a thorough debate's extra rounds are held for what is left open. Until something argues it, they are only taken away.
+  it('stops a commit that holds rounds back and argues nothing in their place, and says why the price of such a debate lags', () => {
+    expect(flat(stopPoint('k'))).toContain('*The rounds a thorough debate holds back go up only together with what uses them.* A thorough debate that writes an answer holds back half of its extra rounds, for the points it leaves open. A commit that holds them back (`held_rounds` in `apps/runner/src/result-debate.ts`) and does not argue those points: do not upload it, ask.');
+    expect(read('apps/runner/src/result-debate.ts')).toContain('HELD_ROUNDS_ASK_CONTRACT_MEMBER = "held_rounds"');
+    const seen = flat(policy.slice(policy.indexOf('\n### What people see after the switch\n'), policy.indexOf('\n### What the team can meet: the codes\n')));
+    expect(seen).toContain('**What Start shows for a thorough debate that writes an answer** can be a little too high for a while, never too low: once five such debates have finished, the figure comes from finished debates, and the older ones among them argued every extra round.');
+  });
+
   it('names every point to finish before that yes, (a) to (k), each true to the code', () => {
     expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k']);
     const points: Record<string, readonly string[]> = {

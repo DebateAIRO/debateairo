@@ -5419,6 +5419,9 @@ The points, each to be done first but for the exceptions above:
   - *The button "Dig into this" beside an open point waits for the rule that every dig on a public debate is checked.*
     Today some digs in which the person typed nothing and no page was read go onto the public page without that check. A
     commit that shows the button without the rule: do not upload it, ask.
+  - *The rounds a thorough debate holds back go up only together with what uses them.* A thorough debate that writes an
+    answer holds back half of its extra rounds, for the points it leaves open. A commit that holds them back
+    (`held_rounds` in `apps/runner/src/result-debate.ts`) and does not argue those points: do not upload it, ask.
 
   This is the FIRST PART of stage 2, and the owner's yes for the upload says so. What this first part does not do yet:
   - a point that nobody answered is not argued before the answer is written. The page lists it as not checked;
@@ -5455,6 +5458,9 @@ the release before can no longer come back (SB15): that release does not know it
 - **When the AIs of one company are all that can be reached,** the page says so before Start, and the finished debate
   says that no AI from another company checked it. A result is still tested: by that company's own AIs, its other
   models first, then the one that wrote it, asked afresh.
+- **What Start shows for a thorough debate that writes an answer** can be a little too high for a while, never too low:
+  once five such debates have finished, the figure comes from finished debates, and the older ones among them argued every
+  extra round.
 - **A page that was open before the switch** does not know the new answers. It cannot read a debate that has one, and
   keeps what it last showed until the page is loaded again. It says so itself: "The site was updated. Please reload the
   page." Nothing is lost.
