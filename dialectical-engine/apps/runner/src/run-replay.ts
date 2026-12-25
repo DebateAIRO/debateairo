@@ -80,6 +80,11 @@ export interface RecordedAttempt {
    * text itself or a stored reply's name); null when it cannot be read.
    */
   readonly copiedReply?: string | null;
+  /**
+   * A grouped grading call's attempt only (`PANEL:path:…`): the points its prompt showed, each as it was worded (`gradedStatementsOf`), what
+   * tells which points the call graded: its name says only the path and the round.
+   */
+  readonly gradedStatements?: readonly string[];
 }
 
 /**
@@ -357,6 +362,9 @@ export type TakenReplay = Replay & Readonly<{ stood: boolean; step: string | nul
 /** A request as the book compares it: its site, its member, its prompt's fingerprint and the release it is asked under. */
 export type ReplayRequest = Readonly<{ callSiteKey: string; providerRef: string; fingerprint: string; contractHash?: string }>;
 
+/** The point a call is about: the reply that gave it (its artifact) and, for its graders, its words. */
+export type PointAsked = Readonly<{ reply: string; statement?: string }>;
+
 export interface ReplayBook {
   /** The recorded calls not replayed yet. */
   readonly pending: number;
@@ -400,6 +408,21 @@ export interface ReplayBook {
    * contract the answered call was asked under, null where it is not known (`RecordedAttempt.contractId`), and the seal, null when none.
    */
   answeredBy(matches: (callSiteKey: string, contractId: string | null, contractHash: string | null) => boolean): readonly string[];
+  /**
+   * The AIs whose recorded answer at `place` (`placeOf`) is still to be handed back, each once, the newest answer first. With `about`: only
+   * answers given after the point they are about was written, since an older one was about other words; and, at a point's panel, the AIs that
+   * graded those words in a grouped call.
+   */
+  answeredAt(place: string, about?: PointAsked): readonly string[];
+  /**
+   * What is asked at `place` from now on is about the point the reply `reply` gave. A recorded answer there that is older than that point
+   * was given to other words: it is handed back for the same bytes alone, never as another release's answer that stands.
+   */
+  asksAbout(place: string, reply: string): void;
+  /** Whether an earlier copy saved the point that the reply `reply` gave: it was graded to the end, and what follows it was asked of it so. */
+  savedBefore(reply: string): boolean;
+  /** Whether an earlier copy was charged for a call of the AI at `place` that never got an answer. */
+  triedInVain(place: string, providerRef: string): boolean;
   /** Nothing is replayed any more and the recorded content is dropped (the run's content lease is over). */
   close(): void;
   /** V4 start step, Task 57f: how many calls earlier copies paid for are not settled yet (neither replayed nor taken over by the site). */
@@ -539,6 +562,14 @@ export function createReplayBook(input: Readonly<{
   heldAttemptIds?: readonly string[];
 }>): ReplayBook {
   const pending = [...input.calls];
+  /** When each recorded call was answered, by its place in the record; and the call each recorded reply belongs to. */
+  const answeredWhen = new Map<RecordedCall, number>(input.calls.map((call, at) => [call, at]));
+  const replyWhen = new Map<string, number>(input.calls.flatMap((call, at) => [...call.attempts, ...(call.copy === undefined ? [] : [call.copy])]
+    .flatMap((attempt) => attempt.rawArtifactRef === null ? [] : [[attempt.rawArtifactRef.toLowerCase(), at] as const])));
+  /** A reply this copy bought is newer than everything on record. */
+  const whenOf = (reply: string): number => replyWhen.get(reply.toLowerCase()) ?? Number.POSITIVE_INFINITY;
+  /** From when on a recorded answer at a place may stand (`asksAbout`). */
+  const standsAfter = new Map<string, number>();
   const credits = [...(input.credits ?? [])];
   /** This copy's lost sends not sent again yet (oldest first), and every attempt already taken or known. */
   const lost: LostSend[] = [...(input.lostSends ?? [])];
@@ -663,6 +694,7 @@ export function createReplayBook(input: Readonly<{
       if (!countsFor(call, request)) continue;
       const hash = hashOf(call);
       if (hash === undefined || hash === request.contractHash) continue;
+      if (answeredWhen.get(call)! <= (standsAfter.get(placeOf(request.callSiteKey, request.providerRef)) ?? -1)) continue;
       const original = originalFingerprintOf(call);
       const replay = original === null ? null : replayOf(call, original);
       if (replay !== null) return { index, replay, stood: true };
@@ -800,6 +832,20 @@ export function createReplayBook(input: Readonly<{
     answeredBy(matches) {
       return Object.freeze([...new Set(pending.filter((call) => matches(call.callSiteKey, call.attempts.at(-1)?.contractId ?? null, hashOf(call) ?? null))
         .map((call) => call.actorRef))]);
+    },
+    answeredAt(place, about) {
+      const since = about === undefined ? -1 : whenOf(about.reply);
+      const statement = place.startsWith("PANEL:") ? about?.statement : undefined;
+      return Object.freeze([...new Set(pending.filter((call) => !call.callSiteKey.startsWith(STRUCTURE_REPAIR_KEY_PREFIX)
+        && answeredWhen.get(call)! > since && (placeOf(call.callSiteKey, call.actorRef) === place
+          || statement !== undefined && call.callSiteKey.startsWith("PANEL:path:")
+            && call.attempts.some((attempt) => attempt.gradedStatements?.includes(statement) === true)))
+        .reverse().map((call) => call.actorRef))]);
+    },
+    asksAbout(place, reply) { standsAfter.set(place, whenOf(reply)); },
+    savedBefore(reply) { return input.earlierNodes.some(({ provenanceRef }) => provenanceRef?.toLowerCase() === reply.toLowerCase()); },
+    triedInVain(place, providerRef) {
+      return credits.some((credit) => !credit.answered && credit.actorRef === providerRef && placeOf(credit.callSiteKey, credit.actorRef) === place);
     },
     close() {
       if (stood > 0 && input.runId !== undefined) {
@@ -1094,6 +1140,21 @@ export function contractIdOf(promptText: string | null): string | null {
   }
 }
 
+/** The points a grouped grading call's recorded prompt showed (its `nodes` field), as they were worded; none when it cannot be read. */
+export function gradedStatementsOf(promptText: string | null): readonly string[] {
+  if (promptText === null) return Object.freeze([]);
+  try {
+    const nodes = readPromptFrame({ messages: JSON.parse(promptText) as PromptPacket["messages"] }).fields.find((field) => field.name === "nodes")?.content;
+    const shown: unknown = nodes === undefined ? [] : JSON.parse(nodes);
+    return Object.freeze(Array.isArray(shown) ? shown.flatMap((node: unknown) => {
+      const statement = (node as { statement?: unknown } | null)?.statement;
+      return typeof statement === "string" ? [statement] : [];
+    }) : []);
+  } catch {
+    return Object.freeze([]);
+  }
+}
+
 /**
  * The book for one claimed work item, read inside the run's content lease (prompts and replies are debate content):
  * every model call the run's earlier copies recorded for it, and every node they saved. Empty on a first claim. Given
@@ -1228,6 +1289,15 @@ export async function runHasRecordedAiCall(pool: Pick<Pool, "query">, runId: str
   return row?.called === true;
 }
 
+/** The ledger row of each AI's newest answer in the run, under whatever step it was given. An AI that never answered has none. */
+export async function lastAnswerRowsOf(pool: Pick<Pool, "query">, runId: string): Promise<ReadonlyMap<string, string>> {
+  const rows = await pool.query<{ actor_ref: string; ledger_entry_id: string }>(
+    `SELECT DISTINCT ON (actor_ref) actor_ref, ledger_entry_id::text FROM ledger.ledger_entry
+      WHERE run_id = $1 AND action_kind = 'MODEL_CALL' AND outcome = 'OK'
+      ORDER BY actor_ref, sequence DESC`, [runId]);
+  return new Map(rows.rows.map((row) => [row.actor_ref, row.ledger_entry_id] as const));
+}
+
 export async function readReplayBook(pool: Pool, runId: string, workItemId: string | readonly string[]): Promise<ReplayBook> {
   const subjects = typeof workItemId === "string" ? [workItemId] : [...workItemId];
   // A call of this copy that fails after its send leaves a lost send the next ask of the same prompt sends again.
@@ -1319,6 +1389,8 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
           modelVersion: row.model_version, thinkingTokens: row.thinking_tokens,
           attempt: row.reply_attempt === null || !/^[0-9]{1,3}$/u.test(row.reply_attempt) ? null : Number(row.reply_attempt)
         }),
+        ...(row.call_site_key.startsWith("PANEL:path:")
+          ? { gradedStatements: gradedStatementsOf(typeof prompt?.promptText === "string" ? prompt.promptText : null) } : {}),
         ...copy
       });
     });

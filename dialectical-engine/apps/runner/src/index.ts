@@ -370,7 +370,7 @@ import { resultDebateOfRun, resultLegMark } from "./result-debate.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
-  callWaiverAlarm, EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveOpenAt, waiveRedoneCalls,
+  callWaiverAlarm, EMPTY_REPLAY_BOOK, lastAnswerRowsOf, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveOpenAt, waiveRedoneCalls,
   waiveTurnCalls,
   type ReplayBook
 } from "./run-replay.js";
@@ -434,6 +434,7 @@ import {
   type RunSitOutBook,
   type RunSitOutView
 } from "./run-sit-out.js";
+import { createRecordedPlaces, gradersInPlace, passingOn, passingOver, PlacePassedOver, placeAsked, refusedUnsent, type RecordedPlaces } from "./recorded-places.js";
 
 // Model scorecard A15/A16: the seat book and the seat caller live in their own module.
 export * from "./run-seats.js";
@@ -6427,7 +6428,8 @@ export class WalkingSkeletonRunner {
         failureScope: input.failureScope,
         policy,
         hold: laterParent === null ? hold : laterParentHold(hold, laterParent),
-        attempt: input.attempt,
+        // Refused unsent, for its AI is away or sits out: no failure of the site, which goes to the next AI (`PlacePassedOver`).
+        attempt: (maxAttempts) => passingOver(places, siteKey, () => input.attempt(maxAttempts)),
         ...(input.haltsOnContentRefusal === true ? { haltsOnContentRefusal: true } : {}),
         // An error of ours in this AI's turn: the turn is skipped as an AI that could not answer, the team alarmed once, and
         // the skip kept for the step's end (`ownErrorSkips`).
@@ -6859,7 +6861,15 @@ export class WalkingSkeletonRunner {
       });
       return Object.freeze({ ...maker, provider, judge: new Judge(provider) });
     };
-    const configuredByProviderRef = new Map(this.#configuredMakers.map((maker) => [maker.providerRef, replayedMaker(guardedMaker(maker))] as const));
+    /**
+     * Whether a place stays with the AI whose answer is on record there (./recorded-places.ts): on a debate argued as paths that an earlier
+     * copy got an answer for. A debate without paths, and one under a scorecard's assignment, keep the rule they had: their seats are those
+     * of the AIs that are present now, and an AI that sits out is refused before its record is read.
+     */
+    const placesStay = shapeV2 !== null && roleAssignment === null && replayBook.pending > 0;
+    // Where places stay, the record is laid over the sit-out book below (`sitOutMaker`), so an AI that sits out still hands back what it answered.
+    const configuredByProviderRef = new Map(this.#configuredMakers.map((maker) =>
+      [maker.providerRef, placesStay ? guardedMaker(maker) : replayedMaker(guardedMaker(maker))] as const));
     const absentAtClaim: AbsentAtPickup[] = [...panelLook.absent];
     const configuredMakers: Array<{
       readonly judge: Judge;
@@ -6902,8 +6912,20 @@ export class WalkingSkeletonRunner {
         }
       }
     });
-    const sitOutMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {
-      const sittingOut = sitOut === null ? maker.provider : sitOut.gateway(maker.providerRef, maker.provider);
+    /** The debate's places by its record (`placesStay`); null on every other run, whose seats are worked out as before. */
+    const places: RecordedPlaces | null = !placesStay ? null : createRecordedPlaces({
+      book: replayBook,
+      lastAnswerRows: await lastAnswerRowsOf(this.pool, run.runId),
+      away: panelLook.absent.map(({ member }) => Object.freeze({ providerRef: member.provider_ref, maker: member.maker })),
+      overRecord: ({ providerRef }, refuses) => observedFailures(throughCallLane(providerRef,
+        replayingGateway(replayBook, refuses, () => keepAlive.assertMayCall(), structureReplay, waiveCalls, waiveMadeAgain)))
+    });
+    /** Whether nothing new may be asked of the AI: it sits out the rest of this copy, or it is away and only its record is read. */
+    const cannotAsk = (providerRef: string): boolean => places?.recordOnly(providerRef) === true || sitOut?.sitsOut(providerRef) === true;
+    const sitOutMaker = <T extends ConfiguredSeatMaker>(maker: T, underRecord = places !== null): T => {
+      const satOut = sitOut === null ? maker.provider : sitOut.gateway(maker.providerRef, maker.provider);
+      const sittingOut = !underRecord || places === null ? satOut
+        : replayedMaker(Object.freeze({ ...maker, provider: passingOn(places, maker.providerRef, () => cannotAsk(maker.providerRef), satOut) })).provider;
       const laned = throughCallLane(maker.providerRef, sittingOut);
       const inTurn = ownChecks !== null && ownPanelRefs.has(maker.providerRef) ? ownChecks.inTurn(maker.providerRef, laned) : laned;
       const provider = sitOut === null ? inTurn : observedFailures(inTurn);
@@ -6912,8 +6934,20 @@ export class WalkingSkeletonRunner {
     };
     configuredMakers.forEach((maker, index) => { configuredMakers[index] = sitOutMaker(maker); });
     /** Fix (d): a seat sits out when every member it could call does; never without the book. */
-    const seatSitsOut = (seat: RunSeat): boolean => sitOut !== null
-      && membersOf(seat).every((member) => sitOut.sitsOut(member.providerRef));
+    const seatSitsOut = (seat: RunSeat): boolean => (sitOut !== null || places !== null)
+      && membersOf(seat).every((member) => cannotAsk(member.providerRef));
+    /**
+     * Who keeps the place of a call: the seat, among `seats`, of the AI whose answer is on record there, the newest answer first, if
+     * `allowed` lets it sit there. Null: nobody does, and the place goes to a seat that can be asked, as it always did.
+     */
+    const seatOnRecord = (callSiteKey: string, seats: readonly RunSeat[], about?: Parameters<RecordedPlaces["keepers"]>[1],
+      allowed: (member: SeatMember) => boolean = () => true): RunSeat | null => {
+      for (const ref of places?.keepers(callSiteKey, about) ?? []) {
+        const seat = seats.find((one) => one.main.providerRef === ref && allowed(one.main));
+        if (seat !== undefined) return seat;
+      }
+      return null;
+    };
     /**
      * B9 (budget spec §2.9) — CHEAPER MODELS WHILE ARGUING, under the new
      * settings. Each claim-eligible maker's judge is given a gateway for this
@@ -7295,16 +7329,25 @@ export class WalkingSkeletonRunner {
      * work item gets the same order; a pin written in panel order (before the opener rotated) changes nothing.
      */
     const panelModelIds = new Map(run.discoveredPanel.map((member) => [member.provider_ref, member.model_id] as const));
+    /** The panel's members that are away and planned or read in this debate's web step: what they planned or read there stays theirs. */
+    const webReadersAway = (): readonly ConfiguredSeatMaker[] => [...places?.awayMembers.values() ?? []]
+      .filter((member) => places!.handsBackUnder(member.providerRef, ["WEB:"]));
     /**
      * A one-company debate's web members: its panel members that passed the claim's probe, in panel order (each through this debate's
      * lane and sit-out book, as `configuredMakers` holds them), with their models. Null on every other run: today's web seats.
      */
-    const webOneCompanyMembers = !oneCompany ? null : configuredMakers.map((maker) => Object.freeze({ provider: maker.provider,
+    const webOneCompanyMembers = !oneCompany ? null : run.discoveredPanel.flatMap(({ provider_ref: ref }) =>
+      [...configuredMakers, ...webReadersAway()].filter((maker) => maker.providerRef === ref)).map((maker) => Object.freeze({
+      provider: places?.leavingPlaces(maker.providerRef, maker.provider) ?? maker.provider,
       providerRef: maker.providerRef, maker: maker.maker,
       model: callSubjects?.subjectOf(maker.providerRef).model ?? panelModelIds.get(maker.providerRef) ?? maker.providerRef }));
+    // Where places stay, the members that are away have their seats too, in the panel's order, so every rotation runs as it did when they
+    // were there; none of them is given anything new (`seatSitsOut`). `configuredMakers` stays the AIs that are really present.
+    const seatMakers: readonly ConfiguredSeatMaker[] = places === null || places.awayMembers.size === 0 ? configuredMakers
+      : run.discoveredPanel.flatMap(({ provider_ref: ref }) => configuredMakers.find((maker) => maker.providerRef === ref) ?? places.awayMembers.get(ref) ?? []);
     const seatBook: RunSeatBook = assignedSeats?.book ?? buildLegacyRunSeatBook(rotationPin === null
-      ? configuredMakers
-      : pinnedPositionOrder(configuredMakers, (maker) => panelModelIds.get(maker.providerRef), rotationPin.eligibleModelIds));
+      ? seatMakers
+      : pinnedPositionOrder(seatMakers, (maker) => panelModelIds.get(maker.providerRef), rotationPin.eligibleModelIds));
     /**
      * Model scorecard A16c (R4; controller carries 8 and 15) — the progress
      * stream's side of every switch: the owner/admin record that names the
@@ -7378,14 +7421,15 @@ export class WalkingSkeletonRunner {
     const checkerOfRef = (providerRef: string, model?: string) => {
       const held = checkersHeld.get(providerRef);
       if (held !== undefined) return held;
-      const onPanel = configuredMakers.find((maker) => maker.providerRef === providerRef);
+      const onPanel = configuredMakers.find((maker) => maker.providerRef === providerRef) ?? places?.awayMembers.get(providerRef);
       const configured = this.#configuredMakers.find((maker) => maker.providerRef === providerRef);
       if (onPanel === undefined && configured === undefined) return null;
       const maker = onPanel ?? ((): ConfiguredSeatMaker => {
         const others = settings.oneCompanyOtherCheckers;
         const recordFirst = replayedMaker(Object.freeze({ ...configured!,
           provider: others?.guarded(run.runId, providerRef, leavesWhileTheDebateRuns(configured!.provider, () => keepAlive.assertMayCall())) ?? neverAsked(providerRef) }));
-        const laned = sitOutMaker(Object.freeze({ ...recordFirst, provider: outsideCallAsFailed(recordFirst.provider) }));
+        // Its record is already laid under what makes an outside call's stop its own failure.
+        const laned = sitOutMaker(Object.freeze({ ...recordFirst, provider: outsideCallAsFailed(recordFirst.provider) }), false);
         const provider = others?.inTurn(run.runId, providerRef, laned.provider) ?? laned.provider;
         return Object.freeze({ ...laned, provider,
           judge: new Judge(settings.bodyCostFallback === true ? bodyGatewayFor(laned, provider) : provider) });
@@ -7413,7 +7457,8 @@ export class WalkingSkeletonRunner {
         otherCompanies: [...otherCompaniesNow().flatMap((other) => checkerOfRef(other.providerRef, other.model) ?? []),
           ...checkersOfRefs(input.answeredHere.filter((ref) => !company.some((member) => member.providerRef === ref)))],
         ...(input.firstModel === undefined ? {} : { firstModel: input.firstModel }),
-        passedOver: (ref) => sitOut?.sitsOut(ref) === true || input.passedOver?.(ref) === true
+        // Where places stay, one that sits out still hands back the check it gave here.
+        passedOver: (ref) => (sitOut?.sitsOut(ref) === true && !(places !== null && input.answeredHere.includes(ref))) || input.passedOver?.(ref) === true
           || (ownPanelRefs.has(ref) && !input.answeredHere.includes(ref) && ownChecks?.passedOver(ref, input.writerRef) === true) });
     };
     /**
@@ -7899,7 +7944,11 @@ export class WalkingSkeletonRunner {
       const panelKeyFor = (member: SeatMember): string => `${input.callSiteKey}:${member.providerRef}`;
       // Run resilience (spec 2026-10-12, fix (d)): a member that sits out the rest of the run has no panel seat; it
       // is disclosed once, on the answer (RUN_PANEL_REVISED), not as a failed seat on every node.
-      const plannedSeats = seatBook.judge.filter((seat) => !seatSitsOut(seat)).map((seat) => {
+      // Where places stay, the graders on record for these very words keep their places, present or not, the earliest answer first.
+      const gradesAsked = Object.freeze({ reply: input.authorJudgementRef, statement: input.statement });
+      if (places !== null) replayBook.asksAbout(placeAsked(input.callSiteKey), input.authorJudgementRef);
+      const gradersOnRecord = [...places?.keepers(input.callSiteKey, gradesAsked) ?? []].reverse();
+      const plannedSeats = seatBook.judge.filter((seat) => !seatSitsOut(seat) || gradersOnRecord.includes(seat.main.providerRef)).map((seat) => {
         // A16a (controller ruling on carry 1; fix round 1): a panel site a slot
         // answered on an earlier pass is PREFERRED for that slot again, and the
         // other member stays its backup (`ledgerSeatRule`).
@@ -7924,11 +7973,21 @@ export class WalkingSkeletonRunner {
       // lists judges, and a resumed pass calls the same seats at every node. The
       // per-node count is unchanged (DR-184-v5), and on the legacy book the cap
       // never binds, so every eligible seat is called there exactly as before.
-      const calledSeats = rotatedSeatSelection(
+      const computedSeats = rotatedSeatSelection(
         plannedSeats.map((entry) => entry.planned !== null),
         panelCallCap,
         seatRotationOffset({ runId: run.runId, role: "JUDGE", callSiteKey: input.callSiteKey })
       );
+      // The seats on record, by their place in `plannedSeats`; and this node's seats, today's pick or those (`gradersInPlace`).
+      const recordedSeats = gradersOnRecord.flatMap((ref) => {
+        const at = plannedSeats.findIndex((entry) => entry.planned?.providerRef === ref);
+        return at < 0 ? [] : [at];
+      });
+      const unfinished = places === null || (panelAbsentAtClaim.length === 0 && !seatBook.judge.some(seatSitsOut)
+        && !replayBook.savedBefore(input.authorJudgementRef));
+      const inPlace = gradersInPlace({ computed: computedSeats.flatMap((called, at) => called ? [at] : []), recorded: recordedSeats,
+        anyOnRecord: recordedSeats.length > 0, unfinished, cap: panelCallCap });
+      const calledSeats = places === null ? computedSeats : computedSeats.map((_called, at) => inPlace.includes(at));
       type PlannedPanelSeat = (typeof plannedSeats)[number];
       // One called seat's panel member — the base panel's and, on a shaped run, the close-call extension's.
       const memberFor = (
@@ -7940,7 +7999,7 @@ export class WalkingSkeletonRunner {
         memberRole: planned.maker,
         actorRef: planned.providerRef,
         contractHash: judgeContractHash,
-        judge: async () => {
+        judge: async () => orStandIn(async () => {
           // Grouped panel scoring: this model's voice from its path's grouped call, or the stop that ended that call. A model the
           // grouped call did not score usably (none here) is asked below, today's single call with its own record.
           const fromPath = grouped?.get(planned.providerRef);
@@ -7977,8 +8036,27 @@ export class WalkingSkeletonRunner {
             actorRef: answered.member.providerRef,
             memberRole: answered.member.maker
           };
-        }
+        })
       });
+      /**
+       * A grader whose recorded grade could not be handed back and that cannot be asked (`refusedUnsent`): its place goes to an AI that can
+       * be, of a company neither the author's nor at this node yet, the next in this node's own turn. None left, the seat fails as before.
+       */
+      const standsIn = new Set<string>();
+      type PanelVoice = Readonly<{ judgementRef: string; assessment: JudgeAssessment; actorRef: string; memberRole: string }>;
+      const orStandIn = async (ask: () => Promise<PanelVoice>): Promise<PanelVoice> => {
+        try {
+          return await ask();
+        } catch (error) {
+          if (places === null || !refusedUnsent(error)) throw error;
+          const offset = seatRotationOffset({ runId: run.runId, role: "JUDGE", callSiteKey: input.callSiteKey });
+          const inTurn = rotateSeats(plannedSeats, offset).find((entry) => entry.planned !== null && !seatSitsOut(entry.seat)
+            && !calledMakers.includes(entry.planned.maker) && !standsIn.has(entry.planned.maker));
+          if (inTurn === undefined || inTurn.planned === null) throw error;
+          standsIn.add(inTurn.planned.maker);
+          return memberFor(inTurn.seat, inTurn.panelOptions, inTurn.planned).judge();
+        }
+      };
       // Task 11 fix round 1 (controller ruling T11-M): on a shaped run, the makers seated on this node's called seats —
       // a seat's backup never repeats one of them, nor the author's (`shapeDistinctMakerOptions`). Unused today.
       const calledMakers = plannedSeats.flatMap((entry, index) =>
@@ -8084,7 +8162,7 @@ export class WalkingSkeletonRunner {
         // Pre-flight PF-B34: every maker already CALLED at this node — the ones heard and the ones that failed — so no
         // panel key (`PANEL:<node>:<providerRef>`, `panelKeyFor`) is ever asked twice.
         const onPanelMakers = [...heard.map((entry) => entry.memberRole), ...calledMakers];
-        const extraSeats = shapeCloseCallExtraSeats({
+        const computedExtras = shapeCloseCallExtraSeats({
           seatMakers: plannedSeats.map((entry) => entry.planned?.maker ?? null),
           called: calledSeats,
           authorMaker: input.authorMaker,
@@ -8092,6 +8170,10 @@ export class WalkingSkeletonRunner {
           extra: shapeRun.shape.closeCallExtraGraders,
           offset: seatRotationOffset({ runId: run.runId, role: "JUDGE", callSiteKey: `${input.callSiteKey}:close-call` })
         });
+        // The extension keeps its places too: whoever extended this panel before, and nobody new unless it was cut short.
+        const extraSeats = gradersInPlace({ computed: computedExtras, anyOnRecord: recordedSeats.length > 0, unfinished,
+          recorded: recordedSeats.filter((at) => calledSeats[at] !== true && !onPanelMakers.includes(plannedSeats[at]!.planned!.maker)),
+          cap: shapeRun.shape.closeCallExtraGraders });
         if (extraSeats.length > 0) {
           const extension = await runJudgePanel({
             artifactProducerRef: input.authorProviderRef,
@@ -8487,7 +8569,7 @@ export class WalkingSkeletonRunner {
       // length retry and a format repair (`rootZeroRoomAttempts`, `rootZeroKeepRoomMicros`), plus, on a routed run, the
       // structure-repair call (the sum: refused-repair salvage B is root 0's own second POST after it).
       const providerPrices = settings.providerPrices ?? EMPTY_PROVIDER_PRICES;
-      const rootZeroPrices = rootZeroRoomRefs({ seats: rootSeats, membersOf, canHandOver: sitOut !== null, sitsOut: seatSitsOut })
+      const rootZeroPrices = rootZeroRoomRefs({ seats: rootSeats, membersOf, canHandOver: sitOut !== null || places !== null, sitsOut: seatSitsOut })
         .flatMap((providerRef) => { const price = providerPrices.get(providerRef); return price === undefined ? [] : [price]; });
       // LG-A (Task 14 carry): on a routed run root 0 may also send the structure-repair call, at the repair target's price.
       const repairCeiling = settings.structureRepairCeiling ?? null;
@@ -8600,9 +8682,10 @@ export class WalkingSkeletonRunner {
     /**
      * The members left to argue. Debate shape (Task 15, binding note 3): a SHARE hand-over puts one seat in two
      * positions, so a shaped run counts the distinct MAKERS of the seats that do not sit out (`shapeDistinctMakers`,
-     * what P is sized with) — a seat counted twice is still one maker. Row absent: today's count of seats.
+     * what P is sized with) — a seat counted twice is still one maker. Row absent: today's count of seats. Where places stay, a root kept
+     * by an AI that argues another path too may leave its own seat out of `rootSeats`, so every seat of the debate is counted.
      */
-    const membersLeftToArgue = (): number => shapeRun !== null ? shapeDistinctMakers(rootSeats, seatSitsOut)
+    const membersLeftToArgue = (): number => shapeRun !== null ? shapeDistinctMakers(places === null ? rootSeats : seatBook.position, seatSitsOut)
       : rootSeats.filter((_seat, rootIndex) => !rootSitsOut(rootIndex)).length;
     /**
      * Who is counted, and from how many on the arguing goes on. Every run without the one-company member: today's rule (the sit-out
@@ -8780,7 +8863,7 @@ export class WalkingSkeletonRunner {
         runId: run.runId, subjectItemId: claimed.workItemId, mapContractHash: shapeRun.mapContractHash, judgeBound: settings.judgeBound,
         longBounds: { merge: pathsShape.mapMergeBound, choose: pathsShape.mapMergeBound },
         memberOf: (aiRef) => {
-          const eligible = configuredMakers.find((maker) => maker.providerRef === aiRef);
+          const eligible = configuredMakers.find((maker) => maker.providerRef === aiRef) ?? places?.awayMembers.get(aiRef);
           if (eligible !== undefined) return eligible;
           const configured = configuredByProviderRef.get(aiRef);
           if (configured === undefined) return null;
@@ -8788,8 +8871,9 @@ export class WalkingSkeletonRunner {
           pathsMapOnly.set(aiRef, wrapped);
           return wrapped;
         },
-        sitsOut: (aiRef) => sitOut !== null && sitOut.sitsOut(aiRef),
-        satOutBy: (error) => sitOut !== null && sitOut.haltsAtOnce(error),
+        // An AI that cannot be asked is still handed its own recorded lists and questions; anything new it is asked is refused unsent.
+        sitsOut: (aiRef) => cannotAsk(aiRef) && places?.handsBackUnder(aiRef, ["START:", "MAP:"]) !== true,
+        satOutBy: (error) => (sitOut !== null && sitOut.haltsAtOnce(error)) || (places !== null && refusedUnsent(error)),
         spendStopOf: expansionPhaseStop,
         laneStopped: (error) => callHeldBack(error) || (error instanceof TypedDomainError && error.code === CALL_LANE_STOPPED),
         abandon: keepAliveStop,
@@ -8806,8 +8890,8 @@ export class WalkingSkeletonRunner {
           build: async () => {
             // The merge runs on the panel's Haiku member only (the estimate priced MAP_MERGE on the panel's gates, Task 40); with none
             // in the panel, or sitting out, the first list's code menu (no call).
-            const haikuMember = configuredMakers.find((maker) => panelModelIds.get(maker.providerRef) === START_STEP_HAIKU_MODEL
-              && !(sitOut?.sitsOut(maker.providerRef) ?? false));
+            const haikuMember = seatMakers.find((maker) => panelModelIds.get(maker.providerRef) === START_STEP_HAIKU_MODEL
+              && (!cannotAsk(maker.providerRef) || places?.handsBackUnder(maker.providerRef, ["START:", "MAP:"]) === true));
             const startCaller = pathsMapCaller();
             // Spec §2.3 (O6), as the map's own guard: once the start steps have stopped, none of theirs still waiting starts.
             callLane?.guardStarts(() => !startCaller.stopped());
@@ -8869,7 +8953,11 @@ export class WalkingSkeletonRunner {
           // Intent first, part 2: a result debate's planner and page readers (asked only for a START path step, web-step.ts).
           result: resultDebate
         }),
-        members: [...configuredByProviderRef.values()].map((maker) => ({ provider: sitOutMaker(maker).provider,
+        // An AI that is away takes part, at its own turn, with what it planned or read here before and with nothing new; one with nothing
+        // here is left out.
+        members: [...configuredByProviderRef.values()].flatMap((maker) => places?.recordOnly(maker.providerRef) !== true ? [sitOutMaker(maker)]
+          : webReadersAway().filter((away) => away.providerRef === maker.providerRef)).map((maker) => ({
+          provider: places?.leavingPlaces(maker.providerRef, maker.provider) ?? maker.provider,
           providerRef: maker.providerRef, maker: maker.maker, model: callSubjects?.subjectOf(maker.providerRef).model ?? maker.providerRef })),
         // A one-company debate's web part is planned and read by its own panel's members only (web-step.ts `webStepSeatsOf`).
         oneCompanyMembers: webOneCompanyMembers,
@@ -8967,9 +9055,11 @@ export class WalkingSkeletonRunner {
      * cannot stop early). The one thing read at that moment: a spend stop or too few members, which ended the arguing (the turns
      * left unasked are theirs); read early, it only lets the debate go on.
      */
+    // A seat whose AI was away when the run was claimed is none of them: only its record is read, so it never has a skip of ours.
+    const askedSeats = (seats: readonly RunSeat[]) => Object.freeze(seats.filter((seat) => places?.recordOnly(seat.main.providerRef) !== true).map(seatPlaceOf));
     const ownErrorSeats = Object.freeze({
-      EXPANSION: Object.freeze(seatBook.supportAttack.map(seatPlaceOf)),
-      REVIEW: Object.freeze(seatBook.reviewer.map(seatPlaceOf))
+      EXPANSION: askedSeats(seatBook.supportAttack),
+      REVIEW: askedSeats(seatBook.reviewer)
     });
     const ownErrorFirstRoundReplies = new Set(expansionPlan.filter((leg) => leg.round === 1).map((leg) => leg.childIndex));
     ownErrorCover = (step) => {
@@ -9227,6 +9317,8 @@ export class WalkingSkeletonRunner {
      * model, not company: a leg goes to another model than the one it answers where there is one (`oneCompanyWriterSeat`).
      */
     const answeredRefs: (string | undefined)[] = [];
+    /** The reply that gave each plan position its words: what its replies and its graders are about. */
+    const answeredReplies: (string | undefined)[] = [];
     /**
      * Who a path's root may be handed to must differ from the root's own seat and from a refused one: by company in a debate of several
      * companies; by member in a one-company debate, whose seats are all one company's (another of its models takes it, if any).
@@ -9297,6 +9389,43 @@ export class WalkingSkeletonRunner {
       return true;
     };
     /**
+     * A PATH'S ROOT STAYS WITH THE AI THAT WROTE IT, whether that is its own seat, a seat no root uses or one that argues another path too
+     * (which keeps its own). Where the root's own AI tried in vain here and another answered, the root was handed over, and the answer says so
+     * (`spareRoots`), as it did.
+     */
+    const keepRootOnRecord = (rootIndex: number, siteKey: string): void => {
+      const own = rootSeats[rootIndex]!;
+      const kept = seatOnRecord(siteKey, seatBook.position);
+      if (kept === null || kept === own) return;
+      const spare = rootSeats.indexOf(kept, rootCount);
+      if (spare >= rootCount) [rootSeats[rootIndex], rootSeats[spare]] = [kept, own];
+      else rootSeats[rootIndex] = kept;
+      if (!replayBook.triedInVain(placeAsked(siteKey), own.main.providerRef)) return;
+      refusedRootSeats.add(own);
+      spareRoots.add(rootIndex);
+    };
+    /** Whether nobody can write root `rootIndex` from its seat: its AI cannot be asked, and has no answer on record there. */
+    const rootNeedsAnother = (rootIndex: number): boolean => rootSitsOut(rootIndex)
+      && (places === null || seatOnRecord(rootSiteKey(rootIndex), [rootSeats[rootIndex]!]) === null);
+    /** A path's root whose AI cannot be asked goes to another company's seat, a spare first; false when none may take it. */
+    const handPathRootOver = (rootIndex: number): boolean => {
+      const to = pathsRootHandOver({ makers: rootSeats.map((seat) => handOverKeyOf(seat.main)), rootCount, rootIndex, sitsOut: rootSitsOut,
+        refusedMakers: [], takes: (index) => seatCaller.plan(rootSeats[index]!, rootSiteKey(rootIndex)) !== null });
+      if (to === null) return false;
+      if (to >= rootCount) [rootSeats[rootIndex], rootSeats[to]] = [rootSeats[to]!, rootSeats[rootIndex]!];
+      else rootSeats[rootIndex] = rootSeats[to]!;
+      return true;
+    };
+    /** After a root's AI was passed over (`PlacePassedOver`): the next one on record there, else one that can be asked; false when none is left. */
+    const reseatPassedRoot = (rootIndex: number): boolean => {
+      const kept = seatOnRecord(rootSiteKey(rootIndex), seatBook.position);
+      if (kept !== null) {
+        rootSeats[rootIndex] = kept;
+        return true;
+      }
+      return !rootSitsOut(rootIndex) || handPathRootOver(rootIndex);
+    };
+    /**
      * R22 — A RESUMED PASS KEEPS THE SPARE. Before root `rootIndex`'s first call: a spare whose member answered the root's
      * site on an earlier pass, when no member of the root's own seat did (`shapeSpareThatAnswered`, from the replay
      * book), takes the root again at once. So the refused member is never asked again, and the spare's answer is
@@ -9305,6 +9434,7 @@ export class WalkingSkeletonRunner {
     const resumeSpareHandOver = (rootIndex: number): void => {
       if (shapePlan === null || spareRoots.has(rootIndex)) return;
       const siteKey = rootSiteKey(rootIndex);
+      if (places !== null && pathsRunPaths !== null) return keepRootOnRecord(rootIndex, siteKey);
       const spare = shapeSpareThatAnswered({
         seatRefs: rootSeats.map((seat) => membersOf(seat).map((member) => member.providerRef)), rootCount, rootIndex,
         answeredBy: replayBook.answeredBy((key) => seatBaseCallSiteKey(key) === siteKey), sitsOut: rootSitsOut
@@ -9334,13 +9464,24 @@ export class WalkingSkeletonRunner {
     resumeSpareHandOver(0);
     // V4 start step, Task 53 (item wait-d1): a path is ARGUING when its root's author call starts.
     if (pathsRunPaths !== null) pathMarks.step(pathsRunPaths[0]!.pathId, "ARGUING");
-    let primaryAttempt = await openFirstPosition(rootSeats[0]!, rootLegOf(0)).catch(openRootZeroBySpare);
+    if (places !== null && pathsRunPaths !== null && rootNeedsAnother(0)) handPathRootOver(0);
+    const openRootZero = async (): ReturnType<typeof openFirstPosition> => {
+      for (;;) {
+        try {
+          return await openFirstPosition(rootSeats[0]!, rootLegOf(0)).catch(openRootZeroBySpare);
+        } catch (error) {
+          if (error instanceof PlacePassedOver && reseatPassedRoot(0)) continue;
+          throw error instanceof PlacePassedOver ? error.refusal : error;
+        }
+      }
+    };
+    let primaryAttempt = await openRootZero();
     // Fix (d): root 0 cannot be dropped — nothing would exist to answer from — so when its member sat out, the next
     // member that does not sit out opens instead (the two seats trade roots, above).
     for (let next = 1; primaryAttempt.kind === "HALTED" && rootSitsOut(0) && next < rootSeats.length; next += 1) {
       if (rootSitsOut(next)) continue;
       [rootSeats[0], rootSeats[next]] = [rootSeats[next]!, rootSeats[0]!];
-      primaryAttempt = await openFirstPosition(rootSeats[0]!, rootLegOf(0)).catch(openRootZeroBySpare);
+      primaryAttempt = await openRootZero();
     }
     const nobodyOpened = primaryAttempt.kind === "HALTED" ? companiesAway.ensureEnough("OPENING") : null;
     if (nobodyOpened !== null) await nobodyOpened;
@@ -9361,6 +9502,7 @@ export class WalkingSkeletonRunner {
     const rootAuthor = actualAuthor(FIRST_POSITION_CALL_SITE_KEY, primaryMaker);
     answeredMakers[0] = rootAuthor.maker;
     answeredRefs[0] = rootAuthor.providerRef;
+    answeredReplies[0] = judged.provenanceRef;
     const reduced = reduceAssessment({
       claimType: judged.normalizedClaim.claimType,
       assessment: judged.assessment,
@@ -9549,7 +9691,7 @@ export class WalkingSkeletonRunner {
        * Spec §2.1: told the node's statement once its author call returned, before its panel — replies start from it —
        * with the maker that actually wrote it (pre-flight PF-B45).
        */
-      authoredStatement?: (statement: string, maker: string, providerRef: string) => void
+      authoredStatement?: (statement: string, maker: string, providerRef: string, reply: string) => void
     ): Promise<
       | { readonly kind: "AUTHORED"; readonly value: AuthoredPosition }
       | { readonly kind: "HALTED"; readonly record: HaltedExpansionRecord }
@@ -9645,7 +9787,7 @@ export class WalkingSkeletonRunner {
       if (childReduced.kind !== "REDUCED") {
         throw new TypedDomainError("COMPOSITION_UNRESOLVED", `No ratified composition for ${childReduced.claimType}`);
       }
-      authoredStatement?.(childJudged.statement, author.maker, author.providerRef);
+      authoredStatement?.(childJudged.statement, author.maker, author.providerRef, childJudged.provenanceRef);
       // Spec §2.3: once the author call was sent, its panel always runs — it finishes a paid step.
       const childSelection = await runNodePanel({
         authorMaker: author.maker,
@@ -9854,17 +9996,12 @@ export class WalkingSkeletonRunner {
      * dropped. After a call was made under the old seat it is never handed over: the root is dropped as today.
      */
     const dropSatOutRoot = (rootIndex: number, beforeCall: boolean): boolean => {
-      if (!rootSitsOut(rootIndex)) return false;
+      // Before its call, a root whose AI cannot be asked but wrote it before keeps that AI: its answer is on record.
+      if (!(beforeCall ? rootNeedsAnother(rootIndex) : rootSitsOut(rootIndex))) return false;
       if (shapePlan !== null && beforeCall && pathsRunPaths !== null) {
         // V4 start step, Task 53 (Review Focus 3): a busy company's path root goes to another company's seat, a spare first, else one
         // arguing another path (which keeps its own); none left, the root drops as today.
-        const to = pathsRootHandOver({ makers: rootSeats.map((seat) => handOverKeyOf(seat.main)), rootCount, rootIndex, sitsOut: rootSitsOut,
-          refusedMakers: [], takes: (index) => seatCaller.plan(rootSeats[index]!, rootCallSiteKey(rootIndex)) !== null });
-        if (to !== null) {
-          if (to >= rootCount) [rootSeats[rootIndex], rootSeats[to]] = [rootSeats[to]!, rootSeats[rootIndex]!];
-          else rootSeats[rootIndex] = rootSeats[to]!;
-          return false;
-        }
+        if (handPathRootOver(rootIndex)) return false;
       } else if (shapePlan !== null && beforeCall) {
         const handOver = shapeHandOverRoot({ makers: rootSeats.map((seat) => seat.main.maker), rootCount, rootIndex, sitsOut: rootSitsOut });
         if (handOver.kind === "SWAP") {
@@ -9963,6 +10100,12 @@ export class WalkingSkeletonRunner {
       | { readonly kind: "REVIEW"; readonly reviewer: ReviewerChoice } => {
       // Reclaim resume: a node an earlier copy saved from the same reply keeps that copy's review site (`siteNodeId`).
       const reviewCallSiteKey = `JUDGE:review:${replayBook.siteNodeId(authoredNode.nodeId)}`;
+      // The point's reviewer on record stays its reviewer, unless its reply was refused here or it is of the author's company.
+      const onRecord = oneCompany ? null : seatOnRecord(reviewCallSiteKey, seatBook.reviewer, undefined, (member) =>
+        member.maker !== authoredNode.maker && refusedReviewers.get(authoredNode.nodeId)?.has(member.maker) !== true);
+      if (onRecord !== null) {
+        return { kind: "REVIEW", reviewer: { seat: onRecord, maker: onRecord.main.maker, plan: seatCallPlan(onRecord, reviewCallSiteKey) } };
+      }
       const { reviewerSeats, candidates: reviewerCandidates } = reviewerCandidatesOf(authoredNode, reviewCallSiteKey);
       if (oneCompany) {
         const first = reviewerCandidates[0];
@@ -10202,6 +10345,11 @@ export class WalkingSkeletonRunner {
         return { kind: "REVIEWED", review: reviewAttempt.value.value, callSiteKey: reviewAttempt.value.callSiteKey,
           reviewerMaker: reviewAttempt.value.member.maker, seat: reviewer.seat, member: reviewAttempt.value.member };
       } catch (error) {
+        // Its reviewer has no answer for it and cannot be asked: nothing was asked, and the point is offered to another.
+        if (error instanceof PlacePassedOver) {
+          if (!oneCompany) return { kind: "GIVEN_BACK" };
+          return offeredToAnotherReviewer(authoredNode, reviewer.seat.main) ? { kind: "GIVEN_BACK" } : reviewGivenUp(authoredNode);
+        }
         if (allowanceSpentByRefusedReply(authoredNode, error)) return reviewGivenUp(authoredNode);
         const refusedEarlier = await refusedInAnEarlierCopy(authoredNode, error, asked.member);
         if (refusedEarlier !== null) return refusedEarlier;
@@ -10663,7 +10811,7 @@ export class WalkingSkeletonRunner {
       if (arguingStopped()) return;
       // R22: a resumed pass keeps the spare an earlier pass handed this position to, before any call.
       resumeSpareHandOver(rootIndex);
-      const openerAway = rootSitsOut(rootIndex) ? companiesAway.ensureEnough("OPENING") : null;
+      const openerAway = rootNeedsAnother(rootIndex) ? companiesAway.ensureEnough("OPENING") : null;
       if (openerAway !== null) await openerAway;
       if (dropSatOutRoot(rootIndex, true)) return;
       // V4 start step, Task 53 (item wait-d1): a path is ARGUING when its root's author call starts.
@@ -10683,22 +10831,34 @@ export class WalkingSkeletonRunner {
         plannedLegCount: 1,
         panelPosition: rootIndex
       };
+      /** The root by its seat; an AI passed over there (its record has no answer, and it cannot be asked) gives it to the next. */
+      const authorRootInPlace = async (first: AuthorPositionInput, told: Parameters<typeof authorAndPanel>[1]): ReturnType<typeof authorAndPanel> => {
+        for (let input = first; ; input = { ...input, seat: rootSeats[rootIndex]!, receiptWritten: true }) {
+          try {
+            return await authorAndPanel(input, told);
+          } catch (error) {
+            if (!(error instanceof PlacePassedOver) || !reseatPassedRoot(rootIndex)) throw error;
+          }
+        }
+      };
       let authoredRoot: Awaited<ReturnType<typeof authorAndPanel>>;
       try {
         try {
           // Spec §2.1: the root's statement is told as soon as its author call returned — its replies start from it.
-          authoredRoot = await authorAndPanel(input, (statement, maker, providerRef) => {
+          authoredRoot = await authorRootInPlace(input, (statement, maker, providerRef, reply) => {
             answeredMakers[rootIndex] = maker;
             answeredRefs[rootIndex] = providerRef;
+            answeredReplies[rootIndex] = reply;
             statements[rootIndex]!.resolve(statement);
           });
         } catch (refusal) {
           // R22 (owner ruling 2026-10-30): a position refused after every repair goes to a spare debater, asked at once
           // for the same leg at the same site (`handRefusedRootToSpare`); a spare refused in turn goes on to the next.
           // None left, the refusal travels to the catch below as today.
-          const told = (statement: string, maker: string, providerRef: string): void => {
+          const told = (statement: string, maker: string, providerRef: string, reply: string): void => {
             answeredMakers[rootIndex] = maker;
             answeredRefs[rootIndex] = providerRef;
+            answeredReplies[rootIndex] = reply;
             statements[rootIndex]!.resolve(statement);
           };
           let refused: unknown = refusal;
@@ -10706,14 +10866,14 @@ export class WalkingSkeletonRunner {
             if (!(await handRefusedRootToSpare(rootIndex, refused))) {
               // V4 start step, Task 53: a path's root no other company may take drops, as a root whose member sat out does; its path
               // ends without a root (Task 54: FAILED), and the debate goes on.
-              if (pathsRunPaths !== null && refused instanceof JudgeContentRefusedError) {
+              if (pathsRunPaths !== null && (refused instanceof JudgeContentRefusedError || refused instanceof PlacePassedOver)) {
                 satOutDuringRun.add(rootIndex);
                 return;
               }
               throw refused;
             }
             try {
-              authoredRoot = await authorAndPanel({ ...input, seat: rootSeats[rootIndex]!,
+              authoredRoot = await authorRootInPlace({ ...input, seat: rootSeats[rootIndex]!,
                 ...(pathsRunPaths !== null ? {} : { makerBar: shapeRootMakerBar(rootSeats[rootIndex]!.main.maker,
                   () => answeredMakers.slice(0, rootCount).filter((_maker, index) => index !== rootIndex)) }),
                 receiptWritten: true }, told);
@@ -11143,7 +11303,18 @@ export class WalkingSkeletonRunner {
         if (shapeLeg?.kind === "CROSS") return argueShapeCross(shapeLeg, stage);
         // A one-company debate: another model of the company than the one it answers, else that same seat; no leg is skipped for want
         // of another company.
-        const writerIndex = shapeLeg === null ? null : oneCompany ? oneCompanyWriterSeat({
+        const legKey = shapeLeg?.callSiteKey ?? null;
+        const parentReply = answeredReplies[leg.parentIndex];
+        // What is asked here is about the parent's words of now: an answer given to older ones never stands for it.
+        if (places !== null && legKey !== null && parentReply !== undefined) replayBook.asksAbout(placeAsked(legKey), parentReply);
+        /** The seat of the AI that wrote this leg for these very words of its parent; its company is another than the parent's, as every writer's. */
+        const writerOnRecord = (): number | null => {
+          if (legKey === null || parentReply === undefined) return null;
+          const kept = seatOnRecord(legKey, seatBook.supportAttack, { reply: parentReply },
+            (member) => oneCompany || member.maker !== answeredMakers[leg.parentIndex]);
+          return kept === null ? null : seatBook.supportAttack.indexOf(kept);
+        };
+        const writerSeat = (): number | null => writerOnRecord() ?? (shapeLeg === null ? null : oneCompany ? oneCompanyWriterSeat({
           seatRefs: seatBook.supportAttack.map((seat) => seat.main.providerRef),
           avoidRef: answeredRefs[leg.parentIndex] ?? null,
           preferRef: shapeLeg.kind === "DEFENCE" && shapeLeg.chain !== null ? answeredRefs[shapeLeg.chain] ?? null : null,
@@ -11157,7 +11328,8 @@ export class WalkingSkeletonRunner {
           preferMaker: shapeLeg.kind === "DEFENCE" && shapeLeg.chain !== null ? answeredMakers[shapeLeg.chain] ?? null : null,
           offset: leg.rootIndex + leg.round + shapeLeg.siblingOrdinal,
           sitsOut: (index) => seatSitsOut(seatBook.supportAttack[index]!)
-        });
+        }));
+        const writerIndex = writerSeat();
         if (shapeLeg !== null && writerIndex === null) return;
         // A15 (R5): the legs come from the SUPPORT_ATTACK seats, rotating as today (a shape leg: the writer rule's seat).
         const seat = shapeLeg === null
@@ -11173,7 +11345,7 @@ export class WalkingSkeletonRunner {
         const makerBar = shapeLeg === null || oneCompany ? undefined : shapeMakerBar([answeredMakers[leg.parentIndex]]);
         // Intent first, part 2 (plan decision 2): a result debate's round-1 point of a path takes wording D or E; every other leg, today's.
         const resultMark = resultLegMark(resultDebate, pathsRunPaths !== null, shapeLeg?.kind);
-        const call = {
+        let call = {
           authorIndex: shapeLeg === null ? leg.authorIndex : seat.seatIndex,
           seat,
           // DL4-F4: the parent's statement is material, in its own fenced field; a shape point's chosen point too.
@@ -11192,12 +11364,25 @@ export class WalkingSkeletonRunner {
         };
         let authored: Awaited<ReturnType<typeof authorAndPanel>>;
         try {
-          authored = await authorAndPanel({ ...call, parentNodeId: laterParentFor(leg.parentIndex, position), edges: [], panelPosition: position },
-            (statement, maker, providerRef) => {
-              answeredMakers[position] = maker;
-              answeredRefs[position] = providerRef;
-              statements[position]!.resolve(statement);
-            });
+          for (let receiptWritten = false; ; receiptWritten = true) {
+            try {
+              authored = await authorAndPanel({ ...call, parentNodeId: laterParentFor(leg.parentIndex, position), edges: [], panelPosition: position,
+                ...(receiptWritten ? { receiptWritten } : {}) },
+              (statement, maker, providerRef, reply) => {
+                answeredMakers[position] = maker;
+                answeredRefs[position] = providerRef;
+                answeredReplies[position] = reply;
+                statements[position]!.resolve(statement);
+              });
+              break;
+            } catch (error) {
+              // Its AI has no answer for these words and cannot be asked: the leg goes to the next, nobody left ends it as today.
+              if (!(error instanceof PlacePassedOver)) throw error;
+              const next = writerSeat();
+              if (next === null) return;
+              call = { ...call, seat: seatBook.supportAttack[next]!, authorIndex: seatBook.supportAttack[next]!.seatIndex };
+            }
+          }
           ownErrorReplyEnds.set(position, ownErrorTurnEndOf(authored));
         } catch (error) {
           // C1, as today: a spend refusal on the author call or its panel stops the arguing; no node is minted.
@@ -11640,8 +11825,10 @@ export class WalkingSkeletonRunner {
         arguingMakers: scope.arguingMakers,
         seatsFor: (candidate, callSiteKey) => {
           const fair = fairFor(candidate.authorMaker, candidate.reviewerMaker);
-          return seatBook.reviewer.flatMap((seat) => {
-            if (seatSitsOut(seat)) return [];
+          // Whoever investigated here before still does.
+          const onRecord = seatOnRecord(debateKey(callSiteKey), seatBook.reviewer, undefined, fair);
+          return (onRecord === null ? seatBook.reviewer : [onRecord]).flatMap((seat) => {
+            if (seatSitsOut(seat) && seat !== onRecord) return [];
             const first = seatCaller.plan(seat, debateKey(callSiteKey), { eligible: fair });
             if (first === null) return [];
             const identity: PointInvestigationSeat = Object.freeze({ maker: first.maker, providerRef: first.providerRef });
@@ -11753,18 +11940,36 @@ export class WalkingSkeletonRunner {
     let pathOutcomes: ReadonlyMap<PathId, PathOutcome> | null = null;
     const pathsFree = pathsShape?.plan === "free";
     /** The run's members a path's final calls may sit in (each with its model), and the gateway that routes by their refs. */
+    const pathsFinalMemberOf = (member: Readonly<{ providerRef: string; maker: string; provider: ProviderGateway }>) => Object.freeze({
+      providerRef: member.providerRef, maker: member.maker, provider: member.provider,
+      model: panelModelIds.get(member.providerRef) ?? callSubjects?.subjectOf(member.providerRef).model ?? member.providerRef });
     const pathsFinalMembers = (() => {
-      const listed = new Map<string, Readonly<{ providerRef: string; maker: string; model: string; provider: ProviderGateway }>>();
+      const listed = new Map<string, ReturnType<typeof pathsFinalMemberOf>>();
       const add = (member: Readonly<{ providerRef: string; maker: string; provider: ProviderGateway }>): void => {
         if (listed.has(member.providerRef) || (sitOut !== null && sitOut.sitsOut(member.providerRef))) return;
-        const model = panelModelIds.get(member.providerRef) ?? callSubjects?.subjectOf(member.providerRef).model ?? member.providerRef;
-        listed.set(member.providerRef, Object.freeze({ providerRef: member.providerRef, maker: member.maker, model, provider: member.provider }));
+        listed.set(member.providerRef, pathsFinalMemberOf(member));
       };
       for (const maker of synthesisMakers) add(maker);
       if (seatBook.answerWriter !== null) add(seatBook.answerWriter.main);
       if (seatBook.answerChecker !== null) add(seatBook.answerChecker.main);
       return [...listed.values()];
     })();
+    /**
+     * The members of the debate that nothing new may be asked of: each is seated in an answer that it wrote, checked or attacked before
+     * (`pathsMembersFor`), so what it said there is read back, and in no other.
+     */
+    const pathsKeptMembers = places === null ? [] : [...places.awayMembers.values(),
+      ...synthesisMakers.filter((maker) => cannotAsk(maker.providerRef))].map(pathsFinalMemberOf);
+    /** The members one answer's calls may sit in: those that can be asked, and whoever has an answer in its record (`book`). */
+    const pathsMembersFor = (book: Pick<ReplayBook, "answeredBy">): typeof pathsFinalMembers => {
+      if (pathsKeptMembers.length === 0) return pathsFinalMembers;
+      const answered = book.answeredBy(() => true);
+      const kept = pathsKeptMembers.filter((member) => answered.includes(member.providerRef));
+      return kept.length === 0 ? pathsFinalMembers : [...pathsFinalMembers, ...kept];
+    };
+    /** Whether the AI may take a call in another's place: one that nothing new may be asked of, only where `answered` says it already did. */
+    const pathsMayStandIn = (providerRef: string, answered: readonly string[]): boolean =>
+      answered.includes(providerRef) || !pathsKeptMembers.some((member) => member.providerRef === providerRef);
     /**
      * Review of Task 54: a stop that ends this copy (a lost claim, the time limit, a retiring release, a stopped lane), met inside a
      * path's answer so far or the main answer, is kept (`pathCopyStops`): nothing more is stored after it and it ends this copy, as
@@ -11773,6 +11978,7 @@ export class WalkingSkeletonRunner {
     const pathsStops = pathCopyStops(Object.freeze({
       call: (request: ProviderCallRequest): Promise<ProviderCallResult> => {
         const member = pathsFinalMembers.find((candidate) => candidate.providerRef === request.providerRef)
+          ?? pathsKeptMembers.find((candidate) => candidate.providerRef === request.providerRef)
           ?? checkersHeld.get(request.providerRef);
         return member === undefined
           ? Promise.reject(new TypedDomainError("PATHS_FINAL_SEAT_UNRESOLVED", "A path's final call names a member the run does not hold"))
@@ -11786,39 +11992,44 @@ export class WalkingSkeletonRunner {
      * called through that gateway (so a stop that ends this copy is still kept), and every claim-eligible member's company before the
      * sit-out filter, so a benched writer or checker still excludes its company.
      */
-    const pathsCheckerBackups: StoryCheckerBackups = Object.freeze({
+    const pathsCheckerBackupsOf = (members: typeof pathsFinalMembers): StoryCheckerBackups => Object.freeze({
       candidates: storyBackupCandidatesFrom({ panelRefs: run.discoveredPanel.map((member) => member.provider_ref),
-        claimEligible: pathsFinalMembers.map((member) => Object.freeze({ provider: pathsGateway, providerRef: member.providerRef, maker: member.maker })) }),
-      makers: storyBackupMakersFrom([...synthesisMakers, ...pathsFinalMembers])
+        claimEligible: members.map((member) => Object.freeze({ provider: pathsGateway, providerRef: member.providerRef, maker: member.maker })) }),
+      makers: storyBackupMakersFrom([...synthesisMakers, ...pathsKeptMembers, ...members])
     });
+    const pathsCheckerBackups = pathsCheckerBackupsOf(pathsFinalMembers);
     /**
      * Haiku writes and GLM checks (two makers); else the run's own answer writer and checker, when they are two makers. A one-company
      * debate: the company's own writer and checker (`oneCompanyFinalSeatsOf`), another model of it where there is one, else the same.
      */
-    const pathsFinalSeats = ((): PathOutcomesJob["seats"] | null => {
+    const pathsFinalSeatsFor = (members: typeof pathsFinalMembers): PathOutcomesJob["seats"] | null => {
       const seat = (member: (typeof pathsFinalMembers)[number]): PathOutcomesSeat =>
         Object.freeze({ providerRef: member.providerRef, model: member.model, maker: member.maker });
-      const final = oneCompany ? oneCompanyFinalSeatsOf(pathsFinalMembers) : pathsFinalSeatsOf(pathsFinalMembers);
+      const final = oneCompany ? oneCompanyFinalSeatsOf(members) : pathsFinalSeatsOf(members);
       if (final !== null) return Object.freeze({ writer: seat(final.writer), checker: seat(final.checker) });
-      const writer = pathsFinalMembers.find((member) => member.providerRef
+      const writer = members.find((member) => member.providerRef
         === (seatBook.answerWriter?.main.providerRef ?? synthesisRolePolicy.synthesizerRoleRef));
-      const checker = pathsFinalMembers.find((member) => member.providerRef
+      const checker = members.find((member) => member.providerRef
         === (seatBook.answerChecker?.main.providerRef ?? synthesisRolePolicy.evaluatorRoleRef));
       return writer === undefined || checker === undefined || writer.maker === checker.maker ? null
         : Object.freeze({ writer: seat(writer), checker: seat(checker) });
-    })();
+    };
+    const pathsFinalSeats = pathsFinalSeatsFor(pathsFinalMembers);
     if (oneCompany) finalWriterRef = pathsFinalSeats?.writer.providerRef ?? null;
     /**
      * Who may check an answer of a one-company debate whose step starts now (`answeredHere`: who an earlier copy asked to check it and got
      * answered), off the same ordered list as its points' reviewers and to its end: the other companies' AIs, at most
      * ANSWER_BACKUPS_PER_SITE of them, the company's other models, then the writer's own.
      */
-    const pathsCheckersNow = (answeredHere: readonly string[]): ReturnType<typeof oneCompanyCheckers> => {
-      if (!oneCompany || pathsFinalSeats === null) return [];
-      const inOrder = oneCompanyCheckers({ writerRef: pathsFinalSeats.writer.providerRef, company: pathsFinalMembers.map((member) => member.providerRef),
-        firstModel: PREVIEW_V2_FINAL_SEATS.checker, answeredHere });
-      const others = inOrder.filter((checker) => checker.maker !== pathsFinalSeats.writer.maker).slice(0, ANSWER_BACKUPS_PER_SITE);
-      return inOrder.filter((checker) => checker.maker === pathsFinalSeats.writer.maker || others.includes(checker));
+    const pathsCheckersNow = (answeredHere: readonly string[], members = pathsFinalMembers): ReturnType<typeof oneCompanyCheckers> => {
+      const seats = members === pathsFinalMembers ? pathsFinalSeats : pathsFinalSeatsFor(members);
+      if (!oneCompany || seats === null) return [];
+      const inOrder = oneCompanyCheckers({ writerRef: seats.writer.providerRef, company: members.map((member) => member.providerRef),
+        firstModel: PREVIEW_V2_FINAL_SEATS.checker, answeredHere })
+        // One that cannot be asked is among them for the check it gave here alone.
+        .filter((checker) => !pathsKeptMembers.some((kept) => kept.providerRef === checker.providerRef) || answeredHere.includes(checker.providerRef));
+      const others = inOrder.filter((checker) => checker.maker !== seats.writer.maker).slice(0, ANSWER_BACKUPS_PER_SITE);
+      return inOrder.filter((checker) => checker.maker === seats.writer.maker || others.includes(checker));
     };
     /**
      * Who attacks a one-company debate's composed answer, read when it is written and first checked (`writerRef`: who really wrote it): off
@@ -11841,9 +12052,11 @@ export class WalkingSkeletonRunner {
         lastAttacker: (writerRef, lost) => endGameLastAttackerFor(seating(writerRef))(writerRef, lost) };
     };
     /** The final seats with the first of those checkers; with nobody on the list, and on every other run, the seats above. */
-    const pathsSeatsWith = ([checker]: ReturnType<typeof pathsCheckersNow>): PathOutcomesJob["seats"] | null =>
-      checker === undefined || pathsFinalSeats === null ? pathsFinalSeats : Object.freeze({ writer: pathsFinalSeats.writer,
+    const pathsSeatsWith = ([checker]: ReturnType<typeof pathsCheckersNow>, members = pathsFinalMembers): PathOutcomesJob["seats"] | null => {
+      const seats = members === pathsFinalMembers ? pathsFinalSeats : pathsFinalSeatsFor(members);
+      return checker === undefined || seats === null ? seats : Object.freeze({ writer: seats.writer,
         checker: Object.freeze({ providerRef: checker.providerRef, model: checker.model, maker: checker.maker }) });
+    };
     /** Who takes over when the first cannot complete its check: the rest of the list, asked through `provider`. None when it is alone on it. */
     const pathsCheckersAfter = (checkers: ReturnType<typeof pathsCheckersNow>, provider: ProviderGateway): StoryCheckerBackups => Object.freeze({
       sameCompany: true as const,
@@ -12003,19 +12216,24 @@ export class WalkingSkeletonRunner {
           const gateway: ProviderGateway = book.pending === 0 && (book.redoCredits ?? 0) === 0 ? pathOutcomesBase.gateway
             // Task 30 (repairs of stage 1): the guard outermost, so a stop met while a recorded answer is read back is kept too.
             : pathsStops.guard(replayingGateway(book, pathOutcomesBase.gateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls));
-          const backupsOf = (answered: readonly string[]): StoryCheckerBackups => Object.freeze({ ...pathsCheckerBackups,
-            candidates: Object.freeze(askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,
-              (candidate) => pathsFinalMembers.find((member) => member.providerRef === candidate.providerRef)?.model, answered)
+          // Whoever wrote or checked this path's answer before keeps that place, though it is away now.
+          const members = pathsMembersFor(book);
+          const pathBackups = members === pathsFinalMembers ? pathsCheckerBackups : pathsCheckerBackupsOf(members);
+          const seatsOnRecord = members === pathsFinalMembers ? pathOutcomesBase.seats : pathsFinalSeatsFor(members) ?? pathOutcomesBase.seats;
+          const backupsOf = (answered: readonly string[]): StoryCheckerBackups => Object.freeze({ ...pathBackups,
+            candidates: Object.freeze(askedFirstThenCheapest(pathBackups.candidates, (candidate) => candidate.providerRef,
+              (candidate) => members.find((member) => member.providerRef === candidate.providerRef)?.model, answered)
+              .filter((candidate) => pathsMayStandIn(candidate.providerRef, answered))
               .map((candidate) => Object.freeze({ ...candidate, provider: gateway }))) });
           const writerSite = pathOutcomeCallSiteKey("WRITER", jobPath.pathNo, 1);
           const firstWrittenBy = book.answeredBy((key) => key === writerSite);
           // An earlier copy's first write answered by a backup: this copy goes to it first, and its answer comes back from the record.
-          const backupWroteEarlier = firstWrittenBy.find((ref) => ref !== pathOutcomesBase.seats.writer.providerRef);
+          const backupWroteEarlier = firstWrittenBy.find((ref) => ref !== seatsOnRecord.writer.providerRef);
           const checkerSite = pathOutcomeCallSiteKey("CHECKER", jobPath.pathNo, 1).slice(0, -1);
           const checkedBy = book.answeredBy((key) => key.startsWith(checkerSite) && firstCheckerKeyOfBackup(key) === null);
-          const ownCheckers = pathsCheckersNow(checkedBy);
+          const ownCheckers = pathsCheckersNow(checkedBy, members);
           return runPathOutcomeFor(pathOutcomesJobFor({ base: Object.freeze({ ...pathOutcomesBase, gateway,
-            seats: pathsSeatsWith(ownCheckers) ?? pathOutcomesBase.seats,
+            seats: pathsSeatsWith(ownCheckers, members) ?? seatsOnRecord,
             ...(backupWroteEarlier === undefined ? {} : { backupWroteEarlier }),
             // A one-company debate: a backup writer of the company (never the writer nor its checker), and its own list's next checkers.
             writerBackups: oneCompany ? Object.freeze({ ...backupsOf(firstWrittenBy), sameCompany: true as const }) : backupsOf(firstWrittenBy),
@@ -13466,22 +13684,28 @@ export class WalkingSkeletonRunner {
           // Who an earlier copy already asked as a backup writer, or as a backup checker, and got answered, comes first, in the
           // order it was asked, so its recorded answer is handed back whatever a newer release's price rows say; the members
           // never asked follow cheapest first (`askedFirstThenCheapest`).
-          const mainAnswerBackupsOf = (answered: readonly string[]): StoryCheckerBackups => Object.freeze({ ...pathsCheckerBackups,
-            candidates: Object.freeze(askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,
-              (candidate) => pathsFinalMembers.find((member) => member.providerRef === candidate.providerRef)?.model, answered)
+          // Whoever wrote, checked or attacked it before keeps that place, though it is away now.
+          const members = pathsMembersFor(mainAnswerBook);
+          const answerBackups = members === pathsFinalMembers ? pathsCheckerBackups : pathsCheckerBackupsOf(members);
+          const mainAnswerBackupsOf = (answered: readonly string[], askedFirst = answered): StoryCheckerBackups => Object.freeze({ ...answerBackups,
+            candidates: Object.freeze(askedFirstThenCheapest(answerBackups.candidates, (candidate) => candidate.providerRef,
+              (candidate) => members.find((member) => member.providerRef === candidate.providerRef)?.model, askedFirst)
+              .filter((candidate) => pathsMayStandIn(candidate.providerRef, answered))
               .map((candidate) => Object.freeze({ ...candidate, provider: mainAnswerGateway }))) });
           const writersAsked = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => key.startsWith("COMPOSER:SYNTHESIZER:")));
           // A one-company debate: a backup writer of the company (never the writer nor its checker), and its own list's next checkers.
           const mainAnswerWriterBackups = oneCompany ? Object.freeze({ ...writersAsked, sameCompany: true as const }) : writersAsked;
           const mainAnswerCheckers = pathsCheckersNow(mainAnswerBook.answeredBy((key) =>
-            key.startsWith("POST_COMPOSE_R9:EVALUATOR:") && firstCheckerKeyOfBackup(key) === null));
+            key.startsWith("POST_COMPOSE_R9:EVALUATOR:") && firstCheckerKeyOfBackup(key) === null), members);
           const backupsAnswered = mainAnswerBook.answeredBy((key) => firstCheckerKeyOfBackup(key) !== null);
           // Of a one-company debate too, one who already checked in another's place stays among them, whatever the list says now.
           const mainAnswerCheckerBackups = oneCompany ? pathsCheckersAfter([...mainAnswerCheckers,
             ...checkersOfRefs(backupsAnswered.filter((ref) => !mainAnswerCheckers.some((checker) => checker.providerRef === ref)))], mainAnswerGateway)
             : mainAnswerBackupsOf(backupsAnswered);
-          return Object.freeze({ mainAnswerBook, mainAnswerGateway, mainAnswerBackupsOf, mainAnswerWriterBackups, mainAnswerCheckerBackups,
-            mainAnswerSeats: pathsSeatsWith(mainAnswerCheckers) });
+          // Its attackers keep their own seats by the record (`endGameAttackersFor`), so their list stays in its usual order.
+          const mainAnswerAttackers = (attackedBy: readonly string[]): StoryCheckerBackups => mainAnswerBackupsOf(attackedBy, []);
+          return Object.freeze({ mainAnswerBook, mainAnswerGateway, mainAnswerAttackers, mainAnswerWriterBackups, mainAnswerCheckerBackups,
+            mainAnswerSeats: pathsSeatsWith(mainAnswerCheckers, members) });
         };
         /**
          * THE END GAME (./end-game.ts): in a debate that asks for a thing, that thing is the main answer, on the main answer's own calls and
@@ -13519,7 +13743,7 @@ export class WalkingSkeletonRunner {
               pageLinkOf: pageLinkReaderOf(this.pool, run.runId, endsCopy),
               rootStatements: new Map([...pathJobPaths].map(([pathId, path]) => [pathId, path.statement])),
               ...(oneCompany ? oneCompanyAttackersFor({ count: endGameAttackers, turn, answeredBy, gateway: calls.mainAnswerGateway })
-                : { attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany, modelOf: (ref) => ref }) }),
+                : { attackersFor: endGameAttackersFor({ backups: calls.mainAnswerAttackers(answeredBy((key) => key.startsWith(END_GAME_ATTACK_PREFIX))), count: endGameAttackers, turn, answeredBy, oneCompany, modelOf: (ref) => ref }) }),
               companiesAway, turn, answeredBy, waiveTurn: waiveMainAnswerCall, store: pathsStops.store, endsCopy });
             pathsStops.throwIfStopped();
           } catch (error) {
