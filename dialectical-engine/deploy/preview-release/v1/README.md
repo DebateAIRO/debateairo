@@ -5427,8 +5427,11 @@ The points, each to be done first but for the exceptions above:
     already takes a dig on an open point of a public debate, from anybody signed in who sends the request by hand, button
     or not. That first dig is always checked before the page shows it. A later dig on the path it added (its name begins
     with `path:added:op:`) follows the ordinary rule: with nothing typed and no page read, it goes onto the public page
-    without that check. Two pieces of work must be in before the button: Task 31e, which checks every dig, and Task 36,
-    which takes an open point off the list once a dig has settled it.
+    without that check. Three separate things must be in before any button. First, the rule itself: EVERY dig on a public
+    debate is checked before it goes onto the public page. It is the owner's decision, it is being built on the owner's
+    other computer, and this code does not hold it: no task of stage 2 brings it. Second, Task 31e: the AIs are told that
+    what was dug is an open point of the answer. It checks nothing. Third, Task 36: an open point leaves the list once a
+    dig has settled it. With the second and the third in and the first missing, this stop still holds.
   - *The rounds a thorough debate holds back are used.* A thorough debate that writes an answer holds back half of its
     extra rounds, for what it leaves open (`held_rounds` in `apps/runner/src/result-debate.ts`). Two different AIs argue
     those points before the answer is written, with the instructions `leftover.attack.v1` and `leftover.reply.v1`. A

@@ -1046,7 +1046,8 @@ describe("a private dig from an open point of one's own published debate runs to
     const salt = "Nobody checked the salt.";
     const path = publicAddedPathRefOf(publicOpenPointPlaceOf(salt))!;
     // Neither is noted as one where nothing was typed: a dig from an open point never is, and the second stands for one with a question typed. A later
-    // dig on that path where nothing was typed and no page was read follows the ordinary rule, unchecked until every dig is (Task 31e); none is here.
+    // dig on that path where nothing was typed and no page was read follows the ordinary rule and goes public unchecked, until the owner's rule that every
+    // dig on a public debate is checked is built (it is in no task of stage 2); none is here.
     // The scripted answer the first dig writes leaves nothing open, so the second reader digs the path it added, as any path of the page.
     for (const [title, count, from] of [["The first reader's loaf", 1, { pagePoint: salt }], ["The second reader's loaf", 2, { under: { run: debate.root, position: path } }]] as const) {
       const by = world({ title });
