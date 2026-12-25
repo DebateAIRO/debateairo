@@ -5,9 +5,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { resolveDebateShapeV2, debateShapePolicyStartValues, debateShapeStartStepStartValues } from "@debateai/register";
-import { pathPlanFitsReceipt, shapePositionsFromPaths, type PathsRunPath } from "../../apps/runner/src/path-plan.js";
+import { buildKeptShapePlan, pathPlanFitsReceipt, shapePositionsFromPaths, type PathsRunPath } from "../../apps/runner/src/path-plan.js";
 import { leftoverPlacesOf } from "../../apps/runner/src/result-debate.js";
-import { buildKeptShapePlan, buildScrutinyLegs, buildShapePlan, shapeLegCanRun, shapePositionsForTodaysOpening, type ShapePlan } from "../../apps/runner/src/shape-plan.js";
+import { buildScrutinyLegs, buildShapePlan, shapeLegCanRun, shapePositionsForTodaysOpening, type ShapePlan } from "../../apps/runner/src/shape-plan.js";
 import { shapeMakerBar, shapeRootMakerBar } from "../../apps/runner/src/shape-seats.js";
 
 const RUNNER = readFileSync(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");

@@ -2,7 +2,7 @@ import type { PathGapRound } from "@debateai/contract";
 import type { StoredPathViewpoint, StoredStartPathSet } from "@debateai/db";
 import { START_STEP_LIMITS, type PathId } from "@debateai/kernel";
 import { debateShapeSiteCountsV2, type DebateShapeCeilingInput, type DebateShapeV2Input } from "@debateai/register";
-import { shapeRunnableLegs, type ShapeLeg, type ShapePlan, type ShapePointSpec, type ShapePositionPlan } from "./shape-plan.js";
+import { buildShapePlan, shapeRunnableLegs, type ShapeLeg, type ShapePlan, type ShapePointSpec, type ShapePositionPlan } from "./shape-plan.js";
 
 /**
  * V4 start step, Task 45 (spec 2026-11-03 §4.3, option A) — A PATH DEBATE'S PLAN, pure. Each chosen path (b1..b8, in the
@@ -144,4 +144,20 @@ export function pathPlanFitsReceipt(plan: ShapePlan, v2: DebateShapeV2Input, dep
   const count = (...kinds: readonly ShapeLeg["kind"][]): number => runnable.filter((leg) => kinds.includes(leg.kind)).length;
   return count("POINT") <= priced.pointNodes && count("REPLY", "DEFENCE") <= priced.deeperNodes
     && plan.scrutiny.count <= priced.scrutinyNodes && plan.rootCount + runnable.length + plan.scrutiny.count <= priced.nodes;
+}
+
+/** The plan position a leg's key names (shape-plan.ts `legKey`), a backup's key included; no other call's key ends so. */
+const LEG_KEY_POSITION = /^JUDGE:(?:defender|critic):root\d+:r\d+:p(\d+)(?=:|$)/u;
+
+/**
+ * The end game, stage 2, Task 35a — THE PLAN WITH ONLY `keptRounds` OF ITS EXTRA ROUNDS, the first ones: their legs keep the keys they have in the
+ * whole plan, since the slots are numbered round by round. None kept: no point either, as a plan without extra rounds is built. `recorded`: the
+ * keys of the run's answered calls. When one is a leg the shorter plan does not hold, a release that knows no held round argued it before this
+ * copy took the run over; the whole plan is argued then, so that nothing the person paid for is left unused.
+ */
+export function buildKeptShapePlan(input: Parameters<typeof buildShapePlan>[0], keptRounds: number, recorded: readonly string[]): ShapePlan {
+  if (keptRounds >= input.scrutiny.roundsPerPoint) return buildShapePlan(input);
+  const kept = buildShapePlan({ ...input, scrutiny: { roundsPerPoint: keptRounds, pointsPerDebate: keptRounds === 0 ? 0 : input.scrutiny.pointsPerDebate } });
+  const past = recorded.some((key) => Number(LEG_KEY_POSITION.exec(key)?.[1] ?? -1) >= kept.totalPlannedNodes);
+  return past ? buildShapePlan(input) : kept;
 }

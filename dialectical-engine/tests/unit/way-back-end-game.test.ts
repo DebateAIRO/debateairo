@@ -28,9 +28,9 @@ import { notebookAfterDig } from "../../apps/runner/src/notebook.js";
 import { closingOf, memoryReports, settingsOver, team } from "../support/investigation-close-world.js";
 import { SETTLES_FIXTURE, branchFixture, branchesFixture, outcomeFixture, settlingOutcomeFixture } from "../support/branchesFixture.js";
 import { heldRoundsAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
-import { shapePositionsFromPaths, type PathsRunPath } from "../../apps/runner/src/path-plan.js";
+import { buildKeptShapePlan, shapePositionsFromPaths, type PathsRunPath } from "../../apps/runner/src/path-plan.js";
 import { digEndGameOfAskContract, digOnPageOfAskContract, digRunOfAskContract, readsOwnExamplesOf, resultDebateOf } from "../../apps/runner/src/result-debate.js";
-import { buildKeptShapePlan, buildScrutinyLegs, buildShapePlan } from "../../apps/runner/src/shape-plan.js";
+import { buildScrutinyLegs, buildShapePlan } from "../../apps/runner/src/shape-plan.js";
 import * as savedQuestions from "../fixtures/way-back-835a6d892/saved-questions.js";
 import * as wayBack from "../fixtures/way-back-78fcd1745/strict-shapes.js";
 

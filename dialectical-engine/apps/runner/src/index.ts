@@ -328,7 +328,7 @@ import {
   rootZeroMapMaterialCharsFor, rootZeroRoomAttempts, rootZeroRoomRefs, runMapStage, shapeEngineRootMaterial
 } from "./map-stage.js";
 import {
-  buildKeptShapePlan, buildScrutinyLegs, shapeLegCanRun, shapePositionCount, shapePositionsForTodaysOpening, shapePositionsFromMap,
+  buildScrutinyLegs, shapeLegCanRun, shapePositionCount, shapePositionsForTodaysOpening, shapePositionsFromMap,
   speaksAgainstAnswer, type ShapeLeg, type ShapePlan, type ShapePositionPlan
 } from "./shape-plan.js";
 import {
@@ -359,7 +359,7 @@ import {
 } from "./failure-site.js";
 import { refusedPromptNotes, refusedPromptRecordOf, type RefusedPromptNotes } from "./refused-prompt.js";
 import {
-  pathConsiderationsOf, pathPlanFitsReceipt, pathRootLegMaterial, pathRootSeats, pathsRunPathsOf, shapePositionsFromPaths, shapeViewOfV2,
+  buildKeptShapePlan, pathConsiderationsOf, pathPlanFitsReceipt, pathRootLegMaterial, pathRootSeats, pathsRunPathsOf, shapePositionsFromPaths, shapeViewOfV2,
   type PathsRunPath
 } from "./path-plan.js";
 import { purposeLinesOf } from "./path-rewrite-sources.js";
