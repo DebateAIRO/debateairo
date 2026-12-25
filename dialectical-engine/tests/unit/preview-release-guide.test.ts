@@ -4245,7 +4245,8 @@ describe('the end game in the guide: the way back, what people and the team see'
         'Stage 2 adds 43 instructions to it, so 212 are sealed in all.', 'The two instructions for leftovers, the points a debate leaves open, are not sealed yet, and no code sends them.',
         'it is red when any sealed text, name or order changes. Run it on the commit that is uploaded. Red: do not upload, ask.',
         '*The release that serves before it is a stage 1 that holds both repairs of point (i):*', '*The estimate of the daily pots and the settings check count the reading of complete examples.* Not built yet.',
-        '*A person is told when a complete example was lost.* Built in part.', 'under "Set aside, and why", as not read in full', 'Not built yet: nothing says so when the same page still has another example that was kept, or when the example was lost in a dig.', '*The button "Dig into this" beside an open point waits for the rule that every dig on a public debate is checked.*']
+        '*A person is told when a complete example was lost.* Built in part.', 'under "Set aside, and why", as not read in full', 'It is so after a person\'s own private dig on their own debate too.',
+          'Not built yet: nothing says so when the same page still has another example that was kept, or when the example was lost in a dig on a public page, in a dig on a private copy of another person\'s debate, or in a private dig on a path whose newest words a dig on the public page wrote.', '*The button "Dig into this" beside an open point waits for the rule that every dig on a public debate is checked.*']
     };
     for (const [letter, sentences] of Object.entries(points)) for (const sentence of sentences) expect(flat(stopPoint(letter)), `(${letter}) ${sentence}`).toContain(sentence);
     // What (b) promises of the owner's yes stands in the two lists the operator asks it from.

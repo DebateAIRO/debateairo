@@ -5412,8 +5412,10 @@ The points, each to be done first but for the exceptions above:
     leave it out, so a debate can cost more than was set aside for it, and a check that passes says too much.
   - *A person is told when a complete example was lost.* Built in part. For example, Ana asks for a bread recipe, and a
     page with a whole recipe was found but could not be kept. Her page then names that page under "Set aside, and why", as
-    not read in full. Not built yet: nothing says so when the same page still has another example that was kept, or when
-    the example was lost in a dig.
+    not read in full. It is so after a person's own private dig on their own debate too. Not built yet: nothing says so
+    when the same page still has another example that was kept, or when the example was lost in a dig on a public page, in
+    a dig on a private copy of another person's debate, or in a private dig on a path whose newest words a dig on the
+    public page wrote.
   - *The button "Dig into this" beside an open point waits for the rule that every dig on a public debate is checked.*
     Today some digs in which the person typed nothing and no page was read go onto the public page without that check. A
     commit that shows the button without the rule: do not upload it, ask.
