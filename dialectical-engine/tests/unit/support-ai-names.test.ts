@@ -46,7 +46,7 @@ const OUR_OWN: Readonly<Record<string, readonly string[]>> = {
   "with other capitals": ["OPEN AI TRANSPARENCY", "open ai transparency", "Open AI Transparency", "Open AI provider register"],
   "over two lines, with odd spaces or marks": ["Open\nAI transparency", "Open AI\ntransparency", "Open  AI  transparency", "**Open AI transparency**", "Open **AI transparency**", "Open „AI transparency”.", "Open A.I. transparency"],
   "a fold on a debate's page, a section of the Privacy Policy": ["Open AI calls under the path.", "Open AI-aanroepen.", "Open AI providers and international transfers in the Privacy Policy."],
-  "two sentences or two clauses": ["Leave the page open. AI models then check it.", "The question is still open; AI models look at it.", "It stays open\nAI models check it.", "Choose Open.\n\nAI models check it.", "Choose Open — AI models then check it.", "- Open\n- AI transparency"],
+  "two sentences or two clauses": ["Leave the page open. AI models then check it.", "The question is still open; AI models look at it.", "It stays open\nAI models check it.", "Choose Open.\n\nAI models check it.", "Choose Open — AI models then check it.", "Choose Open\u2014AI models then check it.", "- Open\n- AI transparency"],
   "everyday words": ["in the open air", "Open air", "openair", "open-air", "OPEN AIR", "Open aims", "reopen", "an open aide", "deep infrastructure", "deepest", "A. I. Cuza"]
 };
 
