@@ -53,7 +53,7 @@ function hrefFor(definition: SupportActionDefinition, context: SupportNavigation
       return context.signedIn ? "/new" : "/login?next=%2Fnew";
     case "owner-debate":
       return context.signedIn && UUID.test(context.ownerDebateId ?? "")
-        ? `/debate/${context.ownerDebateId}`
+        ? `/debates/${context.ownerDebateId}`
         : null;
     case "public-debate":
       return UUID.test(context.publicDebateRef ?? "")

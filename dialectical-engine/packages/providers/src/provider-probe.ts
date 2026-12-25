@@ -3,7 +3,7 @@ import { TypedDomainError, teamAlarm } from "@debateai/kernel";
 import { PROVIDER_MODEL_NAME_DIFFERS, PROVIDER_MODEL_OTHER_ANSWERED, THINKING_LEVEL_TOKEN, sameModelAsPinned } from "./index.js";
 import { PREVIEW_MAX_OUTPUT_BOUND, openAiDatedName, openAiRequiredMembers, previewModelRow, previewOutputTokensMember, previewSamplingMembers } from "./preview-models.js";
 import type { ProviderDiscoveryTarget } from "./index.js";
-import { PROVIDER_GATE_UNAVAILABLE, PreviewUnbilledRefusal, waitBeforePreviewUnbilledResend } from "./preview-test.js";
+import { PROVIDER_GATE_UNAVAILABLE, PreviewModelNotServed, PreviewUnbilledRefusal, waitBeforePreviewUnbilledResend } from "./preview-test.js";
 import {
   ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND,
   anthropicMessagesProbeAnswer,
@@ -121,11 +121,18 @@ const PROBE_FAILURE = Object.freeze({
   ANSWER_EMPTY: "PROVIDER_PROBE_ANSWER_EMPTY",
   /** Words, but not the OK the probe asks for. */
   ANSWER_NOT_OK: "PROVIDER_PROBE_ANSWER_NOT_OK",
+  /** Not sent: the public Provider Register does not list the model's company, so it is never asked. */
+  NOT_ON_REGISTER: "PROVIDER_PROBE_NOT_ON_REGISTER",
   /** Anything else (no known cause): the code every failure had before. */
   UNCLASSIFIED: "PROVIDER_PROBE_FAILED"
 });
 /** A check that was never sent: its gate was shut or out of reach, or the server kept it from a gate that had counted. */
 export const PROVIDER_PROBE_GATE_UNAVAILABLE = PROBE_FAILURE.GATE_UNAVAILABLE;
+/**
+ * A check that was never sent, and no later one will be in this release: the public Provider Register does not list the model's company.
+ * Its own code, so nobody sends it a second time or waits for the AI to come back.
+ */
+export const PROVIDER_PROBE_NOT_ON_REGISTER = PROBE_FAILURE.NOT_ON_REGISTER;
 /** The vendor answered with this HTTP status, not a 2xx: PROVIDER_PROBE_HTTP_ and the three digits. */
 function probeHttpFailure(status: number): string {
   return `PROVIDER_PROBE_HTTP_${status}`;
@@ -146,6 +153,7 @@ function failProbe(code: string): never {
 
 /** Why the call itself brought back no answer (thrown by the fetch, or while its body was read). */
 function probeCallFailure(error: unknown, signal: AbortSignal): string {
+  if (error instanceof PreviewModelNotServed && error.gateCode === "COMPANY_NOT_ON_REGISTER") return PROVIDER_PROBE_NOT_ON_REGISTER;
   // Spec 2026-10-11 busy model §2: a gate-proven unbilled refusal keeps its own code.
   if (error instanceof PreviewUnbilledRefusal) return PROVIDER_PROBE_UNBILLED_REFUSAL;
   // The probe's own time limit, however the transport reported it: the preview's gate port reports a call it cancelled

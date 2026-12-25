@@ -6,8 +6,7 @@ import en from "../../apps/ui/messages/en/legal.json";
 import { LegalProvidersBody } from "../../apps/ui/components/legal/LegalBodies.js";
 import {
   NETOPIA_PROVIDER,
-  PROVIDER_PURPOSES,
-  SUPPORT_PROVIDER,
+  PERPLEXITY_PROVIDER,
   legalRegister,
   providerRegister
 } from "../../apps/ui/lib/legal/pages.js";
@@ -39,21 +38,20 @@ describe("the Register lists the payment provider after the AI providers", () =>
       expect(rows.at(-1)).toBe(NETOPIA_PROVIDER);
       expect(rows.filter((row) => row.key === "netopia")).toHaveLength(1);
       expect(providerRegister(companies)).not.toContain(NETOPIA_PROVIDER);
-      expect(providerRegister(companies).at(-1)).toMatchObject({ key: SUPPORT_PROVIDER.key });
+      expect(providerRegister(companies).at(-1)).toBe(PERPLEXITY_PROVIDER);
     });
 
   it("NETOPIA's row holds what we send it and what it publishes about itself", () => {
     expect(NETOPIA_PROVIDER).toMatchObject({
       key: "netopia", provider: "NETOPIA Payments", models: "", entity: "NETOPIA Financial Services S.A.",
-      homeCountryKey: "legal.providers.romania", purposes: ["payments"], purposesConfirmed: true,
+      homeCountryKey: "legal.providers.romania", kind: "payments",
       locationKey: "legal.providers.locationNetopia", retentionKey: "legal.providers.retentionNetopia",
       zeroRetention: "notApplicable", training: "notApplicable", basisKey: "legal.providers.euBasis", contact: "gdpr@netopia.ro", checkedOn: "2026-11-28"
     });
-    expect(PROVIDER_PURPOSES).toContain("payments");
   });
 
   it("English: the row's facts and the intro read as written", () => {
-    const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} entries={legalRegister(null)} />);
+    const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} locale="en" entries={legalRegister(null)} />);
     expect(html).toContain('id="legal-provider-netopia"');
     expect(html).toContain("NETOPIA Financial Services S.A.");
     expect(html).toContain(escaped(en["legal.providers.purpose.payments"]));
@@ -61,7 +59,7 @@ describe("the Register lists the payment provider after the AI providers", () =>
     expect(html).toContain(escaped(en["legal.providers.euBasis"]));
     expect(html).toContain(escaped(en["legal.providers.locationNetopia"]));
     expect(html).toContain(escaped(en["legal.providers.retentionNetopia"]));
-    const row = html.slice(html.indexOf('id="legal-provider-netopia"'));
+    const row = html.slice(html.indexOf('id="legal-provider-netopia"'), html.indexOf('id="legal-provider-changes"'));
     expect(row).toContain("gdpr@netopia.ro");
     expect(row).toContain("2026-11-28");
     expect(row, "no fact of the row is left open").not.toContain("[");
@@ -70,7 +68,7 @@ describe("the Register lists the payment provider after the AI providers", () =>
     expect(en["legal.providers.purpose.payments"]).toBe("Your name, email address, phone number and billing address, a customer code that stays the same, our reference for the order, the amount, the currency and a short description, with each card payment and when you check a new card, and at a renewal the IP address you last paid from yourself: to take card payments and check new cards");
     expect(en["legal.providers.notApplicable"]).toBe("Not applicable: not an AI provider");
     expect(en["legal.providers.euBasis"]).toBe("None needed: a company in the European Union (Romania)");
-    expect(en["legal.providers.intro"]).toContain("They never receive your email address, your account, your IP address or your payment details.");
+    expect(en["legal.providers.intro"]).toContain("We never send an AI provider your email address, your account, your IP address or your payment details");
     expect(en["legal.providers.intro"]).toContain("The last entry is not an AI provider: it is our payment provider, NETOPIA Payments, which takes card payments and checks new cards. It does receive your name, your email address, your phone number, your billing address and, at a renewal, an IP address, and its entry says what it receives and why.");
   });
 
@@ -86,7 +84,7 @@ describe("the Register lists the payment provider after the AI providers", () =>
       expect(catalog["legal.providers.retentionNetopia"], `${code}: retention keeps ${token}`).toContain(token);
     }
     expect(catalog["legal.providers.intro"], `${code}: the intro names the payment provider`).toContain("NETOPIA Payments");
-    const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} entries={legalRegister(["deepinfra"])} />);
+    const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} locale="en" entries={legalRegister(["deepinfra"])} />);
     expect(html).toContain('id="legal-provider-netopia"');
     expect(html).not.toContain("legal.providers.");
   });

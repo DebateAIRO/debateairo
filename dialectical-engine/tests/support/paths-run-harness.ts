@@ -186,6 +186,10 @@ export type PathsDebateOptions = Readonly<{
   releaseKey?: string;
   /** What each gate says it serves; absent, the stubs' default (the five reviewed models). */
   enabledModels?: Parameters<PathsHarness["startGates"]>[5];
+  /** The Provider Register's list as the server has it (`startGates`): Qwen may not be asked. Absent, it answers as any other AI. */
+  registerList?: true;
+  /** The answer writer the settings version names, for a debate without a rotation; absent, the harness's own. */
+  sealedWriterRef?: string;
   /** A hosted runner's money (each call charged through its guard); absent, no money bound and nothing charged. */
   money?: PreviewRunnerMoney;
   /** The release's retirement signal (an upload stops this copy at its next call), as main.ts passes it; absent, the runner never retires. */
@@ -265,7 +269,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
   const planSearch = options.web?.planSearch === true;
   const gates = await harness.startGates(options.probeScripts ?? {}, options.gateDebate ?? (options.pathRewrite === true ? { unbilled: [] } : undefined), (request, chat) => before?.(request, chat)
     ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat), options.delayMs, undefined,
-  options.enabledModels);
+  options.enabledModels, options.registerList);
   const web = options.web === undefined ? null : pathsWebSettings(options.web.webPlan);
   const composed = await harness.previewRunner(gates, "resend", {
     ...(options.callConcurrency === null ? {} : { callConcurrency: options.callConcurrency ?? OWNER_CALL_CONCURRENCY }),
@@ -279,6 +283,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(options.finalWriterTier === true ? { gateRemaining: { anthropic: async () => FINAL_WRITER_ROOM } } : {}),
     ...(options.resilience === true ? { resilience: RUN_RESILIENCE } : {}),
     ...(options.reword === undefined ? {} : { reword: options.reword }),
+    ...(options.sealedWriterRef === undefined ? {} : { sealedWriterRef: options.sealedWriterRef }),
     ...(options.money === undefined ? {} : { money: options.money }),
     ...(options.otherCheckers === undefined ? {} : { oneCompanyOtherCheckers:
       typeof options.otherCheckers === "function" ? otherCompanyCheckersOf(options.otherCheckers) : options.otherCheckers }),

@@ -180,8 +180,7 @@ describe("question 18 A: on a phone the top bar shows \"Write my report\" only w
    * stack is aside for the keyboard.
    */
   const shownWriteReport = (): Element[] => [...page().querySelectorAll("a, button")]
-    // The top bar's one report button says "Write a report"; the bottom bar's job says "Write my report".
-    .filter((element) => [CATALOG["v4.public.report.write"], CATALOG["v4.rail.writeReport"]].includes(label(element)))
+    .filter((element) => label(element) === CATALOG["v4.rail.writeReport"])
     .filter((element) => !element.classList.contains("m4DebReportAtBottom") && element.closest(".m4StackAside") === null);
   // The block under the answer (V4DebateUnderAnswer) holds the button the header was handed.
   const inHeader = (elements: Element[]): Element[] => elements.filter((element) => element.closest("[data-debate-under-answer]") !== null);

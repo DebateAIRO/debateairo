@@ -27,5 +27,6 @@ export function planLegalRedate(input: Readonly<{
   isReleased: (path: string) => boolean;
   locales?: readonly string[];
 }>): LegalRedatePlan;
+export function redateRegisterChanges(source: string, from: LegalDay, to: LegalDay): string;
 export function releasedByLiveRelease(root: string): (path: string) => boolean;
 export function main(argv: readonly string[], now?: Date): number;

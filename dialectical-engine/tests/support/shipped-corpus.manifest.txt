@@ -109,6 +109,7 @@ apps/api/src/cleaned-version/prepare.ts
 apps/api/src/cleaned-version/publish.ts
 apps/api/src/cleaned-version/wiring.ts
 apps/api/src/client-ip.ts
+apps/api/src/company-marks.ts
 apps/api/src/consumer-recovery.ts
 apps/api/src/consumer-security-notices.ts
 apps/api/src/consumer-security.ts
@@ -185,6 +186,7 @@ apps/api/src/preview-gate-fetches.ts
 apps/api/src/preview-origin.ts
 apps/api/src/private-copy.ts
 apps/api/src/provider-discovery.ts
+apps/api/src/public-ai-providers.ts
 apps/api/src/public-flag.ts
 apps/api/src/public-key-alarm.ts
 apps/api/src/public-page-counts.ts
@@ -523,6 +525,7 @@ apps/runner/src/investigation-close-sources.ts
 apps/runner/src/investigation-close.ts
 apps/runner/src/investigation-digest.ts
 apps/runner/src/investigation-dossier.ts
+apps/runner/src/late-work-room.ts
 apps/runner/src/late-work-sources.ts
 apps/runner/src/late-work.ts
 apps/runner/src/leaving-stop.ts
@@ -1046,6 +1049,7 @@ apps/ui/components/v4/V4StartRow.tsx
 apps/ui/components/v4/V4StartSuggest.tsx
 apps/ui/components/v4/V4StartWays.tsx
 apps/ui/components/v4/V4Steps.tsx
+apps/ui/components/v4/V4TeamApproval.tsx
 apps/ui/components/v4/V4TickedPaths.tsx
 apps/ui/components/v4/V4TitleFade.tsx
 apps/ui/components/v4/V4Totals.tsx
@@ -1201,6 +1205,7 @@ apps/ui/lib/legal/pages.ts
 apps/ui/lib/legal/pl/privacyPolicy.ts
 apps/ui/lib/legal/pl/termsOfService.ts
 apps/ui/lib/legal/providerCompanies.ts
+apps/ui/lib/legal/registerChanges.ts
 apps/ui/lib/legal/pt/privacyPolicy.ts
 apps/ui/lib/legal/pt/termsOfService.ts
 apps/ui/lib/legal/ro/privacyPolicy.ts
@@ -1425,6 +1430,7 @@ apps/ui/lib/v4/questionAddress.ts
 apps/ui/lib/v4/questionBox.ts
 apps/ui/lib/v4/quotaPulse.ts
 apps/ui/lib/v4/readRestatement.ts
+apps/ui/lib/v4/readTillAnswered.ts
 apps/ui/lib/v4/readingPlace.ts
 apps/ui/lib/v4/readyMoment.ts
 apps/ui/lib/v4/refusalWords.ts
@@ -2072,6 +2078,7 @@ packages/providers/src/content-rule.ts
 packages/providers/src/gate-count.ts
 packages/providers/src/index.ts
 packages/providers/src/kept-answer-mark.ts
+packages/providers/src/kept-model-pass.ts
 packages/providers/src/model-json.ts
 packages/providers/src/patch-follow-up.ts
 packages/providers/src/perplexity-search.ts
@@ -2090,6 +2097,7 @@ packages/providers/src/prompt-tripwire.ts
 packages/providers/src/provider-companies.ts
 packages/providers/src/provider-probe.ts
 packages/providers/src/refusal-record.ts
+packages/providers/src/register-companies.ts
 packages/providers/src/reply-fixer.ts
 packages/providers/src/reply-words.ts
 packages/providers/src/sent-form.ts
@@ -2210,6 +2218,7 @@ packages/support-kb/src/control-names.ts
 packages/support-kb/src/index.ts
 packages/support-kb/src/locale.ts
 packages/support-kb/src/navigation.ts
+packages/support-kb/src/provider-questions.ts
 packages/support-kb/src/recovery.ts
 packages/support-kb/src/templates.ts
 packages/support-kb/src/ui-labels.ts

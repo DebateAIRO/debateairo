@@ -1,3 +1,8 @@
+/*
+ * The older debate page. Nobody can open it: `redirects()` in next.config.mjs sends its address, and its PDF's (report/route.ts beside this
+ * file), to the debate's page under /debates. This folder, and the components, words and tests that only it uses, are still here because code
+ * is deleted from a list the owner approves first; the change that carries out that list deletes them together. The two redirects stay.
+ */
 import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import type { ComponentProps } from "react";

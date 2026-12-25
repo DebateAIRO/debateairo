@@ -52,6 +52,12 @@ describe("the two sentences that point at what stands below the answer", () => {
     }
   });
 
+  it("in every language the report's sentence names the button by the words that are on it", () => {
+    const languages = readdirSync(messages, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+    expect(languages).toHaveLength(35);
+    for (const language of languages) expect(valueOf(language, "v4.rail.goodTimeHint"), language).toContain(valueOf(language, "v4.rail.writeReport"));
+  });
+
   it("a key on the record still has a language that is owed (when it has none, take it off here and off the release guide)", () => {
     for (const key of Object.keys(PAGE_SENTENCES_OLDER_THAN_THEIR_ENGLISH)) expect(languagesOwed(key, (language) => valueOf(language, key)), key).not.toEqual([]);
   });

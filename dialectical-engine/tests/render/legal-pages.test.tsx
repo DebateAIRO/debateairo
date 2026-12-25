@@ -45,7 +45,6 @@ import { SiteFooter } from "../../apps/ui/components/SiteFooter.js";
  */
 
 const source = (path: string): string => readFileSync(resolve(process.cwd(), path), "utf8");
-const REPORT_CHECK_LINE = legalEnglish["legal.providers.purpose.reportCheck"];
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -617,31 +616,27 @@ describe("the model providers page lists the companies the API's targets reach (
     expect(MODEL_PROVIDERS.map(({ key }) => key)).toEqual(families);
   });
 
-  it("renders one register entry per provider, the support chat's model last", () => {
+  it("renders one register entry per provider, the web search provider last", () => {
     // No answer from the API: every reviewed company the site uses for one of its models (Anthropic, DeepInfra and
     // OpenAI), not the hosted cloud rows. Amazon and NanoGPT are left out: Amazon refuses OpenAI's models for our account,
     // and the site calls OpenAI's model at OpenAI itself instead of through NanoGPT, so no new debate's text goes to either
     // (COMPANIES_NOT_SERVING_US in pages.ts). No row for a partner of DeepInfra: no model DeepInfra forwards to one
     // is seated (tests/unit/partner-served-line-up.test.ts).
-    const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={PROVIDER_REGISTER} />);
-    const headings = texts(view.querySelectorAll(".lg-prov h2"));
-    expect(headings).toEqual(["Anthropic", "DeepInfra", "OpenAI", "Perplexity", "Support chat model"]);
-    expect(PROVIDER_REGISTER.at(-1)?.key).toBe("support");
+    const view = render(<LegalProvidersBody legalCatalog={legalEnglish} locale="en" entries={PROVIDER_REGISTER} />);
+    expect(texts(view.querySelectorAll(".lg-prov h3"))).toEqual(["Anthropic", "DeepInfra", "OpenAI", "Perplexity"]);
+    expect(PROVIDER_REGISTER.at(-1)?.key).toBe("perplexity");
   });
 
-  it("names Claude Haiku 5.5 as the support chat's model, with Anthropic's checked facts and no brackets", () => {
-    // Owner, 12 October 2026: the support chat runs on Claude Haiku 5.5 on Anthropic's API.
-    const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={PROVIDER_REGISTER} />);
-    const support = [...view.querySelectorAll(".lg-prov")].at(-1);
-    expect(support?.querySelector("h2")?.textContent).toBe("Support chat model");
-    const cells = Object.fromEntries([...(support?.querySelectorAll("tbody tr") ?? [])].map((row) => [
+  it("the support chat's company is listed once, with its checked facts, no job and no brackets", () => {
+    // The support chat runs on Anthropic's API; Anthropic is an AI provider like the others, so its entry says no job.
+    const view = render(<LegalProvidersBody legalCatalog={legalEnglish} locale="en" entries={PROVIDER_REGISTER} />);
+    const entry = view.querySelector('[data-provider="claude"]');
+    const cells = Object.fromEntries([...(entry?.querySelectorAll("tbody tr") ?? [])].map((row) => [
       row.querySelector("th")?.textContent, row.querySelector("td")?.textContent?.trim()
     ]));
-    // Addition D24: no models line; the support chat's model is named by its row heading's job, not a model name.
     expect(cells).toEqual({
       "Company": "Anthropic Ireland, Limited",
       "Home country": "Ireland",
-      "What it receives, and why": "What you type in the support chat: to answer you",
       "Where it processes": legalEnglish["legal.providers.locationAnthropic"],
       "How long it keeps data": legalEnglish["legal.providers.retentionAnthropic"],
       "Zero data retention": "No",
@@ -650,26 +645,28 @@ describe("the model providers page lists the companies the API's targets reach (
       "Contact": "privacy@anthropic.com",
       "Last checked": "2026-10-10"
     });
-    expect(support?.textContent).not.toMatch(/\[/u);
+    expect(entry?.textContent).not.toMatch(/\[/u);
+    expect(view.textContent.split("Anthropic Ireland, Limited")).toHaveLength(2);
+    expect(view.textContent).not.toContain("Support chat model");
   });
 
-  it("when the API's targets reach DeepInfra alone (the GLM-only set), lists DeepInfra, then Perplexity, then the support chat's model, and no hosted cloud row", () => {
-    const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={providerRegister(["deepinfra"])} />);
-    const headings = texts(view.querySelectorAll(".lg-prov h2"));
+  it("when the API's targets reach DeepInfra alone (the GLM-only set), lists DeepInfra, then Perplexity, and no hosted cloud row", () => {
+    const view = render(<LegalProvidersBody legalCatalog={legalEnglish} locale="en" entries={providerRegister(["deepinfra"])} />);
+    const headings = texts(view.querySelectorAll(".lg-prov h3"));
     // Owner, 10 October 2026: the page names only the companies that receive text; addition D24: no own-servers Qwen row.
-    expect(headings).toEqual(["DeepInfra", "Perplexity", "Support chat model"]);
+    expect(headings).toEqual(["DeepInfra", "Perplexity"]);
   });
 
   it("states the Privacy Policy's Register facts for every provider (PP §5, Japan and Korea)", () => {
-    const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={WITH_UNCHECKED} />);
+    const view = render(<LegalProvidersBody legalCatalog={legalEnglish} locale="en" entries={WITH_UNCHECKED} />);
     const entries = [...view.querySelectorAll(".lg-prov")];
     expect(entries).toHaveLength(WITH_UNCHECKED.length);
-    for (const entry of entries) {
-      // Addition D24 (owner 2026-10-22): providers only, so no models line.
+    for (const [index, entry] of entries.entries()) {
+      // Addition D24 (owner 2026-10-22): providers only, so no models line. Only a company with one fixed job says it here.
       expect(texts(entry.querySelectorAll("tbody th"))).toEqual([
         "Company",
         "Home country",
-        "What it receives, and why",
+        ...(WITH_UNCHECKED[index]!.kind === "ai" ? [] : ["What it receives, and why"]),
         "Where it processes",
         "How long it keeps data",
         "Zero data retention",
@@ -682,72 +679,33 @@ describe("the model providers page lists the companies the API's targets reach (
     }
   });
 
-  // Privacy 3.12 (V4 start step): two jobs before a debate starts join the eight. Privacy 1.6: reading the web pages a
-  // search found makes twelve.
-  it("names the twelve jobs a provider can be given, and brackets every job nobody has confirmed", () => {
-    const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={WITH_UNCHECKED} />);
-    const jobs = new Set(texts(view.querySelectorAll(".lg-prov td li")));
-    expect([...jobs].sort()).toEqual(
-      [
-        "Debate text: to write the arguments and the answer",
-        "Debate text: to judge and check the arguments and the answer",
-        "The finished debate: to write the verdict story",
-        "Search questions the models write from the debate: to find evidence on the web",
-        "The text of the web pages a search found, with the question and the answer being examined: to read them for evidence",
-        "The synthesis of a finished debate: to check it for four categories",
-        "A debate's public text before it goes public, and what is added to a public debate: to check it against our rule on content and for personal details of a private person",
-        "A question before a debate starts: to check whether the debate may start",
-        REPORT_CHECK_LINE,
+  it("names every AI job once, in the box above the list, whichever companies the page lists", () => {
+    for (const register of [PROVIDER_REGISTER, WITH_UNCHECKED, providerRegister(["deepinfra"])]) {
+      const view = render(<LegalProvidersBody legalCatalog={legalEnglish} locale="en" entries={register} />);
+      const lines = texts(view.querySelectorAll(".lg-jobs li"));
+      expect(lines).toEqual([
+        "A question, before a debate starts: to work out its language",
         "Before a debate starts: suggesting clarifying questions",
         "Before a debate starts: suggesting what to look into",
+        "A question before a debate starts: to check whether the debate may start",
+        "A text with personal details: to offer you a wording without them",
+        "Debate text: to write the arguments and the answer",
+        "Debate text: to judge and check the arguments and the answer",
+        "Debate text: to write the short phrases for a web search",
+        "The text of the web pages a search found, with the question and the answer being examined: to read them for evidence",
+        "Debate text: to write short working notes for the other AIs",
+        "The finished debate: to write the verdict story",
+        "Debate text: to write the reports",
+        "Debate text: to suggest what to dig into, and what a dig should settle",
+        "The synthesis of a finished debate: to check it for four categories",
+        "A debate's public text before it goes public, and what is added to a public debate: to check it against our rule on content and for personal details of a private person",
+        "The text a check refused: to prepare a version without it",
+        "A report made with the Report button, and the debate's public text: to check the report",
         "What you type in the support chat: to answer you"
-      ].sort()
-    );
-    WITH_UNCHECKED.forEach((entry, index) => {
-      const note = view.querySelectorAll(".lg-prov")[index]?.querySelector("td .lg-sub");
-      expect(note === null).toBe(entry.purposesConfirmed);
-    });
-    expect(WITH_UNCHECKED.some((entry) => !entry.purposesConfirmed)).toBe(true);
-  });
-
-  // The check on a report asks one model only, so its line stands on one row: Anthropic's, else the support chat's. The synthesis
-  // check and the check of a debate's public text stand there too, and on the rows of the companies whose models back them up.
-  it.each([
-    ["no answer from the API (the whole reviewed catalogue)", null],
-    ["targets on DeepInfra only", ["deepinfra"]],
-    ["targets on Anthropic and DeepInfra", ["anthropic", "deepinfra"]]
-  ] as const)("shows the report check's line on one row, and the synthesis and publication checks' on it and on their backups' rows: %s", (_build, companies) => {
-    const register = providerRegister(companies);
-    const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={register} />);
-    const entries = [...view.querySelectorAll(".lg-prov")];
-    const showing = (line: string) => entries.flatMap((entry, index) => texts(entry.querySelectorAll("td li")).includes(line) ? [register[index]!.key] : []);
-    const first = register.some((entry) => entry.key === "claude") ? "claude" : "support";
-    expect(showing(REPORT_CHECK_LINE)).toEqual([first]);
-    expect(register.filter((entry) => entry.purposes.includes("reportCheck")).map((entry) => entry.key)).toEqual([first]);
-    const synthesisRows = register.map((entry) => entry.key).filter((key) => key === first || key === "deepinfra" || key === "openai");
-    expect(showing(legalEnglish["legal.providers.purpose.synthesisCheck"])).toEqual(synthesisRows);
-    expect(showing(legalEnglish["legal.providers.purpose.publicationCheck"])).toEqual(synthesisRows);
-    expect(register.filter((entry) => entry.purposes.includes("publicationCheck")).map((entry) => entry.key)).toEqual(synthesisRows);
-  });
-
-  // Every check first asks Claude Haiku 5.5 on Anthropic, so every Register names that recipient for each of them, whichever
-  // companies the API's targets reach, on one row. Three of them have backups, on DeepInfra's and OpenAI's rows. The clarifying
-  // questions before a debate starts and the check on a report run on that model alone.
-  it.each([
-    ["no answer from the API (the whole reviewed catalogue)", null],
-    ["targets on DeepInfra only", ["deepinfra"]],
-    ["targets on Anthropic and DeepInfra", ["anthropic", "deepinfra"]],
-    ["a target on a host no catalogue row knows", ["host:api.acme.example"]]
-  ] as const)("names Anthropic's Claude Haiku 5.5 for every check on one row, and only the backups beside it: %s", (_build, companies) => {
-    const register = providerRegister(companies);
-    for (const purpose of ["synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions"] as const) {
-      const rows = register.filter((entry) => entry.purposes.includes(purpose));
-      const backups = rows.filter((entry) => entry.key === "deepinfra" || entry.key === "openai");
-      const listed = register.filter((entry) => entry.key === "deepinfra" || entry.key === "openai");
-      expect(backups, purpose).toEqual(purpose === "reportCheck" || purpose === "clarifyQuestions" ? [] : listed);
-      const first = rows.filter((entry) => !backups.includes(entry));
-      expect(first.map((entry) => entry.key), purpose).toHaveLength(1);
-      expect(first[0]).toMatchObject({ models: "Claude Haiku 5.5", entity: "Anthropic Ireland, Limited" });
+      ]);
+      const entries = texts(view.querySelectorAll(".lg-prov")).join("\n");
+      for (const line of lines) expect(entries).not.toContain(line);
+      expect(texts(view.querySelectorAll('[data-provider="perplexity"] td'))).toContain("Search questions the models write from the debate: to find evidence on the web");
     }
   });
 
@@ -775,7 +733,7 @@ describe("the model providers page lists the companies the API's targets reach (
     }
     // Every unchecked row says so; once every row the page shows is checked, none does.
     for (const register of [PROVIDER_REGISTER, WITH_UNCHECKED]) {
-      const view = render(<LegalProvidersBody legalCatalog={legalEnglish} entries={register} />);
+      const view = render(<LegalProvidersBody legalCatalog={legalEnglish} locale="en" entries={register} />);
       const unchecked = register.some(({ checkedOn }) => checkedOn === null);
       expect(view.textContent.includes("[not checked yet]")).toBe(unchecked);
     }

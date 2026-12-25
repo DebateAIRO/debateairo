@@ -7,7 +7,7 @@
 // Patch follow-up (owner design, 2026-10-12): a slip whose reply decoded to an object is first answered by the SHORT
 // follow-up (the model's own answer back, only the failing paths asked for); a patch that does not do falls back to the
 // full re-ask (a third POST). The practice reports which one fixed it (information only; the verdict is unchanged).
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   PREVIEW_REVIEWED_PROVIDER_REFS,
   PreviewVendorRefusedUnbilled,
@@ -34,6 +34,9 @@ import {
   practiceVerdict,
   type PracticeVerdictInput
 } from "../../tools/preview-practice/practice-verdict.js";
+
+// Qwen stands here for any other company's AI, though the Provider Register's list keeps it from text (tests/unit/register-at-the-call.test.ts).
+vi.mock("../../packages/providers/src/register-companies.js", async (original) => ({ ...await original<object>(), previewRowMayBeAsked: () => true }));
 
 const CLEAN: PracticeVerdictInput = Object.freeze({
   harnessError: null, completed: true, servedAnswer: true, storyOutcome: "READY", formatFailures: 0, failedCalls: 0,

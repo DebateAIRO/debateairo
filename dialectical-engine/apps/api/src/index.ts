@@ -2490,10 +2490,8 @@ export interface ApiOptions {
    */
   readonly admissionView?: () => Promise<AdmissionView>;
   /**
-   * Side-by-side spec §13, addition D24 (owner's answer to Q-L6, 2026-10-22: providers only, not the models, listed
-   * automatically): the companies the declared provider targets reach (`providerCompaniesOfTargets`, computed once at
-   * boot in apps/api/src/main.ts), answered on GET /v1/public/ai-providers for the "AI providers" legal page. Absent
-   * = an empty list, which the page reads as "every reviewed company".
+   * The AI companies this site may send text to (`aiCompaniesOfSite`, computed once at boot in apps/api/src/main.ts), answered on
+   * GET /v1/public/ai-providers for the Provider Register. Absent = an empty list, which the page reads as "every reviewed company".
    */
   readonly aiProviderCompanies?: readonly string[];
   // V4 start step

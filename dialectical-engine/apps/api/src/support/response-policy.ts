@@ -8,6 +8,7 @@ import {
   type SupportActionId
 } from "@debateai/support-kb/catalog";
 import type { SupportLanguage } from "@debateai/support-kb/catalog";
+import { namesAiProduct } from "@debateai/support-kb/provider-questions";
 import {
   conflatesLocalizedCaseAndEmail,hasLocalizedFinancialCapabilityClaim
 } from "./draft-screens.js";
@@ -245,6 +246,7 @@ export type SupportDraftDiagnosticCode =
   | "TEXT_INTERNAL_IDENTIFIER"
   | "SOURCE_MEMBERSHIP_INVALID"
   | "ACTION_MEMBERSHIP_INVALID"
+  | "TEXT_NAMES_AI_COMPANY"
   | "ACCEPTED";
 
 export type SupportDraftPredicate =
@@ -267,6 +269,7 @@ export type SupportDraftPredicate =
   | "NARRATIVE_INTERNAL_IDENTIFIER"
   | "SOURCE_MEMBERSHIP"
   | "ACTION_MEMBERSHIP"
+  | "AI_COMPANY_NAME"
   | "ACCEPTED";
 
 export type SupportDraftDiagnostic = Readonly<{
@@ -478,6 +481,8 @@ function diagnoseDraft(
     || values.allowedActionIdCount !== parsed.data.actionIds.length) {
     return result("ACTION_MEMBERSHIP_INVALID","ACTION_MEMBERSHIP",values);
   }
+  // Logged like every other refused draft, so the team sees how often an answer was replaced for a name (answer.ts).
+  if (v3 && namesAiProduct(parsed.data.text)) return result("TEXT_NAMES_AI_COMPANY","AI_COMPANY_NAME",values);
   return result("ACCEPTED","ACCEPTED",values);
 }
 
