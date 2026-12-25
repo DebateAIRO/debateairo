@@ -4213,7 +4213,9 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(sql).not.toContain('FUNCTION identity.read_public_card_state(');
     // Step 0303, beside it: one table and five functions of its own, 0302's rule asked inside it, and its ten minutes.
     for (const sentence of ['**Step 0303, who holds an open point.**', 'adds one table, `identity.public_point_hold`, and five functions', 'No earlier table, function or stored row changes.',
-      'one dig starts and the other person is told', 'gives its point back after ten minutes', 'It goes first and stays on the way back, as step 0302 does',
+      'one dig starts and the other person is told, and nothing of the dig is charged to them.',
+      'If opening the box had given them a brief, that small call has already counted in their quota and stays counted, as for a card today.',
+      '**A question for the owner:** should the brief\'s call come back too, for cards and open points alike? Until the owner decides, it stays counted.', 'gives its point back after ten minutes', 'It goes first and stays on the way back, as step 0302 does',
       'The release before starts beside it and never reads the table.', '0303 is a working number too, and comes after 0302']) expect(step, sentence).toContain(sentence);
     const hold = read('migrations/0303_public_open_point_hold.sql');
     expect(hold.match(/^CREATE TABLE\b.*$/gmu)).toEqual(['CREATE TABLE IF NOT EXISTS identity.public_point_hold (']);
@@ -4542,6 +4544,8 @@ describe('the end game in the guide: the way back, what people and the team see'
       // Task 31d: what a dig into an open point is made from, and the path it adds, are stage 2's own.
       '*A dig into an open point of a public page* ("butter: 180 g or 200 g") cannot be finished by stage 1',
       'If the point belongs to a path, the dig waits until stage 2 serves again.', 'If it belongs to none, stage 1 tries for 24 hours, and then the dig ends without reaching the page.',
+      'The person keeps their own debate, which ran and was paid for once; only its path on the page is missing.',
+      'The same goes for a dig into an open point of a path, also when nobody dug there before: on a public page it waits for stage 2, on a private copy it ends for good.',
       'On a private copy it can be lost for good, as above.', 'So let these digs finish before you go back.',
       'A path that such a dig already added is not on the page while stage 1 serves, and is back when stage 2 is.',
       '**So, before a way back from stage 2:** let the running debates and digs end, count the unfinished ones that began under stage 2, and continue none of them while stage 1 serves',
