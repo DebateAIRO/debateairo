@@ -32,12 +32,13 @@ import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debat
 import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
 import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
-import { briefLineHash, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, startTryRefOfId, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
+import { BRIEF_RUN_WRITING, briefLineHash, briefRunOf, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, signDigBriefWords, startTryRefOfId, type BriefRunWriting, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.js";
 import { cleanedCopyOf } from "../../apps/api/src/cleaned-version/page.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
+import { contextOfRef, readableIn } from "../support/startReferences.js";
 import { READS_REF, READS_UPDATE_REF, publicReadsDebate } from "../support/publicPageReadsFixture.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
@@ -633,7 +634,7 @@ describe("POST /v1/asks/dig-brief", () => {
   const PARENT = "33333333-3333-4333-8333-333333333333";
   /** `tree`: the public page the named debate is on (absent: it is private). `unreadPage`: the page is read for the admission, then not again. */
   function apiOver(options: Readonly<{ tree?: Readonly<{ publication_ref: string; dig_update_id: string | null }>; unreadPage?: "GONE" | "FAILS"; page?: PublicDebate; answer?: Answer | null; consent?: "given" | "required"; pool?: () => Promise<Readonly<{ empty: boolean; funding: null }>>;
-    cardState?: "FREE" | "DIGGING" | "DUG"; startStepKey?: StartStepKey; publicRun?: string; brief?: Omit<typeof BRIEF, "note_per_candidate">; read?: DigBriefPort["read"] }> = {}) {
+    cardState?: "FREE" | "DIGGING" | "DUG"; startStepKey?: StartStepKey; briefRunWriting?: BriefRunWriting; publicRun?: string; brief?: Omit<typeof BRIEF, "note_per_candidate">; read?: DigBriefPort["read"] }> = {}) {
     const seen: DigBriefMaterial[] = [];
     let ownReads = 0;
     let pageReads = 0;
@@ -663,7 +664,8 @@ describe("POST /v1/asks/dig-brief", () => {
         }
       },
       ...(options.pool === undefined ? {} : { askRoom: { readPersonPool: options.pool } }),
-      ...(options.startStepKey === undefined ? {} : { startStepKey: options.startStepKey })
+      ...(options.startStepKey === undefined ? {} : { startStepKey: options.startStepKey }),
+      ...(options.briefRunWriting === undefined ? {} : { briefRunWriting: options.briefRunWriting })
     } as never);
     return { api, seen, tries, ownReads: () => ownReads };
   }
@@ -726,6 +728,49 @@ describe("POST /v1/asks/dig-brief", () => {
     const { api } = apiOver();
     expect((await post(api, { parent_run_id: PARENT, place: "w", reads_words_ref: true })).json()).not.toHaveProperty("words_ref");
     await api.close();
+  });
+  it("the one setting: a brief's references name the run itself unless the site writes them keyed; keyed, nobody reads the run, in the clear or inside a reference", async () => {
+    const key = newStartStepKey();
+    const ownerScope = `owner:${IDENTITY.authenticated.ownerRef}`;
+    const PUBLIC_RUN = "44444444-4444-4444-8444-444444444444";
+    const briefOf = async (briefRunWriting?: BriefRunWriting) => {
+      const { api } = apiOver({ startStepKey: key, publicRun: PUBLIC_RUN, ...(briefRunWriting === undefined ? {} : { briefRunWriting }) });
+      const response = await post(api, { public_ref: READS_REF, place: "w", reads_words_ref: true });
+      await api.close();
+      const answer = DigBriefResponseSchema.parse(response.json());
+      if (answer.source !== "AI" || answer.words_ref === undefined || answer.candidate_paths === undefined) throw new Error("a signed brief was expected");
+      return { readable: readableIn(response.body), refs: [...answer.candidate_paths.map((path) => path.ref), answer.words_ref], words: answer.words_ref };
+    };
+    expect(BRIEF_RUN_WRITING).toBe("IN_CLEAR");
+    for (const written of [await briefOf(), await briefOf("IN_CLEAR")]) {
+      // The very text a release that reads only this shape compares with.
+      expect(written.refs.map(contextOfRef)).toEqual([...BRIEF.candidates.map(() => `{"kind":"BRIEF","parentRunId":"${PUBLIC_RUN}","place":"w"}`),
+        `{"kind":"BRIEF_WORDS","parentRunId":"${PUBLIC_RUN}","place":"w","publicationRef":"${READS_REF}"}`]);
+      expect(written.readable).toContain(PUBLIC_RUN);
+    }
+    const keyed = await briefOf("KEYED");
+    const run = briefRunOf(key, { ownerScope, parentRunId: PUBLIC_RUN });
+    expect(keyed.refs.map(contextOfRef)).toEqual([...BRIEF.candidates.map(() => `{"kind":"BRIEF","place":"w","run":"${run}"}`),
+      `{"kind":"BRIEF_WORDS","place":"w","publicationRef":"${READS_REF}","run":"${run}"}`]);
+    for (const form of [PUBLIC_RUN, PUBLIC_RUN.replaceAll("-", "")]) expect(keyed.readable).not.toContain(form);
+    // Nor a value anybody could work out from a run they guess: another key, another person or another debate gives another.
+    expect(new Set([run, briefRunOf(newStartStepKey(), { ownerScope, parentRunId: PUBLIC_RUN }), briefRunOf(key, { ownerScope: `owner:${OWNER}`, parentRunId: PUBLIC_RUN }),
+      briefRunOf(key, { ownerScope, parentRunId: PARENT })]).size).toBe(4);
+  });
+  it("a brief's lines vouch for the debate they were signed for only, whichever way the run was written", () => {
+    const key = newStartStepKey();
+    const binding = { ownerScope: `owner:${OWNER}`, parentRunId: PARENT, place: "w", publicationRef: READS_REF };
+    const now = new Date();
+    for (const writing of ["IN_CLEAR", "KEYED"] as const) {
+      for (const at of [binding, { ...binding, publicationRef: null }, { ...binding, copy: { copyId: OWNER, version: 1, restsOnSeq: 2, textRevision: 3 } }]) {
+        const ref = signDigBriefWords(key, at, digBriefLinesOf(BRIEF), now, undefined, writing);
+        expect(readableIn(ref).includes(PARENT)).toBe(writing === "IN_CLEAR");
+        expect(digBriefLineHashes(key, at, ref, now)).toEqual(new Set(digBriefLinesOf(BRIEF).map(briefLineHash)));
+        expect(digBriefLineHashes(key, { ...at, parentRunId: OWNER }, ref, now)).toBeNull();
+        expect(digBriefLineHashes(key, { ...at, place: "o:0" }, ref, now)).toBeNull();
+        expect(digBriefLineHashes(newStartStepKey(), at, ref, now)).toBeNull();
+      }
+    }
   });
   it("a page open since before the upload (it does not say it reads them): the brief's old shape, which that page parses", async () => {
     const { api } = apiOver({ startStepKey: newStartStepKey() });

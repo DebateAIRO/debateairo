@@ -45,16 +45,33 @@ export type StartRefCheck = Readonly<{ ownerScope: string; questionLine: string 
 /**
  * Where a combined question was asked: on the menu before Start, or over a dig's picks. BRIEF: a candidate of a dig's brief, signed by the
  * brief's route for one path of its own (the debate the dig digs and the point dug; its members' hash is `startBriefCandidateHash`).
+ * A brief's context names the debate in one of two shapes (`BriefRunWriting`): here as a value only this site can work out (`run`,
+ * briefRunOf), and in `BriefContextInClear` as the run itself.
  */
 export type StartCombineContext = Readonly<{ kind: "MENU"; menuId: string } | { kind: "DIG"; parentRunId: string }
   // A dig on somebody else's public debate: the debate as a value only this site can work out (startPublicDigContextOf). A reference's
   // payload can be read by whoever holds it, and the run behind a public page is never told.
   | { kind: "PUBLIC_DIG"; dig: string }
-  | { kind: "BRIEF"; parentRunId: string; place: string }
+  | { kind: "BRIEF"; run: string; place: string }
   // A brief written from the person's private copy of a public debate: the copy, its version, the page change it rests on and the page's
   // text revision beside the debate and point, so its candidates never verify for a public dig, a public brief's never for a dig on the
   // copy, and a copy brief's never after a review changed what the copy shows.
+  | { kind: "BRIEF_COPY"; run: string; place: string; publicationRef: string; copyId: string; version: number; restsOnSeq: number; textRevision: number }
+  | BriefContextInClear>;
+/** A brief's context with the run itself, the only shape the releases before `BriefRunWriting` read. */
+export type BriefContextInClear = Readonly<{ kind: "BRIEF"; parentRunId: string; place: string }
   | { kind: "BRIEF_COPY"; parentRunId: string; place: string; publicationRef: string; copyId: string; version: number; restsOnSeq: number; textRevision: number }>;
+
+/**
+ * How a dig brief's two references (its signed candidates and its signed lines) name the debate the dig digs. Whoever holds a reference can
+ * read its payload, so IN_CLEAR tells the run behind a public page; KEYED tells nobody.
+ *
+ * Start reads both, always. What is WRITTEN is this one setting. It stays IN_CLEAR while a release that reads only IN_CLEAR can still be put
+ * back: that release refuses the digs of every page that holds a KEYED reference. Turn it to KEYED once no such release can come back; one
+ * release after that no page holds an IN_CLEAR reference any more, and that shape can go.
+ */
+export type BriefRunWriting = "IN_CLEAR" | "KEYED";
+export const BRIEF_RUN_WRITING: BriefRunWriting = "IN_CLEAR";
 
 type Kind = "CHECK" | "LIST" | "MENU" | "COMBINE";
 type LockWithoutOriginal = Omit<QuestionLanguageLock, "originalQuestionLine">;
@@ -352,6 +369,14 @@ export function startPublicDigContextOf(key: StartStepKey, input: Readonly<{ own
   return Object.freeze({ kind: "PUBLIC_DIG", dig: createHmac("sha256", key.bytes)
     .update(`debateai:start-step-public-dig:v1\0${ownerOf(input.ownerScope)}\0${input.parentRunId}`, "utf8").digest("hex") });
 }
+/**
+ * The debate a dig brief was written for, as a KEYED reference carries it: the same for one person and one debate, different for any other, and
+ * telling nobody the run (a keyed hash, never the id or a plain hash of it).
+ */
+export function briefRunOf(key: StartStepKey, input: Readonly<{ ownerScope: string; parentRunId: string }>): string {
+  return createHmac("sha256", key.bytes).update(`debateai:start-step-brief-run:v1\0${ownerOf(input.ownerScope)}\0${input.parentRunId.toLowerCase()}`, "utf8")
+    .digest("hex").slice(0, 32);
+}
 
 const combineWords = (title: string, question: string): string => sha(`${title}\0${question}`);
 
@@ -370,13 +395,17 @@ export function signStartCombine(key: StartStepKey, b: Readonly<{
   return seal(key, payload);
 }
 
-/** The members are the signed ones by their hash, or, for a dig's picks, by their texts (`pickTextsHash`), under whatever numbers. */
+/**
+ * The members are the signed ones by their hash, or, for a dig's picks, by their texts (`pickTextsHash`), under whatever numbers. `inClear`:
+ * the same context in the brief's other shape (`BriefRunWriting`), for a brief's candidate only.
+ */
 export function verifyStartCombine(key: StartStepKey, b: Readonly<{
-  ownerScope: string; context: StartCombineContext; membersHash: string; pickTextsHash?: string | null; title: string; question: string; ref: string;
+  ownerScope: string; context: StartCombineContext; inClear?: BriefContextInClear; membersHash: string; pickTextsHash?: string | null; title: string; question: string; ref: string;
 }>): void {
   const payload = opened(key, b.ref, "COMBINE") as CombinePayload;
+  const contexts = [b.context, ...(b.inClear === undefined ? [] : [b.inClear])].map(startCanonicalJson);
   const sameMembers = payload.m === b.membersHash || (typeof b.pickTextsHash === "string" && payload.k === b.pickTextsHash);
-  if (payload.c !== startCanonicalJson(b.context) || !sameMembers || payload.h !== combineWords(b.title, b.question)) {
+  if (!contexts.includes(payload.c) || !sameMembers || payload.h !== combineWords(b.title, b.question)) {
     refuse(START_PATHS_INVALID);
   }
   if (payload.o !== ownerOf(b.ownerScope)) refuse(START_PATHS_INVALID);
@@ -454,10 +483,12 @@ export type BriefCopyScope = Readonly<{ copyId: string; version: number; restsOn
  * the person's own debate), so a copy's brief never vouches for a public dig, and a public brief never for a dig on the copy.
  */
 export type BriefWordsBinding = Readonly<{ ownerScope: string; parentRunId: string; place: string; publicationRef: string | null; copy?: BriefCopyScope }>;
-// A brief of no copy keeps the bytes it always had, so a reference signed before copies existed still verifies.
-const briefWordsContext = (b: BriefWordsBinding): string =>
-  startCanonicalJson({ kind: "BRIEF_WORDS", parentRunId: b.parentRunId, place: b.place, publicationRef: b.publicationRef,
+const briefWordsContextWith = (b: BriefWordsBinding, debate: Readonly<{ run: string } | { parentRunId: string }>): string =>
+  startCanonicalJson({ kind: "BRIEF_WORDS", ...debate, place: b.place, publicationRef: b.publicationRef,
     ...(b.copy === undefined ? {} : { copy: { copyId: b.copy.copyId, version: b.copy.version, restsOnSeq: b.copy.restsOnSeq, textRevision: b.copy.textRevision } }) });
+const briefWordsContext = (key: StartStepKey, b: BriefWordsBinding): string => briefWordsContextWith(b, { run: briefRunOf(key, b) });
+/** The same with the run itself (`BriefRunWriting`). */
+const briefWordsContextInClear = (b: BriefWordsBinding): string => briefWordsContextWith(b, { parentRunId: b.parentRunId });
 /** One line's hash, as a brief's lines are signed and compared: its words exactly, nothing closed up. */
 export const briefLineHash = (line: string): string => sha(`brief-line:${line}`).slice(0, 32);
 /**
@@ -474,12 +505,14 @@ const BRIEF_WORDS_CLOCK_SKEW_MS = 5 * 60_000;
  * time it was signed. Nothing is kept on the server and no word rides the reference, only a hash of each line: at Start the server can
  * tell a line of the question that is the brief's word for word (an AI's, which the person left as it was) from one the person wrote.
  */
-export function signDigBriefWords(key: StartStepKey, b: BriefWordsBinding, lines: readonly string[], now: Date, slots?: DigBriefSlotLines): string {
+export function signDigBriefWords(key: StartStepKey, b: BriefWordsBinding, lines: readonly string[], now: Date, slots?: DigBriefSlotLines,
+  writing: BriefRunWriting = BRIEF_RUN_WRITING): string {
   // A brief written from a private copy never carries its lines by place: a dig on a copy may hold earlier private text, so nothing it
   // signs may ever vouch that nothing was typed.
   if (b.copy !== undefined && slots !== undefined) throw new TypeError("BRIEF_COPY_SLOTS");
   const hashes = [...new Set(lines.map(briefLineHash))];
-  const payload: BriefWordsPayload = { v: 1, t: "BRIEF_WORDS", o: ownerOf(b.ownerScope), c: briefWordsContext(b), h: sha(hashes.join(",")), w: hashes,
+  const context = writing === "KEYED" ? briefWordsContext(key, b) : briefWordsContextInClear(b);
+  const payload: BriefWordsPayload = { v: 1, t: "BRIEF_WORDS", o: ownerOf(b.ownerScope), c: context, h: sha(hashes.join(",")), w: hashes,
     a: now.getTime(), ...(slots === undefined ? {} : { s: { g: briefLineHash(slots.goal), n: slots.notes.map(briefLineHash),
       q: slots.answers.map((offered) => offered.map(briefLineHash)), c: briefCandidatesHash(slots.candidates), r: slots.reviewed,
       ...(slots.pageMark === null ? {} : { p: slots.pageMark }) } }) };
@@ -532,5 +565,5 @@ export function digBriefLineHashes(key: StartStepKey, b: BriefWordsBinding, ref:
   const words = payload as BriefWordsPayload;
   const age = now.getTime() - words.a;
   if (!Number.isFinite(age) || age > BRIEF_WORDS_LIFETIME_MS || age < -BRIEF_WORDS_CLOCK_SKEW_MS) return null;
-  return words.o === ownerOf(b.ownerScope) && words.c === briefWordsContext(b) ? new Set(words.w) : null;
+  return words.o === ownerOf(b.ownerScope) && [briefWordsContext(key, b), briefWordsContextInClear(b)].includes(words.c) ? new Set(words.w) : null;
 }
