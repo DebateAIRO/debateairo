@@ -624,8 +624,10 @@ describe("the public page and its list row", () => {
       expect(JSON.stringify(marked), String(at)).not.toMatch(/Anthropic|Z\.AI|DeepSeek|OpenAI/u);
       expect(drawn(marked), String(at)).toBe(drawn(before));
     }
-    // The grey mark is on the drawn page, so the comparison is of something.
-    expect(drawn(withCompanyMarks(named(debates[1]!)))).toContain(MARK.replace("'", "&#x27;"));
+    // The grey mark is among the words a reader sees on the drawn page, so the comparison is of something.
+    const read = document.createElement("div");
+    read.innerHTML = drawn(withCompanyMarks(named(debates[1]!)));
+    expect(flat(read)).toContain(MARK);
   });
 
   it("the list row: grey points are said in its words and never as sure, even when no other word is there", () => {
