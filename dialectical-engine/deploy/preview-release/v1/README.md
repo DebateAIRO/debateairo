@@ -5421,7 +5421,7 @@ The points, each to be done first but for the exceptions above:
   This is the FIRST PART of stage 2, and the owner's yes for the upload says so. What this first part does not do yet:
   - a point that nobody answered is not argued before the answer is written;
   - two paths that settled the same thing differently are not found;
-  - the last check does not go through what the debate found entry by entry;
+  - the last check reads all that the debate found, but does not report on each entry;
   - the AI that writes the answer is asked what each open point would change, but the page does not show it.
 
 **One setting that waits: `askClarifyPolicy`,** how long the clarifying call may run (start value 120,000 ms) and after how
@@ -8853,13 +8853,15 @@ old release refuses every new question.
    It prints nothing, or a line that ends in `false`: the old release ends no private dig; go on. It prints a line that
    ends in `true`: run
    `. /root/preview-archive/rNN-names.sh; ls "$OCAPI/dialectical-engine/migrations/0280_path_result.sql"`.
-   It prints the file's name: the old release can read what such a dig starts from, and nothing is lost; go on. (Going
-   back from stage 2, some can be lost all the same: "A way back from stage 2 to stage 1", below.) It says that there is
-   no such file: run this too, which only reads:
+   It prints the file's name: the old release can read what such a dig starts from, and nothing is lost; go on. Going
+   back from stage 2 is the exception, because some can be lost all the same ("A way back from stage 2 to stage 1",
+   below): run the count below even when the file is there; anything but `0 -`: ask the owner first, as the lines under
+   the count say. It says that there is no such file: run this too, which only reads:
    `. /root/preview-archive/rNN-names.sh; psqlq "SELECT count(*)||' '||coalesce(string_agg(d.dig_run_id::text, ',' ORDER BY d.dig_run_id), '-') FROM held_copy.dig AS d JOIN held_copy.copy AS c ON c.copy_id = d.copy_id WHERE c.deleted_at IS NULL AND (held_copy.read_round(d.dig_run_id)->>'open')::boolean AND (core.run_has_end_game(c.root_run_id) OR EXISTS (SELECT 1 FROM identity.public_debate_result AS r WHERE r.publication_ref = c.publication_ref))"`.
    It prints how many digs on somebody's private copy, of a debate with a result, wait, run, or stopped and may still go
    on, and their ids. `0 -`: go on. Any other number: while people can use the site, ask the owner before WB2; when they
-   cannot, go on, and tell the owner straight after. An error: take it that there are some.
+   cannot, go on, and tell the owner straight after. An error: take it that there are some. The quota of such a dig is
+   normally not given back.
 4. **WB2: the old release serves again.** A gate that is switched off stays off: do not run its `activate` for this. WB2 asks
    the old release whether it needs that gate, and refuses, with nothing changed, when it does ("A gate with a switch of its
    own" says what each reason means). Right after `WB2_DONE`, someone of the team asks one question, to see that the site
@@ -8948,8 +8950,9 @@ answer recorded before never stands for other points, and what is asked anew is 
 piece that holds something only stage 2 writes. Nothing is deleted, but people meet this while stage 1 serves:
 - *A public page that stage 2 made shows its answer as plain paragraphs.* Ana's finished recipe loses its parts, its
   open points and what each path settled. The text stays, and so does the advice line. It happens where stage 2 stored
-  what the paths settled as a list, or an answer that says the debate was too long to be read whole. All of it is back
-  when stage 2 serves again, unless somebody dug there meanwhile (next line).
+  what the paths settled as a list, or an answer that says the debate was too long to be read whole, or an answer
+  written after a dig whose path has a point the AIs did not agree on. All of it is back when stage 2 serves again,
+  unless somebody dug there meanwhile (next line).
 - *What a dig changes on such a page meanwhile, stays.* Bogdan digs on Ana's page while stage 1 serves. The answer is
   written again from the plain paragraphs, without what the paths settled and what was open. That answer still stands
   when stage 2 is back.
@@ -8958,16 +8961,24 @@ piece that holds something only stage 2 writes. Nothing is deleted, but people m
   If the check also named another text, stage 1 shows that one alone, and Carmen can send a version that leaves the item
   as it is.
 - *An unfinished debate that began under stage 2 is argued again after its openings* if stage 1 goes on with it. That is
-  so for a debate that asked for a thing. Its first arguments are used again; the replies, reviews and grades are asked
-  anew, because the two stages ask for them in other words. It takes longer. The site pays for what is asked again, not
-  the person. A dig in such a debate is argued again from its start.
+  so for a debate that asked for a thing. Its first arguments are normally used again, but on a path that had complete
+  examples they may be asked anew too; the replies, reviews and grades are asked anew, because the two stages ask for
+  them in other words. It takes longer. The site pays for what is asked again, not the person. A dig in such a debate is
+  argued again from its start.
 - *A person's own debates and private copies.* Stage 1 cannot read an answer that says the debate was too long to be
   read whole, nor notes that hold a point the AIs did not agree on. The first shows as plain paragraphs. A new dig there
-  builds on older notes; with none it can read, it fails and the answer stays as it was. A dig on a private copy that
+  builds on older notes. With none it can read, what the dig itself found is kept, and the new answer is tried for 24
+  hours; when that does not help either, the answer stays as it was. A dig on a private copy that
   waits or runs at the moment of going back can be lost for good (`HELD_COPY_MATERIAL_MALFORMED`), when the old
   release's runner file switches copies on.
 - *A dig on a public page that waits at the moment of going back* may wait until stage 2 serves again: stage 1 cannot
-  read what it starts from when somebody dug on that debate before. Nothing of it is lost.
+  read what it starts from when somebody dug on that debate before. It cannot at the first dig there either, when the
+  page has a point the AIs did not agree on, or an answer that says the debate was too long to be read whole. Nothing of
+  the dig is lost, and nothing is charged twice. While it waits, later digs on the same path can wait behind it.
+- *While both releases run side by side,* the runner of stage 1 may pick up a dig whose stored copy of the page was made by
+  stage 2. When somebody dug on that debate before, the copy holds what the page showed of each path changed since
+  (`page_items`), and stage 1 cannot read it. A dig on a public page then waits, is tried again every minute, and is
+  finished by stage 2. A dig on a private copy ends for good, as above. Stage 2 reads the copies that stage 1 made.
 
 **So, before a way back from stage 2:** let the running debates and digs end, count the unfinished ones that began under
 stage 2, and continue none of them while stage 1 serves, neither their person nor the team. When people cannot use the

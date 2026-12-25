@@ -4326,7 +4326,7 @@ describe('the end game in the guide: the way back, what people and the team see'
     for (const file of ['apps/api/src/preview-budget-estimate.ts', 'apps/api/src/settings-check.ts']) expect(read(file), `${file} counts the examples now: correct point (k)`).not.toMatch(/own_?examples/iu);
     expect(read('apps/runner/src/public-contribution.ts'), 'every public dig is checked now: correct point (k)').toContain('if (!rewriteInItems && nothingNewCameIn(');
     for (const sentence of ['What this first part does not do yet:', 'a point that nobody answered is not argued before the answer is written', 'two paths that settled the same thing differently are not found',
-      'the last check does not go through what the debate found entry by entry', 'is asked what each open point would change, but the page does not show it']) expect(flat(stopPoint('k')), sentence).toContain(sentence);
+      'the last check reads all that the debate found, but does not report on each entry', 'is asked what each open point would change, but the page does not show it']) expect(flat(stopPoint('k')), sentence).toContain(sentence);
     expect(JSON.parse(read('apps/ui/messages/en/v4.json'))).toMatchObject({ 'v4.endGame.setAside': 'Set aside, and why', 'v4.endGame.notReadInFull': 'not read in full' });
     expect(read('apps/runner/src/end-game.ts'), 'the leftovers are argued now: correct point (k)').not.toContain('argueLeftover');
     expect(read('apps/runner/src/end-game-checks.ts'), 'what it would change is kept now: correct point (k)').toContain('({ text, mark, would_change: null })');
@@ -4467,6 +4467,9 @@ describe('the end game in the guide: the way back, what people and the team see'
       'It prints the file\'s name: the old release can read what such a dig starts from, and nothing is lost; go on.', 'It says that there is no such file: run this too, which only reads:',
       '`0 -`: go on.'].map(words => flat(step3).indexOf(words));
     expect(answers.every((place, index) => place > (index === 0 ? 0 : answers[index - 1]!)), JSON.stringify(answers)).toBe(true);
+    // Stage 1 has that file, so from stage 2 the file alone says too little: the count runs in every case.
+    expect(flat(step3)).toContain('run the count below even when the file is there; anything but `0 -`: ask the owner first');
+    expect(flat(step3)).toContain('The quota of such a dig is normally not given back.');
     expect(flat(step3)).toContain('waits, and is kept as long as nobody presses Continue on it while the old release serves');
     expect(flat(step3)).toContain('wait for that person to continue while the new release still serves, or go back knowing');
     // From a later stage: only to a release that holds both repairs.
@@ -4482,6 +4485,9 @@ describe('the end game in the guide: the way back, what people and the team see'
       '*A corrected version of a dig may not be sendable.*', 'shows no proposal and takes no corrected version until stage 2 serves again',
       '*An unfinished debate that began under stage 2 is argued again after its openings* if stage 1 goes on with it.', 'The site pays for what is asked again, not the person.',
       '*A person\'s own debates and private copies.*', 'can be lost for good (`HELD_COPY_MATERIAL_MALFORMED`)', '*A dig on a public page that waits at the moment of going back* may wait until stage 2 serves again',
+      'or an answer written after a dig whose path has a point the AIs did not agree on', 'but on a path that had complete examples they may be asked anew too',
+      'what the dig itself found is kept, and the new answer is tried for 24 hours', 'It cannot at the first dig there either, when the page has a point the AIs did not agree on',
+      'While it waits, later digs on the same path can wait behind it.', '*While both releases run side by side,*', '(`page_items`), and stage 1 cannot read it', 'Stage 2 reads the copies that stage 1 made.',
       '**So, before a way back from stage 2:** let the running debates and digs end, count the unfinished ones that began under stage 2, and continue none of them while stage 1 serves',
       'WBCOUNT counts the debates', 'WBCOUNT does not count digs']) expect(told, sentence).toContain(sentence);
     // The two older promises beside it say that they are not the whole truth here, and so does the look for private digs.
@@ -4493,6 +4499,7 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(read('packages/contract/src/public-material.ts')).toContain('page_items: z.record(');
     expect(read('packages/contract/src/notebook.ts')).toContain('other: wholeText.max(NOTEBOOK_LIMITS.otherMaxChars).optional()');
     expect(read('apps/runner/src/run-words.ts')).toContain('export function runWordsOf(');
+    expect(read('apps/runner/src/dig-retry.ts')).toContain('giveUpMs: 24 * 60 * 60_000');
     // WBCOUNT counts every debate with a result, by the name of its cost record, and a dig has none of that name.
     const shape = await import('../../packages/register/src/debate-shape-v2.js');
     expect(shape.FORMULAS_NEW_TO_THIS_RELEASE).toContain(shape.DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION);
