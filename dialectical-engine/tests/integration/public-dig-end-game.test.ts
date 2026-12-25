@@ -1053,6 +1053,12 @@ const CRUSTED = { game: publicEndGame({ open: [{ text: CRUST, mark: "STILL_OPEN"
   more: [entry("N4", { kind: "GAP", status: "OPEN", path_id: "b1", path: "The dough", text: CRUST }), entry("N5", { kind: "GAP", status: "NOT_ARGUED", text: "Nobody checked the salt." })] } as const;
 const confirming = (title: string, over: Partial<Script> = {}): World => world({ title, line: PATH_LINE, fate: "HELD_UP", settles: "As dark as the path says it.", replySettles: "", ...over });
 
+/** The two halves of one question three paths answer (500 / 600 / 500 g), as a page lists them: open points of no path, with nothing that ties them. */
+const HALVES = ["The flour — Flour: 500 g / The oven — Flour: 600 g", "The oven — Flour: 600 g / The tin — Flour: 500 g"] as const;
+const HALVED = { game: publicEndGame({ open: HALVES.map((text, at) => ({ text, mark: "NOT_CHECKED" as const, would_change: null, dig: { ref: `N${String(4 + at)}`, path_id: null } })) }),
+  more: HALVES.map((text, at) => entry(`N${String(4 + at)}`, { kind: "GAP", status: "NOT_ARGUED", text })) };
+const halving = (title: string): World => world({ title, items: adds("Flour: 500 g a loaf"), fate: "HELD_UP", settles: "Five hundred grams fill the tin.", replySettles: "" });
+
 describe("a private dig from an open point of one's own published debate runs to its end, and stays the owner's", () => {
   const [HONEY, RUM] = ["Honey: 5 g", "Rum: 9 g"] as const;
 
@@ -1151,6 +1157,20 @@ describe("a private dig from an open point of one's own published debate runs to
       expect(material.open_point).toEqual({ text: CRUST, path_id: debate.position });
       expect((await page(debate)).end_game).toMatchObject({ title: "The dark loaf" });
       expect(await openOn(debate)).toEqual([SALT]);
+    }, 300_000);
+
+    // The join of 25 Dec 2026, case 6: nothing on a page says that the two halves are one question, so each is dug, and closed, by itself.
+    it("one half of a question three paths answer in two ways: that half is closed, the other stays open and can be dug, no line is marked; a dig on the other closes it too", async () => {
+      const debate = await published(HALVED);
+      const { run } = await visitorDig(debate, halving("The weighed loaf"), { pagePoint: HALVES[0], marked: true });
+      const after = (await application().readPublicDebate(debate.ref))!.end_game as PageEndGame;
+      expect([after.title, after.open.filter((item) => item.mark !== "SETTLED_LEFT_OUT").map((item) => [item.text, item.mark, item.dig_place !== undefined])]).toEqual(["The weighed loaf", [[HALVES[1], "NOT_CHECKED", true]]]);
+      const book = (await results().readNotebook(debate.root, (await versionBy(debate, run)).update_id))!;
+      expect(["N4", "N5"].map((ref) => book.entries.find((one) => one.ref === ref)!.status)).toEqual(["ARGUED", "NOT_ARGUED"]);
+      expect(JSON.stringify(after)).not.toContain('"changed"');
+      await visitorDig(debate, halving("The loaf weighed twice"), { pagePoint: HALVES[1], marked: true });
+      expect((await page(debate)).end_game).toMatchObject({ title: "The loaf weighed twice" });
+      expect(await openOn(debate)).toEqual([]);
     }, 300_000);
 
     it.each([["a paid plan", false], ["Free", true]] as const)("settled by confirming what its path already says, on %s: the path stays as it was, the answer is written again by the calls any dig makes, inside what was told before it, and the point is closed; a later pass buys nothing", async (_plan, free) => {
@@ -4717,6 +4737,19 @@ describe("a dig on a person's private copy writes the copy's whole answer again"
     expect([nothing.answerCalls(), await answerOf(idle), (await endsOf(idle)).map((end) => end.outcome)]).toEqual([[], [], ["WRITTEN"]]);
     expect(openOf(await copyShown(ana, debate)).map((item) => item.text)).toEqual([CRUST, SALT]);
     expect(JSON.stringify(await page(debate))).toBe(before);
+  }, 600_000);
+
+  // The join of 25 Dec 2026, case 6.
+  it("the copy: one half of a question three paths answer in two ways: that half is closed, the other stays open and can be dug, and no line is marked", async () => {
+    const [debate, bo] = [await published(HALVED), await account()];
+    const { run } = await copyDig(bo, debate, halving("My weighed loaf"), { point: HALVES[0], marked: true });
+    const [row] = await answerOf(run);
+    const shown = (await copyShown(bo, debate))!.end_game as PageEndGame;
+    expect([row!.outcome, shown.title]).toEqual(["READY", "My weighed loaf"]);
+    expect(shown.open.filter((item) => item.mark !== "SETTLED_LEFT_OUT").map((item) => [item.text, item.mark, item.dig_place !== undefined])).toEqual([[HALVES[1], "NOT_CHECKED", true]]);
+    const [endGame, notebook] = [(await results().readEndGame(run, row!.update_id))!, (await results().readNotebook(run, row!.update_id))!];
+    expect(["N4", "N5"].map((ref) => notebook.entries.find((one) => one.ref === ref)!.status)).toEqual(["ARGUED", "NOT_ARGUED"]);
+    expect(JSON.stringify(endGame)).not.toContain('"changed"');
   }, 600_000);
 
   const againOf = (who: StoryEncryptedOwner, debate: Debate, run: string) => asOwner(who, () => privateCopyRetry(ports(), { ownerRef: who.ownerRef, publicationRef: debate.ref, runId: run, now: new Date() }));
