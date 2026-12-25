@@ -1,9 +1,12 @@
-import { PathSettlesSchema, isPublicAddedPathRef, type EndGame, type Notebook, type PublicMaterial } from "@debateai/contract";
+import { PUBLIC_OPEN_POINT_PLACE, PathSettlesSchema, isPublicAddedPathRef, publicAddedPathPlaceOf, type EndGame, type Notebook, type PublicMaterial } from "@debateai/contract";
 import { PATH_RESULT_CARRIERS, PostgresPathResultsRepository, endGamePartOf, notebookPartOf, type AnswerVersionKey, type EndGameParts, type Pool, type WebSealed } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
+import { publicOpenPointPlaceOf } from "@debateai/serve";
+import type { DugOpenPoint } from "./end-game-after-dig.js";
 import type { EndGameBasis } from "./investigation-close.js";
 import { MAIN_ANSWER_COPY_OUTDATED } from "./dig-retry.js";
 import { dossierDigResultOf, type DossierDigResult } from "./investigation-dossier.js";
+import { refsOfPoint } from "./notebook.js";
 import type { TreeUpdatePorts } from "./path-climb.js";
 import type { ItemsBefore, PathRewriteDigPath, PathRewriteParentPath } from "./path-rewrite-material.js";
 
@@ -72,6 +75,31 @@ export function ownFindingsOf(content: unknown, digPaths: readonly PathRewriteDi
   const answered = new Set(digPaths.filter((path) => !judged || path.verdict !== undefined).map((path) => path.positionRef));
   const lines = linesOf(content).filter((path) => answered.has(path.ref)).map((path) => path.line);
   return Object.freeze({ result: dossierDigResultOf(content), lines: Object.freeze(digPaths.length > 1 ? lines : []) });
+}
+
+/**
+ * The open point of the page's answer this dig was started from, as its own sealed copy says it, in the page's words: a point of no path (`card`), one of a
+ * path (`open_point`), or, for a dig on the whole of the path an earlier dig on a point added, the point that path is named after, while the copy's
+ * answer still lists it. With picks such a dig is on something the path says, not on the point. Null: from no such point.
+ */
+function openPointTextOf(material: Pick<PublicMaterial, "card" | "open_point" | "end_game_base">, own: Readonly<{ rootPath: string | null; onRoot: boolean; picks: readonly unknown[] }>): string | null {
+  if (material.card !== undefined) return PUBLIC_OPEN_POINT_PLACE.test(material.card.place) ? material.card.text : null;
+  if (material.open_point !== undefined) return material.open_point.text;
+  const place = own.onRoot && own.picks.length === 0 && own.rootPath !== null ? publicAddedPathPlaceOf(own.rootPath) : null;
+  const endGame = material.end_game_base?.end_game;
+  if (place === null || !PUBLIC_OPEN_POINT_PLACE.test(place) || endGame === undefined || "corrected" in endGame) return null;
+  return endGame.open.find((item) => publicOpenPointPlaceOf(item.text) === place)?.text ?? null;
+}
+/**
+ * That point as this dig's version closes it (Ruling 132), for both lanes: by what the dig's own text settled (`settled`), which its check has read, and never
+ * by what the reply says of the answer. Its entries in the basis's notebook: the one the list of the answer this is written from names for those words, and
+ * every open one with those words. Only that notebook and that list are looked in, both the page's (or the copy's) own.
+ */
+export function publicPointDugOf(material: Parameters<typeof openPointTextOf>[0], basis: Pick<EndGameBasis, "endGame" | "notebook">, own: Parameters<typeof openPointTextOf>[1], settled: string | null): DugOpenPoint | null {
+  const text = openPointTextOf(material, own);
+  if (text === null) return null;
+  const listed = basis.endGame === null || "corrected" in basis.endGame ? [] : basis.endGame.open.filter((item) => item.text.trim() === text.trim()).flatMap((item) => item.dig?.ref ?? []);
+  return Object.freeze({ refs: Object.freeze([...new Set([...listed, ...refsOfPoint(basis.notebook, { text })])]), settled });
 }
 
 /** A finished text of a path, as a lane read it from the paths' line, with the items it settles. */

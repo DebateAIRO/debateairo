@@ -8,6 +8,7 @@ import {
   NotebookSchema, PublicDebateSchema, PublicMaterialSchema, endGamePlainTexts, publicAdvicePieceOf, publicNotebookOf, type EndGame, type Notebook, type PublicDebate, type PublicMaterial
 } from "@debateai/contract";
 import type { PublicPageUpdateRead, WebSealed } from "@debateai/db";
+import { publicOpenPointPlaceOf } from "@debateai/serve";
 import { mergedPublicDebate, mergedPublicPage, publicMaterialOf, sealedDigMaterial, type AddedPageUpdate, type PublicPageForDig } from "../../apps/api/src/public-tree.js";
 import { dugPathOf, notebookOfDig } from "../../apps/runner/src/end-game-after-dig.js";
 import type { PathRewriteDigPath } from "../../apps/runner/src/path-rewrite-material.js";
@@ -344,6 +345,60 @@ describe("what a later dig finds an open point by (stage 2, Task 31b)", () => {
     const page = pageForDig({ pieces: { ...PIECES, first: pieceOf(game) } });
     expect((page.endGameBase!.end_game as EndGame).open.map((item) => item.dig?.ref)).toEqual(["N1", "N2", "N3", undefined]);
     expect((page.debate.end_game as EndGame).open.every((item) => !("dig" in item))).toBe(true);
+  });
+});
+
+/* Stage 2, Task 36 (Rulings 132 and 155): the open point of the page's answer such a dig closes, found in its own copy of the page. */
+describe("the open point a dig on a page was started from", () => {
+  const [POINT, OTHER] = ["Rye flour instead of wheat (spelt) — Nobody baked it.", "How long does it keep?"];
+  const PLACE = publicOpenPointPlaceOf(POINT);
+  const open = (text: string, ref: string | null, pathId: string | null = null) => ({ text, mark: "STILL_OPEN" as const, would_change: null, dig: { ref, path_id: pathId as never } });
+  const LISTING = publicEndGame({ title: "Overnight panettone", choices: [], open: [open(POINT, "N4"), open(OTHER, "N5")] });
+  const BOOK: Notebook = { ...READ_BOOK, entries: [...READ_BOOK.entries, bookEntry("N4", { status: "OPEN", path_id: DUG_PATH, path: "The dough", text: "Rye flour instead of wheat", other: "spelt" }),
+    bookEntry("N5", { kind: "GAP", status: "NOT_ARGUED", text: OTHER })] };
+  const SETTLED = "Rye holds with more water.";
+  const content = (settled: string | null) => rewrite({ b1: "At 160 °C the crumb dries." }, { result: "SETTLED", ...(settled === null ? {} : { settled }) });
+  type Asked = Readonly<{ copy?: Partial<PublicMaterial>; own?: Partial<OwnDigRead>; settled?: string | null; endGame?: EndGame | null; notebook?: Notebook }>;
+  /** What the dig's version is told to close: `basis` is the version it is written from, `copy` what the dig's sealed copy says of its point. */
+  const pointOf = ({ copy = {}, own = {}, settled = SETTLED, endGame = LISTING, notebook = BOOK }: Asked) => {
+    const { card: _card, ...page } = materialOf({ pieces: { ...PIECES, first: pieceOf(GAME) } });
+    const basisNow = { endGame, notebook, version: "first" as const, ownersEndGame: null };
+    return publicEndGameInputOf({ page: { ...page, ...copy }, again: { basis: basisNow, earlier: null }, rootRunId: ROOT_RUN, ask: { depthParams: { depth: 1 }, planTier: "free" }, rows: [],
+      own: ownDig({ rootPath: `added:${PLACE}`, digPaths: [digPath("b1")], content: content(settled), ...own }) }).point;
+  };
+  const card = { place: PLACE, text: POINT };
+  const base = (endGame: EndGame) => ({ end_game: endGame, notebook: BOOK });
+
+  it("a point of no path, one of a path, and the point a path was added for: each is found by the entry the list names, and closes by what the dig's own text settled", () => {
+    expect(pointOf({ copy: { card } })).toEqual({ refs: ["N4"], settled: SETTLED });
+    expect(pointOf({ copy: { open_point: { text: POINT, path_id: DUG_PATH } }, own: { rootPath: DUG_PATH } })).toEqual({ refs: ["N4"], settled: SETTLED });
+    expect(pointOf({ copy: { end_game_base: base(LISTING) }, own: { picks: [] } })).toEqual({ refs: ["N4"], settled: SETTLED });
+    expect(pointOf({ copy: { card }, settled: null })).toEqual({ refs: ["N4"], settled: null });
+  });
+
+  it("the first version's list names no entry, and a version whose parts do not read has none: the point is found by its words in the page's own notebook", () => {
+    const bare = publicEndGame({ open: [{ text: OTHER, mark: "NOT_CHECKED", would_change: null }] });
+    const words = { place: publicOpenPointPlaceOf(OTHER), text: OTHER };
+    expect(pointOf({ copy: { card: words }, endGame: bare })).toEqual({ refs: ["N5"], settled: SETTLED });
+    expect(pointOf({ copy: { card: words }, endGame: null })).toEqual({ refs: ["N5"], settled: SETTLED });
+    const both = "Rye flour instead of wheat (spelt)";
+    expect(pointOf({ copy: { card: { place: publicOpenPointPlaceOf(both), text: both } }, endGame: null })).toEqual({ refs: ["N4"], settled: SETTLED });
+  });
+
+  it("words the page does not list any more, and the notebook does not hold, close nothing, whatever the dig settled", () => {
+    const gone = "Rye flour instead of wheat, said otherwise";
+    expect(pointOf({ copy: { card: { place: publicOpenPointPlaceOf(gone), text: gone } } })).toEqual({ refs: [], settled: SETTLED });
+  });
+
+  it("a dig on another card, on a path, on a pick of that added path, on the path one level down, or with no text of its own to read is on no open point", () => {
+    expect(pointOf({ copy: { card: { place: "w", text: CARD_TEXT } }, own: { rootPath: CARD } })).toBeUndefined();
+    expect(pointOf({ own: { rootPath: DUG_PATH, picks: [] } })).toBeUndefined();
+    expect(pointOf({ copy: { end_game_base: base(LISTING) } })).toBeUndefined();
+    expect(pointOf({ copy: { end_game_base: base(LISTING) }, own: { picks: [], onRoot: false } })).toBeUndefined();
+    expect(pointOf({ copy: { end_game_base: base(GAME) }, own: { picks: [] } })).toBeUndefined();
+    const page = materialOf({ card: CARD_TEXT });
+    expect(publicEndGameInputOf({ page: { ...page, card }, again: { basis: { endGame: LISTING, notebook: BOOK, version: "first", ownersEndGame: null }, earlier: null }, rootRunId: ROOT_RUN,
+      ask: { depthParams: { depth: 1 }, planTier: "free" }, rows: [], own: null })).not.toHaveProperty("point");
   });
 });
 

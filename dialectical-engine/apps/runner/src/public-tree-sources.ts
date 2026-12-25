@@ -17,7 +17,7 @@ import type { PathRewriteContent, PathRewriteDig, PathRewriteSources } from "./p
 import { asThePageShows, itemsOfRow, openPublicMaterial, postgresPathRewriteSources, storedDigPathsOf, storedResultDigPathsOf } from "./path-rewrite-sources.js";
 import { readPublicDigChecked, readPublicDigSources } from "./public-dig-sources.js";
 import {
-  alsoSettledOf, noOwnPages, ownFindingsOf, pageTextTimeOf, publicEndGameBasisOf, publicItemsBeforeOf, sealedPartsOf, settlesMemberOf, versionPartsOf, type EarlierAnswer,
+  alsoSettledOf, noOwnPages, ownFindingsOf, pageTextTimeOf, publicEndGameBasisOf, publicItemsBeforeOf, publicPointDugOf, sealedPartsOf, settlesMemberOf, versionPartsOf, type EarlierAnswer,
   type StoredPathRewriteText, type VersionFound
 } from "./public-end-game.js";
 import { isUncheckedLevel, ownerOfRun, pageListsOf, pageTakesOf } from "./own-page-rows.js";
@@ -364,8 +364,9 @@ export function publicEndGameInputOf(input: Readonly<{ page: PublicMaterial; aga
   const tree = dossierFromMaterial(page, { ...(dig === undefined ? {} : { own: dig }), endGame: { rootRunId: input.rootRunId, alsoSettled },
     newer: new Map(input.rows.map(({ ref, ...text }) => [ref.toLowerCase(), text] as const)),
     earlier: again.earlier ?? pageAnswerOf(page) });
+  const point = own === null ? null : publicPointDugOf(page, again.basis, own, findings?.result?.settled ?? null);
   return Object.freeze({ input: withReadingLevel(tree, readingLevelOf(input.ask.depthParams)), free: input.ask.planTier === "free", questionLine: page.question,
-    endGame: again.basis });
+    endGame: again.basis, ...(point === null ? {} : { point }) });
 }
 
 /** What the climb reads for one public dig (`climbFrom` and `writePublicDigLevel`'s ports). The copy is read once per dig. */
