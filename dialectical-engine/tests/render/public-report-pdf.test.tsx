@@ -332,6 +332,38 @@ describe("the kept documents (one drawing per printed words)", () => {
     expect(render).toHaveBeenCalledTimes(8);
   });
 
+  it("whichever text of a report a review corrects, the PDF asked for at once is the new file and holds nothing of the old words", async () => {
+    const OLD = "Words a review took out.";
+    const NEW = "Words as the review left them.";
+    const page = twoReports();
+    const report = page.reports![1]!;
+    const story = seeded().reports![0]!.story!;
+    const source = seeded().reports![0]!.sources[0]!;
+    const places: Readonly<Record<string, (words: string) => PublicDebate>> = {
+      question: (words) => ({ ...page, question: words }),
+      ...Object.fromEntries(Object.entries({
+        answer: (words: string) => ({ answer: { segments: [words] } }),
+        "short answer": (words: string) => ({ story: { ...story, short_answer: words } }),
+        "what would change it": (words: string) => ({ story: { ...story, what_would_change: words } }),
+        "how it went": (words: string) => ({ story: { ...story, how_it_went: [{ ...story.how_it_went[0]!, paragraph: words }] } }),
+        "still open": (words: string) => ({ story: { ...story, still_open: [words] } }),
+        "a source's title": (words: string) => ({ sources: [{ ...source, title: words }] }),
+        "a source's note": (words: string) => ({ sources: [{ ...source, line: words }] }),
+        "a source's quote": (words: string) => ({ sources: [{ ...source, quote: words }] })
+      }).map(([name, part]) => [name, (words: string): PublicDebate => ({ ...page, reports: [page.reports![0]!, { ...report, ...part(words) }] })]))
+    };
+    // The file is what the document prints, word for word, so the test can read it.
+    const cache = new PublicReportPdfCache();
+    const render = async (given: Made) => Buffer.from(JSON.stringify(buildInvestigationReportPdfModel(given)));
+    const ask = async (debate: PublicDebate) => Buffer.from(await (await handlePublicReportRequest(input({ cache, render }, debate))).arrayBuffer()).toString();
+    for (const [name, saying] of Object.entries(places)) {
+      expect(await ask(saying(OLD)), name).toContain(OLD);
+      const now = await ask(saying(NEW));
+      expect(now, name).toContain(NEW);
+      expect(now, name).not.toContain(OLD);
+    }
+  });
+
   it("two visitors asking at once share one drawing", async () => {
     let finish: (() => void) | null = null;
     const cache = new PublicReportPdfCache();
