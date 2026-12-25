@@ -82,8 +82,9 @@ const titleOf = (entry: NotebookEntry, notebook: Notebook): string | null =>
 /**
  * What the debate settled, as a list of texts within its box: the items of the point's own path first (of both paths, for a conflict), then the
  * others', each whole or not at all, told in the notebook's order. An item two paths settled differently is not told as settled: it is itself open.
+ * `leftOut`: how many found no room.
  */
-function settledAround(entry: NotebookEntry, notebook: Notebook): string {
+function settledAround(entry: NotebookEntry, notebook: Notebook): Readonly<{ told: string; leftOut: number }> {
   const inConflict = new Set(notebook.entries.flatMap((one) => one.about ?? []));
   const near = new Set([entry.path_id, entry.belongs_to, ...notebook.entries.filter((one) => entry.about?.includes(one.ref)).map((one) => one.path_id)]);
   const settled = notebook.entries.filter((one) => one.kind === "SETTLED" && one.status === "SETTLED" && !inConflict.has(one.ref));
@@ -98,7 +99,7 @@ function settledAround(entry: NotebookEntry, notebook: Notebook): string {
     size += more;
     kept.add(one);
   }
-  return JSON.stringify(settled.filter((one) => kept.has(one)).map(textOf));
+  return { told: JSON.stringify(settled.filter((one) => kept.has(one)).map(textOf)), leftOut: settled.length - kept.size };
 }
 
 /**
@@ -113,7 +114,7 @@ export function leftoverMaterialOf(entry: NotebookEntry, notebook: Notebook, exa
   const point = withTitle(titleOf(entry, notebook), entry.text);
   const example = entry.kind === "EXAMPLE" ? exampleText : undefined;
   if (bytesOf(point) > LEFTOVER_BOX_MAX_BYTES.open_point || example === null || bytesOf(example ?? "") > LEFTOVER_BOX_MAX_BYTES.example) return null;
-  return Object.freeze([materialField("open_point", point), materialField("settled_so_far", settledAround(entry, notebook)),
+  return Object.freeze([materialField("open_point", point), materialField("settled_so_far", settledAround(entry, notebook).told),
     ...(example === undefined ? [] : [materialField("example", example)])]);
 }
 
@@ -278,6 +279,8 @@ export async function argueLeftovers(input: LeftoverInputs & LeftoverHeld & Read
     if (next !== null) taken.push(next);
   }
   taken.sort((one, other) => one.n - other.n);
+  const leftOut = taken.map(({ entry }) => settledAround(entry, notebook).leftOut).filter((count) => count > 0);
+  if (leftOut.length > 0) log("LEFTOVERS_SETTLED_LEFT_OUT", { runId: call.runId, leftovers: leftOut.length, mostLeftOut: Math.max(...leftOut) });
 
   let stop: Readonly<{ error: unknown }> | null = null;
   const endsCopy = (error: unknown): boolean => {
