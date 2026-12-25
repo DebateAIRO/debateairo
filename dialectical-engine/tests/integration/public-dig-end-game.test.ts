@@ -4735,7 +4735,6 @@ describe("a dig on a person's private copy writes the copy's whole answer again"
     expect(await copyOf(bo, debate)).not.toHaveProperty("end_game");
   }, 300_000);
 
-  const endsOf = (run: string) => rowsOf<{ outcome: string; failure_code: string | null }>("SELECT outcome, failure_code FROM held_copy.dig_end WHERE run_id=$1 ORDER BY round", [run]);
   it.each([["its own rewrite is written", TEXT_WRITE, {}], ["its own rewrite is checked, the reply unreadable", OWN_CHECK, { checkOwn: false }], ["the copy's answer is written", WRITE, {}],
     ["the copy's answer is checked, the reply unreadable", CHECK, { checkEndGame: false }]] as const)("the team takes words off the public page while %s: no later call is made, and the copy keeps nothing of that turn", async (_when, during, script) => {
     const [{ debate, take }, bo] = [await pageToReview(), await account()];
