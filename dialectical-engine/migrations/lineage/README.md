@@ -6201,8 +6201,9 @@ the step that arrives takes a higher one.
 
 The one hundred and eighty-first chain step, after one dig per open point of a public page (0302). The end game, stage 2 "nothing lost",
 Task 31d. Its number is a working number, as 0302's. Two people can press on the same open point in the same second. The owner's answer of
-25 December 2026 is "One goes on": one dig starts, and the other person is told that somebody is already digging that point, before
-anything of theirs is charged. So Start holds an open point as it holds a card since 0297.
+25 December 2026 is "One goes on": one dig starts, and the other person is told that somebody is already digging that point, and
+nothing of the dig is charged to them. (The small call that writes a dig's brief when its box opens is counted when the box opens.) So Start
+holds an open point as it holds a card since 0297.
 
 - `0303_public_open_point_hold.sql`, `public-open-point-hold-forward0303.json`, `packages/db/src/migration-forward0303.ts` (`loadForward0303`,
   appended last to `STEPS`, `MIGRATION_FORWARD0303_` refusals). One table and five functions, all owned by the owner of 0137's contributions,
