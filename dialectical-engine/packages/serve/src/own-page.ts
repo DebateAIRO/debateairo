@@ -258,6 +258,9 @@ export function authorsListOf<T extends Readonly<{ run_id: string; position_ref:
   return line.filter((entry) => kept.has(entry));
 }
 
+/** Whether a version is on the author's own page as theirs, with all that belongs to it, whatever the public page shows: a private dig's, or a public one's they paid for that rests on nothing unshown. */
+export const standsAsOwn = (version: Pick<OwnPageVersion, "publicSide" | "paidByAuthor" | "restsOnUnshown">): boolean => !version.publicSide || (version.paidByAuthor && !version.restsOnUnshown);
+
 /**
  * Whether a version of the answer is on the author's own page. A visitor's is there only while the page shows it, and only when the page took it
  * before the author's page stood still: one let through later never changes that page, whenever it was written. One the author paid for is
@@ -268,7 +271,7 @@ export function authorsListOf<T extends Readonly<{ run_id: string; position_ref:
  */
 export function isVersionOnOwnPage(version: OwnPageVersion, since: string | null): boolean {
   if (!version.publicSide) return true;
-  if (version.paidByAuthor && !version.restsOnUnshown) return isOnOwnPage({ publicSide: true, at: version.writtenAt }, since);
+  if (standsAsOwn(version)) return isOnOwnPage({ publicSide: true, at: version.writtenAt }, since);
   return version.pageTookAt !== null && isOnOwnPage({ publicSide: true, at: version.pageTookAt }, since);
 }
 

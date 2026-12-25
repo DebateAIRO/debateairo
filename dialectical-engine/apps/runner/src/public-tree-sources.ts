@@ -7,7 +7,7 @@ import {
   type MainAnswerTimeRead, type MainAnswerUpdateRead, type PathLineEntry, type Pool, type PublicContributionRead, type WebSealed
 } from "@debateai/db";
 import { TypedDomainError, questionLanguageOf, type QuestionLanguage, type ReadingLevel } from "@debateai/kernel";
-import { NO_ROW_ID, isFromShown, saysNothing, withShownMark, withUnshownMark, withoutUnshownMark } from "@debateai/serve";
+import { NO_ROW_ID, isFromShown, pageKeepsPartsOf, saysNothing, versionsShownOf, withShownMark, withUnshownMark, withoutUnshownMark } from "@debateai/serve";
 import { MAIN_ANSWER_PAGE_REVIEWED } from "./dig-retry.js";
 import type { EndGameBasis, InvestigationCloseInput } from "./investigation-close.js";
 import type { DossierDig, DossierInput, DossierPath, DossierSource, DossierText } from "./investigation-dossier.js";
@@ -20,7 +20,7 @@ import {
   alsoSettledOf, noOwnPages, ownFindingsOf, pageTextTimeOf, publicEndGameBasisOf, publicItemsBeforeOf, sealedPartsOf, settlesMemberOf, versionPartsOf, type EarlierAnswer,
   type StoredPathRewriteText, type VersionFound
 } from "./public-end-game.js";
-import { isUncheckedLevel, ownerOfRun, pageKeepsPartsOf, pageListsOf, pageTakesOf, versionsShownOf } from "./own-page-rows.js";
+import { isUncheckedLevel, ownerOfRun, pageListsOf, pageTakesOf } from "./own-page-rows.js";
 import { digEndGameOfAskContract } from "./result-debate.js";
 import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
 

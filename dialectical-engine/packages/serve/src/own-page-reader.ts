@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
-import type { InvestigationRead, PublicContributionRead } from "@debateai/db";
+import { PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, type InvestigationRead, type PublicContributionRead, type PublicPageUpdateRead } from "@debateai/db";
+import { TypedDomainError } from "@debateai/kernel";
 import { ownPageStandsSince, type OwnPageDig } from "./own-page.js";
 
 /**
@@ -21,6 +22,30 @@ export type OwnPageRead = Readonly<{
 }>;
 
 const lower = (id: string): string => id.toLowerCase();
+
+type Log = (event: string, detail: Record<string, unknown>) => void;
+/** What the page shows now, by its publication. */
+type ShownOnPage = Readonly<{ shown: (publicationRef: string) => Promise<readonly PublicPageUpdateRead[]> }>;
+/** A public dig as the page names it. */
+type DigOnPage = Pick<PublicContributionRead, "publication_ref" | "contributed_at">;
+
+/** The versions of a debate's answer the page shows of what one dig wrote, in lower case. */
+export const versionsShownOf = async (lists: ShownOnPage, contribution: DigOnPage): Promise<readonly string[]> => (await lists.shown(contribution.publication_ref))
+  .filter((one) => one.kind === "MAIN_ANSWER" && one.contributed_at === contribution.contributed_at).map((one) => lower(one.update_id));
+
+/**
+ * THE ONE QUESTION, the runner's and the site's, for "does the page keep this version's structure and notebook beside it?" (`contribution`, the public dig
+ * that wrote it). The page may show a version as its plain text alone, its check never having read the rest: nothing of that rest is then read for anybody's
+ * dig, on the public page or in private, nor for the author's report or their own page. A page that cannot be read is logged and keeps nothing.
+ */
+export async function pageKeepsPartsOf(pool: Pool, runId: string, lists: ShownOnPage, contribution: DigOnPage, log?: Log): Promise<boolean> {
+  const shown = await versionsShownOf(lists, contribution);
+  const kept = await new PostgresPublicPageRepository(pool).readResult(contribution.publication_ref).catch((error: unknown) => {
+    log?.("PUBLIC_PAGE_LIST_UNREAD", { runId, list: "PIECES", code: error instanceof TypedDomainError ? error.code : error instanceof Error ? error.name : "UNTYPED" });
+    return [];
+  });
+  return kept.some(({ piece }) => shown.includes(lower(piece)));
+}
 
 const OWN_AND_INVESTIGATION_SQL = `SELECT identity.read_own_public_contributions($1::uuid,$2::uuid) AS own,
   identity.read_investigation_of_run($2::uuid) AS investigation`;
@@ -112,6 +137,15 @@ export class PostgresOwnPageReader {
   async letThrough(digRunIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
     if (digRunIds.length === 0) return new Map();
     return new Map((await this.pool.query<{ run_id: string; took_at: string }>(LET_THROUGH_SQL, [digRunIds])).rows.map((row) => [row.run_id, row.took_at]));
+  }
+
+  /** `pageKeepsPartsOf` of a public dig's version, the dig told by its own entry on the page as in `letThrough`. Rejects when what the page shows cannot be read. */
+  async keepsParts(runId: string, digRunId: string, log?: Log): Promise<boolean> {
+    const dig = await new PostgresPublicTreeRepository(this.pool).readTreeOfRun(digRunId);
+    if (dig === null || dig.dig_update_id === null) return false;
+    const updates = await new PostgresPublicDebateRunnerRepository(this.pool).readPageUpdates(dig.publication_ref);
+    const at = updates.find((one) => one.kind === "PATH" && one.update_id === dig.dig_update_id)?.contributed_at ?? null;
+    return at !== null && await pageKeepsPartsOf(this.pool, runId, { shown: async () => updates }, { publication_ref: dig.publication_ref, contributed_at: at }, log);
   }
 
   /** The same for the texts that climbed from these digs, by `climbedTextKey`. Rejects when it cannot be read. */

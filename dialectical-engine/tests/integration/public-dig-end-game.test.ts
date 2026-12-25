@@ -1865,6 +1865,9 @@ describe("the author's next private dig and their report build on their own page
       expect(by.sent.filter((packet) => JSON.stringify(packet).includes("NOTE-ALONE")).length > 0).toBe(withNotes);
     }, 300_000);
 
+  /** The author's answer as their page reads it. */
+  const ownPage = async (debate: Debate) =>
+    (await asOwner(debate.author, () => new ServeRepository(request).readRunAnswerProjection(debate.root, { ownerRef: debate.author.ownerRef, legacyAskerId: null })))!;
   /** What the person asked for, as the structure of that version alone says it: in none of its texts, wherever the structure is read. */
   const STRUCTURE = "STRUCTURE-ALONE: the malt of the third rise";
   const withStructure = (version: Version): void => {
@@ -1899,6 +1902,35 @@ describe("the author's next private dig and their report build on their own page
     expect(report.answerEndGame).toEqual(kept ? await results().readEndGame(debate.root, version.update_id) : undefined);
     expect(logged.filter(([event]) => event.startsWith("INVESTIGATION_REPORT_"))).toEqual(kept ? [] : [["INVESTIGATION_REPORT_END_GAME_PASSED_OVER", { runId: debate.root, version: version.update_id }]]);
   }, 300_000);
+
+  it.each(TAKEN_AS)("the author's own page after %s public version the page took %s: it is served the structure only when the page keeps it (%s), and else the texts the page shows", async (whose, _how, kept) => {
+    const debate = await published();
+    const version = await inForceOf(debate, whose);
+    withStructure(version);
+    await pageTakes(kept);
+    const [shown, own] = [await page(debate), await ownPage(debate)];
+    expect(JSON.stringify(shown).includes("STRUCTURE-ALONE")).toBe(kept);
+    expect(JSON.stringify(own).includes("STRUCTURE-ALONE")).toBe(kept);
+    expect([own.end_game?.title, own.end_game_version]).toEqual(kept ? [shown.end_game === undefined || "corrected" in shown.end_game ? "" : shown.end_game.title, version.update_id] : [undefined, undefined]);
+    expect(own.main_answer!.current!.segments.map((one) => one.text)).toEqual(shown.main_answer_update!.segments.map((one) => one.text));
+    // Where no structure says that this is no professional advice, the page's own line does (always here: this debate keeps no lines to tell it is not needed).
+    expect(own.advice_line).toBe(kept ? undefined : true);
+  }, 300_000);
+
+  it.each([["what it keeps", PostgresPublicPageRepository, "readResult"], ["what it shows", PostgresPublicDebateRunnerRepository, "readPageUpdates"]] as const)(
+    "a page that cannot say %s keeps nothing: the author's own page serves the visitor's version by its texts alone, and one line without content says so", async (_what, reader, read) => {
+      const debate = await published();
+      const theirs = await written(debate);
+      withStructure(theirs);
+      await pageTakes(true);
+      expect(JSON.stringify(await ownPage(debate))).toContain("STRUCTURE-ALONE");
+      vi.spyOn(reader.prototype as unknown as Record<string, () => Promise<unknown>>, read).mockRejectedValue(new TypeError("NOT_READ"));
+      const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const own = await ownPage(debate);
+      expect(JSON.stringify(own.main_answer!.current)).toContain(LOAF);
+      expect(JSON.stringify(own)).not.toContain("STRUCTURE-ALONE");
+      expect(said.mock.calls.map(([line]) => JSON.parse(String(line)) as unknown)).toEqual([{ event: "serve.page_check_unread", run_id: debate.root, diagnostic: "TypeError" }]);
+    }, 300_000);
 
   it.each([["an end game", publicEndGame()], ["no end game", null]] as const)(
     "a visitor's version the page refused, never checked or has not looked at yet is in nothing the author's private dig or report reads (%s)", async (_what, game) => {

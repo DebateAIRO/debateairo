@@ -127,7 +127,7 @@ export * from "./path-rewrites.js";
 export * from "./own-page.js";
 export * from "./own-page-reader.js";
 import {
-  authorsListOf, isOnOwnPage, isPaidByAuthor, isUncheckedLevel, isVersionOnOwnPage, mayHoldUnshown, ownVersionsResting, pathTextsRestingOnUnshown, unshownReadBy, type OwnPageReadText,
+  authorsListOf, isOnOwnPage, isPaidByAuthor, isUncheckedLevel, isVersionOnOwnPage, mayHoldUnshown, ownVersionsResting, pathTextsRestingOnUnshown, standsAsOwn, unshownReadBy, type OwnPageReadText,
   type UnshownRead
 } from "./own-page.js";
 import { PostgresOwnPageReader, climbedTextKey, type OwnPageRead } from "./own-page-reader.js";
@@ -2138,8 +2138,12 @@ type OwnPageOfRead = Readonly<{
   cut: (digRunIds: readonly string[]) => Promise<(digRunId: string, at: string | null) => boolean>;
   /** Which rows of these lines, each one debate's whole, are on the page. */
   pathTexts: (lines: readonly (readonly PathLineEntry[])[]) => Promise<(entry: PathLineEntry) => boolean>;
-  /** Which of these versions of the answer, all the debate has, are on the page (`isVersionOnOwnPage`). `everCut` false: as if the page never stood still. */
-  versions: (rows: readonly VersionOfPage[], everCut?: false) => Promise<(row: VersionOfPage) => boolean>;
+  /**
+   * Which of these versions of the answer, all the debate has, are on the page (`isVersionOnOwnPage`). `everCut` false: as if the page never stood still.
+   * `holdsParts`: whether the structure and the notebook of one that is there may be read too: of one that stands there because the public page took it, only
+   * when that page keeps them (`pageKeepsPartsOf`); a page that cannot be read keeps nothing.
+   */
+  versions: (rows: readonly VersionOfPage[], everCut?: false) => Promise<Readonly<{ onPage: (row: VersionOfPage) => boolean; holdsParts: (row: VersionOfPage) => Promise<boolean> }>>;
 }>;
 
 /**
@@ -3179,9 +3183,11 @@ export class ServeRepository {
     const hasEviction = currentRead && allEvents.some((event) => event.status === "EVICTED");
     // The end game, stage 1: the structure of the very version whose text goes out: the main answer's current version (read above, so none
     // inside a caller's lease), else the first; with an evicted number the first text is withheld, and its structure with it.
+    // A version the public page shows as its plain text alone has none here either: what no check read is not served to the author.
     const updated = ownReads?.main.version ?? "first";
+    const structureHeld = ownReads === null || branches === null || await ownReads.main.holdsParts();
     const endGame = await endGameMembersOf(postgresEndGameReadPorts(this.pool), { runId: row.run_id, branches,
-      version: hasEviction && updated === "first" ? null : updated,
+      version: (hasEviction && updated === "first") || !structureHeld ? null : updated,
       text: updated === "first" ? composedContent.segments.map((segment) => segment.text) : ownReads!.main.text,
       legacyAsker: access.ownerRef === null, dig: digModel.dig !== undefined });
     const conditionMarks = row.condition_marks.map((mark) => ConditionMarkSchema.parse(mark));
@@ -3737,8 +3743,8 @@ export class ServeRepository {
     const rows = ownerRef === null || !await this.#ownsRun(runId, ownership) ? null
       : await new PostgresTreeUpdateRunnerRepository(this.pool).readMainAnswers(runId);
     if (ownerRef === null || rows === null) throw new TypeError("EXPORTABLE_VERSIONS_UNREADABLE");
-    const mayHold = await this.#ownPageOf(ownerRef, runId).versions(rows, false);
-    return new Set(rows.filter(mayHold).map((row) => row.update_id));
+    const { onPage } = await this.#ownPageOf(ownerRef, runId).versions(rows, false);
+    return new Set(rows.filter(onPage).map((row) => row.update_id));
   }
 
   /**
@@ -4151,8 +4157,16 @@ export class ServeRepository {
         const since = everCut === false ? null : await sinceOf(onPublicSide);
         const resting = ownVersionsResting(rows.map((row) => ({ id: row.update_id, basedOn: row.based_on_update_id, visitors: isVisitors(row),
           shown: pageTook.has(row.trigger_run_id.toLowerCase()), authorsPublic: authorsPublic.includes(row), writtenAt: row.recorded_at, read: readOf(row) })), line);
-        return (row) => isVersionOnOwnPage({ publicSide: onPublicSide.has(row.trigger_run_id.toLowerCase()), paidByAuthor: isPaidByAuthor(row.paid_by_owner_ref, ownerRef),
-          restsOnUnshown: resting.has(row.update_id.toLowerCase()), writtenAt: row.recorded_at, pageTookAt: pageTook.get(row.trigger_run_id.toLowerCase()) ?? null }, since);
+        const judged = (row: VersionOfPage) => ({ publicSide: onPublicSide.has(row.trigger_run_id.toLowerCase()), paidByAuthor: isPaidByAuthor(row.paid_by_owner_ref, ownerRef),
+          restsOnUnshown: resting.has(row.update_id.toLowerCase()), writtenAt: row.recorded_at, pageTookAt: pageTook.get(row.trigger_run_id.toLowerCase()) ?? null });
+        return {
+          onPage: (row) => isVersionOnOwnPage(judged(row), since),
+          holdsParts: async (row) => standsAsOwn(judged(row)) || await reader.keepsParts(runId, row.trigger_run_id, (_event, detail) => tell("serve.page_check_unread", String(detail.code)))
+            .catch((error: unknown) => {
+              noneLetThrough(error);
+              return false;
+            })
+        };
       }
     });
   }
@@ -4160,17 +4174,20 @@ export class ServeRepository {
   /** `version`: whose text the answer serves with these (`servedVersionKeyOf`), so its end game is read and no other's. */
   async #readMainAnswerAndLines(runId: string, ownPage: OwnPageOfRead): Promise<{ served: Pick<Answer, "main_answer" | "purpose_lines">; version: AnswerVersionKey;
     /** A newer version's texts as stored; empty for "first", whose text is the answer's own. */
-    text: readonly string[] }> {
+    text: readonly string[];
+    /** Whether that version's structure may be served beside its text (`OwnPageOfRead.versions`); the first answer's always. */
+    holdsParts: () => Promise<boolean> }> {
+    const first = { version: "first", text: [], holdsParts: async () => true } as const;
     const tree = new PostgresTreeUpdateRunnerRepository(this.pool);
     const [stored, sealedLines, whole] = await Promise.all([tree.readMainAnswers(runId), tree.readPurposeLines(runId), tree.readLine(runId)]);
     // Which versions are on the author's page: a visitor's only while the public page shows it, and only if the page took it before the author's
     // page stood still; the author's own whatever the page's check says. A version a public dig is still writing is no part of a page that stands still.
-    const onPage = await ownPage.versions(stored ?? []);
+    const { onPage, holdsParts } = await ownPage.versions(stored ?? []);
     const versions = stored?.filter(onPage) ?? null;
     const inWriting = (whole ?? []).filter((entry) => entry.state === "WRITING");
     const mayShow = await ownPage.cut(inWriting.map((entry) => entry.run_id));
     const writing = inWriting.some((entry) => mayShow(entry.run_id, entry.recorded_at));
-    if ((versions === null || versions.length === 0) && sealedLines === null && !writing) return { served: {}, version: "first", text: [] };
+    if ((versions === null || versions.length === 0) && sealedLines === null && !writing) return { served: {}, ...first };
     try {
       return await withRunContentLease(this.pool, [runId.toLowerCase()], async () => {
         const ciphers = await prepareLeasedContentEncryptionForRuns(this.pool, [runId.toLowerCase()]);
@@ -4183,14 +4200,15 @@ export class ServeRepository {
           await cipher.assertLive();
           const main = serveMainAnswer(rows, writing);
           const version = servedVersionKeyOf(rows, main);
+          const inForce = rows.find(({ row }) => row.update_id === version)?.row;
           return { served: { ...(main === null ? {} : { main_answer: main }), ...(lines?.success === true ? { purpose_lines: lines.data } : {}) },
-            version, text: storedVersionTextOf(rows, version) };
+            version, text: storedVersionTextOf(rows, version), holdsParts: async () => inForce === undefined || await holdsParts(inForce) };
         } finally {
           await cipher.close();
         }
       });
     } catch (error) {
-      if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return { served: {}, version: "first", text: [] };
+      if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return { served: {}, ...first };
       throw error;
     }
   }

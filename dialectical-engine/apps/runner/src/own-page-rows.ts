@@ -5,7 +5,7 @@ import {
 import { TypedDomainError } from "@debateai/kernel";
 import {
   isOnOwnPage, isPaidByAuthor, isUncheckedLevel, isVersionOnOwnPage, ownPageStandsSince, ownVersionsResting, pathTextsRestingOnUnshown, readUnshownReads,
-  mayHoldUnshown, type OwnPageDig, type OwnPageReadText, type UnshownRead
+  mayHoldUnshown, pageKeepsPartsOf, standsAsOwn, type OwnPageDig, type OwnPageReadText, type UnshownRead
 } from "@debateai/serve";
 
 export { isUncheckedLevel };
@@ -105,24 +105,6 @@ export function pageTakesOf(pool: Pool, runId: string, lists: PageLists, log?: L
       return waiting.whole && !waiting.ids.has(lower(entry.entry_id)) ? at : null;
     }
   });
-}
-
-/** The versions of a debate's answer the page shows of what one dig wrote, in lower case. */
-export const versionsShownOf = async (lists: PageLists, contribution: PublicContributionRead): Promise<readonly string[]> => (await lists.shown(contribution.publication_ref))
-  .filter((one) => one.kind === "MAIN_ANSWER" && one.contributed_at === contribution.contributed_at).map((one) => lower(one.update_id));
-
-/**
- * THE ONE QUESTION of the runner for "does the page keep this version's structure and notebook beside it?" (`contribution`, the public dig that wrote it).
- * The page may show a version as its plain text alone, its check never having read the rest: nothing of that rest is then read for anybody's dig, on the
- * public page or in private. A page that cannot be read is logged and keeps nothing.
- */
-export async function pageKeepsPartsOf(pool: Pool, runId: string, lists: PageLists, contribution: PublicContributionRead, log?: Log): Promise<boolean> {
-  const shown = await versionsShownOf(lists, contribution);
-  const kept = await new PostgresPublicPageRepository(pool).readResult(contribution.publication_ref).catch((error: unknown) => {
-    log?.("PUBLIC_PAGE_LIST_UNREAD", { runId, list: "PIECES", code: codeOf(error) });
-    return [];
-  });
-  return kept.some(({ piece }) => shown.includes(lower(piece)));
 }
 
 export type OwnPageRows = Readonly<{
@@ -228,7 +210,7 @@ export function ownPageRowsOf(pool: Pool, runId: string, log?: Log): OwnPageRows
         const restsOnUnshown = resting.has(lower(row.update_id));
         if (contribution === null || isVersionOnOwnPage({ publicSide: true, paidByAuthor, restsOnUnshown, writtenAt: row.recorded_at, pageTookAt }, await since())) {
           kept.push(Object.freeze({ row, byVisitor: contribution !== null,
-            holdsParts: async () => contribution === null || (paidByAuthor && !restsOnUnshown) || await pageKeepsPartsOf(pool, runId, lists, contribution, log) }));
+            holdsParts: async () => contribution === null || standsAsOwn({ publicSide: true, paidByAuthor, restsOnUnshown }) || await pageKeepsPartsOf(pool, runId, lists, contribution, log) }));
         }
       }
       return Object.freeze(kept);
