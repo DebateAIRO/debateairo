@@ -1403,22 +1403,34 @@ describe("an objection of the path that a dig was started on", () => {
   const book: Notebook = NotebookSchema.parse({ ...BOOK, entries: [...BOOK.entries,
     entry("N6", "ATTACK", "NOT_ARGUED", FIX, { path_id: "b1", path: "The timetable", attack: "UNANSWERED", leftover: "UNTAKEN_FIX", node_ids: ["a-1"] })] });
   const paths: readonly DossierPath[] = PATHS.map(({ added: _added, ...path }) => path);
-  const dugFrom = async (pick: string, item: string) => {
-    const dig = readyDig({ runId: DIG, positionRef: "b1", picks: [{ text: pick, by: "AI_SUGGESTION" }] });
+  const SETTLED = "Five boats carry the morning.";
+  /** `settled`: what the dig's own rewrite says it settled, as its check left it; `named`: whether the answer's writer accounts for the objection; `onIt`: a line that rests on it alone. */
+  const dugFrom = async (pick: string, item: string, { settled = SETTLED, named = true, onIt }: Readonly<{ settled?: string | null; named?: boolean; onIt?: string }> = {}) => {
+    const dig = readyDig({ runId: DIG, positionRef: "b1", picks: [{ text: pick, by: "AI_SUGGESTION" }], result: { result: "SETTLED", basis: "REASONING", settled, stillOpen: null } });
     const settles = PathSettlesSchema.parse({ items: [{ item, rests_on: [], disputed: false, other: null }], not_taken: [], nothing_settled: null });
-    const finds: PathDigFinds = { runId: DIG, settles, settled: "Five boats carry the morning.", packs: [], dug: null, privateDigs: [DIG] };
+    const finds: PathDigFinds = { runId: DIG, settles, settled, packs: [], dug: null, privateDigs: [DIG] };
     const tree = treeOf({ basis: basisOf({ notebook: book }), paths, digs: [dig],
-      over: { digOf: async () => ({ parentRunId: ROOT, positionRef: "b1", level: 1, free: false, question: treeInput().question, picks: [] }) as never, digFindsOf: async () => new Map([["b1", finds]]) },
+      over: { ownAnswer: true, digOf: async () => ({ parentRunId: ROOT, positionRef: "b1", level: 1, free: false, question: treeInput().question, picks: [] }) as never, digFindsOf: async () => new Map([["b1", finds]]) },
       script: says((key) => (key.includes("ANSWER_CHECK") ? undefined : written({ parts: [{ heading: null, lines: [{ text: item, state: "settled", other: null, why: null, rests_on: ["N7"] },
-        { text: "Buses: 6 an hour", state: "settled", other: null, why: null, rests_on: ["N3"] }] }], entries: ["N1", "N3", "N4", "N5", "N6", "N7"].map((ref) => ({ entry: ref, used: true, why: null })) }))) });
+        { text: "Buses: 6 an hour", state: "settled", other: null, why: null, rests_on: ["N3"] },
+        ...(onIt === undefined ? [] : [{ text: onIt, state: "settled", other: null, why: null, rests_on: ["N6"] }])] }],
+        entries: ["N1", "N3", "N4", "N5", ...(named ? ["N6"] : []), "N7"].map((ref) => ({ entry: ref, used: true, why: null })), ...(key === REPAIR ? { checking_changed: "Nothing." } : {}) }))) });
     expect(await climbFrom(tree.settings, { digRunId: DIG, debateRunId: ROOT, positionRef: "b1", cause: { kind: "PATH_REWRITE", id: UPDATE_ID }, step: 1 })).toBe("ANSWER_UPDATED");
-    return tree.parts[0]!.endGame.open.filter((one) => one.text === FIX).map((one) => one.mark);
+    const { endGame, notebook } = tree.parts[0]!;
+    return { open: endGame.open.filter((one) => one.text === FIX).map((one) => one.mark), entry: notebook.entries.find((one) => one.ref === "N6")!.status,
+      changed: endGame.parts.flatMap((part) => part.lines).filter((one) => one.text === onIt).map((one) => one.changed) };
   };
 
-  it("is not told as not checked once the path has what it asked for; else it is", async () => {
-    expect(await dugFrom(FIX, "Boats: 5 an hour")).toEqual([]);
-    expect(await dugFrom(FIX, "Boats: 4 an hour")).toEqual(["NOT_CHECKED"]);
-    expect(await dugFrom("Do the boats fit?", "Guards: 5 a boat")).toEqual(["NOT_CHECKED"]);
+  // The re-review of 25 Dec 2026 (R-I1): the dig that refused it checked it too, as one from the answer's own list does.
+  it("is told as not checked no more once that dig settled something, whichever way it went, also when the answer's writer says nothing of it", async () => {
+    for (const item of ["Boats: 5 an hour", "Boats: 4 an hour"]) for (const named of [true, false]) {
+      expect(await dugFrom(FIX, item, { named }), item).toMatchObject({ open: [], entry: "ARGUED" });
+    }
+  });
+
+  it("stays not checked when the dig settled nothing, when its check refused what it settled, and when the dig was started on something else", async () => {
+    for (const settled of [null, "", "  "]) expect(await dugFrom(FIX, "Boats: 4 an hour", { settled })).toMatchObject({ open: ["NOT_CHECKED"], entry: "NOT_ARGUED" });
+    expect(await dugFrom("Do the boats fit?", "Guards: 5 a boat")).toMatchObject({ open: ["NOT_CHECKED"], entry: "NOT_ARGUED" });
   });
 });
 

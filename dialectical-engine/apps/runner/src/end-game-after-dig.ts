@@ -241,7 +241,7 @@ export function notebookOfDig(input: Pick<EndGameAfterDigInput, "runId" | "input
     // never given to another entry by a later dig, and a path that had no answer loses the entry that said so.
     return notebookAfterDig(notebook, { pathId: path.ref, path: named ?? (path === dug ? input.thisDig.dug?.text : undefined) ?? text.line,
       ...(inItems ? { settled: said(finds.settled), settles: finds.settles, dug: finds.dug, objections: dig?.ownMaterial?.paths.flatMap((own) => own.points) ?? [],
-        startedOn: dig?.picks.map((pick) => pick.text) ?? [] }
+        startedOn: dig?.picks.map((pick) => pick.text) ?? [], didSettle: (dig?.result?.settled ?? "").trim() !== "" }
         : { settled: said(text.line, text.summary, ...path.added?.alsoSettled ?? []), ...(text.items === undefined ? {} : { items: text.items }) }),
       ...(digs === undefined ? {} : { order, packs: digs.get(path.ref)?.packs ?? [], exampleTexts: exampleSourcesOf(notebook, input.packs ?? null, new Map(), digPacks) }),
       stillOpen: dig?.result?.stillOpen?.text ?? null, nodeIds });
@@ -374,9 +374,13 @@ const updateFieldsOf = (update: AnswerUpdateFields): readonly FramedMaterialFiel
 
 const NO_UPDATE: AnswerUpdateFields = Object.freeze({ moved: "", settled: "", still_open: null });
 
+/** The objections of the path this dig dug that nobody had answered and that are argued now: the path took them, or the dig was started on them (`notebookAfterDig`). */
+const objectionsCheckedBy = ({ basis, positionRef }: EndGameAfterDigInput, now: Notebook): readonly string[] => now.entries.filter((entry) => entry.kind === "ATTACK" && entry.path_id === positionRef
+  && entry.status === "ARGUED" && basis.notebook.entries.some((one) => one.ref === entry.ref && one.attack === "UNANSWERED")).map((entry) => entry.ref);
+
 /**
  * What this dig brought to the answer, or closed in it, by the names a line may rest on, for the marks of its person's own answer (./end-game-changes.ts):
- *  - the open point it settled (`closed`);
+ *  - the open point it settled, and the objections of its path it checked (`closed`);
  *  - what the notebook holds now of the path it dug, or of those it added, and did not say before, and each disagreement one of those entries is in. An
  *    item that stands as it did is none of them, though a dig numbers its path's items anew;
  *  - its own card, points and sources, and the paths it added. A path that stood before is none: a line that rests on it alone rests on nothing new.
@@ -450,7 +454,7 @@ export async function writeEndGameAfterDig(input: EndGameAfterDigInput): Promise
   const objected = written.standing.some((finding) => finding.by === "CHECK" && finding.line === null && finding.entry === null && finding.wasLine === undefined);
   const update = objected || written.update === null ? NO_UPDATE : keptUpdateOf(written.update, index);
   const settled = input.point === undefined ? "" : (input.point.settled === undefined ? update.settled : input.point.settled ?? "").trim();
-  const closed = refsClosedWith(notebook, new Set(settled === "" ? [] : input.point!.refs));
+  const closed = new Set([...refsClosedWith(notebook, new Set(settled === "" ? [] : input.point!.refs)), ...objectionsCheckedBy(input, notebook)]);
   const finished = finish(draft, standingOf(written.standing), buildsOn, notebookWithPointClosed(notebook, closed, settled), closed);
   // What a dig that added a path left open is said by this writing alone: the next dig reads it from the notebook this version is kept with.
   const kept = update.still_open === null ? finished.notebook : notebookWithLeftOpen(finished.notebook, { pathId: input.positionRef, text: update.still_open.text,

@@ -998,6 +998,24 @@ describe("notebookAfterDig, item by item (stage 2, Task 33b)", () => {
       expect(objections(notebookAfterDig(book, now("Flour: 200 g")))[0]).toEqual(["a-1", "NOT_ARGUED", null, null]);
     });
 
+    // The re-review of 25 Dec 2026 (R-I1).
+    it("the dig was started on that very objection and settled something: it is argued, whichever way it went, and only that one", () => {
+      const book = having();
+      const refused = { startedOn: [` ${FIX} `], didSettle: true };
+      for (const next of [now("Butter: 180 g", refused), now("Salt: 5 g", refused), dig({ settles: null, ...refused })]) {
+        const after = notebookAfterDig(book, next);
+        expect(objections(after).slice(0, 2)).toEqual([TAKEN, ELSEWHERE]);
+        expect(ofKind(after, "ATTACK")[0]).toMatchObject({ ref: ofKind(book, "ATTACK")[0]!.ref, text: FIX, attack: null });
+        sound(after);
+      }
+      // Settled nothing, or started on other words, or on another path: as it was.
+      for (const next of [now("Butter: 180 g", { startedOn: [FIX] }), now("Butter: 180 g", { startedOn: [FIX], didSettle: false }), now("Butter: 180 g", { startedOn: ["Is it enough butter?"], didSettle: true }),
+        now("Tin: 1 l", { ...refused, pathId: "b3", path: "The tin" })]) expect(objections(notebookAfterDig(book, next)).slice(0, 2)).toEqual([OPEN, ELSEWHERE]);
+      // A reason the path gives says more: it is set aside with it. One sent to another path is argued: the dig has just looked at it.
+      expect(objections(notebookAfterDig(book, now("Butter: 180 g", refused, { not_taken: [notTaken("a-1", "It turned greasy.")] })))[0]).toEqual(["a-1", "SET_ASIDE", "UNTAKEN_FIX", "It turned greasy."]);
+      expect(objections(notebookAfterDig(book, now("Butter: 180 g", refused, { not_taken: [notTaken("a-1", "It is enough.", "b2")] })))[0]).toEqual(TAKEN);
+    });
+
     it("the path did not take it: it stays as it was; with a reason of the path's own it is set aside with that, as in a first debate", () => {
       const book = having();
       for (const next of [now("Butter: 180 g"), now("Butter: 190 g"), now("Salt: 5 g"), dig({ settles: null }), now("Butter: 200 g", { pathId: "b3", path: "The tin" })]) {
