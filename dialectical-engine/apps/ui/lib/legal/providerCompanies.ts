@@ -5,7 +5,7 @@ import { createServerContractClient, readTrustedClientIp } from "../serverApi.js
 
 /**
  * Side-by-side spec §13, addition D24 item 3 (owner's answer to Q-L6, 2026-10-22: providers only, not the models,
- * listed automatically): the "AI providers" page asks the API which companies its declared provider targets reach
+ * listed automatically): the "AI providers" page asks the API which AI companies the site may send text to
  * (`GET /v1/public/ai-providers`), at request time, so a company added with an upload appears by itself and a model
  * or line-up change never touches the page.
  *

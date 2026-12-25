@@ -3,13 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LOCALES } from "../../apps/ui/lib/i18n/locales.js";
-import {
-  ANTHROPIC_PREVIEW_PROVIDER,
-  DEEPINFRA_PROVIDER,
-  PROVIDER_PURPOSES,
-  providerRegister,
-  SUPPORT_PROVIDER
-} from "../../apps/ui/lib/legal/pages.js";
+import { AI_JOBS, legalRegister } from "../../apps/ui/lib/legal/pages.js";
 import { approvedPlaces, cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine, WORD_FOR_WORD } from "../support/legalText.js";
 
 /**
@@ -395,40 +389,10 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
 });
 
 describe("the Register names the two jobs before a debate starts", () => {
-  it("adds the two purposes to the purpose list", () => {
-    expect(PROVIDER_PURPOSES).toContain("suggestPaths");
-    expect(PROVIDER_PURPOSES).toContain("clarifyQuestions");
-  });
-
-  it("DeepInfra suggests what to look into; Anthropic does both; the support row names both when Anthropic's is not shown", () => {
-    // Privacy 1.6: DeepInfra's and Anthropic's models also read the web pages a search found, and so the support row
-    // names that job when Anthropic's is not shown.
-    expect(DEEPINFRA_PROVIDER.purposes).toEqual(["arguments", "judging", "story", "synthesisCheck", "publicationCheck", "questionCheck", "suggestPaths", "readPages"]);
-    expect(ANTHROPIC_PREVIEW_PROVIDER.purposes).toEqual(["arguments", "judging", "story", "synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "readPages"]);
-    expect(SUPPORT_PROVIDER.purposes).toEqual(["support"]);
-    expect(providerRegister(["deepinfra"]).at(-1)?.purposes).toEqual(["synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "readPages", "support"]);
-    expect(providerRegister(["anthropic", "deepinfra"]).at(-1)).toBe(SUPPORT_PROVIDER);
-  });
-
-  // Whichever companies the API's targets reach, the clarifying questions stand on exactly one row (Anthropic's, else
-  // the support chat's) and what to look into on DeepInfra's and Anthropic's rows, else the support chat's. No model
-  // DeepInfra forwards to a partner company is seated, so no such company suggests anything either.
-  it.each([
-    // Amazon Bedrock's, NanoGPT's and OpenAI's model is a line-up model like DeepInfra's, so their rows name the same job.
-    // With no answer, the list leaves out Amazon and NanoGPT, which the site uses for none of its models
-    // (COMPANIES_NOT_SERVING_US); named by the API, each still gets its row.
-    ["no answer from the API (the reviewed catalogue but Amazon and NanoGPT)", null, ["claude"], ["claude", "deepinfra", "openai"]],
-    ["targets on Anthropic, DeepInfra and OpenAI", ["anthropic", "deepinfra", "openai"], ["claude"], ["claude", "deepinfra", "openai"]],
-    ["targets on Anthropic, DeepInfra and Amazon", ["anthropic", "deepinfra", "amazon"], ["claude"], ["claude", "deepinfra", "amazon"]],
-    ["targets on DeepInfra only", ["deepinfra"], ["support"], ["deepinfra", "support"]],
-    ["targets on Anthropic and DeepInfra", ["anthropic", "deepinfra"], ["claude"], ["claude", "deepinfra"]],
-    ["a target on a host no catalogue row knows", ["host:api.acme.example"], ["support"], ["support"]]
-  ] as const)("names the rows that do each job before a debate starts: %s", (_build, companies, clarifying, suggesting) => {
-    const register = providerRegister(companies);
-    const rowsWith = (purpose: "clarifyQuestions" | "suggestPaths") =>
-      register.filter((entry) => entry.purposes.includes(purpose)).map((entry) => entry.key);
-    expect(rowsWith("clarifyQuestions")).toEqual(clarifying);
-    expect(rowsWith("suggestPaths")).toEqual(suggesting);
+  // The page draws each AI job once, in the box above the list, in every language: tests/render/preview-provider-register.test.tsx.
+  it("both stand once among the AI jobs, which the page names for every AI provider together, and on no company's entry", () => {
+    for (const job of ["suggestPaths", "clarifyQuestions"] as const) expect(AI_JOBS.filter((one) => one === job)).toHaveLength(1);
+    for (const entry of legalRegister(null)) expect(entry, entry.key).not.toHaveProperty("purposes");
   });
 
   it("English labels read exactly as the owner approved", () => {

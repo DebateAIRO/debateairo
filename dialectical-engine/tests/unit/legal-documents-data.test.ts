@@ -273,16 +273,16 @@ describe("legal documents — generated data", () => {
     // says zero data retention is not active exactly when the Register's support row says "no", and we never call the
     // support chat's messages unretained. Since the help chat saves its conversations again, the sentence says we save them.
     it("names Anthropic's support retention as the Register states it, and says we save the conversation ourselves", async () => {
-      const { SUPPORT_PROVIDER } = await import("../../apps/ui/lib/legal/pages.js");
+      const { ANTHROPIC_PREVIEW_PROVIDER } = await import("../../apps/ui/lib/legal/pages.js");
       const legal = JSON.parse(readFileSync(resolve(process.cwd(), "apps/ui/messages/en/legal.json"), "utf8")) as Record<string, string>;
-      const register = legal[SUPPORT_PROVIDER.retentionKey] ?? "";
+      const register = legal[ANTHROPIC_PREVIEW_PROVIDER.retentionKey] ?? "";
       const sent = allTexts(PRIVACY_POLICY).find((text) => text.startsWith("What is sent.")) ?? "";
       const support = sent.slice(sent.indexOf("If you use the support chat"), sent.indexOf("A provider never receives"));
       expect(support).toContain("goes to an external model provider, Anthropic, so that its AI model can answer you. We save the conversation ourselves (section 7). Anthropic may keep your messages for the period our Register states");
       const numbers = register.match(/[0-9]+/g) ?? [];
       expect(numbers.length).toBeGreaterThan(0);
       for (const number of numbers) expect(support, `the Register's ${number}`).toMatch(new RegExp(`\\b${number}\\b`));
-      expect(support.includes("zero data retention is not active for the endpoint we use")).toBe(SUPPORT_PROVIDER.zeroRetention === "no");
+      expect(support.includes("zero data retention is not active for the endpoint we use")).toBe(ANTHROPIC_PREVIEW_PROVIDER.zeroRetention === "no");
       for (const text of [...allTexts(PRIVACY_POLICY), ...allTexts(TERMS_OF_SERVICE)]) {
         if (/support (?:chat|assistant)/i.test(text)) expect(text, text.slice(0, 60)).not.toMatch(/unretained|not retained/i);
       }
