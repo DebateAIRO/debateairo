@@ -1145,3 +1145,63 @@ describe("a dig that keeps no parts", () => {
     }
   });
 });
+
+/* ----------------------------------------------------------------- the team takes words off the page meanwhile (review-look.test.ts: a path's rewrite) */
+
+describe("the team takes words off the page while the answer is being written", () => {
+  const PAGE_REVIEWED = "MAIN_ANSWER_PAGE_REVIEWED";
+  const ordinaryReply = { segments: [{ text: "Five boats an hour carry the crowd.", rests_on: ["A1"] }], moved: "", ...NOTHING_OPEN };
+  const ordinary: Says = (key) => (key.includes("CHECK") ? { satisfied: true, problem: null, part: null } : ordinaryReply);
+  const objecting: Says = (key) => (key.includes("CHECK") ? { satisfied: false, problem: "It says too much.", part: "segments" } : ordinaryReply);
+  /** `during`: the call whose reply comes as the team acts; from then on the look answers `answers`. */
+  function reviewedDuring(during: string | null, script: Says, over: Parameters<typeof treeOf>[0] = {}, answers: NonNullable<TreeUpdatePorts["reviewSeen"]> = async () => ({ kind: "ENDS", failureCode: PAGE_REVIEWED })) {
+    let [taken, looks] = [false, 0];
+    const tree = treeOf({ ...over, script: (key, ref) => {
+      taken ||= key === during;
+      return script(key, ref);
+    }, over: { ...over.over, reviewSeen: async (step) => { looks += 1; return taken ? await answers(step) : null; } } });
+    return { tree, looks: () => looks };
+  }
+
+  it.each<readonly [string, string, Says, EndGameBasis | null, readonly string[]]>([
+    ["an end game, while it is written: not checked", WRITE, says(), basisOf(), [WRITE]],
+    ["an end game, while it is checked and a gap is found: no repair, no second check", CHECK, checking([GAP]), basisOf(), [WRITE, CHECK]],
+    ["an end game, while it is repaired: not checked again", REPAIR, checking([GAP]), basisOf(), [WRITE, CHECK, REPAIR]],
+    ["an end game whose writer gives nothing: no other writer is asked", WRITE, says((key) => { if (key === WRITE) throw new ProviderCallFailedError(new Error("nothing usable"), 1, "FAILED", "ledger:failed"); return undefined; }), basisOf(), []],
+    ["an ordinary answer, while it is written: not checked", WRITE, ordinary, null, [WRITE]],
+    ["an ordinary answer, while it is checked and objected to: not written again, and the one objected to is not kept", CHECK, objecting, null, [WRITE, CHECK]]
+  ])("%s", async (_what, during, script, basis, calls) => {
+    const { tree } = reviewedDuring(during, script, { basis });
+    expect(await tree.run()).toBe("ANSWER_UPDATED");
+    expect(tree.keys()).toEqual(calls);
+    expect(tree.recorded.map((record) => [record.outcome, record.failureCode, record.content])).toEqual([["FAILED", PAGE_REVIEWED, null]]);
+    expect(tree.recorded[0]).not.toHaveProperty("endGameParts");
+    expect([tree.sealed, tree.parts]).toEqual([[], []]);
+  }, 20_000);
+
+  it("nothing taken: the same calls, the same version", async () => {
+    for (const [script, basis] of [[checking([GAP]), basisOf()], [ordinary, null]] as const) {
+      const [plain, { tree, looks }] = [treeOf({ script, basis }), reviewedDuring(null, script, { basis })];
+      expect([await plain.run(), await tree.run()]).toEqual(["ANSWER_UPDATED", "ANSWER_UPDATED"]);
+      expect(tree.keys()).toEqual(plain.keys());
+      expect([tree.sealed, tree.parts, tree.recorded.map((record) => record.outcome)]).toEqual([plain.sealed, plain.parts, plain.recorded.map((record) => record.outcome)]);
+      expect(looks()).toBe(tree.sent.length);
+    }
+  }, 20_000);
+
+  it("a lane that waits or closes its round by itself is told by its own error, and no version is stored", async () => {
+    const error = new TypedDomainError("HELD_COPY_MATERIAL_REVIEWED", "reviewed");
+    const { tree } = reviewedDuring(WRITE, ordinary, { basis: null, over: { digOf: async () => ({ parentRunId: ROOT, positionRef: "b2", level: 1, free: false, question: treeInput().question, picks: [] }) as never } }, async () => ({ kind: "LEAVES", error }));
+    await expect(climbFrom(tree.settings, { digRunId: DIG, debateRunId: ROOT, positionRef: "b2", cause: { kind: "PATH_REWRITE", id: UPDATE_ID }, step: 1 })).rejects.toBe(error);
+    expect([tree.keys(), tree.recorded, tree.sealed, tree.parts]).toEqual([[WRITE], [], [], []]);
+  }, 20_000);
+
+  it("the look itself fails: the answer is not checked on the old text and waits; a later try buys the check alone", async () => {
+    const { tree, looks } = reviewedDuring(WRITE, says(), {}, async () => { throw Object.assign(new Error("connection lost"), { code: "08006" }); });
+    expect(await tree.run()).toBe("LEFT");
+    expect([tree.keys(), tree.recorded, tree.sealed, looks()]).toEqual([[WRITE], [], [], 2]);
+    const later = treeOf({ book: bookOf(tree.sent) });
+    expect(await later.run()).toBe("ANSWER_UPDATED");
+    expect([later.keys(), later.recorded.map((record) => record.outcome)]).toEqual([[CHECK], ["READY"]]);
+  }, 20_000);
+});

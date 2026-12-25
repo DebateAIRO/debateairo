@@ -30,6 +30,7 @@ import { replayingGateway, waiveOlderUpdate, type ReplayBook } from "./run-repla
 import { checkedStepSeatsOf } from "./final-step-backups.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, thrownMainAnswerCode, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 import { MAIN_ANSWER_INPUT_EMPTY, dugPathOf, endGameSegmentsOf, writeEndGameAfterDig, type DugPath, type PathDigFinds } from "./end-game-after-dig.js";
+import { reviewWatch, type ReviewSeen } from "./review-look.js";
 import type { DebateWebPacks } from "./web-packs.js";
 
 /**
@@ -192,6 +193,12 @@ export type TreeUpdatePorts = Readonly<{
   payerOf: (digRunId: string) => Promise<string | null>;
   /** What this dig has been charged for answer updates (spend source ANSWER_UPDATE). */
   answerSpentMicros: (digRunId: string) => Promise<number>;
+  /**
+   * Whether the site's team reviewed the public page since what this step's AIs are given was read (./review-look.ts): asked before every packet
+   * of a turn. OWN_REWRITE: the dig's own rewrite; ABOVE: a level above it, or the main answer. Null: nothing changed. Absent (the lane of a
+   * person's own debate): not asked, as before.
+   */
+  reviewSeen?: (step: "OWN_REWRITE" | "ABOVE") => Promise<ReviewSeen | null>;
   /** The recorded calls of a run under one subject, or under every subject given (a step's earlier tries). */
   replayBookOf?: (runId: string, subjectItemId: string | readonly string[]) => Promise<ReplayBook>;
   /** The subjects the run already has model calls under for the step whose own subject is `base`: that one and its tries. Absent: none read. */
@@ -818,6 +825,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     return keptOr(failedLevel(updateId, base, "SET_ASIDE", "PATH_REWRITE_PARENT_UNREAD", null));
   }
   const failed = (code: string, written: PathRewriteWritten | null = null) => keptOr(failedLevel(updateId, base, parent.fate, code, written));
+  const review = reviewWatch(ports.reviewSeen === undefined ? undefined : () => ports.reviewSeen!(level.cause === null ? "OWN_REWRITE" : "ABOVE"));
   try {
     const child = await ports.childOf(level.below, asked.items);
     // Not stored yet (the dig's own step still saving it, or a stopped runner): a later try reads it. Stored with no path: nothing to write from, for good.
@@ -854,7 +862,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     const checker = resumed.checker ?? seats.checker;
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls, undefined, ports.failedLevelTriesStay);
-      return level.lease(() => gateway.call(request));
+      return level.lease(() => gateway.call(review.looked(request)));
     };
     const question = level.dig.question;
     const written = await writePathRewrite({
@@ -871,6 +879,9 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       ...(own && settings.ownRewriteNotChecked === true ? { notCheckedWhen: storyCheckNeverAsked } : {}),
       log: (event, detail) => log(event, { runId, step: level.step, ...detail })
     }).finally(seats.over);
+    review.goOn();
+    // The dig's own row is stored with no look of the store's own, and the page's one check would read it next: so it is looked at once more here.
+    if (own) await review.look();
     const outcome = written.outcome;
     if (outcome.outcome === "FAILED") {
       log("PATH_CLIMB_LOOP_FAILED", { runId, step: level.step, failureCode: outcome.failureCode, cause: outcome.cause });
@@ -916,7 +927,9 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     });
   } catch (error) {
     log("PATH_CLIMB_COMPOSE_FAILED", { runId, step: level.step, code: codeOf(error) });
-    return failed("PATH_REWRITE_UNEXPECTED_ERROR");
+    const seen = review.seen();
+    if (seen?.kind === "LEAVES") throw seen.error;
+    return failed(seen?.failureCode ?? "PATH_REWRITE_UNEXPECTED_ERROR");
   }
 }
 
@@ -1075,6 +1088,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     delayOrFinal(settings, failureCode, since, log, { runId, rootRunId: root }) === "DELAY" ? Object.freeze({ delayed: failureCode }) as Delayed
       : ended(failureCode, rounds, artifactRefs);
   let stepOver: () => void = () => undefined;
+  const review = reviewWatch(ports.reviewSeen === undefined ? undefined : () => ports.reviewSeen!("ABOVE"));
   try {
     const standing = newest === null || ports.standingAnswerOf === undefined ? newest : await ports.standingAnswerOf(root);
     const earlierSegments = standing === null ? null : await ports.openMainAnswer(root, standing);
@@ -1118,7 +1132,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     const checker = resumed.checker ?? seats.checker;
     const send = async (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls);
-      const answered = await update.lease(() => gateway.call(request));
+      const answered = await update.lease(() => gateway.call(review.looked(request)));
       // An end game written again under another release: what its older writing, check and repair cost is the site's, once one is answered.
       if (book !== null) await waiveOlderUpdate(book, request, ports.waiveCalls);
       return answered;
@@ -1151,6 +1165,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
         writerBackups: { candidates: seats.backupCandidates, makers: seats.backupMakers, ...(oneCompany.backupSameCompany === true ? { sameCompany: true as const } : {}) },
         checkerBackups: oneCompany.checkerBackups ?? { candidates: seats.backupCandidates, makers: seats.backupMakers },
         tokenCount: settings.tokenCount, book, send, log: (event, detail) => log(event, { runId, ...detail }) });
+      review.goOn();
       if (again.kind === "FAILED") return await failed(again.failureCode === MAIN_ANSWER_INPUT_EMPTY ? again.failureCode : mainFailureCode(again.failureCode), 0, []);
       if (again.kind === "WRITTEN") {
         const { written } = again;
@@ -1182,6 +1197,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       checkerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_CHECKER_PROSE),
       log: (event, detail) => log(event, { runId, ...detail })
     });
+    review.goOn();
     const refs = Object.freeze(written.rounds.flatMap((round) => [round.writer.artifactRef, ...(round.checker === null ? [] : [round.checker.artifactRef])]));
     const outcome = written.outcome;
     if (outcome.outcome === "FAILED") {
@@ -1202,7 +1218,9 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
   } catch (error) {
     const code = codeOf(error);
     log("MAIN_ANSWER_COMPOSE_FAILED", { runId, code });
-    return failed(thrownMainAnswerCode(code), 0, []);
+    const seen = review.seen();
+    if (seen?.kind === "LEAVES") throw seen.error;
+    return failed(seen?.failureCode ?? thrownMainAnswerCode(code), 0, []);
   } finally {
     stepOver();
   }

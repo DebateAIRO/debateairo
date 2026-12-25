@@ -26,6 +26,7 @@ import {
   withReadingLevel, type NewerTexts, type RowText
 } from "./public-tree-sources.js";
 import { DIG_PAGE_WAIT_MS, digEndGameOfAskContract, wishOf, type DigWish } from "./result-debate.js";
+import type { ReviewSeen } from "./review-look.js";
 import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
 
 /**
@@ -78,6 +79,10 @@ const underReview = (): never => { throw new TypedDomainError(HELD_COPY_UNDER_RE
  */
 export const HELD_COPY_MATERIAL_REVIEWED = "HELD_COPY_MATERIAL_REVIEWED" as const;
 const reviewed = (): never => { throw new TypedDomainError(HELD_COPY_MATERIAL_REVIEWED, "A review changed the page after the dig's material"); };
+/** What a look between a turn's calls hands on (./review-look.ts): the very error the copy's door would leave the pass with. */
+const leaves = (door: () => never): ReviewSeen => {
+  try { return door(); } catch (error) { return Object.freeze({ kind: "LEAVES" as const, error: error as Error }); }
+};
 /** How many attempts a step of a copy's dig may have: its first round and six re-opens (0265: the rounds a page ended use up no retry). */
 const HELD_COPY_STEP_ATTEMPTS = 7;
 const same = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
@@ -350,6 +355,15 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
     }) satisfies TreeUpdatePorts["tree"],
     // Each re-open of the dig's owner (0262) is one more attempt at the step that stopped it; steps already written are walked, free.
     attemptOf: async () => Object.freeze({ attempt: 1 + Math.min(await roundOf(), HELD_COPY_STEP_ATTEMPTS - 1), writerRef: null, checkerRef: null }),
+    // Between the calls of a turn: what the doors above answer before one and as it is stored, by the same two reads a pass begins with.
+    reviewSeen: async () => {
+      const now = await held.readDig(digRunId);
+      if (now === null || now.deleted || now.state === "TAKEN_DOWN") return Object.freeze({ kind: "ENDS" as const, failureCode: "HELD_COPY_PAGE_CLOSED" });
+      if (now.state === "UNDER_REVIEW") return leaves(underReview);
+      const read = await held.readNewestMaterial(digRunId);
+      if (read === null) return unread("material");
+      return read.reviewed || read.material_id === null ? leaves(reviewed) : null;
+    },
     digOf: async (runId: string): Promise<PathRewriteDig | null> => {
       if (!same(runId, digRunId)) return null;
       const dig = await theDig();

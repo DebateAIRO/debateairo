@@ -630,6 +630,15 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
         return Object.freeze({ outcome: stored.outcome === "NOT_PUBLIC" ? "NOT_LIVE" as const : stored.outcome, answerSeq: stored.answerSeq });
       }
     }) satisfies TreeUpdatePorts["tree"],
+    /**
+     * Between the calls of a turn (./review-look.ts). A dig's own rewrite is written only while its contribution is unsettled, and hiding a page, which every
+     * step of a review begins with, settles it at once (0150). A level above and the answer are asked as they are when they are stored.
+     */
+    reviewSeen: async (step) => {
+      if (!(step === "OWN_REWRITE" ? ((await contributions.readContribution(digRunId))?.outcome ?? null) !== null : await reviewedMeanwhile())) return null;
+      log?.("PUBLIC_DIG_PAGE_REVIEWED", { runId: digRunId });
+      return Object.freeze({ kind: "ENDS" as const, failureCode: MAIN_ANSWER_PAGE_REVIEWED });
+    },
     digOf: async (runId: string): Promise<PathRewriteDig | null> => {
       const contribution: PublicContributionRead | null = await contributions.readContribution(runId);
       if (contribution === null || contribution.position_ref === null) return null;

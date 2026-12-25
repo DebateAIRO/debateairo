@@ -4218,6 +4218,111 @@ describe("a dig whose own rewrite failed on our side before staff changed the pa
     }, 600_000);
 });
 
+/* ----------------------------------------------------------------- the team acts while a turn is being written (apps/runner/src/review-look.ts) */
+
+const LOOK_LIMIT_MS = 60_000;
+/** A path's text by an earlier visitor, which the team then takes off the page with the answer's first line: what a dig's AIs may be given no more. */
+const TAKEN_OFF = "Taken off: a cold oven browns it.";
+async function pageToReview(): Promise<Readonly<{ debate: Debate; above: string; take: () => Promise<void> }>> {
+  const debate = await published();
+  const above = await visitorDig(debate, world({ title: "The dig above", line: TAKEN_OFF }));
+  const [row] = await rowsOf<{ update_id: string }>("SELECT update_id FROM identity.path_update WHERE run_id=$1 AND outcome LIKE 'READY%'", [above.run]);
+  const take = async (): Promise<void> => {
+    await act(debate, "HIDE");
+    await act(debate, "CORRECT", { kind: "SNAPSHOT", id: debate.ref, pointer: "/answer/summary_segments/0/text", text: "Corrected words" });
+    await act(debate, "CORRECT", { kind: "UPDATE", id: row!.update_id, pointer: "/line", text: "Corrected line." });
+    await act(debate, "REPUBLISH");
+  };
+  return { debate, above: above.run, take };
+}
+/** The world in which `acts` runs once, while the first call of `during` is being answered. `after`: the calls sent since; `gone`: of the words taken off, those that call was given. */
+function actedDuring(during: string, script: Script, acts: () => Promise<unknown>) {
+  let at: number | null = null;
+  const by: World = world({ ...script, meanwhile: async (contract) => {
+    if (at !== null || contract !== during) return;
+    at = by.sent.length;
+    await acts();
+  } });
+  const after = () => by.sent.slice(at ?? by.sent.length).map(contractOf);
+  const gone = (): readonly string[] => at === null ? [] : [TAKEN_OFF, ...HIDDEN].filter((words) => JSON.stringify(by.sent[at! - 1]).includes(words));
+  return { by, after, gone, holding: () => by.sent.slice(at ?? by.sent.length).filter((packet) => gone().some((words) => JSON.stringify(packet).includes(words))).map(contractOf) };
+}
+const rowsWrittenBy = (run: string) => rowsOf<{ step: number; outcome: string | null; failure_code: string | null; kept: boolean }>(
+  `SELECT turn.climb_step::int AS step, path_update.outcome, path_update.failure_code, path_update.content_ciphertext IS NOT NULL AS kept FROM identity.path_update_turn AS turn
+     LEFT JOIN identity.path_update AS path_update ON path_update.update_id = turn.update_id WHERE turn.run_id=$1 ORDER BY turn.taken_at`, [run]);
+
+describe("the team takes words off the page while a turn of a visitor's dig is being written", () => {
+  const outcomeOf = async (run: string) => (await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))!.outcome;
+  const DROPPED = { outcome: "FAILED", failure_code: PAGE_REVIEWED, kept: false };
+
+  it("nothing taken: the calls of a dig under a dig, one of each", async () => {
+    const { debate, above } = await pageToReview();
+    const by = world({ title: "Nothing taken" });
+    const under = { run: above, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref };
+    const { run } = await visitorDig(debate, by, { under });
+    expect(by.sent.map(contractOf).filter((contract) => contract !== "public.dig-check.v1")).toEqual([TEXT_WRITE, OWN_CHECK, LEVEL_WRITE, LEVEL_CHECK, WRITE, CHECK]);
+    expect((await rowsWrittenBy(run)).map((row) => [row.step, row.outcome])).toEqual([[0, "READY"], [1, "READY"]]);
+    expect(by.logged.join("\n")).not.toContain("PUBLIC_DIG_PAGE_REVIEWED");
+  }, LOOK_LIMIT_MS);
+
+  it.each([["the text is written", TEXT_WRITE, {}], ["the text is checked, the reply unreadable", OWN_CHECK, { checkOwn: false }], ["the text is checked", OWN_CHECK, {}]] as const)(
+    "its own rewrite, while %s: no later call is made, nothing of it is kept, and the path is free for the next dig", async (_when, during, script) => {
+      const { debate, take } = await pageToReview();
+      const { by, after, gone, holding } = actedDuring(during, { title: "Never written", ...script }, take);
+      const { run } = await visitorDig(debate, by);
+      expect(gone()).toContain(TAKEN_OFF);
+      expect([after(), holding()]).toEqual([[], []]);
+      expect(await rowsWrittenBy(run)).toEqual([{ step: 0, ...DROPPED }]);
+      expect(await outcomeOf(run)).toBe("UNAVAILABLE");
+      expect(by.logged.join("\n")).toContain("PUBLIC_DIG_PAGE_REVIEWED");
+      for (const words of gone()) expect(JSON.stringify(await page(debate)), words).not.toContain(words);
+      const next = world({ title: "The dig after" });
+      const later = await visitorDig(debate, next);
+      expect((await rowsWrittenBy(later.run)).map((row) => row.outcome)).toEqual(["READY"]);
+      expect(JSON.stringify(next.sent)).not.toContain(TAKEN_OFF);
+    }, LOOK_LIMIT_MS);
+
+  it.each([["is written", LEVEL_WRITE, {}], ["is checked, the reply unreadable", LEVEL_CHECK, { checkLevel: false }]] as const)(
+    "the level above, while it %s: no later call is made, and neither it nor the answer is written", async (_when, during, script) => {
+      const { debate, above, take } = await pageToReview();
+      const { by, after, gone, holding } = actedDuring(during, { title: "Never written", ...script }, take);
+      const versions = await versionsOf(debate);
+      const under = { run: above, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref };
+      const { run } = await visitorDig(debate, by, { under });
+      expect(gone()).toContain(TAKEN_OFF);
+      expect([after(), holding()]).toEqual([[], []]);
+      expect((await rowsWrittenBy(run)).at(-1)).toEqual({ step: 1, ...DROPPED });
+      expect(await versionsOf(debate)).toEqual(versions);
+    }, LOOK_LIMIT_MS);
+
+  it.each([["is written", WRITE, {}], ["is checked, the reply unreadable", CHECK, { checkEndGame: false }]] as const)(
+    "the whole answer, while it %s: no later call is made, and neither its text nor its parts are kept", async (_when, during, script) => {
+      const { debate, take } = await pageToReview();
+      const { by, after, gone, holding } = actedDuring(during, { title: "Never written", ...script }, take);
+      const parts = await partsOf(debate.root);
+      const { run } = await visitorDig(debate, by);
+      expect(gone()).not.toEqual([]);
+      expect([after(), holding()]).toEqual([[], []]);
+      expect(await versionBy(debate, run)).toMatchObject({ outcome: "FAILED", failure_code: PAGE_REVIEWED });
+      expect(await rowsOf("SELECT 1 FROM identity.main_answer_update WHERE trigger_run_id=$1 AND content_ciphertext IS NOT NULL", [run])).toEqual([]);
+      expect(await partsOf(debate.root)).toEqual(parts);
+    }, LOOK_LIMIT_MS);
+
+  it("the look itself fails: the checker is not asked and nothing is stored; the next try asks the checker alone", async () => {
+    const debate = await published();
+    const { by, after } = actedDuring(TEXT_WRITE, { title: "Written once" }, async () => {
+      vi.spyOn(PostgresPublicDebateRunnerRepository.prototype, "readContribution").mockRejectedValueOnce(Object.assign(new Error("connection lost"), { code: "08006" }));
+    });
+    const { run } = await visitorStarts(debate);
+    await settled(run, by, {});
+    expect(after()).toEqual([]);
+    expect(await rowsWrittenBy(run)).toEqual([{ step: 0, outcome: null, failure_code: null, kept: false }]);
+    await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0, now: () => new Date(Date.now() + 60 * 60_000) });
+    expect(by.sent.map(contractOf).filter((contract) => contract === TEXT_WRITE || contract === OWN_CHECK)).toEqual([TEXT_WRITE, OWN_CHECK]);
+    expect(await rowsWrittenBy(run)).toEqual([{ step: 0, outcome: "READY", failure_code: null, kept: true }]);
+  }, LOOK_LIMIT_MS);
+});
+
 /* ----------------------------------------------------------------- a dig on a private copy */
 
 describe("a dig on a person's private copy writes the copy's whole answer again", () => {
@@ -4409,4 +4514,31 @@ describe("a dig on a person's private copy writes the copy's whole answer again"
     expect(await partsOf(run)).toEqual([]);
     expect(await copyOf(bo, debate)).not.toHaveProperty("end_game");
   }, 300_000);
+
+  const endsOf = (run: string) => rowsOf<{ outcome: string; failure_code: string | null }>("SELECT outcome, failure_code FROM held_copy.dig_end WHERE run_id=$1 ORDER BY round", [run]);
+  it.each([["its own rewrite is written", TEXT_WRITE, {}], ["its own rewrite is checked, the reply unreadable", OWN_CHECK, { checkOwn: false }], ["the copy's answer is written", WRITE, {}],
+    ["the copy's answer is checked, the reply unreadable", CHECK, { checkEndGame: false }]] as const)("the team takes words off the public page while %s: no later call is made, and the copy keeps nothing of that turn", async (_when, during, script) => {
+    const [{ debate, take }, bo] = [await pageToReview(), await account()];
+    const { by, after, gone, holding } = actedDuring(during, { title: "Never written", ...script }, take);
+    const { run } = await copyDig(bo, debate, by);
+    expect(gone()).not.toEqual([]);
+    expect([after(), holding()]).toEqual([[], []]);
+    expect((await endsOf(run)).map((end) => end.failure_code)).toEqual(["HELD_COPY_PAGE_REVIEWED"]);
+    expect((await answerOf(run)).filter((row) => row.outcome !== "FAILED")).toEqual([]);
+    expect(await partsOf(run)).toEqual([]);
+    for (const words of gone()) expect(JSON.stringify([await copyOf(bo, debate), await page(debate)]), words).not.toContain(words);
+  }, LOOK_LIMIT_MS);
+
+  it("the page is only hidden while the copy's answer is written: the dig waits unasked, and once the page is back as it was the check alone is bought", async () => {
+    const [{ debate }, bo] = [await pageToReview(), await account()];
+    const { by, after } = actedDuring(WRITE, { title: "Written once, privately" }, () => act(debate, "HIDE"));
+    const { run } = await copyDig(bo, debate, by);
+    expect(after()).toEqual([]);
+    expect([await endsOf(run), await answerOf(run)]).toEqual([[], []]);
+    await act(debate, "REPUBLISH");
+    await advanceHeldDig(by.composed.publicTree, run);
+    expect(by.answerCalls()).toEqual([WRITE, CHECK]);
+    expect((await answerOf(run)).map((row) => row.outcome)).toEqual(["READY"]);
+    expect((await copyOf(bo, debate)).end_game).toMatchObject({ title: "Written once, privately" });
+  }, LOOK_LIMIT_MS);
 });
