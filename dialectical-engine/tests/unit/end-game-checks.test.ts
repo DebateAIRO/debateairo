@@ -643,6 +643,16 @@ describe("every kind of leftover has its place, with what it would change (stage
     expect(openOf(answer([{ ...bare, reason: null }]))).toMatchObject([{ text: refused.text, mark: "FOUND_LEFT_OUT" }]);
   });
 
+  it("one refused in the form of the first part of stage 2, which says so by its reason alone, is set aside too, not listed as open; another path's, a disputed one and one two AIs argued are not", () => {
+    const { leftover: _none, ...old } = { ...refused, leftover: undefined };
+    for (const one of [{ ...old, status: "ARGUED" }, { ...old, status: "NOT_ARGUED", attack: "UNANSWERED" }] satisfies NotebookEntry[]) {
+      expect(asideOf(answer([one]))).toEqual([{ what: "Baking with steam", why: "A home oven has no steam.", reason: null }]);
+      expect(openOf(answer([one]))).toEqual([]);
+      expect(asideOf(answer([one], { choices: ["N8"] }))).toEqual([]);
+    }
+    expect(asideOf(answer([misplaced, { ...old, ref: "N18", status: "OPEN", attack: "DISPUTED" }, argued({ ...old, ref: "N19", leftover: "UNTAKEN_FIX" })]))).toEqual([]);
+  });
+
   it("an example nobody used keeps its own rule and mark, and can be dug", () => {
     expect(gapNames(answer([example]))).toEqual(["EXAMPLE_NOT_PLACED N6"]);
     expect(openOf(answer([example]))).toEqual([{ text: "A home panettone", mark: "FOUND_LEFT_OUT", would_change: null, dig: { ref: "N6", path_id: "b1" } }]);

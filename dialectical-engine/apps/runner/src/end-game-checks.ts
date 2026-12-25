@@ -473,8 +473,12 @@ function saidOnce<T>(told: readonly Readonly<{ entry: NotebookEntry; item: T }>[
   }).map(({ item }) => item);
 }
 
-/** What its own path refused, with the reason it gave. */
-const refusedByItsPath = (entry: NotebookEntry): boolean => entry.status === "SET_ASIDE" && entry.reason !== null;
+/**
+ * What its own path refused, with the reason it gave. A notebook the first part of stage 2 wrote says so by the reason alone, on an objection
+ * it calls argued or not argued; it has no `leftover`, so one that belongs to another path has no mark there and reads as refused, as it did then.
+ */
+const refusedByItsPath = (entry: NotebookEntry): boolean => entry.reason !== null
+  && (entry.status === "SET_ASIDE" || (entry.kind === "ATTACK" && entry.status !== "OPEN" && entry.leftover === undefined));
 /**
  * What the answer set aside: the writer's reasons; the examples that were not read in full, whatever the writer says of those; and what a path
  * refused, with that path's reason, unless a line or a choice rests on it. The writer's bare "used" shows nobody anything, so it takes nothing
@@ -615,7 +619,7 @@ export function finishEndGame(input: Readonly<{ draft: EndGameDraft; notebook: N
     return { text: withReason(withOther(line.text, onLine.get(ref) ?? beside.get(ref) ?? said(line.other)), whyOf.get(ref) ?? null), mark: "STILL_OPEN",
       would_change: telling === undefined ? null : wouldChange.get(telling.ref)!, dig: { ref: from?.ref ?? null, path_id: digPathOf(from ?? under[0]) } };
   };
-  const isListed = (entry: NotebookEntry): boolean => isUnargued(entry) || whole.has(entry.ref) || !isCovered(draft, notebook, entry, items)
+  const isListed = (entry: NotebookEntry): boolean => isUnargued(entry) || whole.has(entry.ref) || (!isCovered(draft, notebook, entry, items) && !refusedByItsPath(entry))
     || (entry.status === "SET_ASIDE" && entry.reason === null && !isUnreadExample(entry) && setAsideWhy(draft, entry.ref) === null && !isRestedOn(draft, entry.ref));
   const entryItem = (entry: NotebookEntry): OpenItem => {
     const mark = LEFT_OUT_MARK[entry.status];

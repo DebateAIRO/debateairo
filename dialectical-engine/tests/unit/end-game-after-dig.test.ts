@@ -565,6 +565,26 @@ describe("the version a dig stores", () => {
     expect(JSON.stringify(stored!.endGame)).toContain("Nobody argued the winter months.");
   });
 
+  // The entries as the first part of stage 2 (33cc8d2e17) wrote them, taken from its own `notebookOf`: it had no word for a refused objection but the reason.
+  it("on a debate whose notebook the first part of stage 2 wrote, an objection its path refused stays set aside with that reason, answered or not; one the judges dispute stays open", async () => {
+    const objection = (ref: string, text: string, over: Partial<NotebookEntry>) => entry(ref, "ATTACK", "NOT_ARGUED", text, { path_id: "b2", path: "Buses instead", attack: "UNANSWERED", node_ids: [`${ref}-p`], ...over });
+    const ofTheFirstPart: Notebook = NotebookSchema.parse({ ...BOOK, entries: [...BOOK.entries,
+      objection("N6", "Buses at night would pay.", { status: "ARGUED", attack: "ANSWERED", what: "Night buses", reason: "Nobody rides at night.", node_ids: ["N6-p", "N6-r"] }),
+      objection("N7", "Run them on Sundays too.", { what: "Sunday buses", reason: "The depot is shut." }),
+      objection("N8", "The road is too narrow.", { status: "OPEN", attack: "DISPUTED", what: "A narrow road", reason: "It was measured." }),
+      objection("N9", "Nobody asked the drivers.", {})] });
+    // The writer names none of them, as one may that takes them for done with.
+    const named = (over: Record<string, unknown> = {}) => written({ parts: [{ heading: null, lines: [{ text: "Boats: 5 an hour", state: "settled", other: null, why: null, rests_on: ["N10"] },
+      { text: "Buses: 6 an hour", state: "settled", other: null, why: null, rests_on: ["N3"] }] }], entries: ["N1", "N3", "N4", "N5", "N10", "N11"].map((name) => ({ entry: name, used: true, why: null })), ...over });
+    const tree = treeOf({ basis: basisOf({ notebook: ofTheFirstPart }), script: says((key) => (key === WRITE ? named() : key === REPAIR ? named({ checking_changed: "Nothing." }) : undefined)) });
+    expect(await tree.run()).toBe("ANSWER_UPDATED");
+    const { endGame, notebook } = tree.parts[0]!;
+    expect(endGame.set_aside).toEqual([{ what: "Night buses", why: "Nobody rides at night.", reason: null }, { what: "Sunday buses", why: "The depot is shut.", reason: null }]);
+    expect(endGame.open.filter((one) => /night|Sundays|narrow|drivers/u.test(one.text)).map((one) => [one.text, one.mark])).toEqual([["The road is too narrow.", "STILL_OPEN"], ["Nobody asked the drivers.", "NOT_CHECKED"]]);
+    // Its entries are kept as they were.
+    expect(notebook.entries.filter((one) => ["N6", "N7"].includes(one.ref))).toEqual(ofTheFirstPart.entries.filter((one) => ["N6", "N7"].includes(one.ref)));
+  });
+
   it("holds the very texts its structure reads back as, also with a space at the edge of what the notebook holds", async () => {
     const edged: Notebook = { ...BOOK, entries: BOOK.entries.map((one) => (one.ref === "N5" ? { ...one, text: `${one.text} ` } : one)) };
     const tree = treeOf({ basis: basisOf({ notebook: edged }) });
