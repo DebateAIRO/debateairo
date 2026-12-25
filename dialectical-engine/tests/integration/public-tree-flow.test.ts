@@ -7987,7 +7987,8 @@ describe("the run behind a public page, over every read a stranger can make", ()
       investigationReports: { reports: new PostgresInvestigationReportRepository(api), investigations, owns: async (ownerRef: string, runId: string) => (await memory.readLastVisit(ownerRef, runId)) !== null,
         openRootContent: async () => null } as never, digPicks: new PostgresDigPicksRepository(api), digCheck: { pool: api },
       publicVotes: { repository: new PostgresPublicDebateUpvoteRepository(api) } as never,
-      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref) => application().readPublicDebate(ref) } });
+      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), ownPage: new PostgresOwnPageReader(api),
+        readPublicDebate: (ref) => application().readPublicDebate(ref), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref) } });
     const send = (method: "GET" | "POST" | "PUT", url: string, payload?: object) => http.inject({ method, url, headers: testSessionHeaders(identity, method !== "GET"), ...(payload === undefined ? {} : { payload }) });
     return { send, close: () => http.close() };
   }
@@ -7997,7 +7998,7 @@ describe("the run behind a public page, over every read a stranger can make", ()
     const debate = await publishedDebate(ana);
     const world = vendors();
     // The page holds a stranger's dig, a main answer written after it, and a stranger's report: every kind of thing a page can show.
-    await dig(dan, debate, world);
+    const dansDig = await dig(dan, debate, world);
     await settleAll(world);
     const evesDig = await dig(eve, debate, world);
     await settleAll(world);
@@ -8018,7 +8019,8 @@ describe("the run behind a public page, over every read a stranger can make", ()
         const readable = readableIn(`${answered.body}\n${JSON.stringify(answered.headers)}`);
         // Her own list and her dig's own answer are really read.
         if (url.startsWith("/v1/answers") || url.endsWith("/answer")) expect(readable).toContain(evesDig);
-        const names = [debate.root, debate.root.replaceAll("-", "")].some((form) => readable.includes(form));
+        // The page's own run, and the run of another reader's dig on it.
+        const names = [debate.root, dansDig].some((run) => [run, run.replaceAll("-", "")].some((form) => readable.includes(form)));
         found[`${name}${names ? " TELLS IT" : ""}`] = answered.statusCode;
       };
       await look("GET", "/v1/public/debates?limit=100&offset=0");
