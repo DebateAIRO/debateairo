@@ -14,6 +14,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import { readStoryEnrichment } from "@debateai/story";
 import type { DossierText } from "./investigation-dossier.js";
 import { ownPageLineOf, ownerOfRun } from "./own-page-rows.js";
+import { outcomeWithIdsHere } from "./path-outcomes.js";
 import type {
   PathRewriteDigPath, PathRewriteExtract, PathRewriteParentPath, PathRewritePoint
 } from "./path-rewrite-material.js";
@@ -195,6 +196,22 @@ export async function pointsUnderRoot(pool: Pool, runId: string, rootNodeId: str
   };
   visit(rootNodeId);
   return pointsOf(pool, runId, ordered);
+}
+
+/**
+ * The id each point of a debate has now. A copy that takes a debate on saves its points anew, each from the reply it came from (`provenance_ref`), and
+ * an answer an earlier copy stored names that copy's points. The replay book tells that inside a run (`nodeIdHere`); this reads the same from the rows,
+ * for a debate that is over. A point that was not saved again keeps the id it has.
+ */
+async function pointIdsNowOf(pool: Pool, runId: string): Promise<(nodeId: string) => string> {
+  const rows = (await pool.query<{ before: string; now: string }>(
+    `SELECT earlier.node_id::text AS before, node.node_id::text AS now
+       FROM core.node AS earlier
+       JOIN core.node AS node ON node.run_id = earlier.run_id AND node.provenance_ref = earlier.provenance_ref AND node.generation_status <> 'stale'
+      WHERE earlier.run_id = $1 AND earlier.generation_status = 'stale'
+      ORDER BY node.created_at_seq`, [runId])).rows;
+  const now = new Map(rows.map((row) => [row.before.toLowerCase(), row.now] as const));
+  return (nodeId) => now.get(nodeId.toLowerCase()) ?? nodeId;
 }
 
 /** Each path's own verdict, its answer so far's fate, for the paths answered (a FAILED one has none). */
@@ -418,7 +435,8 @@ export function postgresPathRewriteSources(pool: Pool): PathRewriteSources {
       if (!isRecord(opened) || opened.settles !== undefined) break;
     }
     const outcome = [...await pathResults.readPathOutcomes(parentRunId)].find(([pathId]) => pathId === positionRef)?.[1] ?? null;
-    const settles = settlesOnTheLine(rows, outcome);
+    // The first dig after a debate was taken on: the items name the points as the copy that stored them did.
+    const settles = settlesOnTheLine(rows, outcome === null ? null : outcomeWithIdsHere(outcome, await pointIdsNowOf(pool, parentRunId)));
     const others = ((await startPaths.readStartPaths(parentRunId))?.paths ?? []).filter((path) => path.pathId !== positionRef);
     return Object.freeze({ ...(settles === undefined ? {} : { settles }),
       otherPaths: Object.freeze(others.map((path) => Object.freeze({ id: path.pathId, title: path.title, question: path.question }))) });

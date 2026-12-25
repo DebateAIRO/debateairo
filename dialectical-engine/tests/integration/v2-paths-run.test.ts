@@ -36,6 +36,7 @@ import { scriptedShapeAnswers, shapeForTest } from "../support/debate-shape-harn
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { wirePacket } from "../support/framed-packet.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
+import { postgresPathRewriteSources } from "../../apps/runner/src/path-rewrite-sources.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { stubChatBody, type GateOverride, type GateRecord, type GateRequest } from "../support/preview-gate-stubs.js";
 // Part II, Task 54c: the path story's web quotes and its backup storyteller.
@@ -1720,6 +1721,40 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     expect(await budget.countRunModelAttempts(debate.runId)).toBe(ceiling);
     expect(await parts(debate.runId)).toEqual([]);
     expect(await servedTexts(result.answerId)).toEqual(await pathLines(debate.runId));
+  }, 900_000);
+
+  it("taken on by another copy: the debate's first dig is told which points each item rests on, by the names its points have now", async () => {
+    // Every path rests its one item on the first point its writer was given that it did not refuse.
+    const resting = (request: GateRequest, chat: string): GateOverride | null => {
+      if (request.kind !== "PATH_OUTCOME_WRITER") return faultless(request, chat);
+      const points = JSON.parse(materialOf(request).fields.find((entry) => entry.name === "points")!.content) as { ref: string; on: string; side?: string }[];
+      const taken = points.find((point) => !(point.on === "path" && point.side === "against"))!;
+      return { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chat, "en")) as object, nothing_settled: null,
+        items: [{ item: FORGOTTEN, rests_on: [taken.ref], disputed: false, other: null }] }) };
+    };
+    const options: PathsDebateOptions = { label: "end-game-first-dig-names", owner: own(), endGameAttackers: 0, purposeLines: RESULT_LINES, before: resting };
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    const lost = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
+      if (request.callSiteKey.startsWith("COMPOSER:")) throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+      return request;
+    } });
+    expect(await endedWith(lost.composed, debate.workItemId), "the copy was lost").toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    await lapse(debate.workItemId);
+    const next = await composedPathsRunner(harness, debate, options);
+    await harness.completedRun(next.composed, debate, next.gates);
+    // No path was answered again, so its stored answer names the points as the lost copy saved them.
+    expect(next.gates.requests.filter((request) => request.kind === "PATH_OUTCOME_WRITER")).toEqual([]);
+    const claims = new Map((await q(database.pool, `SELECT node_id::text AS id, provenance_ref::text AS reply FROM core.node WHERE run_id=$1`, debate.runId))
+      .map((row) => [String(row.id), String(row.reply)] as const));
+    for (const [pathId, outcome] of await repository().readPathOutcomes(debate.runId)) {
+      const [stored] = outcome.settles!.items[0]!.rests_on;
+      const read = await postgresPathRewriteSources(database.pool).parentPathOf({ parentRunId: debate.runId, positionRef: pathId, baseRewriteId: null, items: true });
+      const points = read.points.map((point) => point.id);
+      expect(points, "the stored name is an earlier copy's").not.toContain(stored);
+      const named = read.settles!.items.map((item) => item.rests_on);
+      expect(named, pathId).toEqual([[points.find((id) => claims.get(id) === claims.get(stored!))]]);
+      expect(named[0]![0], pathId).toBeDefined();
+    }
   }, 900_000);
 
   /** The paths' own lines, in path order: what a debate nobody can write an answer for serves. */
