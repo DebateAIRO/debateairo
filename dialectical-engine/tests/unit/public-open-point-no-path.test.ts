@@ -117,6 +117,14 @@ describe("which page is told of open points being dug, and of the paths their di
     expect(ownerPublicChangesOf(DUG_PAGE).added_paths.map((path) => path.position_ref)).toEqual(["added:w", REF]);
   });
 
+  // The review of the whole, 25 Dec 2026 (B-M1).
+  it("a point somebody digs is named only while the page shows it open: never once it is gone from there, corrected or settled; a card is named as before", () => {
+    const held = cards({ "added:w": "DIGGING", [REF]: "DIGGING" }, [REF]);
+    for (const page of [pageOf([]), pageOf([item("Another.")]), pageOf([item(WORDS, "SETTLED_LEFT_OUT")]), PublicDebateSchema.parse(snapshot),
+      PublicDebateSchema.parse({ ...snapshot, end_game: { harm: false, corrected: { answer: [WORDS], details: [] } } })]) expect(heldCardsOf(page, held, true)).toEqual(["w"]);
+    expect(heldCardsOf(pageOf([item("Another."), item(WORDS)]), held, true)).toEqual(["w", PLACE]);
+  });
+
   it("every other page: the same reads as if there were none, byte for byte", () => {
     expect(heldCardsOf(PAGE, cards({ "added:w": "DIGGING", [REF]: "DIGGING" }))).toEqual(["w"]);
     const without = dugPage({ ...contribution(1, "added:w", true), ...narrowed });

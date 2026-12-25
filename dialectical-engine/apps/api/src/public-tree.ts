@@ -722,13 +722,14 @@ export function pageWithoutOpenPoints(debate: PublicDebate): PublicDebate {
 /**
  * The cards a page says are being dug (`held_cards`): every card that is not free and whose path the page as read here does not show, by its
  * place. The page is read first, so a card whose path landed on it before the states were read is not said to be both. Undefined: the states
- * could not be read, and nothing is claimed. `readsPoints`: the page knows open points of the answer as such places; to any other none is named.
+ * could not be read, and nothing is claimed. `readsPoints`: the page knows open points of the answer as such places; to any other none is named,
+ * and to it only one the page still shows open: a point the team took off the page is named there by nothing, its place included.
  */
-export function heldCardsOf(debate: Pick<PublicDebate, "contributions">, cards: PublicCardsRead | null, readsPoints = false): string[] | undefined {
+export function heldCardsOf(debate: Pick<PublicDebate, "contributions" | "end_game">, cards: PublicCardsRead | null, readsPoints = false): string[] | undefined {
   if (cards === null) return undefined;
   const shown = new Set((debate.contributions ?? []).flatMap(cardPlacesOf));
   return [...cards.taken.keys()].filter((ref) => cards.taken.get(ref) === "DIGGING" || cards.arriving.has(ref))
-    .flatMap((ref) => publicAddedPathPlaceOf(ref) ?? []).filter((place) => !shown.has(place) && (readsPoints || !PUBLIC_OPEN_POINT_PLACE.test(place))).sort(byCardOrder).slice(0, DIG_RESULT_LIMITS.openNowMax);
+    .flatMap((ref) => publicAddedPathPlaceOf(ref) ?? []).filter((place) => !shown.has(place) && (!PUBLIC_OPEN_POINT_PLACE.test(place) || (readsPoints && publicOpenPointOf(debate, { place }) !== null))).sort(byCardOrder).slice(0, DIG_RESULT_LIMITS.openNowMax);
 }
 
 /** A page's or an owner's read without the cards' members (contract web.ts `READS_CARDS_QUERY`), for a page that does not say it reads them. */
