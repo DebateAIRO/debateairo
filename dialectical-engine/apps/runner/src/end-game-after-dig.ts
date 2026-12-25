@@ -11,6 +11,7 @@ import {
 import {
   buildsOnOf, codeFindingsOf, endGameAsReadBack, endGameExamplesOf, endGameMaterialWithin, entryTextsOf, logWouldChange, materialField, said, shortenedBy, standingOf, type EndGameMaterialBuilt
 } from "./end-game.js";
+import { withChangedLines } from "./end-game-changes.js";
 import { finishEndGame, type EndGameStanding } from "./end-game-checks.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { closingRandomBytes, type EndGameBasis } from "./investigation-close.js";
@@ -72,6 +73,11 @@ export type EndGameAfterDigInput = Readonly<{
   thisDig: Omit<ThisDig, "ref">;
   /** By a first-level path's ref. Absent: nobody read them, and the notebook takes in a path's words as stage 1 did. A path without an entry: the same for that path. */
   digs?: ReadonlyMap<string, PathDigFinds>;
+  /**
+   * Set when the answer is that of the person's own debate, written after their own dig: the lines the dig changed are marked in it. Absent: a version
+   * for a public page or for a private copy, which marks none ("changed after your dig" is said on the person's own debate alone).
+   */
+  ownAnswer?: true;
   /** The first debate's pages; null: it kept none, or they are gone. */
   packs: DebateWebPacks | null;
   pageLinkOf: (pageId: string) => Promise<string | null>;
@@ -410,8 +416,9 @@ export async function writeEndGameAfterDig(input: EndGameAfterDigInput): Promise
   const sourced = built.dossier.digSourcedRefs.get(lower(input.runId)) ?? new Set<string>();
   const pointRef = dossierRefsOf(tree, digsInTreeOrder(tree)).pointRef;
   const restsOnSource = (ref: string): boolean => sourced.has(ref) || (built.nodesOfRef.get(ref) ?? []).some((id) => sourced.has(pointRef.get(lower(id)) ?? ""));
+  const endGame = endGameAsReadBack({ ...finished.endGame, ...shortenedBy(built.cuts) });
   return Object.freeze({
-    kind: "WRITTEN", endGame: endGameAsReadBack({ ...finished.endGame, ...shortenedBy(built.cuts) }),
+    kind: "WRITTEN", endGame: input.ownAnswer === true ? withChangedLines(endGame, basis.endGame) : endGame,
     notebook: { ...kept, written: { artifact_ref: written.writerArtifactRef, attempt: written.attempt, check_refs: [...written.checkerArtifactRefs],
       checked: written.checked } },
     update,

@@ -144,6 +144,7 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
       ...(card === undefined ? {} : { card: Object.freeze({ place: card.place, text: card.text }) }) });
   };
   return Object.freeze({
+    ownAnswer: true as const,
     addedPathOf,
     tree,
     digOf: sources.digOf,

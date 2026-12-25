@@ -175,6 +175,8 @@ export type TreeUpdatePorts = Readonly<{
   pagesOf?: (rootRunId: string) => Promise<Readonly<{ packs: DebateWebPacks | null; pageLinkOf: (pageId: string) => Promise<string | null> }>>;
   /** What the tree's digs found, path by path, for the notebook of the answer written again. Absent (a public page's lane, a held copy): it is not read. */
   digFindsOf?: (rootRunId: string, tree: InvestigationCloseInput["input"]) => Promise<ReadonlyMap<string, PathDigFinds>>;
+  /** The person's own debate, whose answer marks the lines their own dig changed (./end-game-changes.ts). Absent: a public page's lane, a held copy. */
+  ownAnswer?: true;
   /**
    * The rows of a debate's line that the words are read from, when not all of it: on the author's own page, those of ./own-page-rows.ts. The row
    * that is written still names the newest of the whole line, as the database asks. Absent: the whole line.
@@ -1161,7 +1163,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       const pages = await ports.pagesOf?.(root) ?? { packs: null, pageLinkOf: async () => null };
       const digs = await ports.digFindsOf?.(root, read.input);
       const again = await writeEndGameAfterDig({ runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), free: update.free,
-        input: read.input, basis: read.endGame, positionRef: told.ref, thisDig: { addsPath, dug }, ...(digs === undefined ? {} : { digs }), ...pages, writer, checker,
+        input: read.input, basis: read.endGame, positionRef: told.ref, thisDig: { addsPath, dug }, ...(digs === undefined ? {} : { digs }), ...(ports.ownAnswer === true ? { ownAnswer: true as const } : {}), ...pages, writer, checker,
         writerBackups: { candidates: seats.backupCandidates, makers: seats.backupMakers, ...(oneCompany.backupSameCompany === true ? { sameCompany: true as const } : {}) },
         checkerBackups: oneCompany.checkerBackups ?? { candidates: seats.backupCandidates, makers: seats.backupMakers },
         tokenCount: settings.tokenCount, book, send, log: (event, detail) => log(event, { runId, ...detail }) });

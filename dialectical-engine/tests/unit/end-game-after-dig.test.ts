@@ -763,6 +763,23 @@ describe("the version a dig stores", () => {
     expect(JSON.stringify(stored!.endGame)).toContain("Nobody argued the winter months.");
   });
 
+  it("marks the lines the person's own dig changed against the version in force, never the owner's older one; a version for a public page or a private copy marks none", async () => {
+    const marked = async (over: Partial<TreeUpdatePorts>, basis: Partial<EndGameBasis> = {}) => {
+      const tree = treeOf({ over, basis: basisOf(basis), script: says((key) => (key === WRITE || key === REPAIR ? written({ parts: [{ heading: null, lines: [
+        { text: "boats ..... 4 an hour", state: "settled", other: null, why: null, rests_on: ["N6"] }, { text: "Buses: 6 an hour", state: "settled", other: null, why: null, rests_on: ["N3"] }] }] }) : undefined)) });
+      expect(await tree.run()).toBe("ANSWER_UPDATED");
+      expect(tree.keys().every((key) => [WRITE, CHECK, REPAIR, CHECK_AGAIN].includes(key as typeof WRITE))).toBe(true);      // the marks ask nobody
+      expect(JSON.stringify(tree.sent)).not.toContain("changed\":");
+      return tree.parts[0]!.endGame.parts[0]!.lines.map((one) => one.changed);
+    };
+    expect(await marked({ ownAnswer: true })).toEqual([undefined, true]);
+    expect(await marked({})).toEqual([undefined, undefined]);
+    const visitors: EndGame = { ...BEFORE, parts: [{ heading: null, lines: [line("Boats: 3 an hour"), line("Buses: 6 an hour")] }] };
+    expect(await marked({ ownAnswer: true }, { endGame: visitors })).toEqual([true, undefined]);
+    // Staff corrected the answer before: nothing tells what changed.
+    expect(await marked({ ownAnswer: true }, { endGame: { harm: false, corrected: { answer: ["Corrected."], details: [] } } })).toEqual([undefined, undefined]);
+  });
+
   // The entries as the first part of stage 2 (33cc8d2e17) wrote them, taken from its own `notebookOf`: it had no word for a refused objection but the reason.
   it("on a debate whose notebook the first part of stage 2 wrote, an objection its path refused stays set aside with that reason, answered or not; one the judges dispute stays open", async () => {
     const objection = (ref: string, text: string, over: Partial<NotebookEntry>) => entry(ref, "ATTACK", "NOT_ARGUED", text, { path_id: "b2", path: "Buses instead", attack: "UNANSWERED", node_ids: [`${ref}-p`], ...over });

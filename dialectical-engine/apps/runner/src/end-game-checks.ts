@@ -197,6 +197,8 @@ export function sameNameAmountsAndSigns(one: string, other: string): boolean {
 }
 /** Whether two texts say one item: `namesItem`, signs included. */
 export const isSaidAs = (one: string, other: string): boolean => itemForm(one) === itemForm(other) || sameNameAmountsAndSigns(one, other);
+/** Whether two lines of an answer say the same: as one item is said twice (`isSaidAs`), or in the same words and signs (`isRespelt`). */
+export const isSaidAgain = (one: string, other: string): boolean => isSaidAs(one, other) || isRespelt(one, other);
 const amountWordsOf = (text: string): readonly string[] => {
   const words = partedWordsOf(leadOf(text).rest);
   return words.slice(words.findIndex((word) => /\p{Nd}/u.test(word)));
@@ -539,13 +541,14 @@ const uncoveredEntries = (draft: EndGameDraft, notebook: Notebook, items: Readon
   notebook.entries.filter((entry) => !isCovered(draft, notebook, entry, items));
 
 /** `listed`: the number before the line counts a list, so it is no amount. */
-type NumberedLine = Readonly<{ ref: string; line: DraftLine; listed: boolean }>;
+type Numbered<Line> = Readonly<{ ref: string; line: Line; listed: boolean }>;
+type NumberedLine = Numbered<DraftLine>;
 
 /**
  * The list a part holds, as the first and last of its numbers: its lines' leading numbers run, in any order, from 1 or, in a part without a
  * 1, on from `before`, the highest list number of the parts before it. Null when they start anywhere else.
  */
-function listOf(lines: readonly DraftLine[], before: number): Readonly<{ first: number; last: number }> | null {
+function listOf(lines: readonly Readonly<{ text: string }>[], before: number): Readonly<{ first: number; last: number }> | null {
   const numbers = new Set(lines.map((line) => Number(leadOf(line.text).number ?? Number.NaN)));
   const first = numbers.has(1) ? 1 : before + 1;
   if (!numbers.has(first)) return null;
@@ -554,11 +557,12 @@ function listOf(lines: readonly DraftLine[], before: number): Readonly<{ first: 
   return { first, last };
 }
 
-/** The draft's parts, their lines numbered L1, L2, … over all parts. */
-function numberedParts(draft: EndGameDraft): { heading: string | null; lines: NumberedLine[] }[] {
+/** An answer's parts, their lines numbered L1, L2, … over all parts. */
+function numberedParts<Line extends Readonly<{ text: string }>>(answer: Readonly<{ parts: readonly Readonly<{ heading: string | null; lines: readonly Line[] }>[] }>):
+  { heading: string | null; lines: Numbered<Line>[] }[] {
   let count = 0;
   let highest = 0;
-  return draft.parts.map((part) => {
+  return answer.parts.map((part) => {
     const list = listOf(part.lines, highest);
     highest = Math.max(highest, list?.last ?? 0);
     return { heading: part.heading, lines: part.lines.map((line) => {
@@ -570,7 +574,11 @@ function numberedParts(draft: EndGameDraft): { heading: string | null; lines: Nu
 }
 
 type AmountSources = Readonly<{ textsOfRef: ReadonlyMap<string, readonly string[]>; alwaysArgued: readonly string[] }>;
-const wordsOf = ({ line, listed }: NumberedLine): string => (listed ? leadOf(line.text).rest : line.text);
+const wordsOf = ({ line, listed }: Pick<NumberedLine, "listed"> & Readonly<{ line: Readonly<{ text: string }> }>): string => (listed ? leadOf(line.text).rest : line.text);
+/** Every line of an answer, in order, with what it says: without its bullet, and without its number where that counts a list. */
+export const lineTextsOf = <Line extends Readonly<{ text: string }>>(parts: readonly Readonly<{ heading: string | null; lines: readonly Line[] }>[])
+  : readonly Readonly<{ heading: string | null; line: Line; text: string }>[] => numberedParts({ parts }).flatMap(({ heading, lines }) =>
+  lines.map((one) => ({ heading, line: one.line, text: wordsOf(one).replace(BULLET, "") })));
 /** The amounts a line shows; its other option is shown only on an open line. */
 const amountsOfLine = (numbered: NumberedLine, open: boolean): string[] =>
   [wordsOf(numbered), open ? numbered.line.other ?? "" : ""].flatMap(amountRunsOf);
