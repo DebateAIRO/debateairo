@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  TEXT_NOT_IN_QUESTION_LANGUAGE, replyLanguageIssues, replyTextHasForeignQuote, replyTextLanguageVerdict, type ReplyLanguageExpectation
+  OWN_ABBREVIATIONS, TEXT_NOT_IN_QUESTION_LANGUAGE, replyLanguageIssues, replyTextHasForeignQuote, replyTextLanguageVerdict, type ReplyLanguageExpectation
 } from "@debateai/kernel";
 
 /**
@@ -16,6 +16,14 @@ const LEGAL = JSON.parse(readFileSync(new URL("../support/fixtures/reply-languag
 const latin = (tag: string): ReplyLanguageExpectation => ({ tag, script: "Latin" });
 const opening = (text: string): string => text.split(/\s+/u).slice(0, 12).join(" ");
 
+describe("which abbreviations are listed", () => {
+  it("two, each proven by good texts that were refused; another entry must first show that no reply in another language gets through", () => {
+    // Another word of the language (Italian "il", "si", "e" for Lithuanian) or an abbreviation close languages share ("ES" for
+    // the EU in Lithuanian and Latvian, for the European Community in Czech and Slovak) would let wrong-language replies pass.
+    expect(OWN_ABBREVIATIONS).toEqual({ lt: ["DI"], lv: ["MI"] });
+  });
+});
+
 describe("a text in the expected language that repeats its own abbreviation", () => {
   it.each(LEGAL.paragraphs.map((entry) => [entry.tag, entry.page, entry.text] as const))(
     "%s %s: the paragraph on the AI providers and its first twelve words pass", (tag, _page, text) => {
@@ -25,17 +33,10 @@ describe("a text in the expected language that repeats its own abbreviation", ()
     });
 
   it.each([
-    ["de", "KI", "Große KI-Anbieter, geprüfte KI-Verträge, verlässliche KI-Prüfer, ständige KI-Aufsicht."],
-    ["et", "EL", "Kehtivad EL õigusaktid, uued EL põhimõtted, ühised EL lõpptähtajad."],
-    ["hu", "MI", "MI-szolgáltatók, MI-modellek, MI-hívások: megbízhatóság, ellenőrzés, átláthatóság, költségek."],
-    ["it", "SEE", "Libertà SEE garantite, qualità SEE verificata, validità SEE confermata."],
     ["lt", "DI", "Reikia nepriklausomų DI auditų, viešų DI registrų, bendrų DI standartų."],
     ["lt", "DI", "Mokyklose DI įrankiai padeda mokytojams, tačiau DI vertinimai kelia abejonių dėl DI šališkumo."],
-    ["lt", "ES", "Galiojančių ES reglamentų, naujų ES direktyvų, bendrų ES biudžetų pažadai."],
     ["lv", "MI", "Stingrāka MI uzraudzība, skaidrāka MI atbildība, atklātāka MI apmācība."],
-    ["lv", "ES", "ES regula, ES direktīva, ES budžets, ES iestāžu solījumi dalībvalstīm."],
-    ["ro", "SEE", "Furnizori SEE, garanții SEE, state SEE: protecția, obligații, măsuri, răspundere."],
-    ["ro", "SUA", "Companii SUA, legislația SUA, instanțe SUA: protecția, obligații, măsuri, răspundere."]
+    ["lv", "MI", "Vajadzīgi neatkarīgi MI auditi, publiski MI reģistri, kopīgi MI standarti."]
   ])("%s: %s is not read as another language's word; the same word in small letters still is", (tag, abbreviation, text) => {
     expect(replyTextLanguageVerdict(latin(tag), text)).not.toBe("OTHER");
     const small = text.replace(new RegExp(`(?<!\\p{L})${abbreviation}(?!\\p{L})`, "gu"), abbreviation.toLowerCase());
@@ -106,11 +107,32 @@ describe("a reply in another language is refused as before, whatever it writes i
     ["a good sentence that uses DI, then one small Italian word", "Nepriklausomų DI auditų, viešų DI registrų. SI PAGA SUBITO"],
     ["a good sentence that uses DI, then an Italian phrase that stresses it", "Nepriklausomų DI auditų, viešų DI registrų. Costi DI gestione"],
     ["the same inside one sentence", "Nepriklausomų DI auditų, viešų DI registrų, costi DI gestione, costi DI personale"],
+    ["a Lithuanian phrase running into Italian that stresses DI", "Įmonių įrankių išlaidos costi DI gestione costi DI personale costi DI energia"],
+    ["Italian that stresses DI between Lithuanian words", "Įmonių costi DI gestione įmonių costi DI personale įmonių costi DI energia žmonių"],
+    ["one Lithuanian use of DI running into two Italian ones", "Nepriklausomų DI auditų costi DI gestione costi DI personale"],
+    ["two Lithuanian uses of DI, then an Italian one after a Lithuanian word", "Nepriklausomų DI auditų, viešų DI registrų, didelių įmonių costi DI gestione"],
     ["a good sentence that uses DI, then Italian words with an Italian letter", "Nepriklausomų DI auditų, viešų DI registrų, bendrų DI standartų. Novità, novità"],
     ["Italian words in capitals before DI, Lithuanian ones after it", "COSTO DI įmonių, COSTO DI žmonių, COSTO DI išlaidų"],
     ["Italian names before DI, Lithuanian words after it", "Città DI įmonių, Città DI žmonių, Città DI išlaidų"]
   ])("a reply part Lithuanian, part Italian: %s", (_case, text) => {
     expect(replyTextLanguageVerdict(latin("lt"), text)).toBe("OTHER");
+  });
+
+  it.each([
+    ["Latvian in a Lithuanian", "lt", "Mūsu DI risks, dažas DI bažas, mūsu DI darbs, dažas DI sekas"],
+    ["Latvian in a Lithuanian", "lt", "DI mūsu darbs, DI dažas sekas, DI bažas, DI maksas"],
+    ["Latvian after a Lithuanian phrase in a Lithuanian", "lt", "Įmonių išlaidos žmonėms: DI šalis, DI pažadas, DI mažas"],
+    ["Latvian whose only Lithuanian word stands three words before DI in a Lithuanian", "lt", "Žmonėms, žmonių mazs darbs DI šalis, žmonių mazs darbs DI pažadas, žmonių mazs darbs DI bažas"],
+    ["a Lithuanian phrase running into Slovenian in a Lithuanian", "lt", "Nenaudojame jūsų DI hranijo DI ločeno DI od DI ključev"],
+    ["a Latvian phrase running into Lithuanian in a Latvian", "lv", "konta dzēšana noņem jūsu MI žmogaus MI žodžius MI kuriame"],
+    ["Lithuanian running into a Latvian phrase in a Latvian", "lv", "MI viešas puslapis, MI pažadas, MI šalis jebkāda veida naida"],
+    ["Lithuanian in a Latvian", "lv", "MI prašymas, mažas MI biudžetas, MI pažadas, MI šalis"],
+    ["Lithuanian before a Latvian phrase in a Latvian", "lv", "MI šalis, MI pažadas, MI mažas biudžetas (uzņēmumu izdevumi)"],
+    ["Lithuanian in a Latvian", "lv", "ES biudžetas, ES šalis, ES prašymas, ES mažas kiekis, ES teismas"],
+    ["Lithuanian in a Latvian", "lv", "ES šalis nusprendžia, ES biudžetas mažas, ES taisykles reikia keisti, ES pažadas"],
+    ["Latvian in a Lithuanian", "lt", "ES budžets, ES tiesa, ES mazs budžets, ES prasa daudz, ES šis pats"]
+  ])("a close language that shares most letters is refused as before: %s debate, %s, %s", (_case, tag, text) => {
+    expect(replyTextLanguageVerdict(latin(tag), text)).toBe("OTHER");
   });
 
   it("an Italian sentence quoted in a Lithuanian text is refused, with its \"DI\" in capitals too", () => {

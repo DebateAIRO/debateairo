@@ -121,21 +121,13 @@ const REPLY_FUNCTION_WORDS: Readonly<Record<string, readonly string[]>> = Object
 
 /**
  * THE EXPECTED LANGUAGE'S OWN ABBREVIATIONS that are another language's small word once lowercased: "DI" is Lithuanian
- * for AI and Italian and Indonesian for "of"; "MI" is AI in Latvian and Hungarian and a Turkish question word. The
- * Lithuanian "Mūsų DI paslaugų teikėjai ... valdo DI modelius" was refused as Italian for it. Listed are a language's
- * everyday short forms for AI, the EU, the EEA and the USA where they are such a word; a new one is one entry here.
- * `hitsAreOwnAbbreviations` says when an entry counts. Not listed: the European Community of old regulation numbers
- * ("(ES) č. 593/2008"), which no text repeats and which sister languages share, so that a Slovak reply could pass as
- * Czech; and Indonesian "AS" (the USA), since Indonesian has no letters beyond a-z to tell its text by.
+ * for AI and Italian and Indonesian for "of"; "MI" is Latvian for AI and a Turkish question word. The Lithuanian "Mūsų DI
+ * paslaugų teikėjai ... valdo DI modelius" was refused as Italian for it. `hitsAreOwnAbbreviations` says when an entry
+ * counts. Only abbreviations for which good texts were really refused are listed: every entry gives up some evidence.
  */
-const OWN_ABBREVIATIONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  de: ["KI"],
-  et: ["EL"],
-  hu: ["MI"],
-  it: ["SEE"],
-  lt: ["DI", "ES"],
-  lv: ["ES", "MI"],
-  ro: ["SEE", "SUA"]
+export const OWN_ABBREVIATIONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  lt: Object.freeze(["DI"]),
+  lv: Object.freeze(["MI"])
 });
 
 /** Letters outside the expected alphabet are clear evidence from this many on, and from 1 in 100 Latin letters. */
@@ -342,16 +334,25 @@ function cjkVerdict(tag: string, text: string): ReplyLanguageVerdict {
 
 /** A word in small letters, its first letter perhaps a capital ("Mūsų", "paslaugų"), never one all in capitals. */
 const SMALL_LETTER_WORD = /^\p{Lu}?\p{Ll}+$/u;
-/** How many of a text's abbreviations may stand among own words none of which has a letter the other language lacks. */
+/** So many words on each side of an abbreviation must hold the letters that only the expected language writes. */
+const TELLING_WORDS = 2;
+/** How many of a text's abbreviations may stand among own words without such letters. */
 const MAX_PLAIN_ABBREVIATIONS = 1;
+
+/** Whether a passage's letters rule out every Latin-script interface language but `tag`'s, capitalised names not read. */
+function onlyThisLanguageWrites(tag: string, passage: string): boolean {
+  return [...REPLY_VOCABULARY.keys()].every((other) => other === tag || foreignLatinLetterCount(passage, other) > 0);
+}
 
 /**
  * Whether all `hits` of `otherTag`'s small words in a text are the expected language's own abbreviations (`shared`,
  * lowercased) standing among its own words. Capitals alone do not tell the two apart: an Italian passage in capitals is
  * full of "DI", also after a good Lithuanian sentence. The neighbours do: the word before and the word after, in the same
- * sentence, are in small letters the expected language writes, and one of them has a letter the other language never writes
- * ("Mūsų DI paslaugų"). One abbreviation may lack that letter ("valdo DI modelius") in a sentence where another has it.
- * One hit of any other kind, or one small-letter word with a letter the expected language never writes: the answer is no.
+ * clause, are in small letters the expected language writes, and one of them has a letter the other language never writes
+ * ("Mūsų DI paslaugų"). A close language may use the same abbreviation and share most letters (Latvian writes š, ž and ū
+ * as Lithuanian does), so the two words on each side must also hold, for every other language, a letter that it never
+ * writes. One abbreviation may lack these letters ("valdo DI modelius") in a clause where another has them. One hit of any
+ * other kind, or one small-letter word with a letter the expected language never writes, and the answer is no.
  */
 function hitsAreOwnAbbreviations(tag: string, otherTag: string, text: string, shared: ReadonlySet<string>, hits: number): boolean {
   if (shared.size === 0 || foreignLatinLetterCount(text, tag) > 0) return false;
@@ -359,19 +360,21 @@ function hitsAreOwnAbbreviations(tag: string, otherTag: string, text: string, sh
   const isNeverOther = (word: string): boolean => foreignLatinLetterCount(word.toLocaleLowerCase("en-US"), otherTag) > 0;
   let marked = 0;
   let plain = 0;
-  for (const sentence of text.split(/[.!?\n]/u)) {
-    const words = sentence.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  for (const clause of text.split(/[.!?\n,;:()–—]/u)) {
+    const words = clause.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
     let markedHere = 0;
     let plainHere = 0;
     words.forEach((word, index) => {
       if (!/^\p{Lu}+$/u.test(word) || !shared.has(word.toLocaleLowerCase("en-US"))) return;
       const neighbours = [words[index - 1], words[index + 1]].filter((neighbour) => neighbour !== undefined);
       if (!neighbours.every(isOwn)) return;
-      if (neighbours.some(isNeverOther)) markedHere += 1;
+      const around = words.slice(Math.max(0, index - TELLING_WORDS), index + TELLING_WORDS + 1).join(" ");
+      if (neighbours.some(isNeverOther) && onlyThisLanguageWrites(tag, around)) markedHere += 1;
       else plainHere += 1;
     });
+    if (markedHere === 0) continue;
     marked += markedHere;
-    if (markedHere > 0) plain += plainHere;
+    plain += plainHere;
   }
   return marked + Math.min(plain, MAX_PLAIN_ABBREVIATIONS) === hits;
 }
