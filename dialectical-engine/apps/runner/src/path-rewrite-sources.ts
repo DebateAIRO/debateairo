@@ -312,6 +312,18 @@ export function pathOutcomeBaseOf(set: StoredStartPathSet, outcomes: ReadonlyMap
 }
 
 /**
+ * The words of a path-debate dig's picks that it found something on, each pick by the dig's own path that argued it (`viewpoints`): never one whose path
+ * failed; and, when some path settled something, only those. When none did, what the dig settled cannot be laid to one of them, so each answered one counts.
+ */
+export function picksFoundOn(set: Pick<StoredStartPathSet, "paths">, outcomes: ReadonlyMap<string, PathOutcome>, picks: readonly Readonly<{ pickNo: number; text: string }>[]): readonly string[] {
+  const outcomesOf = (pickNo: number) => set.paths.filter((path) => path.viewpoints.some((viewpoint) => viewpoint.pickNo === pickNo)).map((path) => outcomes.get(path.pathId));
+  const didSettle = (outcome: PathOutcome | undefined): boolean => (outcome?.settles === undefined ? (outcome?.settled ?? "").trim() !== "" : outcome.settles.items.length > 0);
+  const answered = picks.filter(({ pickNo }) => { const own = outcomesOf(pickNo); return own.length === 0 || own.some((outcome) => outcome?.state !== "FAILED"); });
+  const settled = answered.filter(({ pickNo }) => outcomesOf(pickNo).some(didSettle));
+  return Object.freeze((settled.length > 0 ? settled : answered).map((pick) => pick.text));
+}
+
+/**
  * What a path settles, item by item: the newest of its rows that holds items (`rows`: the opened contents of its finished rewrites and climbs up
  * to the base, newest first; a row without items, written while the switch was off or before this release, is passed over and the path keeps the
  * items it had), else its answer so far (`outcome`). Null: it never settled anything. Undefined: a text only, since a row or the answer so far

@@ -29,7 +29,7 @@ import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-re
 import { configuredStepRoles, type ReturnedForSteps, type RunSeatedModels } from "./final-step-backups.js";
 import { pathsGoalStated } from "./paths-main-answer.js";
 import { backfillShownQuotes } from "./passage-sweep.js";
-import { itemsOfRow, openPointCardOf, pathOutcomeBaseOf, pointsOf, pointsUnderRoot, storedDigPathsOf, type OpenPointCard } from "./path-rewrite-sources.js";
+import { itemsOfRow, openPointCardOf, pathOutcomeBaseOf, picksFoundOn, pointsOf, pointsUnderRoot, storedDigPathsOf, type OpenPointCard } from "./path-rewrite-sources.js";
 import { trustWordsOf } from "./trust-words.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
 import { settleLateSiteShare } from "./late-work-sources.js";
@@ -620,10 +620,14 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
         ? await openPointCardOf(pool, root, member.run_id, member.places ?? []) : null;
       if (pointCard !== null) pointCards.set(member.run_id.toLowerCase(), pointCard);
       const cardPick = pointCard?.card ?? (own?.positionRef === null ? own.picks.find((pick) => isCardPlace(pick.place)) : undefined);
+      // Of several picks on a path, which it found something on: each is argued by a path of its own.
+      const pathRun = own === null || own.positionRef === null || own.picks.length < 2 ? null : await pathRunOf(member.run_id).catch(() => null);
+      const foundOn = pathRun === null ? null : picksFoundOn(pathRun.set, pathRun.outcomes, own!.picks);
       digs.push(Object.freeze({
         runId: member.run_id, parentRunId, positionRef: own?.positionRef ?? null, level: Math.max(1, level),
         finishedAt: new Date(Date.parse(turn?.taken_at ?? member.joined_at)).toISOString(),
         picks: Object.freeze((own?.picks ?? []).map((pick) => Object.freeze({ text: pick.text, by: pick.author }))),
+        ...(foundOn === null || foundOn.length === own!.picks.length ? {} : { foundOn }),
         rewrite, ownMaterial,
         ...(result === null ? {} : { result }),
         ...(cardPick === undefined || parentRunId.toLowerCase() !== root.toLowerCase() ? {} : { card: Object.freeze({ place: cardPick.place, text: cardPick.text }) })

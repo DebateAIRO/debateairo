@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
-  EndGameSchema, NotebookSchema, PathSettlesSchema, endGamePlainTexts, type CorrectedEndGame, type EndGame, type Notebook, type NotebookEntry, type PathId, type PathSettles
+  EndGameSchema, NotebookSchema, PathSettlesSchema, endGamePlainTexts, type CorrectedEndGame, type EndGame, type Notebook, type NotebookEntry, type PathId, type PathOutcome, type PathSettles
 } from "@debateai/contract";
 import type { EndGameParts, MainAnswerUpdateRead, MainAnswerUpdateRecord, WebSealed } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
@@ -22,9 +22,11 @@ import {
   advanceTree, climbFrom, mainAnswerSubjectOf, mainAnswerUpdateIdOf, type MainAnswerContent, type TreeUpdatePorts, type TreeUpdateSettings
 } from "../../apps/runner/src/path-climb.js";
 import { notebookWithPublicDig } from "../../apps/runner/src/notebook.js";
+import { picksFoundOn } from "../../apps/runner/src/path-rewrite-sources.js";
 import { publicPointDugOf } from "../../apps/runner/src/public-end-game.js";
 import { callCreditsOf, contractIdOf, createReplayBook, notebookHashOf, recordedCalls, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
 import { debateWebPacks } from "../../apps/runner/src/web-packs.js";
+import { outcomeFixture } from "../support/branchesFixture.js";
 import { firstPaths, investigationInput, readyDig, ROOT } from "../support/investigation-close-world.js";
 
 const DIG = "66666666-6666-4666-8666-666666666666";
@@ -1490,6 +1492,47 @@ describe("an objection of the path that a dig was started on", () => {
     for (const item of ["Boats: 5 an hour", "Boats: 4 an hour"]) expect((await dugFrom(FIX, item, { onIt })).changed, item).toEqual([true]);
     expect((await dugFrom(FIX, "Boats: 5 an hour", { onIt, settled: null })).changed).toEqual([undefined]);
     expect((await dugFrom("Do the boats fit?", "Guards: 5 a boat", { onIt })).changed).toEqual([undefined]);
+  });
+
+  // The look at join step 4 (J-1): each pick is a path of its own in the dig.
+  it("of two a dig was started on, both are checked once it settled something; one whose own path of the dig found nothing stays not checked, also when a line rests on the other", async () => {
+    const LATER = "Run until midnight, not until 23.";
+    const two: Notebook = NotebookSchema.parse({ ...book, entries: [...book.entries,
+      entry("N7", "ATTACK", "NOT_ARGUED", LATER, { path_id: "b1", path: "The timetable", attack: "UNANSWERED", node_ids: ["a-2"] })] });
+    const settles = PathSettlesSchema.parse({ items: [{ item: "Boats: 4 an hour", rests_on: [], disputed: false, other: null }], not_taken: [], nothing_settled: null });
+    const after = async (foundOn?: readonly string[]) => {
+      const dig = readyDig({ runId: DIG, positionRef: "b1", picks: [FIX, LATER].map((text) => ({ text, by: "AI_SUGGESTION" as const })), ...(foundOn === undefined ? {} : { foundOn }),
+        result: { result: "SETTLED", basis: "REASONING", settled: SETTLED, stillOpen: null } });
+      const tree = treeOf({ basis: basisOf({ notebook: two }), paths, digs: [dig], over: { ownAnswer: true,
+        digOf: async () => ({ parentRunId: ROOT, positionRef: "b1", level: 1, free: false, question: treeInput().question, picks: [] }) as never,
+        digFindsOf: async () => new Map([["b1", { runId: DIG, settles, settled: SETTLED, packs: [], dug: null, privateDigs: [DIG] }]]) },
+        script: says((key) => (key.includes("ANSWER_CHECK") ? undefined : written({ ...(key === REPAIR ? { checking_changed: "Nothing." } : {}), entries: ["N1", "N3", "N4", "N5", "N8"].map((ref) => ({ entry: ref, used: true, why: null })),
+          parts: [{ heading: null, lines: [["Boats: 4 an hour", "N8"], ["Buses: 6 an hour", "N3"], ["Never fewer boats", "N6"], ["A late last boat", "N7"]].map(([text, ref]) => ({ text, state: "settled", other: null, why: null, rests_on: [ref] })) }] }))) });
+      expect(await climbFrom(tree.settings, { digRunId: DIG, debateRunId: ROOT, positionRef: "b1", cause: { kind: "PATH_REWRITE", id: UPDATE_ID }, step: 1 })).toBe("ANSWER_UPDATED");
+      const { endGame, notebook } = tree.parts[0]!;
+      return { listed: endGame.open.filter((one) => [FIX, LATER].includes(one.text)).map((one) => [one.text, one.mark]), status: ["N6", "N7"].map((ref) => notebook.entries.find((one) => one.ref === ref)!.status),
+        marked: endGame.parts[0]!.lines.filter((one) => one.changed === true).map((one) => one.text) };
+    };
+    expect(await after()).toEqual({ listed: [], status: ["ARGUED", "ARGUED"], marked: ["Never fewer boats", "A late last boat"] });
+    expect(await after([FIX])).toEqual({ listed: [[LATER, "NOT_CHECKED"]], status: ["ARGUED", "NOT_ARGUED"], marked: ["Never fewer boats"] });
+  });
+
+  it("the picks a dig found something on: not one whose own path failed, nor one whose path settled nothing beside one that did; what no path alone settled counts for each that answered", () => {
+    const [ONE, TWO, THREE, FOUR] = ["One?", "Two?", "Three?", "Four?"] as const;
+    const picks = [ONE, TWO, THREE, FOUR].map((text, at) => ({ pickNo: at + 1, text }));
+    /** b1 argues the first two picks together, b2 the third, b3 the fourth. */
+    const set = { paths: [[1, 2], [3], [4]].map((nos, at) => ({ pathId: `b${String(at + 1)}` as "b1", pathNo: at + 1, author: "AI_SUGGESTION" as const, title: "T", question: "Q?", ownWords: [],
+      viewpoints: nos.map((pickNo) => ({ viewpointId: null, pickNo, title: null, question: "Q?", own: false })) })) };
+    const nothing = outcomeFixture("READY", { settled: "Nobody could say.", settles: { items: [], not_taken: [], nothing_settled: "Nobody could say." } });
+    const found = outcomeFixture("READY", { settled: "Fare: 4 euros", settles: { items: [{ item: "Fare: 4 euros", rests_on: [], disputed: false, other: null }], not_taken: [], nothing_settled: null } });
+    const inWords = outcomeFixture("READY", { settled: "Fare: 4 euros" });
+    const failed = outcomeFixture("FAILED");
+    const on = (...outcomes: readonly PathOutcome[]) => picksFoundOn(set, new Map(outcomes.map((outcome, at) => [`b${String(at + 1)}`, outcome])), picks);
+    expect(on(found, inWords, found)).toEqual([ONE, TWO, THREE, FOUR]);
+    expect(on(found, failed, nothing)).toEqual([ONE, TWO]);
+    expect(on(nothing, inWords, failed)).toEqual([THREE]);
+    expect(on(nothing, failed, nothing)).toEqual([ONE, TWO, FOUR]);
+    expect(on(failed, failed, outcomeFixture())).toEqual([FOUR]);
   });
 
   it("stays not checked when the dig settled nothing, when its check refused what it settled, and when the dig was started on something else", async () => {

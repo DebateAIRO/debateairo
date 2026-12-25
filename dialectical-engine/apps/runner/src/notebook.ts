@@ -110,9 +110,9 @@ const amountsHeldBy = (entries: readonly NewEntry[]): ReadonlySet<string> =>
 const isAmong = (startedOn: readonly string[], entry: NotebookEntry): boolean => startedOn.some((text) => text.trim() === entry.text);
 /** An objection that nobody answered, argued now: what said that it was not goes. */
 const arguedNow = ({ leftover: _leftover, belongs_to: _path, what: _what, ...entry }: NotebookEntry): NotebookEntry => ({ ...entry, attack: null, status: "ARGUED", reason: null });
-/** The objection of a path that a dig was started on, when an answer still tells it as not checked: nobody answered it, and the path gave no reason against it. */
-export const objectionDug = (notebook: Pick<Notebook, "entries">, pathId: string, startedOn: readonly string[]): NotebookEntry | null => notebook.entries.find((entry) => entry.path_id === pathId
-  && entry.kind === "ATTACK" && entry.attack === "UNANSWERED" && entry.status !== "SET_ASIDE" && isAmong(startedOn, entry)) ?? null;
+/** The objections of a path that a dig was started on, those an answer still tells as not checked: nobody answered them, and the path gave no reason against them. */
+export const objectionsDug = (notebook: Pick<Notebook, "entries">, pathId: string, startedOn: readonly string[]): readonly NotebookEntry[] => notebook.entries.filter((entry) => entry.path_id === pathId
+  && entry.kind === "ATTACK" && entry.attack === "UNANSWERED" && entry.status !== "SET_ASIDE" && isAmong(startedOn, entry));
 
 /**
  * An earlier objection of the path a dig changed, when nobody answered or argued it: judged again as a first debate's is (`objectionEndOf`), against what the
@@ -519,6 +519,8 @@ export type DigForNotebook = Readonly<{
   dug?: Readonly<{ path_id: string | null; text: string }> | null;
   /** The words the dig was started on, its picks as they were sent. */
   startedOn?: readonly string[];
+  /** Of those, the ones the dig found something on (`picksFoundOn`, ./path-rewrite-sources.ts). Absent: each, or not known. */
+  foundOn?: readonly string[];
   /** Whether the dig settled something, as its own check left it. */
   didSettle?: boolean;
   /** The debate's paths, in the person's order. Given: the notebook follows the dig as with `settles`, also for a path without. */
@@ -540,7 +542,7 @@ export type DigForNotebook = Readonly<{
  *    more settled entry.
  *
  * With `settles` or `order` also: the entry the dig was started from goes once the dig settled something (Ruling 68); the path's earlier objections that
- * nobody argued are judged again against its items (`objectionNow`), and the one the dig was started on is argued then too, whether the path took it or not; the dig's own objections come in as
+ * nobody argued are judged again against its items (`objectionNow`), and those the dig was started on are argued then too, whether the path took them or not; the dig's own objections come in as
  * a first debate's do (`objectionEntriesOf`), with each item the path says went and why (`refusedItemsOf`); one that is back is set aside no more; and the examples of its pages, found or
  * lost (`exampleEntriesOf`), so a lost one whose page is now read whole goes; what two paths settled differently is looked for again (`conflictsAgain`); and what the dig left open comes last, once a text.
  */
@@ -565,9 +567,9 @@ export function notebookAfterDig(previous: Notebook, dig: DigForNotebook): Noteb
   const allPaths = new Set(previous.entries.flatMap((entry) => entry.path_id ?? []));
   const judged = previous.entries.filter((entry) => !isDug(entry) && !givesWay(entry)).map((entry) => (says.settles === null || entry.path_id !== dig.pathId ? entry
     : objectionNow(entry, says, settledOn(previous.entries, dig.pathId), now, dig.startedOn ?? [], allPaths)));
-  // The one the dig was started on is argued once the dig settled something, whichever way it went (`isDug` has the same rule).
-  const checked = dig.didSettle === true ? objectionDug({ entries: judged }, dig.pathId, dig.startedOn ?? []) : null;
-  const staying = checked === null ? judged : judged.map((entry) => (entry === checked ? arguedNow(entry) : entry));
+  // Those the dig was started on are argued once the dig settled something, whichever way it went (`isDug` has the same rule), but one it found nothing on.
+  const checked = new Set(dig.didSettle === true ? objectionsDug({ entries: judged }, dig.pathId, dig.foundOn ?? dig.startedOn ?? []) : []);
+  const staying = judged.map((entry) => (checked.has(entry) ? arguedNow(entry) : entry));
 
   const answer = [...staying.filter((entry) => entry.path_id === dig.pathId), ...settledNow];
   const known = new Set(staying.filter((entry) => entry.kind === "ATTACK").flatMap((entry) => entry.node_ids.slice(0, 1)).map((id) => id.toLowerCase()));

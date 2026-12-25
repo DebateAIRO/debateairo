@@ -145,6 +145,8 @@ export type DossierDig = Readonly<{
   /** When it settled (its turn's time): the order of a path's digs. */
   finishedAt: string;
   picks: readonly PathRewritePick[];
+  /** The words of those it found something on (`picksFoundOn`, ./path-rewrite-sources.ts), when that is not each of them; absent: each, or not known. Read by code alone. */
+  foundOn?: readonly string[];
   rewrite: DossierRewrite | null;
   /** Its own paths and every point on them (decision 4); its answer text too when its rewrite FAILED; null when unread. */
   ownMaterial: Readonly<{ answer: readonly string[]; paths: readonly PathRewriteDigPath[]; sources: readonly DossierSource[] }> | null;

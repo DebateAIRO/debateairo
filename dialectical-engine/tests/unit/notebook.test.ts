@@ -1016,6 +1016,20 @@ describe("notebookAfterDig, item by item (stage 2, Task 33b)", () => {
       expect(objections(notebookAfterDig(book, now("Butter: 180 g", refused, { not_taken: [notTaken("a-1", "It is enough.", "b2")] })))[0]).toEqual(TAKEN);
     });
 
+    // The look at join step 4 (J-1).
+    it("the dig was started on two of the path's objections: both are argued, or only the one its own path of the dig found something on; one of another path never is", () => {
+      const SALT = "Use 12 g of salt.";
+      const first = having();
+      const book: Notebook = { ...first, entries: [...first.entries, { ...ofKind(first, "ATTACK")[0]!, ref: "N99", text: SALT, node_ids: ["a-9"] }] };
+      const both = { startedOn: [FIX, SALT, ofKind(first, "ATTACK")[1]!.text], didSettle: true };
+      const statusOf = (over: Partial<DigForNotebook>) => objections(notebookAfterDig(book, now("Butter: 180 g", { ...both, ...over })));
+      const [one, other] = [TAKEN, ["a-9", "ARGUED", null, null]];
+      expect(statusOf({})).toEqual([one, ELSEWHERE, other]);
+      expect(statusOf({ foundOn: [SALT] })).toEqual([OPEN, ELSEWHERE, other]);
+      expect(statusOf({ foundOn: [FIX] })).toEqual([one, ELSEWHERE, ["a-9", ...OPEN.slice(1)]]);
+      expect(statusOf({ didSettle: false })).toEqual([OPEN, ELSEWHERE, ["a-9", ...OPEN.slice(1)]]);
+    });
+
     it("the path did not take it: it stays as it was; with a reason of the path's own it is set aside with that, as in a first debate", () => {
       const book = having();
       for (const next of [now("Butter: 180 g"), now("Butter: 190 g"), now("Salt: 5 g"), dig({ settles: null }), now("Butter: 200 g", { pathId: "b3", path: "The tin" })]) {

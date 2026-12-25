@@ -9,7 +9,7 @@ import { pageLinkReaderOf } from "./end-game.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { postgresInvestigationCloseSources } from "./investigation-close-sources.js";
 import { END_GAME_NOTEBOOK_UNREAD, dossierDigResultOf } from "./investigation-dossier.js";
-import { examplePageIdsOf, objectionDug } from "./notebook.js";
+import { examplePageIdsOf, objectionsDug } from "./notebook.js";
 import type { PathTextAfter } from "./path-change.js";
 import { pathDigFindsOf } from "./path-dig-finds.js";
 import { ownPageLineOf, ownPageRowsOf } from "./own-page-rows.js";
@@ -150,15 +150,17 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
   };
   /**
    * The objection a dig was started on from the map of a path of the first debate, where its ask names no entry: while the notebook of the answer in force
-   * still holds it as one nobody checked. Null for any other dig, and when that notebook does not read or the debate is gone.
+   * still holds it as one nobody checked, the first of several, and only one the dig found something on. Null for any other dig, and when that notebook does
+   * not read or the debate is gone.
    */
-  const objectionDugOf = async ({ parentRunId, positionRef, picks: started }: PathRewriteDig): Promise<NotebookEntry | null> => {
+  const objectionDugOf = async (digRunId: string, { parentRunId, positionRef, picks: started }: PathRewriteDig): Promise<NotebookEntry | null> => {
     if (started.length === 0 || await tree.readClimbNext(parentRunId) !== null || await tree.readMainAnswers(parentRunId) === null) return null;
     const read = await closing.investigationInputOf(parentRunId, null).catch((error: unknown) => {
       if (error instanceof TypedDomainError && error.code === END_GAME_NOTEBOOK_UNREAD) return null;
       throw error;
     });
-    return read === null || read.endGame === null ? null : objectionDug(read.endGame.notebook, positionRef, started.map((pick) => pick.text));
+    const foundOn = read?.input.digs.find((dig) => dig.runId.toLowerCase() === digRunId.toLowerCase())?.foundOn;
+    return read === null || read.endGame === null ? null : objectionsDug(read.endGame.notebook, positionRef, foundOn ?? started.map((pick) => pick.text))[0] ?? null;
   };
   return Object.freeze({
     ownAnswer: true as const,
@@ -210,7 +212,7 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
       const opened = await withRunContentLease(pool, [digRunId], () => decryptContentForRun<unknown>(pool, digRunId, PATH_REWRITE_CARRIER,
         entry.rewrite_id!, (entry.content ?? null) as CryptoEnvelope | null, null));
       const settled = dossierDigResultOf(opened)?.settled ?? null;
-      const dug = named ?? ((settled ?? "").trim() === "" ? null : await objectionDugOf(dig!));
+      const dug = named ?? ((settled ?? "").trim() === "" ? null : await objectionDugOf(digRunId, dig!));
       return dug === null ? null : Object.freeze({ path_id: dug.path_id, text: dug.text, settled });
     },
     digFindsOf: async (rootRunId, debate) => {

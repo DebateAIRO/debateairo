@@ -919,20 +919,28 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
       const path = JSON.parse(materialOf(request).fields.find((field) => field.name === "path")!.content) as { line: string; summary?: string; fate: string };
       return { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_REWRITE_WRITER", chat, "en")) as object, line: path.line, summary: path.summary ?? path.line, fate: path.fate, settled, still_open: null }) };
     };
-    const digOn = async (label: string, start: string, settled: string) => (await runOnFive(label, { plan: "plus", count: 2, set: digSet, dig: { parentRunId: parentId, positionRef: "b2", picks: [start, ...PICKS.slice(1)] },
-      purposeLines: runs.RESULT_LINES, askContract: MARKED, before: (request, chat) => answerAs("After the map dig")(request) ?? confirming(settled)(request, chat) })).debate.runId;
+    // Another objection of that path is picked too, and the dig's own path that argues it (`digSet`'s b2) gets no answer.
+    const alsoPicked = objections.find((one) => one.path_id === "b2" && one !== objection)!;
+    expect(alsoPicked, "a second objection of the path that nobody checked").toBeDefined();
+    const digOn = async (label: string, start: string, settled: string, last = PICKS[2]!) => (await runOnFive(label, { plan: "plus", count: 2, set: digSet, dig: { parentRunId: parentId, positionRef: "b2", picks: [start, PICKS[1]!, last] },
+      purposeLines: runs.RESULT_LINES, askContract: MARKED, before: (request, chat) => answerAs("After the map dig")(request) ?? (last === PICKS[2] ? null : noAnswerSoFar(PICKS[2])(request)) ?? confirming(settled)(request, chat) })).debate.runId;
 
     for (const [label, start, settled] of [["v2-dig-refuse-idle", objection.text, " "], ["v2-dig-refuse-other", PICKS[0]!, "The path had it right."]] as const) {
       const idle = await digOn(label, start, settled);
       expect([await keysOf(idle), await versionsOf(parentId)], label).toEqual([[], []]);
     }
 
-    const digId = await digOn("v2-dig-refuse", objection.text, "The path had it right.");
+    // The one path of it that settled something argued another pick: the objection's own path failed, so nothing says it was checked.
+    const failed = await digOn("v2-dig-refuse-failed", PICKS[0]!, "The path had it right.", objection.text);
+    expect([await keysOf(failed), await versionsOf(parentId)]).toEqual([[], []]);
+
+    const digId = await digOn("v2-dig-refuse", objection.text, "The path had it right.", alsoPicked.text);
+    expect([...await results().readPathOutcomes(digId)].map(([pathId, outcome]) => [pathId, outcome.state === "FAILED"])).toEqual([["b1", false], ["b2", true]]);
     expect(await keysOf(digId)).toEqual(UPDATE_KEYS);
     const [version, ...others] = await versionsOf(parentId);
     expect([version!.outcome, version!.trigger_run_id.toLowerCase(), others]).toEqual(["READY", digId.toLowerCase(), []]);
     const after = (await results().readNotebook(parentId, version!.update_id))!;
-    // The path settles what it settled; the objection is argued under its own number and listed nowhere; every other one is as it was.
+    // The path settles what it settled; the objection is argued under its own number and listed nowhere; every other one is as it was, the picked one whose path failed too.
     const settledOn = (book: Notebook) => book.entries.filter((one) => one.path_id === "b2" && one.kind === "SETTLED").map((one) => one.text);
     expect(settledOn(after)).toEqual(settledOn(first[1]));
     expect(after.entries.find((one) => one.ref === objection.ref)).toMatchObject({ text: objection.text, status: "ARGUED", attack: null });
