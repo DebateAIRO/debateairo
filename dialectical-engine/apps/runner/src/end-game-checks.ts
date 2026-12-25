@@ -238,6 +238,13 @@ function sameAmounts(one: string, other: string): boolean {
     return at !== -1;
   }) && left.length === 0;
 }
+/** The signs of an amount side: what its signed form keeps beside its words. */
+const amountSignsOf = (tail: string): string => signedFormOf(tail).replace(/[\p{L}\p{M}]+/gu, " ").replace(/\s+/gu, " ").trim();
+/** Whether two items give the same amounts, their signs too, whatever other words stand beside them: "180 g" and "180 g, cold", but not ".5 g" and "5 g". */
+export function sameItemAmounts(one: string, other: string): boolean {
+  const [left, right] = [sidesOf(one), sidesOf(other)];
+  return left !== null && right !== null && sameAmounts(left.tail, right.tail) && amountSignsOf(left.tail) === amountSignsOf(right.tail);
+}
 /**
  * Whether `now` may be `before` said again in other words: the same amounts, the same dispute with the same other side, and no point under it that was
  * not there. So it is no finding of a dig, and nothing shows that the words say the same either: the earlier ones are kept (`replacementsNotProven`).

@@ -2,7 +2,7 @@ import {
   END_GAME_LIMITS, EndGameSourceSchema, NOTEBOOK_LEFTOVER_ORDER, type Notebook, type NotebookEntry, type PathGapRound, type PathSettles
 } from "@debateai/contract";
 import type { LeftoverArgued } from "@debateai/story";
-import { isBackAs, isRefusedExample, isSaidAs, itemForm, itemNumbersOf, itemsNamedBy, nameForm, namedItemsOf, withOther } from "./end-game-checks.js";
+import { isBackAs, isRefusedExample, isSaidAs, itemForm, itemNumbersOf, itemsNamedBy, nameForm, namedItemsOf, sameItemAmounts, withOther } from "./end-game-checks.js";
 import type { PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathsDossierPath } from "./paths-main-answer.js";
 import { amountRunsOf } from "./result-amounts.js";
@@ -188,6 +188,22 @@ function conflictEntriesOf(entries: readonly NotebookEntry[]): NewEntry[] {
       node_ids: [...new Set([...one.entry.node_ids, ...other.entry.node_ids])] })];
   }));
 }
+
+/** What a disagreement is about, whichever two paths have it and in whatever words: its item's name, and the item as each of the two says it. */
+type Question = Readonly<{ name: string; sides: readonly [string, string] }>;
+/** The question of each disagreement of `conflicts`, by its ref or, when it has none yet, its place, as `entries` hold its two items; none where they no longer do. */
+function questionsOf(conflicts: readonly NewEntry[], entries: readonly NotebookEntry[]): ReadonlyMap<NewEntry, Question> {
+  const settled = entries.filter((entry) => entry.kind === "SETTLED");
+  const named = namedItemsOf(settled);
+  return new Map(conflicts.flatMap((conflict): [NewEntry, Question][] => {
+    const [one, other] = (conflict.about ?? []).map((ref) => settled.find((entry) => entry.ref === ref));
+    const item = one === undefined ? undefined : named.get(one.ref);
+    return item === undefined || other === undefined ? [] : [[conflict, { name: nameForm(item.name), sides: [one!.text, other.text] }]];
+  }));
+}
+/** Whether two disagreements are one question: one name and the same two amounts. A third amount makes another one. */
+const isOneQuestion = (one: Question | undefined, other: Question | undefined): boolean => one !== undefined && other !== undefined && one.name === other.name
+  && [other.sides, [...other.sides].reverse()].some((sides) => one.sides.every((side, at) => sameItemAmounts(side, sides[at]!)));
 
 /* ----------------------------------------------------------------- the examples */
 
@@ -413,24 +429,42 @@ export function holdsItems(notebook: Notebook, pathId: string, settles: PathSett
 }
 
 /**
- * What two paths settled differently, looked for again after a dig by the same rule (`conflictEntriesOf`). `before`: the notebook's conflicts so far;
- * `order`: the paths in the person's order, since what a dig brought stands last. A conflict that is still there keeps its entry, so its ref, its status
- * and what was argued of it, and is about the items as they stand now; one that is not there any more goes (`kept` has none of it); `added`: the new ones.
+ * What two paths settled differently, looked for again after a dig by the same rule (`conflictEntriesOf`). `before`: the notebook's conflicts so far, and
+ * `was`, the entries they were about; `order`: the paths in the person's order, since what a dig brought stands last. A conflict that is still there keeps
+ * its entry, so its ref, its status and what was argued of it, and is about the items as they stand now; one that is not there any more goes (`kept` has
+ * none of it); `added`: the new ones.
+ *
+ * STILL THERE is told by its text, else by its question (`isOneQuestion`): then it is told in the words of now. A question that was settled between any
+ * two paths is settled between all of them: one of it that nobody argued, or that is new, ends as that one did.
  */
-function conflictsAgain(before: readonly NotebookEntry[], entries: readonly NotebookEntry[], order: readonly string[])
+function conflictsAgain(before: readonly NotebookEntry[], was: readonly NotebookEntry[], entries: readonly NotebookEntry[], order: readonly string[])
   : Readonly<{ kept: ReadonlyMap<string, NotebookEntry>; added: readonly NewEntry[] }> {
   const placeOf = (entry: NotebookEntry): number => { const at = order.indexOf(entry.path_id ?? ""); return at === -1 ? order.length : at; };
   const found = conflictEntriesOf(entries.filter((entry) => entry.path_id !== null).sort((one, other) => placeOf(one) - placeOf(other)));
   const kept = new Map<string, NotebookEntry>();
-  const added = found.filter((conflict) => {
+  const others = found.filter((conflict) => {
     const [one, other] = conflict.about!.map((ref) => halfOf({ entry: entries.find((entry) => entry.ref === ref)! })) as [string, string];
     const same = before.find((entry) => !kept.has(entry.ref) && (entry.text === `${one} / ${other}` || entry.text === `${other} / ${one}`));
     if (same === undefined) return true;
     kept.set(same.ref, { ...same, about: same.text === conflict.text ? conflict.about! : [...conflict.about!].reverse(), node_ids: conflict.node_ids });
     return false;
   });
+  const [asked, asks] = [questionsOf(before, was), questionsOf(others, entries)];
+  const added = others.flatMap((conflict): NewEntry[] => {
+    const same = before.filter((entry) => isOneQuestion(asked.get(entry), asks.get(conflict)));
+    const own = same.find((entry) => !kept.has(entry.ref));
+    const settled = same.find((entry) => entry.status === "ARGUED");
+    const ended = own !== undefined && own.status !== "NOT_ARGUED" ? own : settled;
+    const now: NewEntry = ended === undefined ? conflict : { ...endingOf(ended), ...conflict, status: ended.status };
+    if (own === undefined) return [now];
+    kept.set(own.ref, { ref: own.ref, ...now });
+    return [];
+  });
   return { kept, added };
 }
+/** What was argued of a leftover: what its two AIs said, and the other side they left. */
+const endingOf = ({ argument, reply, other }: NotebookEntry): Pick<NotebookEntry, "argument" | "reply" | "other"> =>
+  ({ ...(argument === undefined ? {} : { argument }), ...(reply === undefined ? {} : { reply }), ...(other === undefined ? {} : { other }) });
 
 /** What a dig brings the notebook. Without `settles` and `order` only the first six are read, as stage 1 reads them. */
 export type DigForNotebook = Readonly<{
@@ -500,7 +534,7 @@ export function notebookAfterDig(previous: Notebook, dig: DigForNotebook): Noteb
   const order = [...new Set([...dig.order ?? [], ...previous.entries.flatMap((entry) => entry.path_id ?? [])])];
   // With nothing new settled there is no other disagreement than before.
   const again = now.length === 0 ? { kept: new Map(conflicts.map((entry) => [entry.ref, entry] as const)), added: [] }
-    : conflictsAgain(conflicts, [...staying, ...settledNow], order);
+    : conflictsAgain(conflicts, previous.entries, [...staying, ...settledNow], order);
 
   const listed = staying.filter((entry) => entry.kind === "EXAMPLE" && entry.page !== null);
   const textOf = (entry: NotebookEntry): string | undefined => dig.exampleTexts?.get(entry.ref)?.quote;
@@ -549,14 +583,24 @@ const saysPoint = (entry: NotebookEntry, { path_id: pathId, text }: PointDug): b
 export const refsOfPoint = (notebook: Notebook, point: PointDug): readonly string[] =>
   notebook.entries.filter((entry) => isStillOpen(entry) && saysPoint(entry, point)).map((entry) => entry.ref);
 
+/** `refs`, and with a disagreement among them every other one still open on the same question (`isOneQuestion`): what settles one settles them all. */
+export function refsClosedWith(notebook: Notebook, refs: ReadonlySet<string>): ReadonlySet<string> {
+  const conflicts = notebook.entries.filter((entry) => entry.kind === "CONFLICT");
+  if (!conflicts.some((entry) => refs.has(entry.ref))) return refs;
+  const asked = questionsOf(conflicts, notebook.entries);
+  const closing = conflicts.filter((entry) => refs.has(entry.ref));
+  return new Set([...refs, ...conflicts.filter((entry) => isStillOpen(entry) && closing.some((one) => isOneQuestion(asked.get(one), asked.get(entry)))).map((entry) => entry.ref)]);
+}
+
 /**
- * The notebook with an open point closed (Ruling 132): each of `refs` still open there is argued now, and a leftover says what settled it, where that is known. It is not taken
+ * The notebook with an open point closed (Ruling 132): each of `refs` still open there, and every disagreement on the same question (`refsClosedWith`), is argued now, and a leftover says what settled it, where that is known. It is not taken
  * out: the two paths of a disagreement still name different amounts, so the next dig would find it again, as new, where an argued one is kept
  * (`conflictsAgain`). What an earlier step left between two AIs (its other side, the reply) goes: that is what was settled.
  */
 export function notebookWithPointClosed(notebook: Notebook, refs: ReadonlySet<string>, settled: string): Notebook {
-  return refs.size === 0 ? notebook : { ...notebook, entries: notebook.entries.map((entry) => {
-    if (!refs.has(entry.ref) || !isStillOpen(entry)) return entry;
+  const closing = refsClosedWith(notebook, refs);
+  return closing.size === 0 ? notebook : { ...notebook, entries: notebook.entries.map((entry) => {
+    if (!closing.has(entry.ref) || !isStillOpen(entry)) return entry;
     const { other: _other, reply: _reply, argument: _argument, ...rest } = entry;
     return { ...rest, status: "ARGUED", ...(entry.leftover === undefined || settled.trim() === "" ? {} : { argument: settled.trim() }) };
   }) };
@@ -593,7 +637,7 @@ export function notebookWithPublicDig(previous: Notebook, publicNotebook: Notebo
   const joined = withPathEntries(book, positionRef, added);
   if (!added.some((entry) => entry.kind === "SETTLED")) return joined;
   const conflicts = joined.entries.filter((entry) => entry.kind === "CONFLICT");
-  const again = conflictsAgain(conflicts, joined.entries.filter((entry) => entry.kind !== "CONFLICT"), [...new Set(previous.entries.flatMap((entry) => entry.path_id ?? []))]);
+  const again = conflictsAgain(conflicts, book.entries, joined.entries.filter((entry) => entry.kind !== "CONFLICT"), [...new Set(previous.entries.flatMap((entry) => entry.path_id ?? []))]);
   const kept = joined.entries.flatMap((entry) => (entry.kind === "CONFLICT" ? again.kept.get(entry.ref) ?? [] : [entry]));
   return { ...joined, entries: [...kept, ...numberedAfter(highestRefOf(joined), again.added)] };
 }

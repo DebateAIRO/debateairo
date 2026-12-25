@@ -20,7 +20,7 @@ import {
   type DossierText, type ThisDig
 } from "./investigation-dossier.js";
 import {
-  examplePageIdsOf, exampleSourcesOf, holdsItems, notebookAfterDig, notebookWithFailedPath, notebookWithLeftOpen, notebookWithPointClosed, settledTextsOn, type DigForNotebook, type DigPack, type PageLinks
+  examplePageIdsOf, exampleSourcesOf, holdsItems, notebookAfterDig, notebookWithFailedPath, notebookWithLeftOpen, notebookWithPointClosed, refsClosedWith, settledTextsOn, type DigForNotebook, type DigPack, type PageLinks
 } from "./notebook.js";
 import { END_GAME_CONTRACT, replayHolds, type ReplayBook } from "./run-replay.js";
 import type { DebateWebPacks } from "./web-packs.js";
@@ -421,7 +421,7 @@ export async function writeEndGameAfterDig(input: EndGameAfterDigInput): Promise
   const objected = written.standing.some((finding) => finding.by === "CHECK" && finding.line === null && finding.entry === null && finding.wasLine === undefined);
   const update = objected || written.update === null ? NO_UPDATE : keptUpdateOf(written.update, index);
   const settled = input.point === undefined ? "" : (input.point.settled === undefined ? update.settled : input.point.settled ?? "").trim();
-  const closed: ReadonlySet<string> = new Set(settled === "" ? [] : input.point!.refs);
+  const closed = refsClosedWith(notebook, new Set(settled === "" ? [] : input.point!.refs));
   const finished = finish(draft, standingOf(written.standing), buildsOn, notebookWithPointClosed(notebook, closed, settled), closed);
   // What a dig that added a path left open is said by this writing alone: the next dig reads it from the notebook this version is kept with.
   const kept = update.still_open === null ? finished.notebook : notebookWithLeftOpen(finished.notebook, { pathId: input.positionRef, text: update.still_open.text,

@@ -1323,3 +1323,26 @@ describe("the team takes words off the page while the answer is being written", 
     expect([later.keys(), later.recorded.map((record) => record.outcome)]).toEqual([[CHECK], ["READY"]]);
   }, 20_000);
 });
+
+/* The review of the whole, 25 Dec 2026 (A-I1): one question that three paths have, 4, 5 and 4 euros, is two entries of the notebook. */
+describe("a disagreement of three paths, dug once", () => {
+  const fare = (ref: string, no: number, text: string) => entry(ref, "SETTLED", "SETTLED", text, { path_id: `b${String(no)}`, path: `Path ${String(no)}`, node_ids: [`f-${String(no)}`] });
+  const between = (ref: string, about: [string, string], text: string) => entry(ref, "CONFLICT", "NOT_ARGUED", text, { leftover: "CONFLICT", about });
+  const [ONE, OTHER] = ["Path 3 — Fare: 4 euros / Path 4 — Fare: 5 euros", "Path 4 — Fare: 5 euros / Path 5 — Fare: 4 euros"] as const;
+  const three: Notebook = NotebookSchema.parse({ ...BOOK, entries: [...BOOK.entries, fare("N6", 3, "Fare: 4 euros"), fare("N7", 4, "Fare: 5 euros"), fare("N8", 5, "Fare: 4 euros"),
+    between("N9", ["N6", "N7"], ONE), between("N10", ["N7", "N8"], OTHER)] });
+  /** The writer names neither entry, as one may of what is not argued. */
+  const dug = async (settled: string | null) => {
+    const tree = treeOf({ basis: basisOf({ notebook: three }), script: says((key) => (key.includes("ANSWER_CHECK") ? undefined : written({ entries: ["N1", ...[3, 4, 5, 6, 7, 8, 11, 12].map((no) => `N${String(no)}`)].map((ref) => ({ entry: ref, used: true, why: null })),
+      parts: [{ heading: null, lines: [["Boats: 5 an hour", "N11"], ["Buses: 6 an hour", "N3"], ["Fare: 4 euros", "N6"], ["Fare: 5 euros", "N7"], ["Fare: 4 euros", "N8"]].map(([text, ref]) => ({ text, state: "settled", other: null, why: null, rests_on: [ref] })) }] }))) });
+    const { answerInputOf } = tree.settings.ports;
+    await advanceTree({ ...tree.settings, ports: { ...tree.settings.ports, answerInputOf: async (...asked) => ({ ...(await answerInputOf(...asked))!, point: { refs: ["N9"], settled } }) } }, DIG);
+    const { endGame, notebook } = tree.parts[0]!;
+    return { listed: endGame.open.map((item) => item.text).filter((text) => text.includes("Fare")), status: notebook.entries.filter((one) => one.kind === "CONFLICT").map((one) => one.status) };
+  };
+
+  it("leaves the list whole, neither half as not checked nor as left out; settled by nothing, both stay", async () => {
+    expect(await dug("Four euros fills the boats.")).toEqual({ listed: [], status: ["ARGUED", "ARGUED"] });
+    expect(await dug(null)).toEqual({ listed: [ONE, OTHER], status: ["NOT_ARGUED", "NOT_ARGUED"] });
+  });
+});
