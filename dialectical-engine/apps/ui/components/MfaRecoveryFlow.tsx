@@ -12,7 +12,7 @@ import { API_BASE, createRecoveryFetch, holdsNoMfaRecovery } from "@/lib/contrac
 import { setRecoveryAcknowledgementPending } from "@/lib/authNavigationGuard";
 import { totpQrMatrix } from "@/lib/totpQr";
 import type { LocaleCode } from "@/lib/i18n/locales";
-import { dateLocale as sharedDateLocale, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { TurnstilePublicConfig } from "@/lib/turnstile";
 import english from "@/messages/en/mfa-recovery.json";
 import resetEnglish from "@/messages/en/password-reset.json";
@@ -118,9 +118,8 @@ export function MfaRecoveryFlow({ catalog = english, resetCatalog = resetEnglish
     catch (failure) { if (failure instanceof ContractHttpError && failure.serverCode === "MFA_RECOVERY_TOO_EARLY") { setPassword(""); await loadFinish(); return; } throw failure; }
     if (mounted.current) { clear(); setPhase("completed"); }
   }
-  // Dates follow the reader's locale; every English writes the day first on the 24-hour clock (question 5), Romanian keeps the format it always had.
-  const dateLocale = locale === "ro" ? "ro-RO" : sharedDateLocale(locale);
-  const when = (value: string) => new Intl.DateTimeFormat(dateLocale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+  // Dates follow the reader's locale; every English writes the day first on the 24-hour clock (question 5).
+  const when = (value: string) => formatDate(locale, value, { dateStyle: "medium", timeStyle: "short" });
   const submit = (operation: () => Promise<void>) => (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (phase === "email_link" && !ready) return; void perform(operation); };
   function showConfirmedCancellation() { clear(); switching.current = false; setPhase("cancelled"); setUnknown(false); setSwitchConfirm(false); setNotice(text("cancel.pause")); }
   const prefix = phase === "email_link" ? "link" : phase === "cancel_link" ? "cancel" : phase === "factor_required" ? "factor" : phase === "totp_required" ? "totp" : phase === "codes_required" || phase === "ack_required" ? "codes" : phase === "completed" ? "done" : phase === "finish_link" ? "finishCheck" : phase === "finish_wait" ? "finishWait" : phase === "finish_ready" ? "finish" : phase === "finish_closed" ? "finishClosed" : phase === "already_waiting" ? "alreadyWaiting" : phase;
@@ -136,7 +135,7 @@ export function MfaRecoveryFlow({ catalog = english, resetCatalog = resetEnglish
   const ways = <Ways back={<a className="link" href="/login" onClick={clear}>{text("login")}</a>}>{active
     ? <RouteRow text={text("saved.link")} disabled={disabled} onClick={openSwitch} />
     : !unknown && phase !== "cancelled" ? <RouteRow href="/recover" onClick={clear} text={text("saved.link")} hint={text("saved.hint")} /> : null}</Ways>;
-  const deadlineTime = expires ? <time dateTime={expires}>{new Intl.DateTimeFormat(dateLocale, { hour: "2-digit", minute: "2-digit" }).format(new Date(expires))}</time> : null;
+  const deadlineTime = expires ? <time dateTime={expires}>{formatDate(locale, expires, { hour: "2-digit", minute: "2-digit" })}</time> : null;
   const requestNew = <button className="btn wide authPrimary" type="button" disabled={disabled} onClick={() => { clear(); setUnknown(false); setError(null); setPhase("request"); }}>{text("expired.button")}</button>;
   // The request's lede is its first sentence; who it is for goes on the blue tint (RecoverAuthenticator).
   const [requestLede, requestNote] = firstSentence(text("request.description"), locale);
@@ -144,7 +143,7 @@ export function MfaRecoveryFlow({ catalog = english, resetCatalog = resetEnglish
   const [doneSame, doneWait] = firstSentence(text("done.hint"), locale);
   const waitingFacts = sentences(text("waiting.hint"), locale);
   const WAITING_ICONS: readonly IconName[] = ["shield", "mail", "key"];
-  const waitDate = notBefore ? <WaitDate before={text("waiting.when")} date={<time dateTime={notBefore}><DateThenTime text={when(notBefore)} time={new Intl.DateTimeFormat(dateLocale, { timeStyle: "short" }).format(new Date(notBefore))} /></time>} /> : null;
+  const waitDate = notBefore ? <WaitDate before={text("waiting.when")} date={<time dateTime={notBefore}><DateThenTime text={when(notBefore)} time={formatDate(locale, notBefore, { timeStyle: "short" })} /></time>} /> : null;
   const HEADS: Partial<Record<Phase, IconName>> = { request: "phone", email_link: "lock", factor_required: "phone", totp_required: "phone", codes_required: "doc", ack_required: "doc", ready: "clock", finish_ready: "key", cancel_link: "out" };
   const headIcon = HEADS[phase];
   const head = headIcon === undefined ? null : { title: text(`${prefix}.title`), lede: phase === "request" ? requestLede : text(`${prefix}.description`), icon: headIcon };

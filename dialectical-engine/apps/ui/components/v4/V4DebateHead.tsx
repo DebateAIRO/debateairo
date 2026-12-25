@@ -4,6 +4,7 @@ import type { OtherCompanyChecked } from "@debateai/contract";
 import type { ReactNode, Ref, RefObject } from "react";
 import { cx, Tile, VoteArrow } from "@/components/ui/kit";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { useViewerZone } from "@/lib/i18n/viewerZone";
 import { shortVoteCount } from "@/lib/upvoteWords";
 import { companyHeadKey, companyLineKey, companyStateOf } from "@/lib/v4/oneCompany";
 import { publicPageHref } from "@/lib/v4/publicState";
@@ -78,11 +79,11 @@ export type V4DebateHeadProps = Readonly<{
   locale: string;
 }>;
 
-function bylineText(byline: V4HeadByline, props: V4DebateHeadProps): string {
+function bylineText(byline: V4HeadByline, props: V4DebateHeadProps, zone: "UTC" | undefined): string {
   if (byline.kind === "HOLD") return " ";
   if (byline.kind === "PUBLIC") return t(props.catalog, "v4.head.publicByYou");
   if (byline.kind === "PRIVATE_COPY") return t(props.catalog, "v4.privateCopy.mark");
-  const date = formatDate(props.locale, byline.at, { dateStyle: "long" });
+  const date = formatDate(props.locale, byline.at, { dateStyle: "long", timeZone: zone });
   return byline.kind === "PUBLISHED"
     ? t(props.publicCatalog, "public.header.byline", { author: byline.author, date })
     : t(props.catalog, "v4.head.askedByYou", { date });
@@ -90,6 +91,7 @@ function bylineText(byline: V4HeadByline, props: V4DebateHeadProps): string {
 
 export function V4DebateHead(props: V4DebateHeadProps) {
   const { byline, votes, owner } = props;
+  const zone = useViewerZone();
   const held = byline?.kind === "HOLD";
   return (
     <header className={cx("pd-head v4DebateHead", props.className)} data-debate-head="">
@@ -105,7 +107,7 @@ export function V4DebateHead(props: V4DebateHeadProps) {
             {byline === null ? null : (
               <div className="pd-byW">
                 <Tile icon={byline.kind === "ASKED" ? "user" : byline.kind === "PRIVATE_COPY" ? "lock" : "globe"} kind="pair" size="sm" />
-                <p className={byline.kind === "PRIVATE_COPY" ? "sm b" : "sm t2"} {...(held ? {} : byline.kind === "PRIVATE_COPY" ? { "data-private-copy-mark": "" } : { "data-public-byline": "" })}>{bylineText(byline, props)}</p>
+                <p className={byline.kind === "PRIVATE_COPY" ? "sm b" : "sm t2"} {...(held ? {} : byline.kind === "PRIVATE_COPY" ? { "data-private-copy-mark": "" } : { "data-public-byline": "" })}>{bylineText(byline, props, zone)}</p>
               </div>
             )}
             {votes === undefined ? null : (

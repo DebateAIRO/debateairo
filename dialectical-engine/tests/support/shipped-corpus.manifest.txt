@@ -673,11 +673,13 @@ apps/ui/app/public/debate/[id]/MadeByNewerLook.tsx
 apps/ui/app/public/debate/[id]/MadeByNewerRelease.tsx
 apps/ui/app/public/debate/[id]/PublicDebatePageClient.tsx
 apps/ui/app/public/debate/[id]/PublicPageNote.tsx
+apps/ui/app/public/debate/[id]/ReadBeforeSeen.tsx
 apps/ui/app/public/debate/[id]/UnderReviewNote.tsx
 apps/ui/app/public/debate/[id]/loading.tsx
 apps/ui/app/public/debate/[id]/page.tsx
 apps/ui/app/public/debate/[id]/private-copy/PrivateCopyPageClient.tsx
 apps/ui/app/public/debate/[id]/private-copy/page.tsx
+apps/ui/app/public/debate/[id]/report/PublicReportPageClient.tsx
 apps/ui/app/public/debate/[id]/report/page.tsx
 apps/ui/app/public/debate/[id]/report/pdf/route.ts
 apps/ui/app/recover-authenticator/page.tsx
@@ -1138,6 +1140,8 @@ apps/ui/lib/i18n/debateChrome.test.mjs
 apps/ui/lib/i18n/debateDrawers.test.mjs
 apps/ui/lib/i18n/debateLanguages.ts
 apps/ui/lib/i18n/debateViews.test.mjs
+apps/ui/lib/i18n/languageBook.ts
+apps/ui/lib/i18n/languageBookMaker.ts
 apps/ui/lib/i18n/legal.test.mjs
 apps/ui/lib/i18n/localeChoice.ts
 apps/ui/lib/i18n/locales.ts
@@ -1150,6 +1154,7 @@ apps/ui/lib/i18n/settings.test.mjs
 apps/ui/lib/i18n/support.test.mjs
 apps/ui/lib/i18n/translate.test.mjs
 apps/ui/lib/i18n/translate.ts
+apps/ui/lib/i18n/viewerZone.ts
 apps/ui/lib/lateSignIn.ts
 apps/ui/lib/legal/ar/privacyPolicy.ts
 apps/ui/lib/legal/ar/termsOfService.ts
@@ -2211,6 +2216,7 @@ packages/story/src/status.ts
 packages/story/src/validate.ts
 packages/story/src/writer.ts
 packages/support-kb/scripts/generate-ui-labels.mjs
+packages/support-kb/src/ai-names.ts
 packages/support-kb/src/capability-names.ts
 packages/support-kb/src/catalog.ts
 packages/support-kb/src/context.ts

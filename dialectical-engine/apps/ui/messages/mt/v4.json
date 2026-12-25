@@ -1346,6 +1346,7 @@
   "v4.publicReport.earlier": "Rapporti ta’ qabel",
   "v4.publicReport.earlierNote": "Dan huwa rapport ta’ qabel.",
   "v4.publicReport.readNewest": "Aqra l-aħħar rapport",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Ma nistgħux insibu dak ir-rapport. Dan huwa l-aktar wieħed ġdid.",
   "v4.publicReport.asTheirs": "Il-mudelli tal-IA qiesu din il-fehma bħala l-fehma tal-persuna stess. Ma ħaduhiex bħala sejba.",
   "v4.publicReport.updatedByDig": "Aġġornat minn tħaffira",

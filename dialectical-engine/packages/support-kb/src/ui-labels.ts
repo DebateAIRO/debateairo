@@ -13105,3 +13105,26 @@ export const SUPPORT_CAPABILITY_KEY_NAMES = {
     "legal-privacy-versions": "本政策的所有版本"
   }
 } as const satisfies Readonly<Record<SupportLanguage, Readonly<Record<string, string>>>>;
+
+/** The names of the site's own pages, links and folds that begin with "AI", in every language. */
+export const SUPPORT_AI_PAGE_NAMES: readonly string[] = [
+  "AI-gennemsigtighed",
+  "AI-meddelelse",
+  "AI transparency",
+  "AI disclosure",
+  "AI calls",
+  "AI पारदर्शिता",
+  "AI संबंधी प्रकटीकरण",
+  "AIの透明性",
+  "AI生成コンテンツの表示方法",
+  "AIに関する開示",
+  "AI 투명성",
+  "AI 콘텐츠 표시 방식",
+  "AI 관련 고지",
+  "AI-transparantie",
+  "AI-melding",
+  "AI-aanroepen",
+  "AI-transparens",
+  "AI 透明度",
+  "AI 信息披露"
+];

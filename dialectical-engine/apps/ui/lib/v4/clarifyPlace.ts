@@ -1,3 +1,4 @@
+import { bookCountryName } from "../i18n/languageBook.js";
 import { purposeAnswerSentence, type ClarifyQuestion } from "@debateai/contract";
 
 /*
@@ -26,7 +27,7 @@ export function siteCountryOf(input: Readonly<{ locale: string; countryHint: str
   if (code === null) return null;
   let name: string | undefined;
   try {
-    name = new Intl.DisplayNames([input.questionLanguage], { type: "region", fallback: "none" }).of(code);
+    name = bookCountryName(input.questionLanguage, code) ?? new Intl.DisplayNames([input.questionLanguage], { type: "region", fallback: "none" }).of(code);
   } catch {
     name = undefined;
   }

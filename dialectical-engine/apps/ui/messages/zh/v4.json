@@ -1286,6 +1286,7 @@
   "v4.publicReport.earlier": "较早的报告",
   "v4.publicReport.earlierNote": "这是一份较早的报告。",
   "v4.publicReport.readNewest": "阅读最新报告",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "我们找不到那份报告。这是最新的一份。",
   "v4.publicReport.asTheirs": "AI 将这一观点作为此人自己的观点来权衡，并未将其视为一项发现。",
   "v4.publicReport.updatedByDig": "由深挖更新",

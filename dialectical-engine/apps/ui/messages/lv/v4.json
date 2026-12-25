@@ -1316,6 +1316,7 @@
   "v4.publicReport.earlier": "Agrākie pārskati",
   "v4.publicReport.earlierNote": "Šis ir agrāks pārskats.",
   "v4.publicReport.readNewest": "Lasīt jaunāko pārskatu",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Šo pārskatu nevaram atrast. Šis ir jaunākais.",
   "v4.publicReport.asTheirs": "MI modeļi šo viedokli izvērtēja kā attiecīgās personas pašas viedokli. Tie to neuzskatīja par konstatējumu.",
   "v4.publicReport.updatedByDig": "Atjaunināts ar iedziļināšanos",

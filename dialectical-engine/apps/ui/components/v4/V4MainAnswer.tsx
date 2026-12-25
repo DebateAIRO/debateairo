@@ -2,11 +2,12 @@
 
 import type { AnswerMainAnswer, MainAnswerVersion } from "@debateai/contract";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { useViewerZone } from "@/lib/i18n/viewerZone";
 import type { TrustWord } from "@/lib/v4/types";
 import { Fold } from "@/components/ui/live";
 
 /** The owner's answer to question 4 (5 Nov 2026, A): "Updated on …" and each earlier version's date, long with the year. */
-const LONG_DATE: Intl.DateTimeFormatOptions = Object.freeze({ dateStyle: "long" });
+const longDate = (locale: string, at: string, zone: "UTC" | undefined): string => formatDate(locale, at, { dateStyle: "long", timeZone: zone });
 
 /**
  * Decision 3 of 31 Oct: when a first-debate path changes, the main answer is rewritten and checked. The latest version stands at the top
@@ -32,6 +33,7 @@ export function V4MainAnswer(props: Readonly<{
 }>) {
   const { mainAnswer, catalog, locale } = props;
   const mainTrust = props.mainTrust ?? null;
+  const zone = useViewerZone();
   // With no version to show, the answer card above already says how sure the answer is (V4TrustBar's answerWord): a second line here
   // would say it twice.
   if (mainAnswer === null || mainAnswer === undefined) return null;
@@ -48,7 +50,7 @@ export function V4MainAnswer(props: Readonly<{
           <Segments version={current} />
           {trustLine}
           <p className="sm mut m4MainAnswerNote">
-            {t(catalog, `v4.mainAnswer.trigger.${current.trigger}`)} {t(catalog, "v4.mainAnswer.updated", { date: formatDate(locale, current.updated_at, LONG_DATE) })}
+            {t(catalog, `v4.mainAnswer.trigger.${current.trigger}`)} {t(catalog, "v4.mainAnswer.updated", { date: longDate(locale, current.updated_at, zone) })}
           </p>
           {current.with_reservation === true ? <p className="sm mut m4MainAnswerNote">{t(catalog, "v4.mainAnswer.reservation")}</p> : null}
         </>
@@ -60,7 +62,7 @@ export function V4MainAnswer(props: Readonly<{
             <div className="mp-inB">
               {earlier.map((version) => (
                 <article key={version.version} className="stack g8 m4MainAnswerVersion">
-                  <h3 className="b m4MainAnswerVersionTitle">{t(catalog, "v4.mainAnswer.version", { version: version.version, date: formatDate(locale, version.updated_at, LONG_DATE) })}</h3>
+                  <h3 className="b m4MainAnswerVersionTitle">{t(catalog, "v4.mainAnswer.version", { version: version.version, date: longDate(locale, version.updated_at, zone) })}</h3>
                   <Segments version={version} />
                 </article>
               ))}

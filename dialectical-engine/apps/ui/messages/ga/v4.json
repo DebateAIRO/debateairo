@@ -1361,6 +1361,7 @@
   "v4.publicReport.earlier": "Tuarascálacha níos luaithe",
   "v4.publicReport.earlierNote": "Is tuarascáil níos luaithe í seo.",
   "v4.publicReport.readNewest": "Léigh an tuarascáil is nuaí",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Ní féidir linn an tuarascáil sin a aimsiú. Seo an ceann is nuaí.",
   "v4.publicReport.asTheirs": "Mheá na samhlacha IS an tuairim seo mar thuairim an duine féin. Níor ghlac siad léi mar thoradh.",
   "v4.publicReport.updatedByDig": "Nuashonraithe ag tochailt",

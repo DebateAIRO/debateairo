@@ -116,6 +116,7 @@
 .wd-way{display:flex;flex-direction:column;gap:16px}
 .wd-way > p,.wd-way > ol{max-width:34rem}
 .wd-wayH{display:flex;align-items:center;gap:14px}
+.wd-wayH > .h-sec{min-width:0;overflow-wrap:anywhere;hyphens:auto;hyphenate-limit-chars:18 8 8}
 .wd-steps{display:flex;flex-direction:column;gap:12px;counter-reset:wd}
 .wd-steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;counter-increment:wd}
 .wd-steps li::before{content:counter(wd);display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--con-bg);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--con) 26%,transparent);font-size:.875rem;font-weight:600;color:var(--ink)}

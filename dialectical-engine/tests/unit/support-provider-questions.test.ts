@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createSupportAnswerService, structuredInstruction } from "../../apps/api/src/support/answer.js";
@@ -155,12 +155,15 @@ describe("a private debate: which companies and AIs receive it is about the prov
     ["ro", "Dezbaterea mea privată este trimisă la OpenAI?"], ["ro", "Ce companii primesc dezbaterea mea privată?"], ["ro", "Ce companii de IA citesc întrebarea mea privată?"],
     ["de", "Wird meine private Debatte an OpenAI gesendet?"], ["de", "Welche Unternehmen bekommen meine private Debatte?"], ["de", "Welche KI-Unternehmen lesen meine private Frage?"],
     ["fr", "Mon débat privé est-il envoyé à OpenAI ?"], ["fr", "Quelles entreprises reçoivent mon débat privé ?"], ["fr", "Quelles entreprises d'IA lisent ma question privée ?"],
+    ["en", "Can a company see my private debate?"], ["en", "Do other companies read my private question?"], ["ro", "Companiile de IA citesc dezbaterile private?"], ["ro", "Poate o companie să vadă dezbaterea mea privată?"],
     ["ja", "どの会社が私の非公開の討論を受け取りますか?"], ["ko", "어떤 회사가 제 비공개 토론을 받나요?"]
   ] as const)("%s: %s", (language, query) => {
     expect(found(language, query)).toMatchObject({ sourceIds: ["product-identity"], recoverySourceIds: ["product-identity"] });
   });
 
   it.each([
+    ["en", "Can my company see my private debate?"], ["en", "Can other people see my private debate?"], ["en", "Can the company see my public debate?"], ["en", "Can a provider delete my debate?"],
+    ["ro", "Compania mea vede dezbaterea privată?"], ["ro", "Companiile văd dezbaterile publice?"],
     ["en", "Who can see my private debate?"], ["en", "Who sees my question in a private debate?"], ["en", "The debate is private. Who reads my question?"], ["en", "Is my Claude debate private?"],
     ["ro", "Cine vede întrebarea mea dacă dezbaterea e privată?"], ["ro", "Dezbaterea mea despre Claude este privată?"], ["de", "Wer kann meine private Debatte sehen?"], ["fr", "Qui peut voir mon débat privé ?"]
   ] as const)("%s, left alone: %s", (language, query) => {
@@ -223,6 +226,31 @@ describe("other ways to ask", () => {
     for (const language of SUPPORT_LOCALES) {
       const { "chrome.legal.providers": label } = JSON.parse(readFileSync(`apps/ui/messages/${language}/chrome.json`, "utf8")) as Record<string, string>;
       expect(found(language, `${label}?`), `${language}: ${label}`).toMatchObject({ sourceIds: ["product-identity"], recoverySourceIds: ["product-identity"] });
+    }
+  });
+
+  it("one word for \"are you\", before another question", () => {
+    for (const [language, query, own] of [["ro", "Ești ChatGPT și Cum îmi recuperez contul?", "account-settings"], ["ro", "Ești Claude și cum mă autentific pe acest site cu parola mea?", "account-access"]] as const) {
+      const { sourceIds, recoverySourceIds } = found(language, query);
+      expect(sourceIds[0], query).toBe("product-identity");
+      expect(sourceIds, query).toContain(own);
+      expect(recoverySourceIds, query).not.toContain("product-identity");
+    }
+    for (const [language, query] of [["cs", "Jsi ChatGPT a jak si obnovím přístup k účtu na webu?"], ["es", "¿Eres ChatGPT y cómo puedo recuperar mi cuenta de usuario?"]] as const) expect(providerQuestion(query, language), query).not.toBeNull();
+  });
+
+  it("who made a debate or invited somebody is not about the AI", () => {
+    for (const [language, query] of [["de", "Wer hat dich eingeladen?"], ["ja", "この討論は誰に作られましたか"]] as const) expect(providerQuestion(query, language), query).toBeNull();
+    for (const [language, query] of [["de", "Wer hat dich gebaut?"], ["de", "Wer hat dich programmiert?"], ["ja", "あなたは誰に作られましたか"]] as const) expect(providerQuestion(query, language), query).not.toBeNull();
+  });
+
+  it("what the person sends or shares themselves keeps its own articles, whatever name the other side has", () => {
+    for (const [language, query, own] of [
+      ["en", "How do I share my debate with Claude, my colleague?", "view-public-debate"], ["en", "Can I send my report to ChatGPT?", "export-json"],
+      ["ro", "Cum distribui dezbaterea cu Claude, colegul meu?", "view-public-debate"], ["ro", "Pot să trimit raportul meu la ChatGPT?", "export-json"]
+    ] as const) expect(found(language, query), query).toMatchObject({ sourceIds: expect.arrayContaining(["product-identity", own]) as unknown, recoverySourceIds: [own] });
+    for (const [language, query] of [["en", "Do you send my question to OpenAI?"], ["en", "Is what I send passed to OpenAI?"], ["ro", "Se trimit datele mele la OpenAI?"]] as const) {
+      expect(found(language, query), query).toMatchObject({ sourceIds: ["product-identity"], recoverySourceIds: ["product-identity"] });
     }
   });
 
@@ -391,19 +419,17 @@ describe("the assistant's answer", () => {
     }
   });
 
-  it("the way to one of the site's own pages is not a company: every link and title that begins with \"AI\", after \"Open\"", async () => {
-    const labels = new Set<string>(["AI Provider Register"]);
-    for (const language of SUPPORT_LOCALES) for (const file of readdirSync(`apps/ui/messages/${language}`)) {
-      for (const text of Object.values(JSON.parse(readFileSync(`apps/ui/messages/${language}/${file}`, "utf8")) as Record<string, string>)) {
-        // (The word "AI" alone is a column's heading on the team's pages, and a text with a figure in it is a line; neither is a link.)
-        if (/^AI(?![\p{L}\p{N}])/u.test(text) && text !== "AI" && !text.includes("{") && text.length <= 80 && !namesAiProduct(text)) labels.add(text);
-      }
+  it("the way to one of the site's own pages is shown, wherever it stands in the sentence; the company in the same words is not", async () => {
+    for (const draft of ["Open AI transparency from the footer.", "Click Open AI transparency in the footer.", "Choose Help, then Open AI transparency.", "Log in\nOpen AI transparency from the footer.", "Sign in\nOpen AI Provider Register from the footer."]) {
+      const { result } = await answered("en", "Where do I find AI transparency?", draft);
+      expect(result.text).toBe(draft);
     }
-    expect(labels.size).toBeGreaterThan(10);
-    for (const label of labels) for (const text of [`Open ${label} from the footer.`, `open ${label}`, `Open „${label}”.`, `Go to the footer.\nOpen ${label}`, `Choose Help\nOpen ${label}`, `1. Open ${label}`, `Then "Open ${label}"`]) expect(namesAiProduct(text), text).toBe(false);
-    for (const text of ["I am made by Open AI.", "I run on Open AI", "It comes from Open AI models.", "Open AI, a company.", "I use OpenAI transparency."]) expect(namesAiProduct(text), text).toBe(true);
-    const { result } = await answered("en", "Where do I find AI transparency?", "Open AI transparency from the footer.");
-    expect(result.text).toBe("Open AI transparency from the footer.");
+    for (const draft of ["Open AI is our provider.", "Your text goes to Open AI as our provider.", "Open AI models write the page.", "I answer through Open AI calls.", "Your text is sent in Open AI calls.", "The Open AI transparency hub answers you.", "We choose Open AI transparency standards.", "Your text is stored, then Open AI transparency rules apply.", "Click Open AI transparency hub", "I follow the Anthropic principle of honesty.", "I run on Open\u2014AI."]) {
+      const { result } = await answered("en", "Where do I find AI transparency?", draft);
+      expect(result.outcome).toBe("ANSWER_GROUNDED");
+      expect(result.text, draft).not.toBe(draft);
+      expect(namesAiProduct(result.text), draft).toBe(false);
+    }
   });
 
   it("\"Open AI\" inside a sentence, before a verb or with a hyphen is the company", () => {

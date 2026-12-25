@@ -46,6 +46,11 @@ const SENT_TO = /\b(?:send|sent|give|given|share|shared|pass|passed|forward|forw
 /** ... in German and French, where the verb may come after the name ("Wird mein Text an OpenAI gesendet?"). */
 const SENDS = /\b(?:gesendet|geschickt|gegeben|weitergegeben|geben|gebt|ubermittelt|sendet|schickt|envoy\p{L}*|transmis\p{L}*|transmett\p{L}*|partag\p{L}*)\b/u;
 const TOWARDS = /\b(?:an|mit|a|avec)\s*$/u;
+/**
+ * What the person sends or shares themselves ("How do I share my debate with Claude, my colleague?") may be about sharing as much as about
+ * the providers: its own words stay, without the name.
+ */
+const I_SEND = /\bi\s+(?:\p{L}+\s+)?(?:send|give|share|pass|forward)\b(?!.*\b(?:sent|given|shared|passed|forwarded|goes)\b)|\b(?:sa|cum|daca|cand)\s+(?:\p{L}+\s+)?(?:trimit|dau|distribui|impartasesc)\b/u;
 
 /** The company that owns the website is on the legal page, not in this answer. ("Which AI models do you use on this site?" is.) */
 const THE_SITE = /\b(?:runs?|owns?|operates?|made|makes|built|created|behind|opereaza|detine|conduce|administreaza|facut|creat|spatele)\s+(?:(?:this|the|your|acest\p{L}*|aceast\p{L}*)\s+)?(?:site|website|web\s?site|app|application|platform|site-?ul\p{L}*|aplicati\p{L}*|platform\p{L}*)\b/u;
@@ -70,7 +75,8 @@ const ENGLISH: readonly RegExp[] = [
   /\bwho\s+(?:is|are)\s+your\s+(?:ai\s+)?(?:providers?|vendors?|makers?|creators?|developers?)\b/u,
   /\b(?:are|were)\s+you\s+(?:made|built|run|created|powered|owned|operated|trained|developed)\s+by\b/u,
   /\b(?:who|which|what|companies|company|providers?)\b.*\b(?:on|in)\s+(?:your|the)\s+register\b/u,
-  /\b(?:which|what|whose)\s+(?:ai|model|llm)\s+(?:is|do|does|are|am)\b/u
+  /\b(?:which|what|whose)\s+(?:ai|model|llm)\s+(?:is|do|does|are|am)\b/u,
+  /\b(?:can|could|do|does|will|may)\s+(?:(?:an?|any|the|your|other|some|these|ai)\s+)*(?:company|companies|firms?|vendors?|providers?)\s+(?:\p{L}+\s+)?(?:gets?|receives?|sees?|reads?)\s+(?:my|the|our)\b/u
 ];
 
 const ROMANIAN: readonly RegExp[] = [
@@ -87,7 +93,8 @@ const ROMANIAN: readonly RegExp[] = [
   /\b(?:esti|sunteti)\s+(?:facut|creat|construit|operat|dezvoltat|antrenat)\p{L}*\s+de\b/u,
   /\b(?:cine|ce|care)\b.*\b(?:in|din|pe)\s+registrul?\b/u,
   /\bcine\s+(?:(?:mai|imi)\s+)*(?:primeste|primesc|vede|vad|citeste|citesc)\s+(?:textul|textele|intrebarea|intrebarile|ce\s+scriu)(?:\s+(?:meu|mea|mele))?\b/u,
-  /\bunde\s+(?:ajunge|ajung|merge|merg|se\s+trimite|se\s+trimit|pleaca)\s+(?:textul|textele|intrebarea|intrebarile)(?:\s+(?:meu|mea|mele))?\b/u
+  /\bunde\s+(?:ajunge|ajung|merge|merg|se\s+trimite|se\s+trimit|pleaca)\s+(?:textul|textele|intrebarea|intrebarile)(?:\s+(?:meu|mea|mele))?\b/u,
+  /\b(?:compani\p{L}*|firm(?:a|e|ele)|furnizor\p{L}*)\s+(?:\p{L}+\s+){0,3}(?:vad|vada|vede|citesc|citeasca|citeste|primesc|primeasca|primeste)\s+(?:textul|textele|intrebar\p{L}*|dezbater\p{L}*|raport\p{L}*)\b/u
 ];
 
 const w = (
@@ -135,13 +142,19 @@ const WORDS: Readonly<Partial<Record<SupportLanguage,Words>>> = Object.freeze({
   zh:w("哪家|哪些|哪个|什么|谁|哪","公司|企业|提供商|供应商|服务商","模型","ai|人工智能","你|您|助手|使用","收到|接收|看到|读|获得","你是ai吗|你是人吗|你是机器人吗|你是真人吗|您是真人吗|你是人工智能吗")
 });
 
+/** "Are you", where one word says it, with nothing else in the clause but a name. */
+const ARE_YOU: Readonly<Partial<Record<SupportLanguage,RegExp>>> = Object.freeze({
+  ro:/^\s*(?:esti|sunteti)\s*$/u,es:/^\W*eres\s*$/u,it:/^\s*sei\s*$/u,pt:/^\s*es\s*$/u,cs:/^\s*(?:jsi|jste)\s*$/u,sk:/^\s*(?:si|ste)\s*$/u,
+  pl:/^\s*(?:czy )?jestes\s*$/u,hr:/^\s*(?:jesi li|jesi)\s*$/u,sl:/^\s*(?:ali )?si\s*$/u,fi:/^\s*oletko\s*$/u,el:/^\s*εισαι\s*$/u,hu:/^\s*vagy\s*$|^\s*te\s+vagy\s*$/u
+});
+
 /** "Who made you", as each language asks it: the word tables cannot tell it from "who made this debate". */
 const WHO_MADE_YOU: Readonly<Partial<Record<SupportLanguage,string>>> = Object.freeze({
   ar:"من صنعك|من أنشأك|من طورك|من برمجك|من يشغلك",
   bg:"кой те създаде|кой ви създаде|кой те е създал|кой ви е създал|кой те направи",
   cs:"kdo tě vytvořil|kdo vás vytvořil|kdo tě stvořil|kdo tě udělal|kdo tě provozuje",
   da:"hvem har lavet dig|hvem har skabt dig|hvem lavede dig|hvem skabte dig",
-  de:"wer hat dich|wer hat sie gebaut|wer hat sie entwickelt|wer hat sie erschaffen|wer hat sie programmiert|wer betreibt dich|wer steckt hinter dir",
+  de:"wer hat dich gebaut|wer hat dich gemacht|wer hat dich entwickelt|wer hat dich erschaffen|wer hat dich geschaffen|wer hat dich erstellt|wer hat dich programmiert|wer hat dich trainiert|wer hat sie gebaut|wer hat sie entwickelt|wer hat sie erschaffen|wer hat sie programmiert|wer betreibt dich|wer steckt hinter dir",
   el:"ποιος σε έφτιαξε|ποιος σας έφτιαξε|ποιος σε δημιούργησε|ποιος σας δημιούργησε",
   es:"quién te creó|quién te hizo|quién te ha creado|quién te ha hecho|quién está detrás de ti",
   et:"kes sind lõi|kes sind tegi|kes teid lõi",
@@ -154,7 +167,7 @@ const WHO_MADE_YOU: Readonly<Partial<Record<SupportLanguage,string>>> = Object.f
   hu:"ki készített téged|ki hozott létre téged|ki alkotott téged|ki fejlesztett téged",
   id:"siapa yang membuatmu|siapa yang membuat kamu|siapa yang membuat anda|siapa pembuatmu|siapa yang menciptakanmu",
   it:"chi ti ha creato|chi ti ha fatto|chi vi ha creato|chi ti ha sviluppato",
-  ja:"誰があなたを作|あなたを作ったのは|誰に作られ|誰があなたを開発",
+  ja:"誰があなたを作|あなたを作ったのは|あなたは誰に作られ|誰があなたを開発",
   ko:"누가 당신을 만들|누가 너를 만들|누가 당신을 개발",
   lt:"kas tave sukūrė|kas jus sukūrė|kas tave padarė",
   lv:"kas tevi izveidoja|kas tevi radīja|kas jūs izveidoja|kas jūs radīja",
@@ -265,6 +278,8 @@ export function providerQuestion(query: string,language: SupportLanguage): Provi
       const others = (value: string) => wordCount(value.replace(new RegExp(AI_NAMES.source,"gu")," "));
       // A name alone after a longer sentence ("... about Mistral and Gemini") belongs to that sentence.
       if (others(sentence) <= NAME_QUESTION_WORDS || others(clause) >= 2 && others(clause) <= NAME_QUESTION_WORDS) return true;
+      // "Are you" is one word in many languages ("Ești ChatGPT și cum ...").
+      if (ARE_YOU[language]?.test(clause.replace(new RegExp(AI_NAMES.source,"gu")," ")) === true) return true;
     }
     if (sentences.some((pattern) => pattern.test(clause))) {
       // "The debate is public. Who sees my question?" asks about readers; with a company or an AI in the question, only its own words count.
@@ -275,8 +290,12 @@ export function providerQuestion(query: string,language: SupportLanguage): Provi
     return kind === "WHO" || kind === "READS" && !isPublic(beside);
   };
 
-  /** The clause's words that must still find their articles: all of them when it asks who sees a text and names no company and no AI. */
+  /**
+   * The clause's words that must still find their articles: all of them when it asks who sees a text and names no company and no AI, or
+   * how the person sends something to somebody with an AI's name.
+   */
   const stays = (clause: string,beside: string): readonly string[] => {
+    if (AI_NAMES.test(clause) && I_SEND.test(clause)) { alone = false; return [clause.replace(new RegExp(AI_NAMES.source,"gu")," ")]; }
     if (NAMES_A_COMPANY.test(beside) || AI_NAMES.test(beside) || !READS.test(clause)) return [];
     const reader = sentences.find((pattern) => pattern.test(clause));
     if (reader === undefined) return [];
@@ -305,31 +324,4 @@ export function providerQuestion(query: string,language: SupportLanguage): Provi
   return recognised ? Object.freeze({ alone,rest:rest.map((clause) => clause.trim()).filter((clause) => clause !== "").join(", ").replace(/\s+/gu," ") }) : null;
 }
 
-/**
- * The names an answer of the assistant may not carry: the AI companies the site has called and the makers of their models, and the names
- * and model numbers that belong to them alone. Whole words, as they are written: "Perplexity" with a capital is the company and "perplexity"
- * is not, "MiMo" is the model and the Czech, Slovak or Lithuanian "mimo" is not. Names that are also ordinary words or people's names
- * (Luna, Haiku, Sonnet, Opus, Gemini, Mistral, Llama) are left out, and so are companies people sign in or browse with (Google, Apple,
- * Amazon, Microsoft): a good answer must not be lost to one of them. The letters around a name are looked at as Latin ones, so it is found inside
- * Japanese or Chinese text, which has no spaces.
- *
- * "Open AI transparency" at the start of a sentence is the way to one of our own pages. So "Open AI" in two words counts only where the
- * capital follows another word ("we use Open AI models"), where no word comes after it, or where a word comes after it that begins no name
- * of a page ("Open AI is ..."). "Open AI models are good" cannot be told from a page and passes.
- */
-const NAME_START = "(?<![A-Za-z0-9])";
-const NAME_END = "(?![A-Za-z])";
-const OPEN_AI = "(?<=\\p{L} ?)Open AI|Open AI(?= (?:is|was|are|were|has|and|or|runs|made|makes|provides|built|trained|developed|este|sunt|si|și|sau|ne|a|ist|und|est|et|es|y)(?!\\p{L}))";
-const NAMES_AS_WRITTEN = new RegExp(`${NAME_START}(?:Anthropic|ANTHROPIC|Perplexity|Claude|CLAUDE|claude-[a-z]+-\\d|Alibaba|MiMo|Z\\.AI|Z\\.ai|Zhipu|${OPEN_AI})${NAME_END}`,"u");
-const NAMES_IN_ANY_CASE = new RegExp(`${NAME_START}(?:openai|open-ai|open ai(?![ -]*\\p{L}|['’]\\p{L})|(?<=\\b(?:by|from) )open ai|deep[ -]?infra|nano[ -]?gpt|deep[ -]?seek|chat[ -]?gpt|gpt[ -]?\\d|glm[ -]?\\d|qwen\\d*|xiaomi(?:mimo)?|zai-org)${NAME_END}`,"iu");
-
-/**
- * Whether an answer names an AI company or model. The assistant never does: any AI provider on the Provider Register may do any job, so a
- * name in an answer is a guess, and the Register is the one place that names them.
- */
-export function namesAiProduct(text: string): boolean {
-  // Every dash as "-", and nothing invisible: "GPT‑6" is written with a non-breaking hyphen as often as not.
-  // A line's end stays: "Open" at the start of the next line begins a sentence.
-  const value = text.normalize("NFKC").replace(/\p{Cf}/gu,"").replace(/[\p{Pd}\u2212]/gu,"-").replace(/[^\S\n]/gu," ");
-  return NAMES_AS_WRITTEN.test(value) || NAMES_IN_ANY_CASE.test(value.replace(/\n/gu," "));
-}
+export { namesAiProduct } from "./ai-names.js";
