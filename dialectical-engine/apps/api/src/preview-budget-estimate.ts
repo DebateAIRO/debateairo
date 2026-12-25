@@ -81,6 +81,7 @@ import type { Pool, PoolClient } from "pg";
 import {
   admittedEngineOf, admittedLengthOf, admittedShapeOf, admittedShapeV2Of, expectedCallsByRoleFromBasis, mapLengthAllowanceTokens
 } from "./ask-model-picker.js";
+import { DIG_RUN_BUILT } from "./debate-shape-ask.js";
 import { ownExamplesAskContractMember } from "./start-paths-at-ask.js";
 
 /**
@@ -354,6 +355,8 @@ export type PreviewVersionTerms = Readonly<{
   storyRounds: number;
   callOutputTokens: PreviewCallOutputTokens;
   maxCooldownHoldsPerRun: number;
+  /** Whether the version writes end games (`policyWritesEndGame`), so whether a dig that runs on it may be marked for one; absent: not known, counted. */
+  writesEndGames?: boolean;
 }>;
 
 /**
@@ -412,6 +415,8 @@ export type PreviewBudgetGateSettings = Readonly<{
   structureRepairModel?: string | null;
   /** register runDeathPolicy.max_cooldown_holds_per_run: a debate is picked up at most 1 + this many times by cooldown. */
   maxCooldownHoldsPerRun: number;
+  /** Whether these settings write end games (`PreviewVersionTerms`); the admission cache says it. */
+  writesEndGames?: boolean;
   /** Earlier preview debates that have not finished (see PREVIEW_UNFINISHED_RUNS_SQL). */
   readUnfinishedRuns: () => Promise<readonly PreviewUnfinishedRun[]>;
   /**
@@ -1295,6 +1300,7 @@ export type PreviewEstimateSettings = Readonly<{
   maxCooldownHoldsPerRun: number;
   askProbeModelIds?: readonly string[];
   structureRepairModel?: string | null;
+  writesEndGames?: boolean;
 }>;
 
 /**
@@ -1382,6 +1388,7 @@ export function estimatePreviewGateNeeds(input: PreviewEstimateSettings & Readon
  * remaining figure also reflects; that is the careful side). Only writing its story: the story's
  * calls. A model off the reviewed rows (an older run, from before any other provider's gate
  * existed) is priced at the DeepInfra row whose average debate call is dearest, on the DeepInfra gate.
+ * A dig is held with the reading of its paths' own examples (`previewDigMayReadOwnExamples`), unless its settings version writes no end game.
  */
 export function estimateUnfinishedRunHolds(run: PreviewUnfinishedRun, settings: PreviewEstimateSettings,
   pricer: PreviewCallPricer = previewEstimatePricer({ measured: [], callOutputTokens: previewOutputTokensForBasis(settings.callOutputTokens, run.basis),
@@ -1402,7 +1409,19 @@ export function estimateUnfinishedRunHolds(run: PreviewUnfinishedRun, settings: 
     dearestFor: dearestByPricer(pricer, rowOf), ...(rotated ? { rotated: true } : {}) });
   const needs = gateNeeds(byGate, calls, rowOf, pricer);
   // W2-2: a debate still writing its story has done its web part.
-  return run.phase === "STORY" ? needs : withPreviewWebNeeds(needs, run.basis, run.panel.map((member) => rowOf(member.model_id)));
+  return run.phase === "STORY" ? needs : withPreviewWebNeeds(needs, run.basis, run.panel.map((member) => rowOf(member.model_id)),
+    settings.writesEndGames !== false && previewDigMayReadOwnExamples(run.basis));
+}
+
+/**
+ * The end game, stage 2, Task 28e: whether this receipt may be a dig's whose paths read their own examples. The dig's mark (`dig_end_game`)
+ * stands in its sealed ask, which no pot reads, so every dig the receipt can tell is counted, the careful side: a dig of picks, and one that
+ * builds a single path of its own (`DIG_RUN_BUILT`). So a dig into a debate without such an answer is counted a little too high, and so would
+ * a first debate be on a site whose own width is 1. Only for a run whose ask was already looked at: a new dig's caller knows.
+ */
+export function previewDigMayReadOwnExamples(basis: Readonly<Record<string, unknown>>): boolean {
+  const shape = previewShapeV2Of(basis)?.shape;
+  return shape !== undefined && (shape.pathsSource === "DIG_PICKS" || (shape.pathsSource === "RUN_BUILT" && shape.paths === DIG_RUN_BUILT.paths));
 }
 
 /**
@@ -1704,7 +1723,8 @@ function versionTermsFallback(gate: PreviewBudgetGateSettings, version: number):
  */
 export function previewVersionTermsOf(gate: PreviewBudgetGateSettings): PreviewVersionTerms {
   return Object.freeze({ roleModels: gate.roleModels, roleProviderRefs: gate.roleProviderRefs, storyRounds: gate.storyRounds,
-    callOutputTokens: gate.callOutputTokens, maxCooldownHoldsPerRun: gate.maxCooldownHoldsPerRun });
+    callOutputTokens: gate.callOutputTokens, maxCooldownHoldsPerRun: gate.maxCooldownHoldsPerRun,
+    ...(gate.writesEndGames === undefined ? {} : { writesEndGames: gate.writesEndGames }) });
 }
 
 function logRefusal(kind: "unavailable" | "shortfall", reason: string): void {

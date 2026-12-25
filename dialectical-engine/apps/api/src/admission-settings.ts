@@ -12,6 +12,7 @@ import {
   debateShapeInForce,
   engineRowInForce,
   lengthGuidedFirstCallCeiling,
+  policyWritesEndGame,
   readAnswerRoleRotationPolicy,
   readCallTokenCeilings,
   readCostEnvelopePolicy,
@@ -641,11 +642,12 @@ export function createAdmissionSettingsCache(input: Readonly<{
       return previewVersionTermsOf(settings.previewBudgetGate);
     });
   };
-  /** A version as kept: its preview gate settings (when it has them) read other versions' terms through the cache. */
+  /** A version as kept: its preview gate settings (when it has them) read other versions' terms through the cache, and say whether it writes end games. */
   const routed = (version: AdmissionVersionSettings): AdmissionVersionSettings => {
     const gate = version.previewBudgetGate;
     if (gate === undefined) return version;
-    return Object.freeze({ ...version, previewBudgetGate: Object.freeze({ ...gate, termsForVersion: termsFor }) });
+    return Object.freeze({ ...version, previewBudgetGate: Object.freeze({ ...gate, termsForVersion: termsFor,
+      writesEndGames: policyWritesEndGame(version.debateShapePolicy) }) });
   };
   const settled = new Map<number, CacheEntry>([
     [input.seed.registerVersion, Object.freeze({ kind: "SETTINGS" as const, version: routed(input.seed) })]
