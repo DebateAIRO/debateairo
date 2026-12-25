@@ -9034,8 +9034,8 @@ piece that holds something only stage 2 writes. Nothing is deleted, but people m
   after that person presses Continue. A way back to the first part of stage 2 (`33cc8d2e17`) costs the person the same.
   A dig in such a debate is argued again from its start.
 - *A person's own debates and private copies.* Stage 1 cannot read an answer that has an open point a person can dig,
-  which is nearly every finished answer that stage 2 wrote there, nor one that says the debate was too long to be read
-  whole. Such an answer loses its parts, its marks and its list of open points. When a dig has written it again, or
+  which is nearly every finished answer that stage 2 wrote there, nor one with a line that a dig changed, nor one that
+  says the debate was too long to be read whole. Such an answer loses its parts, its marks and its list of open points. When a dig has written it again, or
   when the debate has no short summary, its whole text stands on the page as plain paragraphs, the open points as
   sentences. Otherwise the page shows the short summary, and Bogdan's finished recipe itself is not on it; his report
   shows its own text without the recipe. The advice line stays. Nothing of the stored answer is lost and nothing is

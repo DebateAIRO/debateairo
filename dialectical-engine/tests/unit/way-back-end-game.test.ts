@@ -459,7 +459,8 @@ describe("the way back from a dig that closed an open point and marked what it c
     reads(taken);
   });
 
-  it("the mark on a line is a member of that release's answer, and stage 1's; the plain text both serve says nothing of it", () => {
+  // Stage 1 refuses an answer with such a line, as it does one with a point to dig (below): it serves the stored text.
+  it("the mark on a line is a member of that release's answer; the plain text, which is all stage 1 serves of such an answer, says nothing of it", () => {
     const after: EndGame = { ...END_GAME, parts: [{ heading: "Ingredients", lines: [{ ...END_GAME.parts[0]!.lines[0]!, text: "Flour: 550 g" }] }] };
     const marked = withChangedLines(after, END_GAME);
     expect(marked.parts[0]!.lines[0]).toMatchObject({ text: "Flour: 550 g", changed: true });
@@ -480,7 +481,8 @@ describe("the way back to stage 1 (8abc4fc320): a finished answer with an open p
 
   it("the form worked out here is stage 1's own", () => {
     const form = structureOf(StageOneEndGameSchema) as unknown as { properties: { parts: { items: { properties: { lines: { items: { properties: Record<string, unknown> } } } } } } };
-    // The third member stands on a line, whose form cannot be cut in zod.
+    // The third member stands on a line, whose form cannot be cut in zod. Without it the form is stage 1's, so an answer that marks a line (Task 36) is
+    // one stage 1 refuses, as it refuses one with a point to dig.
     const line = form.properties.parts.items.properties.lines.items.properties;
     expect(line.changed).toEqual({ type: "boolean", const: true });
     delete line.changed;

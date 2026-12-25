@@ -653,8 +653,9 @@ describe("the report of a debate that asks for a thing (the end game, stage 1, T
     return { log: (event: string, detail: Record<string, unknown>) => { logged.push({ event, detail }); },
       detailsOf: (event: string) => logged.filter((entry) => entry.event === event).map((entry) => entry.detail) };
   };
-  /** An end game as a report hands it out: where a dig from a point starts is for its owner's own page alone, so no report says it (stage 2, Task 34). */
-  const inAReport = (game: EndGame): EndGame => ({ ...game, open: game.open.map(({ dig: _dig, ...point }) => point) });
+  /** An end game as a report hands it out: where a dig from a point starts, and which lines a dig changed, are for its owner's own page alone (stage 2, Tasks 34 and 36). */
+  const inAReport = (game: EndGame): EndGame => ({ ...game, parts: game.parts.map((part) => ({ ...part, lines: part.lines.map(({ changed: _changed, ...line }) => line) })),
+    open: game.open.map(({ dig: _dig, ...point }) => point) });
   const endGamesOf = (versions: Awaited<ReturnType<typeof reportsOf>>) => versions.map((version) => "end_game" in version ? version.end_game : null);
   const opened = async (root: string): Promise<string> => (await investigations().open(own().ownerRef, root))!;
   const askedFor = (report: Awaited<ReturnType<typeof writeReport>>) => [...report.vendors.haiku.requests, ...report.vendors.glm.requests]
@@ -678,6 +679,7 @@ describe("the report of a debate that asks for a thing (the end game, stage 1, T
     await runs.cardDigOf(root, "v2-report-end-game-dig", runs.answerAs("The quay plan, again"));
     const second = (await runs.servedAnswer(root)).end_game!;
     expect(second.title).toBe("The quay plan, again");
+    expect(second.parts.some((part) => part.lines.some((line) => line.changed === true)), "the owner's page marks what the dig changed").toBe(true);
     await closeAgain(investigationId);
     const again = await writeReport(root, investigationId);
     expect(contractsOf(again.vendors)).toEqual(["report.answer.later.end-game.v1", "report.story.v4", "report.answer-check.end-game.v1", "report.story-check.v3"]);

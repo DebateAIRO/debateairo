@@ -4547,7 +4547,7 @@ describe('the end game in the guide: the way back, what people and the team see'
       'what the dig itself found is kept, and the new answer is tried for 24 hours', 'It cannot at the first dig there either, when the page has a point the AIs did not agree on',
       // Task 34: an open point says where a dig from it starts, and stage 1 refuses an answer that says so (tests/unit/way-back-end-game.test.ts).
       'or an answer written after a dig that has an open point a person can dig, which is nearly every one',
-      'Stage 1 cannot read an answer that has an open point a person can dig, which is nearly every finished answer that stage 2 wrote there, nor one that says the debate was too long to be read whole.',
+      'Stage 1 cannot read an answer that has an open point a person can dig, which is nearly every finished answer that stage 2 wrote there, nor one with a line that a dig changed, nor one that says the debate was too long to be read whole.',
       'When a dig has written it again, or when the debate has no short summary, its whole text stands on the page as plain paragraphs, the open points as sentences. Otherwise the page shows the short summary, and Bogdan\'s finished recipe itself is not on it; his report shows its own text without the recipe.',
       'The text stays, as plain paragraphs: a first answer with a short summary shows the summary, with the whole text one press away under "Read the whole answer"; any other shows the whole text, long paragraphs folded.',
       'The advice line stays too.', 'The advice line stays.', 'or whose notes stage 1 cannot read (they are named below)',
