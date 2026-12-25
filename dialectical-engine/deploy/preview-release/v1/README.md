@@ -5424,18 +5424,19 @@ The points, each to be done first but for the exceptions above:
     extra rounds, for what it leaves open (`held_rounds` in `apps/runner/src/result-debate.ts`). Two different AIs argue
     those points before the answer is written, with the instructions `leftover.attack.v1` and `leftover.reply.v1`. A
     commit that holds rounds back and has not sealed both: do not upload it, ask.
-  - *A question for the owner: is this limit accepted?* Two AIs argue a complete example from a web page. When both
-    follow an order hidden in that page, or the second one follows it and still says that it agrees, its words are kept
-    as argued. Code cannot tell that from two AIs that honestly agree. A person reads those words only when the AI that
-    writes the answer uses them too and the AIs that check it let them pass. Ask the owner by name. No yes: do not
-    upload.
+  - *A question for the owner: is this limit accepted?* Two AIs argue a complete example from a web page. One fooled AI
+    is not enough. When the first follows an order hidden in that page and the second says that it agrees, what the
+    first wrote is kept as argued; what the second wrote never is. Code cannot tell that from two AIs that honestly
+    agree. A person reads those words only when the AI that writes the answer uses them too and the AIs that check it
+    let them pass. Ask the owner by name. No yes: do not upload.
 
   What a thorough debate leaves open is argued before the answer is written: what two paths settled differently, what is
   missing, a fix with an amount that a path did not take, a complete example that nobody used, and an objection that
   belongs to another path. One AI proposes and one of another company answers it; in a debate on one company's AIs,
   another of its models does.
 
-  This is the FIRST PART of stage 2, and the owner's yes for the upload says so. What this first part does not do yet:
+  This is stage 2 with its second wave, and the owner's yes for the upload names it. A yes given for its first part
+  (`33cc8d2e17`), where nothing left open was argued, does not cover it. What it does not do yet:
   - not everything is argued. The rounds held back leave a number of places, and fewer when the debate is very long.
     What finds no place, or whose two AIs could not be asked, is listed as not checked;
   - nothing left open is argued in a quick look, on the Free plan, when only one AI is left, or after a dig;
@@ -8995,8 +8996,11 @@ piece that holds something only stage 2 writes. Nothing is deleted, but people m
   so for a debate that asked for a thing. Its first arguments are normally used again, but on a path that had complete
   examples they may be asked anew too; the replies, reviews and grades are asked anew, because the two stages ask for
   them in other words. It takes longer. The site pays for what is asked again, not the person. What two AIs already said
-  about the points it left open is not used by stage 1, and stays charged to the person. A dig in such a debate is
-  argued again from its start.
+  about the points it left open is not used by stage 1, and stays charged to the person. Stage 1 also argues the round
+  that was held back for those points, with its scores and reviews, and the person pays that too: such a debate can cost
+  its person more than the price shown before Start (up to 60 calls more in a test with two paths). No call is charged
+  twice, and the debate still ends in its answer. A way back to the first part of stage 2 (`33cc8d2e17`) costs the
+  person the same. A dig in such a debate is argued again from its start.
 - *A person's own debates and private copies.* Stage 1 cannot read an answer that has an open point a person can dig,
   which is nearly every finished answer that stage 2 wrote there, nor one that says the debate was too long to be read
   whole. Such an answer loses its parts, its marks and its list of open points. When a dig has written it again, or

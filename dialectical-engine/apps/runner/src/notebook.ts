@@ -358,13 +358,14 @@ export function leftoversOf(notebook: Notebook): readonly NotebookEntry[] {
  *
  * A PAGE'S EXAMPLE THEY DID NOT AGREE ON stays open by its name alone, with nothing either said (this narrows Ruling 80). The example is a stranger's
  * own words, an AI that read it may repeat an order in it, and code puts an open point's other side on the person's page after the last check. The
- * kind of the leftover decides, never its text.
+ * kind of the leftover decides, never its text. ONE THEY AGREED ON is argued with the first one's words alone: a second AI that obeyed the page and
+ * still said that it agrees would else bring the page's words to the answer's writer by itself. Nothing tells two that both obeyed from two that agree.
  */
 export function notebookWithArgued(notebook: Notebook, argued: ReadonlyMap<string, LeftoverArgued>): Notebook {
   return { ...notebook, entries: notebook.entries.map((entry): NotebookEntry => {
     const step = argued.get(entry.ref);
     if (step === undefined || entry.leftover === undefined) return entry;
-    if (entry.kind === "EXAMPLE" && !step.agrees) return { ...entry, status: "OPEN" };
+    if (entry.kind === "EXAMPLE") return step.agrees ? { ...entry, status: "ARGUED", argument: step.argument.trim() } : { ...entry, status: "OPEN" };
     const both = { ...entry, attack: null, argument: step.argument.trim(), reply: step.reply.trim() };
     return step.agrees ? { ...both, status: "ARGUED" } : { ...both, status: "OPEN", other: said([step.change ?? "", step.answerNow])[0]! };
   }) };
