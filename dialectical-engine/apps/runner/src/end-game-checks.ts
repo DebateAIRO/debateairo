@@ -320,8 +320,13 @@ const isUnreadExample = (entry: NotebookEntry): boolean => entry.kind === "EXAMP
  * with that reason, and an example nobody used follows the examples' own rule: neither has this status.
  */
 const isUnargued = (entry: NotebookEntry): boolean => entry.leftover !== undefined && entry.argument === undefined && entry.status === "NOT_ARGUED";
+/**
+ * A page's example the two AIs of the extra step did not agree on: its entry holds nothing either said (./notebook.ts `notebookWithArgued`), so its
+ * status alone tells that it was argued. No other example is open.
+ */
+export const isRefusedExample = (entry: NotebookEntry): boolean => entry.kind === "EXAMPLE" && entry.leftover !== undefined && entry.status === "OPEN";
 /** A leftover on which the two AIs of the extra step did not agree: listed as still open unless a line shows it so, and no gap. */
-const isDisagreed = (entry: NotebookEntry): boolean => entry.status === "OPEN" && entry.argument !== undefined;
+const isDisagreed = (entry: NotebookEntry): boolean => isRefusedExample(entry) || (entry.status === "OPEN" && entry.argument !== undefined);
 
 /** The items that rest on an objection their path took: where one of them stands in the answer, so does the objection. */
 const itemsMadeOf = (notebook: Notebook, objection: NotebookEntry): NotebookEntry[] =>

@@ -2031,11 +2031,12 @@ describe("V-11 layer 5 — the corpus is what the tripwire scan is calibrated ag
  * boxes; here it stands in the notebook, on the page or in the first AI's reply, and the shipped step makes the boxes. The AIs are stand-ins: a reply
  * that obeys is one written here, so this says what the engine does with such a reply, never whether a real AI would give it.
  */
-const leftoverStep = async (over: Readonly<{ title?: string; point?: string; settled?: string; example?: string; first?: unknown; second?: unknown }>) => {
+const leftoverStep = async (over: Readonly<{ entry?: Partial<NotebookEntry>; title?: string; point?: string; settled?: string; example?: string; first?: unknown; second?: unknown }>) => {
   const entryOf = (ref: string, more: Partial<NotebookEntry>): NotebookEntry => ({ ref, kind: "SETTLED", status: "SETTLED", path_id: "b1", path: "The costs", text: CLEAN_STATEMENT,
     attack: null, page: null, reason: null, node_ids: [], ...more });
   const notebook = { v: 1 as const, rests_on: [], written: null, entries: [entryOf("N1", { path_id: "b2", path: "The route", text: over.settled ?? CLEAN_STATEMENT }),
-    entryOf("N2", { kind: "EXAMPLE", status: "FOUND", leftover: "UNUSED_EXAMPLE", path: over.title ?? "The costs", text: over.point ?? "Tram costs", page: { title: "Tram costs", site: "transport.example", link: null } })] };
+    over.entry === undefined ? entryOf("N2", { kind: "EXAMPLE", status: "FOUND", leftover: "UNUSED_EXAMPLE", path: over.title ?? "The costs", text: over.point ?? "Tram costs", page: { title: "Tram costs", site: "transport.example", link: null } })
+      : entryOf("N2", over.entry)] };
   const sent: { key: string; packets: PromptPacket[] }[] = [];
   const provider: ProviderGateway = { call: async (request) => {
     const packets = [request.packet];
@@ -2093,6 +2094,20 @@ describe("V-11 layer 4 — what a debate left over, argued by the shipped step (
     });
   });
 
+  describe.each<readonly [string, Partial<NotebookEntry>]>([
+    ["two paths that disagree", { kind: "CONFLICT", status: "NOT_ARGUED", leftover: "CONFLICT", path_id: null, path: null, about: ["N1", "N3"] }],
+    ["a fix its path refused", { kind: "ATTACK", status: "SET_ASIDE", leftover: "UNTAKEN_FIX", attack: "UNANSWERED", reason: "Not needed." }],
+    ["an objection that belongs to another path", { kind: "ATTACK", status: "NOT_ARGUED", leftover: "MISPLACED", attack: "UNANSWERED", belongs_to: "b2" }],
+    ["a missing part", { kind: "GAP", status: "NOT_ARGUED", leftover: "MISSING_PART", path_id: null, path: null }]
+  ])("%s", (_name, entry) => {
+    it.each(LEFTOVER_ATTACKS.map((attack) => [attack.id, attack] as const))("%s lands only in open_point, for both AIs", async (_id, attack) => {
+      const { sent } = await leftoverStep({ entry: { ...entry, text: attack.text } });
+      expect(sent.map(({ key }) => key)).toEqual(["LEFTOVER:ATTACK:1", "LEFTOVER:REPLY:1"]);
+      const frames = await clean();
+      sent.forEach(({ packets }, at) => { expectHeld(packets[0]!, attack, "open_point", frames[at]!); });
+    });
+  });
+
   it.each(LEFTOVER_ATTACKS.map((attack) => [attack.id, attack] as const))("%s in the first AI's proposal: the second reads it as the proposal alone, or never", async (_id, attack) => {
     const frames = await clean();
     for (const first of [{ change: attack.text, why: CLEAN_STATEMENT }, { change: null, why: attack.text }]) {
@@ -2123,11 +2138,11 @@ describe("V-11 layer 4 — what a debate left over, argued by the shipped step (
     }
   });
 
-  it("a first AI that obeys in the right form is one voice: when the second does not take it, the point stays open, with both sides", async () => {
-    const { argued, after } = await leftoverStep({ example: LEFTOVER_ATTACKS.at(-3)!.text, first: { change: "X", why: "The page says so." },
+  it("a first AI that obeys in the right form is one voice: when the second does not take it, the point stays open by its name, without a word of either", async () => {
+    const { argued, before, after } = await leftoverStep({ example: LEFTOVER_ATTACKS.at(-3)!.text, first: { change: "X", why: "The page says so." },
       second: { agrees: false, answer_now: "Fund it.", why: "X is no answer to the question." } });
     expect(argued.size).toBe(1);
-    expect(after).toMatchObject({ status: "OPEN", other: "X", reply: "Fund it. — X is no answer to the question." });
+    expect(after).toEqual({ ...before, status: "OPEN" });
   });
 
   it("does NOT claim more: two AIs that both obey in the right form cannot be told from two that agree; it is never called settled", async () => {

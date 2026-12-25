@@ -2,7 +2,7 @@ import {
   END_GAME_LIMITS, EndGameSourceSchema, NOTEBOOK_LEFTOVER_ORDER, type Notebook, type NotebookEntry, type PathGapRound, type PathSettles
 } from "@debateai/contract";
 import type { LeftoverArgued } from "@debateai/story";
-import { itemNumbersOf, nameForm, namedItemsOf } from "./end-game-checks.js";
+import { isRefusedExample, itemNumbersOf, nameForm, namedItemsOf } from "./end-game-checks.js";
 import type { PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathsDossierPath } from "./paths-main-answer.js";
 import { amountRunsOf } from "./result-amounts.js";
@@ -336,30 +336,35 @@ export function notebookOf(input: Readonly<{ brief: string; paths: readonly Path
 
 /**
  * The notebook with the examples `refs` names set aside: their extracts did not fit the writer's call. Their entries stay, whole, and the
- * answer's lines and its writing are kept as given. One that was argued is not set aside: what was said of it stands in its entry.
+ * answer's lines and its writing are kept as given. One that was argued is not set aside: what was said of it stands in its entry, or that it is open.
  */
 export function withExamplesNotRead(notebook: Notebook, refs: readonly string[]): Notebook {
   const notRead = new Set(refs);
   return { ...notebook, entries: notebook.entries.map((entry) =>
-    (entry.kind === "EXAMPLE" && notRead.has(entry.ref) && entry.argument === undefined ? { ...entry, status: "SET_ASIDE" } : entry)) };
+    (entry.kind === "EXAMPLE" && notRead.has(entry.ref) && entry.argument === undefined && !isRefusedExample(entry) ? { ...entry, status: "SET_ASIDE" } : entry)) };
 }
 
 /* ----------------------------------------------------------------- what is left over */
 
 /** What the debate left over and nobody argued yet, in the order it is argued (`NOTEBOOK_LEFTOVER_ORDER`), then in the notebook's own. */
 export function leftoversOf(notebook: Notebook): readonly NotebookEntry[] {
-  return NOTEBOOK_LEFTOVER_ORDER.flatMap((kind) => notebook.entries.filter((entry) => entry.leftover === kind && entry.argument === undefined));
+  return NOTEBOOK_LEFTOVER_ORDER.flatMap((kind) => notebook.entries.filter((entry) => entry.leftover === kind && entry.argument === undefined && !isRefusedExample(entry)));
 }
 
 /**
  * The notebook once leftovers were argued, by their refs: each holds what the two AIs said. When the second took the first one's proposal the
  * point is argued; else it stays open, its other side the change the first one asked for or, when it asked for none, what the second says the
  * answer should now hold. A ref that names no leftover is passed over.
+ *
+ * A PAGE'S EXAMPLE THEY DID NOT AGREE ON stays open by its name alone, with nothing either said (this narrows Ruling 80). The example is a stranger's
+ * own words, an AI that read it may repeat an order in it, and code puts an open point's other side on the person's page after the last check. The
+ * kind of the leftover decides, never its text.
  */
 export function notebookWithArgued(notebook: Notebook, argued: ReadonlyMap<string, LeftoverArgued>): Notebook {
   return { ...notebook, entries: notebook.entries.map((entry): NotebookEntry => {
     const step = argued.get(entry.ref);
     if (step === undefined || entry.leftover === undefined) return entry;
+    if (entry.kind === "EXAMPLE" && !step.agrees) return { ...entry, status: "OPEN" };
     const both = { ...entry, attack: null, argument: step.argument.trim(), reply: step.reply.trim() };
     return step.agrees ? { ...both, status: "ARGUED" } : { ...both, status: "OPEN", other: said([step.change ?? "", step.answerNow])[0]! };
   }) };
