@@ -9,7 +9,7 @@ import {
   ANSWER_ASKED_FOR_FIELD, REPORT_STORY_V4_PROMPT_CONTRACT, reportOrdinaryRefWordsOf, type ReportAnswerDraft, type ReportCallMaterial, type ReportStoryDraft
 } from "@debateai/story";
 import {
-  PATH_REWRITE_TOKEN_LINE, pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewriteDigPath, type PathRewritePick, type PathRewritePoint,
+  PATH_REWRITE_TOKEN_LINE, cardKindWordsOf, pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewriteDigPath, type PathRewritePick, type PathRewritePoint,
   type PathRewriteQuestion
 } from "./path-rewrite-material.js";
 
@@ -153,7 +153,7 @@ export type DossierDig = Readonly<{
    * version written for it): the word code decided, what it settled, the narrower point it left open. Absent: a dig stored before them.
    */
   result?: DossierDigResult;
-  /** The card under the main question it was dug from (what would change the answer "w", an objection "o:<n>", a left-out path), its words. */
+  /** The card under the main question it was dug from (what would change the answer "w", an objection "o:<n>", a left-out path, an open point of the answer), its words. */
   card?: Readonly<{ place: string; text: string }>;
 }>;
 
@@ -177,12 +177,6 @@ export function dossierDigResultOf(value: unknown): DossierDigResult | null {
   const stillOpen = DigResultFields.still_open.safeParse(fields.still_open);
   return Object.freeze({ result: result.data, settled: settled.success ? settled.data ?? null : null,
     stillOpen: stillOpen.success ? stillOpen.data ?? null : null });
-}
-
-/** The kinds of card under the main question, in the plain words the writers read. */
-export function dossierCardKindOf(place: string): string {
-  return place === "w" ? "what would change the answer" : place.startsWith("o:") ? "an objection still standing against the answer"
-    : "a path left out before the debate started";
 }
 
 export type DossierPath = Readonly<{
@@ -438,7 +432,7 @@ const beforeJson = (rewrite: DossierRewrite) => (rewrite.beforeIsCard === true ?
 function resultJson(dig: DossierDig, form: "WHOLE" | "SHORT" | "ONE_LINE") {
   const result = dig.result;
   return {
-    ...(dig.card === undefined || form === "ONE_LINE" ? {} : { dug_card: { kind: dossierCardKindOf(dig.card.place), text: dig.card.text } }),
+    ...(dig.card === undefined || form === "ONE_LINE" ? {} : { dug_card: { kind: cardKindWordsOf(dig.card.place), text: dig.card.text } }),
     ...(result === undefined ? {} : { result: result.result, ...(result.basis === undefined ? {} : { basis: result.basis }),
       ...(form === "ONE_LINE" || result.settled === null ? {} : { settled: result.settled }),
       ...(form === "ONE_LINE" || result.stillOpen === null ? {} : { still_open: { text: result.stillOpen.text, would_settle: result.stillOpen.would_settle } }) })
@@ -684,10 +678,10 @@ function openNowJson(input: DossierInput, cards: readonly DossierDig[], refs: Re
   // The cards under the main question no follow-up debate took: each objection still standing, then what would change the answer.
   (input.first.answer?.objections ?? []).forEach((objection, at) => {
     const text = objection.trim();
-    if (text !== "" && !cards.some((dig) => dig.card?.place === `o:${String(at)}`)) open.push({ point: text, card: dossierCardKindOf(`o:${String(at)}`) });
+    if (text !== "" && !cards.some((dig) => dig.card?.place === `o:${String(at)}`)) open.push({ point: text, card: cardKindWordsOf(`o:${String(at)}`) });
   });
   const change = input.first.answer?.change.trim() ?? "";
-  if (change !== "" && !cards.some((dig) => dig.card?.place === "w")) open.push({ point: change, card: dossierCardKindOf("w") });
+  if (change !== "" && !cards.some((dig) => dig.card?.place === "w")) open.push({ point: change, card: cardKindWordsOf("w") });
   return open;
 }
 

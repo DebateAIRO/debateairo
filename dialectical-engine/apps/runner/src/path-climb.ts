@@ -18,7 +18,7 @@ import { closingRandomBytes, type InvestigationCloseInput } from "./investigatio
 import { investigationReportGuard, thisDigReserveBytes, withThisDig } from "./investigation-dossier.js";
 import { fitDossierToTokenLine, fitRewriteToTokenLine } from "./token-line.js";
 import {
-  dugPointOf, endGameOf, pathRewriteGuard, settlesOfRewrite, type PathRewriteDigPath, type PathRewriteParentPath, type PathRewritePick
+  cardKindWordsOf, dugPointOf, endGameOf, pathRewriteGuard, settlesOfRewrite, type PathRewriteDigPath, type PathRewriteParentPath, type PathRewritePick
 } from "./path-rewrite-material.js";
 import {
   basisOf, contentOf, lineageRecord, owedSuggestionsOf, pathLineFrontOf, sourcedPointIdsOf, type PathLineBase, type PathRewriteContent, type PathRewriteDig,
@@ -991,9 +991,6 @@ type AnswerUpdate = Readonly<{
   dug: DugPath;
 }>;
 
-/** The kinds of card under the main question, in the plain words the update's writer reads. */
-const cardKindOf = (place: string): string => place === "w" ? "what would change the answer"
-  : place.startsWith("o:") ? "an objection still standing against the answer" : "a path left out before the debate started";
 /** The page's name for what made a version: 0138's PATH_UPDATE (a climb's level) is CHILD_PATH; the other two keep theirs. */
 const contentTriggerOf = (kind: MainAnswerTriggerKind): MainAnswerContent["trigger"] => kind === "PATH_UPDATE" ? "CHILD_PATH" : kind;
 
@@ -1097,7 +1094,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     // An answer written again whole is told by the path that has an answer, under that path's own card; an ordinary update of a debate
     // without an end game names the dig's first path and card, whatever they hold.
     const card = (told === null ? update.card : addsPath ? told.added?.card : undefined) ?? null;
-    const dug = card === null ? null : { kind: cardKindOf(card.place), text: card.text };
+    const dug = card === null ? null : { kind: cardKindWordsOf(card.place), text: card.text };
     const ordinaryDossier = async () => {
       const fitted = await fitDossierToTokenLine(read.input, settings.tokenCount, log, thisDigReserveBytes({ ref: "G1", addsPath, dug }));
       if (fitted.kind !== "TOO_LARGE") return fitted;

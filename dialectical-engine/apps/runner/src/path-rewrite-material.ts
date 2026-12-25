@@ -1,4 +1,4 @@
-import { cutQuoteAtWordEdge, publicAddedPathPlaceOf, settledTextOf, settlesBytesOf, type NotebookEntry, type PathSettles, type StoryFate } from "@debateai/contract";
+import { PUBLIC_OPEN_POINT_PLACE, cutQuoteAtWordEdge, parseEndGamePlace, publicAddedPathPlaceOf, settledTextOf, settlesBytesOf, type NotebookEntry, type PathSettles, type StoryFate } from "@debateai/contract";
 import { PATH_RESULT_LIMITS, TypedDomainError, withQuestionLanguageField, withReaderField, type QuestionLanguage, type ReadingLevel } from "@debateai/kernel";
 import { buildFramedPrompt, underLineByCount, type FramedMaterialField, type PromptPacket, type SentPacketCount } from "@debateai/providers";
 import {
@@ -188,6 +188,9 @@ export const DUG_POINT_KINDS = Object.freeze({
   WOULD_CHANGE: "what would change the answer",
   OBJECTION: "an objection still standing against the answer",
   LEFT_OUT_PATH: "a path left out before the debate started",
+  /** An open point of the answer (its end game) that belongs to no path: the brief's own words for it (`DIG_BRIEF_POINT_KINDS`). */
+  // OWNER WORDING
+  OPEN_POINT: "a point the answer left open",
   CARDS_TOGETHER: "several open points looked at together, one on each line",
   POINT: "a point under a path",
   PATH: "a whole path"
@@ -197,17 +200,34 @@ export type DugPointKind = keyof typeof DUG_POINT_KINDS;
 export type DugPoint = Readonly<{ kind: DugPointKind; text: string }>;
 
 /**
- * The point a dig was started from, from what the rewrite reads: the notebook's entry its mark names, in the entry's own words; a card under the main question when the path is new (made from that
- * card, which its reference names: what would change the answer, an objection, a path left out before Start; or from several put
- * together), its words the path's text before; else one point when the dig carried one pick, its words; else the whole path, its text before.
+ * What a place under the main question is; null for every other place (a path's, a point's, a narrower point's "open:<path>"). An open point of the
+ * answer goes by its own words on a public page and a private copy ("op:…"), by its number on a person's own map ("eg:…"). Whoever asks what a
+ * place is asks here.
+ */
+function cardKindOf(place: string): DugPointKind | null {
+  if (place === "w") return "WOULD_CHANGE";
+  if (/^o:(?:0|[1-9][0-9]*)$/u.test(place)) return "OBJECTION";
+  if (place.startsWith("more-")) return "LEFT_OUT_PATH";
+  return PUBLIC_OPEN_POINT_PLACE.test(place) || parseEndGamePlace(place) !== null ? "OPEN_POINT" : null;
+}
+/** Whether a pick's place is one under the main question. */
+export const isCardPlace = (place: string): boolean => cardKindOf(place) !== null;
+/** That place's kind, in the plain words the writers read. Asked only of a place `isCardPlace` knows; any other reads as it always did. */
+export const cardKindWordsOf = (place: string): string => DUG_POINT_KINDS[cardKindOf(place) ?? "LEFT_OUT_PATH"];
+
+/**
+ * The point a dig was started from, from what the rewrite reads: the notebook's entry its mark names, in the entry's own words, an open point
+ * of the answer when it belongs to no path; a card under the main question when the path is new (made from that card, which its reference
+ * names: what would change the answer, an objection, a path left out before Start, an open point; or from several put together), its words
+ * the path's text before; else one point when the dig carried one pick, its words; else the whole path, its text before.
  */
 export function dugPointOf(input: Readonly<{ positionRef: string; parent: Pick<PathRewriteParentPath, "line" | "newPath" | "cardsTogether">; picks: readonly PathRewritePick[];
   endGame?: PathRewriteMaterialInput["endGame"] }>): DugPoint {
   const entry = input.endGame?.dug ?? null;
-  if (entry !== null) return Object.freeze({ kind: "POINT", text: entry.text });
+  if (entry !== null) return Object.freeze({ kind: (entry.belongs_to ?? entry.path_id) === null ? "OPEN_POINT" : "POINT", text: entry.text });
   const place = input.parent.newPath === true ? publicAddedPathPlaceOf(input.positionRef) : null;
   if (place !== null) {
-    const kind: DugPointKind = input.parent.cardsTogether === true ? "CARDS_TOGETHER" : place === "w" ? "WOULD_CHANGE" : place.startsWith("o:") ? "OBJECTION" : "LEFT_OUT_PATH";
+    const kind = input.parent.cardsTogether === true ? "CARDS_TOGETHER" : cardKindOf(place) ?? "LEFT_OUT_PATH";
     return Object.freeze({ kind, text: input.parent.line });
   }
   if (input.picks.length === 1) return Object.freeze({ kind: "POINT", text: input.picks[0]!.text });

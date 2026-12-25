@@ -24,7 +24,7 @@ import {
 import {
   END_GAME_NOTEBOOK_UNREAD, dossierDigResultOf, type DossierAddedPage, type DossierDig, type DossierDigResult, type DossierPath, type DossierRewrite, type DossierSource, type DossierText, type DossierView
 } from "./investigation-dossier.js";
-import { pathRewriteBodyBytes, type PathRewriteDigPath, type PathRewritePoint } from "./path-rewrite-material.js";
+import { isCardPlace, pathRewriteBodyBytes, type PathRewriteDigPath, type PathRewritePoint } from "./path-rewrite-material.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { configuredStepRoles, type ReturnedForSteps, type RunSeatedModels } from "./final-step-backups.js";
 import { pathsGoalStated } from "./paths-main-answer.js";
@@ -299,9 +299,6 @@ type StoredRewrite = Readonly<{ text: DossierText; whatChanged: readonly string[
   digPaths: readonly Readonly<{ positionRef: string; line: string; fate: StoryFate }>[];
   /** What the dig gave back, when the sealed text carries it (a v4 rewrite). */
   result: DossierDigResult | null }>;
-
-/** A pick's place that names a card under the main question: what would change the answer, an objection, a left-out path. */
-const isCardPlace = (place: string): boolean => place === "w" || /^o:(?:0|[1-9][0-9]*)$/u.test(place) || place.startsWith("more-");
 
 function storedRewriteOf(value: unknown): StoredRewrite | null {
   if (!isRecord(value) || !isRecord(value.text) || !Array.isArray(value.what_changed) || !Array.isArray(value.dig_paths)) return null;
