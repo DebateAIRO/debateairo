@@ -894,6 +894,13 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     const entryOf = (notebook: Notebook, text: string) => notebook.entries.filter((entry) => entry.text === text);
     const listed = (of: EndGame, text: string) => of.open.some((item) => item.text.includes(text));
 
+    // A dig on it whose answer nobody could write takes nothing away: the point is on the list as before, and no line is marked.
+    const nothing = await cardDigOf(parentId, "v2-dig-point-nothing", (request) => request.kind === "END_GAME_WRITE" ? { content: "This is not an answer." } : null,
+      { askContract: { ...MARKED, dig_end_game: { version: "first", ref: conflict.ref } } }, placeOf("first", first.endGame, conflict.ref));
+    expect(wroteOn(nothing).length).toBeGreaterThan(0);
+    expect(await stored("first")).toEqual(first);
+    expect((await servedAnswer(parentId)).end_game).toEqual(first.endGame);
+
     const one = await digOn("v2-dig-point-one", "first", conflict.ref, { settled: "Forty metres are enough.", still_open: OPEN });
     expect(await keysOf(one.dig.debate.runId)).toEqual(UPDATE_KEYS);
     expect(JSON.parse(fieldOf(wroteOn(one.dig)[0]!, "this_dig")!)).toMatchObject({ adds_path: true, dug: { kind: "a point the answer left open", text: conflict.text } });
@@ -901,6 +908,12 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect(listed(one.endGame, conflict.text)).toBe(false);
     expect(entryOf(one.notebook, conflict.text)).toMatchObject([{ ref: conflict.ref, status: "ARGUED", argument: "Forty metres are enough." }]);
     expect((await servedAnswer(parentId)).end_game).toEqual(one.endGame);
+    // The lines the dig brought are marked in what the owner reads, and no line that stood before is.
+    const linesOf = (of: EndGame) => of.parts.flatMap((part) => part.lines);
+    const stood = new Set(linesOf(first.endGame).map((line) => line.text));
+    expect(linesOf(first.endGame).filter((line) => "changed" in line)).toEqual([]);
+    expect(linesOf(one.endGame).filter((line) => line.changed === true).length).toBeGreaterThan(0);
+    for (const line of linesOf(one.endGame)) expect([line.text, line.changed ?? false]).toEqual([line.text, !stood.has(line.text)]);
 
     // What that dig left open stands on the path it added, and is in the list from the next version on: here one of a dig on a card.
     const [left] = entryOf(one.notebook, OPEN.text);
@@ -917,8 +930,8 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect(entryOf(two.notebook, OPEN.text)).toMatchObject([{ ref: left!.ref, status: "ARGUED" }]);
     expect(same(two.notebook)).toEqual(same(one.notebook));
 
-    // Every later writer is told what each dig was started from, and the report reads it from there.
-    expect(fieldOf(wroteOn(two.dig)[0]!, "follow_ups")).toContain(JSON.stringify({ kind: "a point the answer left open", text: conflict.text }));
+    // A finished dig is a path of the debate for every later writer, told by the point it was started from, and no card beside the paths.
+    expect(fieldOf(wroteOn(two.dig)[0]!, "follow_ups")).toBe("[]");
 
     // A dig on that added path itself closes its point by its own new text, never by the reply of the answer.
     const [last] = entryOf(two.notebook, NEXT.text);

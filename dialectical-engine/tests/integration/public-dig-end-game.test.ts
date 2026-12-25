@@ -148,7 +148,8 @@ function node(id: string, claim: string) {
  * A debate whose answer is the thing asked for, published as the publish leaves it: its first copy (the two plain texts), its private first
  * parts under its own key, and the page's pieces. `game` null: a debate without an end game. `pieces` false: the page has none written.
  */
-async function published(input: Readonly<{ game?: EndGame | null; /** What the page's own notebook holds beside its first entries. */ more?: readonly Notebook["entries"][number][]; pieces?: boolean; objections?: readonly string[]; whilePrivate?: (debate: Omit<Debate, "ref">) => Promise<void> }> = {}): Promise<Debate> {
+async function published(input: Readonly<{ game?: EndGame | null; /** What the page's own notebook holds beside its first entries. */ more?: readonly Notebook["entries"][number][];
+  /** What the author's own notebook holds beside its first entries. */ own?: readonly Notebook["entries"][number][]; pieces?: boolean; objections?: readonly string[]; whilePrivate?: (debate: Omit<Debate, "ref">) => Promise<void> }> = {}): Promise<Debate> {
   const author = await account();
   const game = input.game === undefined ? GAME : input.game;
   const root = await createEncryptedStoryRun(database.pool, author, QUESTION);
@@ -165,7 +166,7 @@ async function published(input: Readonly<{ game?: EndGame | null; /** What the p
     expect(await new PostgresStartPathsStore(runner).recordStartPaths({ runId: root, source: "MENU", width: 3, chosenBy: "PERSON", carryOnToReport: false, menu: null, paths: [{ pathId: "b1", pathNo: 1, author: "AI_SUGGESTION",
       title: "The dough", question: "How should the dough be made?", viewpoints: [{ viewpointId: null, pickNo: null, title: "The dough", question: "How should the dough be made?", own: false }], ownWords: [] }] })).toBe("RECORDED");
     expect(await results().recordPathOutcome({ runId: root, pathId: "b1", outcome: outcomeFixture("READY", { text: { line: PATH_LINE, summary: "Two rises, one night.", fate: "HELD_UP" }, rests_on: [] }) })).toBe("RECORDED");
-    expect(await results().recordEndGame({ runId: root, version: "first", endGame: game, notebook: ownBook(position) })).toBe("RECORDED");
+    expect(await results().recordEndGame({ runId: root, version: "first", endGame: game, notebook: { ...ownBook(position), entries: [...ownBook(position).entries, ...(input.own ?? [])] } })).toBe("RECORDED");
   }
   await input.whilePrivate?.({ root, position, author });
   const snapshot = PublicDebateSchema.parse({ public_ref: ref, author_pseudonym: `name-${author.userId.slice(0, 8)}`, published_at: at.toISOString(), question: QUESTION,
@@ -1139,6 +1140,17 @@ describe("a private dig from an open point of one's own published debate runs to
       await visitorDig(debate, settling("The later loaf"), { under: { run: debate.root, position: path }, marked: true });
       expect((await page(debate)).end_game).toMatchObject({ title: "The later loaf" });
       expect(await listedOn(debate)).toEqual([SALT]);
+    }, 300_000);
+
+    it("the author's own next dig, none of theirs being private yet: the point is closed in their answer too, under its own name there", async () => {
+      const mine = [entry("N8", { kind: "GAP", status: "OPEN", text: YOLKS }), entry("N9", { kind: "GAP", status: "NOT_ARGUED", text: SALT })];
+      const debate = await published({ more: gaps, own: mine, game: { ...GAME, open: [{ text: YOLKS, mark: "STILL_OPEN", would_change: null, dig: { ref: "N8", path_id: null } },
+        { text: SALT, mark: "NOT_CHECKED", would_change: null, dig: { ref: "N9", path_id: null } }] } });
+      await visitorDig(debate, settling("The settled loaf"), { pagePoint: YOLKS, marked: true });
+      const { update_id } = await versionBy(debate, await ownDig(debate, world({ title: "My next loaf", items: adds("Malt: 5 g"), fate: "HELD_UP" }), true));
+      const [endGame, notebook] = [(await results().readEndGame(debate.root, update_id))!, (await results().readNotebook(debate.root, update_id))!];
+      expect(endGame.open.map((item) => item.text)).toEqual([PRIVATE_POINT, SALT]);
+      expect(notebook.entries.filter((one) => one.kind === "GAP").map((one) => [one.ref, one.status])).toEqual([["N8", "ARGUED"], ["N9", "NOT_ARGUED"]]);
     }, 300_000);
   });
 
