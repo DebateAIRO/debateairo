@@ -537,9 +537,9 @@ const gradedPlaceOf = (named: string): string => named === "root" ? "JUDGE" : na
 const ARGUING_PLACE = /^JUDGE(?::(?!review:)|$)/u;
 /**
  * The places where one AI answers at a time: a path's answer, its check, a point's investigation, a question for the paths' gaps, an attacker's
- * seat. And every other check of a written text, by its name (`checkedSitesOf`): its planned checker or a backup, never both.
+ * seat, each of a leftover's two calls. And every other check of a written text, by its name (`checkedSitesOf`): its planned checker or a backup, never both.
  */
-const ONE_ANSWER_PLACE = /^(?:PATH_OUTCOME:(?:WRITER|CHECKER):|VERDICT:investigate:|MAP:gap-paths:|ENDGAME:ATTACK:)/u;
+const ONE_ANSWER_PLACE = /^(?:PATH_OUTCOME:(?:WRITER|CHECKER):|VERDICT:investigate:|MAP:gap-paths:|ENDGAME:ATTACK:|LEFTOVER:)/u;
 /** The writings of a debate's final answer, the first and after a dig. */
 const FINAL_WRITING = /^(?:COMPOSER:SYNTHESIZER:|ANSWER_UPDATE:ANSWER(?:_ASKED)?:)/u;
 /** The point a review is of, lower case (`JUDGE:review:<point>`, a later catch-up's `JUDGE:review:catch-up:<visit>:<point>`), or null. */
@@ -549,12 +549,12 @@ const reviewedPointOf = (place: string): string | null => /^JUDGE:review:(?:catc
 const onSite = (callSiteKey: string, member: string): boolean => callSiteKey === member || callSiteKey.startsWith(`${member}:`);
 
 /**
- * AN ANSWER NAMED BY ITS PLACE. A path's own answer and its check, a path's grouped grades and an investigation are asked under a name that
- * says only where they stand, never what they read. Such an answer is handed back for the same bytes alone, whatever release it was asked
- * under: beside other points it would be a grade, or a "satisfied", of something nobody read.
+ * AN ANSWER NAMED BY ITS PLACE. A path's own answer and its check, a path's grouped grades, an investigation and a leftover's two calls are
+ * asked under a name that says only where they stand, never what they read. Such an answer is handed back for the same bytes alone, whatever
+ * release it was asked under: beside other points it would be a grade, a "satisfied" or an "I agree", of something nobody read.
  */
 export function standsOnlyForItsBytes(callSiteKey: string): boolean {
-  return /^(?:PATH_OUTCOME:|PANEL:path:|VERDICT:investigate:)/u.test(callSiteKey);
+  return /^(?:PATH_OUTCOME:|PANEL:path:|VERDICT:investigate:|LEFTOVER:)/u.test(callSiteKey);
 }
 
 /**
@@ -652,6 +652,7 @@ export function createReplayBook(input: Readonly<{
    *  - at an arguing place, any AI's older answer that gave a point this copy did not take over; where one AI answers at a time, every older one;
    *  - a path's grouped grades: the same AI's in all their parts; every AI's once the group's recorded grades proved to be of other points;
    *  - a final answer written anew: every call of the end game before it; a path's answer written anew: every answer and check of that path;
+   *    a leftover's first call made anew: every reply to that leftover;
    *  - the reviews and single grades of each point so lost, by any AI;
    *  - the structure repairs of all of these and of the call itself, each with the reply it copied (also where failed tries stay).
    */
@@ -678,6 +679,8 @@ export function createReplayBook(input: Readonly<{
     if (FINAL_WRITING.test(here)) take((credit) => credit.contractId !== null && END_GAME_CONTRACT.test(credit.contractId));
     const path = /^PATH_OUTCOME:WRITER:(\d+):/u.exec(here)?.[1];
     if (path !== undefined) take((_credit, place) => /^PATH_OUTCOME:(?:WRITER|CHECKER):(\d+):/u.exec(place)?.[1] === path);
+    const leftover = /^LEFTOVER:ATTACK:(\d+)$/u.exec(here)?.[1];
+    if (leftover !== undefined) take((_credit, place) => place === `LEFTOVER:REPLY:${leftover}`);
     const lost = new Set(taken.flatMap(lostPointsOf));
     if (lost.size > 0) take((_credit, place) => place === `PANEL:${here}` || lost.has(reviewedPointOf(place) ?? ""));
     const names = new Set([request, ...taken].map((call) => seatBaseCallSiteKey(call.callSiteKey)));

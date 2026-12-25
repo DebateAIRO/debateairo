@@ -99,6 +99,7 @@ export {
   STORY_NOT_CHECKED_RESERVATION,
   runStoryLoop,
   storyCallSiteKey,
+  storyFailureCause,
   type StoryCallRecord,
   type StoryLoopBackupChecker,
   type StoryLoopDependencies,

@@ -109,7 +109,7 @@ describe("one step never mixes two wordings", () => {
 
 // Repairs of stage 1, Task 16: a name that only says where an answer stands ("path 1, round 2") never lets it stand for other material.
 describe("an answer named by its place never stands for other material", () => {
-  it.each(["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1", "PANEL:path:b1:r2:a", "VERDICT:investigate:1"])(
+  it.each(["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1", "PANEL:path:b1:r2:a", "VERDICT:investigate:1", "LEFTOVER:ATTACK:3", "LEFTOVER:REPLY:3"])(
     "%s: another seal and other bytes, asked again; the same bytes, handed back under any seal", (site) => {
       const other = book(answered(site, "a", "old-points", OLD, "1"));
       expect(ask(other, site, "a", "new-points")).toBeNull();
@@ -119,7 +119,7 @@ describe("an answer named by its place never stands for other material", () => {
       }
     });
 
-  it("only those three families: a name that says what it reads, or a single grade, keeps the hand-over rule", () => {
+  it("only those four families: a name that says what it reads, or a single grade, keeps the hand-over rule", () => {
     for (const site of ["PATH_OUTCOME:CHECKER:2:1:BACKUP", "PANEL:path:b1:r1:a:part2"]) expect(standsOnlyForItsBytes(site)).toBe(true);
     for (const site of ["JUDGE", "JUDGE:review:n1", "PANEL:JUDGE:root:2:a", "VERDICT:judge", "COMPOSER:SYNTHESIZER:INITIAL:1", "WEB:plan"]) {
       expect(standsOnlyForItsBytes(site)).toBe(false);

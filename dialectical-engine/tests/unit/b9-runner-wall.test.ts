@@ -80,6 +80,9 @@ describe("B9b · which calls the shared wall measures", () => {
     ["the answer's checker", { role: "EVALUATOR", lane: "served", callSiteKey: "POST_COMPOSE_R9:EVALUATOR:1" }, "EXEMPT"],
     ["an attack on the end game", { role: "EVALUATOR", lane: "served", callSiteKey: "ENDGAME:ATTACK:1" }, "EXEMPT"],
     ["an attack's structure repair", { role: "EVALUATOR", lane: "served", callSiteKey: "REPAIR:STRUCTURE:ENDGAME:ATTACK:2:turn:1" }, "EXEMPT"],
+    ["the first call of a leftover", { role: "JUDGE", lane: "served", callSiteKey: "LEFTOVER:ATTACK:1" }, "EXEMPT"],
+    ["a leftover's reply", { role: "JUDGE", lane: "served", callSiteKey: "LEFTOVER:REPLY:3" }, "EXEMPT"],
+    ["a leftover's structure repair", { role: "JUDGE", lane: "served", callSiteKey: "REPAIR:STRUCTURE:LEFTOVER:REPLY:3" }, "EXEMPT"],
     ["the story", { role: "SYNTHESIZER", lane: "story", callSiteKey: "STORY:STORYTELLER:1" }, "EXEMPT"],
     ["the evaluator add-on", { role: "JUDGE", lane: "evaluator", callSiteKey: "evaluator.grade-judge-output.v1" }, "EXEMPT"]
   ] as const)("%s → %s", (_name, request, expected) => {
@@ -95,6 +98,13 @@ describe("B9b · which calls the shared wall measures", () => {
     }
     // A path's answer so far stays the debate's.
     expect(providerCallCostEnvelopePhase({ role: "SYNTHESIZER", lane: "served", callSiteKey: "PATH_OUTCOME:WRITER:1:1" })).toBe("BODY");
+  });
+
+  it("a leftover's two calls are the debate's money, as the rounds held back for them were: never the answer's own", () => {
+    for (const callSiteKey of ["LEFTOVER:ATTACK:1", "LEFTOVER:REPLY:3", "REPAIR:STRUCTURE:LEFTOVER:ATTACK:3"]) {
+      const request = { role: "JUDGE", lane: "served", callSiteKey } as const;
+      expect([providerCallCostEnvelopePhase(request), providerCallSharedWall(request)], callSiteKey).toEqual(["BODY", "EXEMPT"]);
+    }
   });
 
   it("is the primary root author's own call site", () => {

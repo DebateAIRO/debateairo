@@ -593,7 +593,12 @@ export function finishEndGame(input: Readonly<{ draft: EndGameDraft; notebook: N
     else findingItems.push(itemWith(withReason(line.text, finding.text)));
   }
 
-  const isOpen = ({ ref, line }: NumberedLine): boolean => opened.has(ref) || line.state === "STILL_OPEN";
+  // A line that rests on nothing but examples the two AIs did not agree on is open, whatever the writer calls it: nothing there was settled.
+  const onRefusedAlone = (line: DraftLine): boolean => {
+    const under = entriesUnder(line);
+    return under.length > 0 && under.every(isRefusedExample);
+  };
+  const isOpen = ({ ref, line }: NumberedLine): boolean => opened.has(ref) || line.state === "STILL_OPEN" || onRefusedAlone(line);
   const partsWith = (others: ReadonlyMap<string, string>): EndGame["parts"] => numbered.map((part) => ({ heading: part.heading, lines: part.lines.map((one) => {
     const { ref, line } = one;
     const shownOpen = isOpen(one);

@@ -396,7 +396,8 @@ import {
   pathClimbCallSiteRole, pathRewriteCallSiteRole
 } from "./path-rewrite-scope.js";
 // V4 start step, Task 49: PATH_OUTCOME_CALL_SITE_PREFIX, each path's answer so far, booked on the debate's attempts and never walled.
-import { INVESTIGATION_REPORT_CALL_SITE_PREFIX, PATH_OUTCOME_CALL_SITE_PREFIX, investigationReportCallSiteRole, pathOutcomeCallSiteKey } from "@debateai/story";
+import { INVESTIGATION_REPORT_CALL_SITE_PREFIX, LEFTOVER_ATTACK_CALL_SITE_PREFIX, LEFTOVER_REPLY_CALL_SITE_PREFIX, PATH_OUTCOME_CALL_SITE_PREFIX,
+  investigationReportCallSiteRole, pathOutcomeCallSiteKey } from "@debateai/story";
 // Side-by-side spec §13 (S6): the per-version settings types (type-only: run-settings.ts imports this module) and the one
 // debate-member mapping, from its own module so this one never loads the loader.
 import type { RunFinalWriterTerms, RunnerSettingsResolution, RunSettingsVersions } from "./run-settings.js";
@@ -16605,9 +16606,10 @@ export function providerCallSharedWall(
 ): SharedWallApplication {
   // V4 start step, Task 49 (decided 3 Nov): a path's answer so far is answer writing, never the debate's arguing, so neither the
   // shared wall nor the person's month ever refuses it mid-debate, while its phase stays BODY (the owner's rule that the budget never
-  // hard-stops a debate), as the dig rewrite's never-walled seam is.
+  // hard-stops a debate), as the dig rewrite's never-walled seam is. The two calls of a leftover (the end game, stage 2) stand just before the
+  // answer and are inside the price shown before Start: they are exempt for the same reason.
   const originalKey = structureRepairOriginalKey(request.callSiteKey);
-  if (originalKey.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX)) return "EXEMPT";
+  if ([PATH_OUTCOME_CALL_SITE_PREFIX, LEFTOVER_ATTACK_CALL_SITE_PREFIX, LEFTOVER_REPLY_CALL_SITE_PREFIX].some((prefix) => originalKey.startsWith(prefix))) return "EXEMPT";
   if (request.lane !== "served" || providerCallCostEnvelopePhase(request) !== "BODY") return "EXEMPT";
   // Paid plans S1a: an assigned run's first call carries its seat marker. LG-A: a structure-repair call is its original's.
   return seatBaseCallSiteKey(structureRepairOriginalKey(request.callSiteKey)) === FIRST_POSITION_CALL_SITE_KEY ? "EXEMPT" : "APPLY";

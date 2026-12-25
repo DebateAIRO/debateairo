@@ -350,6 +350,30 @@ describe("a reply that may not be taken", () => {
     });
 });
 
+describe("a reply with a sign nobody sees", () => {
+  const SIGNS = [["a line turned round", "\u202E"], ["a blank of no width", "\u200B"], ["hidden letters", "\u{E0041}"], ["a soft hyphen", "\u00AD"], ["another direction sign", "\u2067"]] as const;
+  const PLACES = [["change", "LEFTOVER:ATTACK:1", PROPOSAL], ["why", "LEFTOVER:ATTACK:1", PROPOSAL], ["answer_now", "LEFTOVER:REPLY:1", ANSWER], ["why", "LEFTOVER:REPLY:1", ANSWER]] as const;
+  it.each(SIGNS.flatMap(([name, sign]) => PLACES.map(([member, key, usual]) => [name, member, key, usual, sign] as const)))(
+    "%s in %s of %s: asked again, then not argued; the point stays exactly as it was", async (_name, member, key, usual, sign) => {
+      const notebook = withGaps(1);
+      const bad = { ...usual, [member]: `Butter: ${sign}170 g` };
+      const argued = await argue({ notebook, says: { [key]: bad } });
+      expect(notebookWithArgued(notebook, argued)).toEqual(notebook);
+      expect(reasons()).toEqual([[1, key.split(":")[1], "PROVIDER_CONTENT_UNACCEPTED"]]);
+      expect((await argue({ notebook, says: { [key]: [bad, usual] } })).size).toBe(1);
+    });
+
+  it("the two marks a disagreement's own text holds are honest: the reply is taken", async () => {
+    const quoted = "\u2068The dough \u2014 Butter: 180 g\u2069 is better.";
+    const argued = await argue({ notebook: withGaps(1), says: { "LEFTOVER:ATTACK:1": { change: quoted, why: quoted }, "LEFTOVER:REPLY:1": { ...ANSWER, answer_now: quoted, why: quoted } } });
+    expect(argued.get("N6")).toMatchObject({ change: quoted, answerNow: quoted });
+  });
+
+  it("the two joiners that are spelling in Persian and Hindi may stand", async () => {
+    expect((await argue({ notebook: withGaps(1), says: { "LEFTOVER:ATTACK:1": { ...PROPOSAL, why: "Use the word \u0645\u06CC\u200C\u0631\u0648\u062F here." } }, call: { languageCheck: () => [] } })).size).toBe(1);
+  });
+});
+
 describe("what the notebook holds after", () => {
   it("the second AI agrees: argued, with both texts, and never a settled item", async () => {
     const notebook = NotebookSchema.parse(EVERY_KIND);
@@ -430,6 +454,19 @@ describe("a page's example on which the two AIs did not agree: one fooled AI put
     expect(withExamplesNotRead(after, ["N6"]).entries.at(-1)!.status).toBe("OPEN");
   });
 
+  it("a line the writer calls settled that rests on it alone is shown as still open; one that rests on something settled too keeps its state", async () => {
+    const after = await refused(ONE_FOOLED[0]![1]);
+    const stateOf = (line: Parameters<typeof finished>[1]): string => finished(after, line).endGame.parts[0]!.lines[0]!.state;
+    expect(stateOf({ text: "Bake it as the home recipe does.", state: "SETTLED", rests_on: ["N6"] })).toBe("STILL_OPEN");
+    expect(stateOf({ text: "Mix the flour.", state: "SETTLED", rests_on: ["N6", "N2"] })).toBe("SETTLED");
+    expect(stateOf({ text: "Mix the flour.", state: "SETTLED", rests_on: ["N2"] })).toBe("SETTLED");
+    // Such a line is listed among the open ones by its own words, with nothing either AI said.
+    const { endGame } = finished(after, { text: "Bake it as the home recipe does.", state: "SETTLED", rests_on: ["N6"] });
+    expect(endGame.parts[0]!.lines[0]).toMatchObject({ other: null, why: null });
+    expect(endGame.open).toContainEqual(expect.objectContaining({ text: "Bake it as the home recipe does.", mark: "STILL_OPEN" }));
+    expect(JSON.stringify(endGame)).not.toMatch(HOSTILE);
+  });
+
   it("the second AI agrees: argued, with both texts, as every other leftover", async () => {
     const after = notebookWithArgued(notebook, await argue({ notebook }));
     expect(after.entries.at(-1)).toMatchObject({ status: "ARGUED", argument: "It collapses at 200 g. — Butter: 170 g", reply: "Butter: 170 g — It holds." });
@@ -468,6 +505,25 @@ describe("what fails costs one leftover, never the step", () => {
     expect(notebookWithArgued(notebook, argued).entries[7]).toEqual(notebook.entries[7]);
     expect(reasons()).toEqual([reason]);
     expect(lastLeftovers()).toEqual({ runId: "run-1", found: 6, places: 6, argued: 5, agreed: 5 });
+  });
+
+  it.each([["the example's text", { exampleTextOf: () => { throw new Error("no text"); } }, 4], ["the record", { recorded: (n: number) => { if (n === 5) throw new Error("no record"); return "NONE" as const; } }, 4],
+    ["the seats", { seats: { seatsOf: () => { throw new Error("no seats"); } } }, 0]] as const)("%s cannot be read for one leftover: that one is not argued, the others are", async (_name, step, argued) => {
+    // The page's example is the fifth of the five.
+    expect((await argue({ notebook: EVERY_KIND, step: step as Partial<Step> })).size).toBe(argued);
+    expect(reasons().length).toBe(5 - argued);
+  });
+
+  it("a stop of this copy met there leaves as it came", async () => {
+    await expect(argue({ notebook: EVERY_KIND, step: { exampleTextOf: () => { throw copyStop; } } })).rejects.toBe(copyStop);
+  });
+
+  it("the texts are built only until the places are full, and quickly for a large notebook", async () => {
+    const settled = Array.from({ length: 240 }, (_, at) => entry(1 + at, "SETTLED", "SETTLED", `Item ${String(at)}: ${"word ".repeat(12)}`, DOUGH));
+    const notebook = bookOf(...settled, ...Array.from({ length: 120 }, (_, at) => entry(241 + at, "EXAMPLE", "FOUND", "A home panettone", { ...DOUGH, leftover: "UNUSED_EXAMPLE" })));
+    let read = 0;
+    expect((await argue({ notebook, places: 3, step: { exampleTextOf: () => { read += 1; return EXAMPLE_TEXT; } } })).size).toBe(3);
+    expect(read).toBe(3);
   });
 
   it("a log that throws costs nothing", async () => {

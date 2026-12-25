@@ -124,7 +124,7 @@ const WouldChangeOfSchema = z.object({ entry: z.string().trim().pipe(NotebookEnt
  * the zero-width space, the direction signs, the word joiner and its row, the byte-order mark and the tag characters. The two joiners
  * (U+200C, U+200D) are spelling in Persian, Hindi and others, so they are none.
  */
-const HIDDEN_SIGN = /[\u0000-\u0008\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF9-\uFFFB\u{E0000}-\u{E007F}]/u;
+export const HIDDEN_SIGN = /[\u0000-\u0008\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\uFFF9-\uFFFB\u{E0000}-\u{E007F}]/u;
 /** A mark copied from the material goes first, as from a line's text; then one line in plain sight, at most as long as a note. */
 const WouldChangeTextSchema = z.preprocess((text) => (typeof text === "string" ? withoutEndMarks(text).text : text),
   orNull(oneLineText(L.noteMaxChars).refine((text) => !HIDDEN_SIGN.test(text))));
