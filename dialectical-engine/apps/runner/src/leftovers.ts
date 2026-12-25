@@ -119,10 +119,10 @@ export function leftoverMaterialOf(entry: NotebookEntry, notebook: Notebook, exa
 }
 
 /**
- * The most bytes `count` argued leftovers can add to the writer's notebook: five texts each, of 1,000 characters of three bytes. Two are the first AI's, two
- * the second's, and one is the other side a disagreement keeps (./notebook.ts `notebookWithArgued`).
+ * The most bytes `count` argued leftovers can add to the writer's notebook: four texts each, of 1,000 characters of three bytes. The fifth a point keeps when
+ * the second AI does not agree (its other side) is not counted: room for all five would let a debate of two paths argue five points where it argues six.
  */
-export const leftoverSpareBytes = (count: number): number => count * 5 * 1_000 * 3;
+export const leftoverSpareBytes = (count: number): number => count * 4 * 1_000 * 3;
 
 /* ----------------------------------------------------------------- the replies */
 

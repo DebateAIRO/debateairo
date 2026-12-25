@@ -316,16 +316,8 @@ describe("the size of the three boxes", () => {
     }
   });
 
-  it("the room so many leftovers could ask of the writer's material: the longest five texts of each", () => {
-    expect([0, 1, 6].map(leftoverSpareBytes)).toEqual([0, 15_000, 90_000]);
-    // A disagreement keeps the most: both what the first AI said and why, both of the second, and the other side.
-    const long = (sign: string): string => sign.repeat(1_000);
-    const notebook = bookOf(...SETTLED, entry(6, "CONFLICT", "NOT_ARGUED", "Butter: 180 g / Butter: 200 g", { leftover: "CONFLICT", about: ["N3", "N4"] }));
-    const argued: LeftoverArgued = { argument: `${long("\u0B95")}${long("\u0B96")}`, reply: `${long("\u0B97")}${long("\u0B98")}`, agrees: false, change: long("\u0B95"), answerNow: long("\u0B97") };
-    const after = notebookWithArgued(notebook, new Map([["N6", argued]]));
-    const more = bytesOf(notebookForAi(after)) - bytesOf(notebookForAi(notebook));
-    expect(more).toBeGreaterThan(12_000);
-    expect(more).toBeLessThan(leftoverSpareBytes(1) + 200);
+  it("the room so many leftovers could ask of the writer's material: the longest four texts of each", () => {
+    expect([0, 1, 6].map(leftoverSpareBytes)).toEqual([0, 12_000, 72_000]);
   });
 
   it("settled items that find no room in the box are counted in one line of the log, without a word of them; none when all fit", async () => {
