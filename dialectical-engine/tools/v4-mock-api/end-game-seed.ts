@@ -6,7 +6,7 @@
  * them, README.md names each address. The recipe and the Hebrew loaf have a finished report too, whose version carries the thing.
  */
 import {
-  DIG_OPEN_POINT_GONE, DIG_PICKS_ONE_PATH, endGamePlaceOf, endGamePlainTexts, mainAnswerTrustWordOf, parseEndGamePlace, pathIdOf, publicAddedPathRefOf, type AnswerBranches, type AnswerWeb, type EndGame, type EndGameLineState, type RunProjection,
+  DIG_OPEN_POINT_GONE, DIG_PICKS_ONE_PATH, endGamePlaceOf, endGamePlainTexts, mainAnswerTrustWordOf, parseEndGamePlace, pathIdOf, publicAddedPathRefOf, type AnswerBranches, type AnswerWeb, type EndGame, type EndGameLineState, type PageEndGame, type RunProjection,
   type TrustWord
 } from "../../packages/contract/src/index.js";
 import { publicOpenPointPlaceOf } from "../../packages/serve/src/open-point-place.js";
@@ -295,7 +295,7 @@ export function publicPageWithPlaces<T extends PublicMockPage>(page: T, own?: st
 /** The same page without those places, for a page that does not say it knows them. */
 export function withoutPlaces<T extends PublicMockPage>(page: T): T {
   const game = page.end_game as EndGame | undefined;
-  return game === undefined || !("open" in game) ? page : { ...page, end_game: { ...game, open: game.open.map(({ dig_place: _place, dig_lands_on: _lands, ...item }) => item) } };
+  return game === undefined || !("open" in game) ? page : { ...page, end_game: { ...game, open: (game as PageEndGame).open.map(({ dig_place: _place, dig_lands_on: _lands, ...item }) => item) } };
 }
 /**
  * What the API answers a dig, or its brief, on an open point of a public page (`public_parent`, its admission's own order): its name where it can
@@ -305,7 +305,7 @@ export function publicPointAnswer(page: PublicMockPage, asked: Readonly<{ places
   held: readonly string[], own?: string): Readonly<{ card: string }> | Readonly<{ status: 400 | 409; error: string }> | undefined {
   if (![...asked.places, ...(asked.picks ?? []).map((pick) => pick.place)].some((place) => place?.startsWith("eg:") === true)) return undefined;
   if (asked.places.length !== 1 || asked.picks !== undefined) return { status: 400, error: DIG_PICKS_ONE_PATH };
-  const game = publicPageWithPlaces(page, own).end_game as EndGame | undefined;
+  const game = publicPageWithPlaces(page, own).end_game as PageEndGame | undefined;
   const item = asked.dig_ref !== undefined || game === undefined || !("open" in game) ? undefined : game.open.find((one) => one.dig_place === asked.places[0]);
   if (item === undefined) return { status: 400, error: DIG_OPEN_POINT_GONE };
   const card = publicOpenPointPlaceOf(item.text);

@@ -7,7 +7,7 @@ import {
   LINKED_PUBLIC_CARDS_MAX, LINKED_PUBLIC_CARDS_OFFERED, OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigRefusalCause, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
   DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, openPointPathOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
   type OpenNow, DIG_CHECK_LIMITS, PublicDigTextEditSchema, type PublicDigTextEdit,
-  CorrectedEndGameSchema, PublicAdvicePieceSchema, PublicEndGameBaseSchema, PublicEndGamePieceSchema, endGamePlainTexts, publicNotebookOf, type CorrectedEndGame, type EndGame,
+  CorrectedEndGameSchema, PublicAdvicePieceSchema, PublicEndGameBaseSchema, PublicEndGamePieceSchema, endGamePlainTexts, publicNotebookOf, type CorrectedEndGame, type EndGame, type PageEndGame,
   type Notebook, type PublicEndGameBase, type PublicEndGamePiece, PathSettlesSchema, SettledItemsSchema, endGamePlaceOf, parseEndGamePlace, settledItemsOf, type EndGamePlace, type PathSettles, type SettledItem
 } from "@debateai/contract";
 import type { CryptoEnvelope, PreparedPublicationCipher } from "@debateai/crypto";
@@ -215,7 +215,7 @@ function branchesSettledBy(branches: PublicBranches, settledOf: (pathId: string)
 const withoutChanged = (endGame: EndGame): EndGame =>
   ({ ...endGame, parts: endGame.parts.map((part) => ({ ...part, lines: part.lines.map(({ changed: _changed, ...line }) => line) })) });
 /** An open point without the place a reader's dig starts from: only a read of the page says it (`withOpenPlaces`), and nothing keeps it. */
-const withoutPlace = <T extends EndGame["open"][number]>({ dig_place: _place, dig_lands_on: _lands, ...item }: T): Omit<T, "dig_place" | "dig_lands_on"> => item;
+const withoutPlace = <T extends PageEndGame["open"][number]>({ dig_place: _place, dig_lands_on: _lands, ...item }: T): Omit<T, "dig_place" | "dig_lands_on"> => item;
 /**
  * An end game as it is sent out to anyone but its owner's own page: without which lines a dig changed, and without where a dig of its owner's
  * starts (an open point's `dig`). `unchecked` and `shortened` stay, and one staff corrected is served as it is. The one function for it, called

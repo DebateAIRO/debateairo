@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PrivateCopyDebateSchema, PrivateCopyListSchema, PrivateCopyPageSchema, type EndGame } from "../../packages/contract/src/index.js";
+import { PrivateCopyDebateSchema, PrivateCopyListSchema, PrivateCopyPageSchema, type PageEndGame } from "../../packages/contract/src/index.js";
 import { PUBLIC_REF, PUBLIC_UPDATE_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import {
   COPY_DIG_REFS, COPY_RUNS, createPrivateCopyMock, PRIVATE_COPY_LISTS, PRIVATE_COPY_SCENES, PRIVATE_COPY_STARTS, privateCopySamples
@@ -55,7 +55,7 @@ describe("the private copy in the mock", () => {
   it("a copy with an answer of its own says where a dig on each open point of it starts; a dig from one lands on the path it adds, and one that is gone is refused (Task 31g)", () => {
     const mock = mockIn("OWN_ANSWER");
     const shown = () => PrivateCopyDebateSchema.parse(get(mock, "debate")!.body).debate;
-    const [first, second] = (shown().end_game as EndGame).open;
+    const [first, second] = (shown().end_game as PageEndGame).open;
     // Its version is the copy's own dig's, never the public page's.
     expect([first!.dig_place, second!.dig_place]).toEqual([`eg:${COPY_DIG_REFS.first}:0`, `eg:${COPY_DIG_REFS.first}:1`]);
     expect(first!.dig_lands_on).toMatch(/^added:op:[0-9a-f]{32}$/u);

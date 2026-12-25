@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
-import { AnswerSchema, DigBriefResponseSchema, NotebookSchema, PublicAdvicePieceSchema, PublicEndGamePieceSchema, publicAdvicePieceOf, ModerationStatementsSchema, endGamePlainTexts, PublicDebateSchema, StoryBodySchema, openQuestionPickOf, publicAddedPathRefOf, type Answer, type DigBrief, type EndGame, type ModerationGround, type ModerationSource, type PathId, type PublicDebate, type DigPick } from "@debateai/contract";
+import { AnswerSchema, DigBriefResponseSchema, NotebookSchema, PublicAdvicePieceSchema, PublicEndGamePieceSchema, publicAdvicePieceOf, ModerationStatementsSchema, endGamePlainTexts, PublicDebateSchema, StoryBodySchema, openQuestionPickOf, publicAddedPathRefOf, type Answer, type DigBrief, type EndGame, type PageEndGame, type ModerationGround, type ModerationSource, type PathId, type PublicDebate, type DigPick } from "@debateai/contract";
 import {
   ContentCipher, encrypt, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, generateVerificationToken, hashToken, loadKek, type CryptoEnvelope, type RunContentKeyStore
 } from "../../packages/crypto/src/index.js";
@@ -2203,7 +2203,7 @@ describe("a dig on a card under the main question, through the asks route", () =
   describe("an open point of the page's answer, dug from the public page by anybody signed in (Task 31f)", () => {
     const BOTH = "?reads_cards=1&reads_points=1";
     const contributionOf = (run: string) => new PostgresPublicDebateRunnerRepository(runner).readContribution(run);
-    const placesOn = async (route: ReturnType<typeof routeFor>["route"], ref: string) => ((await pageRead(route, ref, BOTH)).json() as PublicDebate).end_game as EndGame;
+    const placesOn = async (route: ReturnType<typeof routeFor>["route"], ref: string) => ((await pageRead(route, ref, BOTH)).json() as PublicDebate).end_game as PageEndGame;
     const press = (ref: string, place: string) => ({ public_parent: { public_ref: ref, places: [place], mode: "quick" } });
     /** What a person has of their own: their runs, their digs on pages, what their quota counts. */
     const hasOf = async (who: StoryEncryptedOwner) => [
@@ -5188,7 +5188,7 @@ async function delegate(): Promise<Actor> {
     const press = (ref: string, place: string) => ({ public_parent: { public_ref: ref, places: [place], mode: "quick" } });
     const contributionOf = (run: string) => new PostgresPublicDebateRunnerRepository(runner).readContribution(run);
     const verdictsOf = async (run: string) => (await database.pool.query("SELECT round, verdict FROM dig_check.verdict WHERE dig_run_id=$1", [run])).rows;
-    const placesOn = async () => ((await route.inject({ method: "GET", url: `/v1/public/debates/${debate.ref}?reads_points=1` })).json() as PublicDebate).end_game as EndGame;
+    const placesOn = async () => ((await route.inject({ method: "GET", url: `/v1/public/debates/${debate.ref}?reads_points=1` })).json() as PublicDebate).end_game as PageEndGame;
     const moved = async (to: EndGame) => { await newerVersion({ root: debate.root, ref: debate.ref, ana }, to); await pageSweep(); };
     const open = (await placesOn()).open;
     expect(open.map((item) => [item.dig_place, item.dig_lands_on])).toEqual([["eg:first:0", YOLK.ref], ["eg:first:1", "b1"], ["eg:first:2", publicAddedPathRefOf(publicOpenPointPlaceOf(open[2]!.text))], [undefined, undefined]]);

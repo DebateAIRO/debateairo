@@ -120,11 +120,7 @@ export const EndGameSchema = z.object({
     mark: z.enum(["STILL_OPEN", "NOT_CHECKED", "SETTLED_LEFT_OUT", "FOUND_LEFT_OUT"]),
     would_change: words(L.noteMaxChars).nullable(),
     // Names of places, which the publication check does not read, so each is held to its form and can carry no text.
-    dig: z.object({ ref: NotebookEntryRefSchema.nullable(), path_id: PathIdSchema.nullable(), only_you: z.literal(true).optional() }).strict().optional(),
-    // Only on a public page as a reader opens it (web.ts `READS_OPEN_POINTS_QUERY`): the place a dig on this point starts from, and the path it
-    // lands on, one of the page's or the one it would add. Put on at the read, never stored; absent, no dig starts from it.
-    dig_place: z.string().regex(PLACE).optional(),
-    dig_lands_on: z.union([PathIdSchema, z.string().regex(/^added:op:[0-9a-f]{32}$/u)]).optional()
+    dig: z.object({ ref: NotebookEntryRefSchema.nullable(), path_id: PathIdSchema.nullable(), only_you: z.literal(true).optional() }).strict().optional()
   }).strict()),
   set_aside: z.array(EndGameSetAsideSchema),
   checking_changed: words(L.checkingChangedMaxChars).nullable(),
@@ -134,6 +130,17 @@ export const EndGameSchema = z.object({
   shortened: z.literal(true).optional()
 }).strict();
 export type EndGame = z.infer<typeof EndGameSchema>;
+
+/**
+ * An end game as a public page, or a person's private copy of one, gives it to a reader (web.ts `READS_OPEN_POINTS_QUERY`): of each open point a dig
+ * can start from, the place it starts from, and the path it lands on, one of the page's or the one it would add. Put on at the read, and on no other
+ * shape: what is stored, and what a dig starts from, is `EndGameSchema`, which refuses both. Absent: no dig starts from that point.
+ */
+export const PageEndGameSchema = EndGameSchema.extend({ open: z.array(EndGameSchema.shape.open.element.extend({
+  dig_place: z.string().regex(PLACE).optional(),
+  dig_lands_on: z.union([PathIdSchema, z.string().regex(/^added:op:[0-9a-f]{32}$/u)]).optional()
+}).strict()) }).strict();
+export type PageEndGame = z.infer<typeof PageEndGameSchema>;
 
 /** An open point of an end game as a place a dig can start from: the version it stands in and its index in that version's `open`, from 0. */
 export type EndGamePlace = Readonly<{ version: string; index: number }>;

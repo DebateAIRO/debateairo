@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
 import {
-  NotebookSchema, PublicDebateSchema, StoryBodySchema, endGamePlainTexts, publicAddedPathRefOf, publicAdvicePieceOf, publicBranchesOf, type EndGame, type Notebook, type PublicDebate, type PublicMaterial
+  NotebookSchema, PublicDebateSchema, StoryBodySchema, endGamePlainTexts, publicAddedPathRefOf, publicAdvicePieceOf, publicBranchesOf, type EndGame, type Notebook, type PageEndGame, type PublicDebate, type PublicMaterial
 } from "@debateai/contract";
 import {
   ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek, type CryptoEnvelope
@@ -445,7 +445,7 @@ async function visitorStarts(debate: Debate, place: Place = {}, digger?: StoryEn
       tree: new PostgresPublicTreeRepository(api), readOwnOpenPoint: async () => ({ version: "first", ref: "N2", pathId: position as "b1", text }) });
   }
   if (place.pagePoint !== undefined) {
-    const item = ((await application().readPublicDebate(debate.ref))!.end_game as EndGame).open.find((one) => one.text === place.pagePoint)!;
+    const item = ((await application().readPublicDebate(debate.ref))!.end_game as PageEndGame).open.find((one) => one.text === place.pagePoint)!;
     admission = await admitPublicDig({ parent: { public_ref: debate.ref, places: [item.dig_place!], mode: "quick" }, free: place.free === true }, { readPublicDebate: (ref) => application().readPublicDebate(ref),
       tree: new PostgresPublicTreeRepository(api), pageOpenPoints: true });
   }
@@ -4257,7 +4257,7 @@ describe("a dig on a person's private copy writes the copy's whole answer again"
   };
   // Without where a dig on each open point starts (Task 31g): only the copy's read says it, and no text of the copy is in it.
   const copyOf = async (who: StoryEncryptedOwner, debate: Debate): Promise<PublicDebate> => withoutOpenPlaces((await copyShown(who, debate))!);
-  const openOf = (shown: PublicDebate | null): EndGame["open"] => (shown?.end_game as EndGame | undefined)?.open ?? [];
+  const openOf = (shown: PublicDebate | null): PageEndGame["open"] => (shown?.end_game as PageEndGame | undefined)?.open ?? [];
   async function pointAdmitted(who: StoryEncryptedOwner, debate: Debate, text: string): Promise<Extract<PublicDigAdmission, { kind: "ADMIT" }>> {
     const [copy, shown] = [await copyShown(who, debate), await application().readPublicDebate(debate.ref)];
     const item = openOf(copy ?? shown).find((one) => one.text === text)!;

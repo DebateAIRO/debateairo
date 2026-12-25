@@ -6,11 +6,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AnswerSchema, CorrectedEndGameSchema, EndGameSchema, NotebookSchema, PublicAdvicePieceSchema, PublicBranchesSchema, PublicDebateSchema, PublicEndGamePieceSchema,
-  endGamePlainTexts, publicAddedPathRefOf, publicAdvicePieceOf, publicNotebookOf, settledItemsOf, type Answer, type EndGame, type Notebook, type PathSettles, type PublicDebate, type SettledItem
+  endGamePlainTexts, publicAddedPathRefOf, publicAdvicePieceOf, publicNotebookOf, settledItemsOf, type Answer, type EndGame, type Notebook, type PageEndGame, type PathSettles, type PublicDebate, type SettledItem
 } from "@debateai/contract";
 import type { CryptoEnvelope } from "@debateai/crypto";
 import { publicOpenPointPlaceOf } from "@debateai/serve";
-import { z } from "zod";
 import type { PostgresPublicationRepository, PublicPageUpdateRead, PublicReportCopyRead, PublicResultPieceRead } from "@debateai/db";
 import { MemoryPublicationKeyStore, PublicationCipher, loadKek } from "../../packages/crypto/src/index.js";
 import { createPublicationContentCheck, PublicationJudgeFailure } from "../../apps/api/src/publication-check/check.js";
@@ -361,7 +360,7 @@ describe("a public copy leaves out what is the owner's own, and shows what each 
   /** The page's first copy with its story, whose lines are the paths a page shows (`publicPathIndexOf`). */
   const withStory = async (): Promise<PublicDebate> => PublicDebateSchema.parse({ ...await firstCopy(), story_short: { headline: "H", summary: "S", confidence: "C", change: { text: "X", node_refs: [] }, reviewer_note: null,
     paths: ["b1", "b2"].map((position_ref) => ({ position_ref, fate: "HELD_UP", line: `Path ${position_ref} holds.`, node_refs: [] })) } });
-  const placesOf = (page: PublicDebate) => (page.end_game as EndGame).open.map((item) => [item.dig_place, item.dig_lands_on]);
+  const placesOf = (page: PublicDebate) => (page.end_game as PageEndGame).open.map((item) => [item.dig_place, item.dig_lands_on]);
   const PLAIN = { ...GAME, unchecked: true as const, shortened: true as const };
   const ITEMS: readonly SettledItem[] = [{ text: "Butter: 180 g", open: true, other: "200 g" }, { text: "Strong flour: 250 g", open: false, other: null }];
   const SETTLES: PathSettles = { items: [{ item: "Butter: 190 g", rests_on: ["n1"], disputed: true, other: null }], not_taken: [{ point: "n2", what: "PRIVATE-REFUSAL", why: "PRIVATE-WHY", path_id: null }], nothing_settled: null };
@@ -511,7 +510,7 @@ describe("a public copy leaves out what is the owner's own, and shows what each 
     for (const query of ["", "?reads_cards=1"]) expect((await read(query)).end_game, query).toEqual(before.end_game);
     for (const query of ["?reads_points=1", "?reads_cards=1&reads_points=1"]) expect((await read(query)).end_game, query).toEqual(debate.end_game);
     // The strict shape a page of the release before has: an open item without the two members.
-    const older = EndGameSchema.extend({ open: z.array(EndGameSchema.shape.open.element.omit({ dig_place: true, dig_lands_on: true }).strict()) }).strict();
+    const older = EndGameSchema;
     expect(older.safeParse((await read("?reads_cards=1")).end_game).success).toBe(true);
     expect(older.safeParse((await read("?reads_cards=1&reads_points=1")).end_game).success).toBe(false);
     await api.close();
@@ -1325,7 +1324,7 @@ describe("the public read merges the pieces in, and serves the page without them
 
   it("a reader's page and a dig's read of it give each open point its place, and so does a person's private copy, by its own version (Task 31g); what a dig starts from holds none", async () => {
     const application = await readHarness(rows(ALL));
-    const places = (page: PublicDebate | null | undefined) => (page!.end_game as EndGame).open.map((item) => item.dig_place);
+    const places = (page: PublicDebate | null | undefined) => (page!.end_game as PageEndGame).open.map((item) => item.dig_place);
     const expected = ["eg:first:0", "eg:first:1", "eg:first:2", undefined];
     expect(places(await application.readPublicDebate(PUBLICATION))).toEqual(expected);
     const forDig = await application.readPublicPageForDig(PUBLICATION);

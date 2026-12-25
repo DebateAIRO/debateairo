@@ -10,7 +10,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PublicDebateSchema, PublicMaterialSchema, endGamePlainTexts, publicAddedPathRefOf, publicAdvicePieceOf, type AskRequest, type EndGame, type PublicDebate } from "@debateai/contract";
+import { PublicDebateSchema, PublicMaterialSchema, endGamePlainTexts, publicAddedPathRefOf, publicAdvicePieceOf, type AskRequest, type EndGame, type PageEndGame, type PublicDebate } from "@debateai/contract";
 import { ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek } from "../../packages/crypto/src/index.js";
 import {
   PostgresDigModelRepository, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository,
@@ -391,7 +391,7 @@ describe("an open point of the copy's own answer (Task 31g)", () => {
     expect(before).toContain("A later answer of the page.");
     expect(before).not.toContain("dig_place");
     const shown = (await copyRead(http, bo, debate)).json() as { debate: PublicDebate };
-    expect((shown.debate.end_game as EndGame).open.map((item) => [item.text, item.dig_place, item.dig_lands_on])).toEqual([[NO_PATH, "eg:first:0", POINT_REF], [ON_PATH, "eg:first:1", "b1"]]);
+    expect((shown.debate.end_game as PageEndGame).open.map((item) => [item.text, item.dig_place, item.dig_lands_on])).toEqual([[NO_PATH, "eg:first:0", POINT_REF], [ON_PATH, "eg:first:1", "b1"]]);
     expect((await copyRead(http, bo, debate, "")).body).not.toMatch(/dig_place|dig_lands_on/u);
     // Each of its points, by the copy's list alone; and the first once more, as a card sent again is taken too.
     for (const [place, ref] of [["eg:first:0", POINT_REF], ["eg:first:1", "b1"], ["eg:first:0", POINT_REF]] as const) {

@@ -38,7 +38,7 @@ import { END_GAME_WRITING_SEALED_CONTRACTS, LEFTOVER_SEALED_CONTRACTS, PATH_OUTC
 import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
 import { briefLineHash, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, startTryRefOfId, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.js";
-import { publicEndGame } from "../support/public-end-game-fixture.js";
+import { pageEndGame, publicEndGame } from "../support/public-end-game-fixture.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
 import { READS_REF, READS_UPDATE_REF, publicReadsDebate } from "../support/publicPageReadsFixture.js";
@@ -629,7 +629,7 @@ describe("the material: the dug point and only what stands beside it", () => {
     const added = `added:op:${"0".repeat(32)}`;
     const open = [["Nobody checked the salt.", "b1"], ["Two paths disagree on the rise.", added], ["The yolks are still argued.", "b1"], ["Nobody weighed the honey.", added]] as const;
     const at = new Date("2026-12-02T10:00:00.000Z");
-    const end_game = publicEndGame({ open: [...open.map(([text, lands], index) => ({ text, mark: "NOT_CHECKED" as const, would_change: null, dig_place: `eg:first:${String(index)}`, dig_lands_on: lands })),
+    const end_game = pageEndGame({ open: [...open.map(([text, lands], index) => ({ text, mark: "NOT_CHECKED" as const, would_change: null, dig_place: `eg:first:${String(index)}`, dig_lands_on: lands })),
       { text: "Candied peel goes in last.", mark: "SETTLED_LEFT_OUT", would_change: null }] });
     const source = briefSourceOfPublic({ ...named, end_game } as PublicDebate, null, at)!;
     const onPath = digBriefMaterialOf(source, "eg:first:0", "English")!;

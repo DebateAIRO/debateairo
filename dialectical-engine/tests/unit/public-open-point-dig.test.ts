@@ -21,7 +21,7 @@ import { digBriefLineHashes, digBriefSlotsOf, newStartStepKey } from "../../apps
 import { branchFixture, branchesFixture } from "../support/branchesFixture.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 import { pageForDigOver } from "../support/page-for-dig.js";
-import { endGameAnswer, publicEndGame } from "../support/public-end-game-fixture.js";
+import { endGameAnswer, pageEndGame, publicEndGame } from "../support/public-end-game-fixture.js";
 
 const IDENTITY = testHttpIdentity("public-open-point");
 const OWNER = IDENTITY.authenticated.ownerRef;
@@ -325,7 +325,7 @@ describe("Start takes the side the server finds, and refuses any other before a 
 const POINT = publicOpenPointPlaceOf(SHOWN_CONFLICT);
 const POINT_REF = `added:${POINT}`;
 /** The page as a reader opens it (Task 31f): each point says where a dig starts in the page's OWN list, and the path it lands on. */
-const PLACED = publicEndGame({ open: PUBLIC.open.map((item, index) => (item.mark === "SETTLED_LEFT_OUT" ? item
+const PLACED = pageEndGame({ open: PUBLIC.open.map((item, index) => (item.mark === "SETTLED_LEFT_OUT" ? item
   : { ...item, dig_place: `eg:first:${String(index)}`, dig_lands_on: item.text === SHOWN_CONFLICT ? POINT_REF : "b1" })) });
 const onPage = (text: string): string => PLACED.open.find((item) => item.text === text)!.dig_place!;
 /** The page once a dig on that point has added its path. */
@@ -549,7 +549,7 @@ describe("an open point of a person's own private copy (Task 31g)", () => {
   const VERSION = "77777777-7777-4777-8777-777777777777";
   const [ON_COPY, ON_COPY_CONFLICT] = ["On my copy: whether malt keeps it soft.", "On my copy: two digs disagree on the honey."] as const;
   /** The copy's own answer, a version of its own, as its page reads it: a point of a path, one of none, one settled. */
-  const MINE = publicEndGame({ open: [{ text: ON_COPY_CONFLICT, mark: "STILL_OPEN", would_change: null, dig_place: `eg:${VERSION}:0`, dig_lands_on: publicAddedPathRefOf(publicOpenPointPlaceOf(ON_COPY_CONFLICT)) as `added:${string}` },
+  const MINE = pageEndGame({ open: [{ text: ON_COPY_CONFLICT, mark: "STILL_OPEN", would_change: null, dig_place: `eg:${VERSION}:0`, dig_lands_on: publicAddedPathRefOf(publicOpenPointPlaceOf(ON_COPY_CONFLICT)) as `added:${string}` },
     { text: ON_COPY, mark: "NOT_CHECKED", would_change: null, dig_place: `eg:${VERSION}:1`, dig_lands_on: "b1" }, { text: SETTLED, mark: "SETTLED_LEFT_OUT", would_change: null }] });
   const mine = (index: number, version = VERSION) => `eg:${version}:${String(index)}`;
   const person = (setup: Setup = {}) => apiOver({ own: null, page: pageWith(PLACED), copy: { endGame: MINE }, ...setup });
@@ -591,7 +591,7 @@ describe("an open point of a person's own private copy (Task 31g)", () => {
   });
 
   it("the version in the place says whose list it counts: the public page's own version counts the page's, and that point must stand on the copy too", async () => {
-    const both = publicEndGame({ open: [...MINE.open.slice(0, 2), { text: SHOWN, mark: "STILL_OPEN", would_change: null, dig_place: mine(2), dig_lands_on: "b1" }] });
+    const both = pageEndGame({ open: [...MINE.open.slice(0, 2), { text: SHOWN, mark: "STILL_OPEN", would_change: null, dig_place: mine(2), dig_lands_on: "b1" }] });
     const h = person({ copy: { endGame: both } });
     const [asked, briefed] = await kept(h, onPage(SHOWN));
     expect([asked.statusCode, briefed.statusCode], `${asked.body} ${briefed.body}`).toEqual([202, 200]);

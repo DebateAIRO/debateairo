@@ -8,7 +8,7 @@ import type { PublicCardTaken } from "@debateai/db";
 import { publicOpenPointPlaceOf } from "@debateai/serve";
 import type { OpenPoint } from "../../apps/api/src/dig-admission.js";
 import { admitPublicDig, publicMaterialOf, publicOpenPointAt } from "../../apps/api/src/public-tree.js";
-import { publicEndGame } from "../support/public-end-game-fixture.js";
+import { pageEndGame, publicEndGame } from "../support/public-end-game-fixture.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
 const seeded = PublicDebateSchema.parse(seedPublicDebates()[0]);
@@ -255,7 +255,7 @@ describe("anybody's dig on an open point of the page itself, by its place in the
   const item = (text: string, more: object = {}) => ({ text, mark: "STILL_OPEN" as const, would_change: null, ...more });
   /** The page as its read gives it to a reader. The fixture's paths have no `b<n>` names, so its first one is named so here. */
   const named = { ...PAGE, story_short: { ...PAGE.story_short!, paths: PAGE.story_short!.paths.map((one, at) => (at === 0 ? { ...one, position_ref: "b1" } : one)) } } as PublicDebate;
-  const page = (version = "first") => ({ ...named, end_game: publicEndGame({ open: [item(ON_PATH, { dig_place: `eg:${version}:0`, dig_lands_on: "b1" }),
+  const page = (version = "first") => ({ ...named, end_game: pageEndGame({ open: [item(ON_PATH, { dig_place: `eg:${version}:0`, dig_lands_on: "b1" }),
     item(CONFLICT, { dig_place: `eg:${version}:1`, dig_lands_on: `added:${CONFLICT_PLACE}` }), { ...item(SETTLED), mark: "SETTLED_LEFT_OUT" }, item(ELSEWHERE),
     item(TOO_LONG, { dig_place: `eg:${version}:4`, dig_lands_on: "b1" })] }) }) as PublicDebate;
   const admit = (parent: PublicDigParent, on: PublicDebate = page(), input: Parameters<typeof portsOf>[1] = {}, free = true) => {
