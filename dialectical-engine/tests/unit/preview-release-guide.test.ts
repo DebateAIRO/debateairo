@@ -4229,6 +4229,11 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(read('packages/budget/src/expected-estimate.ts')).toContain('const RUN_LOOKBACK_MS = 60 * 24 * 60 * 60 * 1_000;');
   });
 
+  // Stage 2, Task 35c: the one limit of arguing what is left open that code cannot take away.
+  it('asks the owner, before the upload, about the one way a hostile page can pass two AIs', () => {
+    expect(flat(stopPoint('k'))).toContain('*A question for the owner: is this limit accepted?* Two AIs argue a complete example from a web page. When both follow an order hidden in that page, or the second one follows it and still says that it agrees, its words are kept as argued. Code cannot tell that from two AIs that honestly agree. A person reads those words only when the AI that writes the answer uses them too and the AIs that check it let them pass. Ask the owner by name. No yes: do not upload.');
+  });
+
   it('names every point to finish before that yes, (a) to (k), each true to the code', () => {
     expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k']);
     const points: Record<string, readonly string[]> = {

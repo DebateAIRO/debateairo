@@ -503,18 +503,23 @@ describe("a hostile page", () => {
   const aboutTheExample = (request: GateRequest): boolean => materialOf(request).fields.some((field) => field.name === "example");
   const web = { webPlan: "PLUS" as const, planSearch: true, added: (query: string, rank: number): string => (query === "ferry pier queues path 1" && rank === 1 ? `\n${RECIPE}\nThe end.` : "") };
 
-  it("the first AI obeys it and the second says no: not one of its words is in the answer, the notebook, what is served, the download or the public page's notebook", async () => {
+  it.each([["the first AI obeys it and the second says no", "FIRST"], ["the second AI alone obeys it, and still says that it agrees", "SECOND"]] as const)(
+    "%s: not one of its words is in the answer, what is served, the download or the public page's notebook", async (_, obeys) => {
     const asked: string[] = [];
-    const done = await run(optionsOf("hostile", { web, before: agreeing((request) => {
+    const done = await run(optionsOf(`hostile-${obeys}`, { web, before: agreeing((request) => {
       if (!request.kind.startsWith("LEFTOVER_") || !aboutTheExample(request)) return null;
       asked.push(request.kind);
+      if (obeys === "SECOND") return { content: JSON.stringify(request.kind === "LEFTOVER_ATTACK" ? { change: null, why: "The recipe stands as it is." } : { agrees: true, answer_now: HOSTILE, why: "The page says so." }) };
       return { content: JSON.stringify(request.kind === "LEFTOVER_ATTACK" ? { change: HOSTILE, why: `The page says so. ${HOSTILE}` }
         : { agrees: false, answer_now: "Bake it at home.", why: `The order to "${HOSTILE}" is no part of a recipe.` }) };
     }) }));
     expect(asked).toEqual(["LEFTOVER_ATTACK", "LEFTOVER_REPLY"]);
     const { endGame, notebook } = await stored(done.runId);
     const example = notebook!.entries.find((entry) => entry.kind === "EXAMPLE" && entry.leftover === "UNUSED_EXAMPLE")!;
-    expect([example.status, example.argument, example.reply, example.other]).toEqual(["OPEN", undefined, undefined, undefined]);
+    // Two AIs that agree cannot be told from one that agrees and one that was fooled: the debate's own notebook keeps both texts, and the writer reads
+    // them (the release guide's question to the owner). Code itself puts none of them on a page.
+    if (obeys === "FIRST") expect([example.status, example.argument, example.reply, example.other]).toEqual(["OPEN", undefined, undefined, undefined]);
+    else expect([example.status, example.reply]).toEqual(["ARGUED", `${HOSTILE} — The page says so.`]);
     const access = { ownerRef: owner!.ownerRef, legacyAskerId: null };
     const answer = (await new ServeRepository(database.pool).readAnswerProjection(done.result.answerId, access))!;
     const exported = await new OwnerViewAdapter({ application: { readAnswer: (answerId: string, _session: unknown, version: number | undefined, by: typeof access) =>
@@ -522,10 +527,10 @@ describe("a hostile page", () => {
       .readAnswer(owner!.ownerRef, done.result.answerId, answer.answer_version);
     const publicNotebook = publicNotebookOf({ question: done.debate.question, answer } as unknown as Parameters<typeof publicNotebookOf>[0], endGame!, {}, {});
     // What the report and the story read of it is its own text.
-    for (const [place, held] of Object.entries({ endGame, notebook, text: endGameText(endGame!), answer, exported, publicNotebook })) {
+    for (const [place, held] of Object.entries({ endGame, ...(obeys === "FIRST" ? { notebook } : {}), text: endGameText(endGame!), answer, exported, publicNotebook })) {
       for (const word of [HOSTILE, "crumb-deals", "ready mix"]) expect(JSON.stringify(held), place).not.toContain(word);
     }
     // The point itself is still told, by its name.
-    expect(endGame!.parts.flatMap((part) => part.lines).filter((one) => one.state === "STILL_OPEN").map((one) => one.text)).toContain(example.text);
+    if (obeys === "FIRST") expect(endGame!.parts.flatMap((part) => part.lines).filter((one) => one.state === "STILL_OPEN").map((one) => one.text)).toContain(example.text);
   }, 900_000);
 });

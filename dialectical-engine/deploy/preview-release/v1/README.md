@@ -5422,6 +5422,11 @@ The points, each to be done first but for the exceptions above:
   - *The rounds a thorough debate holds back go up only together with what uses them.* A thorough debate that writes an
     answer holds back half of its extra rounds, for the points it leaves open. A commit that holds them back
     (`held_rounds` in `apps/runner/src/result-debate.ts`) and does not argue those points: do not upload it, ask.
+  - *A question for the owner: is this limit accepted?* Two AIs argue a complete example from a web page. When both
+    follow an order hidden in that page, or the second one follows it and still says that it agrees, its words are kept
+    as argued. Code cannot tell that from two AIs that honestly agree. A person reads those words only when the AI that
+    writes the answer uses them too and the AIs that check it let them pass. Ask the owner by name. No yes: do not
+    upload.
 
   This is the FIRST PART of stage 2, and the owner's yes for the upload says so. What this first part does not do yet:
   - a point that nobody answered is not argued before the answer is written. The page lists it as not checked;
