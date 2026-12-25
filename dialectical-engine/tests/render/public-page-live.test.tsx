@@ -936,10 +936,11 @@ describe("focus, as a debate goes and comes back", () => {
 
 describe("a page opened while its debate is under review", () => {
   const drawing = { public_ref: PUBLIC_REF };
-  async function mountNote(of = { ...drawing }): Promise<void> {
+  const NOT_PUBLIC = V4["v4.public.refusal.notPublic"]!;
+  async function mountNote(of = { ...drawing }, notPublicLine = NOT_PUBLIC): Promise<void> {
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
-    await act(async () => root!.render(<UnderReviewNote drawing={of} v4Catalog={V4} signedIn={false} />));
+    await act(async () => root!.render(<UnderReviewNote drawing={of} v4Catalog={V4} signedIn={false} notPublicLine={notPublicLine} />));
     await pass(SETTLE_MS);
     await flush();
   }
@@ -976,6 +977,15 @@ describe("a page opened while its debate is under review", () => {
     expect(lane.refresh).not.toHaveBeenCalled();
   });
 
+  it("on the report's page it says that the report can't be read, not that the debate can't be dug", async () => {
+    const line = V4["v4.publicReport.notPublic"]!;
+    await mountNote(undefined, line);
+    expect(host.querySelector("[role=status]")!.textContent).toBe(V4["v4.public.underReview"]);
+    lane.readPublicDebate.mockImplementation(async () => { throw gone(404, "DEBATE_NOT_FOUND"); });
+    await pass(LOOK_EVERY_MS + TELL_GAP_MS);
+    expect(host.querySelector("[role=status]")!.textContent).toBe(line);
+  });
+
   it("a server out of reach says nothing of the debate: the note stays, and it is asked again", async () => {
     await mountNote();
     lane.readPublicDebate.mockImplementation(async () => { throw new ContractHttpError("SERVER_FAILURE", 503, "x"); });
@@ -996,7 +1006,7 @@ describe("a page opened while its debate is under review", () => {
     lane.readPublicDebate.mockReset().mockImplementation(async () => page());
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
-    await act(async () => root!.render(<UnderReviewNote drawing={kept} v4Catalog={V4} signedIn={false} />));
+    await act(async () => root!.render(<UnderReviewNote drawing={kept} v4Catalog={V4} signedIn={false} notPublicLine={NOT_PUBLIC} />));
     await flush();
     expect(lane.readPublicDebate).toHaveBeenCalledOnce();
     expect(lane.refresh).toHaveBeenCalledOnce();
