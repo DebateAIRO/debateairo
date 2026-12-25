@@ -5409,12 +5409,17 @@ The points, each to be done first but for the exceptions above:
   - *The release that serves before it is a stage 1 that holds both repairs of point (i):* an answer recorded before
     never stands for other points, and what is asked anew is charged once. It is the release that a way back goes to.
   - *The estimate of the daily pots and the settings check count the reading of complete examples.* Built for every new
-    debate and every new dig. When a debate asks for a thing, the AIs also read complete examples of it on web pages, and
-    that costs money. Both count it for a new debate that asks for a thing, and for a new dig into a debate that has such
-    an answer. Left as it is: while a dig runs or waits, what the site holds for it leaves this reading out, so another
-    debate may start on a pot that is short by that much. For one such dig that is 3.80 cents for one path at standard
-    scrutiny, and at most 64.66 cents, for seven paths at exhaustive scrutiny, when the AIs are GLM, DeepSeek, MiMo and
-    Haiku; with GPT-6 Luna beside them it is 4.70 and 79.91 cents. Nobody's quota is wrong by it.
+    debate and every new dig, for a dig that waits in line, and for what the site holds while a dig runs. When a debate
+    asks for a thing, the AIs also read complete examples of it on web pages, and that costs money. Both count it for a
+    new debate that asks for a thing, and for a new dig into a debate that has such an answer. For one such dig it is
+    3.80 cents for one path in a thorough dig at standard scrutiny. At today's widths it is at most 64.66 cents, for
+    seven paths at exhaustive scrutiny. That is when the AIs are GLM, DeepSeek, MiMo and Haiku; with GPT-6 Luna beside
+    them it is 4.70 and 79.91 cents. Nobody's quota is wrong by it. Two things are left as they are. First: once a dig
+    waits or runs, the site cannot tell whether its debate has such an answer, so it counts the reading for every dig
+    that searches the web (for a running one, only when its settings write results). For a dig into a debate without such
+    an answer that is about one percent too much, so on an almost empty day a new debate, or that dig itself while it
+    waits, may wait longer. Second: a dig started without picking anything is known by its one path. A first debate that
+    makes its own single path would be counted as such a dig. At today's widths (3, 5 and 7 paths) there is none.
   - *A person is told when a complete example was lost.* Built in part. For example, Ana asks for a bread recipe, and a
     page with a whole recipe was found but could not be kept. Her page then names that page under "Set aside, and why", as
     not read in full. It is so after a person's own private dig on their own debate too. Not built yet: nothing says so

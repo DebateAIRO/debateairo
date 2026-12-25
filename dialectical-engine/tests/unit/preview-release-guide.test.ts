@@ -4270,11 +4270,13 @@ describe('the end game in the guide: the way back, what people and the team see'
       k: ['Stage 2 of the end game goes up only when each line below is true.', 'This is the FIRST PART of stage 2', '*Its seal goes up in the same upload.*',
         'Stage 2 adds 45 instructions to it, so 214 are sealed in all.', 'The last two are for what a thorough debate leaves open.',
         'it is red when any sealed text, name or order changes. Run it on the commit that is uploaded. Red: do not upload, ask.',
-        '*The release that serves before it is a stage 1 that holds both repairs of point (i):*', '*The estimate of the daily pots and the settings check count the reading of complete examples.* Built for every new debate and every new dig.',
+        '*The release that serves before it is a stage 1 that holds both repairs of point (i):*', '*The estimate of the daily pots and the settings check count the reading of complete examples.* Built for every new debate and every new dig, for a dig that waits in line, and for what the site holds while a dig runs.',
           'Both count it for a new debate that asks for a thing, and for a new dig into a debate that has such an answer.',
-          'Left as it is: while a dig runs or waits, what the site holds for it leaves this reading out, so another debate may start on a pot that is short by that much.',
-          'For one such dig that is 3.80 cents for one path at standard scrutiny, and at most 64.66 cents, for seven paths at exhaustive scrutiny, when the AIs are GLM, DeepSeek, MiMo and Haiku; with GPT-6 Luna beside them it is 4.70 and 79.91 cents.',
-          'Nobody\'s quota is wrong by it.',
+          'For one such dig it is 3.80 cents for one path in a thorough dig at standard scrutiny. At today\'s widths it is at most 64.66 cents, for seven paths at exhaustive scrutiny.',
+          'That is when the AIs are GLM, DeepSeek, MiMo and Haiku; with GPT-6 Luna beside them it is 4.70 and 79.91 cents.', 'Nobody\'s quota is wrong by it. Two things are left as they are.',
+          'First: once a dig waits or runs, the site cannot tell whether its debate has such an answer, so it counts the reading for every dig that searches the web (for a running one, only when its settings write results).',
+          'For a dig into a debate without such an answer that is about one percent too much, so on an almost empty day a new debate, or that dig itself while it waits, may wait longer.',
+          'Second: a dig started without picking anything is known by its one path. A first debate that makes its own single path would be counted as such a dig. At today\'s widths (3, 5 and 7 paths) there is none.',
         '*A person is told when a complete example was lost.* Built in part.', 'under "Set aside, and why", as not read in full', 'It is so after a person\'s own private dig on their own debate too.',
           'Not built yet: nothing says so when the same page still has another example that was kept, or when the example was lost in a dig on a public page, in a dig on a private copy of another person\'s debate, or in a private dig on a path whose newest words a dig on the public page wrote.', '*The button "Dig into this" beside an open point waits for the rule that every dig on a public debate is checked.*']
     };
@@ -4356,10 +4358,12 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(ENGINE_SEALED_CONTRACT_IDS.slice(-2), 'the leftovers are not sealed any more: correct point (k)').toEqual(LEFTOVER_SEALED_CONTRACTS.map(contract => contract.contractId));
     for (const file of ['apps/api/src/preview-budget-estimate.ts', 'apps/api/src/settings-check.ts']) expect(read(file), `${file} does not count the examples any more: correct point (k)`).toMatch(/digReadsOwnExamples: true/u);
     expect(read('apps/api/src/index.ts'), 'a new dig is admitted without its examples: correct point (k)').toContain('digReadsOwnExamples: true');
-    expect(read('apps/api/src/waiting-for-ais.ts'), 'a dig that waits says it reads the examples now: correct point (k)').not.toContain('digReadsOwnExamples');
-    // The cents are worked out there, from the reviewed prices, and so is the hold of a running dig without the reading.
+    expect(read('apps/api/src/waiting-for-ais.ts'), 'a dig that waits is looked at without its examples: correct point (k)').toContain('previewDigMayReadOwnExamples(receipt) ? { digReadsOwnExamples: true as const }');
+    expect(read('apps/api/src/preview-budget-estimate.ts'), 'a running dig is held without its examples: correct point (k)').toContain('settings.writesEndGames !== false && previewDigMayReadOwnExamples(run.basis)');
+    // The cents are worked out there, from the reviewed prices, and so are the hold of a running dig with the reading and the two things left.
     const pots = read('tests/unit/own-examples-daily-pots.test.ts');
-    for (const line of ['toEqual(["3.80", "64.66"])', 'toEqual(["4.70", "79.91"])', 'expect(readingOf(basis, { hold: true })).toEqual({ anthropic: 0n, deepinfra: 0n });']) expect(pots, 'correct point (k)').toContain(line);
+    for (const line of ['toEqual(["3.80", "64.66"])', 'toEqual(["4.70", "79.91"])', 'expect(readingOf(basis, { hold: true })).toEqual(readingOf(basis, { digReadsOwnExamples: true }));',
+      'it("THE FIRST EDGE, known and kept: ', 'it("THE FIRST EDGE in line: ', 'it("THE SECOND EDGE, known and kept: ']) expect(pots, 'correct point (k)').toContain(line);
     expect(read('apps/runner/src/public-contribution.ts'), 'every public dig is checked now: correct point (k)').toContain('if (!rewriteInItems && nothingNewCameIn(');
     for (const sentence of ['What a thorough debate leaves open is argued before the answer is written: what two paths settled differently, what is missing, a fix with an amount that a path did not take, a complete example that nobody used, and an objection that belongs to another path. One AI proposes and one of another company answers it; in a debate on one company\'s AIs, another of its models does.', 'What this first part does not do yet:',
       'not everything is argued. The rounds held back leave a number of places, and fewer when the debate is very long. What finds no place, or whose two AIs could not be asked, is listed as not checked;', 'nothing left open is argued in a quick look, on the Free plan, when only one AI is left, or after a dig;', 'an objection that nobody answered and that names no new amount is not argued. The page lists it as not checked;',
