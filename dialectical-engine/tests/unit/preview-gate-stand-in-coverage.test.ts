@@ -123,10 +123,12 @@ const REWRITE_INDEX = Object.freeze({ pointRefs: new Set(["P1", "P2"]), digPathR
 /** The end game, stage 2: the same path with an item it had settled, and a dig whose P2 stands on its path against it. */
 const ITEMS_REWRITE_MATERIAL = [field("question", "Q"), field("path", { line: "L", items: [{ item: "Salt: 8 g", disputed: true, other: "9 g" }], points: [{ ref: "P1", text: "A point." }] }),
   field("picks", [{ text: "T", marked: "AI_SUGGESTION" }]), field("dig_paths", [{ ref: "D1", points: [{ ref: "P2", on: "D1", side: "against", text: "A point against." }] }])];
-/** Read by the reader of a rewrite in items: the item given again, and the one objection to the dig's path named. */
-const itemsRewriteIssues = (version: "v3" | "v4") => (content: string): readonly string[] => {
+const sameText = (one: string, other: string): boolean => one === other;
+/** Read by the reader of a rewrite in items: the item given again, and the one objection to the dig's path named; `mayGo`: in the words that let an item go. */
+const itemsRewriteIssues = (version: "v3" | "v4", mayGo = false) => (content: string): readonly string[] => {
   const index = { ...REWRITE_INDEX, version,
-    settles: { refs: new Map([["P1", "n1"], ["P2", "n2"]]), notTaken: new Set(["P2"]), otherPaths: new Set<string>() } };
+    settles: { refs: new Map([["P1", "n1"], ["P2", "n2"]]), notTaken: new Set(["P2"]), otherPaths: new Set<string>(),
+      ...(mayGo ? { mayGo: { earlier: ["Salt: 8 g"], sameWords: sameText, sameItem: sameText } } : {}) } };
   const issues = issuesOf(classifyPathRewriteContent(content, index));
   if (issues.length > 0) return issues;
   const draft = parsePathRewriteDraft(content, index);
@@ -251,6 +253,10 @@ const ROWS: readonly Row[] = [
   { kind: "PATH_REWRITE_CHECKER", id: "path-rewrite.checker.end-game.v1", material: [], accept: (content) => issuesOf(classifyPathRewriteCheckerContent(content, undefined, undefined, "v4", true)) },
   { kind: "PATH_REWRITE_WRITER", id: "path-rewrite.climb-writer.end-game.v1", material: ITEMS_REWRITE_MATERIAL, accept: itemsRewriteIssues("v3") },
   { kind: "PATH_REWRITE_CHECKER", id: "path-rewrite.climb-checker.end-game.v1", material: [], accept: (content) => issuesOf(classifyPathRewriteCheckerContent(content, undefined, undefined, "v3", true)) },
+  { kind: "PATH_REWRITE_WRITER", id: "path-rewrite.writer.end-game.v2", material: ITEMS_REWRITE_MATERIAL, accept: itemsRewriteIssues("v4", true) },
+  { kind: "PATH_REWRITE_CHECKER", id: "path-rewrite.checker.end-game.v2", material: [], accept: (content) => issuesOf(classifyPathRewriteCheckerContent(content, undefined, undefined, "v4", true)) },
+  { kind: "PATH_REWRITE_WRITER", id: "path-rewrite.climb-writer.end-game.v2", material: ITEMS_REWRITE_MATERIAL, accept: itemsRewriteIssues("v3", true) },
+  { kind: "PATH_REWRITE_CHECKER", id: "path-rewrite.climb-checker.end-game.v2", material: [], accept: (content) => issuesOf(classifyPathRewriteCheckerContent(content, undefined, undefined, "v3", true)) },
   { kind: "REPORT_ANSWER", id: "report.answer.v4", material: [], accept: (content) => issuesOf(classifyReportAnswerContent(content, REPORT_INDEX)) },
   { kind: "REPORT_ANSWER", id: "report.answer.later.v4", material: [], accept: (content) => issuesOf(classifyReportAnswerContent(content, REPORT_INDEX)) },
   { kind: "REPORT_ANSWER", id: "answer-update.later.follow-ups.v1", material: [],

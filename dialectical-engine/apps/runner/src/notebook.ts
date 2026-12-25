@@ -2,7 +2,7 @@ import {
   END_GAME_LIMITS, EndGameSourceSchema, NOTEBOOK_LEFTOVER_ORDER, type Notebook, type NotebookEntry, type PathGapRound, type PathSettles
 } from "@debateai/contract";
 import type { LeftoverArgued } from "@debateai/story";
-import { isRefusedExample, itemNumbersOf, nameForm, namedItemsOf } from "./end-game-checks.js";
+import { isRefusedExample, itemNumbersOf, nameForm, namedItemsOf, namesItem } from "./end-game-checks.js";
 import type { PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathsDossierPath } from "./paths-main-answer.js";
 import { amountRunsOf } from "./result-amounts.js";
@@ -68,15 +68,19 @@ const saysNothingSettled = (entry: NotebookEntry): boolean => entry.kind === "GA
 
 const sameId = (one: string, other: string): boolean => one.toLowerCase() === other.toLowerCase();
 
-/** What a path says of itself, item by item, as its objections are read; `settles` null: it does not say it so. */
-type PathSays = Readonly<{ pathId: string; settles: PathSettles | null }>;
+type Refusal = PathSettles["not_taken"][number];
+/**
+ * What a path says of itself, item by item, as its objections are read; `settles` null: it does not say it so. `went`: of what it did not take, the
+ * reasons an item it held before a dig went (`refusedItemsOf`): the point each names was taken, not refused.
+ */
+type PathSays = Readonly<{ pathId: string; settles: PathSettles | null; went?: readonly Refusal[] }>;
 /**
  * The path's own reasons for not taking a point, with the point in a few words, and the other path of the debate it belongs to, when it named
  * one; null when it gave no reason.
  */
 function refusalOf(path: PathSays, pointId: string, pathIds: ReadonlySet<string>)
   : Readonly<{ said: Pick<NewEntry, "reason" | "what">; belongsTo: NewEntry["belongs_to"] }> | null {
-  const refusals = (path.settles?.not_taken ?? []).filter((one) => sameId(one.point, pointId));
+  const refusals = (path.settles?.not_taken ?? []).filter((one) => sameId(one.point, pointId) && path.went?.includes(one) !== true);
   if (refusals.length === 0) return null;
   return { said: { what: refusals[0]!.what, reason: refusals.map((one) => one.why).join(" ").slice(0, END_GAME_LIMITS.entryTextMaxChars) },
     belongsTo: refusals.find((one) => one.path_id !== null && one.path_id !== path.pathId && pathIds.has(one.path_id))?.path_id ?? undefined };
@@ -88,7 +92,9 @@ function refusalOf(path: PathSays, pointId: string, pathIds: ReadonlySet<string>
  */
 function objectionEndOf(attack: PathRewritePoint, standingOnIt: readonly PathRewritePoint[], path: PathSays, held: ReadonlySet<string>, pathIds: ReadonlySet<string>)
   : Pick<NewEntry, "attack" | "status"> & Partial<NewEntry> {
-  if (path.settles?.items.some((item) => item.rests_on.some((id) => sameId(id, attack.id))) === true) return attack.disputed ? attackEndOf(attack, []) : { attack: null, status: "ARGUED" };
+  const taken = path.settles?.items.some((item) => item.rests_on.some((id) => sameId(id, attack.id))) === true
+    || path.went?.some((one) => sameId(one.point, attack.id)) === true;
+  if (taken) return attack.disputed ? attackEndOf(attack, []) : { attack: null, status: "ARGUED" };
   const end = attackEndOf(attack, standingOnIt.filter((point) => point.side === "against"));
   const refusal = refusalOf(path, attack.id, pathIds);
   if (refusal?.belongsTo !== undefined) return { attack: end.attack, status: "NOT_ARGUED", ...refusal.said, leftover: "MISPLACED", belongs_to: refusal.belongsTo };
@@ -106,6 +112,13 @@ function objectionEntriesOf(from: PathOf, path: PathSays, points: readonly PathR
       ...objectionEndOf(attack, standingOnIt, path, held, pathIds) })];
   });
 }
+
+/** Of what a path did not take after a dig, the reasons an item it settled `before` went: the refusals that name one, which stands no more. */
+const refusedItemsOf = (settles: PathSettles, before: readonly string[]): readonly Refusal[] => settles.not_taken.filter(({ what }) =>
+  before.some((text) => namesItem(what, text)) && !settles.items.some((one) => namesItem(what, one.item)));
+/** Each such item as what it is, an item the path set aside with its reason, never as the point that shows it, which held up. */
+const wentEntriesOf = (from: PathOf, went: readonly Refusal[]): NewEntry[] => went.map(({ what, why, point }) =>
+  entryOf({ ...from, kind: "ATTACK", status: "SET_ASIDE", text: what, what, reason: why, node_ids: [point] }));
 
 /**
  * One path's entries. A path whose stored answer says nothing on what it settled (`settled` absent) has neither a settled entry nor one
@@ -451,8 +464,8 @@ export type DigForNotebook = Readonly<{
  *    more settled entry.
  *
  * With `settles` or `order` also: the entry the dig was started from goes once the dig settled something (Ruling 68); the dig's own objections come in as
- * a first debate's do (`objectionEntriesOf`), and the examples of its pages, found or lost (`exampleEntriesOf`), so a lost one whose page is now read
- * whole goes; what two paths settled differently is looked for again (`conflictsAgain`); and what the dig left open comes last, once a text.
+ * a first debate's do (`objectionEntriesOf`), with each item the path says went and why (`refusedItemsOf`), and the examples of its pages, found or
+ * lost (`exampleEntriesOf`), so a lost one whose page is now read whole goes; what two paths settled differently is looked for again (`conflictsAgain`); and what the dig left open comes last, once a text.
  */
 export function notebookAfterDig(previous: Notebook, dig: DigForNotebook): Notebook {
   const place = { path_id: dig.pathId, path: dig.path };
@@ -473,8 +486,9 @@ export function notebookAfterDig(previous: Notebook, dig: DigForNotebook): Noteb
   const answer = [...staying.filter((entry) => entry.path_id === dig.pathId), ...settledNow];
   const known = new Set(staying.filter((entry) => entry.kind === "ATTACK").flatMap((entry) => entry.node_ids.slice(0, 1)).map((id) => id.toLowerCase()));
   const pathIds = new Set([...staying, ...settledNow].flatMap((entry) => entry.path_id ?? []));
-  const objections = objectionEntriesOf(place, { pathId: dig.pathId, settles: dig.settles ?? null }, dig.objections ?? [], answer, pathIds)
-    .filter((entry) => !known.has(entry.node_ids[0]!.toLowerCase()));
+  const went = dig.settles === undefined || dig.settles === null ? [] : refusedItemsOf(dig.settles, settledTextsOn(previous, dig.pathId));
+  const objections = [...objectionEntriesOf(place, { pathId: dig.pathId, settles: dig.settles ?? null, went }, dig.objections ?? [], answer, pathIds)
+    .filter((entry) => !known.has(entry.node_ids[0]!.toLowerCase())), ...wentEntriesOf(place, went)];
 
   const conflicts = staying.filter((entry) => entry.kind === "CONFLICT");
   const order = [...new Set([...dig.order ?? [], ...previous.entries.flatMap((entry) => entry.path_id ?? [])])];

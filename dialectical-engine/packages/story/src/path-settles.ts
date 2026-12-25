@@ -15,7 +15,8 @@ import type { PromptContract } from "@debateai/providers";
 
 /** The three members as the writer gives them: flat beside its texts, points and paths by the refs and ids the material shows. */
 export type PathSettlesDraft = Readonly<{
-  items: readonly Readonly<{ item: string; rests_on: readonly string[]; disputed: boolean; other: string | null }>[];
+  /** `replaces` (row 77): the earlier item it takes the place of, in that item's words; only on a rewrite asked in those words, and never stored. */
+  items: readonly Readonly<{ item: string; rests_on: readonly string[]; disputed: boolean; other: string | null; replaces?: string | null | undefined }>[];
   not_taken: readonly Readonly<{ point: string; what: string; why: string; path: string | null }>[];
   nothing_settled: string | null;
 }>;
@@ -39,6 +40,14 @@ export const pathSettlesMembers = Object.freeze({
   }).strict()).max(L.settlesNotTakenMax),
   nothing_settled: oneLineText(L.settlesNothingMaxChars).nullable()
 });
+/**
+ * The same members of a rewrite whose AI may say why an item goes and which one it replaces (rows 75 and 77). `replaces` is read loosely, absent
+ * too: code reads it only as the words of an earlier item (`withItemsThatWent`), so nothing that stands there is a reason to ask again.
+ */
+export const pathSettlesMembersThatMayGo = Object.freeze({
+  ...pathSettlesMembers,
+  items: z.array(pathSettlesMembers.items.element.extend({ replaces: z.string().nullable().optional() }).strict()).max(L.settlesItemsMax)
+});
 
 /* ----------------------------------------------------------------- code's checks */
 
@@ -60,7 +69,16 @@ export type PathSettlesIssue = Readonly<{ code: "custom"; path: readonly (string
  * `notTaken`: the refs a refusal may name, where they are fewer (after a dig an item may rest on a point of the path or of the dig, and only
  * the dig's are asked about); absent, every ref.
  */
-export type PathSettlesIndex = Readonly<{ refs: ReadonlyMap<string, string>; notTaken?: ReadonlySet<string>; otherPaths: ReadonlySet<string> }>;
+export type PathSettlesIndex = Readonly<{ refs: ReadonlyMap<string, string>; notTaken?: ReadonlySet<string>; otherPaths: ReadonlySet<string>;
+  mayGo?: ItemsThatMayGo }>;
+/**
+ * Set for a rewrite whose AI may say why an item the path held goes, and which one a new one replaces (the owner's rows 74 to 77); absent, the
+ * rewrite is asked in the words before those, and every rule is as it was. `earlier`: the texts of the items the path held. `sameWords`: whether
+ * two texts are one, word for word; `sameItem`: that, or one name with the same amounts, as a refusal names an item. The runner's to say.
+ */
+export type ItemsThatMayGo = Readonly<{ earlier: readonly string[]; sameWords: (one: string, other: string) => boolean; sameItem: (one: string, other: string) => boolean }>;
+/** Whether a refusal is the reason an item goes, not one of an objection. */
+const namesAnItem = (mayGo: ItemsThatMayGo, what: string): boolean => mayGo.earlier.some((text) => mayGo.sameItem(what, text));
 
 /**
  * Code's checks of an accepted form, in the members' order. The two sizes come last and only for a reply right in every other way, since they
@@ -77,8 +95,11 @@ export function pathSettlesIssues(draft: PathSettlesDraft, index: PathSettlesInd
   const taken = new Set(draft.items.flatMap((one) => one.rests_on));
   const refusable: Readonly<{ has: (ref: string) => boolean }> = index.notTaken ?? index.refs;
   draft.not_taken.forEach((one, at) => {
-    if (!refusable.has(one.point)) found(PATH_SETTLES_REPLY_ISSUES.unknownRef, "not_taken", at, "point");
-    else if (taken.has(one.point)) found(PATH_SETTLES_REPLY_ISSUES.pointNamedTwice, "not_taken", at, "point");
+    // The reason an item goes: the item that takes its place may rest on the very point that shows it. One that names no point of the dig is no
+    // reason, and no slip to ask again for: the item is put back (`withItemsThatWent`).
+    const anItemGoes = index.mayGo !== undefined && namesAnItem(index.mayGo, one.what);
+    if (!anItemGoes && !refusable.has(one.point)) found(PATH_SETTLES_REPLY_ISSUES.unknownRef, "not_taken", at, "point");
+    else if (!anItemGoes && taken.has(one.point)) found(PATH_SETTLES_REPLY_ISSUES.pointNamedTwice, "not_taken", at, "point");
     if (one.path !== null && !index.otherPaths.has(one.path)) found(PATH_SETTLES_REPLY_ISSUES.unknownPath, "not_taken", at, "path");
   });
   if ((draft.items.length === 0) !== (draft.nothing_settled !== null)) found(PATH_SETTLES_REPLY_ISSUES.nothingSettledPairing, "nothing_settled");
@@ -185,6 +206,19 @@ export function withItemsOfEarlierReply<D extends PathSettlesDraft>(draft: D, be
     (at) => before.items[at]!.rests_on.filter((ref) => !refused.has(ref)));
 }
 
+/**
+ * The members once every earlier item left out is put back, where an item may go: no item both stands and is set aside. A refusal of an item goes
+ * when the item stands, or when its point is none of the dig's (`digRefs`); an objection's stays. `replaces` says an earlier item that stands no
+ * more, or null, as the form has it.
+ */
+export function withItemsThatWent<D extends PathSettlesDraft>(draft: D, mayGo: ItemsThatMayGo, digRefs: ReadonlySet<string>): D {
+  const stands = (text: string, same: ItemsThatMayGo["sameItem"]): boolean => draft.items.some((one) => same(one.item, text));
+  const isGone = (text: string): boolean => mayGo.earlier.some((one) => mayGo.sameWords(one, text)) && !stands(text, mayGo.sameWords);
+  return Object.freeze({ ...draft,
+    items: draft.items.map((one) => ({ ...one, replaces: typeof one.replaces === "string" && isGone(one.replaces) ? one.replaces : null })),
+    not_taken: draft.not_taken.filter((one) => !namesAnItem(mayGo, one.what) || (digRefs.has(one.point) && !stands(one.what, mayGo.sameItem))) });
+}
+
 /** The members as they are stored: each point by its id (`idOf`, each once in an item), and the path a refusal belongs to as `path_id`. */
 export function pathSettlesOf(draft: PathSettlesDraft, idOf: (ref: string) => string | undefined): PathSettles {
   const idsOf = (refs: readonly string[]): readonly string[] => [...new Set(refs.flatMap((ref) => idOf(ref) ?? []))];
@@ -233,6 +267,19 @@ export function objectionLeftOutProblem(refs: readonly string[]): string {
 export function rewriteObjectionLeftOutProblem(refs: readonly string[]): string {
   return "The earlier answer leaves out an objection or fix: every point in dig_paths that speaks directly against the dig path it stands on is "
     + "named either in the rests_on of an item or in not_taken, with one line saying why. Left out: " + `${refs.join(", ")}.`;
+}
+
+// OWNER WORDING — row 74, approved 24 December 2026: the same for an item the path had settled before the dig. The part between square brackets in
+// the owner's list is sent, without the brackets, since it goes only with rows 75 and 76, and so does this sentence here.
+const EARLIER_ITEMS_LEFT_OUT = [
+  "The earlier answer leaves out something the path had settled before the dig: every one of those items is given again, "
+    + "as it was or as a point in dig_paths changed it",
+  ", or is named in not_taken with one line saying why",
+  ". Left out: {items}."
+] as const;
+/** `items`: the texts left out. Each stands in quotation marks its own words cannot close, and the whole in the box of what a reply is told (`revision_problems`). */
+export function earlierItemsLeftOutProblem(items: readonly string[]): string {
+  return EARLIER_ITEMS_LEFT_OUT.join("").replace("{items}", () => items.map((item) => JSON.stringify(item)).join(", "));
 }
 
 /** `parts` with `added` put in right before (or after) the one part `marks` picks; a typed refusal when the sealed text holds none or two. */

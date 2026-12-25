@@ -62,7 +62,7 @@ export interface RecordedAttempt {
    */
   readonly contractHash?: string;
   /**
-   * A call of the answer (`ANSWER_CALL_KEYS`) and one that argues, judges or looks for gaps (`ARGUING_CALL_KEYS`): the contract its recorded
+   * A call of the answer (`ANSWER_CALL_KEYS`), of a path's rewrite, and one that argues, judges or looks for gaps (`ARGUING_CALL_KEYS`): the contract its recorded
    * prompt names (`report.answer.v6`, `end-game.repair.v1`, `judge.review.answer.v1`), what tells the calls of an end game from an ordinary
    * answer's at the same key, and the words a round was asked in. Null when the prompt was not kept or cannot be read.
    */
@@ -115,6 +115,8 @@ const ATTACK_KEYS = /^ENDGAME:ATTACK:/u;
 export const ARGUING_CALL_KEYS = /^(?:JUDGE(?::|$)|PANEL:|MAP:gap-paths:)/u;
 /** Those of them that judge: a review, and a panel's scoring, single or grouped. */
 const JUDGING_CALL_KEYS = /^(?:JUDGE:review:|PANEL:)/u;
+/** The writings and the checks of a path's rewrite, the dig's own and each level's: its writing's instruction tells the words it goes on in (./run-words.ts). */
+const REWRITE_CALL_KEYS = /^PATH_(?:REWRITE|CLIMB):(?:WRITER|CHECKER):/u;
 /** The ids of an end game's own contracts begin so; no other step's does (packages/story end-game-prompts.ts). */
 export const END_GAME_CONTRACT = /^end-game\./u;
 
@@ -1347,7 +1349,7 @@ export function notebookHashOf(messages: PromptPacket["messages"]): string | nul
 
 /** What a recorded call tells beside its reply: its instruction, and an end game's call's notebook. Nothing for a call at any other name. */
 export function recordedCallWordsOf(callSiteKey: string, promptText: string | null): Pick<RecordedAttempt, "contractId" | "notebookHash" | "ownExamples"> {
-  if (!ANSWER_CALL_KEYS.test(callSiteKey) && !ARGUING_CALL_KEYS.test(callSiteKey)) return {};
+  if (!ANSWER_CALL_KEYS.test(callSiteKey) && !ARGUING_CALL_KEYS.test(callSiteKey) && !REWRITE_CALL_KEYS.test(callSiteKey)) return {};
   const messages = recordedMessagesOf(promptText);
   const contractId = messages === null ? null : contractIdIn(messages);
   return { contractId, ...(messages !== null && contractId !== null && END_GAME_CONTRACT.test(contractId) ? { notebookHash: notebookHashOf(messages) } : {}),

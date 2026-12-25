@@ -105,6 +105,9 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   // The end game, stage 2: a path rewritten after a dig, or by the climb, in a debate that asked for a thing also says what it settles now.
   "path-rewrite.writer.end-game.v1": "PATH_REWRITE_WRITER", "path-rewrite.checker.end-game.v1": "PATH_REWRITE_CHECKER",
   "path-rewrite.climb-writer.end-game.v1": "PATH_REWRITE_WRITER", "path-rewrite.climb-checker.end-game.v1": "PATH_REWRITE_CHECKER",
+  // Their second words, in which an item may go: the kinds' defaults let none go, and name none replaced, in that form too.
+  "path-rewrite.writer.end-game.v2": "PATH_REWRITE_WRITER", "path-rewrite.checker.end-game.v2": "PATH_REWRITE_CHECKER",
+  "path-rewrite.climb-writer.end-game.v2": "PATH_REWRITE_WRITER", "path-rewrite.climb-checker.end-game.v2": "PATH_REWRITE_CHECKER",
   // The end game, stage 1: the writing's four calls, each its own kind (after a dig the writer and the repair also say what moved, which
   // the kind's default reads from the contract id); the story, the report's answers and its check keep today's forms.
   "end-game.write.v1": "END_GAME_WRITE", "end-game.write.after-dig.v1": "END_GAME_WRITE", "end-game.check.v1": "END_GAME_CHECK",
@@ -243,7 +246,7 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
         view: personWords ? { outcome: "NOT_SETTLED", scope: "PATH", reason: prose.view } : null,
         dig_paths: digPaths.map((digPath) => ({ position_ref: digPath.ref, line: prose.line, fate: "HELD_UP" })),
         ...settles,
-        ...(["path-rewrite.writer.v4", "path-rewrite.writer.v5", "path-rewrite.writer.end-game.v1"].includes(contractId) ? { settled: "", still_open: null } : {}) });
+        ...(["path-rewrite.writer.v4", "path-rewrite.writer.v5", "path-rewrite.writer.end-game.v1", "path-rewrite.writer.end-game.v2"].includes(contractId) ? { settled: "", still_open: null } : {}) });
     }
     case "PATH_REWRITE_CHECKER": return JSON.stringify(satisfied);
     // A main-answer update's own writer (answer-update v1) also says what moved; nothing settled or left open.

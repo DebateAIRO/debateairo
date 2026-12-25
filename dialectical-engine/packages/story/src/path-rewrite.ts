@@ -41,8 +41,9 @@ import { runStoryLoop, storyLoopLastRound, type StoryLoopDependencies, type Stor
 import { storyCheckerWatch } from "./path-final.js";
 import { pathSettlesOfDraft } from "./path-outcome.js";
 import {
-  PATH_SETTLES_FRESH_PROSE, PATH_SETTLES_PROSE, PATH_SETTLES_REPLY_ISSUES, earlierItemsLeftOut, objectionsLeftOut, pathSettlesIssues, pathSettlesMembers,
-  pathSettlesTexts, rewriteObjectionLeftOutProblem, withEarlierItemsPutBack, withOneSendBack, withPathSettles, withPathSettlesCheck, type EarlierItems, type PathSettlesDraft, type PathSettlesIndex, type PathSettlesIssue, type PathSettlesReplyCode
+  PATH_SETTLES_FRESH_PROSE, PATH_SETTLES_PROSE, PATH_SETTLES_REPLY_ISSUES, earlierItemsLeftOut, earlierItemsLeftOutProblem, objectionsLeftOut,
+  pathSettlesIssues, pathSettlesMembers, pathSettlesMembersThatMayGo, pathSettlesTexts, rewriteObjectionLeftOutProblem, withEarlierItemsPutBack, withItemsThatWent,
+  withOneSendBack, withPathSettles, withPathSettlesCheck, type EarlierItems, type PathSettlesDraft, type PathSettlesIndex, type PathSettlesIssue, type PathSettlesReplyCode
 } from "./path-settles.js";
 import type { StoryRoleMaker } from "./writer.js";
 
@@ -435,6 +436,11 @@ export const PATH_REWRITE_WRITER_END_GAME_CONTRACT_ID = "path-rewrite.writer.end
 export const PATH_REWRITE_CHECKER_END_GAME_CONTRACT_ID = "path-rewrite.checker.end-game.v1" as const;
 export const PATH_REWRITE_CLIMB_WRITER_END_GAME_CONTRACT_ID = "path-rewrite.climb-writer.end-game.v1" as const;
 export const PATH_REWRITE_CLIMB_CHECKER_END_GAME_CONTRACT_ID = "path-rewrite.climb-checker.end-game.v1" as const;
+/** Their second words, in which an item may go. */
+export const PATH_REWRITE_WRITER_END_GAME_V2_CONTRACT_ID = "path-rewrite.writer.end-game.v2" as const;
+export const PATH_REWRITE_CHECKER_END_GAME_V2_CONTRACT_ID = "path-rewrite.checker.end-game.v2" as const;
+export const PATH_REWRITE_CLIMB_WRITER_END_GAME_V2_CONTRACT_ID = "path-rewrite.climb-writer.end-game.v2" as const;
+export const PATH_REWRITE_CLIMB_CHECKER_END_GAME_V2_CONTRACT_ID = "path-rewrite.climb-checker.end-game.v2" as const;
 export const PATH_REWRITE_WRITER_END_GAME_PROMPT_CONTRACT = endGameWriterOf(PATH_REWRITE_WRITER_V5_PROMPT_CONTRACT, PATH_REWRITE_WRITER_END_GAME_CONTRACT_ID,
   "Then say what the dig gave back.");
 export const PATH_REWRITE_CHECKER_END_GAME_PROMPT_CONTRACT = endGameCheckerOf(PATH_REWRITE_CHECKER_V4_PROMPT_CONTRACT, PATH_REWRITE_CHECKER_END_GAME_CONTRACT_ID,
@@ -449,10 +455,54 @@ export const PATH_REWRITE_END_GAME_SEALED_CONTRACTS: readonly PromptContract[] =
   PATH_REWRITE_CLIMB_WRITER_END_GAME_PROMPT_CONTRACT, PATH_REWRITE_CLIMB_CHECKER_END_GAME_PROMPT_CONTRACT
 ]);
 
+/* ----------------------------------------------------------------- an item may go, and one may take another's place */
+
+/**
+ * THE SECOND WORDS OF A REWRITE IN ITEMS (Task 26d, the owner's rows 74 to 77): the AI may say why an item the path held goes, and which one a new
+ * one replaces; until now code took either for an item forgotten. The four contracts above under new ids, beside them: the writers with row 75 at the
+ * end of L24's paragraph and row 77's box in the form, the checkers with row 76 in the place of L24's line. All four, since a dig's own rewrite and
+ * each path above it ask a pair of their own, and a checker without row 76 reports the very item row 75 lets go. A rewrite begun in the
+ * first words goes on in them (apps/runner/src/run-words.ts), so the four above stay sealed as they are.
+ */
+// OWNER WORDING — row 75, approved 24 December 2026: for the writer, added to L24.
+export const PATH_REWRITE_ITEM_GOES_SENTENCE = "Where a point in dig_paths that held up shows that an item no longer belongs in "
+  + "the path, leave that item out of items and name it in not_taken: what is the item as it was, why is one plain sentence, and "
+  + "point is the point that shows it.";
+// OWNER WORDING — row 77, approved 24 December 2026: for the writer's form, the box `replaces`.
+export const PATH_REWRITE_REPLACES_SENTENCE = "When an item takes the place of an earlier one, replaces is the earlier item's "
+  + "text, copied word for word; otherwise replaces is null.";
+// OWNER WORDING — row 76, approved 24 December 2026: for the checker, in the place of L24's line.
+export const PATH_REWRITE_MAY_GO_CHECK_LINE = "- when path holds items, every one of them is given again in items, changed "
+  + "only where a point in dig_paths that held up changes it or a point in dig_paths leaves it disputed, or is named in not_taken "
+  + "with a point in dig_paths that held up and shows that it no longer belongs;";
+
+function mayGoWriterOf(first: PromptContract, id: string): PromptContract {
+  return Object.freeze({
+    contractId: id,
+    instruction: saidAnew(first.instruction, PATH_REWRITE_KEPT_ITEMS_PARAGRAPH, `${PATH_REWRITE_KEPT_ITEMS_PARAGRAPH} ${PATH_REWRITE_ITEM_GOES_SENTENCE}`),
+    answerForm: saidAnew(saidAnew(first.answerForm, "\"disputed\": true | false, \"other\": string | null }", "\"disputed\": true | false, \"other\": string | null, \"replaces\": string | null }"),
+      "otherwise disputed is false and other is null. ", `otherwise disputed is false and other is null. ${PATH_REWRITE_REPLACES_SENTENCE} `)
+  });
+}
+const mayGoCheckerOf = (first: PromptContract, id: string): PromptContract => Object.freeze({ contractId: id,
+  instruction: saidAnew(first.instruction, PATH_REWRITE_KEPT_ITEMS_CHECK_LINE, PATH_REWRITE_MAY_GO_CHECK_LINE), answerForm: first.answerForm });
+export const PATH_REWRITE_WRITER_END_GAME_V2_PROMPT_CONTRACT = mayGoWriterOf(PATH_REWRITE_WRITER_END_GAME_PROMPT_CONTRACT, PATH_REWRITE_WRITER_END_GAME_V2_CONTRACT_ID);
+export const PATH_REWRITE_CHECKER_END_GAME_V2_PROMPT_CONTRACT = mayGoCheckerOf(PATH_REWRITE_CHECKER_END_GAME_PROMPT_CONTRACT, PATH_REWRITE_CHECKER_END_GAME_V2_CONTRACT_ID);
+export const PATH_REWRITE_CLIMB_WRITER_END_GAME_V2_PROMPT_CONTRACT = mayGoWriterOf(PATH_REWRITE_CLIMB_WRITER_END_GAME_PROMPT_CONTRACT, PATH_REWRITE_CLIMB_WRITER_END_GAME_V2_CONTRACT_ID);
+export const PATH_REWRITE_CLIMB_CHECKER_END_GAME_V2_PROMPT_CONTRACT = mayGoCheckerOf(PATH_REWRITE_CLIMB_CHECKER_END_GAME_PROMPT_CONTRACT, PATH_REWRITE_CLIMB_CHECKER_END_GAME_V2_CONTRACT_ID);
+export const PATH_REWRITE_END_GAME_V2_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
+  PATH_REWRITE_WRITER_END_GAME_V2_PROMPT_CONTRACT, PATH_REWRITE_CHECKER_END_GAME_V2_PROMPT_CONTRACT,
+  PATH_REWRITE_CLIMB_WRITER_END_GAME_V2_PROMPT_CONTRACT, PATH_REWRITE_CLIMB_CHECKER_END_GAME_V2_PROMPT_CONTRACT
+]);
+
 /** Which pair a rewrite asks: v4 for a dig's own rewrite, v3 for a climb's rewrite of a path above. */
 export type PathRewriteVersion = "v3" | "v4";
-/** The writer and the checker a rewrite asks; `endGame`: those that rewrite the path in items. */
-export function pathRewriteContractsOf(version: PathRewriteVersion, endGame: boolean): Readonly<{ writer: PromptContract; checker: PromptContract }> {
+/** The writer and the checker a rewrite asks; `endGame`: those that rewrite the path in items; `mayGo`: the second words of those. */
+export function pathRewriteContractsOf(version: PathRewriteVersion, endGame: boolean, mayGo = false): Readonly<{ writer: PromptContract; checker: PromptContract }> {
+  if (endGame && mayGo) {
+    return version === "v4" ? { writer: PATH_REWRITE_WRITER_END_GAME_V2_PROMPT_CONTRACT, checker: PATH_REWRITE_CHECKER_END_GAME_V2_PROMPT_CONTRACT }
+      : { writer: PATH_REWRITE_CLIMB_WRITER_END_GAME_V2_PROMPT_CONTRACT, checker: PATH_REWRITE_CLIMB_CHECKER_END_GAME_V2_PROMPT_CONTRACT };
+  }
   if (version === "v4") {
     return endGame ? { writer: PATH_REWRITE_WRITER_END_GAME_PROMPT_CONTRACT, checker: PATH_REWRITE_CHECKER_END_GAME_PROMPT_CONTRACT }
       // The writers that say the code's rules in their form: v5 for a dig's own rewrite (v4's words), the climb's writer (v3's words).
@@ -577,6 +627,9 @@ export const PathRewriteClimbEndGameReplySchema = z.object({ line: LINE_MEMBER, 
 export const PathRewriteEndGameReplySchema = PathRewriteClimbEndGameReplySchema.extend({
   settled: PathRewriteReplyV4Schema.shape.settled, still_open: PathRewriteReplyV4Schema.shape.still_open
 }).strict();
+/** The two of a rewrite in items whose AI may say why an item goes and which one it replaces. */
+const PathRewriteClimbMayGoReplySchema = PathRewriteClimbEndGameReplySchema.extend(pathSettlesMembersThatMayGo).strict();
+const PathRewriteMayGoReplySchema = PathRewriteEndGameReplySchema.extend(pathSettlesMembersThatMayGo).strict();
 /**
  * A rewrite as the writer wrote it and code kept it (refs still short: the runner maps them back). `settled` and `still_open` are
  * there exactly on a v4 reply; `items`, `not_taken` and `nothing_settled` exactly on a rewrite in items, flat beside its texts, so that the
@@ -784,7 +837,9 @@ function decideRewrite(content: string, index: PathRewriteIndex, reply: ModelRep
   const own = index.version === "v4";
   // Today's strict reply (an items member is refused, as any other unknown one), or the one of a rewrite in items.
   const read = (value: unknown): z.ZodSafeParseResult<PathRewriteDraft> => (index.settles === undefined
-    ? own ? PathRewriteReplyV4Schema : PathRewriteReplySchema : own ? PathRewriteEndGameReplySchema : PathRewriteClimbEndGameReplySchema).safeParse(value);
+    ? own ? PathRewriteReplyV4Schema : PathRewriteReplySchema
+    : index.settles.mayGo !== undefined ? own ? PathRewriteMayGoReplySchema : PathRewriteClimbMayGoReplySchema
+      : own ? PathRewriteEndGameReplySchema : PathRewriteClimbEndGameReplySchema).safeParse(value);
   const decoded = decodeModelJson(content, reply, { trailingObjectAccepted: (value) => {
     const candidate = read(value);
     return candidate.success && pathRewriteReplyIssues(candidate.data, index).length === 0;
@@ -876,6 +931,7 @@ export type PathRewriteRunCall = Readonly<{
    * it, each to be named by an item or in not_taken, or the first write is sent back once; empty on a climb. `earlier`: the items the path held
    * before (null when it held none), each of which comes back or gets its reason: on the dig's own rewrite a first write that leaves one out is
    * sent back too, and what is still left out is put back by code. A climb's writer (v3) is never asked twice: there code puts it back at once.
+   * `mayGo`: asked in the second words, in which an item may go for a reason and one may take another's place; absent, in the first.
    * `endsCopy`: the errors that end this copy of the run, which go on when met there.
    * Absent: today's contracts and reply, byte for byte.
    */
@@ -987,28 +1043,33 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
     throw new TypedDomainError("PATH_REWRITE_VERSION_MISMATCH", "The material is built for the writer the rewrite asks");
   }
   const endGame = call.endGame;
-  const contracts = pathRewriteContractsOf(version, endGame !== undefined);
+  // Set: the second words, in which an item may go; absent on a rewrite in items: it was begun in the first, and goes on in them.
+  const mayGo = endGame?.mayGo;
+  const contracts = pathRewriteContractsOf(version, endGame !== undefined, mayGo !== undefined);
   const index: PathRewriteIndex = endGame === undefined ? call.material.index : Object.freeze({ ...call.material.index, settles: endGame });
   /**
    * What a draft leaves out: the dig's direct objections it neither rests an item on nor refuses (one the material left out cannot be named, so it
    * is not asked for), and the earlier items it neither gives again nor gives the reason of.
    */
-  const leftOutOf = (draft: PathRewriteDraft): Readonly<{ objections: readonly string[]; items: number; all: number }> => {
+  const leftOutOf = (draft: PathRewriteDraft): Readonly<{ objections: readonly string[]; items: readonly string[]; all: number }> => {
     const settles = pathSettlesOfDraft(draft);
-    if (endGame === undefined || settles === null) return { objections: [], items: 0, all: 0 };
+    if (endGame === undefined || settles === null) return { objections: [], items: [], all: 0 };
     const objections = objectionsLeftOut(settles, endGame.direct).filter((ref) => endGame.notTaken.has(ref));
-    const items = endGame.earlier === null ? 0 : earlierItemsLeftOut(settles, endGame.earlier).length;
-    return { objections, items, all: objections.length + items };
+    const { earlier } = endGame;
+    const items = earlier === null ? [] : earlierItemsLeftOut(settles, earlier).map((at) => earlier.items[at]!.item);
+    return { objections, items, all: objections.length + items.length };
   };
   /** The draft with every earlier item still left out put back, as many as it can hold; the log says which were, and which had no room. */
   const keepingItems = (draft: PathRewriteDraft, round: number): PathRewriteDraft => {
     const settles = pathSettlesOfDraft(draft);
-    if (settles === null || endGame === undefined || endGame.earlier === null) return draft;
+    if (settles === null || endGame === undefined) return draft;
+    const whole = <D extends PathSettlesDraft>(one: D): D => (mayGo === undefined ? one : withItemsThatWent(one, mayGo, endGame.notTaken));
     const { earlier } = endGame;
+    if (earlier === null) return mayGo === undefined ? draft : Object.freeze({ ...draft, ...whole(settles) });
     const kept = withEarlierItemsPutBack(settles, earlier, (ref) => endGame.refs.get(ref));
     for (const at of kept.putBack) call.log("PATH_REWRITE_ITEM_PUT_BACK", { round, path: earlier.path, item: at + 1 });
     if (kept.noRoom.length > 0) call.log("PATH_REWRITE_ITEMS_NOT_PUT_BACK", { round, path: earlier.path, items: kept.noRoom.map((at) => at + 1).join(", ") });
-    return kept.putBack.length === 0 ? draft : Object.freeze({ ...draft, ...kept.draft });
+    return kept.putBack.length === 0 && mayGo === undefined ? draft : Object.freeze({ ...draft, ...whole(kept.draft) });
   };
   const cut = endGame === undefined ? 0 : [...endGame.direct].filter((ref) => !endGame.notTaken.has(ref)).length;
   if (cut > 0) call.log("PATH_REWRITE_OBJECTIONS_CUT", { count: cut });
@@ -1046,7 +1107,7 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
         const leftOut = leftOutOf(first.body);
         if (revision !== null || version !== "v4" || leftOut.all === 0) return whole(first);
         const problems = [...(leftOut.objections.length === 0 ? [] : [rewriteObjectionLeftOutProblem(leftOut.objections)]),
-          ...(leftOut.items === 0 ? [] : [PATH_REWRITE_KEPT_ITEMS_PARAGRAPH])].join("\n\n");
+          ...(leftOut.items.length === 0 ? [] : [mayGo === undefined ? PATH_REWRITE_KEPT_ITEMS_PARAGRAPH : earlierItemsLeftOutProblem(leftOut.items)])].join("\n\n");
         let after: number | null = null;
         let better = first;
         try {
@@ -1056,7 +1117,7 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
             return again;
           }, endGame.endsCopy);
         } finally {
-          call.log("PATH_REWRITE_SENT_BACK", { round, before: leftOut.all, after, ...(leftOut.items === 0 ? {} : { items: leftOut.items }) });
+          call.log("PATH_REWRITE_SENT_BACK", { round, before: leftOut.all, after, ...(leftOut.items.length === 0 ? {} : { items: leftOut.items.length }) });
         }
         return whole(better);
       } catch (error) {

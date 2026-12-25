@@ -23,6 +23,7 @@ import {
   dugPointOf, endGameOf, pathRewriteDigPathsOf, pathRewriteDigPathsOfDig, pathRewriteDigPathsOfRoots, pathRewriteGuard, settlesOfRewrite, type PathRewriteDigPath, type PathRewriteExtract,
   type PathRewriteParentPath, type PathRewritePick, type PathRewriteQuestion
 } from "./path-rewrite-material.js";
+import { itemsMayGoIn } from "./run-words.js";
 import { resultOfRewrite } from "./path-change.js";
 import { holdRunPassages, releaseRunPassages } from "./passage-record.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
@@ -782,7 +783,8 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
   const failed = (failureCode: string, written: PathRewriteWritten | null = null) =>
     failedRecord({ rewriteId, digRunId, parent, baseRewriteId, failureCode, written });
   // The v4 writer: told what the dig was for (its own question, the point it was started from), it says what the dig settled and left open.
-  const inItems = endGameOf(dig, parent);
+  const book = compose.book;
+  const inItems = endGameOf(dig, parent, itemsMayGoIn(book));
   const built = await fitRewriteToTokenLine({ question: dig.question, parent, picks: dig.picks, digPaths: compose.digPaths,
     ...(dig.digQuestion === undefined ? {} : { digQuestion: dig.digQuestion }), version: "v4",
     dug: dugPointOf({ positionRef: dig.positionRef, parent, picks: dig.picks, ...inItems }), ...inItems }, settings.tokenCount, log);
@@ -794,7 +796,6 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
   // A dig run on the AIs of one company (its own receipt) is rewritten within that company; any other dig as before.
   // A writer or checker the Owner chose for a later attempt gives way to the company's seats there, as a chosen role that does not
   // resolve gives way to the configured one: the stored row's writer and checker lineage names who really wrote and checked.
-  const book = compose.book;
   const seats = await checkedStepSeatsOf(job.roles, digRunId, dig.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
   const { writer } = seats;
   const { checker, oneCompany } = seats.resumedFrom(book);
@@ -843,7 +844,7 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
   // A v4 part the checker's reservation names was passed by no checker: it is left out.
   const body = servedPathRewriteBody(outcome);
   const settles = built.endGame === null ? undefined : settlesOfRewrite(body, built.endGame.refs, inItems.endGame!.before,
-    (event, detail) => log(event, { runId: digRunId, ...detail }));
+    (event, detail) => log(event, { runId: digRunId, ...detail }), inItems.endGame!.itemsMayGo);
   const content = contentOf(body, built.pointIds, built.digPathRefs, { result: resultOfRewrite(parent, { ...body, ...(settles === undefined ? {} : { settles }) }),
     basis: basisOf(body, built.pointIds, sourcedPointIdsOf(parent, compose.digPaths)) }, settles);
   const sealed = await settings.seal(digRunId, rewriteId, content);

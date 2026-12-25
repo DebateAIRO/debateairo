@@ -1,5 +1,5 @@
 import { digResultOf, isDecisiveFate, type DigResult, type DigStillOpen, type PathSettles, type StoryFate } from "@debateai/contract";
-import { itemForm, sameNameAndAmounts, textWordsOf } from "./end-game-checks.js";
+import { itemForm, namesItem, sameNameAndAmounts, saidAgain, textWordsOf } from "./end-game-checks.js";
 import { isPutBack, settledItemForm } from "./path-rewrite-material.js";
 
 /**
@@ -37,7 +37,9 @@ type Settled = PathSettles["items"][number];
 /**
  * Whether what a path settles changed: an item came, went, or differs in its text, its dispute or its other side. No change: the order; an item
  * code put back as disputed (`isPutBack`), and beside as many of those as there are, a new item that rests on nothing, which may be the same one
- * in other words; an item under the same name with the same amounts, written a little differently, that names no point it did not rest on.
+ * in other words; an item under the same name with the same amounts, written a little differently, that names no point it did not rest on; one that
+ * went with no reason given, where one came that may be it said again (`saidAgain`): code lets an item go without a reason only to one that took its
+ * place. An item refused, or replaced by one on a point of the dig, is a change the dig made.
  */
 export function settlesChanged(before: PathSettles | null, after: PathSettles): boolean {
   const gone = [...before?.items ?? []];
@@ -50,7 +52,9 @@ export function settlesChanged(before: PathSettles | null, after: PathSettles): 
   const notPutBack = without(other, isPutBack);
   const come = without(notPutBack, (earlier, one) => earlier.disputed === one.disputed && itemForm(earlier.other ?? "") === itemForm(one.other ?? "")
     && sameNameAndAmounts(earlier.item, one.item) && one.rests_on.every((id) => earlier.rests_on.includes(id)));
-  return gone.length > 0 || come.some((one) => one.rests_on.length > 0) || come.length > other.length - notPutBack.length;
+  const refused = (one: Settled): boolean => after.not_taken.some((refusal) => namesItem(refusal.what, one.item));
+  const added = without(come, (earlier, one) => !refused(earlier) && saidAgain(earlier, one));
+  return gone.length > 0 || added.some((one) => one.rests_on.length > 0) || added.length > other.length - notPutBack.length;
 }
 
 /**
