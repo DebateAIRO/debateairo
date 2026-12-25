@@ -359,9 +359,10 @@ describe("the seal without the older result machinery", () => {
 
   it("holds none of the fourteen, and every other contract byte for byte, in its order", () => {
     const sealed = engineSealedContracts();
-    expect(engineContractHash(sealed.filter((contract) => !GONE.includes(contract.contractId)).slice(0, -12))).toBe(HASH_BEFORE_THE_14_RESULT_CONTRACTS);
+    expect(engineContractHash(sealed.filter((contract) => !GONE.includes(contract.contractId)).slice(0, -55))).toBe(HASH_BEFORE_THE_14_RESULT_CONTRACTS);
     expect(sealed.map((contract) => contract.contractId).filter((id) => GONE.includes(id))).toEqual([]);
-    expect(sealed).toHaveLength(169);
-    expect(sealed.slice(-12).every((contract) => contract.contractId.includes("end-game"))).toBe(true);
+    expect(sealed).toHaveLength(212);
+    // The end game's twelve, right before stage 2's forty-three.
+    expect(sealed.slice(-55, -43).every((contract) => contract.contractId.includes("end-game"))).toBe(true);
   });
 });

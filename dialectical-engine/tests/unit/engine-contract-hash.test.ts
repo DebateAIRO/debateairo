@@ -143,7 +143,22 @@ const ENGINE_SEALED_IDS: readonly string[] = ["verdict.investigate.v1", "verdict
   // debate's story, the report's four answers and its check, told the end game is there.
   "end-game.write.v1", "end-game.write.after-dig.v1", "end-game.check.v1", "end-game.attack.v1", "end-game.repair.v1", "end-game.repair.after-dig.v1",
   "story.paths.end-game.v1", "report.answer.end-game.v1", "report.answer.follow-ups.end-game.v1", "report.answer.later.end-game.v1",
-  "report.answer.later.follow-ups.end-game.v1", "report.answer-check.end-game.v1"];
+  "report.answer.later.follow-ups.end-game.v1", "report.answer-check.end-game.v1",
+  // The end game, stage 2: every round on the answer itself (24) and its judges (6), the gap round, a path's answer so far and its check,
+  // the rewrite of a path after a dig and above one with their checks, the two page readers that copy examples, and the four that write
+  // and repair the answer. Stage 2's two for what a debate leaves open are not sealed (tests/unit/leftover.test.ts).
+  "judge.support.answer.unknown.length.v1", "judge.support.answer.resolved.length.v1", "judge.support.answer.consideration.unknown.length.v1", "judge.support.answer.consideration.resolved.length.v1",
+  "judge.support.answer.unknown.sources.v1", "judge.support.answer.resolved.sources.v1", "judge.support.answer.consideration.unknown.sources.v1", "judge.support.answer.consideration.resolved.sources.v1",
+  "judge.attack.answer.unknown.length.v1", "judge.attack.answer.resolved.length.v1", "judge.attack.answer.consideration.unknown.length.v1", "judge.attack.answer.consideration.resolved.length.v1",
+  "judge.attack.answer.unknown.sources.v1", "judge.attack.answer.resolved.sources.v1", "judge.attack.answer.consideration.unknown.sources.v1", "judge.attack.answer.consideration.resolved.sources.v1",
+  "judge.reply.answer.unknown.length.v1", "judge.reply.answer.resolved.length.v1", "judge.reply.answer.unknown.sources.v1", "judge.reply.answer.resolved.sources.v1",
+  "judge.attack.through.answer.unknown.length.v1", "judge.attack.through.answer.resolved.length.v1", "judge.attack.through.answer.unknown.sources.v1", "judge.attack.through.answer.resolved.sources.v1",
+  "judge.review.answer.v1", "judge.review.answer.sources.v1", "judge.panel.answer.v1", "judge.panel.answer.sources.v1", "judge.panel.path.answer.v1", "judge.panel.path.answer.sources.v1",
+  "map.gap-paths.end-game.v1",
+  "path.outcome.end-game.v1", "path.outcome-check.end-game.v1",
+  "path-rewrite.writer.end-game.v1", "path-rewrite.checker.end-game.v1", "path-rewrite.climb-writer.end-game.v1", "path-rewrite.climb-checker.end-game.v1",
+  "web.read-all.result.v2", "web.read-top.result.v2",
+  "end-game.write.v2", "end-game.write.after-dig.v2", "end-game.repair.v2", "end-game.repair.after-dig.v2"];
 
 /**
  * R1d's seal: sha256 of the header text alone, no trailing newline. Printed once with
@@ -206,8 +221,13 @@ const R1D_ENGINE_CONTRACT_HASH = "b98a45d5933d82205d5c6514082d4151bfb8f3f45b3677
 // its id kept, since it is new on this branch and shipped nowhere (8b000afd05a694ce1db40842ed3060b149c63c623de26af326032a175a086311, history).
 // Then + the end game's twelve, last (design 2026-12-22, stage 1): nothing before them moved (tests/unit/end-game-prompts.test.ts)
 // (26fb5eaf3bd6ebb0c9d7511d029c9fd3bf8a58fc6c1ae755b2ee216139c1a02c, history). Then - the result's fourteen (stage 1, Task 12): the end game
-// took their place, and no other contract moved (tests/unit/end-game-report.test.ts).
-const ENGINE_CONTRACT_HASH_SEALED = "64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e";
+// took their place, and no other contract moved (tests/unit/end-game-report.test.ts)
+// (64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e, history). Then + stage 2's forty-three, last (2026-12-25): the 24 of every
+// round on the answer, its judges' 6, the gap round, the answer so far's 2, the rewrite's 4, the two page readers that copy examples and
+// the 4 that write and repair the answer; nothing before them moved (below). Its two for what a debate leaves open stay outside.
+const ENGINE_CONTRACT_HASH_SEALED = "28d0b1cbd6a83ede052ea3de874f9a9714379e97cfaa3e98167476a3031798bd";
+/** The seal before stage 2's forty-three: the 169 that stand before them still give it, letter for letter and in their order. */
+const HASH_BEFORE_STAGE_TWO = "64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e";
 const SELECT = "SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2";
 const runtime = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-16T12:00:00.000Z" };
@@ -292,6 +312,14 @@ describe("engine 2's sealed contracts, code side (INTERFACE §2.2)", () => {
     const edited = engineSealedContracts().map((contract) => (contract.contractId === "map.check.v1" ? { ...contract, instruction: `${contract.instruction} ` } : contract));
     expect(engineContractHash(edited)).not.toBe(engineContractHash());
     expect(ENGINE_SEALED_CONTRACT_IDS.some((id) => id.endsWith(".wording-n"))).toBe(false);
+  });
+
+  it("stage 2's forty-three are appended last, and the 169 before them are byte for byte what they were", () => {
+    const sealed = engineSealedContracts();
+    expect(sealed).toHaveLength(212);
+    expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(212);
+    expect(engineContractHash(sealed.slice(0, 169))).toBe(HASH_BEFORE_STAGE_TWO);
+    expect([sealed[168]!.contractId, sealed[169]!.contractId]).toEqual(["report.answer-check.end-game.v1", "judge.support.answer.unknown.length.v1"]);
   });
 
   it("a contract is folded in after the header by the providers' own fingerprint text, in list order", () => {

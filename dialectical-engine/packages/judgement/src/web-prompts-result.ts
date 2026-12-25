@@ -106,7 +106,7 @@ export const WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT: PromptContract = Object.freez
   answerForm: withExamples(WEB_READ_TOP_RESULT_PROMPT_CONTRACT.answerForm)
 });
 
-/** The two, reader 1 first: a new frozen list, in the engine seal only with the first wave of stage 2 (Task 32). */
+/** The two, reader 1 first: a new frozen list, in the engine seal since the first part of stage 2. */
 export const WEB_EXAMPLE_READER_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
   WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT
 ]);

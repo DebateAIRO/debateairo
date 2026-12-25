@@ -91,14 +91,14 @@ const besidePacket = (request: ProviderCallRequest): string => {
 };
 
 describe("the six contracts", () => {
-  it("are named in their fixed order, in a frozen list that neither the judge seal nor the engine seal holds", () => {
+  it("are named in their fixed order, in a frozen list that the engine seal holds and the judge seal does not", () => {
     expect(ANSWER_JUDGE_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual(PAIRS().map(([id]) => id));
     expect(Object.isFrozen(ANSWER_JUDGE_SEALED_CONTRACTS)).toBe(true);
-    const engine = engineSealedContracts().map((contract) => contract.contractId);
+    const engine = engineSealedContracts();
     for (const contract of ANSWER_JUDGE_SEALED_CONTRACTS) {
       expect(Object.isFrozen(contract)).toBe(true);
       expect(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT).not.toContain(contract.contractId);
-      expect(engine).not.toContain(contract.contractId);
+      expect(engine.filter((sealed) => sealed.contractId === contract.contractId)).toEqual([contract]);
     }
   });
 

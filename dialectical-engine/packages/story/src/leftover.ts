@@ -52,7 +52,7 @@ export const LEFTOVER_ATTACK_PROMPT_CONTRACT: PromptContract = Object.freeze({ c
   answerForm: ATTACK_FORM });
 export const LEFTOVER_REPLY_PROMPT_CONTRACT: PromptContract = Object.freeze({ contractId: LEFTOVER_REPLY_CONTRACT_ID, instruction: REPLY_INSTRUCTION,
   answerForm: REPLY_FORM });
-/** Stage 2's two, in the order the engine seal will append them. */
+/** Stage 2's two, in the order the engine seal will append them. Not sealed yet: no code calls them, and a sealed text can never be corrected. */
 export const LEFTOVER_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([LEFTOVER_ATTACK_PROMPT_CONTRACT, LEFTOVER_REPLY_PROMPT_CONTRACT]);
 
 /* ----------------------------------------------------------------- the replies */

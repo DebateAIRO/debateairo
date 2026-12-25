@@ -44,7 +44,7 @@ export const PATH_GAP_SEALED_CONTRACTS: readonly PromptContract[] = Object.freez
   Object.freeze({ contractId: PATH_GAP_CONTRACT_ID, instruction: PATH_GAP_INSTRUCTION, answerForm: PATH_GAP_FORM })
 ]);
 
-/** The end game's, in today's answer form, so its replies are read as today's: a frozen list of its own that the engine seal will append. */
+/** The end game's, in today's answer form, so its replies are read as today's: a frozen list of its own that the engine seal appends. */
 export const PATH_GAP_END_GAME_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
   Object.freeze({ contractId: PATH_GAP_END_GAME_CONTRACT_ID, instruction: PATH_GAP_END_GAME_INSTRUCTION, answerForm: PATH_GAP_FORM })
 ]);

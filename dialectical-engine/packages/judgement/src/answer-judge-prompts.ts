@@ -67,7 +67,7 @@ export const PANEL_PATH_ANSWER_SOURCES_PROMPT_CONTRACT: PromptContract = Object.
 });
 
 /**
- * The six, in the order the engine seal will append them: the review, the single panel, the grouped panel, each plain then with sources
+ * The six, in the order the engine seal appends them: the review, the single panel, the grouped panel, each plain then with sources
  * (the reviews with their number of edges pinned at zero, as every seal pins the review's). A new frozen list.
  */
 export const ANSWER_JUDGE_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([

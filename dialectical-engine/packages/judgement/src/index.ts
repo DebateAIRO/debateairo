@@ -154,13 +154,13 @@ export * from "./web-prompts.js";
 // V4 start step, Task 46: the path root writer's drafts.
 export * from "./path-root-prompts.js";
 // Intent first, part 2: the result debate's opening, attack and support (sealed by the engine seal). The end game, stage 2: every
-// round on the answer itself (in no seal yet).
+// round on the answer itself (sealed by the engine seal too).
 export * from "./result-leg-prompts.js";
 // Intent first, part 2: the result debate's path planner and page readers (sealed by the engine seal).
 export * from "./web-prompts-result.js";
 // Grouped panel scoring: one call per scoring model per path (sealed by the engine seal).
 export * from "./panel-path-prompts.js";
-// The end game, stage 2: the reviews and the panel told what the person asked for (not sealed yet).
+// The end game, stage 2: the reviews and the panel told what the person asked for (sealed by the engine seal).
 export * from "./answer-judge-prompts.js";
 export * from "./ask-clarify-prompt.js";
 export * from "./dig-brief-prompt.js";

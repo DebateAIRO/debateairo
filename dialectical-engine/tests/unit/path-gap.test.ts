@@ -81,7 +81,7 @@ const sentOf = (ctx: Parameters<typeof pathGapSpec>[0]) => {
 const occurrences = (text: string, part: string): number => text.split(part).length - 1;
 
 describe("the end game's gap round: a first question that asks for a thing", () => {
-  it("one contract of its own, in the owner's words and today's form, in no seal yet", () => {
+  it("one contract of its own, in the owner's words and today's form, in the engine's seal", () => {
     expect(PATH_GAP_END_GAME_CONTRACT_ID).toBe("map.gap-paths.end-game.v1");
     expect(PATH_GAP_END_GAME_SEALED_CONTRACTS).toEqual([{ contractId: "map.gap-paths.end-game.v1", instruction: L20,
       answerForm: PATH_GAP_SEALED_CONTRACTS[0]!.answerForm }]);
@@ -89,7 +89,7 @@ describe("the end game's gap round: a first question that asks for a thing", () 
     expect(occurrences(L20, "answer the question")).toBe(1);
     // The sentence T asks for things that do not exist before the arguing; no emphasis sign, no field name.
     expect(L20).not.toMatch(/settled differently|fix nobody answered|\*|[A-Za-z]+_[A-Za-z]+/u);
-    expect(engineSealedContracts().map((contract) => contract.contractId)).not.toContain(PATH_GAP_END_GAME_CONTRACT_ID);
+    expect(engineSealedContracts().filter((contract) => contract.contractId === PATH_GAP_END_GAME_CONTRACT_ID)).toEqual(PATH_GAP_END_GAME_SEALED_CONTRACTS);
     expect([mapContractNameOf(PATH_GAP_END_GAME_CONTRACT_ID), mapEngineContractNameOf(PATH_GAP_END_GAME_CONTRACT_ID)]).toEqual([null, null]);
   });
 

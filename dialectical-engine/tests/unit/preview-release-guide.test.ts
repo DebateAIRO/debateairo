@@ -12,6 +12,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { whatTheCheckReads } from '../support/legalText.js';
 import { languagesOwed, PAGE_SENTENCES_OLDER_THAN_THEIR_ENGLISH } from '../support/pageSentencesOlderThanEnglish.js';
+import { LEFTOVER_SEALED_CONTRACTS } from '@debateai/story';
+import { ENGINE_SEALED_CONTRACT_IDS, engineContractHash } from '../../apps/runner/src/engine-contracts.js';
 
 const read = (path: string) => readFileSync(resolve(import.meta.dirname, '../..', path), 'utf8');
 const guide = read('deploy/preview-release/v1/README.md');
@@ -4240,6 +4242,8 @@ describe('the end game in the guide: the way back, what people and the team see'
       i: ['Upload the repairs of 24 December whole, never one of their branches alone.'],
       j: ['before any upload that sends it, the privacy policy, the Terms and the providers page must say that they get "a line saying what that is"', 'in English in 33 of the languages'],
       k: ['Stage 2 of the end game goes up only when each line below is true.', 'This is the FIRST PART of stage 2', '*Its seal goes up in the same upload.*',
+        'Stage 2 adds 43 instructions to it, so 212 are sealed in all.', 'The two instructions for leftovers, the points a debate leaves open, are not sealed yet, and no code sends them.',
+        'it is red when any sealed text, name or order changes. Run it on the commit that is uploaded. Red: do not upload, ask.',
         '*The release that serves before it is a stage 1 that holds both repairs of point (i):*', '*The estimate of the daily pots and the settings check count the reading of complete examples.* Not built yet.',
         '*A person is told when a complete example was lost.* Built in part.', 'under "Set aside, and why", as not read in full', 'Not built yet: nothing says so when the same page still has another example that was kept, or when the example was lost in a dig.', '*The button "Dig into this" beside an open point waits for the rule that every dig on a public debate is checked.*']
     };
@@ -4313,6 +4317,12 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(existsSync(join(ROOT, 'migrations/0302_public_open_point_dig.sql'))).toBe(true);
     expect(stopPoint('k')).toContain('`tests/unit/engine-contract-hash.test.ts`');
     expect(existsSync(join(ROOT, 'tests/unit/engine-contract-hash.test.ts'))).toBe(true);
+    // The seal the guide names is the code's own, and the two for leftovers are outside it.
+    expect(flat(guide)).toContain(`**Stage 2 of the end game moves the engine seal again.** A register version for this code carries \`engineContractHash\` \`${engineContractHash()}\` `
+      + `(was \`64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e\` in stage 1): 43 instructions of stage 2 are sealed after the 169 before them, 212 in all. `
+      + 'The settings of this upload must be made from the sealed code: a runner with settings from older code refuses to start (`ENGINE_CONTRACT_HASH_MISMATCH`).');
+    expect(ENGINE_SEALED_CONTRACT_IDS).toHaveLength(212);
+    expect(LEFTOVER_SEALED_CONTRACTS.map(contract => contract.contractId).filter(id => ENGINE_SEALED_CONTRACT_IDS.includes(id)), 'the leftovers are sealed now: correct point (k)').toEqual([]);
     for (const file of ['apps/api/src/preview-budget-estimate.ts', 'apps/api/src/settings-check.ts']) expect(read(file), `${file} counts the examples now: correct point (k)`).not.toMatch(/own_?examples/iu);
     expect(read('apps/runner/src/public-contribution.ts'), 'every public dig is checked now: correct point (k)').toContain('if (!rewriteInItems && nothingNewCameIn(');
     for (const sentence of ['What this first part does not do yet:', 'a point that nobody answered is not argued before the answer is written', 'two paths that settled the same thing differently are not found',

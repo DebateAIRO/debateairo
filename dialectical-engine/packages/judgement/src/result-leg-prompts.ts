@@ -206,7 +206,7 @@ export function judgeAnswerLegPromptContract(input: Readonly<{
 }
 
 /**
- * The 24, in the order the engine seal will append them: for the support and then the attack on the answer itself: plain, consideration,
+ * The 24, in the order the engine seal appends them: for the support and then the attack on the answer itself: plain, consideration,
  * sources, consideration with sources; then the reply and then the test through a defending point: plain, sources; each unknown then
  * resolved. A new frozen list.
  */

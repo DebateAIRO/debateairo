@@ -306,16 +306,16 @@ describe("the 24 contracts that work on the answer", () => {
     expect(contractOf("THROUGH", "unknown").instruction.startsWith(`${L36} `)).toBe(true);
   });
 
-  it("are named in their fixed order, in a frozen list that neither the judge seal nor the engine seal holds yet", () => {
+  it("are named in their fixed order, in a frozen list that the engine seal holds and the judge seal does not", () => {
     expect(ANSWER_LEG_SEALED_CONTRACTS).toHaveLength(24);
     expect(ANSWER_LEG_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual(answerCases().map((one) => one.id));
     expect(new Set(ANSWER_LEG_SEALED_CONTRACTS.map((contract) => contract.contractId)).size).toBe(24);
     expect(Object.isFrozen(ANSWER_LEG_SEALED_CONTRACTS)).toBe(true);
-    const engine = engineSealedContracts().map((contract) => contract.contractId);
+    const engine = engineSealedContracts();
     for (const contract of ANSWER_LEG_SEALED_CONTRACTS) {
       expect(Object.isFrozen(contract), contract.contractId).toBe(true);
       expect(JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT, contract.contractId).not.toContain(contract.contractId);
-      expect(engine, contract.contractId).not.toContain(contract.contractId);
+      expect(engine.filter((sealed) => sealed.contractId === contract.contractId), contract.contractId).toEqual([contract]);
     }
   });
 

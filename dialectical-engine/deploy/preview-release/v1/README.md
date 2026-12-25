@@ -312,6 +312,12 @@ whose answer form now says the rules code holds their reply to (`37e0b364cbd5d18
 (`REGISTER_PROMPT_CONTRACT_HASH_MISMATCH`, `MAP_CONTRACT_HASH_MISMATCH`, `ENGINE_CONTRACT_HASH_MISMATCH`), so the release publishes its own
 register version as any release that moves a seal does; a debate started on the older version finishes on the older release.
 
+**Stage 2 of the end game moves the engine seal again.** A register version for this code carries `engineContractHash`
+`28d0b1cbd6a83ede052ea3de874f9a9714379e97cfaa3e98167476a3031798bd` (was
+`64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e` in stage 1): 43 instructions of stage 2 are
+sealed after the 169 before them, 212 in all. The settings of this upload must be made from the sealed code: a runner with
+settings from older code refuses to start (`ENGINE_CONTRACT_HASH_MISMATCH`).
+
 There is no `debateShapePolicy` row: leave out `--debate-shape`, so the shape stays off. Any other added or
 changed row: stop and ask.
 
@@ -5394,8 +5400,11 @@ The points, each to be done first but for the exceptions above:
 - **(k) Stage 2 of the end game goes up only when each line below is true.** A commit holds stage 2 when its
   `migrations` folder has `0302_public_open_point_dig.sql` (or that step under a later number). A commit without it:
   nothing to do here.
-  - *Its seal goes up in the same upload.* Stage 2 changes what the AIs are asked, so it has a seal of its own.
-    `tests/unit/engine-contract-hash.test.ts` holds it: run it on the commit that is uploaded. Red: do not upload, ask.
+  - *Its seal goes up in the same upload.* The seal is one fingerprint over the instructions the AIs are sent. Stage 2 adds
+    43 instructions to it, so 212 are sealed in all. The two instructions for leftovers, the points a debate leaves open, are
+    not sealed yet, and no code sends them. `tests/unit/engine-contract-hash.test.ts` holds the seal: it is red when any
+    sealed text, name or order changes. Run it on the commit that is uploaded. Red: do not upload, ask. The settings of this
+    upload are made from the same sealed code ("Stage 2 of the end game moves the engine seal again", above).
   - *The release that serves before it is a stage 1 that holds both repairs of point (i):* an answer recorded before
     never stands for other points, and what is asked anew is charged once. It is the release that a way back goes to.
   - *The estimate of the daily pots and the settings check count the reading of complete examples.* Not built yet. When

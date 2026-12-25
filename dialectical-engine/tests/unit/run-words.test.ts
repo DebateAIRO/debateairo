@@ -34,8 +34,8 @@ describe("what one recorded instruction says of the words", () => {
     const points = RESULT_LEG_SEALED_CONTRACTS.map((contract) => contract.contractId).filter((id) => !id.startsWith("judge.path-root."));
     expect(points.length).toBeGreaterThan(0);
     for (const id of points) expect(wordsOfContract(id, true, "RESULT"), id).toBe("STAGE_ONE");
-    // They stand beside the engine's seal, never in it: none of the seal's own names is read as one of them.
-    expect(ENGINE_SEALED_CONTRACT_IDS.filter((id) => wordsOfContract(id, true, "RESULT") === "ANSWER")).toEqual([]);
+    // They are in the engine's seal, and no other name of the seal is read as one of them.
+    expect(ENGINE_SEALED_CONTRACT_IDS.filter((id) => wordsOfContract(id, true, "RESULT") === "ANSWER")).toEqual(named);
   });
 
   it("the gap round comes before the openings: alone it tells stage 1's words of a first debate", () => {

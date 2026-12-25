@@ -55,10 +55,14 @@ import {
   REPORT_OVERALL_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS
 } from "@debateai/story";
 import { beforeContentRuleV2 } from "../support/contentRuleHistory.js";
-// Intent first, part 2: a result debate's wordings, one block at the end of the seal.
+// Intent first, part 2: a result debate's wordings, one block before the end game's.
 import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debateai/judgement";
 import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
 import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
+// The end game, stage 2: its seven sealed lists, one block at the end of the seal.
+import { ANSWER_JUDGE_SEALED_CONTRACTS, ANSWER_LEG_SEALED_CONTRACTS, WEB_EXAMPLE_READER_SEALED_CONTRACTS } from "@debateai/judgement";
+import { PATH_GAP_END_GAME_SEALED_CONTRACTS } from "@debateai/map";
+import { END_GAME_WRITING_SEALED_CONTRACTS, PATH_OUTCOME_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_SEALED_CONTRACTS } from "@debateai/story";
 import { EVALUATOR_SOURCES_SEALED_CONTRACTS } from "../../apps/runner/src/answer-checker-sources.js";
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -421,11 +425,14 @@ describe("the seals", () => {
       // The report PDF's graphics, last.
       ...REPORT_GRAPHIC_SEALED_CONTRACTS,
       ...REPORT_STORY_V4_SEALED_CONTRACTS,
-      // Intent first, part 2, last: a result debate's start list writer, path opening and round-1 legs, web planner and readers, and
+      // Intent first, part 2: a result debate's start list writer, path opening and round-1 legs, web planner and readers, and
       // answer so far with its check.
       ...START_LIST_RESULT_SEALED_CONTRACTS, ...RESULT_LEG_SEALED_CONTRACTS, ...WEB_RESULT_SEALED_CONTRACTS, ...PATH_OUTCOME_RESULT_SEALED_CONTRACTS,
-      // The end game, stage 1: its twelve, last.
-      ...END_GAME_SEALED_CONTRACTS
+      // The end game, stage 1: its twelve.
+      ...END_GAME_SEALED_CONTRACTS,
+      // The end game, stage 2: its forty-three, last.
+      ...ANSWER_LEG_SEALED_CONTRACTS, ...ANSWER_JUDGE_SEALED_CONTRACTS, ...PATH_GAP_END_GAME_SEALED_CONTRACTS, ...PATH_OUTCOME_END_GAME_SEALED_CONTRACTS,
+      ...PATH_REWRITE_END_GAME_SEALED_CONTRACTS, ...WEB_EXAMPLE_READER_SEALED_CONTRACTS, ...END_GAME_WRITING_SEALED_CONTRACTS
     ];
     const sealed = engineSealedContracts();
     expect(sealed.slice(-appended.length)).toEqual(appended);
@@ -488,7 +495,19 @@ describe("the seals", () => {
       "path.outcome.result.v1", "path.outcome-check.result.v1",
       "end-game.write.v1", "end-game.write.after-dig.v1", "end-game.check.v1", "end-game.attack.v1", "end-game.repair.v1", "end-game.repair.after-dig.v1",
       "story.paths.end-game.v1", "report.answer.end-game.v1", "report.answer.follow-ups.end-game.v1", "report.answer.later.end-game.v1",
-      "report.answer.later.follow-ups.end-game.v1", "report.answer-check.end-game.v1"
+      "report.answer.later.follow-ups.end-game.v1", "report.answer-check.end-game.v1",
+      "judge.support.answer.unknown.length.v1", "judge.support.answer.resolved.length.v1", "judge.support.answer.consideration.unknown.length.v1", "judge.support.answer.consideration.resolved.length.v1",
+      "judge.support.answer.unknown.sources.v1", "judge.support.answer.resolved.sources.v1", "judge.support.answer.consideration.unknown.sources.v1", "judge.support.answer.consideration.resolved.sources.v1",
+      "judge.attack.answer.unknown.length.v1", "judge.attack.answer.resolved.length.v1", "judge.attack.answer.consideration.unknown.length.v1", "judge.attack.answer.consideration.resolved.length.v1",
+      "judge.attack.answer.unknown.sources.v1", "judge.attack.answer.resolved.sources.v1", "judge.attack.answer.consideration.unknown.sources.v1", "judge.attack.answer.consideration.resolved.sources.v1",
+      "judge.reply.answer.unknown.length.v1", "judge.reply.answer.resolved.length.v1", "judge.reply.answer.unknown.sources.v1", "judge.reply.answer.resolved.sources.v1",
+      "judge.attack.through.answer.unknown.length.v1", "judge.attack.through.answer.resolved.length.v1", "judge.attack.through.answer.unknown.sources.v1", "judge.attack.through.answer.resolved.sources.v1",
+      "judge.review.answer.v1", "judge.review.answer.sources.v1", "judge.panel.answer.v1", "judge.panel.answer.sources.v1", "judge.panel.path.answer.v1", "judge.panel.path.answer.sources.v1",
+      "map.gap-paths.end-game.v1",
+      "path.outcome.end-game.v1", "path.outcome-check.end-game.v1",
+      "path-rewrite.writer.end-game.v1", "path-rewrite.checker.end-game.v1", "path-rewrite.climb-writer.end-game.v1", "path-rewrite.climb-checker.end-game.v1",
+      "web.read-all.result.v2", "web.read-top.result.v2",
+      "end-game.write.v2", "end-game.write.after-dig.v2", "end-game.repair.v2", "end-game.repair.after-dig.v2"
     ]);
     expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(ENGINE_SEALED_CONTRACT_IDS.length);
     // The review is sealed with its edge count at zero, as the judge seal seals the review.

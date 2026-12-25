@@ -150,12 +150,12 @@ describe("L25 (the end game, stage 2, Task 27): the readers mark each complete e
     expect(WEB_READ_TOP_RESULT_PROMPT_CONTRACT.answerForm).toBe(WEB_READ_TOP_ANSWER_FORM);
   });
 
-  it("the two stand in their own frozen list, not yet in the engine seal", () => {
+  it("the two stand in their own frozen list, in the engine seal", () => {
     expect(WEB_EXAMPLE_READER_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual(["web.read-all.result.v2", "web.read-top.result.v2"]);
     expect(Object.isFrozen(WEB_EXAMPLE_READER_SEALED_CONTRACTS)).toBe(true);
     for (const contract of WEB_EXAMPLE_READER_SEALED_CONTRACTS) expect(Object.isFrozen(contract)).toBe(true);
-    const sealed = engineSealedContracts().map((contract) => contract.contractId);
-    for (const { id } of PAIRS) expect(sealed).not.toContain(id);
+    const ids = PAIRS.map(({ id }) => id as string);
+    expect(engineSealedContracts().filter((contract) => ids.includes(contract.contractId))).toEqual(WEB_EXAMPLE_READER_SEALED_CONTRACTS);
   });
 
   it("only these two copy examples", () => {

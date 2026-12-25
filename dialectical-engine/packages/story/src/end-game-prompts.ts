@@ -166,7 +166,7 @@ export const REPORT_ANSWER_LATER_FOLLOW_UPS_END_GAME_PROMPT_CONTRACT = reportAns
 export const REPORT_ANSWER_CHECK_END_GAME_PROMPT_CONTRACT = contract(REPORT_ANSWER_CHECK_END_GAME_CONTRACT_ID,
   [REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT.instruction, REPORT_ANSWER_CHECK_END_GAME_PARAGRAPH], REPORT_ANSWER_CHECK_FORM);
 
-/** The twelve, in the order engineSealedContracts() appends them, last. */
+/** The twelve, in the order engineSealedContracts() appends them, right before stage 2's. */
 export const END_GAME_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
   END_GAME_WRITE_PROMPT_CONTRACT, END_GAME_WRITE_AFTER_DIG_PROMPT_CONTRACT, END_GAME_CHECK_PROMPT_CONTRACT, END_GAME_ATTACK_PROMPT_CONTRACT,
   END_GAME_REPAIR_PROMPT_CONTRACT, END_GAME_REPAIR_AFTER_DIG_PROMPT_CONTRACT, STORY_PATHS_END_GAME_PROMPT_CONTRACT,
@@ -174,7 +174,7 @@ export const END_GAME_SEALED_CONTRACTS: readonly PromptContract[] = Object.freez
   REPORT_ANSWER_LATER_FOLLOW_UPS_END_GAME_PROMPT_CONTRACT, REPORT_ANSWER_CHECK_END_GAME_PROMPT_CONTRACT
 ]);
 
-/** Stage 2's four, in the order the engine seal will append them. Version 1 of each stays in the seal above: recorded calls name it. */
+/** Stage 2's four, in the order the engine seal appends them, last. Version 1 of each stays in the seal above: recorded calls name it. */
 export const END_GAME_WRITING_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
   END_GAME_WRITE_V2_PROMPT_CONTRACT, END_GAME_WRITE_AFTER_DIG_V2_PROMPT_CONTRACT, END_GAME_REPAIR_V2_PROMPT_CONTRACT,
   END_GAME_REPAIR_AFTER_DIG_V2_PROMPT_CONTRACT
