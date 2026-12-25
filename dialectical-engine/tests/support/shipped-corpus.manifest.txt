@@ -2218,6 +2218,7 @@ packages/support-kb/src/control-names.ts
 packages/support-kb/src/index.ts
 packages/support-kb/src/locale.ts
 packages/support-kb/src/navigation.ts
+packages/support-kb/src/provider-questions.ts
 packages/support-kb/src/recovery.ts
 packages/support-kb/src/templates.ts
 packages/support-kb/src/ui-labels.ts
