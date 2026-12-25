@@ -5445,14 +5445,15 @@ The points, each to be done first but for the exceptions above:
     commit that holds rounds back and has not sealed both: do not upload it, ask.
   - *A question for the owner: is this limit accepted?* Two AIs argue a complete example from a web page. One fooled AI
     is not enough. When the first follows an order hidden in that page and the second says that it agrees, what the
-    first wrote is kept as argued; what the second wrote never is. Code cannot tell that from two AIs that honestly
-    agree. A person reads those words only when the AI that writes the answer uses them too and the AIs that check it
+    first wrote is kept as argued, and it can then stand in the answer like any settled line, with no mark; what the
+    second wrote never is. Code cannot tell that from two AIs that honestly agree. A person reads those words only when the AI that writes the answer uses them too and the AIs that check it
     let them pass. Ask the owner by name. No yes: do not upload.
 
   What a thorough debate leaves open is argued before the answer is written: what two paths settled differently, what is
   missing, a fix with an amount that a path did not take, a complete example that nobody used, and an objection that
   belongs to another path. One AI proposes and one of another company answers it; in a debate on one company's AIs,
-  another of its models does.
+  another of its models does. These calls do not pause at the person's month limit, as the rounds they replace could:
+  they are inside the price shown before Start, up to 60 calls in the deepest setting.
 
   This is stage 2 with its second wave, and the owner's yes for the upload names it. A yes given for its first part
   (`33cc8d2e17`), where nothing left open was argued, does not cover it. What it does not do yet:
@@ -5493,8 +5494,8 @@ the release before can no longer come back (SB15): that release does not know it
 - **When the AIs of one company are all that can be reached,** the page says so before Start, and the finished debate
   says that no AI from another company checked it. A result is still tested: by that company's own AIs, its other
   models first, then the one that wrote it, asked afresh.
-- **What Start shows for a thorough debate that writes an answer** can be a little too high for a while, never too low:
-  once five such debates have finished, the figure comes from finished debates, and the older ones among them argued every
+- **What Start shows for a thorough debate that writes an answer** can be a little too high for a while, and we do not
+  expect it to be too low because of the held rounds: once five such debates have finished, the figure comes from finished debates, and the older ones among them argued every
   extra round. If results are switched off again, a thorough debate without an answer part can be shown a price a little
   too low for up to 60 days: some of the finished debates its figure comes from held rounds back.
 - **A page that was open before the switch** does not know the new answers. It cannot read a debate that has one, and
@@ -6777,9 +6778,11 @@ missing. The way back: the step stays applied, and nothing is run to take it out
 older release that asks whether one card is free asks step 0202's function, which stays.
 **Step 0303, who holds an open point.** `migrations/0303_public_open_point_hold.sql` adds one table,
 `identity.public_point_hold`, and five functions. When two people press the same open point in the same second, one dig
-starts and the other person is told, and nothing of the dig is charged to them. If opening the box had given them a brief,
-that small call has already counted in their quota and stays counted, as for a card today. **A question for the owner:**
-should the brief's call come back too, for cards and open points alike? Until the owner decides, it stays counted.
+starts and the other person is told, and nothing of the dig is charged to them. The small calls that person made before
+pressing Start have already counted in their quota and stay counted, as for a card today: the brief, if opening the box
+had given them one; the check at Next, if they pressed it; and putting several points together, if they did. **A question
+for the owner:** should these small calls come back too, for cards and open points alike? Until the owner decides, they
+stay counted.
 A press that started no dig gives its point back after ten minutes at the latest. No earlier table, function or stored row
 changes. It goes first and stays on the way back, as step 0302 does. The release before starts beside it and never reads
 the table. 0303 is a working number too, and comes after 0302.
@@ -9009,7 +9012,8 @@ piece that holds something only stage 2 writes. Nothing is deleted, but people m
   shows the summary, with the whole text one press away under "Read the whole answer"; any other shows the whole text, long
   paragraphs folded. The advice line stays too. It happens where stage 2 stored what the paths settled as a list, or an
   answer that says the debate was too long to be read whole, or an answer written after a dig that has an open point a person can
-  dig, which is nearly every one, or an answer written after a dig whose path has a point the AIs did not agree on, or
+  dig, which is nearly every one, or a first answer, published under stage 2, that has an open point of one of its paths,
+  or an answer written after a dig whose path has a point the AIs did not agree on, or
   whose notes stage 1 cannot read (they are named below). Nothing of the stored answer is lost and nothing is charged
   again. All of it is back when stage 2 serves again, unless somebody dug there meanwhile (next line). But what goes
   onto a public page while stage 1 serves keeps this plain form afterwards: a debate with such an answer that is
@@ -9032,6 +9036,8 @@ piece that holds something only stage 2 writes. Nothing is deleted, but people m
   line and starts there. A debate that is running is finished by the release it began under. No call is charged twice,
   and the debate still ends in its answer: near its person's month limit it can pause first, loses nothing, and goes on
   after that person presses Continue. A way back to the first part of stage 2 (`33cc8d2e17`) costs the person the same.
+  That release also cannot read the copy of the page that a dig on an open point of a path starts from: on a public page
+  such a dig waits, on a private copy it ends for good.
   A dig in such a debate is argued again from its start.
 - *A person's own debates and private copies.* Stage 1 cannot read an answer that has an open point a person can dig,
   which is nearly every finished answer that stage 2 wrote there, nor one with a line that a dig changed, nor one that
@@ -9064,14 +9070,21 @@ piece that holds something only stage 2 writes. Nothing is deleted, but people m
   these digs finish before you go back. A path that such a dig already added is not on the page while stage 1 serves, and
   is back when stage 2 is.
 
-**So, before a way back from stage 2:** let the running debates and digs end, count the unfinished ones that began under
-stage 2, and continue none of them while stage 1 serves, neither their person nor the team. When people cannot use the
+**So, before a way back from stage 2:** let the running debates and digs end, wait until the answers of the digs on public
+pages are on their pages, count the unfinished ones that began under stage 2, and continue none of them while stage 1
+serves, neither their person nor the team. When people cannot use the
 site, "First: can people use the site?" still comes first: then do not wait, but still continue none of them.
 - WBCOUNT counts the debates: those running, and by their ids those paused and those failed. It cannot tell which stage
   a debate began under, so treat all of them as stage 2's. Its reason is another one here: stage 1 can read the cost
   record of these debates, so it does not refuse new questions because of them. For one company's debates it is the
   same.
 - WBCOUNT does not count digs. If you do not know whether a dig is running, ask before you go back.
+- *A dig that has ended is not enough: its new answer must be on its page too.* Stage 1 reads an answer in stage 2's form
+  as "there is none", and it lets some answers without that form go onto a page without the page's check. So a dig where
+  nothing was typed and no web page was read, on a path whose text is not a list of items, could have its new answer put
+  on a public page that nobody checked. A dig whose answer the check refused, and a dig its person keeps private, need no
+  such wait. If you do not know whether an answer is on its page, ask before you go back. The cure in the code is still
+  owed: it goes into stage 1 on `dev`, and into this work when it is joined with `dev`.
 - *Look at the line just before WB2.* A thorough question that waits there can start by itself under stage 1 and cost
   its person more than the price shown. Wait until no question is in line, or tell the owner how many are before you go
   on. WBCOUNT's first line says it, for example `questions waiting in line: 2`, and when it is not 0 a note stands just
