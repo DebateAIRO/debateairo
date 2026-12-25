@@ -280,6 +280,43 @@ describe("a point whose words are new", () => {
   }
 });
 
+describe("a grade or a review that cannot be handed back", () => {
+  it("its grader is away and has none for what is asked now: another company's AI grades the point instead, once", async () => {
+    const opts = optionsOf("places-grade-anew");
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, opts, LATE);
+    const graded = (await callsOf(debate.runId)).find((call) => call.ok && call.site.startsWith("PANEL:JUDGE:root:secondary"))!;
+    const point = placeOf(graded.site, graded.actor);
+    const others = (await callsOf(debate.runId)).filter((call) => call.ok && call.actor !== graded.actor
+      && (placeOf(call.site, call.actor) === point || call.site === "JUDGE:root:secondary")).map((call) => call.actor);
+    await askedOtherwise(debate, graded.site);
+    const picked = await pickedUp(debate, opts, TARGETS.filter((target) => target.providerRef === graded.actor).map((target) => target.model));
+    const now = picked.after.filter((call) => call.site.startsWith("PANEL:"));
+    expect(now.map((call) => [placeOf(call.site, call.actor), call.ok])).toEqual([[point, true]]);
+    // Neither who was away, nor who wrote the point, nor who graded it already.
+    expect([graded.actor, ...others]).not.toContain(now[0]!.actor);
+    expect(picked.pointsBefore.filter((kept) => !picked.pointsAfter.includes(kept))).toEqual([]);
+  }, 900_000);
+
+  it("its reviewer is away and has none for what is asked now: another company's AI reviews the point instead, once", async () => {
+    const opts = optionsOf("places-review-anew");
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, opts, LATE);
+    // The review of the second path's opening, whose writer is on record.
+    const calls = await callsOf(debate.runId);
+    const writer = calls.find((call) => call.ok && call.site === "JUDGE:root:secondary")!;
+    const site = String((await database.pool.query(`SELECT 'JUDGE:review:' || node.node_id::text AS site FROM core.node AS node
+        JOIN ledger.ledger_entry AS said ON said.run_id=node.run_id AND said.raw_artifact_ref::text=node.provenance_ref::text
+      WHERE node.run_id=$1 AND said.call_site_key='JUDGE:root:secondary' AND said.action_kind='MODEL_CALL'`, [debate.runId])).rows[0]!.site);
+    const reviewer = await askedOtherwise(debate, site);
+    const picked = await pickedUp(debate, opts, TARGETS.filter((target) => target.providerRef === reviewer).map((target) => target.model));
+    const now = picked.after.filter((call) => call.site.startsWith("JUDGE:review:"));
+    expect(now.map((call) => [call.site, call.ok])).toEqual([[site, true]]);
+    expect([reviewer, writer.actor]).not.toContain(now[0]!.actor);
+    expect(picked.pointsBefore.filter((kept) => !picked.pointsAfter.includes(kept))).toEqual([]);
+  }, 900_000);
+});
+
 describe("the points nobody could judge", () => {
   // Every point's review cannot tell, so each path has its own looked into, by an AI that neither wrote nor reviewed it.
   const untold = (request: GateRequest, chat: string) => request.kind === "REVIEW" && requestedReviewEdges(chat).length > 0
