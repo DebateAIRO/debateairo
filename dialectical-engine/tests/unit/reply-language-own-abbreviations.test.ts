@@ -25,14 +25,17 @@ describe("a text in the expected language that repeats its own abbreviation", ()
     });
 
   it.each([
-    ["de", "KI", "KI-Anbieter, KI-Modelle, KI-Prüfer: größere Verlässlichkeit, spätere Abschlüsse, nächste Maßstäbe, mäßige Qualität."],
-    ["et", "EL", "Määrus (EL) 2021/784, määrus (EL) 2022/2065, direktiiv (EL) 2019/770: võrdõiguslikkus, põhimõtted, lõpptähtajad."],
+    ["de", "KI", "Große KI-Anbieter, geprüfte KI-Verträge, verlässliche KI-Prüfer, ständige KI-Aufsicht."],
+    ["et", "EL", "Kehtivad EL õigusaktid, uued EL põhimõtted, ühised EL lõpptähtajad."],
     ["hu", "MI", "MI-szolgáltatók, MI-modellek, MI-hívások: megbízhatóság, ellenőrzés, átláthatóság, költségek."],
-    ["it", "SEE", "Paesi SEE, fornitori SEE, garanzie SEE: qualità, validità, libertà, attività, però, così."],
-    ["lt", "ES", "ES reglamentas, ES direktyva, ES biudžetas, ES institucijų pažadai valstybėms."],
+    ["it", "SEE", "Libertà SEE garantite, qualità SEE verificata, validità SEE confermata."],
+    ["lt", "DI", "Reikia nepriklausomų DI auditų, viešų DI registrų, bendrų DI standartų."],
+    ["lt", "DI", "Mokyklose DI įrankiai padeda mokytojams, tačiau DI vertinimai kelia abejonių dėl DI šališkumo."],
+    ["lt", "ES", "Galiojančių ES reglamentų, naujų ES direktyvų, bendrų ES biudžetų pažadai."],
+    ["lv", "MI", "Stingrāka MI uzraudzība, skaidrāka MI atbildība, atklātāka MI apmācība."],
     ["lv", "ES", "ES regula, ES direktīva, ES budžets, ES iestāžu solījumi dalībvalstīm."],
     ["ro", "SEE", "Furnizori SEE, garanții SEE, state SEE: protecția, obligații, măsuri, răspundere."],
-    ["ro", "SUA", "Companii SUA, legislația SUA, instanțe SUA: protecția, obligații, măsuri, răspundere."],
+    ["ro", "SUA", "Companii SUA, legislația SUA, instanțe SUA: protecția, obligații, măsuri, răspundere."]
   ])("%s: %s is not read as another language's word; the same word in small letters still is", (tag, abbreviation, text) => {
     expect(replyTextLanguageVerdict(latin(tag), text)).not.toBe("OTHER");
     const small = text.replace(new RegExp(`(?<!\\p{L})${abbreviation}(?!\\p{L})`, "gu"), abbreviation.toLowerCase());
@@ -49,7 +52,7 @@ describe("a text in the expected language that repeats its own abbreviation", ()
   });
 
   it("another language's abbreviation is not excused: Latvian for AI in a Lithuanian text counts as before", () => {
-    const text = "MI modeliai, MI teikėjai, MI užklausos, MI patikros, MI išvados, MI klaidų sąrašas.";
+    const text = "Reikia nepriklausomų MI auditų, viešų MI registrų, bendrų MI standartų.";
     expect(replyTextLanguageVerdict(latin("lt"), text)).toBe("OTHER");
     expect(replyTextLanguageVerdict(latin("lt"), text.replaceAll("MI", "DI"))).not.toBe("OTHER");
   });
@@ -86,6 +89,24 @@ describe("a reply in another language is refused as before, whatever it writes i
     expect(replyTextLanguageVerdict(latin(tag), text)).toBe("OTHER");
     expect(replyLanguageIssues(latin(tag), [{ path: ["statement"], text }]))
       .toEqual([{ code: TEXT_NOT_IN_QUESTION_LANGUAGE, path: ["statement"], message: TEXT_NOT_IN_QUESTION_LANGUAGE }]);
+  });
+
+  const GOOD = "Šis požiūris padėtų mažoms įmonėms greičiau prisitaikyti prie reikalavimų.";
+  const GOOD_WITH_DI = "Nepriklausomų DI auditų ir viešų DI registrų reikėtų daugiau.";
+  const ITALIAN = "COSTO DI GESTIONE, COSTO DI PERSONALE, COSTO DI ENERGIA, COSTO DI TRASPORTO, COSTO DI PULIZIA";
+  const LONG_ITALIAN = "IL COMUNE DEVE FINANZIARE LE LINEE CENTRALI DI SERA E DI NOTTE CON UNA QUOTA DI BILANCIO CHE COPRE IL COSTO DI GESTIONE DELLA RETE";
+  it.each([
+    ["a good sentence, then Italian in capitals", `${GOOD} ${ITALIAN}`],
+    ["Italian in capitals, then a good sentence", `${ITALIAN}. ${GOOD}`],
+    ["a good sentence, then a long Italian passage in capitals", `${GOOD} ${LONG_ITALIAN}. ${LONG_ITALIAN}. ${LONG_ITALIAN}. ${LONG_ITALIAN}.`],
+    ["Italian in capitals with a Lithuanian phrase in brackets", `${ITALIAN} (įmonių išlaidos žmonėms)`],
+    ["Italian in capitals after a Lithuanian phrase", `Įmonių išlaidos žmonėms: ${ITALIAN}`],
+    ["Italian that stresses DI, with a Lithuanian phrase in brackets", "Costo DI gestione, costo DI personale, costo DI energia (įmonių išlaidos žmonėms)"],
+    ["a good sentence that uses DI, then Italian in capitals", `${GOOD_WITH_DI} ${ITALIAN}`],
+    ["a good sentence that uses DI, then one small Italian word", "Nepriklausomų DI auditų, viešų DI registrų. SI PAGA SUBITO"],
+    ["a good sentence that uses DI, then an Italian phrase that stresses it", "Nepriklausomų DI auditų, viešų DI registrų. Costi DI gestione"]
+  ])("a reply part Lithuanian, part Italian: %s", (_case, text) => {
+    expect(replyTextLanguageVerdict(latin("lt"), text)).toBe("OTHER");
   });
 
   it("an Italian sentence quoted in a Lithuanian text is refused, with its \"DI\" in capitals too", () => {
