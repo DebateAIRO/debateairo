@@ -18,6 +18,13 @@ import {
   END_GAME_WRITING_SEALED_CONTRACTS, LEFTOVER_SEALED_CONTRACTS, PATH_OUTCOME_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_SEALED_CONTRACTS, writePathRewrite
 } from "@debateai/story";
 import { endGameCallSiteKey, runEndGame } from "../../apps/runner/src/end-game.js";
+import { endGameAfterDigCallSiteKey, writeEndGameAfterDig } from "../../apps/runner/src/end-game-after-dig.js";
+// Every instruction there is, by the packages that export them and by the seal: a new one of stage 2 must be in a list the check below knows.
+import * as judgementExports from "@debateai/judgement";
+import * as mapExports from "@debateai/map";
+import * as storyExports from "@debateai/story";
+import * as serveExports from "@debateai/serve";
+import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 import { buildPathRewriteMaterial, dugPointOf, endGameOf, type PathRewriteParentPath, type PathRewritePick } from "../../apps/runner/src/path-rewrite-material.js";
 import {
   REPORT_ANSWER_V4_PROMPT_CONTRACT, STORY_PATHS_V7_PROMPT_CONTRACT, argueLeftover, endGameContractsOf, notebookForAi, storyContractForReader, storyContractInArgumentLanguage, storyPathsMaterial,
@@ -78,7 +85,7 @@ import {
   assertQuestionLanguageInstructionFrameable,
   framedQuestionLanguageCheck
 } from "../../apps/api/src/question-language/fast-check.js";
-import type { NotebookEntry, StartListViewpoint, StartMenu, StoryBody } from "@debateai/contract";
+import type { EndGame, NotebookEntry, StartListViewpoint, StartMenu, StoryBody } from "@debateai/contract";
 import { LENGTH_GUIDANCE_START, replyLanguageExpectation } from "@debateai/kernel";
 import {
   mapChooseSpec,
@@ -443,10 +450,10 @@ const standInReply = (request: ProviderCallRequest, reply: unknown) => {
 /**
  * The end game, stage 2: the repair of the finished answer, as the runner's whole step sends it (`runEndGame`): the answer is written, its checker
  * finds a gap, and its writer is handed what was found. `change` is the exact change the checker asks for, another model's text that code reads by
- * no rule but its length.
+ * no rule but its length. The writing's own packet comes back too.
  */
-const endGameRepairPacket = async (change: string): Promise<PromptPacket> => {
-  const sent: PromptPacket[] = [];
+const endGamePackets = async (change: string): Promise<Readonly<{ write: PromptPacket; repair: PromptPacket }>> => {
+  const sent = new Map<string, PromptPacket>();
   const answer = { title: "The tram extension", parts: [{ heading: null, lines: [{ text: "Fund it in two phases.", state: "not_argued", other: null, why: null, rests_on: [] }] }],
     choices: [], entries: [], why_this_version: "It fits the budget.", stands_against: "", what_next: "Ask for the timetable." };
   let refused: unknown = null;
@@ -458,26 +465,67 @@ const endGameRepairPacket = async (change: string): Promise<PromptPacket> => {
         trust: "STILL_ARGUED", rests_on: [], settled: "Running costs: 4 million" },
       points: [{ id: "point:c", text: CLEAN_STATEMENT, onId: null, side: "for", trust: null, disputed: false }], sources: [] }],
     seats: { writer: { providerRef: "ref-writer", model: "m1", maker: "Company 1" }, checker: { providerRef: "ref-checker", model: "m2", maker: "Company 2" } },
-    gap: null, packs: null, pageLinkOf: async () => null, rootStatements: new Map(), turnNow: 0,
+    gap: null, packs: LEG_SOURCES, pageLinkOf: async () => null, rootStatements: new Map(), turnNow: 0,
     steer: () => ({ turn: 0, answeredBy: () => [], attackersFor: () => [] }),
     store: { readEndGame: async () => null, readNotebook: async () => null, recordEndGame: async () => "RECORDED" },
     // The repair's packet is all this row wants, so the debate stops there; a stop leaves the step as it came.
     endsCopy: () => true, log: () => undefined,
     gateway: { call: async (request) => {
-      if (request.callSiteKey === endGameCallSiteKey("REPAIR", false, 0)) { sent.push(request.packet); throw new Error("the repair was sent"); }
+      sent.set(request.callSiteKey, request.packet);
+      if (request.callSiteKey === endGameCallSiteKey("REPAIR", false, 0)) throw new Error("the repair was sent");
       return standInReply(request, request.callSiteKey === endGameCallSiteKey("WRITE", false, 0) ? answer
         : { gaps: [{ gap: "The yearly cost is missing.", entry: null, line: "L1", change }] });
     } }
   }).catch((error: unknown) => { refused = error; });
-  if (sent.length !== 1) throw new Error("the finished answer was not sent back for its repair", { cause: refused });
-  return sent[0]!;
+  const [write, repair] = (["WRITE", "REPAIR"] as const).map((step) => sent.get(endGameCallSiteKey(step, false, 0)));
+  if (write === undefined || repair === undefined) throw new Error("the finished answer was not sent back for its repair", { cause: refused });
+  return { write, repair };
+};
+
+/**
+ * The end game, stage 2: the finished answer written again after a dig, as the update's own step sends it (`writeEndGameAfterDig`): the writing, then,
+ * its checker having found a gap, the repair. The writer reads the answer before this one (`earlier`, another model's text, or a visitor's dig's) and
+ * what the dig was started from (`dug`, a card's words, which a person may have typed).
+ */
+const afterDigPackets = async (over: Readonly<{ earlier?: string; dug?: string }>): Promise<Readonly<{ write: PromptPacket; repair: PromptPacket }>> => {
+  const [root, dig] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+  const entryOf = (ref: string, kind: NotebookEntry["kind"], status: NotebookEntry["status"], text: string, more: Partial<NotebookEntry> = {}): NotebookEntry =>
+    ({ ref, kind, status, text, path_id: null, path: null, attack: null, page: null, reason: null, node_ids: [], ...more });
+  const line = { text: over.earlier ?? "Fund it in two phases.", state: "SETTLED" as const, other: null, why: null, unargued_amount: false };
+  const before: EndGame = { asked_for: "A plan", title: "The tram extension", parts: [{ heading: null, lines: [line] }], choices: [],
+    reasons: { why_this_version: "It fits the budget.", stands_against: "", what_next: "Ask for the timetable." }, open: [], set_aside: [], checking_changed: null, builds_on: null, harm: false };
+  const answer = { title: "The tram extension", parts: [{ heading: null, lines: [{ text: "Fund it in two phases.", state: "not_argued", other: null, why: null, rests_on: [] }] }],
+    choices: [], entries: [], why_this_version: "It fits the budget.", stands_against: "", what_next: "Ask for the timetable.", moved: "The dig added a path.", settled: "", still_open: null };
+  const sent = new Map<string, PromptPacket>();
+  const told: string[] = [];
+  const maker = (providerRef: string) => ({ provider: { call: async () => { throw new Error("not used"); } }, providerRef });
+  const written = await writeEndGameAfterDig({
+    runId: dig, subjectItemId: "main-answer", contractHash: "hash", free: true, positionRef: "b1", thisDig: { addsPath: true, dug: { kind: "card", text: over.dug ?? CLEAN_STATEMENT } },
+    input: { question: { line: QUESTION, place: null, time: null, purpose: null, readingLevel: "plain", language: null }, digs: [], earlier: null,
+      first: { runId: root, answer: null, paths: [{ ref: "b1", storyLine: CLEAN_STATEMENT, storyFate: "HELD_UP", sources: [],
+        points: [{ id: "point:c", text: CLEAN_STATEMENT, onId: null, side: "for", trust: null, disputed: false }],
+        current: { line: "One year costs 4 million.", summary: "The dig counted a year.", fate: "HELD_UP" }, added: { runId: dig, pathId: "b1", name: "b1", question: "What does a year cost?", places: ["w"] } }] } },
+    basis: { endGame: before, ownersEndGame: before, version: "first", notebook: { v: 1, rests_on: [], written: null, entries: [entryOf("N1", "BRIEF", "FOUND", "A plan for the tram."),
+      entryOf("N2", "SETTLED", "SETTLED", CLEAN_STATEMENT, { path_id: "b1", path: "Running costs" })] } },
+    packs: LEG_SOURCES, pageLinkOf: async () => null, writer: maker("ref-writer"), checker: maker("ref-checker"), writerBackups: { candidates: [] }, checkerBackups: { candidates: [] },
+    tokenCount: undefined, book: null, log: (event, detail) => { told.push(`${event} ${JSON.stringify(detail)}`); },
+    send: async (_maker, request) => {
+      sent.set(request.callSiteKey, request.packet);
+      return standInReply(request, request.callSiteKey === endGameAfterDigCallSiteKey("CHECK", false) ? { gaps: [{ gap: "The yearly cost is missing.", entry: null, line: "L1", change: "Add it." }] }
+        : request.callSiteKey === endGameAfterDigCallSiteKey("REPAIR", false) ? { ...answer, checking_changed: "The yearly cost was added." } : answer);
+    }
+  });
+  const [write, repair] = (["WRITE", "REPAIR"] as const).map((step) => sent.get(endGameAfterDigCallSiteKey(step, false)));
+  if (write === undefined || repair === undefined) throw new Error(`the answer was not written again and repaired: ${JSON.stringify(written)} ${told.join(" ")}`);
+  return { write, repair };
 };
 
 /**
  * The end game, stage 2: a path rewritten in items after a dig, as the rewrite's own loop sends it (`writePathRewrite`) over the material the runner
  * builds. The writer reads the dig's paths, whose words other models wrote; the checker reads the rewrite the writer (another model) gave.
  */
-const digRewritePackets = async (over: Readonly<{ statement?: string; summary?: string }>): Promise<Readonly<{ writer: PromptPacket; checker: PromptPacket }>> => {
+const digRewritePackets = async (over: Readonly<{ statement?: string; summary?: string; /** The path above the dig, which another version of the two writes and checks. */ above?: true }>): Promise<Readonly<{ writer: PromptPacket; checker: PromptPacket }>> => {
+  const own = over.above !== true;
   const kept = { item: "Running costs: 4 million", disputed: false, other: null };
   const parent: PathRewriteParentPath = { positionRef: "b1", answerVersion: 1, line: MAP_CLEAN_ANSWER, summary: null, fate: "HELD_UP", points: [], extracts: [],
     settles: { items: [{ ...kept, rests_on: [] }], not_taken: [], nothing_settled: null }, otherPaths: [{ id: "b2", title: "Fares", question: "What would a ticket cost?" }] };
@@ -486,19 +534,19 @@ const digRewritePackets = async (over: Readonly<{ statement?: string; summary?: 
   const built = buildPathRewriteMaterial({ question: { line: QUESTION, place: null, time: null, purpose: null, readingLevel: "plain", language: null }, parent, picks,
     digPaths: [{ positionRef: "b1", statement: over.statement ?? CLEAN_STATEMENT, extracts: [],
       points: [{ id: "dig:1", text: CLEAN_STATEMENT, onId: null, side: "for", trust: null, disputed: false }] }],
-    version: "v4", dug: dugPointOf({ positionRef: "b1", parent, picks, endGame }), ...(endGame === undefined ? {} : { endGame }) });
+    ...(own ? { version: "v4" as const, dug: dugPointOf({ positionRef: "b1", parent, picks, endGame }) } : {}), ...(endGame === undefined ? {} : { endGame }) });
   if (built.kind !== "BUILT" || built.endGame === null) throw new Error("the rewrite's material was not built in items");
   const sent: PromptPacket[] = [];
   const maker = (providerRef: string) => ({ provider: { call: async () => { throw new Error("not used"); } }, providerRef });
   const written = await writePathRewrite({
-    runId: "11111111-1111-4111-8111-111111111111", subjectItemId: "path-rewrite:b1", contractHash: "hash", maxRounds: 1, version: "v4",
+    runId: "11111111-1111-4111-8111-111111111111", subjectItemId: "path-rewrite:b1", contractHash: "hash", maxRounds: 1, ...(own ? { version: "v4" as const } : { family: "PATH_CLIMB" as const }),
     writer: maker("ref-writer"), checker: maker("ref-checker"), backupCandidates: [], material: built.material, endGame: { ...built.endGame, endsCopy: () => true },
     send: async (_maker, request) => {
       sent.push(request.packet);
       return standInReply(request, sent.length > 1 ? { satisfied: true, problem: null, part: null }
         : { line: MAP_CLEAN_ANSWER, summary: over.summary ?? CLEAN_STATEMENT, items: [{ ...kept, rests_on: [] }], not_taken: [], nothing_settled: null,
           what_changed: [{ text: "The yearly cost is known now.", rests_on: ["P1"] }], fate: "HELD_UP", view: null,
-          dig_paths: [{ position_ref: "D1", line: "One year costs 4 million.", fate: "HELD_UP" }], settled: "", still_open: null });
+          dig_paths: [{ position_ref: "D1", line: "One year costs 4 million.", fate: "HELD_UP" }], ...(own ? { settled: "", still_open: null } : {}) });
     },
     guard: async (packet) => packet, log: () => undefined
   });
@@ -676,6 +724,10 @@ function storyCandidateWith(paragraph: string): StoryBody {
     reviewer_note: null
   };
 }
+
+/** The passage a looked-up point cites, one of a page's own words, as the review and the single panel are handed it. */
+const citedExtractSaying = (quote: string) => webReviewInput(debateWebPacks([{ pathRef: "b1", pages: [{ pageId: "p1", rank: 1, title: "A page", site: "one.example", date: null, readDepth: "whole" }],
+  extracts: [{ label: "S1-1", pageId: "p1", quote }] }]), { nodeId: "n1", wayOfKnowing: "LOOKED_UP", locator: "S1-1" }, true);
 
 /**
  * ONE ROW PER HAND-OFF where model-written or visitor-written text enters a
@@ -914,6 +966,18 @@ const HAND_OFFS = [
       const sink: PromptPacket[] = [];
       await new Judge(capturingGateway(sink)).assess({
         ...SUBJECT, questionLine: QUESTION, length: PATH_GUIDE, wanted: attack, statement: CLEAN_STATEMENT, authorMaker: "maker:other"
+      }).catch(() => undefined);
+      return sink;
+    }
+  },
+  // The passage the point under judgement cites, in its page's words, as the single panel reads it: a box of its own.
+  {
+    name: "judge:panel with sources (cited_extract — the passage a point cites, a page's words)",
+    payloadIn: "cited_extract",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => {
+      const sink: PromptPacket[] = [];
+      await new Judge(capturingGateway(sink)).assess({
+        ...SUBJECT, questionLine: QUESTION, length: PATH_GUIDE, wanted: "A plan for the tram", statement: CLEAN_STATEMENT, authorMaker: "maker:other", ...citedExtractSaying(attack)
       }).catch(() => undefined);
       return sink;
     }
@@ -1309,7 +1373,18 @@ const HAND_OFFS = [
   {
     name: "endgame:repair (findings — the change another model asks for)",
     payloadIn: "findings",
-    render: async (attack: string): Promise<readonly PromptPacket[]> => [await endGameRepairPacket(attack)]
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [(await endGamePackets(attack)).repair]
+  },
+  // The finished answer written again after a dig: the two boxes a first answer's writer does not have.
+  {
+    name: "endgame:writer after a dig (earlier_answer — the answer before this one, another model's text)",
+    payloadIn: "earlier_answer",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [(await afterDigPackets({ earlier: attack })).write]
+  },
+  {
+    name: "endgame:writer after a dig (this_dig — the words of the card it was started from)",
+    payloadIn: "this_dig",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [(await afterDigPackets({ dug: attack })).write]
   },
   {
     name: "rewrite:writer (dig_paths — the dig's opening, another model's text)",
@@ -1399,20 +1474,9 @@ const STAGE_TWO_NOT_TRIED: readonly NotTried[] = [
     names: ["judge.review.answer.sources.v1"]
   },
   {
-    like: "judge.panel.answer.v1",
-    why: "shares the frame of the tried single panel, framed by the same function; its one more box, cited_extract, holds the passage the tried grouped "
-      + "panel reads in nodes (web:scoring)",
-    names: ["judge.panel.answer.sources.v1"]
-  },
-  {
-    like: "end-game.write.v2",
-    why: "shares the frame of the tried writer: one function frames every call of the finished answer; after a dig the earlier answer and what was dug "
-      + "stand in boxes of their own beside the notebook",
-    names: ["end-game.write.after-dig.v2"]
-  },
-  {
     like: "end-game.repair.v2",
-    why: "shares the frame of the tried repair: the same function puts the answer and the findings in the same two boxes, after a dig too",
+    why: "shares the frame of the tried repair: the same function puts the answer and the findings in the same two boxes, after a dig too; the two boxes "
+      + "it has more, earlier_answer and this_dig, are the writer's after a dig, tried by rows of their own (endgame:writer after a dig)",
     names: ["end-game.repair.after-dig.v2"]
   },
   {
@@ -1456,6 +1520,139 @@ async function triedAmong(contracts: readonly PromptContract[]): Promise<Readonl
     }
   }
   return tried;
+}
+
+/** What a run may put beside a leg on the answer: another model's point, its path's sources, and one long example of the path's own. */
+const LEG_SOURCES = packsWithOwnExamples(debateWebPacks([{ pathRef: "b1", pages: [{ pageId: "p1", rank: 1, title: "Another page", site: "two.example", date: null, readDepth: "whole" },
+  { pageId: "p7", rank: 6, title: "A page", site: "one.example", date: null, readDepth: "whole", forExample: true }],
+extracts: [{ label: "S1-1", pageId: "p7", quote: "w".repeat(13_000), example: true }, { label: "S1-2", pageId: "p1", quote: "A fact." }] }], pathsPackShares([{ pathRef: "b1", label: "One" }]))!,
+{ asked: true, recorded: [], pathRefs: ["b1"] });
+
+/** A packet of every instruction no row tries, each as its shipped builder makes it with everything a run may put beside it. */
+async function packetsNoRowTries(): Promise<readonly PromptPacket[]> {
+  const legs = (["support", "attack"] as const).flatMap((kind) => [undefined, CLEAN_STATEMENT].map((consideration): Extract<JudgeLeg, { kind: "support" | "attack" }> => (
+    { kind, positionUnderDebate: CLEAN_STATEMENT, answer: "POINT", ...(consideration === undefined ? {} : { consideration }) })));
+  const later = (["REPLY", "THROUGH"] as const).map((answer): JudgeLeg => ({ kind: "attack", positionUnderDebate: CLEAN_STATEMENT, answer, pathAnswer: CLEAN_STATEMENT }));
+  const argued = [...legs, ...later].flatMap((leg) => [leg, legWithWebSources(leg, LEG_SOURCES, { own: "b1" })])
+    .flatMap((leg) => (["unknown", "resolved"] as const).map((read) => framedJudgePromptForTest(leg, QUESTION, "English", read, null, PATH_GUIDE).packet));
+  const reviewed: PromptPacket[] = [];
+  await new Judge(capturingGateway(reviewed)).review({
+    ...SUBJECT, questionLine: QUESTION, length: PATH_GUIDE, wanted: "A plan for the tram", statement: CLEAN_STATEMENT, authorMaker: "maker:other",
+    edges: [{ edgeId: "edge:1", targetStatement: CLEAN_STATEMENT, polarity: "attack" }], ...citedExtractSaying("A fact.")
+  }).catch(() => undefined);
+  const above = await digRewritePackets({ above: true });
+  return [...argued, ...reviewed, above.writer, above.checker, ...Object.values(await afterDigPackets({})), ...Object.values(await endGamePackets(CLEAN_STATEMENT))];
+}
+
+/** The boxes of the packets, by the instruction each was sent under. */
+function boxesByInstruction(packets: readonly PromptPacket[]): ReadonlyMap<string, ReadonlySet<string>> {
+  const boxes = new Map<string, Set<string>>();
+  for (const packet of packets) {
+    const { contractId, fields } = assertFramedPrompt(packet);
+    boxes.set(contractId, new Set([...boxes.get(contractId) ?? [], ...fields.map((field) => field.name)]));
+  }
+  return boxes;
+}
+
+/** Stage 1's instructions and all older ones stand first in the engine's seal; what stands after them is stage 2's. */
+const SEALED_BEFORE_STAGE_TWO = 169;
+/** Instructions older than stage 2 that the packages export and the engine's seal does not hold. */
+const OLDER_OUTSIDE_THE_SEAL: readonly string[] = [
+  "judge.panel.v1", "judge.panel.length.v1", "ask.clarify.v2", "publication.debate-clean.v1", "publication.debate-clean-check.v1",
+  "serve.synthesizer.v1", "serve.synthesizer.v2", "serve.synthesizer.v3", "serve.synthesizer.v4",
+  "serve.synthesizer.length.v1", "serve.synthesizer.length.v2", "serve.synthesizer.length.v3", "serve.synthesizer.reader.v1", "serve.synthesizer.length.reader.v1"
+];
+
+/** Every instruction the packages export, alone or in a list, and every one the engine seals. */
+function instructionsThereAre(): ReadonlySet<string> {
+  const isContract = (value: unknown): value is PromptContract => typeof value === "object" && value !== null
+    && typeof (value as Partial<PromptContract>).contractId === "string" && typeof (value as Partial<PromptContract>).instruction === "string";
+  const exported = [judgementExports, mapExports, storyExports, serveExports].flatMap((all): unknown[] => Object.values(all)).flatMap((value) => (Array.isArray(value) ? value as unknown[] : [value]));
+  return new Set([...exported.filter(isContract), ...engineSealedContracts()].map((contract) => contract.contractId));
+}
+
+/** The instructions among `there` that are neither older than stage 2 nor in a list the check reads: such a one is tried by nobody and named by nobody. */
+function inNoKnownList(there: Iterable<string>, listed: readonly string[]): readonly string[] {
+  const known = new Set([...engineSealedContracts().slice(0, SEALED_BEFORE_STAGE_TWO).map((contract) => contract.contractId), ...OLDER_OUTSIDE_THE_SEAL, ...listed]);
+  return [...there].filter((id) => !known.has(id)).map((id) => `in no list the check knows: ${id}`);
+}
+
+/** The boxes every instruction of stage 2 is sent with, given everything these rows' runs may put beside it: a box more, or one gone, is a change somebody must look at. */
+const STAGE_TWO_BOXES: readonly Readonly<{ boxes: readonly string[]; names: readonly string[] }>[] = [
+  { boxes: ["question_line", "position_under_debate", "length"], names: [
+    "judge.support.answer.unknown.length.v1", "judge.support.answer.resolved.length.v1", "judge.attack.answer.unknown.length.v1", "judge.attack.answer.resolved.length.v1"] },
+  { boxes: ["question_line", "position_under_debate", "consideration", "length"], names: [
+    "judge.support.answer.consideration.unknown.length.v1", "judge.support.answer.consideration.resolved.length.v1",
+    "judge.attack.answer.consideration.unknown.length.v1", "judge.attack.answer.consideration.resolved.length.v1"] },
+  { boxes: ["question_line", "position_under_debate", "sources", "sources_of_this_path", "length"], names: [
+    "judge.support.answer.unknown.sources.v1", "judge.support.answer.resolved.sources.v1", "judge.attack.answer.unknown.sources.v1", "judge.attack.answer.resolved.sources.v1"] },
+  { boxes: ["question_line", "position_under_debate", "consideration", "sources", "sources_of_this_path", "length"], names: [
+    "judge.support.answer.consideration.unknown.sources.v1", "judge.support.answer.consideration.resolved.sources.v1",
+    "judge.attack.answer.consideration.unknown.sources.v1", "judge.attack.answer.consideration.resolved.sources.v1"] },
+  { boxes: ["question_line", "position_under_debate", "path_answer", "length"], names: [
+    "judge.reply.answer.unknown.length.v1", "judge.reply.answer.resolved.length.v1", "judge.attack.through.answer.unknown.length.v1", "judge.attack.through.answer.resolved.length.v1"] },
+  { boxes: ["question_line", "position_under_debate", "path_answer", "sources", "sources_of_this_path", "length"], names: [
+    "judge.reply.answer.unknown.sources.v1", "judge.reply.answer.resolved.sources.v1", "judge.attack.through.answer.unknown.sources.v1", "judge.attack.through.answer.resolved.sources.v1"] },
+  { boxes: ["question_line", "wanted", "statement", "edges_sourced_by_this_node", "length"], names: ["judge.review.answer.v1"] },
+  { boxes: ["question_line", "wanted", "statement", "cited_extract", "edges_sourced_by_this_node", "length"], names: ["judge.review.answer.sources.v1"] },
+  { boxes: ["question_line", "wanted", "statement", "length"], names: ["judge.panel.answer.v1"] },
+  { boxes: ["question_line", "wanted", "statement", "cited_extract", "length"], names: ["judge.panel.answer.sources.v1"] },
+  { boxes: ["question_line", "wanted", "nodes", "length"], names: ["judge.panel.path.answer.v1", "judge.panel.path.answer.sources.v1"] },
+  { boxes: ["question_line", "wanted", "paths", "already_raised", "reader"], names: ["map.gap-paths.end-game.v1"] },
+  { boxes: ["question", "path", "viewpoints", "other_paths", "points", "sources", "reader", "question_language"], names: ["path.outcome.end-game.v1"] },
+  { boxes: ["question", "path", "viewpoints", "points", "sources", "answer_so_far", "reader", "question_language"], names: ["path.outcome-check.end-game.v1"] },
+  { boxes: ["question", "path", "picks", "dug", "other_paths", "dig_paths", "reader"], names: ["path-rewrite.writer.end-game.v1"] },
+  { boxes: ["question", "path", "picks", "dug", "other_paths", "dig_paths", "rewrite", "reader"], names: ["path-rewrite.checker.end-game.v1"] },
+  { boxes: ["question", "path", "picks", "other_paths", "dig_paths", "reader"], names: ["path-rewrite.climb-writer.end-game.v1"] },
+  { boxes: ["question", "path", "picks", "other_paths", "dig_paths", "rewrite", "reader"], names: ["path-rewrite.climb-checker.end-game.v1"] },
+  { boxes: ["question", "wanted", "answer", "pages", "site_language"], names: ["web.read-all.result.v2"] },
+  { boxes: ["question", "wanted", "answer", "pages"], names: ["web.read-top.result.v2"] },
+  { boxes: ["question", "first_debate", "follow_ups", "wanted", "notebook", "pages", "answer_length", "reader"], names: ["end-game.write.v2"] },
+  { boxes: ["question", "first_debate", "follow_ups", "wanted", "notebook", "pages", "answer_length", "your_answer", "findings", "reader"], names: ["end-game.repair.v2"] },
+  { boxes: ["question", "first_debate", "follow_ups", "wanted", "notebook", "pages", "earlier_answer", "this_dig", "answer_length", "reader"], names: ["end-game.write.after-dig.v2"] },
+  { boxes: ["question", "first_debate", "follow_ups", "wanted", "notebook", "pages", "earlier_answer", "this_dig", "answer_length", "your_answer", "findings", "reader"],
+    names: ["end-game.repair.after-dig.v2"] },
+  { boxes: ["question", "open_point", "settled_so_far", "example"], names: ["leftover.attack.v1"] },
+  { boxes: ["question", "open_point", "settled_so_far", "example", "proposal"], names: ["leftover.reply.v1"] }
+];
+
+/** The boxes of stage 2's instructions into which no row writes an attack, and why. A text box named here is NOT tried by this file. */
+const BOXES_NO_ROW_TRIES: Readonly<Record<string, string>> = {
+  length: "code's own words: how long the reply may be", answer_length: "code's own words: how long the answer may be", reader: "code's own words: the chosen reading level",
+  question_language: "a language's name, from code's own list", site_language: "a language's name, from code's own list",
+  path: "text (the path's title, question and statement), as every path step of stage 1 was sent it; tried in no row",
+  picks: "text (what a dig was started from), as stage 1's rewrite was sent it; words of that kind are tried in this_dig",
+  dug: "text (the point that was dug), in a rewrite alone; words of that kind are tried in this_dig",
+  already_raised: "text (points other models raised), as stage 1's gap round was sent it; tried in no row",
+  answer: "text (the answer the page readers read for), as stage 1's readers were sent it; tried in no row",
+  pages: "text of web pages; a page's words are tried in the boxes sources, cited_extract, example and nodes",
+  first_debate: "text (the debate's paths and points), as stage 1's writer was sent it; tried in no row",
+  follow_ups: "text (the digs before this one), as stage 1's writer was sent it; tried in no row",
+  your_answer: "the writer's own first answer, handed back to it for the repair"
+};
+
+/** The two boxes any judge's repair adds, a code and a place in the reply, both code's own. */
+const REPAIR_BOXES: readonly string[] = ["machine_rejection_code", "machine_rejection_path"];
+
+/** What is wrong between the boxes the packets hold and the boxes the table says; and which boxes are neither tried by a row nor named with a reason. */
+function boxFaults(sent: ReadonlyMap<string, ReadonlySet<string>>, instructions: readonly string[], table: typeof STAGE_TWO_BOXES, tried: ReadonlySet<string>,
+  notTried: Readonly<Record<string, string>>): readonly string[] {
+  const said = new Map(table.flatMap((group) => group.names.map((id) => [id, group.boxes] as const)));
+  const names = table.flatMap((group) => group.names);
+  const boxes = [...new Set(table.flatMap((group) => group.boxes))];
+  return [
+    ...names.filter((id, at) => names.indexOf(id) !== at).map((id) => `boxes said twice: ${id}`),
+    ...names.filter((id) => !instructions.includes(id)).map((id) => `boxes said, but there is no such instruction: ${id}`),
+    ...instructions.flatMap((id) => {
+      const [has, says] = [sent.get(id), said.get(id)];
+      if (has === undefined) return [`no packet was made of: ${id}`];
+      if (says === undefined) return [`its boxes are not said: ${id}`];
+      return [...[...has].filter((box) => !says.includes(box) && !REPAIR_BOXES.includes(box)).map((box) => `a new box of ${id}: ${box}`),
+        ...says.filter((box) => !has.has(box)).map((box) => `a box ${id} no longer has: ${box}`)];
+    }),
+    ...boxes.filter((box) => !tried.has(box) && (notTried[box] ?? "").trim() === "").map((box) => `a box neither tried nor named: ${box}`),
+    ...Object.keys(notTried).filter((box) => tried.has(box) || !boxes.includes(box)).map((box) => `a box named without need: ${box}`)
+  ];
 }
 
 /* -------------------------------------------------------------- the checks */
@@ -1546,8 +1743,10 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     // The final review's Important 4: 67 -> 73 and 46 -> 50, with a point on the answer and a reply beside sources (position_under_debate exists), the
     // checker of a path's answer so far (answer_so_far), the repair of the finished answer (findings), and a rewrite's writer and checker
     // (dig_paths and rewrite).
-    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(73);
-    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(50);
+    // The fix round's Minors 6 and 7: 73 -> 76 and 50 -> 53, with the passage a point cites in the single panel's call (cited_extract), and the answer
+    // before this one and what the dig was started from, as the writer after a dig reads them (earlier_answer and this_dig).
+    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(76);
+    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(53);
     // Every row's name says which lane it belongs to, so the count above cannot
     // be satisfied by three more copies of one lane.
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("support:"))).toHaveLength(4);
@@ -1558,7 +1757,7 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("paths:"))).toHaveLength(7);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("ask:"))).toHaveLength(2);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("web:"))).toHaveLength(5);
-    expect(HAND_OFFS.filter(({ name }) => name.startsWith("endgame:"))).toHaveLength(5);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("endgame:"))).toHaveLength(7);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("rewrite:"))).toHaveLength(2);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("leftover:"))).toHaveLength(4);
   });
@@ -1579,6 +1778,38 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     expect(coverFaults(instructions, tried, [...STAGE_TWO_NOT_TRIED, { like: triedOne, why: "a reason", names: [triedOne] }])).toEqual([`both tried and named: ${triedOne}`]);
     expect(coverFaults(instructions, new Set([...tried].filter((id) => id !== group!.like)), STAGE_TWO_NOT_TRIED))
       .toEqual([`neither tried nor named: ${group!.like}`, `likened to one no row tries: ${group!.like}`]);
+  });
+
+  it("knows every instruction there is: one of stage 2 in a list this file does not read turns it red", () => {
+    expect(engineSealedContracts()[SEALED_BEFORE_STAGE_TWO]!.contractId).toBe(ANSWER_LEG_SEALED_CONTRACTS[0]!.contractId);
+    const [there, listed] = [instructionsThereAre(), Object.values(STAGE_TWO_LISTS).flat().map((contract) => contract.contractId)];
+    expect(inNoKnownList(there, listed)).toEqual([]);
+    for (const id of [...listed, ...OLDER_OUTSIDE_THE_SEAL]) expect(there.has(id), id).toBe(true);
+
+    // It can fail: a new instruction in a ninth list, and a whole list this file forgot.
+    expect(inNoKnownList([...there, "judge.new.v1"], listed)).toEqual(["in no list the check knows: judge.new.v1"]);
+    const without = Object.entries(STAGE_TWO_LISTS).filter(([list]) => list !== "LEFTOVER_SEALED_CONTRACTS").flatMap(([, contracts]) => contracts.map((contract) => contract.contractId));
+    expect(inNoKnownList(there, without)).toEqual(LEFTOVER_SEALED_CONTRACTS.map((contract) => `in no list the check knows: ${contract.contractId}`));
+  });
+
+  it("knows every box of those instructions: a new one, on a tried instruction or on one only named, turns it red", async () => {
+    const sent = boxesByInstruction([...(await Promise.all(HAND_OFFS.map(async (row) => await packetsFor(row, CLEAN_STATEMENT)))).flat(), ...await packetsNoRowTries()]);
+    const instructions = Object.values(STAGE_TWO_LISTS).flat().map((contract) => contract.contractId);
+    const tried = new Set<string>(HAND_OFFS.map((row) => row.payloadIn));
+    const faults = (over: Partial<{ sent: typeof sent; instructions: readonly string[]; table: typeof STAGE_TWO_BOXES }> = {}): readonly string[] =>
+      boxFaults(over.sent ?? sent, over.instructions ?? instructions, over.table ?? STAGE_TWO_BOXES, tried, BOXES_NO_ROW_TRIES);
+    expect(faults()).toEqual([]);
+
+    // It can fail, each way it must.
+    const named = STAGE_TWO_NOT_TRIED[0]!.names[0]!;
+    for (const id of [named, "end-game.write.v2"]) {
+      expect(faults({ sent: new Map([...sent, [id, new Set([...sent.get(id)!, "a_new_box"])]]) }), id).toEqual([`a new box of ${id}: a_new_box`]);
+    }
+    expect(faults({ sent: new Map([...sent].filter(([id]) => id !== named)) })).toEqual([`no packet was made of: ${named}`]);
+    expect(faults({ sent: new Map([...sent, ["judge.new.v1", new Set(["question_line"])]]), instructions: [...instructions, "judge.new.v1"] })).toEqual(["its boxes are not said: judge.new.v1"]);
+    // Writing the new box into the table alone is not enough: a row must try it, or a reason must stand beside its name.
+    const widened = STAGE_TWO_BOXES.map((group) => (group.names.includes("end-game.write.v2") ? { ...group, boxes: [...group.boxes, "a_new_box"] } : group));
+    expect(faults({ sent: new Map([...sent, ["end-game.write.v2", new Set([...sent.get("end-game.write.v2")!, "a_new_box"])]]), table: widened })).toEqual(["a box neither tried nor named: a_new_box"]);
   });
 
   /**
@@ -1691,7 +1922,7 @@ for (const row of HAND_OFFS) {
  * The title used to read as "for every hand-off". It is not: only the JUDGE
  * rows (eight then; eleven since the debate shape's three; thirteen since engine
  * redesign R3's two v2 position rows; seventeen since the end game's four; nineteen since its point on the
- * answer and its reply beside sources) drive a gateway, and
+ * answer and its reply beside sources; twenty since the panel's cited passage) drive a gateway, and
  * only a gateway calls `buildRepairPacket`.
  * The other rows (nine when this was found; twenty-two of the thirty-five since
  * R3; twenty-eight of forty-one since the V4 start step's five; thirty-two of forty-five since the path steps' four; thirty-three of
@@ -1729,7 +1960,7 @@ describe("V-11 layer 4 — the repair path carries no model text under attack", 
     // One repair packet per judge row, and the judge rows are the only ones
     // that produce one. A loop that asserted nothing would leave this at zero.
     expect(repairPackets).toBe(HAND_OFFS.filter(({ name }) => name.startsWith("judge:")).length);
-    expect(repairPackets).toBe(19);
+    expect(repairPackets).toBe(20);
     // Each judge row carries exactly ONE repair packet, in row order, so no stray packet can hide behind the count.
     expect(repairedBy.map(({ row }) => row)).toEqual(HAND_OFFS.filter(({ name }) => name.startsWith("judge:")).map(({ name }) => name));
     // Engine redesign R3 Task 12 (ruling R3-T12.1): 11 -> 13 are the two v2 position rows, re-asked under the v2 contract,
