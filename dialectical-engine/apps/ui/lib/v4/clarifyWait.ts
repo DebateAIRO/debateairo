@@ -6,8 +6,7 @@
  * The wait says "Analyzing your question…" first, "Still analyzing. Your words are still here." from about 6 s, and "This is
  * taking longer than usual. You can wait, or try again." (with a free "Try again") only once it passes the MEASURED top of
  * the call's usual time, never before the 6-second line. Nothing is guessed (wait-f8): until Task 91c's sitting measures the
- * call and the owner says yes, the usual time is unknown and the longer line never shows. The sitting sets the usual time,
- * the API's bound (ASK_CLARIFY_MODEL_SETTINGS.timeoutMs) and the page's wait together, in one commit.
+ * call and the owner says yes, the usual time is unknown and the longer line never shows.
  */
 
 /** "Still analyzing. Your words are still here." from here on (ask-d3: about 6 s). */
@@ -15,10 +14,22 @@ export const ASK_CLARIFY_STILL_MS = 6_000;
 /** The measured top of the clarifying call's usual time (Task 91c's sitting); null: not measured, so the longer line never shows. */
 export const ASK_CLARIFY_USUAL_TOP_MS: number | null = null;
 /**
- * The page stops waiting after this and shows no questions: the API's own bound (ASK_CLARIFY_MODEL_SETTINGS.timeoutMs, 8 s
- * today) plus 2 s, so the server always answers first. Task 91c's sitting moves both together.
+ * Stage 1 repairs (2026-12-24; the owner's rulings of 23 December): from here on the person may go on without the questions, while the page
+ * still waits for them. The server's setting (`clarify_go_on_ms` of the room's answer) says another number; this one holds without it.
  */
-export const ASK_CLARIFY_PAGE_WAIT_MS = 10_000;
+export const ASK_CLARIFY_GO_ON_MS = 15_000;
+/** One request to ask or to listen is let go after this and the page listens again: under the 30 s at which the website's own forwarding cuts it. */
+export const ASK_CLARIFY_LISTEN_MS = 25_000;
+/** The pauses before listening again after a request that broke, the last one repeated. After one the page let go there is none. */
+export const ASK_CLARIFY_LISTEN_AGAIN_MS: readonly number[] = Object.freeze([2_000, 4_000, 8_000, 15_000]);
+/**
+ * The page stops waiting after this, in all, and shows no questions: the largest value of the call's own limit on the server
+ * (ASK_CLARIFY_POLICY_BOUNDS.callLimitMaxMs, packages/register) plus 2 s. The page may first read the question the account keeps, for up to
+ * ASK_CLARIFY_KEPT_LOOK_MS, before it asks: so the server surely answers first only while its limit is at most about 177 s (120 s today).
+ */
+export const ASK_CLARIFY_PAGE_WAIT_MS = 182_000;
+/** A look in the question the account keeps, for the reply it may hold, takes no longer than this. */
+export const ASK_CLARIFY_KEPT_LOOK_MS = 5_000;
 /** read-f23: the pale rows that hold the questions' place while they are read. */
 export const CLARIFY_HELD_ROWS = 2;
 /** read-f23: a question taking a held row is revealed in place, top first, this far after the one above it. */

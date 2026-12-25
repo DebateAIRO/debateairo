@@ -16,7 +16,10 @@ import type { DigBriefChoice } from "./types.js";
  * point's own words as the question instead.
  */
 
-/** The page stops waiting for a brief after this: the server's own bound (20 s) plus 2 s, as the clarifying questions wait. */
+/**
+ * The page stops waiting for a brief after this. The server's call runs on (apps/api/src/dig-brief.ts, whose DIG_BRIEF_PAGE.stopsWaitingMs is this
+ * number), and the same dig opened again within ten minutes of its brief gets it.
+ */
 export const DIG_BRIEF_PAGE_WAIT_MS = 22_000;
 
 export { briefFallbackOf, briefPlaceOf } from "./digBriefPlace.js";

@@ -766,9 +766,9 @@ describe("the owner's answers of 5 Nov 2026, question 2 A: \"See my report\" unt
       other_pages: path.other_pages.filter((other) => other.researched?.state !== "READING") })) } };
     reports.load = async () => investigation(runId, "OPEN", [finished(1)], 2);
     await mountMap(1600, runId);
-    // As on the public page: in the head's report place, the sentence and the way to the older report, then the button; they wrap there.
+    // As on the public page: in the report's place under the answer, the sentence and the way to the older report, then the button; they wrap there.
     expect(flat(topButton())).toBe(CATALOG["v4.reportButton.writeNewer"]);
-    const older = page().querySelector<HTMLElement>("[data-debate-head] [data-debate-report] [data-report-older]")!;
+    const older = page().querySelector<HTMLElement>("[data-debate-under-answer] [data-debate-report] [data-report-older]")!;
     expect(older.compareDocumentPosition(topButton()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(older.textContent).toContain(CATALOG["v4.reportButton.older"]);
     const read = older.querySelector<HTMLAnchorElement>("a[data-report-read]")!;

@@ -2189,8 +2189,10 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   const ownText = (
     <>
       {version.answer.segments.map((segment, at) => <p key={at} {...ai}>{segment}</p>)}
-      {/* Migration 0260: an answer served with no check says so in place of the reservation line; our own words. */}
-      {version.answer_not_checked === true ? <p className="sm t2" data-report-answer-not-checked="">{t(catalog, "v4.answer.notChecked")}</p>
+      {/* Migration 0260: an answer served with no check says so in place of the reservation line; our own words. Neither where the cover
+          says "No AI could check this answer." already. */}
+      {version.answer_not_checked === true
+        ? (game === null ? answerUnchecked : game.unchecked) ? null : <p className="sm t2" data-report-answer-not-checked="">{t(catalog, "v4.answer.notChecked")}</p>
         : version.state === "READY_WITH_RESERVATION" ? <p className="sm t2">{t(catalog, "v4.story.reservation")}</p> : null}
     </>
   );

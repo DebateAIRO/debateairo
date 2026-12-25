@@ -12,7 +12,7 @@ import { V4PickChips } from "./V4ChoiceChips";
 import { DigButtonWords, labelParts, V4MoneyLines } from "./V4DigSuggest";
 import { pathTitle, TitleText } from "./V4MapTree";
 import { V4ShareChange } from "./V4ShareChange";
-import { V4KeepPrivateBox, type KeepPrivateTick } from "./V4KeepPrivateBox";
+import { V4KeepPrivateBox, V4OnlyYouNote, type DigsStayPrivate, type KeepPrivateTick } from "./V4KeepPrivateBox";
 
 /*
  * The tray of picks on the map page (row D decision 1), moved out of V4DebateClient so the page only wires it.
@@ -128,6 +128,8 @@ export function V4DigTray(props: Readonly<{
   onDig: () => void;
   /** The author's map of their public debate, offered to keep a dig private: the box beside the tray's own dig button, the page's tick. */
   keepPrivate?: KeepPrivateTick;
+  /** Every dig from this page stays private: said under the tray's own dig button. */
+  digsStayPrivate?: DigsStayPrivate;
   onClear: () => void;
   /** The Clear button (dig-f23: focus comes back to it after "Picks cleared" is undone). */
   clearRef?: Ref<HTMLButtonElement>;
@@ -196,6 +198,7 @@ export function V4DigTray(props: Readonly<{
           {t(catalog, "v4.dig.trayClear")}
         </button>
       </div>
+      {props.withDig && props.digsStayPrivate !== undefined ? <V4OnlyYouNote {...props.digsStayPrivate} catalog={catalog} /> : null}
       {props.withDig && rest !== null && reasonAbove === null ? (
         <p key={replay} id={reasonId} className={`sm t2 m4DebTrayHint${replay > 0 ? " v4Highlight" : ""}`} data-dig-rest="">{rest}</p>
       ) : null}

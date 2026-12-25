@@ -164,6 +164,21 @@ describe("(a) a debate whose answer is the thing asked for", () => {
     expect(page().querySelector("[data-answer-unchecked]")).toBeNull();
   });
 
+  it("Review Focus 5: a version written after a dig has no such line", async () => {
+    // The first answer went unchecked; the dig's version, which is stored only once it was checked, is the answer now.
+    const runId = crypto.randomUUID();
+    harness.answer = answerOf("RECIPE", runId, { end_game: { ...RECIPE, unchecked: true } });
+    await mountMap(1600, runId);
+    expect(text()).toContain(CATALOG["v4.answer.uncheckedByAny"]);
+    await unmountMap();
+    const later = crypto.randomUUID();
+    harness.answer = answerOf("DUG", later);
+    await mountMap(1600, later);
+    expect(flat(card())).toContain("Updated after your dig");
+    expect(page().querySelector("[data-answer-unchecked]")).toBeNull();
+    expect(text()).not.toContain(CATALOG["v4.answer.uncheckedByAny"]);
+  });
+
   it("in order: the question, what was asked for, the thing, what could change it, why, what was set aside, the paths, the story", async () => {
     const runId = crypto.randomUUID();
     harness.answer = answerOf("RECIPE", runId);
@@ -594,6 +609,19 @@ describe("the card on its own", () => {
     const drawn = await draw(<V4EndGameDetails game={game} catalog={CATALOG} />);
     expect(flat(drawn)).toContain("Which flour");
     expect(flat(drawn)).not.toContain("The crumb would be finer.");
+  });
+
+  it("no AI could check it: the line is the site's, in the page's direction whatever the debate's, also on a report", () => {
+    const game = v4EndGameOf(EndGameSchema.parse({ ...RECIPE, unchecked: true }), "he", CATALOG)!;
+    for (const onReport of [false, true]) {
+      const template = document.createElement("div");
+      template.innerHTML = renderToStaticMarkup(cardFor(game, onReport));
+      const line = template.querySelector<HTMLElement>("[data-answer-unchecked]")!;
+      expect([card(template).getAttribute("dir"), line.closest("[dir]")!.getAttribute("dir")]).toEqual(["rtl", "ltr"]);
+      // Over the thing, and nothing of how sure it is.
+      expect(follows(line, template.querySelector("[data-end-game-row]")!)).toBe(true);
+      expect(flat(template)).not.toContain("how sure");
+    }
   });
 
   it("a line whose words look like a mark is drawn as ordinary text", async () => {

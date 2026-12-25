@@ -167,6 +167,9 @@ export async function beforeStartServer(options: Readonly<{
     throw new PreviewGateUnsent();
   });
   let clarifyCharged = 0;
+  let clarifySitePaid = 0;
+  let briefCharged = 0;
+  let briefSitePaid = 0;
   const answered = (kind: AiKind): Promise<void> => {
     const waiting = held.get(kind);
     return waiting === undefined ? Promise.resolve() : new Promise((resolve) => { waiting.push(resolve); });
@@ -262,7 +265,7 @@ export async function beforeStartServer(options: Readonly<{
           sentences: ["What I want to get is: a complete plan.", "What I want to get is: a judgement with its reasons."],
           briefs: ["The plan names every step, in order.", null], ...(options.outcomeAssumed === true ? { assumed: 1 } : {}) } } : {}) });
     },
-    reserve: money?.reserve ?? (async () => undefined), record: async (entry) => { clarifyCharged += 1; await record(entry); }, ...making, clock: () => new Date(), report: () => undefined,
+    reserve: money?.reserve ?? (async () => undefined), record: async (entry) => { clarifyCharged += 1; await record(entry); }, recordSite: async () => { clarifySitePaid += 1; }, ...making, clock: () => new Date(), report: () => undefined,
     ...(options.outcome === true ? {} : { sealed: [] }) });
   let clarifying = freshClarify();
   const askClarify: ReturnType<typeof freshClarify> = { read: (...given) => clarifying.read(...given), joined: (...given) => clarifying.joined!(...given) };
@@ -274,7 +277,7 @@ export async function beforeStartServer(options: Readonly<{
       await onUsage({ inputTokens: 100, outputTokens: 50, projected: false });
       return JSON.stringify(digs!.brief);
     },
-    reserve: async () => undefined, record: async () => undefined, clock: () => new Date(), report: () => undefined });
+    reserve: async () => undefined, record: async () => { briefCharged += 1; }, recordSite: async () => { briefSitePaid += 1; }, clock: () => new Date(), report: () => undefined });
   let briefing = freshBrief();
   const store = options.from?.store ?? new FakeSavedQuestionStore(() => new Date());
   const users = new MemoryUserDekStore();
@@ -390,6 +393,11 @@ export async function beforeStartServer(options: Readonly<{
     questionCheck, askClarify, checksAsked: (): number => checksAsked,
     /** The clarifying calls that were charged to a person. */
     clarifyCharged: (): number => clarifyCharged,
+    /** The clarifying calls the site paid for: nobody had their answer. */
+    clarifySitePaid: (): number => clarifySitePaid,
+    /** The calls for a dig's brief that were charged to a person, and those the site paid for: nobody had their answer. */
+    briefCharged: (): number => briefCharged,
+    briefSitePaid: (): number => briefSitePaid,
     /** How many times an AI was asked, of one kind or of all. */
     asked: (kind?: AiKind): number => asked.filter((one) => kind === undefined || one.kind === kind).length,
     /** What the AIs of one kind were given to read, all of them together. */

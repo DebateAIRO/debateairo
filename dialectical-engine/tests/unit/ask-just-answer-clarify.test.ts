@@ -7,8 +7,8 @@
 // step's check, or a person whose pool is empty makes no call. Data is made up.
 import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
-import { describe, expect, it } from "vitest";
-import type { AskClarifyChargeEntry } from "@debateai/budget";
+import { describe, expect, it, vi } from "vitest";
+import type { AskClarifyChargeEntry, LanguageCheckSpendEntry } from "@debateai/budget";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
 import type { AskRequest, PurposeAnswer, PurposeLines } from "@debateai/contract";
 import {
@@ -16,7 +16,7 @@ import {
 } from "@debateai/judgement";
 import { debateShapePolicyStartValues, debateShapeStartStepStartValues, withEndGamePolicy, type DebateShapePolicy } from "@debateai/register";
 import { readPromptFrame, type PromptContract, type PromptPacket } from "@debateai/providers";
-import { askClarifyTransportFor, clarifyForAsk, createAskClarify, type AskClarifyPort } from "../../apps/api/src/ask-clarify.js";
+import { ASK_CLARIFY_START_WAIT_MS, askClarifyTransportFor, clarifyForAsk, createAskClarify, type AskClarifyPort } from "../../apps/api/src/ask-clarify.js";
 import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
 import { newStartStepKey, signStartCheck } from "../../apps/api/src/start-step/signing.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
@@ -58,8 +58,9 @@ function clarifyOver(replies: readonly Scripted[], options: Readonly<{ deadlineM
   const packets: PromptPacket[] = [];
   const reserved: string[] = [];
   const charged: AskClarifyChargeEntry[] = [];
+  const sitePaid: LanguageCheckSpendEntry[] = [];
   const left = [...replies];
-  const port = createAskClarify({ limits: { perHour: options.perHour ?? 11, perDay: 22 },
+  const port = createAskClarify({ recordSite: async (entry) => { sitePaid.push(entry); }, limits: { perHour: options.perHour ?? 11, perDay: 22 },
     transportFor: (onUsage) => async ({ packet, signal }) => {
       packets.push(packet);
       const next = left.shift();
@@ -77,7 +78,7 @@ function clarifyOver(replies: readonly Scripted[], options: Readonly<{ deadlineM
     ...(options.deadlineMs === undefined ? {} : { deadlineMs: options.deadlineMs }),
     ...(options.sealed === undefined ? {} : { sealed: options.sealed })
   });
-  return { port, packets, reserved, charged };
+  return { port, packets, reserved, charged, sitePaid };
 }
 
 const POLICY_ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
@@ -287,6 +288,70 @@ describe("POST /v1/asks: \"Just answer it\" whatever becomes of the page", () =>
   });
 });
 
+describe("how long a Start waits for the clarifying call (stage 1 repairs, Task 4a)", () => {
+  /** An answer the AI needs `ms` for; a call that is cut costs its largest size, as the paid transport tells it. */
+  const slow = (ms: number) => {
+    const persons: AskClarifyChargeEntry[] = [];
+    const sites: LanguageCheckSpendEntry[] = [];
+    let sends = 0;
+    const port = createAskClarify({ limits: { perHour: 11, perDay: 22 }, reserve: async () => undefined, clock: () => new Date(), report: () => undefined,
+      record: async (entry) => { persons.push(entry); }, recordSite: async (entry) => { sites.push(entry); },
+      transportFor: (onUsage) => async ({ signal }) => {
+        sends += 1;
+        const cut = await new Promise<boolean>((done) => {
+          const wait = setTimeout(() => done(false), ms);
+          signal.addEventListener("abort", () => { clearTimeout(wait); done(true); }, { once: true });
+        });
+        await onUsage({ inputTokens: 1_200, outputTokens: 400, projected: cut });
+        if (cut) throw new Error("aborted");
+        return JSON.stringify(AI_REPLY);
+      } });
+    return { port, persons, sites, sends: (): number => sends };
+  };
+  const startOver = (port: AskClarifyPort) => clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, madeFor: { tryRef: null }, signal: new AbortController().signal, port, withOutcome: true });
+
+  it("a Start stops waiting after 15 seconds, and the call it began is the site's", async () => {
+    expect(ASK_CLARIFY_START_WAIT_MS).toBe(15_000);
+    vi.useFakeTimers();
+    try {
+      const late = slow(40_000);
+      let given: unknown = "WAITING";
+      void startOver(late.port).then((answer) => { given = answer; });
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(given).toBe("WAITING");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(given).toBeNull();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([late.sends(), late.persons.length, late.sites.length]).toEqual([1, 0, 1]);
+      // One that answers in time is the person's.
+      const inTime = slow(14_000);
+      const answer = startOver(inTime.port);
+      await vi.advanceTimersByTimeAsync(14_000);
+      expect(await answer).toMatchObject({ source: "AI" });
+      expect([inTime.persons.length, inTime.sites.length]).toEqual([1, 0]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a page's call was running already: the Start goes on without it, and the call goes on for the page", async () => {
+    vi.useFakeTimers();
+    try {
+      const { port, persons, sites, sends } = slow(40_000);
+      const page = port.read(OWNER, Q, null, { tryRef: null }, null, true, { listening: () => true });
+      await vi.advanceTimersByTimeAsync(5_000);
+      const start = startOver(port);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(await start).toBeNull();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await page).toMatchObject({ source: "AI" });
+      expect([sends(), persons.length, sites.length]).toEqual([1, 1, 0]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("POST /v1/asks: the asks that never make the call", () => {
   it("an ask that carries purpose lines: no call, its lines as sent", async () => {
     const clarify = clarifyOver([JSON.stringify(AI_REPLY)]);
@@ -358,6 +423,25 @@ describe("POST /v1/asks: the asks that never make the call", () => {
 });
 
 describe("clarifyForAsk: the in-process entry", () => {
+  it("waits as long as the setting says a person may be held up, not a second more; without one, 15 seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      for (const [goOnMs, waits] of [[8_000, 8_000], [undefined, 15_000]] as const) {
+        const port = createAskClarify({ limits: { perHour: 11, perDay: 22 }, clock: () => new Date(), report: () => undefined, ...(goOnMs === undefined ? {} : { goOnMs }),
+          reserve: async () => undefined, record: async () => undefined, recordSite: async () => undefined, transportFor: () => () => new Promise<string>(() => undefined) });
+        let ended = false;
+        const reply = clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, madeFor: { tryRef: null }, signal: new AbortController().signal, port, withOutcome: true })
+          .then((answer) => { ended = true; return answer; });
+        await vi.advanceTimersByTimeAsync(waits - 1);
+        expect(ended).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(await reply).toBeNull();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   const signal = () => new AbortController().signal;
 
   it("told not to ask the outcome question, it asks under the packet without it and answers none", async () => {
@@ -377,7 +461,7 @@ describe("clarifyForAsk: the in-process entry", () => {
     const sent: unknown[] = [];
     const transportFor = askClarifyTransportFor({ kind: "PREVIEW",
       fetch: (async (_url: string, init: RequestInit) => { sent.push(JSON.parse(String(init.body))); throw new Error("refused"); }) as typeof fetch })!;
-    const port = createAskClarify({ limits: { perHour: 11, perDay: 22 }, transportFor, reserve: async () => undefined, record: async () => undefined,
+    const port = createAskClarify({ recordSite: async () => undefined, limits: { perHour: 11, perDay: 22 }, transportFor, reserve: async () => undefined, record: async () => undefined,
       clock: () => new Date("2026-12-21T10:00:00.000Z"), report: () => undefined });
     expect(await clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, madeFor: { tryRef: null }, signal: signal(), port, withOutcome: true })).toBeNull();
     expect(sent).toEqual([expect.objectContaining({ max_tokens: 2_800 })]);

@@ -44,7 +44,7 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
   useV4Ask: (options: { readingLevel?: unknown }) => {
     submitted.levels.push(options.readingLevel);
     return { planTier: "premium", submit: async (...args: unknown[]) => { submitted.calls.push([...args, options.readingLevel]); return { kind: "STOPPED" }; }, ensureConsent: async () => true, flagsCrisis: () => false,
-      offerCrisisHelp: () => false, readsAsCrisisNow: () => false, room: null, submitting: false, dialogs: null };
+      offerCrisisHelp: () => false, readsAsCrisisNow: () => false, room: null, planState: "KNOWN", refreshRoom: async () => null, submitting: false, dialogs: null };
   }
 }));
 

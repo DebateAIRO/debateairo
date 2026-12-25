@@ -211,9 +211,11 @@ export function useV4Ask(input: Readonly<{
    * `options.oneCompany`: the ask a STOPPED outcome held for the one-company notice, which the person chose to start anyway: its first
    * send is exactly that ask with the notice's sign (`one_company_notice: true`), and any further send of the same press carries the
    * sign too. The other arguments are the ones that ask was made with. Absent: as before.
+   * `options.noticeShown`: whether the notice that a Free debate is public was on the page at the press. False: the ask never says it was,
+   * also when a room read names Free before the send; the server then holds the ask, and the notice is shown. Absent: as before.
    */
   submit(questionLine: string, mode: DigMode, origin?: V4AskOrigin, parent?: AskParent | PublicDigParent | null, purposeLines?: PurposeLines,
-    about?: React.ReactNode, handOver?: V4StartHandOver, options?: Readonly<{ oneCompany?: OneCompanyAsk; waitForOthers?: true }>): Promise<V4AskOutcome>;
+    about?: React.ReactNode, handOver?: V4StartHandOver, options?: Readonly<{ oneCompany?: OneCompanyAsk; noticeShown?: boolean; waitForOthers?: true }>): Promise<V4AskOutcome>;
   /**
    * Task 68: opens the question check's own screen (the one a refused send opens) for a refusal the page met elsewhere,
    * such as the lists stream's REFUSED before Start; true when it opened, false when `error` is not the check's.
@@ -251,7 +253,10 @@ export function useV4Ask(input: Readonly<{
    * debate's.
    */
   roomForLines: boolean;
-  /** The last room read, where the read that failed after it was only made because those lines changed; null otherwise. */
+  /**
+   * The last room that answered, whenever `room` is null and rooms are read (a read failed, for whatever reason, a sign-in that ended
+   * included); null otherwise. For what the person chose and what Start sends, never for a share or a time.
+   */
   roomBeforeLines: AskRoom | null;
   /** Task 70b (read-f3, 4 Nov night): the room read again (useAskRoom's own re-read); null when it could not be read. */
   refreshRoom: () => Promise<AskRoom | null>;
@@ -350,16 +355,19 @@ export function useV4Ask(input: Readonly<{
   };
   const roomReads = input.roomReads !== false;
   const [room, setRoom, refreshRoom, roomRead, roomAnswered] = useAskRoom(contractClient, roomQuery, { enabled: roomReads });
-  // The end game, stage 1: which lines the last room was read for, so its shares are never shown for others. A read that failed only
-  // because the lines changed leaves that room for what does not depend on them (step 2's card), until a read answers again.
+  // The end game, stage 1: which lines the last room was read for, so its shares are never shown for others. A read that failed leaves
+  // that room for step 2's card and for what Start sends, until a read answers again: without it the paths the person ticked would go,
+  // and Start would send the question alone. So too when the sign-in ended: the same person signs in again over the page, and with
+  // another account nothing of it is sent (lib/pageAccount.ts). Only where no room is read (nobody is signed in) is none kept.
   const lastRoom = React.useRef<Readonly<{ room: AskRoom; wantsThing: boolean }> | null>(null);
   const keepsLastRoom = React.useRef(false);
   if (room !== null) {
     if (roomAnswered !== null) lastRoom.current = { room, wantsThing: saysThing(roomAnswered) };
     keepsLastRoom.current = false;
   } else if (roomAnswered === null) {
+    lastRoom.current = null;
     keepsLastRoom.current = false;
-  } else if (lastRoom.current !== null && saysThing(roomAnswered) !== lastRoom.current.wantsThing) {
+  } else if (lastRoom.current !== null) {
     keepsLastRoom.current = true;
   }
   const roomForLines = lastRoom.current === null || lastRoom.current.wantsThing === wantsThing;
@@ -438,7 +446,7 @@ export function useV4Ask(input: Readonly<{
 
   const submit = React.useCallback(async (questionLine: string, askMode: DigMode, origin: V4AskOrigin = "ask",
     parent: AskParent | PublicDigParent | null = null, purposeLines?: PurposeLines, about?: React.ReactNode,
-    handOver?: V4StartHandOver, options?: Readonly<{ oneCompany?: OneCompanyAsk; waitForOthers?: true }>): Promise<V4AskOutcome> => {
+    handOver?: V4StartHandOver, options?: Readonly<{ oneCompany?: OneCompanyAsk; noticeShown?: boolean; waitForOthers?: true }>): Promise<V4AskOutcome> => {
     if (submitFlight.current) return STOPPED;
     const now = live.current;
     const question = questionLine.trim();
@@ -517,7 +525,7 @@ export function useV4Ask(input: Readonly<{
           const sentParent = parent !== null && "parent_run_id" in parent ? parent : undefined;
           // Decision 13: a public page's dig, or that this new question showed the Free notice (the notice is never about a dig).
           const shownLane = parent !== null && "public_ref" in parent ? { publicParent: parent }
-            : !dig && now.freePublicNotice ? { freePublicNotice: true as const } : undefined;
+            : !dig && now.freePublicNotice && options?.noticeShown !== false ? { freePublicNotice: true as const } : undefined;
           // The choice made on the one-company notice rides with every pass of that press, on purpose: the first pass
           // is the held ask itself, and a later automatic pass of the same press (the one retry after a settings change, with its new date,
           // a language answer, the consent's retry) is the same question with the same choices, which the person agreed to start that way.
@@ -706,7 +714,16 @@ export function useV4Ask(input: Readonly<{
       // refusal's own body; the plain V4 sentence goes with it, and /new's banner only when neither names a wait.
       if (classifyRequestFailure("DEBATE_CREATE", exc).kind === "ALREADY_WAITING") {
         const fresh = await readAskRoom(contractClient, askRoomQuery());
-        const shown = fresh === null ? waitingRoomOf(exc) : fresh;
+        const waiting = fresh === null ? waitingRoomOf(exc) : null;
+        // The room built from the refusal names neither a start step nor whose quota it is: it keeps the page's, so the ticked paths stay in
+        // sight and a team's debate stays the team's. After a failed read only a room of before is left, perhaps another depth's: its
+        // widths then, never its shares or times.
+        const held = live.current.room ?? lastRoom.current?.room ?? null;
+        const before = held?.start_step;
+        const step = live.current.room !== null || before === undefined ? before : { lists: before.lists, widths: before.widths };
+        const built: AskRoom | null = waiting === null || held === null || !("funding" in held) ? waiting
+          : { ...waiting, plan_id: null, scope: null, funding: held.funding };
+        const shown = built === null || step === undefined ? fresh ?? built : { ...built, start_step: step };
         setRoom(shown);
         // For a dig the server's own code is reason enough, whatever the room read a moment later says: a public page has no room notice to
         // say it, and on the owner's map this sentence names the same reason as the notice.

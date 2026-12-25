@@ -60,7 +60,9 @@ describe("the private copies switch is known to the upload tooling, and off ever
     expect(section).toContain("On: the runner first, then the API, then the website.");
     expect(section).toContain("Off again: the other way round, the website first, then the API, then the runner.");
     expect(section).toContain("Today none of the files holds the line, so all three are off.");
-    expect(section).toContain("No step of this document turns the switches on yet: ask.");
+    // The owner's answer of 24 December 2026: on after the next upload, by the operator, never during one.
+    expect(section).not.toContain("No step of this document turns the switches on yet");
+    expect(section).toContain("After the upload is finished and checked, never during one");
     // An older release refuses the name in all three programs, without naming it; the one order SAME refuses.
     expect(section).toContain("A release from before private copies refuses the name in all three programs, even as `false`");
     expect(section).toContain("never into `api.env`, `runner.env`, `ui.env` or an older release's file");

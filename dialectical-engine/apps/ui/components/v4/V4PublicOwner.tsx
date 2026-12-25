@@ -19,13 +19,16 @@ import { V4PublicMark } from "./V4PublicMark";
 import { V4DigProgress } from "./V4Rail";
 
 /*
- * The owner's own controls, in the same places on both addresses of their debate: under the byline, the Public / Private mark (with "See
+ * The owner's own controls, in the same places on both addresses of their debate: right after the answer, the Public / Private mark (with "See
  * its page" on the owner's address); above the map, what their digs did since their last visit and the line while a dig is at work.
  * The public page draws these only once the owner's own read says the page is theirs. The digs waiting to start, with Undo, are not here:
  * they are the site's one note (V4DigUndoHost), which lists the digs pressed in this browser tab, on any page, whoever's page it is.
  */
 
-/** The owner's lines under the byline: the public mark (or "Make public"), then "Delete this debate"; nothing when there is none. */
+/**
+ * The owner's lines, under the answer (in the head while the debate runs): the public mark (or "Make public"), then "Delete this debate";
+ * nothing when there is none.
+ */
 export function V4OwnerHeadLines({ stage, onPublicPage = false, makePublic = null, deletePrivate = null, placeRef, catalog }: Readonly<{
   stage: PublicStage | null; onPublicPage?: boolean;
   /** On the owner's own private debate: the "Private" mark with "Make public" (V4MakePublic), which draws the mark's place itself. */
@@ -39,7 +42,7 @@ export function V4OwnerHeadLines({ stage, onPublicPage = false, makePublic = nul
   if (stage === null && makePublic === null && deletePrivate === null) return null;
   return (
     <>
-      {/* The head has the one "Copy link", at its end side; the mark says the state and leads to the public page. "Make public" draws
+      {/* The block under the answer has the one "Copy link", at its end side; the mark says the state and leads to the public page. "Make public" draws
           its own place (V4MakePublic): it holds the mark's room while its read is out, and draws nothing where it is not offered. */}
       {stage === null ? makePublic
         : <div ref={placeRef} tabIndex={-1} className="v4MarkPlace" data-mark-place=""><V4PublicMark stage={stage} catalog={catalog} onPublicPage={onPublicPage} copyLink={false} /></div>}
@@ -48,7 +51,7 @@ export function V4OwnerHeadLines({ stage, onPublicPage = false, makePublic = nul
   );
 }
 
-/** The owner's lines under the byline of their public page: read with their own run id. */
+/** The owner's lines under the answer of their public page: read with their own run id. */
 export function V4PublicOwnerHead({ runId, catalog }: Readonly<{ runId: string; catalog: MessageCatalog }>) {
   const stage = usePublicStage(runId) ?? null;
   return <V4OwnerHeadLines stage={stage} onPublicPage catalog={catalog} />;

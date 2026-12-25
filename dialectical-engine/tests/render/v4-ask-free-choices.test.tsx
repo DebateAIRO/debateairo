@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ContractHttpError } from "@debateai/contract";
 
 /*
  * Decision 29, dynamic step 2: the same look, with the AI's questions and their answers; every language; generic options on failure; the answers
@@ -248,7 +249,7 @@ describe("V4 step 2 never gets stuck", () => {
   }
 
   it("a failed call: only the own-words boxes, and Start sends the question", async () => {
-    clarify.answer = async () => { throw new Error("down"); };
+    clarify.answer = async () => { throw new ContractHttpError("TOO_MANY_REQUESTS", 429, "RATE_LIMITED"); };
     const page = await atStepTwo("premium", "ro");
     ownWordsOnly(page);
     await pressStart();

@@ -17,7 +17,7 @@ import {
   type PublicReportCopyRead, type PublicReportOutcomeRead, type WebSealed
 } from "@debateai/db";
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
-import { locatorSourcesOf } from "@debateai/serve";
+import { isFromShown, isOnOwnPage, locatorSourcesOf, saysNothing } from "@debateai/serve";
 import type { PoolClient } from "pg";
 import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, type DigPathIndex, type DigPickAuthor } from "./dig-admission.js";
 import { PUBLIC_DIG_UNMATCHED_SUGGESTION, type PublicDigPickKept } from "./question-check/typed-texts.js";
@@ -30,7 +30,7 @@ import { digCallsOf, pageCountsCopyOf, pageCountsIn, pageTotalsOf, type PageCoun
  *  - THE COPY: what a stranger's AI work may read is the page, `publicMaterialOf`, sealed again under the dig's (or the report's carrier's) own run key. Nothing else ever reaches them.
  *  - THE ADMISSION: a dig names a page (`public_ref`) and, under a contribution, its public reference (`dig_ref`), never a run id. A debate that is not public is the closed 404, whatever is guessed.
  *  - THE PAGE'S SWEEP: a contribution the one check allowed (0250) is copied under the publication's key, and so is whatever the climb and the main answer wrote, each after the
- *    publication check (HS-S02), unless nothing new came into the dig (0250's NOTHING_NEW: copied unchecked and recorded so). A contribution the check before 0250 passed goes
+ *    publication check (HS-S02), unless nothing new came into the dig (0250's NOTHING_NEW: copied unchecked and recorded so) and the text was written on what the page showed; an answer written as the thing asked for always has the check. A contribution the check before 0250 passed goes
  *    through the publication check on the very strings that would go public first, as before. A text the publication check refuses never reaches the page: the older text stands.
  * `readPublicDebate` serves the first snapshot with these copies merged in (`mergedPublicDebate`); the snapshot itself never changes.
  */
@@ -148,12 +148,24 @@ export type PublicReviewOverlay = Readonly<{ changed: boolean; corrections: read
 
 /** Keys that hold words a person reads. An id, a code, a date, a model or a level (Task 75d's `reading_level`) is no piece of text. */
 const NOT_TEXT = /(_ref|_refs|_id|_ids|_at|_on|_sha256|^v$|^kind$|state|fate|relation|outcome|verdict|language|confidence|band|lineage|model|provider|contract|version|mode|target|lane|^reading_level$)/iu;
+/**
+ * Keys that hold words though NOT_TEXT's endings would shut them out: `builds_on`, the end game's web pages, whose names, sites and links
+ * the page shows. Asked first, by the whole name. The end game's `why_this_version` stays out: its text is read as the opening of the answer's
+ * second plain text.
+ */
+const TEXT_KEYS: ReadonlySet<string> = new Set(["builds_on"]);
+/** What a person reads in a path's `outcome`: its line, its summary and what changed in it. The rest of it is codes, numbers and trust. */
+function outcomeTextOf(outcome: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  const text = isRecord(outcome.text) ? { text: { line: outcome.text.line, summary: outcome.text.summary } } : {};
+  return { ...text, ...(Array.isArray(outcome.what_changed) ? { what_changed: outcome.what_changed.map((change) => typeof change === "string" ? change : null) } : {}) };
+}
 /** Every string a person reads in a piece, by its pointer. Only these can be corrected. An empty one is read by nobody: the place of a card taken out before the debate was published. */
 export function textPiecesOf(value: unknown, at = ""): readonly Readonly<{ pointer: string; text: string }>[] {
   if (typeof value === "string") return at === "" || value.trim() === "" ? [] : [{ pointer: at, text: value }];
   if (Array.isArray(value)) return value.flatMap((item, index) => textPiecesOf(item, `${at}/${String(index)}`));
   if (!isRecord(value)) return [];
-  return Object.entries(value).flatMap(([key, item]) => NOT_TEXT.test(key) || !/^[A-Za-z0-9_]{1,64}$/u.test(key) ? [] : textPiecesOf(item, `${at}/${key}`));
+  return Object.entries(value).flatMap(([key, item]) => key === "outcome" && isRecord(item) ? textPiecesOf(outcomeTextOf(item), `${at}/${key}`)
+    : (!TEXT_KEYS.has(key) && NOT_TEXT.test(key)) || !/^[A-Za-z0-9_]{1,64}$/u.test(key) ? [] : textPiecesOf(item, `${at}/${key}`));
 }
 /** The piece with its corrections. A pointer that no longer lands on a string is an error: the caller fails shut. */
 export function correctedPiece<T>(value: T, corrections: readonly Readonly<{ pointer: string; text: string }>[]): T {
@@ -254,8 +266,9 @@ type MergedPublicPageInput = Readonly<{
   /** Whether the page's first debate had an end game: only where `pieces` holds no readable "advice", it decides the advice line. */
   hadEndGame?: boolean;
   /**
-   * Only for the read a dig starts from: work out `endGameBase` too. `hadEndGame`: whether the first debate is known to have had an end game,
-   * where no piece says so; a read of it that failed is false here (the runner then refuses to write over an answer it cannot read).
+   * Only for the read a dig starts from: work out `endGameBase` too. `hadEndGame`: whether the first debate keeps an end game, where its first
+   * piece does not say so. The advice flag alone says only that it asked for a thing, which may have got an ordinary answer. Nothing known is
+   * false here (the runner then refuses to write over an answer it cannot read).
    */
   forDig?: Readonly<{ hadEndGame: boolean }>;
 }>;
@@ -297,8 +310,8 @@ function structureOfText(piece: unknown, shown: ShownAnswer): EndGame | null {
  * What decides is that the change was made, never a comparison of words: the clean-up after six months puts the corrected words in the stored
  * copy (0151), while each place's newest correction and the review's log stay for good. Where the shown answer itself was corrected, its two
  * texts as corrected are served, cut into their lines, with the harm mark and the one of an answer no AI could check.
- * Older than the end game, and as they were: staff's page does not show each path's `outcome.text.line` and `.summary`, its
- * `outcome.what_changed[]`, `story_short.confidence`, or the short codes (`NOT_TEXT` above), and a visitor still reads them.
+ * Older than the end game, and as they were: staff's page does not show `story_short.confidence` or the short codes (`NOT_TEXT` above), and
+ * a visitor still reads them.
  */
 function servedEndGameOf(piece: unknown, shown: ShownAnswer, plainOnly: boolean): EndGame | CorrectedEndGame | null {
   const endGame = structureOfText(piece, shown);
@@ -511,7 +524,7 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
     ...(unchecked ? { answer_unchecked: true as const } : {}) });
   return { severalCompanyDigShown, debate, ...(input.forDig === undefined ? {} : { endGameBase: endGameBaseOf(debate, { shown: shownAnswer, piece: pieceOfVersion(shownAnswer.piece),
     advice: advice.success ? advice.data.harm === 1 : null, changed: opened.length > 0 || input.overlay?.changed === true,
-    hadEndGame: advice.success || firstPiece.success || input.forDig.hadEndGame }) }) };
+    hadEndGame: firstPiece.success || input.forDig.hadEndGame }) }) };
 }
 
 /** The places of the cards under the main question a contribution's dig took: of the path it added, and of every card it put together. */
@@ -565,9 +578,16 @@ const resultOf = (contribution: PublicContribution) => ({ ...(contribution.resul
   ...(contribution.basis === undefined ? {} : { basis: contribution.basis }),
   ...(contribution.settled === undefined ? {} : { settled: contribution.settled }), ...(contribution.still_open === undefined ? {} : { still_open: contribution.still_open }) });
 
-export function ownerPublicChangesOf(debate: PublicDebate): OwnerPublicChanges {
+/**
+ * `stands`: the author's own page stands still (packages/serve own-page.ts). It then takes only what the page showed before that moment, each
+ * path at its text of then (`recordedAt`: when the page took each contribution, by its `update_ref`) and only the cards those digs took, and
+ * neither the page's open points nor its older report, which speak of the page as it is now.
+ */
+export function ownerPublicChangesOf(debate: PublicDebate, stands?: Readonly<{ since: string; recordedAt: ReadonlyMap<string, string> }>): OwnerPublicChanges {
   const added = new Map<string, OwnerPublicChanges["added_paths"][number]>();
-  for (const contribution of debate.contributions ?? []) {
+  const shown = (debate.contributions ?? []).filter((contribution) => stands === undefined
+    || isOnOwnPage({ publicSide: true, at: stands.recordedAt.get(contribution.update_ref ?? "") ?? null }, stands.since));
+  for (const contribution of shown) {
     const known = added.get(contribution.position_ref);
     if (known === undefined) {
       if (contribution.added_path !== true || !isPublicAddedPathRef(contribution.position_ref)) continue;
@@ -586,10 +606,11 @@ export function ownerPublicChangesOf(debate: PublicDebate): OwnerPublicChanges {
   }
   const paths = [...added.values()].slice(0, WEB_CONTRACT_LIMITS.pathsMax)
     .map((path) => Object.fromEntries(Object.entries(path).filter(([, value]) => value !== undefined)) as typeof path);
+  const dugCards = stands === undefined ? debate.dug_cards : publicDigResultsOf(debate, shown).dug_cards;
   return OwnerPublicChangesSchema.parse({ public_ref: debate.public_ref, added_paths: paths,
-    ...(debate.report_older === true ? { report_older: true } : {}),
-    ...(debate.dug_cards === undefined ? {} : { dug_cards: debate.dug_cards }),
-    ...(debate.open_now === undefined ? {} : { open_now: debate.open_now }) });
+    ...(stands !== undefined || debate.report_older !== true ? {} : { report_older: true }),
+    ...(dugCards === undefined ? {} : { dug_cards: dugCards }),
+    ...(stands !== undefined || debate.open_now === undefined ? {} : { open_now: debate.open_now }) });
 }
 
 /**
@@ -1291,7 +1312,8 @@ export type PublicPageSweepDeps = Readonly<{
  * by its own id, under the debate it is sealed under (0280); null when there is none, a throw when they cannot be read now. `recordPiece`: the
  * version's piece on the page (0281), before the version itself. `nodeIdsOf`: the points the page lists now; null when the page cannot be read
  * now, and the version then waits for the next pass. `changedByReview`: whether staff changed the page: no version's end game is served there
- * any more (`servedEndGameOf`), so none is read, checked or kept, and a version is never refused for a text no page would show.
+ * any more (`servedEndGameOf`), so none is checked or kept, and a version is never refused for a text no page would show; it is read only to
+ * see whether the version has one, because such a version's text is always checked.
  */
 export type PublicEndGameSweep = Readonly<{
   changedByReview(publicationRef: string): Promise<boolean>;
@@ -1302,10 +1324,10 @@ export type PublicEndGameSweep = Readonly<{
 }>;
 
 /**
- * What the sweep remembers of the versions still owed to a page, by their ids, from one pass to the next; a restart starts anew. `allowed`: a
- * version whose texts with its end game passed the check, by the digest of what was read, so a write that fails afterwards does not buy the
- * same check again. `plain`: a version whose check ran out of time with its end game; it is asked next, and goes on the page, as its plain
- * text. Ids and digests only; a version is forgotten once it is on the page, skipped or no longer owed.
+ * What the sweep remembers of the texts still owed to a page, by their ids, from one pass to the next; a restart starts anew. `allowed`: a
+ * text that passed the check, a version with its end game, by the digest of what was read, so a read or a write that fails afterwards does
+ * not buy the same check again. `plain`: a version whose check ran out of time with its end game; it is asked next, and goes on the page, as its plain
+ * text. Ids and digests only; a text is forgotten once it is on the page, skipped or no longer owed.
  */
 export type PublicPageSweepMemory = Readonly<{ allowed: Map<string, string>; plain: Set<string> }>;
 export const publicPageSweepMemory = (): PublicPageSweepMemory => Object.freeze({ allowed: new Map<string, string>(), plain: new Set<string>() });
@@ -1371,18 +1393,20 @@ function notebookTextsOf(piece: PublicEndGamePiece): readonly string[] {
  * A later version's piece: its own end game and the notebook it was written from (the page's own, or a visitor's dig on it: Ruling 36), without
  * how it was written and without a point the page does not list. Null: the version has no parts, or they are not of this very text. A read
  * that fails throws, and so does a page that cannot be read for its points: the row is written once, so never without them.
+ * `hasEndGame`: the version was written as the thing asked for, also when no piece goes with it: its text is then never copied unchecked.
  */
-async function endGamePieceOf(ports: PublicEndGameSweep, owed: PublicPageOwed, segments: readonly string[]): Promise<PublicEndGamePiece | null> {
-  if (await ports.changedByReview(owed.publication_ref)) return null;
+async function endGamePieceOf(ports: PublicEndGameSweep, owed: PublicPageOwed, segments: readonly string[]): Promise<Readonly<{ piece: PublicEndGamePiece | null; hasEndGame: boolean }>> {
+  const changed = await ports.changedByReview(owed.publication_ref);
   const endGame = await ports.readEndGame(owed.sealed_run_id, owed.source_id);
-  if (endGame === null || !sameTexts(endGamePlainTexts(endGame), segments)) return null;
+  if (endGame === null) return { piece: null, hasEndGame: false };
+  if (changed || !sameTexts(endGamePlainTexts(endGame), segments)) return { piece: null, hasEndGame: true };
   const notebook = await ports.readNotebook(owed.sealed_run_id, owed.source_id);
-  if (notebook === null) return null;
+  if (notebook === null) return { piece: null, hasEndGame: true };
   const nodeIds = await ports.nodeIdsOf(owed.publication_ref);
   if (nodeIds === null) throw new Error("PUBLIC_PAGE_UNREAD");
   const listed = new Set(nodeIds);
-  return PublicEndGamePieceSchema.parse({ v: 1, end_game: endGame, settled: {},
-    notebook: { ...notebook, written: null, entries: notebook.entries.map((entry) => ({ ...entry, node_ids: entry.node_ids.filter((id) => listed.has(id)) })) } });
+  return { hasEndGame: true, piece: PublicEndGamePieceSchema.parse({ v: 1, end_game: endGame, settled: {},
+    notebook: { ...notebook, written: null, entries: notebook.entries.map((entry) => ({ ...entry, node_ids: entry.node_ids.filter((id) => listed.has(id)) })) } }) };
 }
 
 /** A sealed rewrite or climb row as it goes on the page: only what the page shows, the person's verdict line and the suggestions left behind. */
@@ -1534,9 +1558,10 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
     const stillOwed = new Set(owedNow.map((owed) => owed.source_id));
     for (const id of [...memory.allowed.keys(), ...memory.plain]) if (!stillOwed.has(id)) forget(id);
   }
-  // 0250: a dig with nothing new to check goes public with no check, and so does what it changed above itself. Unread: all are checked.
-  const nothingNew = deps.digChecks === undefined || owedRows.length === 0 ? new Set<string>()
-    : await deps.digChecks.readNothingNew(owedRows.map((owed) => owed.dig_run_id)).catch(() => new Set<string>());
+  // 0250: a dig with nothing new to check goes public with no check, and so does what it changed above itself. Unread (null): all are checked.
+  const nothingNewRead = deps.digChecks === undefined || owedRows.length === 0 ? new Set<string>()
+    : await deps.digChecks.readNothingNew(owedRows.map((owed) => owed.dig_run_id)).catch(() => null);
+  const nothingNew: ReadonlySet<string> = nothingNewRead ?? new Set<string>();
   for (const owed of owedRows) {
     try {
       let opened: unknown;
@@ -1563,26 +1588,33 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
       // A version's end game goes on the page with it. Parts that cannot be read now wait for the next pass; past the give-up the version goes
       // without them, as its plain text; so does one whose check ran out of time with them.
       let piece: PublicEndGamePiece | null = null;
+      // Whether the version was written as the thing asked for. Until it is known that it was not, its text goes on the page only after a check.
+      let hasEndGame = owed.kind === "MAIN_ANSWER" && deps.endGames !== undefined;
       if (owed.kind === "MAIN_ANSWER" && deps.endGames !== undefined && !memory.plain.has(owed.source_id)) {
         try {
-          piece = await endGamePieceOf(deps.endGames, owed, (content as PublicAnswerCopy).segments);
+          ({ piece, hasEndGame } = await endGamePieceOf(deps.endGames, owed, (content as PublicAnswerCopy).segments));
         } catch (error) {
           log("PUBLIC_PAGE_END_GAME_UNREAD", { sourceId: owed.source_id, code: error instanceof Error ? error.name : "UNTYPED" });
           if (!tooOld(owed.recorded_at, giveUp)) continue;
         }
       }
-      // A dig's own rewrite was checked before it was allowed; what the climb and the main answer wrote since has not been.
+      // A dig's own rewrite was checked before it was allowed; what the climb and the main answer wrote since has not been. But a release from before the
+      // signs let one through as nothing new without asking whether the page showed what it was written on, and such a rewrite says nothing of it: it is
+      // checked here. One of this release that names its rows was let through only once the page had taken them.
       // The record names the dig's run; the sweeps' turn is this update's own, so a failing update of a dig holds back no later one of it.
       // 0250: a dig allowed with nothing new to check has its texts above it copied with no check, each recorded as such first; never a version
-      // with an end game, whose structure and notebook no check has read.
-      const unchecked = piece === null && !(owed.kind === "PATH" && owed.step === 0) && nothingNew.has(owed.dig_run_id.toLowerCase())
+      // written as the thing asked for, with its end game or as its plain text alone, nor a text that does not say the page showed all it was written on
+      // (`isFromShown`). Such a version waits for its check as any other text does, and past the give-up it is skipped: the page keeps its older text.
+      const ownRewrite = owed.kind === "PATH" && owed.step === 0;
+      const judged = ownRewrite && !(saysNothing(opened) && (nothingNewRead === null || nothingNew.has(owed.dig_run_id.toLowerCase())));
+      const unchecked = !hasEndGame && isFromShown(opened) && !ownRewrite && nothingNew.has(owed.dig_run_id.toLowerCase())
         && await deps.digChecks!.recordPageUnchecked(owed.source_id, owed.dig_run_id, owed.kind) !== "NOT_NOTHING_NEW";
-      if (!(owed.kind === "PATH" && owed.step === 0) && !unchecked) {
+      if (!judged && !unchecked) {
         const snapshot = owed.kind === "PATH" ? checkedPathSnapshot(content as PublicPathCopy, owed.position_ref ?? owed.source_id)
           : checkedAnswerSnapshot((content as PublicAnswerCopy).segments, (content as PublicAnswerCopy).moved, piece);
-        // The very texts an earlier pass had allowed, before a write failed: that answer stands, and no judge is paid again.
-        const digest = piece === null ? null : createHash("sha256").update(JSON.stringify(snapshot), "utf8").digest("hex");
-        const result: PublicationCheckResult = digest !== null && memory.allowed.get(owed.source_id) === digest ? { outcome: "ALLOW" }
+        // The very texts an earlier pass had allowed, before a read or a write failed: that answer stands, and no judge is paid again.
+        const digest = createHash("sha256").update(JSON.stringify(snapshot), "utf8").digest("hex");
+        const result: PublicationCheckResult = memory.allowed.get(owed.source_id) === digest ? { outcome: "ALLOW" }
           : await deps.contentCheck.check({ runId: owed.dig_run_id, turnKey: `${PAGE_UPDATE_TURN_PREFIX}${owed.source_id}`, snapshot });
         if (refused(result)) {
           await deps.page.recordSkip(owed.source_id, owed.publication_ref, owed.kind, "REFUSED");
@@ -1600,7 +1632,7 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
           }
           continue;
         }
-        if (digest !== null) memory.allowed.set(owed.source_id, digest);
+        memory.allowed.set(owed.source_id, digest);
       }
       // The totals line counts what the page shows: each copy keeps its dig's counts and those of the debate as published, read
       // now on this sweep's own login. A read that fails is tried on the next pass; past the give-up the copy goes without them
@@ -1615,7 +1647,8 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
         }
       }
       // Whether the dig this copy comes from ran on one company, from its own receipt, kept with the copy: the page's later-dig rule
-      // reads it (a first debate's one-company notes drop once a several-company dig is on it). A read that fails waits for the next pass.
+      // reads it (a first debate's one-company notes drop once a several-company dig is on it). A read that fails waits for the next pass; past
+      // the give-up the copy never goes, as after a check that never came: it could not say truly how many companies wrote it.
       // Beside it, for a main-answer version, whether another company's AI checked it.
       let oneCompany: boolean;
       let checkedElsewhere = false;
@@ -1625,6 +1658,11 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
           && (await versionsCheckedElsewhere(deps.pool, [{ update_id: owed.source_id, trigger_run_id: owed.dig_run_id }])).size > 0;
       } catch (error) {
         log("PUBLIC_PAGE_ONE_COMPANY_UNREAD", { sourceId: owed.source_id, code: error instanceof Error ? error.name : "UNTYPED" });
+        if (tooOld(owed.recorded_at, giveUp)) {
+          await deps.page.recordSkip(owed.source_id, owed.publication_ref, owed.kind, "COMPANIES_UNREAD");
+          forget(owed.source_id);
+          skipped += 1;
+        }
         continue;
       }
       // How many cards the dig that adds or changes a card's path was made of, kept with the copy. A read that fails is tried on the next

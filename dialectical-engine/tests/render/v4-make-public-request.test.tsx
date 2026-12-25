@@ -91,9 +91,9 @@ afterEach(async () => {
 });
 
 const flat = (node: Node | null | undefined): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
-const at = (name: string): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>(`[data-debate-head] [data-make-public-${name}]`);
+const at = (name: string): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>(`[data-debate-under-answer] [data-make-public-${name}]`);
 const where = (): string => flat(at("where"));
-const mark = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-debate-head] [data-publish-request], [data-debate-head] [data-public-stage]");
+const mark = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-debate-under-answer] [data-publish-request], [data-debate-under-answer] [data-public-stage]");
 const dialog = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-make-public-dialog]");
 const words = (key: string): string => CATALOG[`v4.publishRequest.${key}`]!;
 const named = (name: string, within: ParentNode = document): HTMLButtonElement =>

@@ -186,7 +186,7 @@ function Usage(props: Readonly<{ rail: RailProps }>) {
   );
 }
 
-/** dig-f29 / map-f15: the report moment in words, pointing to the one "Write my report" button at the top. */
+/** dig-f29 / map-f15: the report moment in words, pointing to the one "Write my report" button under the answer. */
 function ReportNote(props: Readonly<{ rail: RailProps }>) {
   const { rail } = props;
   const moment: ReportMoment = rail.moment !== undefined

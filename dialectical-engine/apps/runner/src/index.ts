@@ -368,7 +368,7 @@ import { resultDebateOfRun, resultLegMark } from "./result-debate.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
-  callWaiverAlarm, EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveRedoneCalls,
+  callWaiverAlarm, EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveOpenAt, waiveRedoneCalls,
   waiveTurnCalls,
   type ReplayBook
 } from "./run-replay.js";
@@ -9009,10 +9009,18 @@ export class WalkingSkeletonRunner {
           await gapCaller.settled();
           throw error;
         }
+        // Repairs of stage 1, Task 21: a stop of this copy met inside the round is no round: it leaves as it came, nothing is stored, and the
+        // next copy reads back what was answered and asks the rest.
+        await gapCaller.settled();
+        const gapLeft = gapCaller.abandoned();
+        if (gapLeft !== null) throw gapLeft.error;
         const gapStop = gapCaller.spendStop();
         if (gapStop !== null) mapSpendStop ??= gapStop;
         const written = await pathResults.recordPathGapRound({ runId: run.runId, roundCount: asked.roundCount, round: asked.round });
         if (written === "RUN_ERASED") throw new TypedDomainError("PRIVATE_CONTENT_ERASED", "Private content is no longer available");
+        // Task 21, second half: this copy's round is stored, so what an earlier one was charged for its questions and is not in it is the site's.
+        if (written === "RECORDED") await waiveOpenAt(replayBook, { runId: run.runId, subjectItemId: claimed.workItemId },
+          (place) => place.startsWith("MAP:gap-paths:"), waiveCalls);
         return written === "ALREADY" ? (await pathResults.readPathGapRound(run.runId))?.round ?? asked.round : asked.round;
       })();
       const [webSettled, gapSettled] = await Promise.allSettled([webStep, gapRound]);
@@ -12087,7 +12095,8 @@ export class WalkingSkeletonRunner {
           // asked follow cheapest first (`askedFirstThenCheapest`), as the main answer's backups.
           const book = await readReplayBook(this.pool, run.runId, pathOutcomeSubjectOf(pathId));
           const gateway: ProviderGateway = book.pending === 0 && (book.redoCredits ?? 0) === 0 ? pathOutcomesBase.gateway
-            : replayingGateway(book, pathOutcomesBase.gateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
+            // Task 30 (repairs of stage 1): the guard outermost, so a stop met while a recorded answer is read back is kept too.
+            : pathsStops.guard(replayingGateway(book, pathOutcomesBase.gateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls));
           const backupsOf = (answered: readonly string[]): StoryCheckerBackups => Object.freeze({ ...pathsCheckerBackups,
             candidates: Object.freeze(askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,
               (candidate) => pathsFinalMembers.find((member) => member.providerRef === candidate.providerRef)?.model, answered)
@@ -13542,7 +13551,8 @@ export class WalkingSkeletonRunner {
         const mainAnswerCallsOnce = async () => {
           const mainAnswerBook = await mainAnswerBookOnce();
           const mainAnswerGateway: ProviderGateway = mainAnswerBook.pending === 0 && (mainAnswerBook.redoCredits ?? 0) === 0 ? pathsGateway
-            : replayingGateway(mainAnswerBook, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
+            // Task 30 (repairs of stage 1): the guard outermost, as for a path's answer.
+            : pathsStops.guard(replayingGateway(mainAnswerBook, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls));
           // Who an earlier copy already asked as a backup writer, or as a backup checker, and got answered, comes first, in the
           // order it was asked, so its recorded answer is handed back whatever a newer release's price rows say; the members
           // never asked follow cheapest first (`askedFirstThenCheapest`).

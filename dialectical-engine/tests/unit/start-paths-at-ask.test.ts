@@ -999,6 +999,20 @@ describe("own paths carried into a list written again, read at Start", () => {
       expect(ownTexts(pathPlanToStartPaths(plan)).filter((text) => text === RIVER)).toHaveLength(1);
     });
 
+    it("`ownTwice` only when exactly two paths of the person's own, on their own, say the same", () => {
+      const own = withTheirs();
+      const twin = (key: string) => ({ ...own.paths.find((path) => path.question === RIVER)!, key });
+      const said = (carried: ReturnType<typeof pathPlanWithOwnFrom>) => [carried.leftOut, carried.ownTwice === true];
+      const twice = pathPlanWithOwnFrom(start(), { ...own, paths: [...own.paths, twin("p90")] });
+      expect(said(twice)).toEqual([1, true]);
+      expect(ownTexts(pathPlanToStartPaths(twice.plan)).filter((text) => text === RIVER)).toHaveLength(1);
+      // Two different ones, three the same, and one the same as a part of a linked path: nothing says "two of your own paths".
+      expect(said(pathPlanWithOwnFrom(start(), own))).toEqual([0, false]);
+      expect(said(pathPlanWithOwnFrom(start(), { ...own, paths: [...own.paths, twin("p90")], more: [...own.more, twin("p91")] }))).toEqual([2, false]);
+      const linked = written(ownPair());
+      expect(said(pathPlanWithOwnFrom(start(), { ...linked, paths: [twin("p90"), ...linked.paths] }))).toEqual([1, false]);
+    });
+
     it("the same own text in two links of an old kept list is carried once", () => {
       const old = written(ownPair());
       const link = old.paths.find((path) => path.key === linkOf(old))!;

@@ -11,7 +11,7 @@ import { RunVisibilitySchema, type PublicRefusalReason } from "@debateai/contrac
 import { MemoryPublicationKeyStore, PublicationCipher, loadKek, type AuditContextHasher } from "../../packages/crypto/src/index.js";
 import {
   createPool, migrate, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicationCheckRecordRepository,
-  PostgresPublicationRepository, PostgresPublicTreeRepository, type Pool
+  PostgresPublicationRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, type Pool
 } from "@debateai/db";
 import { PostgresPublicationApplication, type FreeEndCheck, type FreePublicationStore } from "../../apps/api/src/publications.js";
 import type { AuthenticatedSession } from "../../apps/api/src/sessions.js";
@@ -198,6 +198,49 @@ describe("0206: the other readers give a person their own refusals only", () => 
     // A page that does not exist shows no report outcomes.
     expect(await asked(request, null, "identity.read_public_debate_report_outcomes($1)", [randomUUID()])).toEqual([]);
   });
+
+  it("the API's clock two seconds ahead: a refused dig still reads the reason of its own check, and never an earlier one's", async () => {
+    const AHEAD_MS = 2_000;
+    /** An allowed dig of the owner's that changed a path and the main answer above it, on a page; its three rows as the runner leaves them. */
+    async function dugWithTwoTexts() {
+      const [run, root, page, path, answerId, lineage] = [await createEncryptedStoryRun(database.pool, owner, `clock ${randomUUID()}`, undefined, { digRun: true }), randomUUID(), randomUUID(), randomUUID(), randomUUID(),
+        JSON.stringify({ maker: "maker-a" })];
+      const sealed = JSON.stringify({ v: 1, keyId: `publication-snapshot:${page}:v1`, nonce: "bm9uY2U=", ct: "Y3Q=", tag: "dGFn" });
+      const seed = await database.pool.connect();
+      try {
+        await seed.query("BEGIN");
+        await seed.query("SET LOCAL session_replication_role = 'replica'");
+        await seed.query("INSERT INTO serve.publication_snapshot (publication_ref,run_id,format_version,content_ciphertext,created_at) VALUES ($1,$2,1,$3::jsonb,now())", [page, root, sealed]);
+        await seed.query(`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,checked_at)
+          VALUES ($1,$2,$3,$4,$4,'b1','ALLOWED',clock_timestamp())`, [run, owner.ownerRef, page, root]);
+        await seed.query(`INSERT INTO identity.path_update (update_id,run_id,owner_ref,parent_run_id,position_ref,outcome,changed,fate_before,fate_after,writer_lineage,checker_lineage,rounds,artifact_refs,content_ciphertext)
+          VALUES ($1,$2,$3,$4,'b1','READY',true,'HELD_UP','PARTLY_HELD',$5::jsonb,$5::jsonb,1,'[]'::jsonb,$6::jsonb)`, [path, run, owner.ownerRef, root, lineage, sealed]);
+        await seed.query(`INSERT INTO identity.main_answer_update (update_id,run_id,owner_ref,answer_seq,trigger_kind,trigger_id,trigger_run_id,outcome,writer_lineage,checker_lineage,rounds,artifact_refs,spent_micros,content_ciphertext)
+          VALUES ($1,$2,$3,1,'PATH_UPDATE',$4,$5,'READY',$6::jsonb,$6::jsonb,1,'[]'::jsonb,1,$7::jsonb)`, [answerId, root, owner.ownerRef, path, run, lineage, sealed]);
+        await seed.query("COMMIT");
+      } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
+      return { run, page, path, answerId };
+    }
+    /** One text of the dig, checked by the shipped check on a machine whose clock is `aheadMs` ahead, refused, and kept off the page. */
+    async function refused(dug: Awaited<ReturnType<typeof dugWithTwoTexts>>, kind: "PATH" | "MAIN_ANSWER", rule: number | "PERSONAL", aheadMs: number): Promise<void> {
+      const check = createPublicationContentCheck({ judge: () => createPartJudgeStub({ question: answer("BLOCK", [rule], "question") }), recorder: new PostgresPublicationCheckRecordRepository(database.pool),
+        clock: () => new Date(Date.now() + aheadMs), deadlineMs: DEADLINE_MS });
+      expect(await check.check({ runId: dug.run, snapshot: { question: "q", answer: { nodes: [{ claim: "a" }] } } as never })).toMatchObject({ outcome: "BLOCK" });
+      expect(await new PostgresPublicPageRepository(database.pool).recordSkip(kind === "PATH" ? dug.path : dug.answerId, dug.page, kind, "REFUSED")).toBe("RECORDED");
+    }
+    const read = (run: string) => inAccountRequest(ownerToken, () => new PostgresPublicDebateRepository(request).readOwnRefusals(owner.ownerRef, run));
+    const personal = { reason: null, outcome: "BLOCK", rules: [3], ground: "PERSONAL_DATA" }, content = { reason: null, outcome: "BLOCK", rules: [1], ground: "TERMS" };
+    // Both checks on the machine that is ahead: the first text has no check from "before" its refusal, and the newest is the other text's.
+    const both = await dugWithTwoTexts();
+    await refused(both, "PATH", "PERSONAL", AHEAD_MS);
+    await refused(both, "MAIN_ANSWER", 1, AHEAD_MS);
+    expect(await read(both.run)).toEqual([{ dig_run_id: both.run, part: "PATH", ...personal }, { dig_run_id: both.run, part: "MAIN_ANSWER", ...content }]);
+    // Only the second one: the check "before" the second refusal is the first text's.
+    const second = await dugWithTwoTexts();
+    await refused(second, "PATH", 1, 0);
+    await refused(second, "MAIN_ANSWER", "PERSONAL", AHEAD_MS);
+    expect(await read(second.run)).toEqual([{ dig_run_id: second.run, part: "PATH", ...content }, { dig_run_id: second.run, part: "MAIN_ANSWER", ...personal }]);
+  }, 180_000);
 
   it("the runner's settle keeps its reason only with the refusal it records, refuses a reason that is not the check's, and its table has its guards", async () => {
     const runner = createPool(logins.url("RUNNER_DATABASE_URL"), { max: 1 });

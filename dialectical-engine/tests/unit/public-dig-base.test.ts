@@ -95,6 +95,14 @@ describe("what the API puts in a dig's copy of a page that shows an end game", (
     expect(JSON.stringify(publicMaterialOf(page.debate, { now: NOW, endGameBase: page.endGameBase }))).toBe(JSON.stringify(today));
   });
 
+  it("a debate that asked for a thing and got an ordinary answer: its advice flag gives no base", () => {
+    const page = pageForDig({ pieces: { advice: publicAdvicePieceOf(true) }, hadEndGame: false });
+    expect(page.endGameBase).toBeNull();
+    expect(page.debate.advice_line).toBe(true);
+    // Its first piece still says by itself that the debate has one.
+    expect(pageForDig({ hadEndGame: false }).endGameBase).toEqual({ end_game: GAME, notebook: READ_BOOK });
+  });
+
   it("a piece that is gone, does not read, or is not of the text shown: the page's two plain texts and a notebook of the page; the advice line's flag, and true when none reads", () => {
     for (const first of [undefined, { v: 1 }, pieceOf(LATER)]) {
       const { end_game_base: base } = materialOf({ pieces: { ...(first === undefined ? {} : { first }), advice: publicAdvicePieceOf(false) } });

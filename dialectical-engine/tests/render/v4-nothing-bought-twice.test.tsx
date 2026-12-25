@@ -39,6 +39,12 @@ vi.mock("@/lib/crisisCheck", async (importOriginal) => {
   const real = await importOriginal<typeof import("./stubs/crisis-check.js")>();
   return { ...real, crisisCheckNow: () => crisisScript.here ? real.crisisCheckNow() : null };
 });
+/** The page's whole wait for the clarifying answer, where a test cannot let the real three minutes pass; null: the real one. */
+const wholeWait = vi.hoisted(() => ({ ms: null as number | null }));
+vi.mock("@/lib/v4/clarifyWait", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../apps/ui/lib/v4/clarifyWait.js")>();
+  return { ...real, get ASK_CLARIFY_PAGE_WAIT_MS() { return wholeWait.ms ?? real.ASK_CLARIFY_PAGE_WAIT_MS; } };
+});
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/debates", useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock("@/components/v4/V4AskGate", () => ({
   V4AskGate: ({ children }: { children: (session: "IN" | "OUT") => ReactNode }) => children(gate.session)
@@ -80,6 +86,7 @@ const ELSEWHERE = CATALOG["v4.saved.elsewhere"]!;
 const LATER_MS = 11 * 60_000;
 /** The button that asks for the paths again once an answer changed. */
 const AGAIN = CATALOG["v4.read.pathsAgain"]!;
+const NO_QUESTIONS = CATALOG["v4.read.noQuestions"]!;
 
 /** The connections the page has open, to break them all at once while it stays. */
 const connections: AbortController[] = [];
@@ -118,6 +125,7 @@ beforeEach(() => {
 afterEach(async () => {
   await leave();
   await server.close();
+  wholeWait.ms = null;
   vi.useRealTimers();
 });
 
@@ -220,8 +228,8 @@ async function nextAgain(): Promise<void> {
   await click(next()!);
 }
 /**
- * The two ways back: the same tab loaded again, and Pick up in another one. Neither asks an AI, with one exception: clarifying questions that
- * were lost or could not be had, while no path was asked for.
+ * The two ways back: the same tab loaded again, and Pick up in another one. Neither asks an AI; clarifying questions that were lost, or could not
+ * be had, are asked for again by the person's own Next only.
  */
 const WAYS_BACK: readonly (readonly [string, () => Promise<void>])[] = [["a reload", async () => { await mount(); }], ["Pick up", async () => {
   window.history.replaceState({ __NA: true }, "", "/debates");
@@ -816,8 +824,7 @@ describe("which kept questions the server opens by itself, with nobody there", (
   });
 });
 
-describe("a reload and Pick up ask no AI by themselves, but for clarifying questions that were lost or failed before any path was asked for; the person's own Next "
-  + "asks only for what is missing", () => {
+describe("a reload and Pick up ask no AI by themselves; the person's own Next asks only for what is missing", () => {
   for (const [name, comeBack] of WAYS_BACK) {
     it(`${name} after a restart that came when 3 of 7 answers were given, before the server took it up: 0 calls; Next then asks for the 4 that are missing, and the server does not ask again`, async () => {
       await stoppedAfter(2);
@@ -856,7 +863,7 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
       expect(bought()).toEqual({ ...ONE_READING, MERGE: 2 });
     });
 
-    it(`${name} when the clarifying questions never came: they are asked for as it opens, once, and the button for the paths comes after them, never before`, async () => {
+    it(`${name} when the clarifying questions never came: no opening asks for them; the person's own Next does, once`, async () => {
       await open();
       server.hold("CLARIFY");
       await mount();
@@ -867,13 +874,15 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
       server.restarted();
       server.letGo("CLARIFY");
       server.hold("CLARIFY");
-      const from = server.asked("CLARIFY");
       await comeBack();
-      await until("step 2 again", onStepTwo);
-      await until("the questions to be asked for", () => server.asked("CLARIFY") === from + 1);
+      await until("Show me the paths", () => show() !== null);
+      await quiet();
+      expect(server.asked("CLARIFY")).toBe(1);
+      await nextAgain();
+      await until("the questions to be asked for", () => server.asked("CLARIFY") === 2 && keptHere());
       await quiet();
       expect(show()).toBeNull();
-      // Again while they are on their way: they are waited for, not asked for twice.
+      // An opening while they are on their way: they are waited for, not asked for again, and the button comes after them.
       await leave();
       await comeBack();
       await until("step 2 again", onStepTwo);
@@ -897,10 +906,50 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
       await until("the paths", () => pathCount() === 5);
       await quiet();
       expect(bought()).toEqual({ ...ONE_READING, CLARIFY: 2 });
+      expect(server.clarifyCharged()).toBe(1);
+    });
+
+    // Owner, 24 Dec 2026: "If the person asked once for that request, why wouldn't the site know about it and give it to him once it's finished?"
+    it(`the page is closed at 5 s, the answer comes at 40 s, the question is opened at 60 s (${name}): the questions are there, one call, one charge`, async () => {
+      await open();
+      server.hold("CLARIFY");
+      await mount();
+      await read(A);
+      await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+      later(5_000);
+      await leave();
+      later(35_000);
+      server.letGo("CLARIFY");
+      await turn(50);
+      later(20_000);
+      await comeBack();
+      await until("the questions", () => says(CLARIFY_WHEN) && show() !== null);
+      await quiet();
+      expect([bought().CLARIFY, server.clarifyCharged(), server.clarifySitePaid()]).toEqual([1, 1, 0]);
+    });
+
+    it(`opened at 20 s instead (${name}): it listens, and the questions arrive on the page`, async () => {
+      await open();
+      server.hold("CLARIFY");
+      await mount();
+      await read(A);
+      await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+      later(5_000);
+      await leave();
+      later(15_000);
+      await comeBack();
+      await until("step 2 again", onStepTwo);
+      await quiet();
+      expect([says(CLARIFY_WHEN), show()]).toEqual([false, null]);
+      later(20_000);
+      server.letGo("CLARIFY");
+      await until("the questions", () => says(CLARIFY_WHEN) && show() !== null);
+      await quiet();
+      expect([bought().CLARIFY, server.clarifyCharged(), server.clarifySitePaid()]).toEqual([1, 1, 0]);
     });
   }
 
-  it("clarifying questions that cannot be had: every opening asks for them once, never again within it, and the paths can be asked for all the same", async () => {
+  it("clarifying questions that cannot be had: no opening asks again, nothing is charged, and the paths can be asked for all the same; the person's own Next asks once", async () => {
     await open();
     server.hold("CLARIFY");
     await mount();
@@ -910,26 +959,30 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
     server.restarted();
     server.letGo("CLARIFY");
     server.outOfReach.add("CLARIFY");
-    for (const [at, [, comeBack]] of WAYS_BACK.entries()) {
+    for (const [, comeBack] of WAYS_BACK) {
       later();
       await comeBack();
       await until("Show me the paths", () => show() !== null);
       await turn(1_300);
-      expect([server.unanswered(), bought().CLARIFY]).toEqual([at + 1, 1]);
+      expect([server.unanswered(), bought().CLARIFY, server.clarifyCharged()]).toEqual([0, 1, 0]);
       expect((await copies())[0]!.doc.reading.clarify).toBeNull();
       await leave();
     }
     server.outOfReach.clear();
     later();
     await mount();
-    await until("the questions", () => says(CLARIFY_WHEN));
+    await until("Show me the paths", () => show() !== null);
     await quiet();
-    expect([server.unanswered(), bought().CLARIFY]).toEqual([2, 2]);
+    expect([server.unanswered(), bought().CLARIFY]).toEqual([0, 1]);
+    await nextAgain();
+    await until("the questions", () => says(CLARIFY_WHEN) && keptHere());
+    await turn(1_300);
+    expect([server.unanswered(), bought().CLARIFY, server.clarifyCharged()]).toEqual([0, 2, 1]);
     later();
     await reload();
     await until("the questions", () => says(CLARIFY_WHEN));
     await quiet();
-    expect([server.unanswered(), bought().CLARIFY]).toEqual([2, 2]);
+    expect([server.unanswered(), bought().CLARIFY, server.clarifyCharged()]).toEqual([0, 2, 1]);
   });
 
   /** What goes wrong while the page is there, and how many clarifying calls an AI had answered or still held by then. */
@@ -945,7 +998,7 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
   ];
   for (const [name, before, begins, breaks] of FAILS_WHILE_THERE) {
     for (const [way, comeBack] of WAYS_BACK) {
-      it(`the questions fail while the page is there (${name}): the button comes with no question, as ever, nothing is kept or charged; ${way} asks once more, and then never again`, async () => {
+      it(`the questions fail while the page is there (${name}): the button comes with no question, as ever, nothing is kept or charged; ${way} asks nothing, and the person's own Next asks once`, async () => {
         await open();
         begins();
         await mount();
@@ -960,7 +1013,11 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
         await leave();
         later();
         await comeBack();
-        await until("the questions", () => says(CLARIFY_WHEN));
+        await until("Show me the paths", () => show() !== null);
+        await turn(1_300);
+        expect([bought().CLARIFY, server.unanswered(), server.clarifyCharged()]).toEqual([before, 1 - before, 0]);
+        await nextAgain();
+        await until("the questions", () => says(CLARIFY_WHEN) && keptHere());
         await quiet();
         expect([bought().CLARIFY, server.clarifyCharged()]).toEqual([before + 1, 1]);
         await turn(1_300);
@@ -974,19 +1031,20 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
     }
   }
 
-  it("the page loses its connection and stays: the reply the AI gives goes into the copy, and the next opening shows it, paid once", async () => {
+  it("the page loses its connection and stays: it listens again, the questions arrive on that same page and go into the copy, paid once", async () => {
     await open(true, true);
     server.hold("CLARIFY");
     await mount();
     await read(A);
     await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
     await breakConnections();
-    await until("Show me the paths", () => show() !== null);
-    await turn(1_300);
+    // Past the first pause: the page listens by now, and still waits.
+    await turn(2_500);
+    expect([says(CLARIFY_WHEN), show()]).toEqual([false, null]);
     server.letGo("CLARIFY");
-    await until("the reply to be charged", () => server.clarifyCharged() === 1);
-    await turn(100);
-    // The person changes something on the page that never heard it: its save takes nothing away.
+    await until("the questions", () => says(CLARIFY_WHEN) && says(CLARIFY_OUTCOME) && show() !== null);
+    expect([bought().CLARIFY, server.clarifyCharged()]).toEqual([1, 1]);
+    // The person changes something: the save takes nothing away.
     await click([...host!.querySelectorAll<HTMLElement>("[role='radio'], button, input[type='radio']")]
       .find((one) => (one.closest("label") ?? one).textContent?.includes("Quick look"))!);
     await turn(1_300);
@@ -998,7 +1056,53 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
     expect([bought().CLARIFY, server.clarifyCharged()]).toEqual([1, 1]);
   });
 
-  it("two windows opened at once on a question whose questions failed: one call for both", async () => {
+  // Review of Task 4b (I1). The phone is locked at 10 s, so nothing the page asks gets through; the answer comes at 40 s and is kept with the question.
+  it("the page's whole wait ends while the kept question has the answer: the questions are shown, 'No extra questions for this one.' is never said, one call, one charge", async () => {
+    await open();
+    server.hold("CLARIFY");
+    wholeWait.ms = 4_000;
+    await mount();
+    await read(A);
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+    let saidNone = false;
+    const watching = new MutationObserver(() => { saidNone ||= says(NO_QUESTIONS); });
+    watching.observe(host!, { childList: true, subtree: true, characterData: true });
+    let listened = 0;
+    site.client = { ...(site.client as object), clarifyAsk: async () => { listened += 1; throw new TypeError("Failed to fetch"); } };
+    await breakConnections();
+    server.letGo("CLARIFY");
+    await until("the answer to be kept", () => server.clarifyCharged() === 1);
+    await until("the page's wait to end", () => says(CLARIFY_WHEN) || says(NO_QUESTIONS));
+    await quiet();
+    watching.disconnect();
+    expect([says(CLARIFY_WHEN), saidNone]).toEqual([true, false]);
+    expect(listened).toBeGreaterThan(0);
+    expect([bought().CLARIFY, server.clarifyCharged(), server.clarifySitePaid()]).toEqual([1, 1, 0]);
+  });
+
+  // Review of Task 4b (I2). The page had stopped waiting when the answer came; the server that gave it is gone (an upload), and its memory with it.
+  it("the answer is kept, the server's memory is empty, Back and Next on the same page: the kept questions are shown, still one call and one charge", async () => {
+    await open();
+    server.hold("CLARIFY");
+    wholeWait.ms = 1_000;
+    await mount();
+    await read(A);
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+    await until("the page's wait to end", () => says(NO_QUESTIONS) && show() !== null);
+    server.letGo("CLARIFY");
+    await until("the answer to be kept", () => server.clarifyCharged() === 1);
+    await quiet();
+    expect((await copies())[0]!.doc.reading.clarify).toMatchObject({ source: "AI" });
+    server.restarted();
+    wholeWait.ms = null;
+    await nextAgain();
+    await until("the questions", () => says(CLARIFY_WHEN));
+    await turn(1_300);
+    expect([bought().CLARIFY, server.clarifyCharged(), server.clarifySitePaid()]).toEqual([1, 1, 0]);
+    expect((await copies())[0]!.doc.reading.clarify).toMatchObject({ source: "AI" });
+  });
+
+  it("two windows on a question whose questions failed: the one call is the person's Next in the first, and the second listens", async () => {
     await open();
     server.outOfReach.add("CLARIFY");
     await mount();
@@ -1010,7 +1114,10 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
     server.hold("CLARIFY");
     later();
     await mount();
-    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1);
+    await until("Show me the paths", () => show() !== null);
+    expect(server.asked("CLARIFY")).toBe(0);
+    await nextAgain();
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
     const [firstRoot, firstHost] = [root!, host!];
     await mount();
     await until("step 2 again", onStepTwo);
@@ -1044,7 +1151,7 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
     expect([server.unanswered(), server.clarifyCharged()]).toEqual([1, 0]);
   });
 
-  it("the person's limit of clarifying calls bounds the openings that ask again: past it, no AI is asked, and the page is as ever", async () => {
+  it("the person's limit of clarifying calls bounds the person's own Next: past it, no AI is asked, and the page is as ever", async () => {
     await open(true, false, { perHour: 2, perDay: 4 });
     server.outOfReach.add("CLARIFY");
     await mount();
@@ -1054,11 +1161,16 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
       await turn(1_300);
       expect(server.unanswered()).toBe(calls);
       await reload();
+      await until("Show me the paths", () => show() !== null);
+      await quiet();
+      expect(server.unanswered()).toBe(calls);
+      await nextAgain();
     }
-    // The hour over, the next opening asks again.
+    // The hour over, the person's Next asks again.
     server.outOfReach.clear();
     later(3_600_001);
-    await reload();
+    await until("Show me the paths", () => show() !== null && keptHere());
+    await nextAgain();
     await until("the questions", () => says(CLARIFY_WHEN));
     await quiet();
     expect([bought().CLARIFY, server.clarifyCharged()]).toEqual([1, 1]);
@@ -1122,7 +1234,7 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
 
 describe("what an answer of 'no questions' says", () => {
   /** The hook alone, over one made-up answer. */
-  async function answered(line: string, clarifyAsk: () => Promise<unknown>, earlier: AskClarifyEarlier | null = null): Promise<readonly [string | undefined, boolean]> {
+  async function answered(line: string, clarifyAsk: (input: Readonly<{ join_only?: boolean }>) => Promise<unknown>, earlier: AskClarifyEarlier | null = null): Promise<readonly [string | undefined, boolean]> {
     site.client = { clarifyAsk };
     let seen: ReturnType<typeof useAskClarify> | null = null;
     const Probe = (): null => { seen = useAskClarify({ active: true, question: line, mayCall: true, earlier }); return null; };
@@ -1141,7 +1253,7 @@ describe("what an answer of 'no questions' says", () => {
     expect(await answered(A, async () => ({ source: "AI", questions: [], purpose: { text: "What for?", answers: ["To vote", "To write"] } }))).toEqual(["AI", true]);
     expect(await answered("I want to kill myself tonight", none)).toEqual(["NONE", true]);
     expect(await answered(A, none)).toEqual(["NONE", false]);
-    expect(await answered(A, async () => { throw new TypeError("Failed to fetch"); })).toEqual(["NONE", false]);
+    expect(await answered(A, async (input) => { if (input.join_only === true) return none(); throw new TypeError("Failed to fetch"); })).toEqual(["NONE", false]);
     expect(await answered(A, async () => { throw new ContractHttpError("TOO_MANY_REQUESTS", 429, "RATE_LIMITED"); })).toEqual(["NONE", false]);
     // The words the person gave as an answer to the earlier wording are screened too, as the server screens them.
     const before = (answer: string): AskClarifyEarlier => ({ questions: [{ text: "What for?", answers: ["To vote", "To write"] }], answers: [{ question: "What for?", answer }] });

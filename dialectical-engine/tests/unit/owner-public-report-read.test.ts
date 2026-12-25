@@ -118,6 +118,7 @@ function apiOver(world: World) {
       ...(world.waitsForReset ? { newStarts: "BLOCKED_UNTIL_RESET" } : {}) }) } as never,
     publicTree: {
       pool: {} as never,
+      ownPage: { holdsPrivateDig: async () => false, standsSince: async () => null },
       tree: {
         // The debate itself, and the two allowed digs on it; the private debate is in no public tree.
         readTreeOfRun: async (runId: string) => runId === RUN ? { publication_ref: PUBLICATION, dig_update_id: null }

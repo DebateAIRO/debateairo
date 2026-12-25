@@ -117,6 +117,9 @@ describe("the Free notice on the ask page", () => {
     const onStepTwo = host!.querySelector(".a4StartBar .a4AskPublicNotice")!;
     expect(onStepTwo).not.toBeNull();
     expect(onStepTwo.nextElementSibling?.querySelector(".a4StartBarStart")).not.toBeNull();
+    // The keyboard can be put on it (a stopped press), so it has a name: its own words, nothing else.
+    const named = (onStepTwo.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent);
+    expect(named.join(" ")).toBe(NOTICE);
     await click(button(CATALOG["v4.start.start"]!));
     await sent();
     expect(server.createDebate).toHaveBeenCalledTimes(1);

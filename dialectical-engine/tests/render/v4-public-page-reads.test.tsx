@@ -305,6 +305,54 @@ describe("the thing the person asked for, on a public page", () => {
     expect((await mount(debate)).querySelector("[data-same-company-answer]")).toBeNull();
   });
 
+  // The site is not written in Pashto, so the page around the card, and the language it is told, are the reader's own.
+  it("a debate in Pashto read by an English reader: the thing is marked ps and reads right to left, the page's own sentences left to right", async () => {
+    const page = await mount(debateWith({ end_game: RECIPE }, { ...publicReadsDebate(), language: "ps" }));
+    const card = page.querySelector<HTMLElement>("section[data-end-game]")!;
+    expect(card.getAttribute("dir")).toBe("rtl");
+    expect(rows(card).length).toBeGreaterThan(0);
+    for (const row of rows(card)) expect(row.getAttribute("dir"), flat(row)).toBe("rtl");
+    const texts = [...card.querySelectorAll("h2 [data-ai-generated], [data-end-game-row] [data-ai-generated], h3[data-ai-generated]"),
+      ...page.querySelectorAll("[data-end-game-details] [data-ai-generated]")];
+    expect(texts.length).toBeGreaterThan(rows(card).length);
+    for (const text of texts) expect(text.getAttribute("lang"), flat(text)).toBe("ps");
+    // The site's own words in the card: English, in the reader's direction, never marked as the debate's.
+    const site = [...card.querySelectorAll(".m4EndGameBasis, .m4EndGameSite, [data-end-game-row] > [data-end-game-mark]")];
+    expect(site.length).toBeGreaterThan(2);
+    for (const words of site) expect([words.getAttribute("dir"), words.getAttribute("lang")], flat(words)).toEqual(["ltr", null]);
+    // What stands under the card is the page's: its headings follow the page.
+    for (const heading of page.querySelectorAll("[data-end-game-details] h2")) expect(heading.closest("[dir]"), flat(heading)).toBeNull();
+  });
+
+  it("Also raised in a debate in Pashto: its points are marked ps and laid out right to left, its heading stays the reader's", async () => {
+    const base = publicReadsDebate();
+    const raised = ["د کلیو ښوونځي هم مهم دي.", "NATO هم یاده شوه."];
+    const also = async (language: string): Promise<HTMLElement> => (await mount({ ...base, language, map_view: { ...base.map_view!, also_raised: raised } }))
+      .querySelector<HTMLElement>("section.alsoRaised")!;
+    const pashto = await also("ps");
+    const list = pashto.querySelector("ul")!;
+    expect([list.getAttribute("lang"), list.getAttribute("dir"), list.getAttribute("data-ai-generated")]).toEqual(["ps", "rtl", "true"]);
+    expect([...list.querySelectorAll("li p")].map((point) => point.textContent)).toEqual(raised);
+    const heading = pashto.querySelector("h2")!.closest("[dir]")!;
+    expect([heading.getAttribute("lang"), heading.getAttribute("dir")]).toEqual(["en", "ltr"]);
+    await act(async () => root?.unmount());
+    host?.remove();
+    const unknown = (await also("und")).querySelector("ul")!;
+    expect([unknown.getAttribute("lang"), unknown.getAttribute("dir")]).toEqual(["en", "ltr"]);
+  });
+
+  it("a debate whose language is not known, or could not be told, keeps the language the page is told", async () => {
+    const { language: _language, ...unnamed } = publicReadsDebate();
+    for (const base of [unnamed, { ...unnamed, language: "und" }]) {
+      const page = await mount(debateWith({ end_game: RECIPE }, base));
+      const card = page.querySelector<HTMLElement>("section[data-end-game]")!;
+      expect(card.getAttribute("dir")).toBe("ltr");
+      for (const text of card.querySelectorAll("[data-end-game-row] [data-ai-generated]")) expect(text.getAttribute("lang")).toBe("en");
+      await act(async () => root?.unmount());
+      host?.remove();
+    }
+  });
+
   it("after a contribution the first answer stays readable under it; the newest one is the thing itself, never read twice", async () => {
     const page = await mount(debateWith({ end_game: RECIPE }));
     const earlier = page.querySelector("[data-public-answer] .m4AnswerEarlier")!;

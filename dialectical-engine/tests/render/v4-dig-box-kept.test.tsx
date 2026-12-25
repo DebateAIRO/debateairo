@@ -127,6 +127,8 @@ describe("a reload with a dig's box open", () => {
     const tried = digTryOf(digBoxKey(runId, "path:n-smr"));
     await reload();
     expect(asked()).toBe(1);
+    // Written once, for the person, who saw it: one call on the quota, none on the site.
+    expect([server.briefCharged(), server.briefSitePaid()]).toEqual([1, 0]);
     expect(box()?.getAttribute("data-dig-brief")).toBe("ready");
     expect(answer("A winter week").checked).toBe(true);
     expect(box()!.querySelector<HTMLTextAreaElement>("[data-dig-brief-edit]")!.value).toBe("Which storage covers a cold week?");

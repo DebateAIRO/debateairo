@@ -34,10 +34,12 @@ import { joinPublicDigAtStart, publicMaterialOf, sweepPublicPage, type PublicDig
 import type { PublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
 import { HELD_COPY_DIG_ENDED_UNWRITTEN, HELD_COPY_DIG_UNKNOWN_AT_SETTLE, advanceHeldDig, openHeldMaterial, readHeldInput, sweepHeldCopies } from "../../apps/runner/src/held-copy-dig.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
+import { sweepEmptyDigs } from "../../apps/runner/src/empty-dig.js";
 import { pathUpdateIdOf } from "../../apps/runner/src/path-climb.js";
 import { runDigPathRewrite, runFirstDebateSuggestions } from "../../apps/runner/src/path-rewrite.js";
 import { sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
 import { DIG_NODES, SATISFIED, digSnapshot, fittingRewrite, isChecker } from "../support/path-rewrite-world.js";
+import { chargedDig, chargesOf as chargedAttemptsOf, quotaOf } from "../support/empty-dig-fixture.js";
 import { inAccountRequest, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
 import { outcomeFixture } from "../support/branchesFixture.js";
@@ -1305,6 +1307,53 @@ describe("a dig kept private lands on the person's own copy of the public debate
     const later = await heldDig(bo, debate, world);
     expect((await lineRowsOf(later)).map((row) => [row.based_on_kind, row.outcome])).toEqual([["PAGE", "READY"]]);
   }, 300_000);
+
+  it("a dig on the copy none of whose paths has an answer takes nothing from its person's quota; one written on the copy is charged as before", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const pass = () => sweepEmptyDigs({ ...world.composed.emptyDigs, now: () => new Date(Date.now() + 60 * 60_000) });
+    const noAnswer = async (run: string) => {
+      expect(await new PostgresPathResultsRepository(runner).recordPathOutcome({ runId: run, pathId: "b1", outcome: outcomeFixture("FAILED") })).toBe("RECORDED");
+      return chargedDig(database.pool, run, bo.ownerRef);
+    };
+    const empty = await joinedHeldDig(bo, debate);
+    const took = await noAnswer(empty);
+    // Its own debate is not done yet: nothing is given back.
+    await pass();
+    expect(await quotaOf(database.pool, bo.ownerRef)).toBe(took);
+    await persistTerminalRun({ pool: database.pool, runId: empty, fixtureKey: randomUUID(), factBundle: FACTS });
+    await pass();
+    expect(await quotaOf(database.pool, bo.ownerRef)).toBe(took);
+    await alarmsWhile(async () => { await sweepHeldCopies({ ...world.composed.publicTree, staleMs: 0, now: () => new Date(Date.now() + 60_000) }); });
+    expect(await endsOf(empty)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_DIG_INPUT_EMPTY" }]);
+    await pass();
+    expect(await quotaOf(database.pool, bo.ownerRef)).toBe(0);
+    expect(await chargedAttemptsOf(database.pool, empty)).toEqual({ rows: 4, micros: took, waived: 4 });
+    // Its rewrite stands on the copy, whatever its paths say: its person reads it, so it is charged.
+    const written = await heldDig(bo, debate, world);
+    await noAnswer(written);
+    const paid = await quotaOf(database.pool, bo.ownerRef);
+    await pass();
+    expect(await quotaOf(database.pool, bo.ownerRef)).toBe(paid);
+    expect((await chargedAttemptsOf(database.pool, written)).waived).toBe(0);
+  }, 300_000);
+
+  it("a dig written on the copy, its page taken down before the quota is looked at: its text cannot be read, which is not 'no text', so it stays charged", async () => {
+    const [ana, bo] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    const run = await heldDig(bo, debate, world);
+    expect(await lineRowsOf(run)).toContainEqual(expect.objectContaining({ outcome: "READY" }));
+    expect(await new PostgresPathResultsRepository(runner).recordPathOutcome({ runId: run, pathId: "b1", outcome: outcomeFixture("FAILED") })).toBe("RECORDED");
+    await chargedDig(database.pool, run, bo.ownerRef);
+    const paid = await quotaOf(database.pool, bo.ownerRef);
+    await takenDown(debate);
+    expect(await new PostgresHeldCopyRunnerRepository(runner).readLine(run)).toBeNull();
+    await sweepEmptyDigs({ ...world.composed.emptyDigs, now: () => new Date(Date.now() + 60 * 60_000) });
+    expect(await quotaOf(database.pool, bo.ownerRef)).toBe(paid);
+    expect((await chargedAttemptsOf(database.pool, run)).waived).toBe(0);
+  }, 60_000);
 
   it("what Start sealed is not of the page's shape: the dig ends at once with nothing written, the team alarmed, never read again", async () => {
     const [ana, bo] = [await account(), await account()];

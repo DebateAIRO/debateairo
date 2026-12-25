@@ -50,14 +50,14 @@ import { V4PendingMap } from "@/components/v4/V4PendingMap";
 import { useLiveShare, V4LiveShareLine } from "@/components/v4/V4LiveShare";
 import { AiNotice } from "@/components/AiNotice";
 import { V4PublicMark } from "@/components/v4/V4PublicMark";
-import { V4DebateHead, V4OneCompanyLine, V4PublicHeadActs, type V4HeadByline } from "@/components/v4/V4DebateHead";
+import { V4DebateHead, V4DebateUnderAnswer, V4OneCompanyLine, V4PublicHeadActs, type V4HeadByline } from "@/components/v4/V4DebateHead";
 import { V4TitleHead } from "@/components/v4/V4TitleFade";
 import { V4OwnerHeadLines } from "@/components/v4/V4PublicOwner";
 import { usePublicCopy } from "@/lib/v4/publicOwner";
 import { isLocale } from "@/lib/i18n/locales";
 import { questionLocale } from "@/lib/i18n/questionLocale";
 import publicEnglish from "@/messages/en/public.json";
-import { useOwnerPublicChanges, usePublicStage } from "@/lib/v4/publicState";
+import { publicPageHref, useOwnerPublicChanges, usePublicStage } from "@/lib/v4/publicState";
 import { typedPublicNotes } from "@/lib/v4/publicNotes";
 import type { V4ResearchedPress } from "@/components/v4/V4Sources";
 import { V4ChangedSince } from "@/components/v4/V4PathRewrite";
@@ -1487,10 +1487,32 @@ function V4Debate({
   // The author's own map of their public debate (not a dig's map, not a dig made on someone else's page): while the website offers private
   // copies, the offer is read once; offered, the dig block shows the box "Keep this dig private".
   const authorPublicMap = publicRef !== null && served !== null && served.answer.contribution === undefined;
-  const copyOffer = usePrivateCopyOfferRead(privateCopyOn && authorPublicMap, true);
+  // The author's page of their public debate holds a private dig of theirs: the server keeps every dig from it private, so nothing here says
+  // "public", the box has nothing to choose, and each dig says that it stays private (`stays_private`). The answer says it on the debate's own
+  // page; the map of such a private dig says nothing, but a dig of a public debate that is no contribution to its page is one.
+  const digsStayPrivate = served !== null && (served.answer.holds_private_dig === true
+    || (isDigMap && publicStage?.kind === "PUBLIC" && served.answer.contribution === undefined));
+  // While the public page is hidden or not there, the server keeps every dig from here private too, and the answer names no private dig. Each dig
+  // then asks to stay private as well: this page is not told when the public one is shown again, and no dig goes public from it unsaid.
+  const digsKeptOffPage = digsStayPrivate || publicHidden;
+  const digsStayPrivateNote = useMemo(() => (!digsStayPrivate ? undefined
+    : { holdsPrivateDig: served?.answer.holds_private_dig === true,
+      publicHref: publicStage?.kind === "PUBLIC" && !publicHidden ? publicPageHref(publicStage.publicRef) : null }), [digsStayPrivate, served, publicStage, publicHidden]);
+  // The answer names that private dig only once the debate is public: a debate that goes public while its page is open is read again.
+  const wasPublic = useRef<Readonly<{ runId: string; isPublic: boolean }> | null>(null);
+  useEffect(() => {
+    if (servedRunId === null || stagePending) return;
+    const [before, isPublic] = [wasPublic.current, publicStage?.kind === "PUBLIC"];
+    wasPublic.current = { runId: servedRunId, isPublic };
+    if (!isPublic || before?.runId !== servedRunId || before.isPublic) return;
+    void loadAnswer(servedRunId).then((next) => {
+      if (next !== null) setFreshAnswer(next);
+    });
+  }, [servedRunId, stagePending, publicStage?.kind]);
+  const copyOffer = usePrivateCopyOfferRead(privateCopyOn && authorPublicMap && !digsStayPrivate, true);
   // Not before the page knows whether this is a dig's map: an answer that does not say its dig level waits for the dig records' read.
   const digMapKnown = mapLevel !== null || isDigPage || recordsSettled;
-  const keepPrivateOffered = authorPublicMap && digMapKnown && copyOffer?.kind === "ANSWERED" && copyOffer.offered;
+  const keepPrivateOffered = authorPublicMap && !digsStayPrivate && digMapKnown && copyOffer?.kind === "ANSWERED" && copyOffer.offered;
   // The one tick of the box "Keep this dig private", for one dig (its place and, for picks, exactly those picks); every box for that dig shows
   // it, every press reads it. A different set of picks under the same place (a "+ N more" item, a pick added after the tick) is another dig,
   // but for the ticked cards that are each a dig of their own: one tick keeps them all (tickKeyOf).
@@ -1599,11 +1621,12 @@ function V4Debate({
     stage: publicStage,
     ranOnFree: map?.webNote === "FREE",
     ownDebate: served !== null && served.answer.contribution === undefined,
+    digsStayPrivate: digsKeptOffPage,
     catalog
   });
   const publicLine = publicNotes.ownView;
 
-  // ── The report (R22 W5-1): its one button at the top, and its ready moment (journey-f17) ───────────────────────────────
+  // ── The report (R22 W5-1): its one button under the answer, and its ready moment (journey-f17) ──────────────────────────
   // V4 screen review (3 Nov 2026), report-d1 / report-d2 / report-f15: the report is asked for and waited for on the map,
   // the first question's report on a dig's map too (components/v4/useMapReport.tsx).
   const isDig = servedDig !== null;
@@ -1744,6 +1767,7 @@ function V4Debate({
   const digCards = useDigCards({
     enabled: digPathsParent, parentRunId: servedRunId === null || !canDig ? null : servedRunId, planTier: ask.planTier, readingLevel,
     draft, draftRef, commitDraft, holding: picksUndo.offered, cardsOf, apart: cardsApart, rootLink, taken: takenRootCards,
+    noRootLink: cardsApart && publicChanges !== null && rootLink === null, wordsLost: wordsKept.keep,
     // The picks this tab kept over a reload come back once the map is drawn and the address's own ticks are.
     map: canDig && addressPicks !== null ? map : null,
     shown: shownSelection === "root" ? null : shownSelection.startsWith("path:") ? shownSelection.slice("path:".length) : undefined
@@ -1868,7 +1892,7 @@ function V4Debate({
     // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
     debateLanguage: served?.language ?? served?.story?.language ?? null,
     // Once this debate is public its digs go public too: they say the page reads a refusal named text by text.
-    digsGoPublic: publicStage?.kind === "PUBLIC", cardsApart,
+    digsGoPublic: publicStage?.kind === "PUBLIC" && !digsKeptOffPage, digsStayPrivate: digsKeptOffPage, cardsApart,
     onPageChanged: readMapAgain,
     // A dig kept private from the author's map: the author goes to their private copy of the public debate, where it shows.
     onKeptPrivate: () => { if (publicRef !== null) goTo(privateCopyHref(publicRef)); },
@@ -1964,7 +1988,7 @@ function V4Debate({
   // The dig brief: one point of this debate, named by its place; the server reads its words. Only once the answer is served.
   // A dig of this debate once it is public: the brief's signed lines are asked for (and its refusal read text by text), so the check can tell
   // the lines the person kept from the ones they wrote. A private debate's digs ask for neither, as before.
-  const digsGoPublic = publicStage?.kind === "PUBLIC";
+  const digsGoPublic = publicStage?.kind === "PUBLIC" && !digsKeptOffPage;
   // The author's dig with "Keep this dig private" ticked goes on their private copy of the public debate: it asks the copy's brief (written
   // from the copy, checked as Start checks a dig kept private, signed for the copy), the only brief Start takes for a dig on the copy.
   const digBriefOf = useMemo(() => (servedRunId === null || !canDig ? undefined : (target: DigTarget): DigBriefRequest | null => {
@@ -2457,7 +2481,7 @@ function V4Debate({
   }, [runWaits]);
   // The head's title: when the debate finishes, its steps go from the head; focus that was on them goes to the title, which stays.
   const headTitleRef = useRef<HTMLHeadingElement | null>(null);
-  /** The owner's mark's place in the head, which keeps focus when the mark changes (a debate just made public). */
+  /** The owner's mark's place, which keeps focus when the mark changes (a debate just made public). */
   const markPlaceRef = useRef<HTMLDivElement | null>(null);
   // A debate just made public here: focus that was in the mark's place, or that the press left nowhere, goes to the new Public mark's link
   // (the mark itself is no control); what happened is said by the page's own region, which was there before the mark changed.
@@ -2713,7 +2737,8 @@ function V4Debate({
     : null;
   // On a phone the bar is the dig button (the panel's own is hidden and draws no box): the box sits beside it, for the bar's own dig.
   const phoneKeep = phoneDig?.kind === "dig" && phoneTarget !== null ? keepPrivateFor(phoneTarget.target) : undefined;
-  const phoneDigJob: V4BarJob | null = phoneDig !== null && phoneDig.kind === "dig" && phoneKeep !== undefined ? { ...phoneDig, keepPrivate: phoneKeep } : phoneDig;
+  const phoneDigJob: V4BarJob | null = phoneDig === null || phoneDig.kind !== "dig" ? phoneDig
+    : { ...phoneDig, ...(phoneKeep === undefined ? {} : { keepPrivate: phoneKeep }), ...(digsStayPrivateNote === undefined ? {} : { digsStayPrivate: digsStayPrivateNote }) };
   // Task 62 (wait-d1 A, answer Q15): during the wait the bar holds "Map" and one quiet line for the whole question: the waiting
   // card's state word while any path works, then "Writing your answer" once every path is filled and the run still runs. Each
   // path's step stays on its card; no dig button until the answer.
@@ -2934,6 +2959,7 @@ function V4Debate({
         || (shownSelection === "root" && mainQuestionTarget(rootPanelOpen(view, digs), mainQuestionPicks, draft, view.paths, (key) => digCards.takenAs(key) !== null) !== null))}
       onDig={() => startDig(picksTarget)}
       {...(keepPrivateBox === undefined ? {} : { keepPrivate: keepPrivateFor(picksTarget)! })}
+      {...(digsStayPrivateNote === undefined ? {} : { digsStayPrivate: digsStayPrivateNote })}
       onClear={clearPicks}
       clearRef={trayClearRef}
       catalog={catalog}
@@ -3001,16 +3027,17 @@ function V4Debate({
   const pageClass = `mp-stage m4DebPage m4DebLayout-${layout}${hasTray ? " m4DebHasTray" : ""}${sheetOpen ? " m4DebSheetOpen" : ""}`
     + `${panelShown ? "" : " mp-noPanel m4DebNoPanel"}`;
   // The debate's head (V4DebateHead, the same head its public page draws): while the debate runs, the four steps, the question as it was
-  // sent and its public stage; once it stands, the question, who asked it and when, the owner's public mark and share, the totals line and
-  // the one report button (or the strip that asks for it); then the answer on the dark slab, then the map (the rounds line, the tree, what
-  // the marks mean) with the opened item beside it.
+  // sent and its public stage; once it stands, the question and who asked it and when; then the answer on the dark slab; then, in one block
+  // (V4DebateUnderAnswer), the owner's public mark, the totals line and the one report button (or the strip that asks for it); then the map
+  // (the rounds line, the tree, what the marks mean) with the opened item beside it.
   const headerExtras = header;
   // Who asked it and when: nothing is said private or public before the visibility read answers, and a public debate whose public copy
   // could not be read says it is public with what the page knows. Until then the line's room is kept, so nothing under the head moves.
   const byline: V4HeadByline | null = runPhase ? null
     : isDigMap ? (served === null ? null : { kind: "ASKED", at: served.answer.as_of })
       : stagePending ? { kind: "HOLD" }
-        : publicRef !== null
+        // The author's page that holds a private dig of theirs is their private page of a public debate: it says who asked, never "public".
+        : publicRef !== null && !(digsStayPrivate && served !== null)
           ? (publicCopy === undefined ? { kind: "HOLD" } : publicCopy === null ? { kind: "PUBLIC" }
             : { kind: "PUBLISHED", author: publicCopy.author_name_gone === true ? t(catalog, "v4.public.aContributor") : publicCopy.author_pseudonym,
               at: publicCopy.published_at })
@@ -3044,6 +3071,41 @@ function V4Debate({
       onCheckMoved={() => { void loadAnswer(servedRunId).then((next) => { if (next !== null) setFreshAnswer(next); }); }} />
   ) : null;
   const apartShown = apartHead !== null;
+  // The owner's lines (the mark, Make public, Delete): in the head while the debate runs, right after the answer once it stands.
+  const ownerLines = (
+    <V4OwnerHeadLines stage={publicStage} placeRef={markPlaceRef} catalog={catalog}
+      makePublic={canMakePublic && servedRunId !== null ? (
+        <V4MakePublic runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} placeRef={markPlaceRef}
+          holdRoom={served === null || !ranOnFree(served.answer)} round={stageRound}
+          onPublished={(visibility, because) => {
+            if (visibility.state === "PUBLISHED" && visibility.public_ref !== null) {
+              setMadePublic((was) => ({ runId: servedRunId, publicRef: visibility.public_ref!, round: (was?.round ?? 0) + 1, because }));
+            }
+          }}
+          // As the older page: the notice is taken once (it says the reasons and where to find help), and the debate goes.
+          onRemoved={() => {
+            void Promise.resolve().then(() => contractClient.takeRemovalNotice()).then(
+              (taken) => setRemovedByCheck(taken.notice ? "NOTICE" : "PLAIN"), () => setRemovedByCheck("PLAIN"));
+          }} />
+      ) : null}
+      deletePrivate={canDeletePrivate && deleteRunId !== null ? (
+        <V4DeletePrivate runId={deleteRunId} catalog={catalog} publicCatalog={publicCatalog} working={running || digWorking}
+          // Only the digs the server has a record of: a dig found by its text alone is one the delete cannot find.
+          withDigs={(digRecords?.children.length ?? 0) > 0} onDeleted={onDeletedHere} onBusy={onDeleteBusy} />
+      ) : null} />
+  );
+  // What comes right after the answer (V4DebateUnderAnswer, the same block as on its public page); a dig that keeps a page of its own has none.
+  const underAnswer = runPhase || apartShown ? null : (
+    <V4DebateUnderAnswer
+      owner={ownerLines}
+      totals={<V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals"
+        first={startedServed !== null && servedRunId === startedServed.runId ? initialTotals : null} />}
+      // The report older than the debate says so before its button, as on the public page; a report ready since the page
+      // opened marks the button.
+      report={<>{report.olderLine}{headerExtras}{ready.reportDot ? <NewDot catalog={catalog} /> : null}</>}
+      acts={acts}
+    />
+  );
   // A dig on a public page about to be moved there: the loading look, never the dig's own head first.
   if (publicMovePending) return <V4LoadingPage catalog={catalog} />;
   if (removedByCheck !== null) {
@@ -3091,40 +3153,17 @@ function V4Debate({
               {...(runPhase ? { shownQuestion: firstCardQuestion(view) } : {})}
               lang={questionLocale(served?.language ?? served?.story?.language ?? null, isLocale(locale) ? locale : "en")}
               titleRef={headTitleRef}
-              // The four steps while the debate is asked and runs; a finished debate's report is the head's button.
+              // The four steps while the debate is asked and runs; a finished debate's report is the button under its answer.
               steps={runPhase ? <V4Steps current="map" shape="line" hrefs={{ report: reportHref }} catalog={catalog} /> : null}
               byline={byline}
-              {...(publicCopy?.vote_count === undefined ? {} : { votes: publicCopy.vote_count })}
+              // The count is the public page's: it stands beside the public byline only.
+              {...(publicCopy?.vote_count === undefined || digsStayPrivate ? {} : { votes: publicCopy.vote_count })}
               changedAfterReview={publicCopy?.changed_after_review === true}
               detailsTakenOut={publicCopy?.details_taken_out === true}
               {...(oneCompany ? { oneCompany: runPhase ? "RUNNING" as const : "DONE" as const, otherChecked } : {})}
               answerUnchecked={view.answerUnchecked === true}
-              owner={<V4OwnerHeadLines stage={publicStage} placeRef={markPlaceRef} catalog={catalog}
-                makePublic={canMakePublic && servedRunId !== null ? (
-                  <V4MakePublic runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} placeRef={markPlaceRef}
-                    holdRoom={served === null || !ranOnFree(served.answer)} round={stageRound}
-                    onPublished={(visibility, because) => {
-                      if (visibility.state === "PUBLISHED" && visibility.public_ref !== null) {
-                        setMadePublic((was) => ({ runId: servedRunId, publicRef: visibility.public_ref!, round: (was?.round ?? 0) + 1, because }));
-                      }
-                    }}
-                    // As the older page: the notice is taken once (it says the reasons and where to find help), and the debate goes.
-                    onRemoved={() => {
-                      void Promise.resolve().then(() => contractClient.takeRemovalNotice()).then(
-                        (taken) => setRemovedByCheck(taken.notice ? "NOTICE" : "PLAIN"), () => setRemovedByCheck("PLAIN"));
-                    }} />
-                ) : null}
-                deletePrivate={canDeletePrivate && deleteRunId !== null ? (
-                  <V4DeletePrivate runId={deleteRunId} catalog={catalog} publicCatalog={publicCatalog} working={running || digWorking}
-                    // Only the digs the server has a record of: a dig found by its text alone is one the delete cannot find.
-                    withDigs={(digRecords?.children.length ?? 0) > 0} onDeleted={onDeletedHere} onBusy={onDeleteBusy} />
-                ) : null} />}
-              totals={runPhase ? null : <V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals"
-                first={startedServed !== null && servedRunId === startedServed.runId ? initialTotals : null} />}
-              // The report older than the debate says so before its button, as on the public page; a report ready since the page
-              // opened marks the button.
-              report={runPhase ? null : <>{report.olderLine}{headerExtras}{ready.reportDot ? <NewDot catalog={catalog} /> : null}</>}
-              acts={acts}
+              // While the debate runs there is no answer to stand above them: the owner's lines stay in the head.
+              owner={runPhase ? ownerLines : null}
               catalog={catalog}
               publicCatalog={publicCatalog}
               homeCatalog={homeCatalog}
@@ -3176,10 +3215,11 @@ function V4Debate({
           {/* Task 62: the answer card waits for the answer (during the run the map's first card is the question). Where the answer is the
               thing the person asked for, that thing stands here in its place. */}
           {runPhase ? null : answerCard}
+          {underAnswer}
           {/* report-d2: the report waiting for digs, being written or not written, in the shared waiting card. */}
           {runPhase || storyWait || apartShown ? null : report.waitCard}
           {/* dig-f19 / map-f17: once a report exists and the map moved on, the paths it does not have yet, named (that the report is
-              older, and the way to a newer one, are the report button's at the top). */}
+              older, and the way to a newer one, are the report button's, right under the answer). */}
           {runPhase || storyWait || map === null || apartShown ? null : (
             <V4ChangedSince
               changedSince={map.changedSince}
@@ -3271,6 +3311,7 @@ function V4Debate({
                 showDigModes={planTier !== "free"}
                 onDig={startDig}
                 {...(keepPrivateBox === undefined ? {} : { keepPrivate: keepPrivateBox })}
+                {...(digsStayPrivateNote === undefined ? {} : { digsStayPrivate: digsStayPrivateNote })}
                 // The dig brief before a dig of one point; Free never searches the web, so its brief may say a point needs facts.
                 {...(digBriefOf === undefined ? {} : { digBrief: digBriefOf })}
                 {...(servedRunId === null ? {} : { digsKeptOf: servedRunId })}
@@ -3367,7 +3408,7 @@ function V4Debate({
         >
           {/* The sheet opens straight at the outline. */}
           <V4Outline {...pieces} />
-          {/* While the debate runs, the four steps at the sheet's foot; a finished debate's report is the head's button. */}
+          {/* While the debate runs, the four steps at the sheet's foot; a finished debate's report is the button under its answer. */}
           {runPhase ? rail("steps") : null}
         </OutlineSheet>
       ) : null}

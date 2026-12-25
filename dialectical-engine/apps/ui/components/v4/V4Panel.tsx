@@ -49,7 +49,7 @@ import { briefFallbackOf } from "@/lib/v4/digBrief";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
 import { textLangOf } from "@/components/debateTextLang";
 import { V4PathSettledList } from "@/components/v4/V4EndGame";
-import { V4KeepPrivateBox } from "@/components/v4/V4KeepPrivateBox";
+import { V4KeepPrivateBox, V4OnlyYouNote, type DigsStayPrivate } from "@/components/v4/V4KeepPrivateBox";
 import { V4TypedTextNote } from "@/components/v4/V4TypedTextNote";
 import type { DigBriefWide } from "@/lib/v4/digBriefWide";
 import { closeDigKept, digWordsOf, keepDigWords, reopenedDigBox, reopensDigBox, useDigKeptVersion } from "@/lib/v4/digKept";
@@ -178,6 +178,8 @@ type PanelProps = Readonly<{
     /** The key of the dig a box is for, and holding it while the box shows it (V4KeepPrivateBox `hold`). */
     keyOf: (target: DigTarget) => string; hold: (key: string) => () => void;
   }>;
+  /** Every dig from this page stays private: said under each dig button. Absent: today's page. */
+  digsStayPrivate?: DigsStayPrivate;
   /**
    * The dig brief: which point the server reads for a dig of `target` (null: none, the dig goes as before). Present: "Dig here" on one
    * point shows the brief first (components/v4/V4DigBrief.tsx), and the dig starts only from its Start. Absent: no brief anywhere.
@@ -898,6 +900,7 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
         {after === null ? null : <span className="sm t2 m4DigAfter" aria-hidden="true">{after}</span>}
         <V4ShareChange share={quota?.share(props.target) ?? null} subject={subject} />
       </div>
+      {panel.digsStayPrivate === undefined ? null : <V4OnlyYouNote {...panel.digsStayPrivate} catalog={panel.catalog} />}
       {waiting && !resting ? (
         <p key={replay} id={waitId} className={`sm t2 m4PanelHint m4DigWaitLine${replay > 0 ? " v4Highlight" : ""}`} role="note">{waitLine}</p>
       ) : null}
@@ -1397,6 +1400,7 @@ function MoreBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
           );
         })}
       </ul>
+      {dig === undefined || panel.digsStayPrivate === undefined ? null : <V4OnlyYouNote {...panel.digsStayPrivate} catalog={panel.catalog} />}
     </>
   );
 }
@@ -1767,8 +1771,10 @@ export function V4Panel(props: PanelProps) {
   const heading = headingOf(resolved, map, catalog);
   // On a phone the pinned bar is the dig button of the question, a path or an open question (the panel's own is hidden, mp-pBarDigs), so
   // the box "Keep this dig private" sits beside the bar, for the bar's own dig, and the panel draws none: a box is never beside no button.
+  // The same for the line that says every dig from this page stays private.
   const barDigs = props.digStartingAtTop === true && (resolved.kind === "root" || resolved.kind === "path" || resolved.kind === "open");
-  const body: PanelProps = barDigs && props.keepPrivate !== undefined ? (({ keepPrivate: _box, ...rest }) => rest)(props) : props;
+  const body: PanelProps = barDigs && (props.keepPrivate !== undefined || props.digsStayPrivate !== undefined)
+    ? (({ keepPrivate: _box, digsStayPrivate: _line, ...rest }) => rest)(props) : props;
   return (
     // The design's panel (`.mp-panel`, `pathPanel` / `digPanel`): its body, then the dig block as its foot. The page's column
     // around it is the region ("This question"), so the panel itself is no second landmark.

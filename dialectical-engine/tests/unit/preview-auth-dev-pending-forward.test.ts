@@ -237,4 +237,25 @@ describe('the native operator refuses a pending forward step and names it', () =
    expect(operator.operatorRefusalLine(thrown)).toBe(`${replaced}\n`);
   }
  });
+ // Stage 1 repairs (2026-12-24): the clarifying call's two waits are a setting, so the operator's plan can name them. What the kits make of the
+ // argument at that place (v2's thirteenth, v3's fourteenth) is their own tests'.
+ it.each([['v2', false, 12], ['v3', true, 13]] as const)('hands the plan\'s askClarifyPolicy to the builder of kit %s, and null when the plan names none', async (kit, hosted, place) => {
+  const operator = await import('../../deploy/'+'preview-auth-dev/v1/native-operator.mjs');
+  const given: unknown[][] = [];
+  const base = { registerVersion: '5', snapshotSha256: 'b'.repeat(64), rows: [] };
+  const modules = {
+   db: {}, verify: {}, register: { loadBootstrapRegister: async () => ({}) },
+   publisher: {
+    readSealedSnapshot: async () => base, assertBaseIsActive: async () => undefined, assertBaseIsCurrent: async () => undefined,
+    [`buildPreviewSourceRows${kit.toUpperCase()}`]: async (...args: unknown[]) => { given.push(args); return []; },
+    [`composePreviewSnapshot${kit.toUpperCase()}`]: () => ({ rows: [] })
+   }
+  };
+  const source = { sourceRevision: 'a'.repeat(40), sourceTree: 'b'.repeat(40), pnpmVersion: '11.20.0', nativeSha256: '9'.repeat(64) };
+  const plan = { schema: 'preview-auth-dev-native-plan-v1', operation: 'plan', selectedBaseRegisterVersion: '5', selectedBaseSnapshotSha256: base.snapshotSha256,
+   operatorManifestSha256: 'f'.repeat(64), publicationId: '11111111-1111-4111-8111-111111111111', approval: null, ...(hosted ? { hostedBilling: { billing: 'on' } } : {}) };
+  const policy = { kind: 'ASK_CLARIFY_POLICY', version: 1, call_limit_ms: 90_000, go_on_ms: 12_000 };
+  for (const one of [{ ...plan, askClarifyPolicy: policy }, plan]) await operator.runNativeOperation({}, { plan: one, source, hosted, databaseAhead: null, modules });
+  expect(given.map(args => [args.length, args[place]])).toEqual([[place + 1, policy], [place + 1, null]]);
+ });
 });

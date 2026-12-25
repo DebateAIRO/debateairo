@@ -12,25 +12,30 @@ import { V4PublicFlag } from "./V4PublicFlag";
 import { V4CopyLink } from "./V4PublicMark";
 
 /*
- * The top of a debate's page, one component for both of its addresses: the owner's (`/debates/<run id>`) and the public one
- * (`/public/debate/<public ref>`), and for the owner's page while the debate still runs. The same debate shows the same head at both
- * addresses, in this order: the four steps (only while a debate runs); the question as the page's title; who asked it and when (with the
- * upvote count on a public debate); the owner's own lines (the Public / Private mark, what the question used), shown to
- * the owner only; the line that part of it was changed after review; the line that only AIs from one company take part, when they do; the
- * totals line; the report's one button. "Copy link" and "Report a
- * problem" stand at the end side on a public debate, for everyone. Each page hands the head what it reads from its own source; the head
- * only draws it, so nothing here reads the network.
+ * The top of a debate's page, one component for all of its addresses: the owner's (`/debates/<run id>`), the public one
+ * (`/public/debate/<public ref>`) and a person's private copy of it, and the owner's page while the debate still runs.
+ * The answer stands right under the question and the AI notice, and the buttons come after it (the owner's answer C2, 24 Dec 2026), in the
+ * document's own order:
+ *   - V4DebateHead, above the answer: the four steps (only while a debate runs); the question as the page's title; who asked it and when
+ *     (with the upvote count on a public debate); the line that part of it was changed after review; the line that only AIs from one
+ *     company take part, when they do. While a debate runs there is no answer yet, so the owner's own lines stand here;
+ *   - V4DebateUnderAnswer, right after the answer: the owner's own lines (the Public / Private mark, Make public, Delete), shown to the owner
+ *     only; the totals line; the report's one button; "Copy link" and "Report a problem" at the end side on a public debate, for everyone.
+ * Each page hands both what it reads from its own source; they only draw it, so nothing here reads the network.
  */
 
 /**
  * Who asked the question and when. PUBLISHED: a public debate's byline. PUBLIC: a public debate whose public copy could not be read (the
- * owner's address says it is public, with what it knows). ASKED: the owner's line for a debate that is not public. HOLD: the line's room,
+ * owner's address says it is public, with what it knows). ASKED: the owner's line for a debate that is not public,
+ * and for the owner's page of a public one that holds a private dig of theirs. PRIVATE_COPY: a person's
+ * private copy of a public debate, which only they see: it says so, and never that it is a public debate. HOLD: the line's room,
  * kept empty while the reads that decide it have not answered, so nothing under the head moves when it comes.
  */
 export type V4HeadByline =
   | Readonly<{ kind: "PUBLISHED"; author: string; at: string }>
   | Readonly<{ kind: "PUBLIC" }>
   | Readonly<{ kind: "ASKED"; at: string }>
+  | Readonly<{ kind: "PRIVATE_COPY" }>
   | Readonly<{ kind: "HOLD" }>;
 
 export type V4DebateHeadProps = Readonly<{
@@ -60,14 +65,8 @@ export type V4DebateHeadProps = Readonly<{
   otherChecked?: OtherCompanyChecked | undefined;
   /** No AI could check its answer: the finished debate's one-company line follows that. */
   answerUnchecked?: boolean;
-  /** The owner's own lines, under the byline; null for everyone else, and when the owner has none to show. */
+  /** The person's own lines that stand above the answer: the owner's while the debate runs, what a review did to a private copy. */
   owner?: ReactNode;
-  /** The totals line (V4Totals, fed from the page's own read). */
-  totals?: ReactNode;
-  /** The report's one button, in whichever of its states the page's own read says. */
-  report?: ReactNode;
-  /** The end side on a public debate: "Copy link" and "Report a problem". Null on one that is not public. */
-  acts?: ReactNode;
   className?: string;
   /** The V4 catalogue, the `public` one (the byline's words) and the `home` one (the upvote count's spoken words). */
   catalog: MessageCatalog;
@@ -79,6 +78,7 @@ export type V4DebateHeadProps = Readonly<{
 function bylineText(byline: V4HeadByline, props: V4DebateHeadProps): string {
   if (byline.kind === "HOLD") return " ";
   if (byline.kind === "PUBLIC") return t(props.catalog, "v4.head.publicByYou");
+  if (byline.kind === "PRIVATE_COPY") return t(props.catalog, "v4.privateCopy.mark");
   const date = formatDate(props.locale, byline.at, { dateStyle: "long" });
   return byline.kind === "PUBLISHED"
     ? t(props.publicCatalog, "public.header.byline", { author: byline.author, date })
@@ -86,7 +86,7 @@ function bylineText(byline: V4HeadByline, props: V4DebateHeadProps): string {
 }
 
 export function V4DebateHead(props: V4DebateHeadProps) {
-  const { byline, votes, acts, owner } = props;
+  const { byline, votes, owner } = props;
   const held = byline?.kind === "HOLD";
   return (
     <header className={cx("pd-head v4DebateHead", props.className)} data-debate-head="">
@@ -101,8 +101,8 @@ export function V4DebateHead(props: V4DebateHeadProps) {
             {...(held ? { "data-debate-byline-held": "" } : {})}>
             {byline === null ? null : (
               <div className="pd-byW">
-                <Tile icon={byline.kind === "ASKED" ? "user" : "globe"} kind="pair" size="sm" />
-                <p className="sm t2" {...(held ? {} : { "data-public-byline": "" })}>{bylineText(byline, props)}</p>
+                <Tile icon={byline.kind === "ASKED" ? "user" : byline.kind === "PRIVATE_COPY" ? "lock" : "globe"} kind="pair" size="sm" />
+                <p className={byline.kind === "PRIVATE_COPY" ? "sm b" : "sm t2"} {...(held ? {} : byline.kind === "PRIVATE_COPY" ? { "data-private-copy-mark": "" } : { "data-public-byline": "" })}>{bylineText(byline, props)}</p>
               </div>
             )}
             {votes === undefined ? null : (
@@ -122,11 +122,31 @@ export function V4DebateHead(props: V4DebateHeadProps) {
         {props.oneCompany === undefined ? null : (
           <V4OneCompanyLine when={props.oneCompany} otherChecked={props.otherChecked} unchecked={props.answerUnchecked === true} catalog={props.catalog} />
         )}
-        {props.totals ?? null}
-        {props.report === undefined || props.report === null ? null : <div className="v4HeadReport" data-debate-report="">{props.report}</div>}
       </div>
-      {acts === undefined || acts === null ? null : <div className="pd-acts" data-public-acts="">{acts}</div>}
     </header>
+  );
+}
+
+/** What comes right after the answer, the same block at every address of a debate that has one (see the note at the top). */
+export function V4DebateUnderAnswer({ owner = null, totals = null, report = null, acts = null }: Readonly<{
+  /** The person's own lines; null for everyone else, and when there are none to show. */
+  owner?: ReactNode;
+  /** The totals line (V4Totals, fed from the page's own read). */
+  totals?: ReactNode;
+  /** The report's one button, in whichever of its states the page's own read says. */
+  report?: ReactNode;
+  /** The end side on a public debate: "Copy link" and "Report a problem". Null on one that is not public. */
+  acts?: ReactNode;
+}>) {
+  return (
+    <div className="pd-head" data-debate-under-answer="">
+      <div className="stack g12">
+        {owner === null ? null : <div className="stack g8" data-debate-owner="">{owner}</div>}
+        {totals}
+        {report === null ? null : <div className="v4HeadReport" data-debate-report="">{report}</div>}
+      </div>
+      {acts === null ? null : <div className="pd-acts" data-public-acts="">{acts}</div>}
+    </div>
   );
 }
 
@@ -142,8 +162,8 @@ export function V4OneCompanyLine({ when, otherChecked, unchecked = false, catalo
 }
 
 /**
- * The head's end side on a public debate, the same at both addresses and for every reader: "Copy link" (the public page's own address) and
- * "Report a problem". `held`: the debate may be public but its read has not answered; the place is kept, drawn empty, so nothing moves.
+ * The end side of the block under the answer on a public debate, the same at both addresses and for every reader: "Copy link" (the public
+ * page's own address) and "Report a problem". `held`: the debate may be public but its read has not answered; the place is kept, drawn empty, so nothing moves.
  */
 export function V4PublicHeadActs({ publicRef, held = false, catalog }: Readonly<{ publicRef: string | null; held?: boolean; catalog: MessageCatalog }>) {
   if (held || publicRef === null) {

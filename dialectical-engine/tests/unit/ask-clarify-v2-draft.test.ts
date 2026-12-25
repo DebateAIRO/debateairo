@@ -46,7 +46,7 @@ const sentencesOf = (count: number) => Array.from({ length: count }, (_, at) => 
 function gateway(replies: readonly string[], sealed?: readonly PromptContract[]) {
   const packets: PromptPacket[] = [];
   const left = [...replies];
-  const port = createAskClarify({ limits: { perHour: 11, perDay: 22 },
+  const port = createAskClarify({ recordSite: async () => undefined, limits: { perHour: 11, perDay: 22 },
     transportFor: () => async ({ packet }) => {
       packets.push(packet);
       const next = left.shift();
@@ -240,7 +240,9 @@ describe("POST /v1/asks/clarify with `earlier` (read-f1)", () => {
     const { api, seen } = apiOver();
     expect((await post(api, { question_line: QUESTION, earlier: EARLIER })).statusCode).toBe(200);
     expect((await post(api, { question_line: QUESTION })).statusCode).toBe(200);
-    expect(seen).toEqual([[IDENTITY.authenticated.ownerRef, QUESTION, null, { tryRef: null }, EARLIER], [IDENTITY.authenticated.ownerRef, QUESTION, null, { tryRef: null }, null]]);
+    // The last two: no outcome question asked for, and who waits for the answer (Task 4a).
+    const waits = { listening: expect.any(Function), keep: expect.any(Function) };
+    expect(seen).toEqual([[IDENTITY.authenticated.ownerRef, QUESTION, null, { tryRef: null }, EARLIER, false, waits], [IDENTITY.authenticated.ownerRef, QUESTION, null, { tryRef: null }, null, false, waits]]);
     await api.close();
   });
 

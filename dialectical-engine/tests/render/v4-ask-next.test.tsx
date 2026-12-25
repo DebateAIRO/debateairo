@@ -420,7 +420,8 @@ describe("the plan (ask-f2, read-f3)", () => {
   });
 
   it("a known Plus plan whose later read fails: no notice, no flag", async () => {
-    server.roomAnswer = (read) => read === 1 ? Promise.resolve(room()) : down();
+    // No start step on this site, so step 2's Start sends the question alone, as it should there.
+    server.roomAnswer = (read) => read === 1 ? Promise.resolve(room({ start_step: undefined })) : down();
     await toStepTwo();
     expect(server.roomReads).toBeGreaterThan(1);
     expect(host!.querySelector(".a4AskPublicNotice")).toBeNull();
@@ -428,6 +429,22 @@ describe("the plan (ask-f2, read-f3)", () => {
     await sent();
     expect(server.createDebate).toHaveBeenCalledTimes(1);
     expect(server.createDebate.mock.calls[0]![7]).toBeUndefined();
+  });
+
+  // The room read before stays for the card: the person still chooses paths, and no Start goes without them in their place.
+  it("a known Plus plan whose later read fails, with the start step: the card stays, Start waits for the paths, no notice", async () => {
+    server.roomAnswer = (read) => read === 1 ? Promise.resolve(room()) : down();
+    await toStepTwo();
+    expect(server.roomReads).toBeGreaterThan(1);
+    expect(host!.querySelector(".a4AskPublicNotice")).toBeNull();
+    expect(host!.querySelector(".a4StartCard")).not.toBeNull();
+    const start = host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
+    expect(start.disabled).toBe(true);
+    // The way forward is there: the paths can be asked for, or left to the AIs.
+    expect(host!.querySelector<HTMLButtonElement>(".a4StartBarJust")!.disabled).toBe(false);
+    await forceClick(start);
+    await sent();
+    expect(server.createDebate).not.toHaveBeenCalled();
   });
 
   it("read-f3: one failed read is not enough; after the second the hook says FAILED, not Free, and the notice shows", async () => {

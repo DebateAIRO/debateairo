@@ -325,7 +325,7 @@ never a guessed one. The plan calls it arm C, but C is the angle map's letter (i
 so here it is Q. For each question, one reading through the API's own step (`createAskClarify` in
 `apps/api/src/ask-clarify.ts`, over its preview transport), so the call goes to the Anthropic gate exactly as the site
 sends it: Haiku with `ASK_CLARIFY_MODEL_SETTINGS`, the sealed contract, the step's one retry for an unreadable reply and
-its bound (`ASK_CLARIFY_DEADLINE_MS`), one question at a time (a call the step let go at its bound, as the site does, is
+its bound (`askClarifyPolicy`'s start value, 120 s), one question at a time (a call the step let go at its bound, as the site does, is
 waited for after the reading is timed, so its gate line is in the log and the next question never shares the gate with
 it). After each reading one `CLARIFY_TIME` line holds exactly
 five fields: the question's id, the time the page waited for the step's answer (`ms`), whether questions came back
@@ -333,8 +333,8 @@ five fields: the question's id, the time the page waited for the step's answer (
 never holds a word of the question or the reply, and never a cost. `report.json` `clarify` gives the readings' p50, p90
 and max (every reading, a NONE one included: the page waited for it too), the NONE count and codes, and the three values
 they propose together (`proposal`): `usualTopMs` (p90 rounded up to the next 500 ms, for `ASK_CLARIFY_USUAL_TOP_MS`),
-`serverBoundMs` (the slowest reading, the usual top plus 5 s, or 8 s, whichever is largest, rounded up to the next 5 s, for
-`ASK_CLARIFY_DEADLINE_MS`) and `pageWaitMs` (the server's bound plus 2 s, for `ASK_CLARIFY_PAGE_WAIT_MS`). A run of arm
+`serverBoundMs` (the slowest reading, the usual top plus 5 s, or 120 s, whichever is largest, rounded up to the next 5 s, for
+the `askClarifyPolicy` setting) and `pageWaitMs` (the server's bound plus 2 s, for `ASK_CLARIFY_PAGE_WAIT_MS`). A run of arm
 Q alone also gives its money there (`costUsd`, from the gate's own lines, every one of which is then Q's); beside other
 arms the gate lines are shared, so run Q alone. report.md has no per-arm row for Q. A reading that answered NONE reads
 NOT_PROVEN (`CLARIFY_NONE:<question>:<code>`). Nothing here changes those three values: the owner decides from the report

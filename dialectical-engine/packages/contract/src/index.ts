@@ -741,7 +741,10 @@ const CustomerAskRoomResponseSchema = z.object({
   start_typical_share: TypicalShareSchema.optional(),
   dig_typical_share: TypicalShareSchema.optional(),
   // A path debate's dig's typical share for each number of paths, beside `dig_share_by_paths`.
-  dig_typical_share_by_paths: TypicalShareByPathsSchema.optional()
+  dig_typical_share_by_paths: TypicalShareByPathsSchema.optional(),
+  // Stage 1 repairs (2026-12-24): after how many milliseconds the person may go on without the clarifying questions (askClarifyPolicy's
+  // go_on_ms). Absent: the 15 seconds the page knows.
+  clarify_go_on_ms: z.number().int().positive().optional()
 }).strict().superRefine((answer, context) => {
   roomReserveIssues(answer, context);
   roomMoneyIssues(answer, context);
@@ -780,7 +783,9 @@ const InternalAskRoomResponseSchema = z.object({
   // V4 start step, Task 14: as the customer answer's `start_step`.
   start_step:StartStepRoomSchema.optional(),
   // V4 start step, Task 79b: as the customer answer's `dig_share_by_paths`.
-  dig_share_by_paths:DigShareByPathsSchema.optional()
+  dig_share_by_paths:DigShareByPathsSchema.optional(),
+  // Stage 1 repairs (2026-12-24): as the customer answer's `clarify_go_on_ms`.
+  clarify_go_on_ms:z.number().int().positive().optional()
 }).strict().superRefine((answer,context)=>{
   roomReserveIssues(answer,context);
   roomMoneyIssues(answer,context);
@@ -2641,6 +2646,9 @@ export const AnswerSchema = z.object({
   // Decisions 3, 5 and 13 of 31 Oct (./web.ts): the main answer's automatic versions, the debate's purpose lines, and how the digger's
   // contribution to a public debate stands. Optional: older answers parse unchanged.
   main_answer: AnswerMainAnswerSchema.optional(),
+  // The author's own page of a debate that has a public page holds a private dig of theirs, so it stands still: what public digs wrote since is
+  // not on it, and every dig started from it stays private. Absent: it follows the public page, or there is none.
+  holds_private_dig: z.literal(true).optional(),
   // What would change the answer now on the person's own debate (./dig-result.ts `openNowOf`): the narrower points its digs left open,
   // then the cards under the main question no dig took; and the cards a dig took. Worked out at each read; the stored first answer is
   // never rewritten. Optional: a debate no dig gave anything back to reads as before.

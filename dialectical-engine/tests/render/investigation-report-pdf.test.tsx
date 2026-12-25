@@ -575,6 +575,32 @@ describe("the thing the person asked for prints first", () => {
       .toEqual([["Strong flour", null], ["250 g", "ltr"]]);
   });
 
+  it("a report of an unchecked thing whose own text was not checked either says it once, and the reservation's sentence is not there", async () => {
+    const LINE = "No AI could check this answer.";
+    const OWN = "A second AI could not check this answer.";
+    const RESERVED = "Parts of this summary could not be fully double-checked.";
+    const saysOf = (over: Parameters<typeof versionWith>[1], catalogs = english) => {
+      const model = buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words, over), catalogs });
+      const pages = printed(model);
+      return { onThing: model.endGame!.unchecked ?? null, pages, own: pages.filter((one) => one === OWN).length, line: pages.filter((one) => one === LINE).length, reserved: pages.filter((one) => one === RESERVED).length };
+    };
+    const unchecked: EndGame = { ...NO_DIGIT_OUTSIDE_PARTS, unchecked: true };
+    const ownNotChecked = { state: "READY_WITH_RESERVATION", answer_not_checked: true } as const;
+    const both = saysOf({ end_game: unchecked, ...ownNotChecked });
+    expect(both).toMatchObject({ onThing: LINE, line: 1, own: 0, reserved: 0 });
+    expect(saysOf({ end_game: unchecked, state: "READY" })).toMatchObject({ onThing: LINE, line: 1, own: 0, reserved: 0 });
+    expect(saysOf({ end_game: unchecked, state: "READY_WITH_RESERVATION" })).toMatchObject({ onThing: LINE, line: 1, own: 0, reserved: 1 });
+    expect(saysOf({ end_game: NO_DIGIT_OUTSIDE_PARTS, ...ownNotChecked })).toMatchObject({ onThing: null, line: 0, own: 1, reserved: 0 });
+    expect(saysOf({ end_game: NO_DIGIT_OUTSIDE_PARTS, state: "READY" })).toMatchObject({ onThing: null, line: 0, own: 0, reserved: 0 });
+    // A page that serves no thing says it over the text instead; the own text's line is left out there too.
+    const bare = printed(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words, ownNotChecked), catalogs: english, answerUnchecked: true }));
+    expect([LINE, OWN, RESERVED].map((said) => bare.filter((one) => one === said).length)).toEqual([1, 0, 0]);
+    // In the report's language.
+    expect(saysOf({ end_game: unchecked, ...ownNotChecked }, await catalogsOf("ro")).onThing).toBe("Niciun model de IA nu a putut verifica acest răspuns.");
+    const pdf = await renderInvestigationReportPdf({ question: "Q?", version: versionWith(words, { end_game: unchecked, ...ownNotChecked }), catalogs: english });
+    expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
+  }, 120_000);
+
   it("one with no story still prints its own text, and no heading over nothing", () => {
     const model = buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words, { end_game: NO_DIGIT_OUTSIDE_PARTS, story: null }), catalogs: english });
     const pages = printed(model);

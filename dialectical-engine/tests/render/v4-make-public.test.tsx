@@ -137,9 +137,9 @@ afterEach(async () => {
 });
 
 const flat = (node: Node | null | undefined): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
-const opener = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>("[data-debate-head] [data-make-public-open]");
+const opener = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>("[data-debate-under-answer] [data-make-public-open]");
 const dialog = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-make-public-dialog]");
-const place = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-debate-head] [data-mark-place]");
+const place = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-debate-under-answer] [data-mark-place]");
 const said = (): string => flat(page().querySelector("[data-make-public-said]"));
 const madeSaid = (): string => flat(page().querySelector("[data-made-public-said]"));
 const named = (name: string, within: ParentNode = document): HTMLButtonElement =>
@@ -190,7 +190,7 @@ describe("who is offered Make public: only where the server says so", () => {
     }]
   ];
   for (const [name, set] of nots) {
-    it(`never on ${name}, and no empty place is left in the head`, async () => {
+    it(`never on ${name}, and no empty place is left under the answer`, async () => {
       set();
       await mountMap(1600);
       expect(page().querySelector("[data-make-public], [data-make-public-open]")).toBeNull();
@@ -198,11 +198,11 @@ describe("who is offered Make public: only where the server says so", () => {
     });
   }
 
-  it("while its read is out, the mark's room is held, hidden from sight and from screen readers, so the head does not move when it answers", async () => {
+  it("while its read is out, the mark's room is held, hidden from sight and from screen readers, so nothing under the answer moves when it answers", async () => {
     let answer: (value: unknown) => void = () => undefined;
     scene.held = new Promise((resolve) => { answer = resolve; });
     await mountMap(1600);
-    const hold = page().querySelector<HTMLElement>("[data-debate-head] [data-make-public-hold]")!;
+    const hold = page().querySelector<HTMLElement>("[data-debate-under-answer] [data-make-public-hold]")!;
     expect(hold.getAttribute("aria-hidden")).toBe("true");
     expect(hold.classList.contains("v4HeadHeld")).toBe(true);
     expect(opener()).toBeNull();
@@ -434,7 +434,7 @@ describe("what the press led to", () => {
     for (const key of ["automated", "appeal"]) expect(flat(open), key).toContain(CATALOG[`v4.makePublic.refused.${key}`]);
     expect(flat(open)).toContain(CATALOG["v4.makePublic.stillPrivate"]);
     // The head did not grow: the statement is in the dialog, not in the head.
-    expect(page().querySelector("[data-debate-head] [data-publish-refused]")).toBe(open.querySelector("[data-publish-refused]"));
+    expect(page().querySelector("[data-debate-under-answer] [data-publish-refused]")).toBe(open.querySelector("[data-publish-refused]"));
     expect(open.closest("[data-make-public-scrim]")).not.toBeNull();
     await press(named(CATALOG["v4.makePublic.close"]!, open));
     expect(dialog()).toBeNull();

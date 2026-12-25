@@ -501,6 +501,7 @@ apps/runner/src/dev-ui-process-cli.ts
 apps/runner/src/dev-ui-process.ts
 apps/runner/src/dig-retry.ts
 apps/runner/src/dig-suggestions-step.ts
+apps/runner/src/empty-dig.ts
 apps/runner/src/end-game-after-dig.ts
 apps/runner/src/end-game-checks.ts
 apps/runner/src/end-game-seats.ts
@@ -535,6 +536,7 @@ apps/runner/src/other-company-checkers.ts
 apps/runner/src/other-company-once-more.ts
 apps/runner/src/own-company-checks.ts
 apps/runner/src/own-error-skip.ts
+apps/runner/src/own-page-rows.ts
 apps/runner/src/owner-bootstrap-cli.ts
 apps/runner/src/owner-cli.ts
 apps/runner/src/owner-command.ts
@@ -2097,6 +2099,7 @@ packages/published-arithmetic/src/index.ts
 packages/register/src/abuse-limits.ts
 packages/register/src/algorithm-policy.ts
 packages/register/src/answer-role-rotation-policy.ts
+packages/register/src/ask-clarify-policy.ts
 packages/register/src/auth-policy.ts
 packages/register/src/billing-plans-in-force.ts
 packages/register/src/billing-plans.ts
@@ -2161,6 +2164,8 @@ packages/serve/src/engine-verdict.ts
 packages/serve/src/index.ts
 packages/serve/src/judges-comparison.ts
 packages/serve/src/model-assignment.ts
+packages/serve/src/own-page-reader.ts
+packages/serve/src/own-page.ts
 packages/serve/src/path-order.ts
 packages/serve/src/path-rewrites.ts
 packages/serve/src/publication-review.ts

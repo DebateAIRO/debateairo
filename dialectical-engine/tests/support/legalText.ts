@@ -80,3 +80,44 @@ export const sectionBody = (text: string, section: number): string => {
 
 /** The cells of a table row. */
 export const cells = (row: string): string[] => row.split("|").slice(1, -1).map((cell) => cell.trim());
+
+/**
+ * What the Privacy Policy says about who reads a question before it starts: on Next and the paths, on who reads a question
+ * not started yet, on the calls made before a debate exists (joining paths and adding one of your own among them), in
+ * section 5 on what the check that decides whether a debate may start reads, and there and at "The publication check" on the
+ * dig that may go unchecked. English and Romanian are held word for word; the other languages say it in their own words, and
+ * legal-english-places.test.ts fails when one of them says it in English.
+ */
+export type ApprovedPlaces = Readonly<Record<"firstTwoSentences" | "tenMinutes" | "whoReads" | "callsBeforeADebate" | "whatTheCheckReads" | "digMayGoUnchecked", string>>;
+export type WordForWord = "en" | "ro";
+export const WORD_FOR_WORD: readonly WordForWord[] = ["en", "ro"];
+const APPROVED: Readonly<Record<WordForWord, ApprovedPlaces>> = {
+  en: {
+    firstTwoSentences: "When you press Next, an AI checks your question and an AI suggests a few questions back to you. When you ask for the paths, several AIs, usually from several companies, read your question and the answers to suggest what to look into; if you change your answers and ask for the paths again, they read them again.",
+    tenMinutes: "and our server also holds what the AIs answered in memory for 10 minutes, so that asking again with the same words and the same answers asks no AI again.",
+    whoReads: "You, and the AIs that read your question before you start",
+    callsBeforeADebate: "(when you press Next, when you ask for the paths, when you join paths or add one of your own, when you press Start, and when you have a report written on a public debate)",
+    whatTheCheckReads: "It reads the question, and again the question with the answers, yours or the ones we assumed for you, each with the question it answers, and, when an AI made one, the note of what the answer must contain (section 2), and any paths or points you wrote or changed. For a dig it reads what you wrote for it, any short note our AI wrote about the dig, the question of the debate it digs into and the text it looks into; on a public debate these are its public texts. We add nothing that identifies you or your account.",
+    digMayGoUnchecked: "(a dig in which nothing was typed and no web page was read may go unchecked, but the answer it changes is checked all the same when that answer is written as the thing asked for)"
+  },
+  ro: {
+    firstTwoSentences: "Când apăsați „Mai departe”, o IA vă verifică întrebarea, iar o IA vă propune, la rândul ei, câteva întrebări. Când cereți căile, mai multe IA, de obicei de la mai multe companii, citesc întrebarea dumneavoastră și răspunsurile pentru a sugera ce merită cercetat; dacă vă schimbați răspunsurile și cereți din nou căile, le citesc din nou.",
+    tenMinutes: "iar serverul nostru păstrează și ce au răspuns IA în memorie timp de 10 minute, astfel încât, dacă întrebați din nou cu aceleași cuvinte și aceleași răspunsuri, nu mai este întrebată nicio IA.",
+    whoReads: "Dumneavoastră și IA care vă citesc întrebarea înainte să porniți dezbaterea",
+    callsBeforeADebate: "(când apăsați „Mai departe”, când cereți căile, când combinați căi sau adăugați propria cale, când apăsați „Începeți” și când cereți scrierea unui raport despre o dezbatere publică)",
+    whatTheCheckReads: "Acesta citește întrebarea, apoi din nou întrebarea împreună cu răspunsurile, ale dumneavoastră sau cele pe care le-am presupus în locul dumneavoastră, fiecare cu întrebarea la care răspunde, și, atunci când a făcut-o o IA, nota despre ce trebuie să conțină răspunsul (secțiunea 2), precum și orice căi sau puncte pe care le-ați scris sau le-ați modificat. Pentru o aprofundare, citește ceea ce ați scris pentru ea, orice notă scurtă scrisă de o IA despre aprofundare, întrebarea dezbaterii pe care o aprofundează și textul pe care îl cercetează; în cazul unei dezbateri publice, acestea sunt textele ei publice. Nu adăugăm nimic care să vă identifice pe dumneavoastră sau contul dumneavoastră.",
+    digMayGoUnchecked: "(o aprofundare în care nu s-a scris nimic și nu s-a citit nicio pagină web poate rămâne neverificată, dar răspunsul pe care îl schimbă este totuși verificat atunci când este scris chiar sub forma lucrului cerut)"
+  }
+};
+export const approvedPlaces = (code: WordForWord): ApprovedPlaces => APPROVED[code];
+export const whatTheCheckReads = (code: WordForWord): string => APPROVED[code].whatTheCheckReads;
+
+/**
+ * The Terms, section 9: the one case in which a dig may go public without a check, and the answer that is checked all the
+ * same. English and Romanian word for word.
+ */
+const ONE_CASE_MAY_HAVE_NO_CHECK: Readonly<Record<WordForWord, string>> = {
+  en: "In one case there may be no check: a dig in which you typed nothing of your own and which read no web pages.",
+  ro: "Într-un singur caz se poate să nu existe verificare: o aprofundare în care nu ați scris nimic de la dumneavoastră și care nu a citit nicio pagină web."
+};
+export const oneCaseMayHaveNoCheck = (code: WordForWord): string => ONE_CASE_MAY_HAVE_NO_CHECK[code];

@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { warmCrisisCheck, type AskClarifyResponse } from "@debateai/contract";
+import { warmCrisisCheck, type AskClarifyResponse, type StartCheckEvent, type StartListsEvent, type StartMergeResponse } from "@debateai/contract";
 
 /*
  * V4 start step, Task 76h (4 Nov night: ask-d3, read-f5, read-f8, read-f15, read-f23; the owner's cards "Add these as extra
@@ -18,8 +18,14 @@ import { warmCrisisCheck, type AskClarifyResponse } from "@debateai/contract";
  */
 const server = vi.hoisted(() => ({
   roomAnswer: (_read: number): Promise<unknown> => Promise.resolve(null),
-  clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
+  clarifyAnswer: (_line: string, _signal?: AbortSignal): Promise<unknown> => Promise.resolve({ source: "NONE" }),
   asked: [] as string[],
+  /** Each clarifying request in turn: whether it only listened. */
+  listened: [] as boolean[],
+  onCheck: null as ((event: StartCheckEvent) => void) | null,
+  onLists: null as ((event: StartListsEvent) => void) | null,
+  mergeAnswer: null as ((response: StartMergeResponse) => void) | null,
+  createDebate: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ id: "11111111-1111-4111-8111-111111111111" })),
   checks: 0,
   lists: 0,
   merges: 0
@@ -37,33 +43,40 @@ vi.mock("@/lib/v4/clarifyWait", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../apps/ui/lib/v4/clarifyWait.js")>();
   return { ...real, get ASK_CLARIFY_USUAL_TOP_MS() { return wait.usualTop; } };
 });
+// Start waits out its Undo window before the send; here the window is 0 (the window itself: v4-start-undo).
+vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
+}));
 vi.mock("@/lib/api", () => ({
   heldSessionCookie: () => null,
   holdsNoSession: () => false,
   COOKIE_SESSION_MARKER: "cookie",
-  createDebate: async () => ({ id: "11111111-1111-4111-8111-111111111111" }),
+  createDebate: (...args: unknown[]) => server.createDebate(...args),
   contractClient: {
     readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
     readDigLinks: async () => ({ parent: null, children: [] }),
     readReadingLevel: async () => ({ reading_level: "plain" }),
     saveReadingLevel: async () => ({ reading_level: "plain" }),
     getAskRoom: async () => server.roomAnswer(0),
-    clarifyAsk: async (input: { question_line: string }) => {
+    clarifyAsk: async (input: { question_line: string; join_only?: boolean }, signal?: AbortSignal) => {
       server.asked.push(input.question_line);
-      return server.clarifyAnswer(input.question_line);
+      server.listened.push(input.join_only === true);
+      return server.clarifyAnswer(input.question_line, signal);
     },
     // Intent first (Task 7): Next posts the question check only; the lists wait for "Show me the paths".
-    startPathCheck: () => {
+    startPathCheck: (_input: unknown, onEvent: (event: StartCheckEvent) => void) => {
       server.checks += 1;
+      server.onCheck = onEvent;
       return new Promise<void>(() => undefined);
     },
-    startPathLists: () => {
+    startPathLists: (_input: unknown, onEvent: (event: StartListsEvent) => void) => {
       server.lists += 1;
+      server.onLists = onEvent;
       return new Promise<void>(() => undefined);
     },
     startPathMerge: () => {
       server.merges += 1;
-      return new Promise(() => undefined);
+      return new Promise((resolve) => { server.mergeAnswer = resolve; });
     },
     startPathCombine: () => new Promise(() => undefined),
     startPathFit: () => new Promise(() => undefined)
@@ -74,7 +87,12 @@ import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { V4AskQuestions } from "../../apps/ui/components/v4/V4AskQuestions.js";
 import { clarifyingQuestions } from "../../apps/ui/lib/v4/askText.js";
 import { EMPTY_GOAL } from "../../apps/ui/lib/v4/types.js";
-import { START_FIXTURE_QUESTION } from "../support/v4-start-menu.js";
+import { ASK_CLARIFY_GO_ON_MS, ASK_CLARIFY_LISTEN_MS, ASK_CLARIFY_PAGE_WAIT_MS } from "../../apps/ui/lib/v4/clarifyWait.js";
+import { pathPlanFromMenu } from "../../apps/ui/lib/v4/pathPlan.js";
+import { boxOf } from "../../apps/ui/lib/v4/questionBox.js";
+import type { V4StartKept } from "../../apps/ui/lib/v4/startKept.js";
+import { pathCount } from "../support/v4-path-picker-dom.js";
+import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 warmCrisisCheck();
@@ -120,6 +138,8 @@ beforeEach(() => {
   server.roomAnswer = () => Promise.resolve(PLUS_ROOM);
   server.clarifyAnswer = held;
   server.asked = [];
+  server.listened = [];
+  server.createDebate.mockClear();
   server.checks = 0;
   server.lists = 0;
   server.merges = 0;
@@ -147,15 +167,20 @@ async function click(target: Element): Promise<void> {
   await settle();
 }
 
-async function toStepTwo(): Promise<HTMLDivElement> {
+async function mount(kept?: V4StartKept): Promise<HTMLDivElement> {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => root!.render(
     <V4AskClient catalog={CATALOG} homeCatalog={messages("home")} newDebateCatalog={NEW_DEBATE} billingCatalog={messages("billing")} locale="en"
-      crisisCountryHint={null} initialQuestion={Q} initialLevel="plain" />
+      crisisCountryHint={null} initialQuestion={Q} initialLevel="plain" {...(kept === undefined ? {} : { kept })} />
   ));
   await settle();
+  return host;
+}
+
+async function toStepTwo(): Promise<HTMLDivElement> {
+  const host = await mount();
   await click(host.querySelector(".a4AskActions .a4StartBarNext")!);
   expect(host.querySelector(".a4AskReadTitle")).not.toBeNull();
   return host;
@@ -252,8 +277,8 @@ describe("one status line for the whole of step 2 (read-f5), and the wait (ask-d
     expect(document.activeElement).toBe(again);
     expect(region()).toBe(status);
     expect(status.textContent).toBe(LONGER);
-    // The page's own wait starts again from the press: no give-up at the first call's 10 seconds.
-    await advance(9_999);
+    // The page's own wait starts again from the press: no give-up at the first call's.
+    await advance(ASK_CLARIFY_PAGE_WAIT_MS - 1);
     expect(status.textContent).toBe(LONGER);
     expect(heldRows()).toHaveLength(2);
     await advance(1);
@@ -275,7 +300,7 @@ describe("one status line for the whole of step 2 (read-f5), and the wait (ask-d
     server.clarifyAnswer = never;
     await toStepTwo();
     const status = region();
-    await advance(10_000);
+    await advance(ASK_CLARIFY_PAGE_WAIT_MS);
     expect(region()).toBe(status);
     expect(status.textContent).toBe(NO_QUESTIONS);
     expect(heldRows()).toHaveLength(0);
@@ -295,6 +320,194 @@ describe("one status line for the whole of step 2 (read-f5), and the wait (ask-d
     expect(host!.textContent).not.toContain(FREE_LINE);
     expect(host!.textContent).not.toContain(HONEST);
     expect(heldRows()).toHaveLength(0);
+  });
+});
+
+/*
+ * Stage 1 repairs (2026-12-24), Task 4b. The owner: "If the person asked once for that request, why wouldn't the site know about it and give it to
+ * him once it's finished?" The page asks once and then only listens; after 15 seconds the person may go on; what comes later is still shown.
+ */
+describe("the page listens for its one call, and the person may go on after 15 seconds", () => {
+  const OUTCOME = { text: "What should the answer give you?", answers: ["A plan I can follow.", "A clear verdict."],
+    sentences: ["What I want to get is: a plan I can follow.", "What I want to get is: a clear verdict."], briefs: ["Every step of the plan.", null], assumed: 1 };
+  /** Two answers the AI assumes: the outcome question's, and the sentence's "the north". */
+  const LATE = { source: "AI", questions: [REGION], outcome: OUTCOME, restatement: { parts: [{ text: "Whether to build more in " },
+    { about: 0, phrases: ["the north", "the south"], assumed: 0 }, { text: ", as " }, { about: "outcome", phrases: ["a plan", "a verdict"], assumed: 0 }] } } as unknown as AskClarifyResponse;
+  const NORTH = { question: "Which region?", answer: "The north." };
+  /** Its button while the page draws it as the AI's assumption: the person ticks it all the same. */
+  const ASSUMED_NORTH = CATALOG["v4.read.assumedAnswer"]!.replace("{answer}", NORTH.answer);
+  /** "Show me the paths" under the questions. */
+  const showButton = (): HTMLButtonElement | undefined => host!.querySelector<HTMLButtonElement>(".a4ReadShowPathsBtn") ?? undefined;
+  const AGAIN = "Write the paths again for your new answers";
+  const LISTENING = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } } as const;
+  /** Like a real request, one the page lets go of fails. */
+  const heldRequest = (_line: string, signal?: AbortSignal): Promise<unknown> => new Promise((resolve, reject) => {
+    release = resolve;
+    signal?.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")));
+  });
+  const onlyFirstAsked = (): void => {
+    expect(server.listened[0]).toBe(false);
+    expect(server.listened.slice(1).every(Boolean)).toBe(true);
+  };
+
+  async function checked(): Promise<void> {
+    vi.useFakeTimers();
+    server.clarifyAnswer = heldRequest;
+    await toStepTwo();
+    await act(async () => { server.onCheck!(LISTENING); server.onCheck!({ event: "end", data: { reason: "DONE" } }); });
+    await settle();
+  }
+  async function pathsLand(): Promise<void> {
+    await act(async () => { for (const event of [{ event: "list", data: { list: signedList(1) } }, { event: "cut", data: { lists_in: 1 } }] as StartListsEvent[]) server.onLists!(event); });
+    await settle();
+    await act(async () => { server.mergeAnswer!({ source: "AI", menu: signedMenu(NUCLEAR_MENU) }); });
+    await settle();
+    expect(pathCount()).toBe(5);
+  }
+  /** The person went on at 15 seconds, the paths came, and the questions after them, at 40. */
+  async function questionsAfterThePaths(): Promise<void> {
+    await checked();
+    await advance(ASK_CLARIFY_GO_ON_MS);
+    await click(showButton()!);
+    await pathsLand();
+    await advance(25_000);
+    await answer(LATE);
+    expect(blocks()).toHaveLength(2);
+  }
+  async function startSends(): Promise<unknown> {
+    await click(host!.querySelector(".a4StartBarStart")!);
+    await advance(0);
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    return server.createDebate.mock.calls[0]![6];
+  }
+
+  it("Review Focus 3: from 15 s the button for the paths is there while the page still listens; questions that come after it was pressed are shown, no path is asked for again, and nothing says 'Write the paths again for your new answers'", async () => {
+    await checked();
+    await advance(ASK_CLARIFY_GO_ON_MS - 1);
+    expect(showButton()).toBeUndefined();
+    await advance(1);
+    expect(showButton()).toBeDefined();
+    expect(region().textContent).toBe(STILL);
+    await click(showButton()!);
+    await pathsLand();
+    expect(server.listened).toEqual([false]);
+    // The page lets its request go before the website's forwarding cuts it, and listens at once.
+    await advance(ASK_CLARIFY_LISTEN_MS - ASK_CLARIFY_GO_ON_MS);
+    expect(server.listened).toEqual([false, true]);
+    await advance(ASK_CLARIFY_LISTEN_MS);
+    expect(server.listened).toEqual([false, true, true]);
+    expect(region().textContent).toBe(STILL);
+    await answer(LATE);
+    expect(region().textContent).toBe(TITLE);
+    expect(blocks()).toHaveLength(2);
+    expect(pathCount()).toBe(5);
+    await advance(ASK_CLARIFY_PAGE_WAIT_MS);
+    onlyFirstAsked();
+    expect([server.asked.length, server.lists, server.merges]).toEqual([3, 1, 1]);
+    expect(buttonNamed(AGAIN)).toBeUndefined();
+  });
+
+  it("the bar's own button for the paths opens at the same 15 seconds as the one under the questions, and asks for them once", async () => {
+    const bar = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
+    await checked();
+    await advance(ASK_CLARIFY_GO_ON_MS - 1);
+    expect(bar().textContent).toBe(CATALOG["v4.read.showPaths"]);
+    expect(bar().disabled).toBe(true);
+    await advance(1);
+    expect(showButton()?.disabled).toBe(false);
+    expect(bar().disabled).toBe(false);
+    await click(bar());
+    await pathsLand();
+    expect([server.lists, server.merges]).toEqual([1, 1]);
+    expect(server.createDebate).not.toHaveBeenCalled();
+  });
+
+  it("… and Start sends none of the answers the AI assumed in them", async () => {
+    await questionsAfterThePaths();
+    expect(await startSends()).toBeUndefined();
+  });
+
+  it("… until the person ticks one: then that one, and the button to write the paths again is there", async () => {
+    await questionsAfterThePaths();
+    await click(buttonNamed(ASSUMED_NORTH)!);
+    expect(buttonNamed(AGAIN)).toBeDefined();
+    expect(server.lists).toBe(1);
+    expect(await startSends()).toEqual({ answers: [NORTH] });
+  });
+
+  it.each([["nothing ticked", false], ["one ticked", true]] as const)("the same after the question is reopened: %s", async (_what, ticks) => {
+    const plan = pathPlanFromMenu(NUCLEAR_MENU, 5, false);
+    await mount({ v: 1, readLine: Q, box: boxOf(Q), sentGoal: { answers: [], matters: "" }, clarify: LATE, check: { ref: "chk.sig" }, menu: signedMenu(NUCLEAR_MENU),
+      lists: [], lateLists: [], end: "READY", plan, width: 5, mode: "quick", carryOn: false, listsAsked: true, listsFor: { line: Q, answers: [] } });
+    expect(server.asked).toEqual([]);
+    expect(pathCount()).toBe(5);
+    expect(blocks()).toHaveLength(2);
+    expect(buttonNamed(AGAIN)).toBeUndefined();
+    if (ticks) {
+      await click(buttonNamed(ASSUMED_NORTH)!);
+      expect(buttonNamed(AGAIN)).toBeDefined();
+    }
+    vi.useFakeTimers();
+    expect(await startSends()).toEqual(ticks ? { answers: [NORTH] } : undefined);
+  });
+
+  it("questions that come before the paths are asked for: their assumed answers go with the paths, and with Start, as ever", async () => {
+    await checked();
+    await advance(ASK_CLARIFY_GO_ON_MS);
+    await answer(LATE);
+    await click(showButton()!);
+    await pathsLand();
+    expect(buttonNamed(AGAIN)).toBeUndefined();
+    expect(await startSends()).toEqual({ answers: [{ question: OUTCOME.text, answer: "A plan I can follow.", assumed: true, result: true, brief: "Every step of the plan." },
+      { ...NORTH, assumed: true }] });
+  });
+
+  it("'Just answer it' on step 2 waits for the questions 15 seconds at most, and then asks for the paths without them", async () => {
+    await checked();
+    await advance(5_000);
+    await click(host!.querySelector(".a4StartBarJust")!);
+    await advance(ASK_CLARIFY_GO_ON_MS - 5_001);
+    expect(server.lists).toBe(0);
+    await advance(1);
+    expect(server.lists).toBe(1);
+    onlyFirstAsked();
+  });
+
+  it("the server's setting says after how long the person may go on", async () => {
+    server.roomAnswer = () => Promise.resolve({ ...PLUS_ROOM, clarify_go_on_ms: 8_000 });
+    await checked();
+    await advance(7_999);
+    expect(showButton()).toBeUndefined();
+    await advance(1);
+    expect(showButton()).toBeDefined();
+  });
+
+  it("a connection that breaks again and again: the page listens after 2, 4, 8, 15 and 15 seconds, never asks a second time, and shows the questions when it is back", async () => {
+    await checked();
+    server.clarifyAnswer = () => Promise.reject(new TypeError("Failed to fetch"));
+    await advance(ASK_CLARIFY_LISTEN_MS);
+    const times: number[] = [];
+    for (let second = 1; second <= 60; second += 1) {
+      const before = server.asked.length;
+      await advance(1_000);
+      if (server.asked.length > before) times.push(second);
+    }
+    expect(times).toEqual([2, 6, 14, 29, 44, 59]);
+    onlyFirstAsked();
+    expect(region().textContent).toBe(STILL);
+    server.clarifyAnswer = () => Promise.resolve(LATE);
+    await advance(15_000);
+    expect(blocks()).toHaveLength(2);
+  });
+
+  it("a page that is left stops listening", async () => {
+    await checked();
+    await advance(ASK_CLARIFY_LISTEN_MS);
+    const calls = server.asked.length;
+    await act(async () => root!.unmount());
+    await vi.advanceTimersByTimeAsync(ASK_CLARIFY_PAGE_WAIT_MS);
+    expect(server.asked).toHaveLength(calls);
+    root = null;
   });
 });
 

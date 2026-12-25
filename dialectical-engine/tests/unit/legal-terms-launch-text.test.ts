@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { legalText } from "../support/legalText.js";
+import { legalText, oneCaseMayHaveNoCheck, WORD_FOR_WORD } from "../support/legalText.js";
 
 /**
  * What the launch Terms of Service say: who sells, section 12's title and the plans on sale, how to withdraw, South
@@ -49,7 +49,65 @@ const ENGLISH_SENTENCES = [
   "the copies in our backups, on our server and at our hosting provider, which closing an account does not delete and some of which hold those keys, so your account and your private debates can be restored from them until those copies are gone (Privacy Policy, section 7);"
 ];
 
+/** The sentence each page held before: that this one case has no check. No page may say it now. */
+const ONE_CASE_NEVER_CHECKED: Readonly<Record<string, string>> = {
+  ar: "وثمة حالة واحدة لا فحص فيها: تعمّقٌ لم تكتب فيه شيئًا من عندك ولم يقرأ أي صفحة ويب.",
+  bg: "Има един случай без проверка: задълбочаване, в което не сте въвели нищо свое и което не е прочело нито една уеб страница.",
+  cs: "V jednom případě kontrola neprobíhá: ponoření se do debaty, při kterém jste nenapsali nic vlastního a které nečetlo žádné webové stránky.",
+  da: "I ét tilfælde er der ingen kontrol: en dybdegående undersøgelse, hvor du ikke har skrevet noget selv, og som ikke har læst nogen websider.",
+  de: "In einem Fall gibt es keine Prüfung: eine Vertiefung, in der Sie nichts Eigenes eingegeben haben und die keine Webseiten gelesen hat.",
+  el: "Σε μία περίπτωση δεν γίνεται έλεγχος: μια εμβάθυνση στην οποία δεν πληκτρολογήσατε τίποτα δικό σας και η οποία δεν διάβασε καμία ιστοσελίδα.",
+  en: "One case has no check: a dig in which you typed nothing of your own and which read no web pages.",
+  es: "Hay un caso sin comprobación: una profundización en la que usted no escribió nada propio y que no leyó ninguna página web.",
+  et: "Ühel juhul kontrolli ei ole: süvenemine, milles te ise midagi ei kirjutanud ja mis ei lugenud ühtegi veebilehte.",
+  fi: "Yhdessä tapauksessa tarkistusta ei ole: perehtyminen, johon et kirjoittanut mitään omaa ja joka ei lukenut yhtään verkkosivua.",
+  fr: "Dans un cas, il n’y a pas de vérification : un approfondissement dans lequel vous n’avez rien saisi vous-même et qui n’a lu aucune page web.",
+  ga: "Níl aon seiceáil i gcás amháin: tochailt nár chlóscríobh tú aon ní de do chuid féin inti agus nár léigh aon leathanach gréasáin.",
+  he: "במקרה אחד אין בדיקה: התעמקות שבה לא הקלדתם דבר משלכם ושלא קראה אף דף אינטרנט.",
+  hi: "एक स्थिति में कोई जाँच नहीं होती: ऐसा खंगाल जिसमें आपने अपनी ओर से कुछ भी टाइप नहीं किया और जिसने कोई वेब पेज नहीं पढ़ा।",
+  hr: "U jednom slučaju nema provjere: istraživanje u kojem niste upisali ništa svoje i koje nije pročitalo nijednu web-stranicu.",
+  hu: "Egy esetben nincs ellenőrzés: az olyan vizsgálatnál, amelybe Ön semmi sajátot nem írt be, és amely egyetlen weboldalt sem olvasott.",
+  id: "Satu kasus tidak melalui pemeriksaan: penelusuran yang di dalamnya Anda tidak mengetik apa pun milik Anda sendiri dan yang tidak membaca halaman web apa pun.",
+  it: "In un caso non c’è verifica: un approfondimento in cui non hai scritto nulla di tuo e che non ha letto alcuna pagina web.",
+  ja: "チェックが行われない場合が一つあります。",
+  ko: "검사가 없는 경우가 한 가지 있습니다.",
+  lt: "Vienu atveju patikros nėra: gilinimasis, kuriame nieko savo neįvedėte ir kuris neskaitė jokių žiniatinklio puslapių.",
+  lv: "Vienā gadījumā pārbaudes nav: izpēte, kurā jūs neko savu neierakstījāt un kura nelasīja nevienu tīmekļa lapu.",
+  mt: "Każ wieħed m’għandux verifika: esplorazzjoni li fiha ma ktibt xejn minn tiegħek u li ma qrat l-ebda paġna tal-web.",
+  nl: "In één geval is er geen controle: een uitdieping waarin u niets van uzelf hebt getypt en die geen webpagina's heeft gelezen.",
+  pl: "Jeden przypadek nie podlega kontroli: zagłębienie się w debatę, w którym nie ma nic wpisanego przez Ciebie i które nie przeczytało żadnej strony internetowej.",
+  pt: "Há um caso sem verificação: uma exploração em que não escreveu nada da sua autoria e que não leu nenhuma página web.",
+  ro: "Există un caz fără verificare: o aprofundare în care nu ați scris nimic de la dumneavoastră și care nu a citit nicio pagină web.",
+  ru: "В одном случае проверки нет: изучение, в котором вы не ввели ничего своего и которое не читало ни одной веб-страницы.",
+  sk: "V jednom prípade sa kontrola nevykonáva: preskúmanie, v ktorom ste nenapísali nič vlastné a ktoré nečítalo žiadne webové stránky.",
+  sl: "V enem primeru ni preverjanja: raziskovanje, v katerem niste vnesli ničesar svojega in ki ni prebralo nobene spletne strani.",
+  sv: "I ett fall görs ingen kontroll: en fördjupning där du inte har skrivit något eget och som inte har läst några webbsidor.",
+  tr: "Tek bir durumda kontrol yoktur: kendinize ait hiçbir şey yazmadığınız ve hiçbir web sayfası okumamış bir inceleme.",
+  uk: "В одному випадку перевірки немає: дослідження, у якому ви не ввели нічого свого і яке не читало жодної веб-сторінки.",
+  vi: "Có một trường hợp không có bước kiểm tra: một lượt tìm hiểu không đọc trang web nào và trong đó bạn không nhập gì của riêng mình.",
+  zh: "有一种情况不经检测：未读取任何网页、且您未在其中输入任何自己内容的深入查看。"
+};
+
+const LANGUAGES = readdirSync(resolve(root, "apps/ui/legal"), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && entry.name !== "archive").map((entry) => entry.name);
+
 describe("Terms of Service: the launch text", () => {
+  it("covers the 35 languages", () => { expect(LANGUAGES).toHaveLength(35); });
+
+  it.each(WORD_FOR_WORD.map((code) => [code] as const))("%s: the check before anything goes public says in the approved words that one case may have none, right after its first sentence", (code) => {
+    const text = draft(code);
+    const approved = oneCaseMayHaveNoCheck(code);
+    expect(text.split(approved), `${code}: once`).toHaveLength(2);
+    const paragraph = paragraphs(section(text, 9)).find((line) => line.includes(approved))!;
+    const before = paragraph.slice(paragraph.indexOf("**", 2) + 2, paragraph.indexOf(approved));
+    expect(before.match(/[.]/gu), `${code}: one sentence stands before it`).toHaveLength(1);
+  });
+
+  it.each(LANGUAGES.map((code) => [code]))("%s: no page says that this case always goes unchecked", (code) => {
+    expect(Object.keys(ONE_CASE_NEVER_CHECKED).sort()).toEqual([...LANGUAGES].sort());
+    expect(draft(code), code).not.toContain(ONE_CASE_NEVER_CHECKED[code]!);
+  });
+
   it("English says it in the approved words", () => {
     const text = draft("en");
     for (const sentence of ENGLISH_SENTENCES) expect(text.split(sentence), sentence.slice(0, 60)).toHaveLength(2);

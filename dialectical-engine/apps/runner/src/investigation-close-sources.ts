@@ -16,6 +16,7 @@ import { projectedCallCeilingMicros, type ProviderTargetPrice } from "@debateai/
 import { CryptoAuthenticationError } from "@debateai/crypto";
 import { citedCodesOf, endGameIsOfText, storedVersionTextOf } from "@debateai/serve";
 import { notebookWithPublicDig } from "./notebook.js";
+import { ownPageRowsOf, type OwnPageRows } from "./own-page-rows.js";
 import {
   storedReportAnswerOf, type EndGameBasis, type InvestigationCloseInput, type InvestigationCloseSettings, type InvestigationCloseSources,
   type InvestigationReportContent, type InvestigationReportPayer, type InvestigationReportSettled
@@ -206,11 +207,13 @@ type LineRead = Readonly<{ newest: ReadonlyMap<string, DossierText>; hiddenDigs:
 
 /**
  * Each path's newest text on one debate when a later update wrote it (0138), and the digs its line says are not to be read. `last`: each
- * path's newest finished, visible entry, a rewrite or an update (V4 start step, Task 55b, for a path debate's paths).
+ * path's newest finished, visible entry, a rewrite or an update (V4 start step, Task 55b, for a path debate's paths). Both texts are
+ * those of the author's own page (`page`, ./own-page-rows.ts).
  */
-async function lineOf(pool: Pool, runId: string): Promise<LineRead> {
-  const line = (await new PostgresTreeUpdateRunnerRepository(pool).readLine(runId)) ?? [];
-  const hiddenDigs = new Set(line.filter((entry) => entry.hidden || entry.held).map((entry) => entry.run_id.toLowerCase()));
+async function lineOf(pool: Pool, runId: string, page: OwnPageRows): Promise<LineRead> {
+  const stored = (await new PostgresTreeUpdateRunnerRepository(pool).readLine(runId)) ?? [];
+  const line = await page.lineOf(runId, stored);
+  const hiddenDigs = new Set(stored.filter((entry) => entry.hidden || entry.held).map((entry) => entry.run_id.toLowerCase()));
   const lastOf = new Map<string, PathLineEntry>();
   for (const entry of line) {
     if (entry.hidden || entry.held || (entry.state !== "READY" && entry.state !== "READY_WITH_RESERVATION")) continue;
@@ -389,18 +392,26 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
 
   /**
    * The versions of the debate's answer that count, oldest first, the last the one in force (none: the first answer is): those whose content
-   * stands, but a visitor's that was not allowed. `byVisitor`: a visitor of the debate's public page wrote it.
+   * stands on the author's own page (./own-page-rows.ts). `byVisitor`: a dig on the debate's public page wrote it.
    */
-  const versionsOf = async (root: string) => {
+  const versionsOf = async (root: string) => ownPageRowsOf(pool, root, log).versions();
+
+  /**
+   * Whether every end game the debate has came with a visitor's dig on its public page, whatever that dig's check said and whether or not staff
+   * closed its version since: the debate's own answer never was one. False when no version is named (the debate is erased, or its list says
+   * nothing): that is no proof. The names are read before the rows, so a version stored in between is never one without its row.
+   */
+  const endGamesAreVisitorsAlone = async (root: string): Promise<boolean> => {
+    const versions = await pathResults.readEndGameVersions(root);
+    if (versions.size === 0) return false;
     const contributions = new PostgresPublicDebateRunnerRepository(pool);
-    const stored = ((await new PostgresTreeUpdateRunnerRepository(pool).readMainAnswers(root)) ?? [])
-      .filter((row) => (row.outcome === "READY" || row.outcome === "READY_WITH_RESERVATION") && row.content !== null);
-    const versions: Array<Readonly<{ row: (typeof stored)[number]; byVisitor: boolean }>> = [];
-    for (const row of stored) {
-      const contribution = await contributions.readContribution(row.trigger_run_id);
-      if (contribution === null || contribution.outcome === "ALLOWED") versions.push(Object.freeze({ row, byVisitor: contribution !== null }));
+    const writtenBy = new Map(((await new PostgresTreeUpdateRunnerRepository(pool).readMainAnswers(root)) ?? [])
+      .map((row) => [row.update_id.toLowerCase(), row.trigger_run_id] as const));
+    for (const version of versions) {
+      const digRunId = writtenBy.get(version);
+      if (digRunId === undefined || await contributions.readContribution(digRunId) === null) return false;
     }
-    return versions;
+    return true;
   };
 
   /** Opened under the root's key; null when it does not open. Any other failure is thrown. */
@@ -452,9 +463,10 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
   /**
    * The answer an owner's dig writes again: the version in force and its end game, and the notebook of the newest version that no visitor of
    * the debate's public page wrote, with what each later allowed visitor's version settled and left open (`EndGameBasis`). A version whose
-   * content is gone, or a visitor's that was not allowed, is none. A version that was written as an ordinary answer has no notebook, so the
-   * one before it is taken, and the material brings what its dig changed. Null when no version of the debate has an end game. Ids and codes
-   * alone are logged. Throws END_GAME_NOTEBOOK_UNREAD when the debate has an end game and none of its owner's notebooks reads.
+   * content is gone, or one that is not on the author's own page (`versionsOf`), is none. A version that was written as an ordinary answer has no notebook, so the
+   * one before it is taken, and the material brings what its dig changed. Null when no version of the debate has an end game, or none but
+   * those visitors' digs wrote: the debate's own answer is an ordinary one, and its owner's dig writes the ordinary update. Ids and codes alone
+   * are logged. Throws END_GAME_NOTEBOOK_UNREAD when the debate has an end game of its owner's and none of its owner's notebooks reads.
    */
   const endGameBasisOf = async (root: string): Promise<EndGameBasis | null> => {
     if (!await pathResults.readHasEndGame(root)) return null;
@@ -471,7 +483,10 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       notebook = await pathResults.readNotebook(root, ownersVersion);
       if (notebook === null) passedOver(ownersVersion);
     }
-    if (notebook === null) throw new TypedDomainError(END_GAME_NOTEBOOK_UNREAD, "The debate has an end game and no notebook of its owner's reads");
+    if (notebook === null) {
+      if (await endGamesAreVisitorsAlone(root)) return null;
+      throw new TypedDomainError(END_GAME_NOTEBOOK_UNREAD, "The debate has an end game and no notebook of its owner's reads");
+    }
     for (const { row, byVisitor } of versions.slice(next + 1)) {
       if (!byVisitor) continue;
       const visitors = await pathResults.readNotebook(root, row.update_id);
@@ -500,7 +515,9 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       const path = stories.get(runId.toLowerCase())?.paths.find((candidate) => candidate.ref === ref);
       return path === undefined ? null : Object.freeze({ line: path.line, summary: null, fate: path.fate });
     };
-    const rootLine = await lineOf(pool, root);
+    // What stands on the author's own page, read once for this input: no later dig of the public page is in it, nor one the page did not take.
+    const page = ownPageRowsOf(pool, root, log);
+    const rootLine = await lineOf(pool, root, page);
     // V4 start step, Task 55b: a path debate's first-level paths are the paths the person chose (below, once the digs are read).
     const chosen = await pathRunOf(root);
     const paths: DossierPath[] = [];
@@ -518,7 +535,7 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       .sort((a, b) => (a.run_id < b.run_id ? -1 : a.run_id > b.run_id ? 1 : 0));
     // A public dig its check did not allow is not part of the debate (decision 13), nor anything dug from it.
     const lines = new Map<string, Awaited<ReturnType<typeof lineOf>>>();
-    for (const member of members) lines.set(member.run_id.toLowerCase(), await lineOf(pool, member.run_id));
+    for (const member of members) lines.set(member.run_id.toLowerCase(), await lineOf(pool, member.run_id, page));
     const hidden = new Set([...rootLine.hiddenDigs, ...[...lines.values()].flatMap((line) => [...line.hiddenDigs])]);
     for (let grew = hidden.size > 0; grew;) {
       grew = false;

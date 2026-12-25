@@ -5,8 +5,8 @@ import { resolve } from "node:path";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
-import { AnswerSchema, type DigSuggestion } from "../../packages/contract/src/index.js";
-import { advance, branch, CATALOG, click, expandBranch, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, settle, tray, unmountMap } from "./v4-debate-harness.js";
+import { AnswerSchema, type Answer, type DigSuggestion } from "../../packages/contract/src/index.js";
+import { advance, branch, buttonNamed, CATALOG, click, digPart, expandBranch, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, settle, tray, unmountMap } from "./v4-debate-harness.js";
 
 /*
  * The author's own map of their public debate (V4DebateClient) and the box "Keep this dig private" on its dig block (V4Panel): drawn only
@@ -14,7 +14,7 @@ import { advance, branch, CATALOG, click, expandBranch, harness, mountMap, openP
  * exactly today's request; ticked, the dig asks to go on the author's private copy and the author is taken to it. The page's own code
  * runs; its reads, the ask, the debate's public state and the offer read are stand-ins.
  */
-const stage = vi.hoisted(() => ({ value: null as null | Readonly<{ kind: "PUBLIC"; publicRef: string }>, offered: true, offerReads: 0 }));
+const stage = vi.hoisted(() => ({ value: null as null | Readonly<{ kind: "PUBLIC"; publicRef: string }>, offered: true, offerReads: 0, noParent: false }));
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
@@ -25,6 +25,11 @@ vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harness.js")).digBriefMock(await original()));
 vi.mock("@/lib/v4/publicState", async (original) => ({ ...(await original<Record<string, unknown>>()), usePublicStage: () => stage.value }));
+/** `noParent`: a dig whose place cannot be named to the server. */
+vi.mock("@/lib/v4/suggestions", async (original) => {
+  const real = await original<typeof import("../../apps/ui/lib/v4/suggestions.js")>();
+  return { ...real, askParentOf: (...of: Parameters<typeof real.askParentOf>) => (stage.noParent ? null : real.askParentOf(...of)) };
+});
 vi.mock("@/lib/v4/privateCopy", async (original) => ({
   ...(await original<Record<string, unknown>>()),
   usePrivateCopyOfferRead: (on: boolean) => {
@@ -43,6 +48,7 @@ beforeEach(() => {
   stage.value = { kind: "PUBLIC", publicRef: PUBLIC_REF };
   stage.offered = true;
   stage.offerReads = 0;
+  stage.noParent = false;
 });
 afterEach(async () => {
   await unmountMap();
@@ -290,5 +296,159 @@ describe("the box on the author's own map of their public debate", () => {
     const today = await phoneRun(false, steps);
     expect(await phoneRun(true, steps)).toStrictEqual(today);
     expect(await phoneRun(true, steps, true)).toStrictEqual({ ...today, keep_private: true });
+  });
+});
+
+/*
+ * The author's own page of their public debate while it holds a private dig of theirs (`Answer.holds_private_dig`): the server keeps every dig
+ * from it private, so each says so and asks for exactly that (`stays_private`); to dig publicly the author opens the public page.
+ */
+describe("the author's own map of their public debate that holds a private dig", () => {
+  const holding = async (width: 1600 | 375 = 1600, selected: string | null = null, extra: Partial<Answer> = { holds_private_dig: true }): Promise<string> => {
+    const runId = crypto.randomUUID();
+    harness.answer = seededAnswer(runId, extra);
+    await mountMap(width, runId, selected, "background", null, undefined, { privateCopyOn: true });
+    await settle();
+    return runId;
+  };
+  const sent = (): unknown[] => harness.submit.mock.calls.map((call) => call[3]);
+  const note = (within: Element): HTMLElement | null => within.querySelector<HTMLElement>("[data-dig-only-you]");
+  /** Who sees the dig, on the page that holds the private dig also why, and the way to the public debate. */
+  const saysItsKeys = (one: HTMLElement | null, keys = ["v4.privateCopy.dig.onlyYou", "v4.privateCopy.dig.fromHoldingPage", "v4.privateCopy.toPublic"]): void => {
+    expect(one!.textContent).toBe(keys.map((key) => CATALOG[key]!).join(" "));
+    expect(one!.querySelector("a")!.getAttribute("href")).toBe(`/public/debate/${PUBLIC_REF}`);
+  };
+
+  it("the dig sends that it stays private", async () => {
+    const runId = await holding();
+    await openPath(PATHS.renew);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    // One press, one dig; and nothing with it that only a public dig says.
+    expect(sent()).toStrictEqual([{ parent_run_id: runId, places: ["path:n-renew"], mode: "quick", stays_private: true }]);
+    expect(harness.submit.mock.calls[0]![6]).toBeUndefined();
+  });
+
+  it("so does a dig of an open point", async () => {
+    const runId = await holding();
+    await expandBranch(PATHS.renew);
+    await click(branch(PATHS.renew).querySelector<HTMLElement>(".m4MapLeafOpen .m4MapOpenMain")!);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toMatchObject({ parent_run_id: runId, stays_private: true });
+  });
+
+  it("each of several ticked cards is a dig of its own that stays private", async () => {
+    const runId = await holding();
+    const cards = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputElement>(".mp-pRows input[type=checkbox]")];
+    await click(cards()[0]!);
+    await click(cards()[1]!);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(sent()).toHaveLength(2);
+    for (const parent of sent()) expect(parent).toMatchObject({ parent_run_id: runId, stays_private: true });
+  });
+
+  it("no box \"Keep this dig private\", which the server would refuse here, and its offer is not read; the brief is asked for as a private debate's", async () => {
+    harness.brief = "AI";
+    const runId = await holding();
+    await openPath(PATHS.renew);
+    expect(box()).toBeNull();
+    expect(stage.offerReads).toBe(0);
+    await click(digButton());
+    await settle();
+    expect(harness.briefRequests.at(-1)).toStrictEqual({ parent_run_id: runId, place: "path:n-renew", before_start_id: expect.any(String) });
+    saysItsKeys(note(panel()));
+  });
+
+  it("the tray's own dig says it under its button and sends it", async () => {
+    await holding();
+    await expandBranch(PATHS.renew);
+    const boxes = [...branch(PATHS.renew).querySelectorAll<HTMLInputElement>(".m4MapLeafSuggestion input[type=checkbox]")];
+    await click(boxes[0]!);
+    await click(boxes[1]!);
+    saysItsKeys(note(tray()!));
+    expect(tray()!.querySelector("[data-private-copy-keep]")).toBeNull();
+    await click([...tray()!.querySelectorAll<HTMLButtonElement>("button")].find((one) => (one.textContent ?? "").startsWith(CATALOG["v4.dig.trayDigThese"]!))!);
+    await advance(DIG_UNDO_MS + 100);
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toMatchObject({ stays_private: true });
+  });
+
+  it("on a phone it stands by the bar, the dig button there, and the bar's dig sends it", async () => {
+    await holding(375, "n-renew");
+    // A whole path with nothing picked: the bar leads to the choices and digs nothing, so there is nothing to say yet.
+    expect(note(page())).toBeNull();
+    await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]")!);
+    expect(note(panel())).toBeNull();
+    expect(page().querySelectorAll("[data-dig-only-you]")).toHaveLength(1);
+    saysItsKeys(note(page().querySelector("[data-phone-only-you]")!));
+    await click(page().querySelector<HTMLButtonElement>(".m4StackPhone .m4DebPhoneDig")!);
+    await advance(DIG_UNDO_MS + 100);
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toMatchObject({ stays_private: true });
+  });
+
+  it("the private dig's own map says the same, though its answer names no private dig: the server keeps every dig from there private", async () => {
+    const root = crypto.randomUUID();
+    harness.ancestors = { [root]: seededAnswer(root, { holds_private_dig: true }) };
+    const runId = await holding(1600, null, { dig: digPart(root, 1) });
+    await openPath(PATHS.smr);
+    // Not why: this page is the private dig, it holds none.
+    saysItsKeys(note(panel()), ["v4.privateCopy.dig.onlyYou", "v4.privateCopy.toPublic"]);
+    await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
+    expect(panel().querySelector("[data-public-will-be]")).toBeNull();
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toMatchObject({ parent_run_id: runId, stays_private: true });
+  });
+
+  it("the map of the author's own public dig, on a debate that holds a private dig: no dig is offered there, so nothing is said of one", async () => {
+    stage.value = null;
+    const root = crypto.randomUUID();
+    harness.ancestors = { [root]: seededAnswer(root, { holds_private_dig: true }) };
+    await holding(1600, null, { holds_private_dig: true, dig: digPart(root, 1), contribution: { public_ref: PUBLIC_REF, state: "ON_THE_PAGE", rewrite: null } });
+    await openPath(PATHS.smr);
+    expect(digButton()).toBeNull();
+    expect(note(page())).toBeNull();
+  });
+
+  it("refused because it cannot stay private: said in the site's own words, sent once, and nothing goes public instead", async () => {
+    const words = CATALOG["v4.privateCopy.refused.KEEP_PRIVATE_PLACE_INVALID"]!;
+    harness.submit.mockResolvedValue({ kind: "REFUSED", message: words });
+    await holding();
+    await openPath(PATHS.renew);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(sent()).toHaveLength(1);
+    expect(page().textContent).toContain(words);
+  });
+
+  it("a dig that cannot name its debate to the server is not sent at all: alone it would be a new question, public on Free", async () => {
+    await holding();
+    await openPath(PATHS.renew);
+    stage.noParent = true;
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).not.toHaveBeenCalled();
+    expect(page().textContent).toContain(CATALOG["v4.privateCopy.refused.KEEP_PRIVATE_PLACE_INVALID"]);
+  });
+
+  it("a page read before the private dig sends nothing about it (as a tab from before the upload); once its answer says so, the next dig does", async () => {
+    const runId = await holding(1600, null, {});
+    await openPath(PATHS.renew);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(sent()[0]).not.toHaveProperty("stays_private");
+    await unmountMap();
+    harness.answer = seededAnswer(runId, { holds_private_dig: true });
+    await mountMap(1600, runId, null, "background", null, undefined, { privateCopyOn: true });
+    await settle();
+    await openPath(PATHS.nuclear);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(sent()[1]).toMatchObject({ parent_run_id: runId, stays_private: true });
   });
 });

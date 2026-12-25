@@ -179,7 +179,7 @@ describe("the approved sentences are the catalogue's, word for word", () => {
 describe("the debate's head (V4DebateHead), the same at every address", () => {
   const head = (over: Partial<Parameters<typeof V4DebateHead>[0]> = {}) => drawn(
     <V4DebateHead question="Should the harbour light the pier?" byline={{ kind: "ASKED", at: "2026-12-01T10:00:00.000Z" }}
-      totals={<p data-v4-totals="">Totals</p>} report={<button type="button">Report</button>} catalog={CATALOG} publicCatalog={PUBLIC}
+      owner={<p data-owner-line="">Private</p>} catalog={CATALOG} publicCatalog={PUBLIC}
       homeCatalog={HOME} locale="en" {...over} />
   ).firstElementChild!;
 
@@ -211,11 +211,11 @@ describe("the debate's head (V4DebateHead), the same at every address", () => {
     // Where another company had joined in, nothing at the head says that anybody checked it.
     expect(head({ oneCompany: "DONE", answerUnchecked: true, otherChecked: "SOME" }).querySelector("[data-one-company]")).toBeNull();
     expect(flat(head({ oneCompany: "DONE", otherChecked: "SOME" }).querySelector("[data-one-company]"))).toBe(CATALOG["v4.oneCompany.head.doneJoined"]);
-    // After the changed-after-review line, before the totals line.
+    // After the changed-after-review line, the head's last line (the totals come after the answer).
     const both = head({ oneCompany: "DONE", changedAfterReview: true });
     const line = both.querySelector("[data-one-company]")!;
     expect(both.querySelector("[data-public-changed]")!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(line.compareDocumentPosition(both.querySelector("[data-v4-totals]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.nextElementSibling).toBeNull();
   });
 });
 

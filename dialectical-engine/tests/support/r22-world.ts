@@ -46,7 +46,7 @@ import {
   type DebateShapePolicy
 } from "@debateai/register";
 import { buildProviderPriceMap } from "@debateai/runner";
-import { postgresEndGameReadPorts, readAdviceLine } from "@debateai/serve";
+import { PostgresOwnPageReader, postgresEndGameReadPorts, readAdviceLine } from "@debateai/serve";
 import { StoryRepository, loadStoryPack, resolveStoryPackDir } from "@debateai/story";
 import { PostgresAskApplication, buildApi, type Dispatcher, type RunCreationSettings } from "@debateai/api";
 import { STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW } from "../../packages/register/src/staff-access-policy.js";
@@ -82,7 +82,7 @@ import { startStepKeyFrom } from "../../apps/api/src/start-step/signing.js";
 import { createStartStep, startStepRouteOf } from "../../apps/api/src/start-step/step.js";
 import { createStartTransport } from "../../apps/api/src/start-step/transport.js";
 import { createWaitingAis } from "../../apps/api/src/waiting-for-ais.js";
-import { linkBeforeStartCalls, preStartChargeWriterPresent, questionCheckSpendWriterPresent, recordAskClarifyCharge, recordPreStartCharge, recordQuestionCheckSpend, reserveAskClarifyCharge } from "@debateai/budget";
+import { linkBeforeStartCalls, preStartChargeWriterPresent, questionCheckSpendWriterPresent, recordAskClarifyCharge, recordLanguageCheckSpend, recordPreStartCharge, recordQuestionCheckSpend, reserveAskClarifyCharge } from "@debateai/budget";
 import { closingReservesOf, readAbuseLimits, readQuestionCheckPolicy } from "@debateai/register";
 import { sweepInvestigationClosings } from "../../apps/runner/src/investigation-close.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
@@ -544,7 +544,7 @@ export async function startR22World(options: R22WorldOptions = {}) {
     transportFor: askClarifyTransportFor(await questionLanguageSiteRoute({ mode: environment.DEPLOYMENT_MODE, policy: ASK_CLARIFY_ROUTE_POLICY, dayCeilingMicros: money.siteCostEnvelopePolicy.dailyCeilingMicros,
       previewGate, previewFetch, readCredential: () => { throw new TypeError("R22_NO_CREDENTIAL"); }, spend: { writerPresent: async () => true, record: async () => undefined },
       daySpentMicros: (day: string) => new PostgresModelSpendStore(apiPool).readDaySpentMicros(day), report: () => undefined } as never)),
-    record: (entry) => recordAskClarifyCharge(crossAccountPool(apiPool, "X32"), entry), reserve: (entry) => reserveAskClarifyCharge(apiPool, entry), clock: () => new Date(), report: () => undefined });
+    record: (entry) => recordAskClarifyCharge(crossAccountPool(apiPool, "X32"), entry), recordSite: (entry) => recordLanguageCheckSpend(crossAccountPool(apiPool, "X30"), entry), reserve: (entry) => reserveAskClarifyCharge(apiPool, entry), clock: () => new Date(), report: () => undefined });
   // 2026-11-02: the question check exactly as main.ts composes it on the preview, through the Anthropic gate's stand-in (it was a stub
   // that always passed, and R22 reached the test site with a check that could never run). A world where it is off refuses to start.
   const questionCheckOff: string[] = [];
@@ -596,7 +596,7 @@ export async function startR22World(options: R22WorldOptions = {}) {
     // The settlement on the pool's system login, as main.ts builds it (X38): 0171 makes it the cross-account marker's alone.
     publicFlags: { limits: abuseLimits.publicFlag, repository: new PostgresPublicFlagRepository(apiPool), settlement: new PostgresPublicFlagRepository(crossAccountPool(apiPool, "X38")), judge: () => flagJudge,
       seal: (ref: string, runId: string, value: unknown) => publications.withReviewKey(ref, runId, (each) => each.encrypt(value)), readPublicDebate: (ref: string) => publications.readPublicDebate(ref) },
-    publicTree: { pool: apiPool, tree: new PostgresPublicTreeRepository(apiPool), contributions: new PostgresPublicDebateRepository(apiPool), readPublicDebate: (ref: string) => publications.readPublicDebate(ref),
+    publicTree: { pool: apiPool, tree: new PostgresPublicTreeRepository(apiPool), contributions: new PostgresPublicDebateRepository(apiPool), ownPage: new PostgresOwnPageReader(apiPool), readPublicDebate: (ref: string) => publications.readPublicDebate(ref),
       readPublicPageForDig: (ref: string) => publications.readPublicPageForDig(ref) },
     askClarify, monthRoom: askRoom,
     // Task 86, as main.ts: the step and the key it signs with, together, and the same chosen paths store the AskApplication holds.

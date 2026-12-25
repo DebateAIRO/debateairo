@@ -481,6 +481,20 @@ describe("an answer version's end game and its notebook (0280)", () => {
     expect(await store.readEndGameTurn(await encrypted())).toEqual(FIRST);
   });
 
+  it("readEndGameVersions names the versions that have an end game, and none of a report's or an erased debate's", async () => {
+    const [runId, none] = [await encrypted(), await encrypted()];
+    expect(await store.recordEndGame({ runId, version: "first", endGame: END_GAME, notebook: NOTEBOOK })).toBe("RECORDED");
+    // Its name is lower case whatever the writer was given; a part that does not open is still named, for nothing is opened.
+    const later = endGamePartOf(UPDATE);
+    expect(await recordPart(runId, later, await sealPart(runId, later, { v: 9 }))).toEqual({ outcome: "RECORDED" });
+    const report = reportEndGamePartOf(randomUUID());
+    for (const id of [runId, none]) expect(await recordPart(id, report, await sealPart(id, report, END_GAME))).toEqual({ outcome: "RECORDED" });
+    expect(await store.readEndGameVersions(runId)).toEqual(new Set(["first", UPDATE.toLowerCase()]));
+    expect(await store.readEndGameVersions(none)).toEqual(new Set());
+    await erase(runId);
+    expect(await store.readEndGameVersions(runId)).toEqual(new Set());
+  });
+
   it("an erased debate answers RUN_ERASED and neither part opens; that it had an end game is still told, and nothing more", async () => {
     const [runId, other] = [await encrypted(), await encrypted()];
     const has = async (id: string) => ((await raw("SELECT core.run_has_end_game($1) AS has", [id])) as { has: boolean }).has;
