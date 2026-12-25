@@ -39,7 +39,8 @@ export const publicAdvicePieceOf = (harm: boolean): PublicAdvicePiece => ({ v: 1
  * answer; then the end game's open list, each item the entry its mark came from. No point the page does not list, no page of its own, and
  * nothing of how the answer was written (`written` is null on every public copy). `settled` names what each path settled, by its path id;
  * `items`: the same item by item, for every path the page has it of. An item left disputed is an open entry with its other side, never a
- * settled one, and a path that settled no item says so as something missing. Why a path refused an objection is on no page, so in no entry.
+ * settled one, and a path that settled no item says so as something missing. Why a path refused an objection is in no entry: the page's paths do
+ * not hold it. The one place a page can show such a reason is the debate's own first answer, under "Set aside, and why", which is not read here.
  *
  * From an end game staff corrected nothing is taken: the page's own question stands for what the person asked for, and there is no settled
  * line and no open list. Staff's page does not show those texts, so they may repeat what staff took out.

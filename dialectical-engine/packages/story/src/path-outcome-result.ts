@@ -90,7 +90,7 @@ export const PATH_OUTCOME_END_GAME_CHECKER_PROMPT_CONTRACT: PromptContract = Obj
   instruction: withPathSettlesCheck(PATH_OUTCOME_CHECKER_INSTRUCTION, "- what became of the path matches its points"),
   answerForm: checkerFormWith(END_GAME_PART_MEMBER)
 });
-/** The two, the writer then the checker, for the engine seal to append. */
+/** The two, the writer then the checker, in the engine seal since 25 Dec 2026 (212 instructions in all). */
 export const PATH_OUTCOME_END_GAME_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
   PATH_OUTCOME_END_GAME_WRITER_PROMPT_CONTRACT, PATH_OUTCOME_END_GAME_CHECKER_PROMPT_CONTRACT
 ]);

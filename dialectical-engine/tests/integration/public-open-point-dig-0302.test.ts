@@ -1,8 +1,8 @@
 // tests/integration/public-open-point-dig-0302.test.ts
 // Migration 0302 on real PostgreSQL, on the product's own logins: one dig per open point of a public page. The state of an open point
-// (identity.read_public_point_state, on the reference "added:op:" and 32 hexadecimal signs) as the asks route reads it on the API's request
-// login; the same answers as 0202's function for the three kinds of card; what a page that is hidden, taken down, erased or unknown answers;
-// and who may call it. Debates and digs are made up; a dig's outcome, its own row on the path, the page's copy of it, a failed debate, a pause
+// (identity.read_public_point_state, on the reference "added:op:" and 32 hexadecimal signs), asked on the API's request login; no
+// route of the product asks it yet; the same answers as 0202's function for the three kinds of card; what a page that is hidden, taken down,
+// erased or unknown answers; and who may call it. Debates and digs are made up; a dig's outcome, its own row on the path, the page's copy of it, a failed debate, a pause
 // and a review's steps are written past their triggers, as public-card-dig-0202.test.ts writes them. No vendor is contacted.
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
