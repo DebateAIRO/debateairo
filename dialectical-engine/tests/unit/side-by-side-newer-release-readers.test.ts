@@ -370,7 +370,9 @@ describe("side-by-side C14: MADE_BY_NEWER_RELEASE is sent on debate reads only",
       expect(count(routeBody(path), "withNewerReleaseFallback("), path).toBe(1);
     }
     expect(count(index, "function withNewerReleaseFallback<")).toBe(1);
-    expect(count(index, "withNewerReleaseFallback(")).toBe(3); // the three debate reads, nothing else
+    expect(count(index, "withNewerReleaseFallback(")).toBe(4); // the three debate reads, and the own answer a dig on an open point is asked of (openPointAsked), nothing else
+    const asked = index.slice(index.indexOf("const openPointAsked = "), index.indexOf("const withDigSides = "));
+    expect(count(asked, "withNewerReleaseFallback("), "openPointAsked").toBe(1);
     // The website reads the contract's own constant, never a second copy of the code.
     const watch = readFileSync(join(import.meta.dirname, "../../apps/ui/lib/v3/releaseWatch.ts"), "utf8");
     expect(watch).toContain('MADE_BY_NEWER_RELEASE } from "@debateai/contract";');

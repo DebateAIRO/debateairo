@@ -6235,6 +6235,27 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
+  it("chains an open point held as a card is 0303 after 0302 as an expand step that keeps 0130's verifier and amends nothing, and documents its place", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0303_public_open_point_hold.sql");
+    expect(names[at - 1]).toBe("0302_public_open_point_dig.sql");
+    expect(at + 1).toBe(181);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/public-open-point-hold-forward0303.json")));
+    expect([step.previousName, step.previousManifestSha256, step.previousVerifierSha256]).toEqual([previous.name, previous.manifestSha256, previous.verifierSha256]);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    const flat = (await bytesOf("lineage/README.md")).toString("utf8").replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and an open point held as a card is \(0303, below\) the one hundred and eighty-first[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === step.name) {
+      expect(flat).toContain("(0303, below) the one hundred and eighty-first. A step is added");
+      for (const needle of ["(after 0303: 0303, `public-open-point-hold-forward0303.json`, and", "0131 to 0303 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a private copy's material by review revision 0266 after 0265 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

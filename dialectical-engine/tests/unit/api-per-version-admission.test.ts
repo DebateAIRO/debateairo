@@ -56,7 +56,7 @@ import {
   composePreviewProviderTestConfig, parsePreviewEnvironmentConfig, parsePreviewLineUp, previewModelRow, type PreviewProviderTestConfig
 } from "@debateai/providers";
 import {
-  BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, computeStructuralCeilingBasis, debateShapePolicyStartValues,
+  BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, computeStructuralCeilingBasis, debateShapePolicyStartValues, END_GAME_ATTACKERS_START,
   lengthGuidancePolicyStartValues, type PlanId
 } from "@debateai/register";
 import { ServeRepository } from "@debateai/serve";
@@ -616,6 +616,17 @@ describe("other preview runs are priced at their own version, through the admiss
     expect((await gate.termsForVersion(ACTIVE)).storyRounds).toBe(ACTIVE);
     expect(load.mock.calls).toEqual([[ACTIVE], [16]]);
     expect(ownReads).toEqual([]);
+  });
+
+  it("each version's terms say whether it writes end games, from that version's own shape row: a dig that runs on it is held with its examples only then", async () => {
+    const own = async () => terms(99);
+    const withPolicy = (version: number, debateShapePolicy: AdmissionVersionSettings["debateShapePolicy"]) => ({ ...versionWithGate(version, own), debateShapePolicy });
+    const writes = { ...debateShapePolicyStartValues(), endGameAttackers: END_GAME_ATTACKERS_START };
+    const kept: Readonly<Record<number, AdmissionVersionSettings["debateShapePolicy"]>> = { [SITE]: writes, 16: debateShapePolicyStartValues(), 15: { ...writes, endGame: false as const }, [ACTIVE]: null };
+    const cache = createAdmissionSettingsCache({ load: async (version) => withPolicy(version, kept[version]!), seed: withPolicy(SITE, writes) });
+    const gate = (await cache.admissionSettingsFor(ACTIVE)).previewBudgetGate!;
+    expect(gate.writesEndGames).toBe(false);
+    expect((await Promise.all([SITE, 16, 15, ACTIVE].map((version) => gate.termsForVersion(version)))).map((one) => one.writesEndGames)).toEqual([true, false, false, false]);
   });
 
   it("a version the cache refuses rejects, so the estimate prices that debate at the asking version's own terms", async () => {

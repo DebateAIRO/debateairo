@@ -4196,7 +4196,7 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(begin).toBeGreaterThan(sideBySide.indexOf('**The database-ahead pieces (D5).**'));
     const step = flat(sideBySide.slice(begin, sideBySide.indexOf('**The order, and the way back from each point.**')));
     for (const sentence of ['`identity.read_public_point_state`', 'No table and no stored row changes.', 'It goes first, with the other migrations (SB8, or DR4 in a drained upload)',
-      'No part of the product asks it yet.', 'because the new release does not start while one of its own steps is missing',
+      'Step 0303\'s rule asks it; no other part of the product does.', 'because the new release does not start while one of its own steps is missing',
       'The way back: the step stays applied, and nothing is run to take it out.', 'asks step 0202\'s function, which stays',
       'Once a server has run 0302, it refuses every later release that brings a step with a lower number (`MIGRATION_FORWARD_CHAIN_ORDER`)',
       '0302 is a working number: on the day its branch joins `dev`, the step takes the next free number there']) expect(step, sentence).toContain(sentence);
@@ -4211,6 +4211,18 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(sql).toContain('CREATE OR REPLACE FUNCTION identity.read_public_point_state(');
     expect(sql).not.toMatch(/^(?:CREATE TABLE|DROP|ALTER|INSERT|UPDATE|DELETE)\b/mu);
     expect(sql).not.toContain('FUNCTION identity.read_public_card_state(');
+    // Step 0303, beside it: one table and five functions of its own, 0302's rule asked inside it, and its ten minutes.
+    for (const sentence of ['**Step 0303, who holds an open point.**', 'adds one table, `identity.public_point_hold`, and five functions', 'No earlier table, function or stored row changes.',
+      'one dig starts and the other person is told, and nothing of the dig is charged to them.',
+      'If opening the box had given them a brief, that small call has already counted in their quota and stays counted, as for a card today.',
+      '**A question for the owner:** should the brief\'s call come back too, for cards and open points alike? Until the owner decides, it stays counted.', 'gives its point back after ten minutes', 'It goes first and stays on the way back, as step 0302 does',
+      'The release before starts beside it and never reads the table.', '0303 is a working number too, and comes after 0302']) expect(step, sentence).toContain(sentence);
+    const hold = read('migrations/0303_public_open_point_hold.sql');
+    expect(hold.match(/^CREATE TABLE\b.*$/gmu)).toEqual(['CREATE TABLE IF NOT EXISTS identity.public_point_hold (']);
+    expect(hold.match(/^CREATE OR REPLACE FUNCTION /gmu)).toHaveLength(5);
+    expect(hold).not.toMatch(/^(?:ALTER|INSERT|UPDATE|DELETE)\b/mu);
+    expect(hold).toContain("interval '10 minutes'");
+    expect(hold).toContain('identity.read_public_point_state(p_publication_ref, p_position_ref)');
     const { appliedForwardSteps } = await import('../../packages/db/src/migration-forward-chain.js');
     const { loadMigrationPlan } = await import('../../packages/db/src/migration-lineage.js');
     const chain = (await loadMigrationPlan()).forwardChain;
@@ -4258,7 +4270,13 @@ describe('the end game in the guide: the way back, what people and the team see'
       k: ['Stage 2 of the end game goes up only when each line below is true.', 'This is stage 2 with its second wave, and the owner\'s yes for the upload names it. A yes given for its first part (`33cc8d2e17`), where nothing left open was argued, does not cover it.', '*Its seal goes up in the same upload.*',
         'Stage 2 adds 45 instructions to it, so 214 are sealed in all.', 'The last two are for what a thorough debate leaves open.',
         'it is red when any sealed text, name or order changes. Run it on the commit that is uploaded. Red: do not upload, ask.',
-        '*The release that serves before it is a stage 1 that holds both repairs of point (i):*', '*The estimate of the daily pots and the settings check count the reading of complete examples.* Not built yet.',
+        '*The release that serves before it is a stage 1 that holds both repairs of point (i):*', '*The estimate of the daily pots and the settings check count the reading of complete examples.* Built for every new debate and every new dig, for a dig that waits in line, and for what the site holds while a dig runs.',
+          'Both count it for a new debate that asks for a thing, and for a new dig into a debate that has such an answer.',
+          'For one such dig it is 3.80 cents for one path in a thorough dig at standard scrutiny. At today\'s widths it is at most 64.66 cents, for seven paths at exhaustive scrutiny.',
+          'That is when the AIs are GLM, DeepSeek, MiMo and Haiku; with GPT-6 Luna beside them it is 4.70 and 79.91 cents.', 'Nobody\'s quota is wrong by it. Two things are left as they are.',
+          'First: once a dig waits or runs, the site cannot tell whether its debate has such an answer, so it counts the reading for every dig that searches the web (for a running one, only when its settings write results).',
+          'For a dig into a debate without such an answer that is about one percent too much, so on an almost empty day a new debate, or that dig itself while it waits, may wait longer.',
+          'Second: a dig started without picking anything is known by its one path. A first debate that makes its own single path would be counted as such a dig. At today\'s widths (3, 5 and 7 paths) there is none.',
         '*A person is told when a complete example was lost.* Built in part.', 'under "Set aside, and why", as not read in full', 'It is so after a person\'s own private dig on their own debate too.',
           'Not built yet: nothing says so when the same page still has another example that was kept, or when the example was lost in a dig on a public page, in a dig on a private copy of another person\'s debate, or in a private dig on a path whose newest words a dig on the public page wrote.', '*The button "Dig into this" beside an open point waits for the rule that every dig on a public debate is checked.*']
     };
@@ -4338,7 +4356,14 @@ describe('the end game in the guide: the way back, what people and the team see'
       + 'The settings of this upload must be made from the sealed code: a runner with settings from older code refuses to start (`ENGINE_CONTRACT_HASH_MISMATCH`).');
     expect(ENGINE_SEALED_CONTRACT_IDS).toHaveLength(214);
     expect(ENGINE_SEALED_CONTRACT_IDS.slice(-2), 'the leftovers are not sealed any more: correct point (k)').toEqual(LEFTOVER_SEALED_CONTRACTS.map(contract => contract.contractId));
-    for (const file of ['apps/api/src/preview-budget-estimate.ts', 'apps/api/src/settings-check.ts']) expect(read(file), `${file} counts the examples now: correct point (k)`).not.toMatch(/own_?examples/iu);
+    for (const file of ['apps/api/src/preview-budget-estimate.ts', 'apps/api/src/settings-check.ts']) expect(read(file), `${file} does not count the examples any more: correct point (k)`).toMatch(/digReadsOwnExamples: true/u);
+    expect(read('apps/api/src/index.ts'), 'a new dig is admitted without its examples: correct point (k)').toContain('digReadsOwnExamples: true');
+    expect(read('apps/api/src/waiting-for-ais.ts'), 'a dig that waits is looked at without its examples: correct point (k)').toContain('previewDigMayReadOwnExamples(receipt) ? { digReadsOwnExamples: true as const }');
+    expect(read('apps/api/src/preview-budget-estimate.ts'), 'a running dig is held without its examples: correct point (k)').toContain('settings.writesEndGames !== false && previewDigMayReadOwnExamples(run.basis)');
+    // The cents are worked out there, from the reviewed prices, and so are the hold of a running dig with the reading and the two things left.
+    const pots = read('tests/unit/own-examples-daily-pots.test.ts');
+    for (const line of ['toEqual(["3.80", "64.66"])', 'toEqual(["4.70", "79.91"])', 'expect(readingOf(basis, { hold: true })).toEqual(readingOf(basis, { digReadsOwnExamples: true }));',
+      'it("THE FIRST EDGE, known and kept: ', 'it("THE FIRST EDGE in line: ', 'it("THE SECOND EDGE, known and kept: ']) expect(pots, 'correct point (k)').toContain(line);
     expect(read('apps/runner/src/public-contribution.ts'), 'every public dig is checked now: correct point (k)').toContain('if (!rewriteInItems && nothingNewCameIn(');
     for (const sentence of ['What a thorough debate leaves open is argued before the answer is written: what two paths settled differently, what is missing, a fix with an amount that a path did not take, a complete example that nobody used, and an objection that belongs to another path. One AI proposes and one of another company answers it; in a debate on one company\'s AIs, another of its models does.', 'What it does not do yet:',
       'not everything is argued. The rounds held back leave a number of places, and fewer when the debate is very long. What finds no place, or whose two AIs could not be asked, is listed as not checked;', 'nothing left open is argued in a quick look, on the Free plan, when only one AI is left, after a dig, or in a debate that began before this upload;', 'an objection that nobody answered and that names no new amount is not argued. The page lists it as not checked;',
@@ -4524,6 +4549,13 @@ describe('the end game in the guide: the way back, what people and the team see'
       'Stage 1 cannot read most of the notes stage 2 kept either: those with a page\'s example, an objection a path refused, a point with a second option ("180 g, or 200 g"), or anything the debate left over.',
       'Nothing of the stored answer is lost and nothing is charged again.', 'An answer nobody dug into meanwhile is whole again when stage 2 serves again.',
       'While it waits, later digs on the same path can wait behind it.', '*While both releases run side by side,*', '(`page_items`), and stage 1 cannot read it', 'Stage 2 reads the copies that stage 1 made.',
+      // Task 31d: what a dig into an open point is made from, and the path it adds, are stage 2's own.
+      '*A dig into an open point of a public page* ("butter: 180 g or 200 g") cannot be finished by stage 1',
+      'If the point belongs to a path, the dig waits until stage 2 serves again.', 'If it belongs to none, stage 1 tries for 24 hours, and then the dig ends without reaching the page.',
+      'The person keeps their own debate, which ran and was paid for once; only its path on the page is missing.',
+      'The same goes for a dig into an open point of a path, also when nobody dug there before: on a public page it waits for stage 2, on a private copy it ends for good.',
+      'On a private copy it can be lost for good, as above.', 'So let these digs finish before you go back.',
+      'A path that such a dig already added is not on the page while stage 1 serves, and is back when stage 2 is.',
       '**So, before a way back from stage 2:** let the running debates and digs end, count the unfinished ones that began under stage 2, and continue none of them while stage 1 serves',
       // Task 35c: a thorough question in line starts under stage 1 by itself, and stage 1 argues the round its price left out.
       '*Look at the line just before WB2.* A thorough question that waits there can start by itself under stage 1 and cost its person more than the price shown. Wait until no question is in line, or tell the owner how many are before you go on.',
@@ -4546,6 +4578,8 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(read('packages/contract/src/public-notebook.ts')).toContain('settled_items: z.record(PathIdSchema, SettledItemsSchema).optional()');
     expect(read('packages/contract/src/web.ts')).toContain('export const DIG_CHECK_POINTER = /^(?:line|summary|settled|items\\/');
     expect(read('packages/contract/src/end-game.ts')).toContain('shortened: z.literal(true).optional()');
+    expect(read('packages/contract/src/public-material.ts')).toMatch(/open_point: z\.object\(\{[\s\S]*?\}\)\.strict\(\)\.optional\(\)/u);
+    expect(read('packages/contract/src/web.ts')).toContain('|op:[0-9a-f]{32})$`');
     expect(read('migrations/0281_public_debate_result.sql').split('ON CONFLICT (publication_ref, piece) DO NOTHING;')).toHaveLength(3);
     for (const member of ['other', 'leftover', 'what', 'extract']) expect(read('packages/contract/src/notebook.ts')).toMatch(new RegExp(`^  ${member}: .*\\.optional\\(\\)`, 'mu'));
     expect(read('packages/contract/src/end-game.ts')).toContain('dig: z.object({ ref: NotebookEntryRefSchema.nullable(), path_id: PathIdSchema.nullable()');

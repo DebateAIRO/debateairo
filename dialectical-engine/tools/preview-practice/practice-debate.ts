@@ -12,12 +12,12 @@ import { practiceTeamSpendLine, readPracticeTeamSpend } from "./practice-team-sp
 import { randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Pool } from "pg";
-import { QuestionLanguageChoiceNeeded } from "@debateai/api";
+import { QuestionLanguageChoiceNeeded, type AskApplication } from "@debateai/api";
 import type { AskRequest } from "@debateai/contract";
 import { ContentCipher, generateDek, MemoryRunContentKeyStore, type KeyDestroyResult, type ReadableUserDekStore } from "@debateai/crypto";
 import {
   configureContentEncryption, decryptContentForRun, migrate, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationRepository,
-  readCallPrompt
+  readCallPrompt, RunRepository
 } from "@debateai/db";
 import { TEXT_NOT_IN_QUESTION_LANGUAGE } from "@debateai/kernel";
 import type { Session } from "@debateai/contract";
@@ -44,6 +44,7 @@ import { StoryRepository } from "@debateai/story";
 import { previewCallNanoUsd } from "../../apps/api/src/preview-budget-estimate.js";
 import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
 import type { AskStartHandOver } from "../../apps/api/src/start-paths-at-ask.js";
+import { digEndGameOfAskContract, digOnPageOfAskContract } from "../../apps/runner/src/result-debate.js";
 import { composePracticeAsk, practiceRemainingPorts } from "./practice-ask-composition.js";
 import type { PracticeGateName, PracticeGateObserver } from "./practice-gate-observer.js";
 import { practiceSocketGates } from "./practice-gates.js";
@@ -750,6 +751,26 @@ export function practiceSeatedRoster(config: Readonly<{ free_model_ids: readonly
   return start?.plan === "free" ? config.free_model_ids : config.premium_model_ids;
 }
 
+/** What `submit` takes after the ask, the session and the principal. */
+type DigArguments = Parameters<AskApplication["submit"]> extends [unknown, unknown, unknown, ...infer Rest] ? Readonly<Rest> : never;
+
+/**
+ * The end game, stage 2 (Task 39a): what `submit` is handed for a dig, as POST /v1/asks hands it: the dig's paths, and after them, for a debate
+ * that has an end game, that it has one and whether the dig goes on a public page. Without paths their place is held open.
+ */
+export function practiceDigArguments(input: Readonly<{ handOver: AskStartHandOver | null; rootHasEndGame: boolean; onPage: boolean }>): DigArguments {
+  if (input.rootHasEndGame) {
+    return Object.freeze([input.handOver ?? undefined, Object.freeze({ rootResult: true as const, ...(input.onPage ? { onPage: true as const } : {}) })]);
+  }
+  return Object.freeze(input.handOver === null ? [] : [input.handOver]);
+}
+
+/** What the practice says of a dig, from the ask the site stored for it, read as the runner reads it; `onPage`, where the ask does not say. */
+export function practiceDigMarkLine(askContract: unknown, onPage: boolean): string {
+  return `${digEndGameOfAskContract(askContract) === null ? "not marked" : "marked"} as a dig on a debate with an end game, on ${
+    digOnPageOfAskContract(askContract) ?? onPage ? "a" : "no"} public page`;
+}
+
 export async function runPracticeDebate(input: Readonly<{
   settings: PracticeSettings;
   sockets: PracticeSockets;
@@ -1335,6 +1356,13 @@ export async function runPracticeDebate(input: Readonly<{
       if (start.digs > 0 && workItemOutcome === "COMPLETED") {
         const digModel = new PostgresDigModelRepository(pool);
         const principal = Object.freeze({ kind: "server" as const, userId, ownerRef });
+        // Task 39a: by the server's own reader; a debate that could not be read is dug as one without an end game, as the server does. The
+        // practice person's debate is their own and on no public page.
+        const onPage = false;
+        const rootHasEndGame = await digModel.readDigRootHasEndGame(job.runId).catch((error: unknown) => {
+          progress(`digs: whether the debate has an end game could not be read (${codeOf(error)})`);
+          return false;
+        });
         try {
           await practiceStartDigs({ start, key: ask.startStepKey, view: ask.startView, ownerRef, settingsVersion: settings.runner.REGISTER_VERSION,
             parent: { runId: job.runId, questionLine: startRequest.question_line }, request: startRequest,
@@ -1343,9 +1371,9 @@ export async function runPracticeDebate(input: Readonly<{
               join: new PostgresInvestigationRepository(pool), picks: new PostgresDigPicksRepository(pool) },
             submit: async (digAsk, digHandOver) => {
               const before = dispatched.length;
-              const digHand: readonly [] | readonly [AskStartHandOver] = digHandOver === null ? [] : [digHandOver];
               try {
-                const accepted = await ask.application.submit(digAsk, session, principal, ...digHand);
+                const accepted = await ask.application.submit(digAsk, session, principal,
+                  ...practiceDigArguments({ handOver: digHandOver, rootHasEndGame, onPage }));
                 if (accepted.status === "WAITING") return Object.freeze({ refused: `ASK_WAITING_IN_LINE:${accepted.waiting_scope ?? "UNKNOWN"}` });
               } catch (error) {
                 return Object.freeze({ refused: codeOf(error) });
@@ -1354,6 +1382,9 @@ export async function runPracticeDebate(input: Readonly<{
             },
             settle: async (run) => {
               digRuns.push(run.runId);
+              const said = await new RunRepository(pool).readStoredAsk(run.runId).then((stored) => practiceDigMarkLine(stored?.askContract, onPage),
+                (error: unknown) => `its stored ask could not be read (${codeOf(error)})`);
+              progress(`dig ${String(digRuns.length)}: ${said}`);
               try { return (await runner.runner.executeWorkItem(run.workItemId)).kind; } catch (error) { return `THREW:${codeOf(error)}`; }
             },
             progress });

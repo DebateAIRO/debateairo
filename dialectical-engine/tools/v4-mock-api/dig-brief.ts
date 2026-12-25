@@ -6,10 +6,19 @@
  * the page's own 22 s wait, so the page gives up and offers the point's own words), TAKEN (409 PUBLIC_DIG_CARD_DIGGING, as a card
  * someone is digging answers). No AI, no charge.
  */
-import { DigBriefRequestSchema, DigBriefResponseSchema, openPointPathOf, type DigBrief, type DigBriefRequest, type DigBriefResponse } from "../../packages/contract/src/index.js";
+import { DigBriefRequestSchema, DigBriefResponseSchema, PUBLIC_OPEN_POINT_PLACE, openPointPathOf, type DigBrief, type DigBriefRequest, type DigBriefResponse } from "../../packages/contract/src/index.js";
 
 export const DIG_BRIEF_SCENES = ["AI", "PLAIN", "NONE", "SLOW", "TAKEN"] as const;
 export type DigBriefScene = (typeof DIG_BRIEF_SCENES)[number];
+
+/**
+ * A dig, or a brief, that names an open point by the name only the server makes for it ("op:…"): refused before anything else, as the API refuses
+ * it on every road (apps/api/src/dig-admission.ts `namesServerMadePlace`). Null: it names none.
+ */
+export function serverMadePlaceRefusal(asked: Readonly<{ places: readonly string[]; picks?: readonly Readonly<{ place: string }>[] | undefined }>): Readonly<{ status: 400; body: Readonly<{ error: string; message: string }> }> | null {
+  const named = [...asked.places, ...(asked.picks ?? []).map((pick) => pick.place)].some((place) => PUBLIC_OPEN_POINT_PLACE.test(place));
+  return named ? { status: 400, body: { error: "PUBLIC_DIG_NEEDS_A_PATH", message: "PUBLIC_DIG_NEEDS_A_PATH" } } : null;
+}
 
 /** How long the SLOW scene keeps the page waiting: past the page's own wait (lib/v4/digBrief.ts DIG_BRIEF_PAGE_WAIT_MS). */
 const MOCK_DIG_BRIEF_SLOW_MS = 25_000;
@@ -75,6 +84,8 @@ export function mockDigBriefAnswer(body: unknown, scene: DigBriefScene,
   answerHolds: (request: DigBriefRequest) => boolean = () => true): Readonly<{ status: number; body: unknown; delayMs: number }> {
   const asked = DigBriefRequestSchema.safeParse(body);
   if (!asked.success) return { status: 400, body: { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" }, delayMs: 0 };
+  const serverMade = serverMadePlaceRefusal({ places: [asked.data.place] });
+  if (serverMade !== null) return { ...serverMade, delayMs: 0 };
   if (scene === "TAKEN") return { status: 409, body: { error: "PUBLIC_DIG_CARD_DIGGING", message: "PUBLIC_DIG_CARD_DIGGING" }, delayMs: 0 };
   const under = openPointPathOf(asked.data.place);
   if (under !== null && !openPointUnder(asked.data, under)) return { status: 200, body: { source: "NONE" }, delayMs: 0 };

@@ -12,6 +12,8 @@ import { DIG_LEVEL_MAX, LINKED_PUBLIC_CARDS_MAX, PositionRefSchema } from "./web
  * here are the page's own: never a run id.
  */
 const MaterialTextSchema = z.string().min(1).max(40_000);
+/** Whether the copy can hold `text` as one of its texts. A dig on an open point whose words it cannot hold is refused before anything is charged. */
+export const fitsPublicMaterialText = (text: string): boolean => MaterialTextSchema.safeParse(text).success;
 export const PublicMaterialPointSchema = z.object({
   id: z.string().min(1).max(200),
   text: MaterialTextSchema,
@@ -97,6 +99,13 @@ export const PublicMaterialSchema = z.object({
     /** Only on a dig of several linked cards: the others, in their fixed order. The new path is written from all of them. */
     linked: z.array(z.object({ place: z.string().min(1).max(160), text: MaterialTextSchema }).strict()).min(1).max(LINKED_PUBLIC_CARDS_MAX - 1).optional()
   }).strict().optional(),
+  /**
+   * Only on the copy of a dig on an open point of the page's answer that belongs to a path: the point's words, read from the page, and its path,
+   * the one the dig is on. A point of no path is `card` above, and a dig on the path such a dig added finds the point by the name in the path's
+   * reference. Absent: no such point, or the page no longer showed it when the dig joined. A runner of a release before this member cannot read
+   * such a copy.
+   */
+  open_point: z.object({ text: MaterialTextSchema, path_id: PositionRefSchema }).strict().optional(),
   /** Only on the copy of a dig on a page whose first debate had an end game; a report's copy never has it. Absent: every byte as before. */
   end_game_base: PublicEndGameBaseSchema.optional()
 }).strict();

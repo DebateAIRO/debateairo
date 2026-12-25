@@ -50,16 +50,27 @@ export type PublicCardsRead = Readonly<{ taken: ReadonlyMap<string, PublicCardTa
 export type PublicCardsHold = Readonly<{ outcome: "HELD" }> | Readonly<{ outcome: "NOT_PUBLIC" }>
   | Readonly<{ outcome: "CARD_TAKEN"; cardRef: string; state: PublicCardTaken }>;
 
+/** How the reference of a path dug from an open point of no path begins (the contract's PUBLIC_ADDED_PATH_PREFIX and PUBLIC_OPEN_POINT_PLACE). */
+const POINT_REF_PREFIX = "added:op:";
+/** The one open point a dig is on, or null: its references are cards. An open point comes alone, and 0297 knows no such reference. */
+const pointOf = (positionRefs: readonly string[]): string | null =>
+  positionRefs.length === 1 && positionRefs[0]!.startsWith(POINT_REF_PREFIX) ? positionRefs[0]! : null;
+
 /**
- * 0297: every card of a public debate that is not free, and which rows of its page a dig of several wrote; null when the debate is not public now. On
- * debateai_runtime, as the public page's own readers, so on any login of the API.
+ * 0297 and 0303: every card and every open point of a public debate that is not free, and which rows of its page a dig of several cards wrote; null
+ * when the debate is not public now. On debateai_runtime, as the public page's own readers, so on any login of the API.
  */
 export async function readPublicCards(pool: Executor, publicationRef: string): Promise<PublicCardsRead | null> {
-  type Read = Readonly<{ cards: readonly Readonly<{ card: string; state: "DIGGING" | "ARRIVING" | "DUG" }>[]; joined: Readonly<Record<string, readonly string[]>> }>;
-  const read = (await pool.query<{ cards: Read | null }>("SELECT identity.read_public_cards($1) AS cards", [publicationRef])).rows[0]?.cards ?? null;
-  return read === null ? null : Object.freeze({
-    taken: new Map(read.cards.map((one) => [one.card, one.state === "DIGGING" ? "DIGGING" as const : "DUG" as const])),
-    arriving: new Set(read.cards.filter((one) => one.state === "ARRIVING").map((one) => one.card)), joined: new Map(Object.entries(read.joined)) });
+  type Taken = readonly Readonly<{ card: string; state: "DIGGING" | "ARRIVING" | "DUG" }>[];
+  type Read = Readonly<{ cards: Taken; joined: Readonly<Record<string, readonly string[]>> }>;
+  const row = (await pool.query<{ cards: Read | null; points?: Taken | null }>(
+    "SELECT identity.read_public_cards($1) AS cards, identity.read_public_points($1) AS points", [publicationRef])).rows[0];
+  const read = row?.cards ?? null;
+  if (read === null) return null;
+  const taken = [...read.cards, ...(row?.points ?? [])];
+  return Object.freeze({
+    taken: new Map(taken.map((one) => [one.card, one.state === "DIGGING" ? "DIGGING" as const : "DUG" as const])),
+    arriving: new Set(taken.filter((one) => one.state === "ARRIVING").map((one) => one.card)), joined: new Map(Object.entries(read.joined)) });
 }
 export type PublicReportOpened = Readonly<{
   outcome: "OPENED" | "WRITING" | "ONGOING" | "NOT_PUBLIC" | "NO_CARRIER"; reportId: string | null; reportVersion: number | null; carrierRunId: string | null;
@@ -106,7 +117,7 @@ export class PostgresPublicTreeRepository {
     return (await this.pool.query<{ state: PublicCardState | null }>("SELECT identity.read_public_point_state($1,$2) AS state", [publicationRef, positionRef])).rows[0]?.state ?? null;
   }
 
-  /** 0297: which cards under the debate's main question are not free (`readPublicCards`). */
+  /** 0297 and 0303: which cards under the debate's main question, and which open points, are not free (`readPublicCards`). */
   async readCards(publicationRef: string): Promise<PublicCardsRead | null> {
     return readPublicCards(this.pool, publicationRef);
   }
@@ -114,8 +125,17 @@ export class PostgresPublicTreeRepository {
   /**
    * 0297: takes every card a dig is about for the run Start makes next (`runId`, chosen here), or none: the first that is not free, with why.
    * Two Starts in the same instant: one has the cards and the other is told. Given back by `releaseCards`, or by the dig's own join.
+   * 0303: a dig on one open point of the answer holds that point in the same way.
    */
   async holdCards(input: Readonly<{ ownerRef: string; publicationRef: string; runId: string; positionRefs: readonly string[] }>): Promise<PublicCardsHold> {
+    const point = pointOf(input.positionRefs);
+    if (point !== null) {
+      const held = (await this.pool.query<{ outcome: PublicCardsHold["outcome"]; point_state: PublicCardTaken | null }>(
+        "SELECT outcome,point_state FROM identity.hold_public_point($1,$2,$3,$4)", [input.ownerRef, input.publicationRef, input.runId, point])).rows[0]!;
+      if (held.outcome !== "CARD_TAKEN") return Object.freeze({ outcome: held.outcome });
+      if (held.point_state === null) throw new Error("PUBLIC_CARD_TAKEN_UNNAMED");
+      return Object.freeze({ outcome: held.outcome, cardRef: point, state: held.point_state });
+    }
     const row = (await this.pool.query<{ outcome: PublicCardsHold["outcome"]; card_ref: string | null; card_state: PublicCardTaken | null }>(
       "SELECT outcome,card_ref,card_state FROM identity.hold_public_cards($1,$2,$3,$4::text[])",
       [input.ownerRef, input.publicationRef, input.runId, [...input.positionRefs]])).rows[0]!;
@@ -124,18 +144,21 @@ export class PostgresPublicTreeRepository {
     return Object.freeze({ outcome: row.outcome, cardRef: row.card_ref, state: row.card_state });
   }
 
-  /** 0297: `join` of a dig on one or several cards, all of them recorded with it, the first naming its path. CARD_TAKEN: no hold, and one is not free. */
+  /** 0297: `join` of a dig on one or several cards, all of them recorded with it, the first naming its path; 0303: of a dig on one open point. CARD_TAKEN: no hold, and one is not free. */
   async joinCards(input: Readonly<{ ownerRef: string; publicationRef: string; parentRunId: string; childRunId: string; positionRefs: readonly string[] }>):
     Promise<Readonly<{ outcome: PublicTreeJoinOutcome | "CARD_TAKEN"; digLevel: number | null }>> {
+    const point = pointOf(input.positionRefs);
     const row = (await this.pool.query<{ outcome: PublicTreeJoinOutcome | "CARD_TAKEN"; dig_level: number | null }>(
-      "SELECT outcome,dig_level FROM identity.join_public_cards($1,$2,$3,$4,$5::text[])",
-      [input.ownerRef, input.publicationRef, input.parentRunId, input.childRunId, [...input.positionRefs]])).rows[0]!;
+      point === null ? "SELECT outcome,dig_level FROM identity.join_public_cards($1,$2,$3,$4,$5::text[])" : "SELECT outcome,dig_level FROM identity.join_public_point($1,$2,$3,$4,$5)",
+      [input.ownerRef, input.publicationRef, input.parentRunId, input.childRunId, point ?? [...input.positionRefs]])).rows[0]!;
     return Object.freeze({ outcome: row.outcome, digLevel: row.dig_level });
   }
 
-  /** 0297: a Start that made no contribution gives its cards back. */
+  /** 0297 and 0303: a Start that made no contribution gives its cards, or its open point, back. */
   async releaseCards(ownerRef: string, runId: string): Promise<"RELEASED" | "NONE"> {
-    return (await this.pool.query<{ outcome: "RELEASED" | "NONE" }>("SELECT identity.release_public_cards($1,$2) AS outcome", [ownerRef, runId])).rows[0]!.outcome;
+    const row = (await this.pool.query<{ outcome: "RELEASED" | "NONE"; point?: "RELEASED" | "NONE" }>(
+      "SELECT identity.release_public_cards($1,$2) AS outcome, identity.release_public_point($1,$2) AS point", [ownerRef, runId])).rows[0]!;
+    return row.point === "RELEASED" ? row.point : row.outcome;
   }
 
   /**

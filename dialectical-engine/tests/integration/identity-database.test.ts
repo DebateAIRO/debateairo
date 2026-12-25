@@ -164,7 +164,10 @@ describe("S2 identity schema on real PostgreSQL", () => {
       // 0151: a report on a public debate and the queue's log; public_review_purged, below, is the receipt of what six months removed.
       // 0157: a person's close of a report, the mails to the reporter (and when they started), the words an automatic hide copied.
       "public_flag", "public_flag_answer", "public_flag_event", "public_flag_mail", "public_flag_mail_since", "public_flag_quote",
-      "public_material", "public_page_skip", "public_report", "public_report_charge",
+      "public_material", "public_page_skip",
+      // 0303: the open point a Start holds until its dig has joined.
+      "public_point_hold",
+      "public_report", "public_report_charge",
       // 0149: a report's publication-check record and the public reference of each update on the page.
       "public_report_check",
       // 0259: a public report whose story was served not checked, a code; it goes with its report.

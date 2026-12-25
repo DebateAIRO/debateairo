@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 // Test-only: loadMigrationPlan returns the real plan with its forward chain cut while `chain.shape` is set (the database
 // the release before this code's last step leaves), as migration-per-step.test.ts does. The mocked module instance is the one migrate()
@@ -327,4 +328,52 @@ describe("the newer code's view of a database a release behind", () => {
     // Read-only: nothing was applied.
     expect((await behind.pool.query("SELECT count(*)::int AS n FROM public.debateai_schema_migration WHERE name=$1", [HEAD_STEP])).rows[0].n).toBe(0);
   });
+});
+
+/**
+ * 0303 (an open point held as a card is) beside the two releases before it, each with its own chain: stage 1 with its repairs, whose last step is
+ * 0301, and the first part of stage 2, whose last step is 0302. Both know 0297, whose tables and functions 0303 stands beside: had it changed one
+ * of them, both would refuse here (AMENDMENT_BINDING_DRIFT, or POSTCONDITION_DRIFT).
+ */
+describe("the releases before 0303 start on the database after it, with an open point held and one joined", () => {
+  const HOLD = "0303_public_open_point_hold.sql";
+  const upTo = (last: string) => (steps: readonly unknown[]): readonly unknown[] => steps.slice(0, stepIndex(last) + 1);
+  beforeAll(async () => {
+    db = await startTestDatabase();
+    chain.shape = upTo(HOLD);
+    await migrate(db.pool);
+    const [owner, publication, run, dug] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const client = await db.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = 'replica'");
+      await client.query("INSERT INTO identity.public_point_hold (run_id,owner_ref,publication_ref,position_ref) VALUES ($1,$2,$3,$4)", [run, owner, publication, `added:op:${"a".repeat(32)}`]);
+      await client.query("INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref) VALUES ($1,$2,$3,$4,$4,$5)",
+        [dug, owner, publication, randomUUID(), `added:op:${"b".repeat(32)}`]);
+      await client.query("COMMIT");
+    } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  }, 300_000);
+  afterEach(() => { chain.shape = undefined; });
+  afterAll(async () => { chain.shape = undefined; await db?.stop(); });
+
+  it.each([["stage 1 with its repairs (8abc4fc320)", "0301_cleaned_versions.sql"], ["the first part of stage 2 (33cc8d2e17)", "0302_public_open_point_dig.sql"]])("%s starts, applies nothing and leaves both rows", async (_release, last) => {
+    const extraSteps = stepsAfter(last).slice(0, stepsAfter(last).indexOf(HOLD) + 1);
+    chain.shape = upTo(last);
+    expect(await migrate(db.pool)).toEqual({ appliedSteps: [], extraSteps });
+    expect(await verifyDatabaseAhead(db.pool)).toEqual({ mode: "AHEAD", knownSteps: stepIndex(last) + 1, extraSteps });
+    expect((await db.pool.query("SELECT (SELECT count(*)::int FROM identity.public_point_hold) AS held, (SELECT count(*)::int FROM identity.public_contribution) AS joined")).rows).toEqual([{ held: 1, joined: 1 }]);
+  }, 120_000);
+
+  it("a step that amended 0297 instead would keep both from starting", async () => {
+    await db.pool.query(`INSERT INTO public.debateai_schema_migration_step_amendment(source_name,amended_by,amendment,postcondition_evidence_digest,recorded_at)
+      VALUES('0297_linked_public_cards.sql',$1,'{}',$2,statement_timestamp())`, [HOLD, "0".repeat(64)]);
+    try {
+      for (const last of ["0301_cleaned_versions.sql", "0302_public_open_point_dig.sql"]) {
+        chain.shape = upTo(last);
+        await expect(migrate(db.pool), last).rejects.toThrow(`MIGRATION_FORWARD_CHAIN_AMENDMENT_BINDING_DRIFT ${HOLD}`);
+      }
+    } finally {
+      await db.pool.query("DELETE FROM public.debateai_schema_migration_step_amendment WHERE amended_by=$1", [HOLD]);
+    }
+  }, 120_000);
 });

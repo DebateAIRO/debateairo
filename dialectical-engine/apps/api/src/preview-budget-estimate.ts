@@ -81,6 +81,8 @@ import type { Pool, PoolClient } from "pg";
 import {
   admittedEngineOf, admittedLengthOf, admittedShapeOf, admittedShapeV2Of, expectedCallsByRoleFromBasis, mapLengthAllowanceTokens
 } from "./ask-model-picker.js";
+import { DIG_RUN_BUILT } from "./debate-shape-ask.js";
+import { ownExamplesAskContractMember } from "./start-paths-at-ask.js";
 
 /**
  * The next midnight in Europe/Bucharest after `now` (DST-aware): the instant the gate's day, and so
@@ -353,6 +355,8 @@ export type PreviewVersionTerms = Readonly<{
   storyRounds: number;
   callOutputTokens: PreviewCallOutputTokens;
   maxCooldownHoldsPerRun: number;
+  /** Whether the version writes end games (`policyWritesEndGame`), so whether a dig that runs on it may be marked for one; absent: not known, counted. */
+  writesEndGames?: boolean;
 }>;
 
 /**
@@ -411,6 +415,8 @@ export type PreviewBudgetGateSettings = Readonly<{
   structureRepairModel?: string | null;
   /** register runDeathPolicy.max_cooldown_holds_per_run: a debate is picked up at most 1 + this many times by cooldown. */
   maxCooldownHoldsPerRun: number;
+  /** Whether these settings write end games (`PreviewVersionTerms`); the admission cache says it. */
+  writesEndGames?: boolean;
   /** Earlier preview debates that have not finished (see PREVIEW_UNFINISHED_RUNS_SQL). */
   readUnfinishedRuns: () => Promise<readonly PreviewUnfinishedRun[]>;
   /**
@@ -1294,6 +1300,7 @@ export type PreviewEstimateSettings = Readonly<{
   maxCooldownHoldsPerRun: number;
   askProbeModelIds?: readonly string[];
   structureRepairModel?: string | null;
+  writesEndGames?: boolean;
 }>;
 
 /**
@@ -1346,6 +1353,7 @@ function previewSeatModels(basis: Readonly<Record<string, unknown>>, panelModels
  * register's role models are not on any gate's model list. Task 40: a path debate's final seats are, whenever its
  * calls go to them (`previewFinalSeatsHeld`). A one-company debate: neither the register's roles nor the fixed final seats,
  * so it needs only its own panel's gates (and the structure-repair model's, as every debate whose receipt allows repairs).
+ * `digReadsOwnExamples` (Task 28e): a dig that works for its debate's answer, which its receipt cannot say (`withPreviewWebNeeds`).
  */
 export function estimatePreviewGateNeeds(input: PreviewEstimateSettings & Readonly<{
   basis: Readonly<Record<string, unknown>>;
@@ -1353,6 +1361,7 @@ export function estimatePreviewGateNeeds(input: PreviewEstimateSettings & Readon
   pricer?: PreviewCallPricer;
   debateCallCount?: PreviewDebateCallCount;
   rotated?: boolean;
+  digReadsOwnExamples?: true;
 }>): readonly PreviewGateNeed[] {
   if (input.panel.length === 0) throw new TypeError("PREVIEW_PANEL_EMPTY");
   const reviewedRow = (model: string): PreviewModelRow => {
@@ -1370,7 +1379,7 @@ export function estimatePreviewGateNeeds(input: PreviewEstimateSettings & Readon
     ?? previewEstimatePricer({ measured: [], callOutputTokens: previewOutputTokensForBasis(input.callOutputTokens, input.basis),
       finalWriters: previewFinalWriterPricingOf(input.basis) });
   return withPreviewWebNeeds(gateNeeds(byGate, previewCallShares({ ...input, dearestFor: dearestByPricer(pricer, reviewedRow) }), reviewedRow, pricer),
-    input.basis, input.panel.map((member) => reviewedRow(member.model_id)));
+    input.basis, input.panel.map((member) => reviewedRow(member.model_id)), input.digReadsOwnExamples === true);
 }
 
 /**
@@ -1379,6 +1388,7 @@ export function estimatePreviewGateNeeds(input: PreviewEstimateSettings & Readon
  * remaining figure also reflects; that is the careful side). Only writing its story: the story's
  * calls. A model off the reviewed rows (an older run, from before any other provider's gate
  * existed) is priced at the DeepInfra row whose average debate call is dearest, on the DeepInfra gate.
+ * A dig is held with the reading of its paths' own examples (`previewDigMayReadOwnExamples`), unless its settings version writes no end game.
  */
 export function estimateUnfinishedRunHolds(run: PreviewUnfinishedRun, settings: PreviewEstimateSettings,
   pricer: PreviewCallPricer = previewEstimatePricer({ measured: [], callOutputTokens: previewOutputTokensForBasis(settings.callOutputTokens, run.basis),
@@ -1399,7 +1409,19 @@ export function estimateUnfinishedRunHolds(run: PreviewUnfinishedRun, settings: 
     dearestFor: dearestByPricer(pricer, rowOf), ...(rotated ? { rotated: true } : {}) });
   const needs = gateNeeds(byGate, calls, rowOf, pricer);
   // W2-2: a debate still writing its story has done its web part.
-  return run.phase === "STORY" ? needs : withPreviewWebNeeds(needs, run.basis, run.panel.map((member) => rowOf(member.model_id)));
+  return run.phase === "STORY" ? needs : withPreviewWebNeeds(needs, run.basis, run.panel.map((member) => rowOf(member.model_id)),
+    settings.writesEndGames !== false && previewDigMayReadOwnExamples(run.basis));
+}
+
+/**
+ * The end game, stage 2, Task 28e: whether this receipt may be a dig's whose paths read their own examples. The dig's mark (`dig_end_game`)
+ * stands in its sealed ask, which no pot reads, so every dig the receipt can tell is counted, the careful side: a dig of picks, and one that
+ * builds a single path of its own (`DIG_RUN_BUILT`). So a dig into a debate without such an answer is counted a little too high, and so would
+ * a first debate be on a site whose own width is 1. Only for a run whose ask was already looked at: a new dig's caller knows.
+ */
+export function previewDigMayReadOwnExamples(basis: Readonly<Record<string, unknown>>): boolean {
+  const shape = previewShapeV2Of(basis)?.shape;
+  return shape !== undefined && (shape.pathsSource === "DIG_PICKS" || (shape.pathsSource === "RUN_BUILT" && shape.paths === DIG_RUN_BUILT.paths));
 }
 
 /**
@@ -1459,10 +1481,11 @@ function previewWebCallNanoUsd(row: PreviewModelRow, tokens: Readonly<{ inputTok
  * searches are NOT here: they go through the Perplexity gate, and a search it refuses costs nothing while the debate
  * goes on without it (`previewWebSearchNeed` gives their figure for that gate). The pack's reading inside the arguing
  * is priced on every gate the panel uses, at that gate's dearest panel row (over-counted, never under).
+ * Task 28e: so is the reading of the paths' own examples (`sites.ownExamples`), which needs `arguingCalls` as `webCallTokens` reads it.
  */
-export function previewWebGateShares(sites: WebSites, panelRows: readonly PreviewModelRow[], oneCompany = false):
+export function previewWebGateShares(sites: WebSites, panelRows: readonly PreviewModelRow[], oneCompany = false, arguingCalls?: number):
   ReadonlyMap<PreviewGateKey, Readonly<{ calls: number; nanoUsd: bigint }>> {
-  const tokens = webCallTokens(sites);
+  const tokens = webCallTokens(sites, arguingCalls);
   const shares = new Map<PreviewGateKey, { calls: number; nanoUsd: bigint }>();
   const add = (row: PreviewModelRow, calls: number, nanoUsdEach: bigint, countsAsCalls = true): void => {
     const gate = previewGateKeyOf(row.model) ?? "deepinfra";
@@ -1500,7 +1523,10 @@ export function previewWebGateShares(sites: WebSites, panelRows: readonly Previe
 
 type WebShareAdd = (row: PreviewModelRow, calls: number, nanoUsdEach: bigint, countsAsCalls?: boolean) => void;
 
-/** The pack's reading inside the arguing, on every gate the panel uses, at that gate's dearest panel row: money only, no extra calls. */
+/**
+ * The pack's reading inside the arguing, and that of the paths' own examples where they are read, on every gate the panel uses, at that
+ * gate's dearest panel row: money only, no extra calls.
+ */
 function addPack(tokens: ReturnType<typeof webCallTokens>, panelRows: readonly PreviewModelRow[], add: WebShareAdd): void {
   const packGates = new Map<PreviewGateKey, PreviewModelRow>();
   for (const row of panelRows) {
@@ -1508,7 +1534,9 @@ function addPack(tokens: ReturnType<typeof webCallTokens>, panelRows: readonly P
     const held = packGates.get(gate);
     if (held === undefined || row.inputNanoUsdPerToken > held.inputNanoUsdPerToken) packGates.set(gate, row);
   }
-  for (const row of packGates.values()) add(row, tokens.pack.calls, BigInt(tokens.pack.inputTokens) * row.inputNanoUsdPerToken, false);
+  for (const row of packGates.values()) for (const read of tokens.ownExamples === undefined ? [tokens.pack] : [tokens.pack, tokens.ownExamples]) {
+    add(row, read.calls, BigInt(read.inputTokens) * row.inputNanoUsdPerToken, false);
+  }
 }
 
 function withMarginEach(shares: ReadonlyMap<PreviewGateKey, Readonly<{ calls: number; nanoUsd: bigint }>>):
@@ -1553,12 +1581,16 @@ export function previewWebSearchNeed(sites: WebSites): Readonly<{ searches: numb
  * W2-2: the gate needs with the web part added (a run without a `web` member: unchanged). A gate the debate did not
  * otherwise use gets its own need; the web models are NOT added to any gate's required models, because a web call a
  * gate cannot serve fails the web step only, never the debate.
+ * The end game, stage 2, Task 28e: a debate whose person is charged for the reading of its paths' own examples is counted with it, by the
+ * rule that writes the run's mark (`ownExamplesAskContractMember`: a first debate's receipt says it, a dig's caller does, `digReadsOwnExamples`),
+ * over the receipt's own arguing calls, the count that `pathDebateArguingCalls` gives the charge before a receipt exists.
  */
 function withPreviewWebNeeds(needs: readonly PreviewGateNeed[], basis: Readonly<Record<string, unknown>>,
-  panelRows: readonly PreviewModelRow[]): readonly PreviewGateNeed[] {
+  panelRows: readonly PreviewModelRow[], digReadsOwnExamples = false): readonly PreviewGateNeed[] {
   const sites = previewWebSitesOf(basis);
   if (sites === null) return needs;
-  const shares = previewWebGateShares(sites, panelRows, previewOneCompanyOf(basis));
+  const arguingCalls = ownExamplesAskContractMember(basis, digReadsOwnExamples).own_examples === true ? previewShapeV2Of(basis)?.counts.nodes : undefined;
+  const shares = previewWebGateShares(arguingCalls === undefined ? sites : { ...sites, ownExamples: true }, panelRows, previewOneCompanyOf(basis), arguingCalls);
   const merged = needs.map((need) => {
     const share = shares.get(need.gate);
     return share === undefined ? need : Object.freeze({ ...need, expectedCalls: need.expectedCalls + share.calls,
@@ -1681,7 +1713,8 @@ function versionTermsFallback(gate: PreviewBudgetGateSettings, version: number):
     VERSION_TERMS_FALLBACK_SAID.add(version);
     console.error(JSON.stringify({ event: "api.preview_estimate.version_terms_fallback", version }));
   }
-  return previewVersionTermsOf(gate);
+  // Whether that version writes end games is not known, so a dig that runs on it is held with its examples, whatever the API's own version writes.
+  return Object.freeze({ ...previewVersionTermsOf(gate), writesEndGames: true });
 }
 
 /**
@@ -1691,7 +1724,8 @@ function versionTermsFallback(gate: PreviewBudgetGateSettings, version: number):
  */
 export function previewVersionTermsOf(gate: PreviewBudgetGateSettings): PreviewVersionTerms {
   return Object.freeze({ roleModels: gate.roleModels, roleProviderRefs: gate.roleProviderRefs, storyRounds: gate.storyRounds,
-    callOutputTokens: gate.callOutputTokens, maxCooldownHoldsPerRun: gate.maxCooldownHoldsPerRun });
+    callOutputTokens: gate.callOutputTokens, maxCooldownHoldsPerRun: gate.maxCooldownHoldsPerRun,
+    ...(gate.writesEndGames === undefined ? {} : { writesEndGames: gate.writesEndGames }) });
 }
 
 function logRefusal(kind: "unavailable" | "shortfall", reason: string): void {
@@ -1913,7 +1947,9 @@ export function previewLateGrantFits(lateHolds: number): boolean {
 /** A new debate as the admission check reads it: its receipt, its panel, its story size, and whether it has a rotation pick. */
 export type PreviewAskReceipt = Readonly<{ basis: Readonly<Record<string, unknown>>; panel: readonly PreviewPanelMember[]; storyTier?: PreviewStoryTier;
   /** The debate has a rotation pick (its roles are panel members). */
-  rotated?: boolean }>;
+  rotated?: boolean;
+  /** Task 28e: a dig that works for its debate's answer, so its paths read their own examples and its person is charged for it. */
+  digReadsOwnExamples?: true }>;
 
 /**
  * What the admission check compares with each gate's figures, priced as it prices them: what the new debate needs of each gate, and
@@ -1925,7 +1961,7 @@ export async function previewAdmissionFigures(gate: PreviewBudgetGateSettings, i
   const pricing = await previewPricingOf(gate);
   const needs = estimatePreviewGateNeeds({ basis: input.basis, panel: input.panel, ...gate,
     pricer: pricing.pricerFor(input.storyTier, input.basis, gate.callOutputTokens), debateCallCount: pricing.debateCallCount,
-    ...(input.rotated === true ? { rotated: true } : {}) });
+    ...(input.rotated === true ? { rotated: true } : {}), ...(input.digReadsOwnExamples === true ? { digReadsOwnExamples: true } : {}) });
   return Object.freeze({ needs, held: (await previewHeldOf(gate, pricing)).held });
 }
 

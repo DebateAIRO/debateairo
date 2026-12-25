@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PostgresAskApplication, buildApi, type ApiOptions, type Dispatcher, type RunCreationSettings } from "@debateai/api";
 import {
-  AnswerSchema, EndGameSchema, NotebookSchema, PLAN_TIER_ROSTERS, RunProjectionSchema, endGamePlainTexts, type Answer, type EndGame, type PathId, type PurposeLines, type RunProjection,
+  AnswerSchema, EndGameSchema, NotebookSchema, PLAN_TIER_ROSTERS, PublicDebateSchema, RunProjectionSchema, endGamePlainTexts, type Answer, type EndGame, type PathId, type PurposeLines, type RunProjection,
   type Session
 } from "@debateai/contract";
 import {
@@ -27,6 +27,8 @@ import {
 } from "@debateai/register";
 import { ServeRepository } from "@debateai/serve";
 import { accountMemoryStoreFrom } from "../../apps/api/src/account-memory.js";
+import { publicEndGameOf } from "../../apps/api/src/public-tree.js";
+import { digOnPageOfAskContract } from "../../apps/runner/src/result-debate.js";
 import { OwnerViewAdapter } from "../../apps/api/src/data-export/owner-view-adapter.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { SETTLED_ITEMS_FIXTURE, SETTLES_MEMBERS, outcomeFixture, settlingOutcomeFixture } from "../support/branchesFixture.js";
@@ -381,10 +383,20 @@ describe("a dig started on the site from an open point of the answer", () => {
   const withOpen = (title: string): EndGame => EndGameSchema.parse({ ...endGameOf(title), open: [
     { text: POINT, mark: "STILL_OPEN", would_change: null, dig: { ref: "N1", path_id: "b1" } }] });
 
-  async function site() {
+  /** The request's own login reads a stored text only where the reply it came from is stored too (0130's rls_account), as every run stores it. */
+  const storedReply = async (root: string): Promise<void> => {
+    const artifactId = randomUUID();
+    await new LedgerRepository(database.pool).appendRawArtifact({ artifactId, attemptId: randomUUID(), runId: root, providerRef: "provider:house-a", provider: "test-layer",
+      model: "model:house-a", maker: "house-a", modelVersion: "model:house-a", rawText: "{}", metadata: {}, parseStatus: "PARSED", inputHash: "a".repeat(64),
+      contractHash: "b".repeat(64), contentHash: "c".repeat(64) });
+    await seeded([["UPDATE serve.composed_text SET raw_artifact_ref = $1 WHERE composed_text_id = (SELECT composed_text_id FROM serve.answer WHERE run_id = $2)", [artifactId, root]]]);
+  };
+
+  /** `publicTree`: the debate's public page, as the site is given it, and that debate (`root`); without one no debate of this site is public. */
+  async function site(publicTree?: NonNullable<ApiOptions["publicTree"]> & Readonly<{ root: string }>) {
     const pools = logins!.apiPools();
     const request = pools.runtime;
-    for (const pool of [request, pools.contentProvision]) configureContentEncryption(pool, contentCipherFor(database.pool)!);
+    for (const pool of [request, pools.contentProvision]) if (contentCipherFor(pool) === undefined) configureContentEncryption(pool, contentCipherFor(database.pool)!);
     const settings: RunCreationSettings = {
       strangerSampleRate: 0, registerVersion: 1, releaseKey: TEST_RELEASE_KEY, batteryVersion: "s2t31a:ask", settlementWatchHandle: "s2t31a:ask",
       resolveDiscoveredPanel: async () => PLAN_TIER_ROSTERS.free.map((model_id, at) => ({ provider_ref: `provider:s2t31a:${String(at)}`, maker: `Maker ${String(at)}`, model_id,
@@ -399,7 +411,7 @@ describe("a dig started on the site from an open point of the answer", () => {
       lengthGuidancePolicy: lengthGuidancePolicyStartValues(), engineVersionPolicy: engineVersionPolicyStartValues(),
       startPaths: new PostgresStartPathsStore(request), purposeLines: postgresPurposeLines(request)
     };
-    const base = testHttpIdentity("s2t31a");
+    const base = testHttpIdentity(publicTree === undefined ? "s2t31a" : "s2t31d");
     const identity = { ...base, authenticated: { ...base.authenticated, userId: owner.userId, ownerRef: owner.ownerRef,
       session: { ...base.authenticated.session, asker_id: `owner:${owner.ownerRef}` } } };
     // The database knows the person by this session's own row.
@@ -410,25 +422,20 @@ describe("a dig started on the site from an open point of the answer", () => {
       sessions: { ...testSessionApplication([identity]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN,
       questionCheck: { check: async () => ({ outcome: "PASS" as const }) } as never, purposeLines: postgresPurposeLines(request),
       digModel: new PostgresDigModelRepository(request), digPicks: new PostgresDigPicksRepository(request), investigations: new PostgresInvestigationRepository(request),
-      accountMemory: accountMemoryStoreFrom((text, values) => request.query(text, values))
+      accountMemory: accountMemoryStoreFrom((text, values) => request.query(text, values)), ...(publicTree === undefined ? {} : { publicTree, publicFlags: { repository: { readTarget: async () => publicTree.root } } as never })
     } as ApiOptions);
     const headers = testSessionHeaders(identity, true);
     return { http,
-      digFrom: (parent: string, place: string) => http.inject({ method: "POST", url: "/v1/asks", headers, payload: { question_line: "Is 450 g of flour lighter?", risk_tier: "casual",
+      digFrom: (parent: string, place: string, more: Readonly<{ only_you?: true }> = {}) => http.inject({ method: "POST", url: "/v1/asks", headers, payload: { question_line: "Is 450 g of flour lighter?", risk_tier: "casual",
         tier_source: "ASKER", tier_provenance_ref: "asker-declaration:s2t31a", composition_budget_tier: "low", plan_tier: "free",
         depth_params: { depth: 1, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" }, decision_scope: "test-layer scope", as_of: "2026-12-24T00:00:00.000Z",
-        steering_presets: [], steering_annotations: [], parent: { parent_run_id: parent, places: [place], mode: "quick" } } }),
+        steering_presets: [], steering_annotations: [], parent: { parent_run_id: parent, places: [place], mode: "quick", ...more } } }),
       placesOf: async (run: string) => (await http.inject({ method: "GET", url: `/v1/runs/${run}/dig-links`, headers })).json<{ parent: { places: string[] } }>().parent.places };
   }
 
   it("its stored ask names the version and the notebook's entry, never the words; its link keeps the path beside the place, also under a newer answer", async () => {
     const root = await settled({ endGame: withOpen("Panettone at home"), lines: linesOf(false) });
-    // The request's own login reads a stored text only where the reply it came from is stored too (0130's rls_account), as every run stores it.
-    const artifactId = randomUUID();
-    await new LedgerRepository(database.pool).appendRawArtifact({ artifactId, attemptId: randomUUID(), runId: root, providerRef: "provider:house-a", provider: "test-layer",
-      model: "model:house-a", maker: "house-a", modelVersion: "model:house-a", rawText: "{}", metadata: {}, parseStatus: "PARSED", inputHash: "a".repeat(64),
-      contractHash: "b".repeat(64), contentHash: "c".repeat(64) });
-    await seeded([["UPDATE serve.composed_text SET raw_artifact_ref = $1 WHERE composed_text_id = (SELECT composed_text_id FROM serve.answer WHERE run_id = $2)", [artifactId, root]]]);
+    await storedReply(root);
     const { http, digFrom, placesOf } = await site();
     try {
       const sent = await digFrom(root, "eg:first:0");
@@ -447,6 +454,37 @@ describe("a dig started on the site from an open point of the answer", () => {
       const again = await digFrom(root, `eg:${update}:0`);
       expect(again.statusCode, again.body).toBe(202);
       expect(await storedAsk(again.json<{ run_ref: string }>().run_ref)).toMatchObject({ dig_end_game: { version: update, ref: "N1" }, dig_on_page: false });
+    } finally {
+      await http.close();
+    }
+  }, 120_000);
+
+  // Its public page is a stand-in here (public-tree-flow.test.ts digs on a real one); the ask is made, charged and stored by the product's own code.
+  it("the same debate on a public page: the stored ask of each dig that goes on the page says so, and the runner reads it so; one the page does not show stays the person's (Task 31d)", async () => {
+    const game = withOpen("Panettone at home");
+    const root = await settled({ endGame: { ...game, open: [...game.open, { text: "Only the person's own map says this.", mark: "STILL_OPEN", would_change: null, dig: { ref: "N1", path_id: "b1" } }] }, lines: linesOf(false) });
+    await storedReply(root);
+    const publicRef = randomUUID();
+    const page = PublicDebateSchema.parse({ public_ref: publicRef, author_pseudonym: "Clear Forest", published_at: "2026-12-24T00:00:00.000Z", question: "How do I bake it?", language: "en",
+      answer: { terminal: "COMPONENTS_ONLY", verdict: null, verdict_available: false, confidence_band: null, summary_segments: [{ text: "Bake it." }], badges: [], residual_objections: [],
+        reversal_point: "none", as_of: "2026-12-24T00:00:00.000Z", nodes: [], edges: [], tree_included: false },
+      story_short: { headline: "Headline.", summary: "Summary.", confidence: "Fairly sure.", reviewer_note: null, change: { text: "A dearer flour.", node_refs: [] },
+        paths: [{ position_ref: "b1", fate: "HELD_UP", line: "The dough holds.", node_refs: [] }] },
+      end_game: publicEndGameOf(game) });
+    const nothing = async () => ({ outcome: "NOT_PUBLIC" as const, digLevel: null });
+    const { http, digFrom } = await site({ root, pool: api, ownPage: { holdsPrivateDig: async () => false }, readPublicDebate: async () => page, readPublicPageForDig: async () => null,
+      contributions: { readOwn: async () => [], recordPicks: async () => "RECORDED" },
+      tree: { readTreeOfRun: async (run: string) => (run === root ? { publication_ref: publicRef, dig_update_id: null } : null), readDigParent: async () => ({ root_run_id: root, parent_run_id: root, level: 1, writing: false }),
+        readCards: async () => ({ taken: new Map(), arriving: new Set(), joined: new Map() }), holdCards: async () => ({ outcome: "HELD" }), releaseCards: async () => "RELEASED", join: nothing, joinCards: nothing }
+    } as unknown as NonNullable<Parameters<typeof site>[0]>);
+    try {
+      for (const [place, onPage] of [["path:b1", true], ["w", true], ["eg:first:0", true], ["eg:first:1", false]] as const) {
+        const sent = await digFrom(root, place, onPage ? {} : { only_you: true });
+        expect(sent.statusCode, `${place} ${sent.body}`).toBe(202);
+        const { askContract } = (await new RunRepository(runner).readStoredAsk(sent.json<{ run_ref: string }>().run_ref))!;
+        expect(askContract, place).toMatchObject({ dig_run: true, dig_end_game: onPage ? { version: null, ref: null } : { version: "first", ref: "N1" }, dig_on_page: onPage });
+        expect(digOnPageOfAskContract(askContract), place).toBe(onPage);
+      }
     } finally {
       await http.close();
     }

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readRunReceiptOneCompany } from "./web-researched.js";
 import { versionsCheckedElsewhere } from "./one-company-tree.js";
 import {
-  DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, PUBLIC_OPEN_POINT_PLACE, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
+  DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, fitsPublicMaterialText, PUBLIC_OPEN_POINT_PLACE, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
   PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type DigPick, type PublicContribution, type PublicDebate, type PublicBranches, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
   LINKED_PUBLIC_CARDS_MAX, LINKED_PUBLIC_CARDS_OFFERED, OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigRefusalCause, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
   DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, openPointPathOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
@@ -671,15 +671,25 @@ export function ownerPublicChangesOf(debate: PublicDebate, stands?: Readonly<{ s
 }
 
 /**
+ * The debate as the owner's read holds it for a page that does not say it knows open points as places (contract web.ts `READS_OPEN_POINTS_QUERY`):
+ * without the paths dug from them, nor anything that names one. The very same debate when there is none.
+ */
+export function pageWithoutOpenPoints(debate: PublicDebate): PublicDebate {
+  const { contributions = [], dug_cards: _dug, open_now: _open, ...page } = debate;
+  const others = contributions.filter((one) => !PUBLIC_OPEN_POINT_PLACE.test(publicAddedPathPlaceOf(one.position_ref) ?? ""));
+  return others.length === contributions.length ? debate : { ...page, contributions: others, ...publicDigResultsOf(debate, others) };
+}
+
+/**
  * The cards a page says are being dug (`held_cards`): every card that is not free and whose path the page as read here does not show, by its
  * place. The page is read first, so a card whose path landed on it before the states were read is not said to be both. Undefined: the states
- * could not be read, and nothing is claimed.
+ * could not be read, and nothing is claimed. `readsPoints`: the page knows open points of the answer as such places; to any other none is named.
  */
-export function heldCardsOf(debate: Pick<PublicDebate, "contributions">, cards: PublicCardsRead | null): string[] | undefined {
+export function heldCardsOf(debate: Pick<PublicDebate, "contributions">, cards: PublicCardsRead | null, readsPoints = false): string[] | undefined {
   if (cards === null) return undefined;
   const shown = new Set((debate.contributions ?? []).flatMap(cardPlacesOf));
   return [...cards.taken.keys()].filter((ref) => cards.taken.get(ref) === "DIGGING" || cards.arriving.has(ref))
-    .flatMap((ref) => publicAddedPathPlaceOf(ref) ?? []).filter((place) => !shown.has(place)).sort(byCardOrder).slice(0, DIG_RESULT_LIMITS.openNowMax);
+    .flatMap((ref) => publicAddedPathPlaceOf(ref) ?? []).filter((place) => !shown.has(place) && (readsPoints || !PUBLIC_OPEN_POINT_PLACE.test(place))).sort(byCardOrder).slice(0, DIG_RESULT_LIMITS.openNowMax);
 }
 
 /** A page's or an owner's read without the cards' members (contract web.ts `READS_CARDS_QUERY`), for a page that does not say it reads them. */
@@ -742,6 +752,8 @@ function digPathExtracts(sources: readonly PublicDigSource[], points: number, po
 export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ writtenAt?: (updateRef: string) => string | null; now: Date;
   /** Only for the copy of a dig on a card under the main question: the card's place and its text, as admission read them (`admitPublicDig`). */
   card?: PublicCard;
+  /** Only for the copy of a dig on an open point of the page's answer that belongs to a path. */
+  openPoint?: PublicMaterial["open_point"];
   /** Only for a dig's copy, on a page whose first debate had an end game (`PublicPageForDig`). */
   endGameBase?: PublicEndGameBase | null }>): PublicMaterial {
   const paths: PublicMaterialPath[] = firstPaths(debate).map((path) => ({ ...path }));
@@ -794,6 +806,7 @@ export function publicMaterialOf(debate: PublicDebate, input: Readonly<{ written
     ...(debate.reading_level === undefined ? {} : { reading_level: debate.reading_level }),
     ...(input.card === undefined ? {} : { card: { place: input.card.place, text: input.card.text,
       ...(input.card.linked === undefined ? {} : { linked: input.card.linked }) } }),
+    ...(input.openPoint === undefined ? {} : { open_point: input.openPoint }),
     ...(input.endGameBase === undefined || input.endGameBase === null ? {} : { end_game_base: input.endGameBase }) });
 }
 
@@ -805,11 +818,12 @@ export const DIG_MATERIAL_ENVELOPE_MAX_BYTES = 4_194_304 - 1_024;
  * make a long page's copy larger than its table takes: it is then sealed once more with the page's plain texts in their place
  * (`plainEndGameBaseOf`). Nothing is cut. `material` is the one that was sealed. Null: it could not be sealed.
  */
-export async function sealedDigMaterial(input: Readonly<{ page: PublicPageForDig; now: Date; card?: PublicCard;
+export async function sealedDigMaterial(input: Readonly<{ page: PublicPageForDig; now: Date; card?: PublicCard; openPoint?: PublicMaterial["open_point"];
   seal: (material: PublicMaterial) => Promise<WebSealed | null>; log?: (line: string) => void }>): Promise<Readonly<{ sealed: WebSealed; material: PublicMaterial }> | null> {
   const { debate, endGameBase } = input.page;
   const sealedWith = async (base: PublicEndGameBase | null) => {
-    const material = publicMaterialOf(debate, { now: input.now, ...(input.card === undefined ? {} : { card: input.card }), endGameBase: base });
+    const material = publicMaterialOf(debate, { now: input.now, ...(input.card === undefined ? {} : { card: input.card }),
+      ...(input.openPoint === undefined ? {} : { openPoint: input.openPoint }), endGameBase: base });
     const sealed = await input.seal(material);
     return sealed === null ? null : Object.freeze({ sealed, material });
   };
@@ -868,7 +882,9 @@ export type PublicDigAdmission =
     /** V4 start step, Task 75d: the level the page was asked at, as its public read says; absent on a page published without one. */
     readingLevel?: ReadingLevel;
     /** A dig on a card under the main question: the card it adds a path from (`positionRef` names it), its text sealed into the dig's copy. */
-    card?: PublicCard }>
+    card?: PublicCard;
+    /** A dig on an open point of the page's answer that belongs to a path (`positionRef`): the point, sealed into the dig's copy. */
+    openPoint?: NonNullable<PublicMaterial["open_point"]> }>
   /** `cause`: which of the three it is, when the server is sure; absent, nothing is claimed (a page that could not be read just now). */
   | Readonly<{ kind: "NOT_FOUND"; cause?: Extract<PublicDigRefusalCause, "PUBLIC_DIG_UNDER_REVIEW" | "PUBLIC_DIG_NOT_PUBLIC" | "PUBLIC_DIG_PARENT_GONE"> }>
   | Readonly<{ kind: "TOO_DEEP" }>
@@ -877,7 +893,7 @@ export type PublicDigAdmission =
   /** One card adds one path: someone is digging it now (DIGGING), or its path is on the page, or about to be (DUG). `place`: which, of several. */
   | Readonly<{ kind: "CARD_TAKEN"; state: PublicCardTaken; place?: string }>
   | Readonly<{ kind: "MALFORMED"; reason: "FREE_PICKS_OVER" | "PICKS_NOT_ON_ONE_PATH"
-    /** The open point of the owner's answer it names is not one the page shows on a path of its own (or not any more). */
+    /** The open point of the owner's answer it names is not one the page shows, or shows on a path it no longer shows; or it is longer than a copy holds. */
     | "OPEN_POINT_GONE" }>;
 
 /**
@@ -891,12 +907,18 @@ function wouldChangeTextOf(debate: PublicDebate): string {
 }
 
 /**
- * The open point of the page's own answer whose place that is (`publicOpenPointPlaceOf`): one still open, not checked, or found and left out.
+ * The open point of the page's own answer with those very words, or whose place that is (`publicOpenPointPlaceOf`), in the page's words: one still open, not checked, or found and left out.
  * One the debate settled and the answer leaves out is no question to dig. Null: the page shows no such point, or it has no end game, or staff
  * corrected its answer, which then holds no single point.
  */
-function publicOpenPointAt(debate: PublicDebate, place: string): string | null {
-  return [...openTextsOf(debate.end_game)].find((text) => publicOpenPointPlaceOf(text) === place) ?? null;
+export function publicOpenPointOf(debate: Pick<PublicDebate, "end_game">, asked: Readonly<{ text: string }> | Readonly<{ place: string }>): string | null {
+  return [...openTextsOf(debate.end_game)].find((text) => ("text" in asked ? text === asked.text : publicOpenPointPlaceOf(text) === asked.place)) ?? null;
+}
+
+/** An open point on a path as the page shows it now, for a dig's copy; undefined: none was dug, or the page shows the point or its path no longer. */
+export function openPointOnPage(debate: PublicDebate, point: PublicMaterial["open_point"]): PublicMaterial["open_point"] {
+  return point !== undefined && publicOpenPointOf(debate, { text: point.text }) !== null
+    && (publicPathIndexOf(debate, null) ?? []).some((path) => path.pathId === point.path_id) ? point : undefined;
 }
 
 /**
@@ -908,7 +930,7 @@ function publicOpenPointAt(debate: PublicDebate, place: string): string | null {
 export async function cardTextOf(debate: PublicDebate, place: string, leftOutText: ((place: string) => Promise<string | null>) | undefined): Promise<string> {
   if (place === "w") return wouldChangeTextOf(debate);
   if (place.startsWith("o:")) return debate.answer.residual_objections[Number(place.slice("o:".length))]?.trim() ?? "";
-  if (PUBLIC_OPEN_POINT_PLACE.test(place)) return publicOpenPointAt(debate, place)?.trim() ?? "";
+  if (PUBLIC_OPEN_POINT_PLACE.test(place)) return publicOpenPointOf(debate, { place })?.trim() ?? "";
   return (await leftOutText?.(place).catch(() => null))?.trim() ?? "";
 }
 
@@ -941,7 +963,8 @@ export async function notFoundCause(parent: Pick<PublicDigParent, "public_ref" |
  * anyone else. `linkedCards`: whether several cards may be linked; absent, the site's one switch (LINKED_PUBLIC_CARDS_OFFERED).
  * An open point of the owner's own answer ("eg:<version>:<index>", Ruling 103) comes alone, from their own map alone: `readOwnOpenPoint` reads
  * it, the page must show a point of those very words, and it lands on its path, which the page must show too. Its place stays as it was sent.
- * One of no path is refused as gone here.
+ * One of no path is dug as a card is, one dig at a time, and adds a path named after its words (`publicOpenPointPlaceOf`, made here and taken
+ * from nobody); once that path is on the page, any later dig on the point lands on it.
  */
 export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; free: boolean }>, ports: Readonly<{
   readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>;
@@ -963,15 +986,25 @@ export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; 
   if (debate === null) return notFoundCause(parent, ports);
   const index = publicPathIndexOf(debate, parent.dig_ref ?? null);
   const shape = { parent_run_id: "00000000-0000-4000-8000-000000000000", places: parent.places, mode: parent.mode, ...(parent.picks === undefined ? {} : { picks: parent.picks }) } as AskParent;
-  const admitted = (positionRef: string, card?: PublicCard): PublicDigAdmission => Object.freeze({ kind: "ADMIT", positionRef, parentRunId: read.parent_run_id,
+  const admitted = (positionRef: string, card?: PublicCard, openPoint?: PublicMaterial["open_point"]): PublicDigAdmission => Object.freeze({ kind: "ADMIT", positionRef, parentRunId: read.parent_run_id,
     publicationRef: parent.public_ref, picks: parent.picks ?? [], places: parent.places, mode: parent.mode, level: read.level,
-    ...(debate.reading_level === undefined ? {} : { readingLevel: debate.reading_level }), ...(card === undefined ? {} : { card }) });
+    ...(debate.reading_level === undefined ? {} : { readingLevel: debate.reading_level }), ...(card === undefined ? {} : { card }), ...(openPoint === undefined ? {} : { openPoint }) });
   if (namesOpenPoint(shape)) {
     if (shape.picks !== undefined || shape.places.length !== 1) return Object.freeze({ kind: "MALFORMED", reason: "PICKS_NOT_ON_ONE_PATH" });
     const place = parent.dig_ref === undefined ? parseEndGamePlace(shape.places[0]!) : null;
     const point = place === null ? null : await ports.readOwnOpenPoint?.(place) ?? null;
-    const pathId = point !== null && openTextsOf(debate.end_game).has(point.text) ? (index ?? []).find((path) => path.pathId === point.pathId)?.pathId : undefined;
-    return pathId === undefined ? Object.freeze({ kind: "MALFORMED", reason: "OPEN_POINT_GONE" }) : admitted(pathId);
+    const text = point === null ? null : publicOpenPointOf(debate, { text: point.text });
+    const gone = Object.freeze({ kind: "MALFORMED" as const, reason: "OPEN_POINT_GONE" as const });
+    if (point === null || text === null || !fitsPublicMaterialText(text)) return gone;
+    const shows = (ref: string): boolean => (index ?? []).some((path) => path.pathId === ref);
+    if (point.pathId !== null) return shows(point.pathId) ? admitted(point.pathId, undefined, { text, path_id: point.pathId }) : gone;
+    const pointPlace = publicOpenPointPlaceOf(text);
+    const pointRef = publicAddedPathRefOf(pointPlace)!;
+    if (shows(pointRef)) return admitted(pointRef);
+    const states = await ports.tree.readCards(parent.public_ref);
+    if (states === null) return notFoundCause(parent, ports);
+    const taken = states.taken.get(pointRef);
+    return taken === undefined ? admitted(pointRef, { place: pointPlace, text }) : Object.freeze({ kind: "CARD_TAKEN", state: taken });
   }
   if (!digPicksOnOnePath(shape, index)) return Object.freeze({ kind: "MALFORMED", reason: "PICKS_NOT_ON_ONE_PATH" });
   const positionRef = digAnchorOf(shape, index);
@@ -1161,7 +1194,9 @@ export async function joinPublicDigAtStart(input: Readonly<{ ownerRef: string; c
       : await Promise.all(cardsOfDig(admission.card).map(async (one) => ({ place: one.place, text: await cardTextOf(page.debate, one.place, async () => one.text) })));
     if (cards.some((one) => one.text === "")) return say("PUBLIC_DIG_CARD_GONE");
     const card = cards[0] === undefined ? undefined : { ...cards[0], ...(cards.length === 1 ? {} : { linked: cards.slice(1) }) };
-    const copy = await sealedDigMaterial({ page, now: input.now, ...(card === undefined ? {} : { card }), log,
+    // An open point on a path goes in beside the path while the page still shows both; gone since the admission, the copy says nothing of it.
+    const openPoint = openPointOnPage(page.debate, admission.openPoint);
+    const copy = await sealedDigMaterial({ page, now: input.now, ...(card === undefined ? {} : { card }), ...(openPoint === undefined ? {} : { openPoint }), log,
       seal: (material) => sealFor(input.pool, input.childRunId, PUBLIC_MATERIAL_CARRIER, input.childRunId, material) });
     if (copy === null) return say("PUBLIC_DIG_NOT_SEALED");
     await input.tree.recordMaterial(input.childRunId, input.childRunId, admission.publicationRef, "DIG", copy.sealed);

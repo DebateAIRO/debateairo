@@ -195,6 +195,12 @@ export function isPublicAddedPathRef(ref: string): boolean {
  *  - `cards_link`: true while two to `LINKED_PUBLIC_CARDS_MAX` of these cards may be linked into one dig. Absent: not offered.
  */
 export const READS_CARDS_QUERY = "reads_cards" as const;
+/**
+ * A page that also knows the open points of the answer as places a path is dug from says so with this word beside the one above. Only then does
+ * `held_cards` name such a point ("op:…", PUBLIC_OPEN_POINT_PLACE: that it is taken, never by whom or with what words), and only then does the
+ * owner's read hold the paths dug from them. A page of a release before parses both reads strictly and gets them as if there were none.
+ */
+export const READS_OPEN_POINTS_QUERY = "reads_points" as const;
 /** Two to this many cards in one dig: what one path holds of a person's picks (START_STEP_LIMITS). */
 export const LINKED_PUBLIC_CARDS_MAX = START_STEP_LIMITS.ownWordsAndPicksPerPathMax;
 /**

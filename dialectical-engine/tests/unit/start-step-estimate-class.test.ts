@@ -17,7 +17,7 @@ import { readFile } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Pool, PoolClient, QueryResult } from "pg";
 import {
-  PostgresRecentRunUsageSource, RecentRunsCostEstimator, estimateWebPartMicros, settingsClassKey,
+  PostgresRecentRunUsageSource, RecentRunsCostEstimator, estimateWebPartMicros, ownExamplesMicrosOf, settingsClassKey,
   waitingShapeClassOf, webCallTokens, type ProviderTargetPrice, type RunSettingsClass, type WebRolePrices
 } from "@debateai/budget";
 import { PostgresAskApplication, type PlannedAskAdmission, type RunCreationSettings } from "@debateai/api";
@@ -152,6 +152,22 @@ describe("the end game, stage 2, Task 28b: a debate that reads its own examples 
       webPrices: ROLES, shapePolicy: () => policy });
     expect(more(on(wider), { depth: 1, shape: SHAPE })).toBe(18 * 1_387);
     expect(more(on(null), { depth: 1, shape: SHAPE })).toBe(15 * 1_387);
+  });
+});
+
+describe("the end game, stage 2, Task 28e: settings the version's row does not allow have no known price for the reading, and are no error", () => {
+  // Free may not argue at a fixed depth, so no size of such a debate can be worked out.
+  const refused = { depth: 1, shape: { ...SHAPE, plan: "free", depthMode: "fixed" } } as const;
+
+  it("the share answers 'not known' (null), as with no web prices; the web part without the reading keeps its price", () => {
+    expect(estimator().pathsWebPartMicros({ depth: "QUICK", paths: 3, ownExamples: refused })).toBeNull();
+    expect(estimator().pathsWebPartMicros({ depth: "QUICK", paths: 3 })).toBeGreaterThan(0);
+    expect(ownExamplesMicrosOf(estimator(), { depth: "QUICK", paths: 3, origin: "START" }, refused)).toBe(0);
+  });
+
+  it("a debate's own estimate answers the run's maximum, as every class with nothing to price it with", async () => {
+    const settings: RunSettingsClass = { ...BASE, shape: { ...refused.shape, paths: 3 }, web: { kind: "PATHS", depth: "QUICK", paths: 3, origin: "START", ownExamples: true } };
+    expect(await estimator(900_000).estimateMicros(settings)).toBe(900_000);
   });
 });
 

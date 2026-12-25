@@ -16,8 +16,9 @@ import {
 } from "@debateai/register";
 import { newStartStepKey, signStartCheck, signStartList, signStartMenu } from "../../apps/api/src/start-step/signing.js";
 import type { StartStepPort } from "../../apps/api/src/start-step/step.js";
+import { digAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
 import { runPractice } from "../../tools/preview-practice/practice.js";
-import { runPracticeDebate } from "../../tools/preview-practice/practice-debate.js";
+import { practiceDigArguments, practiceDigMarkLine, runPracticeDebate } from "../../tools/preview-practice/practice-debate.js";
 import { PracticeGateObserver } from "../../tools/preview-practice/practice-gate-observer.js";
 import { debateReport, reportMarkdown } from "../../tools/preview-practice/practice-report.js";
 import { practiceShapeOverrideFromArgs } from "../../tools/preview-practice/practice-shape.js";
@@ -40,6 +41,12 @@ const seen = vi.hoisted(() => ({
   receipt: null as unknown,
   /** The asks handed to the stand-in application, with their hand-overs (the fourth argument). */
   submits: [] as { request: Record<string, unknown>; handOver: unknown }[],
+  /** The end game, stage 2 (Task 39a): what each ask was handed after its hand-over, and its stored ask contract, as the server writes a dig's. */
+  admitted: [] as unknown[],
+  stored: new Map<string, unknown>(),
+  /** Whether the debate the digs are on has an end game, as the server's own reader answers ("UNREAD": the read fails), and which runs it was asked of. */
+  rootHasEndGame: false as boolean | "UNREAD",
+  rootsAsked: [] as string[],
   /** Made-up charges of the calls before Start (micro-dollars), one per call, as 0158's writer records them. */
   preStart: [] as string[],
   /** Made-up ledger rows of every run (the stand-in runner writes them when it runs a work item). */
@@ -69,7 +76,15 @@ vi.mock("@debateai/db", async (importOriginal) => ({
   migrate: vi.fn(async () => undefined),
   configureContentEncryption: vi.fn(),
   // The dig's three steps at Start (as POST /v1/asks takes them), on stand-ins.
-  PostgresDigModelRepository: class { async readDigLevel() { return 0; } },
+  PostgresDigModelRepository: class {
+    async readDigLevel() { return 0; }
+    async readDigRootHasEndGame(runId: string) {
+      seen.rootsAsked.push(runId);
+      if (seen.rootHasEndGame === "UNREAD") throw Object.assign(new Error("made up"), { code: "ROOT_UNREAD" });
+      return seen.rootHasEndGame;
+    }
+  },
+  RunRepository: class { async readStoredAsk(runId: string) { return seen.stored.has(runId) ? { runId, askContract: seen.stored.get(runId) } : null; } },
   PostgresInvestigationRepository: class {
     async join(input: unknown) { seen.digJoins.push(input); return { outcome: "JOINED", investigationId: "i".repeat(8), digLevel: 1 }; }
     async reopen() { return "ALREADY_OPEN"; }
@@ -147,11 +162,15 @@ vi.mock("../../tools/preview-practice/practice-ask-composition.js", () => ({
     const composed = seen.composed as { startStep: StartStepPort; startStepKey: unknown; startView: unknown; answers: Map<string, Answer> };
     return {
       application: {
-        submit: async (request: Record<string, unknown>, _session: unknown, _principal: unknown, handOver?: unknown) => {
+        submit: async (request: Record<string, unknown>, _session: unknown, _principal: unknown, handOver?: unknown,
+          admitted?: { rootResult?: true; onPage?: true }) => {
           seen.submits.push({ request, handOver: handOver ?? null });
+          seen.admitted.push(admitted);
           const runId = `${String(seen.submits.length).padStart(8, "0")}-1111-4111-8111-111111111111`;
           const workItemId = `${String(seen.submits.length).padStart(8, "0")}-2222-4222-8222-222222222222`;
           seen.workItems.set(workItemId, runId);
+          seen.stored.set(runId, digAskContractMember(request, { rootHasEndGame: admitted?.rootResult === true, onPage: admitted?.onPage === true,
+            policy: (composed.startView as { debateShapePolicy: DebateShapePolicy }).debateShapePolicy }));
           await input.dispatcher.dispatch({ runId, workItemId });
           return { run_ref: runId, status: "QUEUED" };
         },
@@ -256,7 +275,9 @@ beforeEach(() => {
   seen.composed = null;
   seen.ran = 0;
   seen.workItems.clear();
-  for (const list of [seen.submits, seen.preStart, seen.ledger, seen.writes, seen.digJoins, seen.digPicks, seen.panel, seen.pathSet]) list.length = 0;
+  seen.stored.clear();
+  seen.rootHasEndGame = false;
+  for (const list of [seen.admitted, seen.rootsAsked, seen.submits, seen.preStart, seen.ledger, seen.writes, seen.digJoins, seen.digPicks, seen.panel, seen.pathSet]) list.length = 0;
   seen.basis = null;
   seen.projection = null;
   seen.story = null;
@@ -521,6 +542,61 @@ describe("Task 91b: a dry run on fake gates (Free, 3 paths, 1 dig)", () => {
     expect(progress).toContain(`start month: ${String(lines.length)} lines in ${join(out, PRACTICE_START_MONTH_FILE)}`);
     // Task 54's re-read: how far apart the paths filled in (seconds, no money).
     expect(progress).toContain("paths filled in: 3 paths, the first to the last 8 s apart");
+  });
+
+  /** The practice's dig on a debate, its stored ask and what the practice said of it, under a version that writes end games or not. */
+  async function digOn(rootHasEndGame: typeof seen.rootHasEndGame, policy: DebateShapePolicy = { ...STEP_ROW, endGameAttackers: END_GAME_ATTACKERS_START }) {
+    seen.rootHasEndGame = rootHasEndGame;
+    const { parentRunId } = compose();
+    (seen.composed as { startView: { debateShapePolicy: unknown } }).startView.debateShapePolicy = policy;
+    const progress: string[] = [];
+    await runPracticeDebate({ settings: SETTINGS, sockets: SOCKETS, register: REGISTER, budgetPorts: {} as never, observer: {} as never,
+      depth: 1, questionId: "en", shape: { policy, ask: {} }, start: { plan: "free", paths: 3, digs: 1 }, startMonthDirectory: out,
+      progress: (line) => progress.push(line) } as Parameters<typeof runPracticeDebate>[0]);
+    expect(seen.submits).toHaveLength(2);
+    expect(seen.rootsAsked).toEqual([parentRunId]);
+    return { stored: seen.stored.get(`${"2".padStart(8, "0")}-1111-4111-8111-111111111111`), said: progress.filter((line) => /^digs?\b.*(marked|end game)/u.test(line)) };
+  }
+
+  it("Task 39a: a dig on a debate with an end game is stored as one, on no page, and the practice says so", async () => {
+    const { stored, said } = await digOn(true);
+    expect(stored).toEqual({ dig_run: true, dig_end_game: { version: null, ref: null }, dig_on_page: false });
+    expect(said).toEqual(["dig 1: marked as a dig on a debate with an end game, on no public page"]);
+    // Beside the hand-over, in the place after it; the debate itself is asked as before.
+    expect(seen.admitted).toEqual([undefined, { rootResult: true }]);
+    expect(seen.submits[1]!.handOver).toMatchObject({ verified: { source: "DIG_PICKS" } });
+  });
+
+  it("Task 39a: a dig on any other debate is stored as before, and the practice says so", async () => {
+    const { stored, said } = await digOn(false);
+    expect(stored).toEqual({ dig_run: true });
+    expect(said).toEqual(["dig 1: not marked as a dig on a debate with an end game, on no public page"]);
+    expect(seen.admitted).toEqual([undefined, undefined]);
+  });
+
+  it("Task 39a: what is said is what was stored: a version that writes no end game marks no dig", async () => {
+    const { stored, said } = await digOn(true, STEP_ROW);
+    expect(stored).toEqual({ dig_run: true });
+    expect(said).toEqual(["dig 1: not marked as a dig on a debate with an end game, on no public page"]);
+  });
+
+  it("Task 39a: a debate whose end game cannot be read is dug as before, as the server does, told by its code", async () => {
+    const { stored, said } = await digOn("UNREAD");
+    expect(stored).toEqual({ dig_run: true });
+    expect(said).toEqual(["digs: whether the debate has an end game could not be read (ROOT_UNREAD)",
+      "dig 1: not marked as a dig on a debate with an end game, on no public page"]);
+  });
+
+  it("Task 39a: what submit is handed: the hand-over in its own place, a missing one held open, and the page only beside the end game", () => {
+    const handOver = { made: "up" } as never;
+    expect(practiceDigArguments({ handOver, rootHasEndGame: false, onPage: true })).toEqual([handOver]);
+    expect(practiceDigArguments({ handOver: null, rootHasEndGame: false, onPage: false })).toEqual([]);
+    expect(practiceDigArguments({ handOver, rootHasEndGame: true, onPage: false })).toEqual([handOver, { rootResult: true }]);
+    expect(practiceDigArguments({ handOver: null, rootHasEndGame: true, onPage: true })).toEqual([undefined, { rootResult: true, onPage: true }]);
+    const marked = (onPage: boolean) => digAskContractMember({ public_parent: {} as never }, { rootHasEndGame: true, onPage, policy: { ...STEP_ROW, endGameAttackers: END_GAME_ATTACKERS_START } });
+    expect(practiceDigMarkLine(marked(true), false)).toBe("marked as a dig on a debate with an end game, on a public page");
+    expect(practiceDigMarkLine(marked(false), true)).toBe("marked as a dig on a debate with an end game, on no public page");
+    expect(practiceDigMarkLine({ dig_run: true }, true)).toBe("not marked as a dig on a debate with an end game, on a public page");
   });
 
   it("the month file is appended to: Step 4's three runs share one --out folder", async () => {

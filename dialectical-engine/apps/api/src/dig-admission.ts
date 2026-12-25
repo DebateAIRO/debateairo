@@ -1,5 +1,5 @@
 import {
-  ACCOUNT_MEMORY_LIMITS, DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, ReadingLevelSchema, openPointPathOf, parseEndGamePlace, type Answer, type AnswerLength, type AskParent,
+  ACCOUNT_MEMORY_LIMITS, DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, PUBLIC_OPEN_POINT_PLACE, ReadingLevelSchema, openPointPathOf, parseEndGamePlace, type Answer, type AnswerLength, type AskParent,
   type CorrectedEndGame, type DepthParams, type DigPick, type EndGame, type EndGamePlace, type PathId, type PublicDebate, type ReadingLevel
 } from "@debateai/contract";
 import { openQuestionTextsOf, type OpenQuestionHolder } from "./open-question-picks.js";
@@ -46,6 +46,13 @@ const END_GAME_PLACE = "eg:";
 /** Whether anything the dig names, a place of its own or a pick's, is an open point of an answer. */
 export const namesOpenPoint = (asked: Pick<AskParent, "places" | "picks">): boolean =>
   [...asked.places, ...(asked.picks ?? []).map((pick) => pick.place)].some((place) => place.startsWith(END_GAME_PLACE));
+
+/**
+ * Whether anything the dig names is an open point by the server's own name for it ("op:<digest of its words>"). Only the server makes such a
+ * name, from the page: from outside it is taken from nobody, whoever asks and whatever it digests to.
+ */
+export const namesServerMadePlace = (asked: Readonly<{ places: readonly string[]; picks?: AskParent["picks"] }>): boolean =>
+  [...asked.places, ...(asked.picks ?? []).map((pick) => pick.place)].some((place) => PUBLIC_OPEN_POINT_PLACE.test(place));
 
 /** The one resolver: the open point at `place` in `endGame`, the answer of `version`. Null: another version, no such item, or one no dig starts from. */
 export function openPointAt(endGame: EndGame, version: string, place: EndGamePlace): OpenPoint | null {

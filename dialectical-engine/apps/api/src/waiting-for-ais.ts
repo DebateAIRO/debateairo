@@ -2,7 +2,7 @@ import { receiptIsOneCompany } from "@debateai/budget";
 import type { DiscoveredPanelMember, ProviderProbeRecord } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import { gatesClearTheirCounts, previewModelRow, PROVIDER_PROBE_GATE_UNAVAILABLE, PROVIDER_PROBE_UNBILLED_REFUSAL, type PreviewGateName, type PreviewGateState, type PreviewGateStatePort } from "@debateai/providers";
-import { assertPreviewBudgetAdmits, type PreviewBudgetGateSettings, type PreviewStoryTier } from "./preview-budget-estimate.js";
+import { assertPreviewBudgetAdmits, previewDigMayReadOwnExamples, type PreviewBudgetGateSettings, type PreviewStoryTier } from "./preview-budget-estimate.js";
 import type { AisStanding } from "./ask-room.js";
 import { carriedPanelOf } from "./waiting-handover.js";
 
@@ -160,8 +160,11 @@ export function createWaitingAis(input: Readonly<{
           const seated = await seatedOf(panel, receiptIsOneCompany(run.receipt) ? 1 : 2);
           if (seated === null) return "BUSY";
           try {
+            const receipt = run.receipt as Readonly<Record<string, unknown>>;
+            // A dig refused at Start for the reading of its complete examples does not start a minute later on the same short pot.
             await assertPreviewBudgetAdmits(gateRoom === undefined ? undefined : { ...gateRoom, remaining: remaining! }, {
-              basis: run.receipt as Readonly<Record<string, unknown>>, panel: seated.members, storyTier: run.storyTier, rotated: run.rotated
+              basis: receipt, panel: seated.members, storyTier: run.storyTier, rotated: run.rotated,
+              ...(previewDigMayReadOwnExamples(receipt) ? { digReadsOwnExamples: true as const } : {})
             }, clock);
           } catch (error) {
             if (error instanceof TypedDomainError) return "BUSY";

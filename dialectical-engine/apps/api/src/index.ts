@@ -7,7 +7,7 @@ import { AccountMemoryInputError, type AccountMemoryStore } from "./account-memo
 import {
   digSuggestionTextFromAnswer,
   admitDig, digDepthParamsAtParentLevel, digPathIndexOf, digPickAuthorOf, joinAtStart, openPointAt, openPointOnPath, openPointPathDug, recordDigPicksAtStart,
-  digSidesOf, namesOpenPoint, openPointSideOf, openTextsOf, type OpenPoint, type OpenPointSide,
+  digSidesOf, namesOpenPoint, namesServerMadePlace, openPointSideOf, openTextsOf, type OpenPoint, type OpenPointSide,
   type DigAdmission, type DigAdmissionPorts,
   type DigJoinPort, type DigPathIndex,
   type DigPicksPort, type DigSuggestionTextReader
@@ -57,7 +57,7 @@ import {
 import { openQuestionTextsOfPage, ownSuggestionAsServed, type OpenQuestionTexts } from "./open-question-picks.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
 import { openPurposeLinesOf, questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
-import { admitPublicDig, notFoundCause, cardRefsOfDig, cardsOfDig, heldCardsOf, ownerPublicChangesOf, withoutCards, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, type PublicPageForDig, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
+import { admitPublicDig, notFoundCause, cardRefsOfDig, cardsOfDig, heldCardsOf, ownerPublicChangesOf, pageWithoutOpenPoints, withoutCards, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, type PublicPageForDig, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
   hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
   privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyOwnDigOf, privateCopyOwnRowOf, privateCopyPageOf, privateCopyParentOf, privateCopyPointRefusal,
@@ -124,6 +124,7 @@ import {
   LINKED_PUBLIC_CARDS_OFFERED,
   OwnerPublicChangesSchema,
   READS_CARDS_QUERY,
+  READS_OPEN_POINTS_QUERY,
   publicAddedPathPlaceOf,
   type OwnerPublicChanges,
   DIG_NOT_PUBLISHABLE,
@@ -4441,7 +4442,8 @@ export function buildApi(given: ApiOptions): FastifyInstance {
    * The end game, stage 2 (Rulings 139, 140, 197): a dig that names one open point of the person's own PUBLISHED debate, and which side it is on, from
    * the store and the page as anyone reads it, never from what the ask says (./dig-admission.ts `openPointSideOf`). `point` and `own`: that point
    * and the answer it stands in, as the owner alone reads them. NOT_ASKED for every other dig, which reads nothing here. NO_PAGE, with the page's own
-   * `publicationRef`: no second try reads that page (`publicPageGoneAnswer`). A page a newer release made rejects as its read does.
+   * `publicationRef`: no second try reads that page (`publicPageGoneAnswer`). A page a newer release made rejects as its read does, and so does the
+   * person's own answer one made (the owner, 25 December), since no second try here reads it.
    */
   type OpenPointAsked = Readonly<{ side: OpenPointSide; point: OpenPoint | null; own: Readonly<{ endGame: EndGame; version: string }> | null; publicationRef?: string }>;
   const openPointAsked = async (request: AskerOfRequest, parent: Pick<AskParent, "parent_run_id" | "places" | "picks">): Promise<OpenPointAsked> => {
@@ -4452,7 +4454,15 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     if (place === null || ownerRef === undefined || store === undefined) return notAsked;
     const tree = await store.tree.readTreeOfRun(parent.parent_run_id);
     if (tree === null || tree.dig_update_id !== null) return notAsked;
-    const answer = await readOwnerRunAnswer(options, parent.parent_run_id, request.session, ownershipFor(request)).catch(() => "UNREAD" as const);
+    const answer = await withNewerReleaseFallback(
+      () => readOwnerRunAnswer(options, parent.parent_run_id, request.session, ownershipFor(request)),
+      () => options.application.readRunReleaseKey?.(parent.parent_run_id) ?? Promise.resolve(null),
+      options.releaseKey,
+      { route: "a dig on an open point", id: parent.parent_run_id }
+    ).catch((error: unknown) => {
+      if (error instanceof MadeByNewerReleaseError) throw error;
+      return "UNREAD" as const;
+    });
     if (answer === "UNREAD") return Object.freeze({ side: "UNREAD", point: null, own: null });
     const own = answer?.end_game === undefined || answer.end_game_version === undefined ? null : Object.freeze({ endGame: answer.end_game, version: answer.end_game_version });
     if (own === null) return Object.freeze({ side: "GONE", point: null, own });
@@ -4496,13 +4506,16 @@ export function buildApi(given: ApiOptions): FastifyInstance {
   const linkedCards = options.linkedPublicCards ?? LINKED_PUBLIC_CARDS_OFFERED;
   /**
    * What a page's read says of the cards under its main question, for a page that says it reads them (`READS_CARDS_QUERY`): which are being dug
-   * now, and whether several may be linked. A page that does not say so gets the read without a member it would refuse. `standsStill`: the
+   * now, and whether several may be linked. A page that does not say so gets the read without a member it would refuse; one that does not say it
+   * knows open points as such places (`READS_OPEN_POINTS_QUERY`) is told of none. `standsStill`: the
    * author's own page that holds a private dig, which is told neither: both speak of the public page as it is now.
    */
+  const readsOpenPoints = (request: Readonly<{ query: unknown }>): boolean =>
+    (request.query as Readonly<Record<string, unknown>> | null)?.[READS_OPEN_POINTS_QUERY] === "1";
   const withCardsFor = async <T extends PublicDebate | OwnerPublicChanges>(request: Readonly<{ query: unknown }>, publicationRef: string, debate: PublicDebate, read: T, standsStill = false): Promise<T> => {
     if ((request.query as Readonly<Record<string, unknown>> | null)?.[READS_CARDS_QUERY] !== "1") return withoutCards(read);
     if (standsStill) return read;
-    const held = heldCardsOf(debate, await options.publications?.readPublicCards?.(publicationRef) ?? null);
+    const held = heldCardsOf(debate, await options.publications?.readPublicCards?.(publicationRef) ?? null, readsOpenPoints(request));
     return { ...read, ...(held === undefined ? {} : { held_cards: held }), ...(linkedCards ? { cards_link: true } : {}) };
   };
   /** One card adds one path: refused before anything is charged, while someone digs it or once its path was added; of several cards, which. */
@@ -4510,6 +4523,9 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     const code = state === "DIGGING" ? "PUBLIC_DIG_CARD_DIGGING" : "PUBLIC_DIG_CARD_DUG";
     return { status: 409, body: PublicDebateRefusedSchema.parse({ error: code, message: code, ...(place === undefined ? {} : { card: place }) }) };
   };
+  /** A dig that names an open point by the server's own name for it (`namesServerMadePlace`): answered as a place that is no path of the page. */
+  const serverMadePlaceAnswer = (): RouteAnswer =>
+    ({ status: 400, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DIG_NEEDS_A_PATH", message: "PUBLIC_DIG_NEEDS_A_PATH" }) });
   /** A dig that finds no page to land on. The cause goes beside the code the refusal always had, so a page from before the causes still reads the refusal it knows. */
   const publicPageNotFound = (cause: Extract<PublicDigAdmission, { kind: "NOT_FOUND" }>["cause"]): RouteAnswer => ({ status: 404,
     body: cause === undefined ? { error: "RUN_NOT_FOUND" } : PublicDigNotFoundSchema.parse({ error: "RUN_NOT_FOUND", message: cause }) });
@@ -5609,12 +5625,28 @@ export function buildApi(given: ApiOptions): FastifyInstance {
       }
     }
   };
+  /**
+   * A public dig on an open point of the person's own answer, linked to their debate by the server itself, once it has joined: under the place it
+   * was sent with, which moves with the answer, and under one that does not, the point's own name or its path. The page's own link call comes
+   * after and changes nothing (the first link stands). A link that fails is logged and never changes the 202.
+   */
+  const linkOpenPointDig = async (ownerRef: string, parent: AskParent, childRunId: string, positionRef: string): Promise<void> => {
+    try {
+      const outcome = await options.accountMemory?.recordDigLink(ownerRef, parent.parent_run_id, { child_run_id: childRunId, mode: parent.mode,
+        places: [...parent.places, publicAddedPathPlaceOf(positionRef) ?? `path:${positionRef}`] });
+      if (outcome !== undefined && outcome !== "RECORDED") console.error(JSON.stringify({ event: "api.dig.open_point_not_linked", run_id: childRunId, outcome }));
+    } catch (error) {
+      console.error(JSON.stringify({ event: "api.dig.open_point_not_linked", run_id: childRunId, diagnostic: apiOperationalErrorDiagnostic(error) }));
+    }
+  };
   const askAsOwnerHolding = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true; beforeStartId?: string;
     principal?: Pick<Extract<AskPrincipal, { kind: "server" }>, "carryOn"> }>, reservation: AskReservation): Promise<AskAsOwnerOutcome> => {
     const owner = asker.owner;
     const request: AskerOfRequest = owner === null ? Object.freeze({ session: asker.session }) : Object.freeze({ session: asker.session, authenticatedSession: owner });
     const refusedWith = (answer: Pick<RouteAnswer, "status" | "body">): AskAsOwnerOutcome =>
       Object.freeze({ kind: "REFUSED", status: answer.status, body: answer.body });
+    // The name the server gives an open point of a public page is made here and taken from nobody: refused before anything is read.
+    if ([ask.parent, ask.public_parent].some((asked) => asked !== undefined && namesServerMadePlace(asked))) return refusedWith(serverMadePlaceAnswer());
     const savedQuestionId = extras.savedQuestionId;
     // V4 start step, Task 36: the active version, read once for this ask (the Free notice lock and the hand-over), and the person's
     // plan, decided once (the lock and the Free notice record after submit), each only when asked for.
@@ -6151,7 +6183,8 @@ export function buildApi(given: ApiOptions): FastifyInstance {
         : await digSuggestionText(digOwner, held!.parentRunId, pick.suggestion_id).catch(() => null)), text: pick.text, suggestionId: pick.suggestion_id })));
       const joined = await joinPrivateCopyAtStart(copyOffered, { ownerRef: digOwner, childRunId: accepted.run_ref, publicationRef: held.publicationRef,
         reservationId, picks: parentPicks, kept,
-        nothingTyped: decided?.nothingTyped ?? false, ...(publicAdmission?.card === undefined ? {} : { card: publicAdmission.card }), now: new Date() });
+        nothingTyped: decided?.nothingTyped ?? false, ...(publicAdmission?.card === undefined ? {} : { card: publicAdmission.card }),
+        ...(publicAdmission?.openPoint === undefined ? {} : { openPoint: publicAdmission.openPoint }), now: new Date() });
       // Kept as a stray, or left for the runner's sweep to place: said plainly, and never public.
       if (!("copy" in joined)) return Object.freeze({ kind: "ACCEPTED", status: 202, body: { ...accepted, private_copy_not_joined: true } });
       return Object.freeze({ kind: "ACCEPTED", status: 202, body: { ...accepted, on_private_copy: joined.copy } });
@@ -6171,6 +6204,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
       // can only be said plainly: the debate runs as the person's own, a dig all the same by its row above, and the page is left alone.
       if (joined !== "JOINED" && joined !== "ALREADY") return Object.freeze({ kind: "ACCEPTED", status: 202, body: { ...accepted, public_dig_not_joined: true } });
       reservation.cards = null;
+      if (openPoint?.side === "PUBLIC" && ask.parent !== undefined) await linkOpenPointDig(digOwner, ask.parent, accepted.run_ref, publicAdmission.positionRef);
     }
     // Decision 13: the page showed the Free notice, on the Free plan: this debate goes public when finished, after the AI check. A dig is a contribution instead; a paid plan's flag means nothing.
     // V4 start step, Task 36: the plan the lock decided, when it did (no second call).
@@ -6406,6 +6440,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
       return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
     }
     const asked = body.data;
+    if (namesServerMadePlace({ places: [asked.place] })) return reply.status(400).send(serverMadePlaceAnswer().body);
     const none = { source: "NONE" as const };
     const place = asked.place;
     const settings = digLookSettings();
@@ -7623,7 +7658,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
         return publicDebateUnavailable(reply);
       }
       return reply.header("Cache-Control", "no-store").send(OwnerPublicChangesSchema.parse(
-        await withCardsFor(request, visibility.public_ref!, debate, ownerPublicChangesOf(debate, stands), stands !== undefined)));
+        await withCardsFor(request, visibility.public_ref!, debate, ownerPublicChangesOf(readsOpenPoints(request) ? debate : pageWithoutOpenPoints(debate), stands), stands !== undefined)));
     }
   );
   api.get<{ Params: { id: string } }>("/v1/runs/:id/answer", routePolicy("GET /v1/runs/{id}/answer"), async (request, reply) => {
@@ -9378,6 +9413,7 @@ const ROLE_ROTATION_UNAVAILABLE_RETRY_MS = 60_000;
  * step does not run for it. With a start and two makers or more on the admitted panel, the receipt is shape receipt v2
  * (`askShapesForPanel`); otherwise today's. The picker's path (a VALID scorecard) never reads it.
  * `waitingPanel`: the plan's AIs with no health check, for a debate that waits for them in the line. Nothing is asked of any AI or gate.
+ * `digReadsOwnExamples`: the dig's stored ask says it works for its debate's answer (`digAskContractMember`), so the pots count what it is charged.
  */
 export async function evaluateAskAdmission(
   settings: RunCreationSettings,
@@ -9386,7 +9422,8 @@ export async function evaluateAskAdmission(
   previewAdmissionLock?: PreviewAdmissionLock,
   shapePlanKey: DebateShapePlanKey | null = null,
   start: AskStartShape | null = null,
-  waitingPanel: readonly DiscoveredPanelMember[] | null = null
+  waitingPanel: readonly DiscoveredPanelMember[] | null = null,
+  digReadsOwnExamples = false
 ): Promise<AskAdmission> {
   const previewConfig=validatePreviewProviderTestConfig(settings.previewProviderTestConfig);
   if(previewConfig!==undefined&&settings.modelPicker?.scorecard.state==="VALID")
@@ -9527,7 +9564,8 @@ export async function evaluateAskAdmission(
         basis: envelopeBasis,
         panel: filteredPanel,
         storyTier: ask.composition_budget_tier,
-        rotated: roleRotation !== null
+        rotated: roleRotation !== null,
+        ...(digReadsOwnExamples ? { digReadsOwnExamples: true as const } : {})
       }, undefined, previewAdmissionLock);
     } catch (error) {
       markAskRefusal(error);
@@ -9681,7 +9719,7 @@ type AskEvaluation = Awaited<ReturnType<typeof evaluateAskAdmission>>;
 /**
  * An ask's admission with its refusal kept as a value, not thrown (B8); any other failure still throws. Side-by-side C10:
  * exported as the re-admission plan's `evaluate` (apps/api/src/readmission.ts), which the waker passes in C11.
- * V4 start step, Task 34: `start` as `evaluateAskAdmission`'s (null: today's receipt).
+ * V4 start step, Task 34: `start` as `evaluateAskAdmission`'s (null: today's receipt), and `digReadsOwnExamples` too.
  */
 export async function evaluationOrRefusal(
   settings: RunCreationSettings,
@@ -9689,10 +9727,11 @@ export async function evaluationOrRefusal(
   personRoom: PersonRoomInput | null = null,
   shapePlan: DebateShapePlanKey | null = null,
   start: AskStartShape | null = null,
-  waitingPanel: readonly DiscoveredPanelMember[] | null = null
+  waitingPanel: readonly DiscoveredPanelMember[] | null = null,
+  digReadsOwnExamples = false
 ): Promise<AskEvaluation | AskRefusal> {
   try {
-    return await evaluateAskAdmission(settings, ask, personRoom, undefined, shapePlan, start, waitingPanel);
+    return await evaluateAskAdmission(settings, ask, personRoom, undefined, shapePlan, start, waitingPanel, digReadsOwnExamples);
   } catch (error) {
     if (error instanceof AskRefusal) return error;
     throw error;
@@ -10023,7 +10062,10 @@ export class PostgresAskApplication implements AskApplication {
     const previewAdmissionLock = validatePreviewProviderTestConfig(settings.previewProviderTestConfig) === undefined
       ? undefined : settings.previewBudgetGate?.openAdmissionLock?.();
     try {
-    const { risk, envelopeBasis, discoveredPanel, criticUnavailableCap, modelAssignment, roleRotation } = await evaluateAskAdmission(settings, ask, null, previewAdmissionLock, shapePlan, start?.shape ?? null);
+    // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's); and, stage 2,
+    // whether it works for its debate's answer: made before admission, so the pots count exactly the dig that is charged for its examples.
+    const digMember = digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, onPage: admitted?.onPage === true, policy: shapePolicy, openPoint: admitted?.openPoint });
+    const { risk, envelopeBasis, discoveredPanel, criticUnavailableCap, modelAssignment, roleRotation } = await evaluateAskAdmission(settings, ask, null, previewAdmissionLock, shapePlan, start?.shape ?? null, null, "dig_end_game" in digMember);
     // Ruling L-SHAPED-ONLY (final review I2): the lock is the run's only when admission minted a shape receipt, the
     // receipt the runner locks by. A run with no shape (one maker) stores today's guess and today's ask contract.
     const storedLanguageLock = (envelopeBasis.shape ?? null) === null ? null : questionLanguageLock;
@@ -10041,9 +10083,6 @@ export class PostgresAskApplication implements AskApplication {
         await this.#liveness.recordQuery(
           ask.question_line,ownership,new Date(ask.as_of)
         );
-        // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's); and, stage 2,
-        // whether it works for its debate's answer.
-        const digMember = digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, onPage: admitted?.onPage === true, policy: shapePolicy, openPoint: admitted?.openPoint });
         createdRunId=await this.#runs.startRun({
           questionLine: ask.question_line,
           argumentLanguageTag: argumentLanguage.tag,
@@ -10300,6 +10339,9 @@ export class PostgresAskApplication implements AskApplication {
     // locked decision re-checks that this release has passed that version (SWITCHING if not); a version this API could
     // not load (`settingsUnavailable`, ruling R47) is held SWITCHING, so the ask waits in line on the site version.
     const unavailable = settingsUnavailable ? { settingsUnavailable: true as const } : {};
+    // As on the direct path (`submit`): the dig's stored member, made before admission. A swap to the Free AIs changes neither it nor the dig's parent.
+    const digMember = digAskContractMember(ask, { rootHasEndGame: rootResult === true, onPage: onPage === true, policy: settings.debateShapePolicy ?? null, openPoint });
+    const digReadsOwnExamples = "dig_end_game" in digMember;
     // The expected figure's choices for this ask, as GET /v1/asks/room derives them for the same choices: a debate's start or a dig,
     // the web depth its receipt would read at (`webSitesForAsk`, this site's search gate), and where its paths come from.
     const expectedChoices = start === null ? {} : { expected: expectedChoicesOfAsk(settings, ask, shapePlan, start, digRun, digLevel, rootResult) };
@@ -10335,10 +10377,10 @@ export class PostgresAskApplication implements AskApplication {
         let startAsk = ask;
         let swappedAt = substitutedAt;
         let decisionQuestion = question;
-        let swappedEvaluation = await evaluationOrRefusal(settings, ask, personRoomOf(preview), shapePlan, start?.shape ?? null);
+        let swappedEvaluation = await evaluationOrRefusal(settings, ask, personRoomOf(preview), shapePlan, start?.shape ?? null, null, digReadsOwnExamples);
         let plannedEvaluation = substitutedAt === null
           ? swappedEvaluation
-          : await evaluationOrRefusal(settings, plannedAsk, null, shapePlan, start?.shape ?? null);
+          : await evaluationOrRefusal(settings, plannedAsk, null, shapePlan, start?.shape ?? null, null, digReadsOwnExamples);
         if (swappedAt !== null && swappedEvaluation instanceof AskRefusal && !(plannedEvaluation instanceof AskRefusal)) {
           // Important 2: the cheaper roster cannot run, the plan's own can. Drop the swap.
           startAsk = plannedAsk;
@@ -10388,9 +10430,6 @@ export class PostgresAskApplication implements AskApplication {
           const storedLanguageLock = (evaluated.envelopeBasis.shape ?? null) === null ? null : questionLanguageLock;
           const argumentLanguage = runLanguageOf(storedLanguageLock, ask.question_line);
           await this.#liveness.recordQuery(ask.question_line, ownership, new Date(ask.as_of));
-          // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's); and, stage 2,
-          // whether it works for its debate's answer.
-          const digMember = digAskContractMember(runAsk, { rootHasEndGame: rootResult === true, onPage: onPage === true, policy: settings.debateShapePolicy ?? null, openPoint });
           const runId = await this.#runs.startRun({
             questionLine: runAsk.question_line,
             argumentLanguageTag: argumentLanguage.tag,
