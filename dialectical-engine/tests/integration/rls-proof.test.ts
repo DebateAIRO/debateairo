@@ -61,6 +61,9 @@ describe("rls:proof — V's command at the head (PLAN S8.3, A6)", () => {
     const [first, ...rest] = lines.slice(0, -1);
     expect(first).toContain(`RLS_PROOF cluster=throwaway migrated_to=${LAST_STEP}`);
     expect(first!.endsWith(` in_scope=${RLS_IN_SCOPE.length}`), first).toBe(true);
+    // The list's length is also pinned by hand: a relation put on the list without its protection would
+    // otherwise leave this test green, since both numbers would grow together.
+    expect(RLS_IN_SCOPE, "a new relation is added to the list and to this number, each by hand").toHaveLength(119);
     expect(rest).toEqual([
       "RLS_PROOF seeded l5f12_relations_with_rows_of_b=6/6",
       ...LOGINS.flatMap((login) => [
