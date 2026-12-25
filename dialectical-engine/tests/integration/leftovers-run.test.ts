@@ -5,11 +5,11 @@
 // costs a disagreement at most, never the answer, and nobody pays a call twice. Every name, question and page is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { endGamePlainTexts, publicNotebookOf, type EndGame, type Notebook, type PurposeLines } from "@debateai/contract";
-import { BudgetRepository, CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
+import { BudgetRepository, CostEnvelopeGuard, PostgresModelSpendStore, attemptCeilingForPhase } from "@debateai/budget";
 import { PostgresDigModelRepository, PostgresPathResultsRepository, RunRepository, migrate, type PathResultsStore } from "@debateai/db";
 import { WorkItemRepository } from "@debateai/battery";
 import { TypedDomainError } from "@debateai/kernel";
-import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
+import type { ProviderCallRequest, ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { runnerTerminalFailureReason } from "@debateai/runner";
 import { ServeRepository } from "@debateai/serve";
 import { endGameText } from "@debateai/story";
@@ -284,6 +284,23 @@ describe("a stop in the middle, another copy, another release: nobody pays a cal
     expect(argumentsIn((await stored(debate.runId)).notebook)).toBe(6);
   }, 900_000);
 
+  /** The arguing and the scores of the round this release holds back. */
+  const HELD_ROUND = /^(?:PANEL:)?JUDGE:(?:defender|critic):root\d+:r4:p\d+/u;
+  /**
+   * From here on the copies are a release before this one, as the real ones are: `33cc8d2e17` never reads that a round is held back and `8abc4fc320`
+   * knows no such thing, so both argue every round; neither has the step. Ends when what it returns is called.
+   */
+  const olderReleaseServes = (): (() => void) => {
+    const read = RunRepository.prototype.readStoredAsk;
+    const spy = vi.spyOn(RunRepository.prototype, "readStoredAsk").mockImplementation(async function (this: RunRepository, runId: string) {
+      const ask = await read.call(this, runId);
+      if (ask === null) return null;
+      const { held_rounds: _unknown, ...askContract } = ask.askContract;
+      return { ...ask, askContract };
+    });
+    step.off = true;
+    return () => { spy.mockRestore(); step.off = false; };
+  };
   /** A copy that is lost once the answer is written and before it is checked. */
   const lostBeforeTheCheck = async (debate: AdmittedRun, options: PathsDebateOptions, olderSeal = false) => {
     const lost = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
@@ -422,15 +439,8 @@ describe("a stop in the middle, another copy, another release: nobody pays a cal
   it("an older release had argued the held round too: no place is left, and nothing left over is argued", async () => {
     const options = optionsOf("older-argued");
     const debate = await debateOf(options);
-    const read = RunRepository.prototype.readStoredAsk;
-    const spy = vi.spyOn(RunRepository.prototype, "readStoredAsk").mockImplementation(async function (this: RunRepository, runId: string) {
-      const ask = await read.call(this, runId);
-      if (ask === null) return null;
-      const { held_rounds: _unknown, ...askContract } = ask.askContract;
-      return { ...ask, askContract };
-    });
     const second = new Set<string>();
-    step.off = true;
+    const back = olderReleaseServes();
     const older = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
       if (/^JUDGE:(?:defender|critic):root\d+:r4:p\d+/u.test(request.callSiteKey)) second.add(request.callSiteKey);
       if (second.size > 4) throw LOST();
@@ -438,12 +448,59 @@ describe("a stop in the middle, another copy, another release: nobody pays a cal
     } });
     expect(await endedWith(older, debate)).toMatchObject({ code: "RUNNER_CLAIM_LOST" });
     await landed(older);
-    spy.mockRestore();
-    step.off = false;
+    back();
     await lapse(debate.workItemId);
     const next = await goesOn(debate, options);
     expect([askedLeftovers(next.gates.requests), argumentsIn((await stored(debate.runId)).notebook)]).toEqual([0, 0]);
   }, 900_000);
+
+  it.each([["ends it", true], ["is stopped before its check, and this one ends it", false]] as const)(
+    "argued here, then a real older release goes on, which argues the held round too, and %s: the person pays both, each call once, and nothing stops the debate", async (_, olderEnds) => {
+      const options = optionsOf(`way-back-both-${olderEnds ? "older" : "newer"}`);
+      const debate = await debateOf(options);
+      const argued = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
+        if (request.callSiteKey.startsWith("COMPOSER:")) throw LOST();
+        return request;
+      } });
+      expect(await endedWith(argued, debate)).toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+      await landed(argued);
+      await lapse(debate.workItemId);
+      const before = await charges(debate.runId);
+      expect([before.filter((charge) => HELD_ROUND.test(charge.key)), paidByPerson(before.filter((charge) => isLeftover(charge.key)))]).toEqual([[], KEYS(1, 2, 3, 4, 5, 6)]);
+      const back = olderReleaseServes();
+      const olderSeal = (request: ProviderCallRequest): ProviderCallRequest => ({ ...request, contractHash: OLDER_RELEASE_HASH });
+      if (olderEnds) await goesOn(debate, { ...options, reword: olderSeal });
+      else {
+        const older = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
+          if (request.callSiteKey.startsWith("POST_COMPOSE_R9:")) throw LOST();
+          return olderSeal(request);
+        } });
+        expect(await endedWith(older, debate)).toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+        await landed(older);
+        await lapse(debate.workItemId);
+      }
+      back();
+      if (!olderEnds) await goesOn(debate, options);
+      const all = await charges(debate.runId);
+      expect(all.slice(0, before.length), "what was paid stays as it was").toEqual(before);
+      const added = all.slice(before.length).filter((charge) => !/^(?:COMPOSER|POST_COMPOSE_R9):/u.test(charge.key));
+      // The held round, as long as the one that was argued (a reply and a defence for each point the engine chose, six at most), with the three scores
+      // and the review of each: up to 60 calls. The price before Start counts none of them.
+      const said = before.filter((charge) => /^JUDGE:(?:defender|critic):root\d+:r3:p\d+/u.test(charge.key)).length;
+      expect([said > 0, said <= 12]).toEqual([true, true]);
+      expect(["JUDGE:critic:", "PANEL:JUDGE:critic:", "JUDGE:review:"].map((family) => added.filter((charge) => charge.key.startsWith(family)).length)).toEqual([said, 3 * said, said]);
+      expect([added.length, added.filter((charge) => HELD_ROUND.test(charge.key)).length, added.every((charge) => charge.person)]).toEqual([5 * said, 4 * said, true]);
+      const person = paidByPerson(all);
+      expect(new Set(person).size, "nobody pays a call twice").toBe(person.length);
+      expect(person.filter((key) => /^(?:COMPOSER|POST_COMPOSE_R9):/u.test(key))).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1", "POST_COMPOSE_R9:EVALUATOR:1"]);
+      // The debate's own ceiling of calls, pinned at Start, has room for both, were each of these calls even sent three times.
+      const budget = new BudgetRepository(database.pool);
+      expect(await budget.countRunModelAttempts(debate.runId) + 2 * (added.length + 12)).toBeLessThan(attemptCeilingForPhase(await budget.readPinnedBasis(debate.runId), "BODY"));
+      // It ends in the answer that was asked for: without the leftovers when the older release writes it, with them when this one does.
+      const { endGame, notebook } = await stored(debate.runId);
+      expect([endGamePlainTexts(endGame!).length > 0, argumentsIn(notebook)]).toEqual([true, olderEnds ? 0 : 6]);
+      expect((await rows<{ state: string }>(`SELECT state FROM core.work_item WHERE run_id=$1`, debate.runId)).map((row) => row.state)).toEqual(["DONE"]);
+    }, 900_000);
 });
 
 /* ----------------------------------------------------------------- who may argue, and what a hostile page can do */
