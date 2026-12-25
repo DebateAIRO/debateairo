@@ -1,4 +1,4 @@
-import { previewProbeControls, PREVIEW_GLM_DEADLINE_MS, previewModelRow, previewProviderSocket, previewTargetChargePrice, providerTargetPrice } from "@debateai/providers";
+import { createRegisterOnlyFetch, previewProbeControls, PREVIEW_GLM_DEADLINE_MS, previewModelRow, previewProviderSocket, previewTargetChargePrice, providerTargetPrice } from "@debateai/providers";
 import { type QuestionLanguagePolicy } from "@debateai/register";
 import { questionLanguageSiteRoute } from "./question-language/boot.js";
 import { questionLanguageReferenceKeyFrom } from "./question-language/reference.js";
@@ -332,7 +332,7 @@ import { createHelpChatConversations, openHelpChatTurns } from "./support/conver
 import { createSupportAnswerService } from "./support/answer.js";
 import { projectSupportDraftReport,type SupportDraftReport } from "./support/response-policy.js";
 import {
-  createSupportModelAdapter,parseSupportModelTargetJson,supportAnthropicMessagesKey,type SupportModelPort
+  createSupportModelAdapter,parseSupportModelTargetJson,supportAnthropicMessagesKey,supportCompanyNotListedLine,type SupportModelPort
 } from "./support/model.js";
 import {
   SupportModelReservationLedger,createReservedSupportModelPort
@@ -806,6 +806,8 @@ const supportModelTarget = boot.runSync("support-model-target", () =>
     : parseSupportModelTargetJson(environment.SUPPORT_MODEL_TARGET_JSON,{
       mode: environment.DEPLOYMENT_MODE,nodeEnv: environment.NODE_ENV
     })));
+const supportCompanyLine = supportCompanyNotListedLine(supportModelTarget);
+if (supportCompanyLine !== null) console.error(supportCompanyLine);
 // Task 19 fix round 2 (Minor 6): the support target's key file is read ONCE at boot, through the same custody loader,
 // by whichever reader comes first (the hosted question-language route, else the support adapter); the other gets the
 // same value. Both readers are at boot, so the adapter sees exactly what it read before. Cleared once the support
@@ -1017,7 +1019,8 @@ const resolveProviderPanel = createProviderDiscoveryResolver({
   probeTimeoutMs: previewGate === undefined ? environment.PROVIDER_PROBE_TIMEOUT_MS : PREVIEW_GLM_DEADLINE_MS,
   // Spec 2026-10-11 busy model §1-§3 and §3a: on the preview, one probe per model and no resend at ask
   // time; the round's busy models (an unbilled refusal) may sit out an ask (evaluateAskAdmission).
-  ...(previewGate === undefined ? {} : { probeControlsFor: previewProbeControls, fetchImplementation: pressFetch!, previewRound: true })
+  ...(previewGate !== undefined ? { probeControlsFor: previewProbeControls, fetchImplementation: pressFetch!, previewRound: true }
+    : environment.DEPLOYMENT_MODE === "hosted" ? { fetchImplementation: createRegisterOnlyFetch(fetch) } : {})
 });
 // B6b: THE ROOM, over the readiness answer above and the site version's estimator (each version's own estimator is
 // its cap: `estimatorFor`).

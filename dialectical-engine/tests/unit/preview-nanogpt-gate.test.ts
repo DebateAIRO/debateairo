@@ -4,11 +4,12 @@
  * guarded fetch routes by the exact URL to that gate only and sends only the body that gate accepts (the answer limit as
  * `max_completion_tokens`); the gateway and the discovery probe build that body; the gateway reads
  * NanoGPT's real replies, with their extra members, and counts their tokens. The site now calls the same model at OpenAI
- * itself (tests/unit/openai-gate.test.ts), so no new settings version may seat this row and the providers page no longer
- * counts NanoGPT's host; the row, its gate and these checks stay for the debates admitted on an older version.
+ * itself (tests/unit/openai-gate.test.ts), and the Provider Register does not list NanoGPT, so nothing is sent to it: every
+ * call is refused before its gate. The row and the gate stay for the records already made, and so does what the code would
+ * send: the body checks below put NanoGPT on the list for themselves, which also shows that one entry is all it takes.
  */
 import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chargeMicrosForUsage, chargeableUsage, settledChargeForUsage } from "@debateai/budget";
 import {
   OpenAICompatibleProviderGateway, PREVIEW_CALL_TIER_LIMITS, PREVIEW_GATE_SOCKET_KEYS,
@@ -102,6 +103,14 @@ const REAL_CUT_OFF = String.raw`{"id": "chatcmpl-357c102d-04bf-4f0d-bc5e-c315c68
 type RealUsage = Readonly<{ prompt_tokens: number; completion_tokens: number; total_tokens: number; reasoning_tokens: number;
   cache_creation_input_tokens: number; cache_read_input_tokens: number; input_tokens: number; cost: number }>;
 const usageOf = (reply: string): RealUsage => (JSON.parse(reply) as { usage: RealUsage }).usage;
+
+/** Whether NanoGPT is on the list of companies text may be sent to, for one test: never on the real list. */
+const list = vi.hoisted(() => ({ nanogpt: false }));
+vi.mock("../../packages/providers/src/register-companies.js", async (original) => {
+  const real = await original<typeof import("../../packages/providers/src/register-companies.js")>();
+  return { ...real, previewRowMayBeAsked: (row: { provider: string } | undefined) => (list.nanogpt && row?.provider === "nanogpt") || real.previewRowMayBeAsked(row as never) };
+});
+const nanogptListed = () => { beforeEach(() => { list.nanogpt = true; }); afterEach(() => { list.nanogpt = false; }); };
 
 describe("the NanoGPT row equals its parity file and keeps the per-call caps", () => {
   it("is a provider-keyed addition: the six earlier rows first, then GPT-6 Luna under NanoGPT's id, then at OpenAI", () => {
@@ -291,7 +300,31 @@ describe("the NanoGPT target is checked against its row, and older reviewed sets
   });
 });
 
+describe("NanoGPT is not on the Provider Register", () => {
+  it("a well-formed call is refused by a code of its own before its gate is asked, whether the gate is configured or not", async () => {
+    const { executions, port } = recordingPorts();
+    for (const ports of [{ nanogpt: port("nanogpt", () => lunaReply()) }, { deepinfra: port("deepinfra", () => "{}") }]) {
+      await expect(createPreviewGuardedFetch(ports)(PREVIEW_NANOGPT_CHAT_COMPLETIONS_URL, { method: "POST", body: JSON.stringify(lunaBody()) }))
+        .rejects.toMatchObject({ gateCode: "COMPANY_NOT_ON_REGISTER" });
+    }
+    expect(executions.nanogpt ?? []).toEqual([]);
+    expect(executions.deepinfra ?? []).toEqual([]);
+  });
+  it("its gateway records one refused attempt that costs nothing, and its probe finds it absent", async () => {
+    const { target, gateway, executions, artifacts, ledger } = lunaGateway(lunaReply("{}"));
+    const { charged, envelope } = recordingEnvelope();
+    await expect(gateway.call({ ...AT_HIGH, costEnvelope: envelope })).rejects.toBeInstanceOf(ProviderCallFailedError);
+    expect([ledger.map(entry => entry.outcome), artifacts, charged]).toEqual([["REFUSED"], [], []]);
+    const { port } = recordingPorts();
+    const observed = await observeProviderTarget({ target, timeoutMs: 5_000, clock: () => new Date(),
+      fetchImplementation: createPreviewGuardedFetch({ nanogpt: port("nanogpt", () => lunaReply()) }), ...previewProbeControls(target) });
+    expect(observed).toMatchObject({ state: "ABSENT", failureCode: "PROVIDER_PROBE_NOT_ON_REGISTER" });
+    expect(executions.nanogpt ?? []).toEqual([]);
+  });
+});
+
 describe("the guarded fetch routes by exact URL, each call only to its own provider's gate", () => {
+  nanogptListed();
   it("sends a NanoGPT Luna body to the NanoGPT gate only, never across, and nothing to Amazon's old address", async () => {
     const { executions, port } = recordingPorts();
     const fetcher = createPreviewGuardedFetch({ deepinfra: port("deepinfra", () => "{}"),
@@ -413,6 +446,7 @@ function recordingEnvelope() {
 }
 
 describe("NanoGPT's Luna gateway, through the guarded fetch, sends the body its gate accepts and no key", () => {
+  nanogptListed();
   it("only the reviewed NanoGPT and OpenAI rows name the limit max_completion_tokens; every other target keeps max_tokens", () => {
     expect(previewOutputTokensMember(PREVIEW_NANOGPT_BASE_URL, LUNA)).toBe("max_completion_tokens");
     // Amazon's old address and id are no reviewed row any more.
@@ -477,6 +511,7 @@ describe("NanoGPT's Luna gateway, through the guarded fetch, sends the body its 
 });
 
 describe("NanoGPT's real replies are read, counted and charged right", () => {
+  nanogptListed();
   it.each([
     ["thinking", REAL_THINKING, { content: "$18.00, $36.00, $43.50", reasoning: 67, answer: 20, cached: 0 }],
     ["a cache write", REAL_CACHE_WRITE, { content: "OK", reasoning: 0, answer: 5, cached: 0 }],

@@ -12,7 +12,7 @@ import { createPickupChecks } from "../../apps/runner/src/pickup-checks.js";
 import { gateTrials, trialsOf, type TrialGate } from "../support/gate-trials.js";
 
 const TRIALS = Number(process.env.REFUSED_AT_ONCE_TRIALS ?? 6);
-const REFS = ["preview:deepseek-v4-1-flash-1017", "preview:qwen-3-8-flash", "preview:mimo-v2-6-pro"] as const;
+const REFS = ["preview:deepseek-v4-1-flash-1017", "preview:fixture-a", "preview:mimo-v2-6-pro"] as const;
 const modelOf = (ref: string): string => previewModelRowForRef(ref)!.model;
 const subjects = { subjectOf: (ref: string) => ({ model: modelOf(ref), vendor: "deepinfra", gate: "deepinfra" }) };
 const asked = (callSiteKey: string) => ({ callSiteKey }) as unknown as ProviderCallRequest;

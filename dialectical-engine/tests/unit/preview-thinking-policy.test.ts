@@ -7,7 +7,7 @@
  * below is one the gate accepts.
  */
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Judge, classifyStructuredArtifact, judgeArtifactSchema } from "@debateai/judgement";
 import {
   ANTHROPIC_PER_CALL_MARKERS_SEPARATOR, OpenAICompatibleProviderGateway, PREVIEW_REVIEWED_PROVIDER_REFS, PreviewVendorRefusedUnbilled, buildFramedPrompt,
@@ -18,6 +18,9 @@ import {
 } from "@debateai/providers";
 import { classifyStoryContent, type StoryMaterialIndex } from "@debateai/story";
 import { framedFixturePacket } from "../support/framed-packet.js";
+
+// The levels of every reviewed row, whoever the Provider Register lists (tests/unit/register-at-the-call.test.ts).
+vi.mock("../../packages/providers/src/register-companies.js", async (original) => ({ ...await original<object>(), previewRowMayBeAsked: () => true }));
 
 const GLM = "zai-org/GLM-5.3-Flash";
 const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";

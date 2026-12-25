@@ -32,6 +32,9 @@ import { PREVIEW_PROVIDER_REF_MODELS as UI_REF_MODELS } from "../../apps/ui/lib/
 import { NANOGPT_PROVIDER, OPENAI_PROVIDER, providerRegister } from "../../apps/ui/lib/legal/pages.js";
 import { framedFixturePacket } from "../support/framed-packet.js";
 
+// The bodies each gate takes, and that no call crosses to another's, whoever the Provider Register lists (tests/unit/register-at-the-call.test.ts).
+vi.mock("../../packages/providers/src/register-companies.js", async (original) => ({ ...await original<object>(), previewRowMayBeAsked: () => true }));
+
 const GLM = "zai-org/GLM-5.3-Flash";
 const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
