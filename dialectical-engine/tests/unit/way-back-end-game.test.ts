@@ -12,7 +12,7 @@ import { z } from "zod";
 import {
   AnswerLengthSchema, DIG_MODEL_LIMITS, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportPathSchema,
   InvestigationReportSourceSchema, InvestigationReportStorySchema, PathIdSchema, PathOutcomeSchema, PathTextSchema, PointOfViewVerdictSchema,
-  PurposeLinesSchema, ScrutinySchema, StoryBodySchema, TrustWordSchema, EndGameSchema, endGamePlainTexts, type AnswerStory, type EndGame
+  NotebookSchema, PurposeLinesSchema, ScrutinySchema, StoryBodySchema, TrustWordSchema, EndGameSchema, endGamePlainTexts, type AnswerStory, type EndGame
 } from "@debateai/contract";
 import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS } from "@debateai/kernel";
 import {
@@ -20,6 +20,7 @@ import {
   debateShapeStartStepStartValues, endGamePolicyFor, resolveDebateShapeV2
 } from "@debateai/register";
 import { publishableCallsOf } from "../../apps/api/src/publications.js";
+import { finishEndGame } from "../../apps/runner/src/end-game-checks.js";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
 import { closingOf, memoryReports, settingsOver, team } from "../support/investigation-close-world.js";
 import { SETTLES_FIXTURE, branchFixture, branchesFixture, outcomeFixture, settlingOutcomeFixture } from "../support/branchesFixture.js";
@@ -311,5 +312,28 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the settings' debate shap
       expect(strangeIn(on)).toEqual(["endGameAttackers"]);
       expect(strangeIn({ ...row, endGame: false })).toEqual(["endGame"]);
     }
+  });
+});
+
+/**
+ * Stage 2, Task 34: from here on the finished answer says what an open point would change and where a dig from it starts. The release to go back
+ * to is then the FIRST PART of stage 2, 33cc8d2e17, which already knows both members. The two digests are those of its own packages/contract.
+ */
+describe("the way back to the first part of stage 2 (33cc8d2e17): it reads a finished answer that says what an open point would change and where to dig", () => {
+  it("its shapes of the answer and of the notebook are this release's", () => {
+    expect([digestOf(EndGameSchema), digestOf(NotebookSchema)]).toEqual(["10cd4c310136a369", "42f11b30c423915b"]);
+  });
+
+  it("they take the answer and the notebook as code finishes them now, whole; a finished answer is read from its row and never written again", () => {
+    const entry = { path_id: "b1", path: "The formula", page: null, node_ids: [] };
+    const { endGame, notebook } = finishEndGame({ askedFor: "A recipe", harm: false, buildsOn: null, standing: [], textsOfRef: new Map(), alwaysArgued: [],
+      draft: { title: "Two-day panettone", parts: [{ heading: null, lines: [{ text: "Bake it.", state: "STILL_OPEN", other: null, why: null, rests_on: ["N1"] }] }], choices: [], entries: [],
+        would_change: [{ entry: "N2", text: "The crumb would be richer." }], would_change_refused: ["N1"], why_this_version: "It holds.", stands_against: "", what_next: "Bake one.", checking_changed: null },
+      notebook: NotebookSchema.parse({ v: 1, rests_on: [], written: null, entries: [{ ...entry, ref: "N1", kind: "SETTLED", status: "OPEN", text: "Butter: 180 g", attack: null, reason: null, other: "200 g" },
+        { ...entry, ref: "N2", kind: "ATTACK", status: "NOT_ARGUED", text: "Rise it longer.", attack: "UNANSWERED", reason: "It is the schedule's.", leftover: "MISPLACED", belongs_to: "b2" }] }) });
+    expect(endGame.open.map((item) => [item.would_change, item.dig])).toEqual([[null, { ref: "N1", path_id: "b1" }], ["The crumb would be richer.", { ref: "N2", path_id: "b2" }]]);
+    // What the draft alone holds, which entries' lines were refused, is stored nowhere.
+    expect(JSON.stringify([endGame, notebook])).not.toContain("would_change_refused");
+    expect([EndGameSchema.parse(JSON.parse(JSON.stringify(endGame))), NotebookSchema.parse(JSON.parse(JSON.stringify(notebook)))]).toEqual([endGame, notebook]);
   });
 });

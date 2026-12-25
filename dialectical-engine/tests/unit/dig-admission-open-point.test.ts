@@ -7,8 +7,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
 import {
-  AnswerSchema, DIG_OPEN_POINT_GONE, DIG_PICKS_ONE_PATH, DigOpenPointGoneSchema, endGamePlaceOf, type Answer, type AskParent, type AskRequest,
-  type EndGame, type EndGamePlace, type PublicDebate
+  AnswerSchema, NotebookSchema, DIG_OPEN_POINT_GONE, DIG_PICKS_ONE_PATH, DigOpenPointGoneSchema, endGamePlaceOf, type Answer, type AskParent, type AskRequest,
+  type EndGame, type EndGamePlace, type NotebookEntry, type PublicDebate
 } from "@debateai/contract";
 import { DIG_BRIEF_POINT_KINDS, framedDigBrief, type DigBriefMaterial } from "@debateai/judgement";
 import { readPromptFrame } from "@debateai/providers";
@@ -18,6 +18,7 @@ import { briefSourceOfAnswer, digBriefMaterialOf } from "../../apps/api/src/dig-
 import { withMainAnswerCompanies } from "../../apps/api/src/one-company-tree.js";
 import { readmittedAskContract, type ReadmissionPlan } from "../../apps/api/src/readmission.js";
 import { digAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
+import { finishEndGame } from "../../apps/runner/src/end-game-checks.js";
 import { digEndGameOfAskContract, digOnPageOfAskContract } from "../../apps/runner/src/result-debate.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 import { endGameAnswer, publicEndGame } from "../support/public-end-game-fixture.js";
@@ -77,6 +78,21 @@ describe("the one resolver of an open point, and the dig's admission", () => {
       expect(await admit(asking(place)), place).toEqual(GONE);
     }
     expect(await admitDig({ ownerRef: OWNER_REF, parent: asking("eg:first:0"), free: false }, { readDigLevel: async () => 0 })).toEqual(GONE);
+  });
+
+  // Stage 2, Task 34: the places the finished answer itself writes, asked for by hand.
+  it("from an answer as code finishes it: an entry's own place and path, a finding's path alone, nothing for a path a dig added, and what the debate settled is gone; another person's debate is not found", async () => {
+    const book = (ref: string, over: Partial<NotebookEntry>): NotebookEntry => ({ ref, kind: "ATTACK", status: "NOT_ARGUED", path_id: "b1", path: "The dough", text: `Point ${ref}`, attack: "UNANSWERED", page: null, reason: null, node_ids: [], ...over });
+    const notebook = NotebookSchema.parse({ v: 1, rests_on: [], written: null, entries: [book("N1", { leftover: "UNTAKEN_FIX" }), book("N2", { leftover: "MISPLACED", belongs_to: "b2", reason: "It is the other's." }),
+      book("N3", { kind: "PATH_FAILED", attack: null, path_id: "more-kp07", leftover: "MISSING_PART" }), book("N4", { kind: "SETTLED", status: "SETTLED", attack: null })] });
+    const { endGame } = finishEndGame({ draft: { title: "A loaf", parts: [{ heading: null, lines: [{ text: "Bake it.", state: "NOT_ARGUED", other: null, why: null, rests_on: ["N1"] }] }], choices: [], entries: [], would_change: [], would_change_refused: [],
+      why_this_version: "It holds.", stands_against: "", what_next: "Bake it.", checking_changed: null }, notebook, standing: [{ line: "L1", entry: null, text: "It may burn." }], askedFor: "A loaf", harm: false, buildsOn: null, textsOfRef: new Map(), alwaysArgued: [] });
+    const readOpenPoint = async (_owner: string, _run: string, place: EndGamePlace) => openPointAt(endGame, "first", place);
+    const admitted = await Promise.all(endGame.open.map(async (_item, at) => admit(asking(`eg:first:${String(at)}`), { readOpenPoint })));
+    expect(admitted.map((one) => (one.kind === "ADMIT" ? [one.positionRef, one.openPoint?.ref] : one))).toEqual([["b1", "N1"], ["b1", "N1"], ["b2", "N2"], [null, "N3"], GONE]);
+    for (const [at] of endGame.open.entries()) expect(await admit(asking(`eg:first:${String(at)}`), { readOpenPoint, readDigLevel: async () => null })).toEqual({ kind: "NOT_FOUND" });
+    // On a debate of theirs that is public, a point the page does not show is theirs alone.
+    expect(digSidesOf(endGame, publicEndGame({ open: [{ text: "Point N1", mark: "NOT_CHECKED", would_change: null }] }), false).open.map((item) => item.dig?.only_you ?? null)).toEqual([true, null, true, true, null]);
   });
 
   it("such a place comes alone: with picks, with a second place, or as a pick's own place it is malformed as picks of two paths are", async () => {

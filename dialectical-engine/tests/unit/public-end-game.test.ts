@@ -899,6 +899,29 @@ describe("the application writes the pieces beside the first copy right after ea
     }
   });
 
+  // Stage 2, Task 34: no AI of the end game reads what an open point would change, so the page's check is what stands before a public page.
+  it("what an open point would change is read by the page's check: refused for that one line, nothing goes public, on neither road", async () => {
+    const LINE = "The dough would need less water.";
+    const statement = { outcome: "BLOCK", parts: ["ARGUMENTS"], ground: "TERMS", automated: true, visibility: "PRIVATE" };
+    const asked: string[] = [];
+    const refusing = { check: async ({ snapshot }: { snapshot: PublicDebate }) => {
+      const found = extractCheckedText(snapshot).filter((one) => one.text === LINE);
+      asked.push(...found.map((one) => one.text));
+      return found.length > 0 ? { outcome: "BLOCK", statement } : { outcome: "ALLOW" };
+    } } as never;
+    expect(GAME.open[0]!.would_change).toBe(LINE);
+    const calls: PageCalls = { recorded: [] };
+    const publish = vi.fn(async () => true);
+    const application = applicationOf(pageReader(calls), partsOf(GAME), keys(), ownerRepository({ publish }));
+    let stored = 0;
+    expect(await freePublish(application, recipe(), { contentCheck: refusing, stored: () => { stored += 1; } })).toBe("REFUSED");
+    expect(await application.publish({ runId: RUN, answer: recipe(), authenticated: AUTHENTICATED, grantToken: "grant-token-of-thirty-two-characters-or-more", source: SOURCE, contentCheck: refusing })).toEqual({ state: "REFUSED", statement });
+    expect([asked, stored, publish.mock.calls.length, calls.recorded]).toEqual([[LINE, LINE], 0, 0, []]);
+    // The same answer without that line passes the same check.
+    const without = publicEndGame({ open: GAME.open.map((item) => ({ ...item, would_change: null })) });
+    expect(await freePublish(applicationOf(pageReader(calls), partsOf(without)), recipe({ text: without }), { contentCheck: refusing })).toBe("PUBLISHED");
+  });
+
   it("an owner's Publish and a Publish that waited for its checks record them too, after the publish", async () => {
     const calls: PageCalls = { recorded: [] };
     const order: string[] = [];

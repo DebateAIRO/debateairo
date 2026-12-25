@@ -1369,7 +1369,7 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     }
     for (const entry of notebook.entries.filter((one) => one.status === "NOT_ARGUED")) {
       expect(entry.reason).toBeNull();
-      expect(endGame.open).toContainEqual({ text: entry.text, mark: "NOT_CHECKED", would_change: null });
+      expect(endGame.open).toContainEqual({ text: entry.text, mark: "NOT_CHECKED", would_change: null, dig: { ref: entry.ref, path_id: entry.belongs_to ?? entry.path_id } });
     }
     expect(notebook.entries.filter((entry) => entry.kind === "SETTLED").every((entry) => endGame.parts[0]!.lines.some((line) => line.text === entry.text))).toBe(true);
     // Neither the exact change an AI asked for nor its words are in what a person may read.

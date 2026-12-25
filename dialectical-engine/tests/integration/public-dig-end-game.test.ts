@@ -296,6 +296,8 @@ const inAnotherProcess = AsyncLocalStorage.snapshot();
  * `checkOwn` false: nor does the checker of a dig's own rewrite; `checkLevel` false: nor that of the level above a dig.
  */
 type Script = { title: string; line?: string;
+  /** Stage 2, Task 34: the answer has one more line, still open, and says of the first entry it rests on that this would change. */
+  wouldChange?: string;
   /** Stage 2, Task 26c, a marked dig: the items its own rewrite gives back, and those of the level above it (as they were when not said). */
   items?: (items: readonly SentItem[], ref: string) => readonly unknown[]; levelItems?: (items: readonly SentItem[], ref: string) => readonly unknown[];
   /** What the level above a marked dig says it did not take, of the second point given there. */
@@ -338,7 +340,14 @@ function world(script: Script) {
       return JSON.stringify({ call, verdict: "ALLOWED", reason: null, problem_texts: [], proposal: null, possibly_illegal: false });
     }
     if (contract === CHECK) return script.checkEndGame === false ? "not json" : JSON.stringify({ gaps: [] });
-    if (contract === WRITE) return endGameReply(fieldsOf(packet).get("notebook")!, script.title);
+    if (contract === WRITE) {
+      const reply = endGameReply(fieldsOf(packet).get("notebook")!, script.title);
+      if (script.wouldChange === undefined) return reply;
+      const said = JSON.parse(reply) as { parts: Array<{ lines: unknown[] }>; entries: Array<{ entry: string }> };
+      const { entry } = said.entries[1]!;
+      said.parts[0]!.lines.push({ text: "Rest it as long as it needs", state: "still_open", other: null, why: null, rests_on: [entry] });
+      return JSON.stringify({ ...said, would_change: [{ entry, text: script.wouldChange }] });
+    }
     if (contract === "answer-update-check.v1" && script.checkEndGame === false) return "not json";
     if (contract === OWN_CHECK && script.checkOwn === false) return "not json";
     if (contract === LEVEL_CHECK && script.checkLevel === false) return "not json";
@@ -624,6 +633,31 @@ describe("a visitor's dig writes the whole answer again", () => {
     expect(await spentOf(run, "ANSWER_UPDATE")).toBeGreaterThan(0);
     expect(await callsOf(debate.root, "ANSWER_UPDATE")).toBe(0);
     expect(who.ownerRef).not.toBe(debate.author.ownerRef);
+  }, 300_000);
+
+  // Stage 2, Task 34: no AI of the end game is sent such a line, so the page's check is the one that reads it before anybody else does.
+  it("what an open point would change goes onto the page only through the page's check: refused for that line alone, the version stays off the page with its structure; its place to dig from is on no page", async () => {
+    const LINE = "The crumb would be richer.";
+    const [refusedOn, letOn] = [await published(), await published()];
+    const [refusedBy, letBy] = [world({ title: "The refused loaf", wouldChange: LINE }), world({ title: "The richer loaf", wouldChange: LINE })];
+    const before = await page(refusedOn);
+    const dig = await visitorStarts(refusedOn, { card: "w" });
+    await settled(dig.run, refusedBy);
+    await sweeps(refusedBy, refusing(LINE));
+    const { run } = await visitorDig(letOn, letBy, { card: "w" });
+    for (const [debate, by, digRun] of [[refusedOn, refusedBy, dig.run], [letOn, letBy, run]] as const) {
+      // Stored, with its place to dig from, on both: it is the page's check alone that tells them apart.
+      const game = (await results().readEndGame(debate.root, (await versionBy(debate, digRun)).update_id))!;
+      expect(game.open).toContainEqual(expect.objectContaining({ mark: "STILL_OPEN", would_change: LINE, dig: expect.objectContaining({ ref: expect.stringMatching(/^N/u) }) }));
+      expect(JSON.stringify(by.sent)).not.toContain(LINE);
+    }
+    const [kept, shown] = [await page(refusedOn), await page(letOn)];
+    expect(kept.end_game).toEqual(before.end_game);
+    expect(JSON.stringify(kept)).not.toMatch(/The crumb would be richer|The refused loaf/u);
+    expect(await storedPieces(refusedOn)).not.toContain((await versionBy(refusedOn, dig.run)).update_id);
+    expect(shown.end_game).toMatchObject({ title: "The richer loaf" });
+    expect((shown.end_game as EndGame).open.map((one) => one.would_change)).toContain(LINE);
+    expect(JSON.stringify(shown)).not.toContain('"dig":');
   }, 300_000);
 
   it("a dig on two linked cards: written and checked once like any, its one path stands in the version from both cards, and the page says both", async () => {
