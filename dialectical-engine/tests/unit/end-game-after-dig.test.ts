@@ -1346,3 +1346,28 @@ describe("a disagreement of three paths, dug once", () => {
     expect(await dug(null)).toEqual({ listed: [ONE, OTHER], status: ["NOT_ARGUED", "NOT_ARGUED"] });
   });
 });
+
+/* The review of the whole, 25 Dec 2026 (A-I2): a fix the person dug from the path's map, which the path has taken since. */
+describe("an objection of the path that a dig was started on", () => {
+  const FIX = "Run 5 an hour, not fewer.";
+  const book: Notebook = NotebookSchema.parse({ ...BOOK, entries: [...BOOK.entries,
+    entry("N6", "ATTACK", "NOT_ARGUED", FIX, { path_id: "b1", path: "The timetable", attack: "UNANSWERED", leftover: "UNTAKEN_FIX", node_ids: ["a-1"] })] });
+  const paths: readonly DossierPath[] = PATHS.map(({ added: _added, ...path }) => path);
+  const dugFrom = async (pick: string, item: string) => {
+    const dig = readyDig({ runId: DIG, positionRef: "b1", picks: [{ text: pick, by: "AI_SUGGESTION" }] });
+    const settles = PathSettlesSchema.parse({ items: [{ item, rests_on: [], disputed: false, other: null }], not_taken: [], nothing_settled: null });
+    const finds: PathDigFinds = { runId: DIG, settles, settled: "Five boats carry the morning.", packs: [], dug: null, privateDigs: [DIG] };
+    const tree = treeOf({ basis: basisOf({ notebook: book }), paths, digs: [dig],
+      over: { digOf: async () => ({ parentRunId: ROOT, positionRef: "b1", level: 1, free: false, question: treeInput().question, picks: [] }) as never, digFindsOf: async () => new Map([["b1", finds]]) },
+      script: says((key) => (key.includes("ANSWER_CHECK") ? undefined : written({ parts: [{ heading: null, lines: [{ text: item, state: "settled", other: null, why: null, rests_on: ["N7"] },
+        { text: "Buses: 6 an hour", state: "settled", other: null, why: null, rests_on: ["N3"] }] }], entries: ["N1", "N3", "N4", "N5", "N6", "N7"].map((ref) => ({ entry: ref, used: true, why: null })) }))) });
+    expect(await climbFrom(tree.settings, { digRunId: DIG, debateRunId: ROOT, positionRef: "b1", cause: { kind: "PATH_REWRITE", id: UPDATE_ID }, step: 1 })).toBe("ANSWER_UPDATED");
+    return tree.parts[0]!.endGame.open.filter((one) => one.text === FIX).map((one) => one.mark);
+  };
+
+  it("is not told as not checked once the path has what it asked for; else it is", async () => {
+    expect(await dugFrom(FIX, "Boats: 5 an hour")).toEqual([]);
+    expect(await dugFrom(FIX, "Boats: 4 an hour")).toEqual(["NOT_CHECKED"]);
+    expect(await dugFrom("Do the boats fit?", "Guards: 5 a boat")).toEqual(["NOT_CHECKED"]);
+  });
+});

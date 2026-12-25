@@ -95,6 +95,12 @@ function holdsName(text: string, name: string): boolean {
   return false;
 }
 
+/** Whether a text says the name of an item, "NAME: AMOUNT". */
+export function namesItsName(text: string, item: string): boolean {
+  const named = itemOf(item);
+  return named !== null && holdsName(text, named.name);
+}
+
 const APOSTROPHES = /[\u2018\u2019\u201B\u02BC]/gu;
 const DASHES = /[\u2010-\u2015\u2212]/gu;
 const COMMAS = /[\u060C\u3001]/gu;
