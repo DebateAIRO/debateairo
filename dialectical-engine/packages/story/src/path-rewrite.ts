@@ -1049,8 +1049,8 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
   const index: PathRewriteIndex = endGame === undefined ? call.material.index : Object.freeze({ ...call.material.index, settles: endGame });
   /**
    * What a draft leaves out: the dig's direct objections it neither rests an item on nor refuses (one the material left out cannot be named, so it
-   * is not asked for), and the earlier items it neither gives again nor gives the reason of, or gives in other words or amounts with nothing of the
-   * dig behind them.
+   * is not asked for), and the earlier items it neither gives again nor gives the reason of, or gives in other words or amounts, or with another doubt,
+   * with nothing of the dig behind them.
    */
   const leftOutOf = (draft: PathRewriteDraft): Readonly<{ objections: readonly string[]; items: readonly string[]; all: number }> => {
     const settles = pathSettlesOfDraft(draft);
@@ -1062,12 +1062,12 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
   };
   /**
    * The draft with every earlier item in its own words where nothing of the dig stands behind other ones, and with every one still left out put back,
-   * as many as it can hold; the log says which were, and which had no room.
+   * as many as it can hold; the log says which were, and which had no room. `prior`: the draft it revises.
    */
-  const keepingItems = (draft: PathRewriteDraft, round: number): PathRewriteDraft => {
+  const keepingItems = (draft: PathRewriteDraft, round: number, prior: PathRewriteDraft | null): PathRewriteDraft => {
     const given = pathSettlesOfDraft(draft);
     if (given === null || endGame === undefined) return draft;
-    const ownWords = mayGo === undefined ? { draft: given, kept: [] } : withEarlierWordsKept(given, mayGo, (ref) => endGame.refs.get(ref));
+    const ownWords = mayGo === undefined ? { draft: given, kept: [] } : withEarlierWordsKept(given, mayGo, (ref) => endGame.refs.get(ref), prior === null ? null : pathSettlesOfDraft(prior));
     for (const at of ownWords.kept) call.log("PATH_REWRITE_REPLACEMENT_NOT_TAKEN", { round, path: endGame.earlier?.path ?? "", item: at + 1 });
     const settles = ownWords.draft;
     const whole = <D extends PathSettlesDraft>(one: D): D => (mayGo === undefined ? one : withItemsThatWent(one, mayGo, endGame.notTaken));
@@ -1105,7 +1105,7 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
         const first = await writeOnce(revision);
         if (endGame === undefined) return first;
         const whole = <W extends Readonly<{ body: PathRewriteDraft }>>(one: W): W => {
-          const body = keepingItems(one.body, round);
+          const body = keepingItems(one.body, round, revision === null ? null : priorDraft);
           return body === one.body ? one : { ...one, body };
         };
         // A dig's own first write in items that leaves out an objection of the dig or an earlier item is sent back once, to the maker who wrote

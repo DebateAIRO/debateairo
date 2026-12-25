@@ -70,6 +70,9 @@ const placesOf = (earlier: readonly (string | Item)[], items: readonly (string |
   const held = earlier.map((one) => (typeof one === "string" ? item(one) : one));
   return earlierItemsIn(held, draftOf(items, not_taken), DIG, { items: held, heldUp: HELD_UP, leftDisputed: new Set(["P4"]), below: [], idOf: (ref) => `id-${ref}` });
 };
+/** Which of them a reply gives in a way nothing proves, and whether that is only another spelling. */
+const notProvenOf = (held: readonly Item[], items: readonly (string | Said)[]) =>
+  replacementsNotProven(draftOf(items), DIG, { items: held, heldUp: HELD_UP, leftDisputed: new Set(["P4"]), below: [], idOf: (ref) => `id-${ref}` });
 
 describe("where each earlier item is, once an AI may say why it goes and what replaces it", () => {
   it("named in not_taken it is gone only with a point of this dig that held up", () => {
@@ -97,14 +100,33 @@ describe("where each earlier item is, once an AI may say why it goes and what re
     expect(placesOf(["Butter: 180 g", "Salt: 8 g"], [{ item: "Salt: 8 g", rests_on: ["P3"], replaces: "Butter: 180 g" }])).toEqual([null, 0]);
   });
 
-  it("borderline: another amount or another dispute with no point of this dig that held up — `replaces` does not count, the old item is still missing", () => {
+  it("borderline: another amount or another dispute with no point of this dig that held up — `replaces` only finds the pair, and the old item stays", () => {
     for (const now of [{ item: "Oil: 90 ml" }, { item: "Oil: 180 ml" }, { item: "Oil: 90 ml", rests_on: ["P1"] }, { item: "Oil: 90 ml", rests_on: ["P4"] },
       { item: "180 g of butter", disputed: true }, { item: "180 g of butter", disputed: true, other: "200 g" }]) {
-      expect(placesOf(["Butter: 180 g"], [{ ...now, replaces: "Butter: 180 g" }]), JSON.stringify(now)).toEqual([null]);
+      expect(placesOf(["Butter: 180 g"], [{ ...now, replaces: "Butter: 180 g" }]), JSON.stringify(now)).toEqual([0]);
+      // Marked open only where a point the dig left disputed stood under the new one.
+      expect(notProvenOf([item("Butter: 180 g")], [{ ...now, replaces: "Butter: 180 g" }]).map((one) => one.own), JSON.stringify(now)).toEqual([item("Butter: 180 g", { disputed: "rests_on" in now && now.rests_on[0] === "P4" })]);
     }
     // What a point left disputed may say the new version, when it gives the earlier item as the other side: then neither is lost.
     expect(placesOf(["Butter: 180 g"], [{ item: "Oil: 90 ml", disputed: true, other: "Butter: 180 g", rests_on: ["P4"], replaces: "Butter: 180 g" }])).toEqual([0]);
-    expect(placesOf(["Butter: 180 g"], [{ item: "Oil: 90 ml", disputed: true, rests_on: ["P4"], replaces: "Butter: 180 g" }])).toEqual([null]);
+    expect(notProvenOf([item("Butter: 180 g")], [{ item: "Oil: 90 ml", disputed: true, other: "Butter: 180 g", rests_on: ["P4"], replaces: "Butter: 180 g" }])).toEqual([]);
+    expect(notProvenOf([item("Butter: 180 g")], [{ item: "Oil: 90 ml", disputed: true, rests_on: ["P4"], replaces: "Butter: 180 g" }]).map((one) => one.at)).toEqual([0]);
+  });
+
+  it("an item of the old one's own name comes before one that only says it replaces it, and an item another earlier one's name finds stays that one's", () => {
+    expect(placesOf(["Butter: 180 g"], [{ item: "Oil: 90 ml", replaces: "Butter: 180 g" }, { item: "Butter: 120 g", rests_on: ["P3"] }])).toEqual([1]);
+    expect(placesOf(["Butter: 180 g", "Salt: 8 g"], [{ item: "Salt: 6 g", rests_on: ["P1"], replaces: "Butter: 180 g" }])).toEqual([null, 0]);
+  });
+
+  it("the same words in the same order, written a little differently, are the same item; another order, a sign or a figure is not", () => {
+    const respelt = (was: string, now: string) => notProvenOf([item(was)], [{ item: now, replaces: was }]).map((one) => one.respelt === true);
+    for (const [was, now] of [["Butter: 180 g", "Butter: 180g"], ["Butter: 180 g", "BUTTER \u2014 180 g."], ["Bake 30 minutes at 230 \u00b0C", "Bake 30 minutes, at 230\u00b0C"]] as const) expect(respelt(was, now), now).toEqual([true]);
+    for (const [was, now] of [["Butter: 180 g", "180 g of butter"], ["Freezer: 18 \u00b0C", "Freezer: -18 \u00b0C"], ["Rest 1/2 hour", "Rest 1 2 hour"], ["Bake 30 minutes at 230 \u00b0C", "Bake 230 minutes at 30 \u00b0C"], ["Salt: 8 g", "Salt: < 8 g"]] as const) {
+      expect(respelt(was, now), now).toEqual([false]);
+    }
+    // Its other side the same way, and it keeps the points the reply names.
+    expect(notProvenOf([item("Yeast: 7 g", { disputed: true, other: "5 g" })], [{ item: "Yeast: 7g", disputed: true, other: "5g", rests_on: ["P3"] }]))
+      .toEqual([{ place: 0, at: 0, own: item("Yeast: 7 g", { disputed: true, other: "5 g", rests_on: ["P3"] }), respelt: true }]);
   });
 
   it("the same item in other words needs no point: the same amounts, the same dispute, nothing new under it", () => {
@@ -112,7 +134,7 @@ describe("where each earlier item is, once an AI may say why it goes and what re
     for (const now of ["At 230 °C, bake it for 30 min", "Bake at 230 °C for 30 minutes"]) expect(placesOf([step], [{ item: now, replaces: step.item }]), now).toEqual([0]);
     expect(placesOf([step], [{ item: "At 230 °C, 30 minutes", rests_on: ["P1"], replaces: step.item }])).toEqual([0]);
     expect(placesOf([item("Yeast: 7 g", { disputed: true, other: "5 g" })], [{ item: "7 g of yeast", disputed: true, other: "5 g", replaces: "Yeast: 7 g" }])).toEqual([0]);
-    for (const now of ["Bake 30 minutes", "Bake 30 hours at 230 °C", "Bake 3 minutes at 230 °C"]) expect(placesOf([step], [{ item: now, replaces: step.item }]), now).toEqual([null]);
+    for (const now of ["Bake 30 minutes", "Bake 30 hours at 230 °C", "Bake 3 minutes at 230 °C"]) expect(notProvenOf([step], [{ item: now, replaces: step.item }]).map((one) => one.own.item), now).toEqual([step.item]);
   });
 
   it("without the new words every rule is as it was: `replaces` says nothing and a refusal needs no point that held up", () => {
@@ -207,12 +229,16 @@ describe("a new wording with nothing of the dig behind it", () => {
       replacementsNotProven(draft, DIG, { items: held, heldUp: HELD_UP, leftDisputed: new Set(leftDisputed), below, idOf: (ref) => ref });
     expect(notProven(["P4"])).toEqual([{ place: 0, at: 0, own: item("Butter: 180 g", { disputed: true }) }, { place: 1, at: 1, own: item("Yeast: 7 g", { disputed: true, other: "5 g" }) }]);
     expect(notProven([]).map((one) => one.own)).toEqual([item("Butter: 180 g"), item("Yeast: 7 g", { disputed: true, other: "5 g" })]);
-    expect(notProven(["P4"], [], draftOf(["butter: 180 g.", "Yeast: 7 g"]))).toEqual([]);
+    expect(notProven(["P4"], [], draftOf(["butter: 180 g.", { item: "Yeast: 7 g", disputed: true, other: "5 g" }]))).toEqual([]);
     // What the path below settles now, firm or disputed there; what it leaves disputed is said no more firmly here, and what still stands there was not moved.
     expect(notProven([], ["Butter: 120 g", "Yeast: 7 g (5 g)"]).map((one) => one.at)).toEqual([1]);
     expect(notProven([], ["Butter: 120 g (180 g)"]).map((one) => one.at)).toEqual([0, 1]);
-    expect(notProven([], ["Butter: 120 g (180 g)"], draftOf([{ item: "Butter: 120 g", disputed: true }, "Yeast: 7 g"]))).toEqual([]);
+    expect(notProven([], ["Butter: 120 g (180 g)"], draftOf([{ item: "Butter: 120 g", disputed: true }, { item: "Yeast: 7 g", disputed: true, other: "5 g" }]))).toEqual([]);
     expect(notProven([], ["Butter: 180 g", "Butter: 120 g"]).map((one) => one.at)).toEqual([0, 1]);
+    expect(notProven([], ["Butter: 180 g (200 g)", "Butter: 120 g"]).map((one) => one.at)).toEqual([0, 1]);
+    // A doubt follows the path below only as it stands there.
+    const firm = draftOf(["Butter: 180 g", "Yeast: 7 g"]);
+    expect([[], ["Yeast: 7 g (5 g)"], ["Yeast: 7 g (6 g)"], ["Yeast: 7 g"]].map((below) => notProven([], below, firm).length)).toEqual([1, 1, 1, 0]);
   });
 });
 

@@ -87,10 +87,12 @@ export type PathSettlesIndex = Readonly<{ refs: ReadonlyMap<string, string>; not
  * rewrite is asked in the words before those, and every rule is as it was. `earlier`: the texts of the items the path held. `sameWords`: whether
  * two texts are one, word for word; `sameItem`: that, or one name with the same amounts, as a refusal names an item; `namedBy`: the earlier items a
  * refusal's words are about, a long one's beginning included, which may begin several; `notProven`: the reply's items that take an earlier one's place
- * with nothing of the dig behind it: where each stands in the reply, which earlier item it is (`at`), and that one as it stays. The runner's to say.
+ * with nothing of the dig behind it, its doubt included: where each stands in the reply, which earlier item it is (`at`), and that one as it stays;
+ * `respelt`: it is the same words written a little differently, no reason to ask again. `prior`: the reply it revises. The runner's to say.
  */
 export type ItemsThatMayGo = Readonly<{ earlier: readonly string[]; sameWords: (one: string, other: string) => boolean; sameItem: (one: string, other: string) => boolean;
-  namedBy: (what: string) => readonly string[]; notProven: (draft: PathSettlesDraft) => readonly Readonly<{ place: number; at: number; own: PathSettlesDraft["items"][number] }>[] }>;
+  namedBy: (what: string) => readonly string[]; notProven: (draft: PathSettlesDraft, prior?: PathSettlesDraft | null) =>
+    readonly Readonly<{ place: number; at: number; own: PathSettlesDraft["items"][number]; respelt?: true }>[] }>;
 /** Whether a refusal is the reason an item goes, not one of an objection. */
 const namesAnItem = (mayGo: ItemsThatMayGo, what: string): boolean => mayGo.namedBy(what).length > 0;
 
@@ -167,7 +169,7 @@ export type PathItemPlaces = (earlier: readonly Readonly<{ item: string }>[], dr
 
 /** The earlier items (by their place) that a reply neither gives again nor gives the reason of, nor, with `mayGo`, shows a change of (`notProven`). */
 export function earlierItemsLeftOut(draft: PathSettlesDraft, earlier: EarlierItems, mayGo?: ItemsThatMayGo): readonly number[] {
-  const notProven = new Set(mayGo?.notProven(draft).map((one) => one.at));
+  const notProven = new Set(mayGo?.notProven(draft).filter((one) => one.respelt !== true).map((one) => one.at));
   return Object.freeze(earlier.placesIn(draft).flatMap((place, at) => (place === null || notProven.has(at) ? [at] : [])));
 }
 
@@ -181,17 +183,22 @@ function fitsStored(draft: PathSettlesDraft, idOf: (ref: string) => string | und
  * The reply with an earlier item's own words wherever one takes its place with nothing of the dig behind it: one item, as the runner says it stays.
  * `kept`: which earlier items, by their place. One whose own words have no room any more gives its place up, never to the new wording: it is then left
  * out, and put back as any other (`withEarlierItemsPutBack`). Asked again until there is none, since such an item may be found again in another of the
- * reply; each time one more earlier item stands in its own words, or the reply has one item less. The same object when there is none.
+ * reply; each time one more earlier item stands in its own words (and is not asked about again), or the reply has one item less. `prior`: the reply this
+ * one revises (`notProven`). The same object when there is none.
  */
-export function withEarlierWordsKept<D extends PathSettlesDraft>(draft: D, mayGo: ItemsThatMayGo, idOf: (ref: string) => string | undefined): Readonly<{ draft: D; kept: readonly number[] }> {
+export function withEarlierWordsKept<D extends PathSettlesDraft>(draft: D, mayGo: ItemsThatMayGo, idOf: (ref: string) => string | undefined,
+  prior: PathSettlesDraft | null = null): Readonly<{ draft: D; kept: readonly number[] }> {
   let now = draft;
-  const kept = new Set<number>();
-  for (let notProven = mayGo.notProven(now); notProven.length > 0; notProven = mayGo.notProven(now)) {
+  const [kept, stands] = [new Set<number>(), new Set<number>()];
+  const notProvenYet = () => mayGo.notProven(now, prior).filter((one) => !stands.has(one.at));
+  for (let notProven = notProvenYet(); notProven.length > 0; notProven = notProvenYet()) {
     const noRoom = new Set<number>();
     for (const { place, at, own } of notProven) {
       const whole: D = { ...now, items: now.items.map((one, index) => (index === place ? { ...own, replaces: null } : one)) };
-      if (fitsStored(whole, idOf)) now = whole;
-      else noRoom.add(place);
+      if (fitsStored(whole, idOf)) {
+        now = whole;
+        stands.add(at);
+      } else noRoom.add(place);
       kept.add(at);
     }
     if (noRoom.size > 0) now = { ...now, items: now.items.filter((_, index) => !noRoom.has(index)) };

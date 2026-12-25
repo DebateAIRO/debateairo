@@ -447,7 +447,7 @@ function endGameIndexOf(input: PathRewriteMaterialInput, refs: Refs, kept: Reado
     refs: idsOfRefs,
     notTaken,
     ...(mayGo === undefined ? {} : { mayGo: { earlier: texts, sameWords: (one: string, other: string) => itemForm(one) === itemForm(other), sameItem: namesItem,
-      namedBy: (what: string) => itemsNamedBy(what, texts), notProven: (draft: Parameters<typeof earlierItemsIn>[1]) => replacementsNotProven(draft, notTaken, mayGo) } }),
+      namedBy: (what: string) => itemsNamedBy(what, texts), notProven: (draft: Parameters<typeof earlierItemsIn>[1], prior?: Parameters<typeof replacementsNotProven>[3]) => replacementsNotProven(draft, notTaken, mayGo, prior) } }),
     otherPaths: new Set(otherPaths.map((path) => path.id)),
     direct: input.version === "v4" ? refsOfPoints(digPoints.filter((point) => point.onId === null && point.side === "against")) : new Set<string>(),
     earlier: items.length === 0 ? null : Object.freeze({ path: input.parent.positionRef, items: Object.freeze(items.map(backAs)),
