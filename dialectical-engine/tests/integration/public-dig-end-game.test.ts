@@ -436,25 +436,27 @@ async function visitorDig(debate: Debate, by: World, place: Place = {}, digger?:
 /** Its Start alone. */
 async function visitorStarts(debate: Debate, place: Place = {}, digger?: StoryEncryptedOwner): Promise<Readonly<{ run: string; who: StoryEncryptedOwner; material: PublicMaterial }>> {
   const who = digger ?? await account();
-  const run = await createEncryptedStoryRun(database.pool, who, "Would a longer rise help?", undefined, { digRun: true, planTier: place.free === true ? "free" : "premium", ...(place.marked === true ? { askContract: MARKED } : {}) });
   const parent = place.under?.run ?? (await new PostgresPublicTreeRepository(api).readDigParent(debate.ref, null))!.parent_run_id;
   const position = place.under?.position ?? debate.position;
   const on = place.card === undefined ? { positionRef: position, places: [`path:${position}`] } : { positionRef: publicAddedPathRefOf(place.card)!, places: [place.card], card: { place: place.card, text: CARD_TEXT, ...(place.linked === undefined ? {} : { linked: [place.linked] }) } };
   let admission: PublicDigAdmission = { kind: "ADMIT", parentRunId: parent, publicationRef: debate.ref, mode: "quick", picks: [], ...on };
-  if (place.openPoint !== undefined) {
-    const text = place.openPoint;
+  // An open point of the author's own answer, on its path, or of no path (`POINT_PLACE`): the server finds it on the page and makes its name.
+  const text = place.card === POINT_PLACE ? POINT_TEXT : place.openPoint;
+  const tree = new PostgresPublicTreeRepository(api);
+  if (text !== undefined) {
     admission = await admitPublicDig({ parent: { public_ref: debate.ref, places: ["eg:first:7"], mode: "quick" }, free: place.free === true }, { readPublicDebate: (ref) => application().readPublicDebate(ref),
-      tree: new PostgresPublicTreeRepository(api), readOwnOpenPoint: async () => ({ version: "first", ref: "N2", pathId: position as "b1", text }) });
+      tree, readOwnOpenPoint: async () => ({ version: "first", ref: "N2", pathId: place.card === POINT_PLACE ? null : position as "b1", text }) });
   }
   if (admission.kind !== "ADMIT") throw new Error(`not admitted: ${JSON.stringify(admission)}`);
+  // Stage 2, Task 31d: a point of no path is held right before the run is made, under the id the run is then made with, as the asks route does.
+  const held = place.card === POINT_PLACE ? randomUUID() : undefined;
+  if (held !== undefined) expect(await tree.holdCards({ ownerRef: who.ownerRef, publicationRef: debate.ref, runId: held, positionRefs: [admission.positionRef] })).toEqual({ outcome: "HELD" });
+  const run = await createEncryptedStoryRun(database.pool, who, "Would a longer rise help?", undefined, { digRun: true, ...(held === undefined ? {} : { runId: held }), planTier: place.free === true ? "free" : "premium", ...(place.marked === true ? { askContract: MARKED } : {}) });
   const marks = new PostgresPublicReviewRepository(api);
   // The page as the admission read it, for a page that cannot be read as the dig joins.
   const admitted = place.pageUnread === true ? { pageAtAdmission: { page: await page(debate), mark: (await marks.readPageMark(debate.ref))! },
     readPageMark: (ref: string) => marks.readPageMark(ref), pause: async () => undefined } : {};
   const said: string[] = [];
-  const tree = new PostgresPublicTreeRepository(api);
-  // Stage 2, Task 31e: the hold of a card takes no open point yet (Task 31d), so a dig on one joins without it, by the join every dig on a path has.
-  if (place.card === POINT_PLACE) tree.joinCards = async ({ positionRefs, ...joining }) => await tree.join({ ...joining, positionRef: positionRefs[0]! });
   expect(await joinPublicDigAtStart({ ownerRef: who.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree, contributions: new PostgresPublicDebateRepository(api),
     ...admitted, ...(place.nothingTyped === true ? { startDecision: { picks: [], nothingTyped: true } } : {}), readPublicPageForDig: async (ref) => {
       if (place.pageUnread === true) throw new Error("not read");
@@ -641,11 +643,11 @@ describe("a visitor's dig writes the whole answer again", () => {
     expect(who.ownerRef).not.toBe(debate.author.ownerRef);
   }, 300_000);
 
-  // Stage 2, Task 31e. The server does not start such a dig yet (Task 31d): the runner is given one directly (`visitorStarts`), its card in the page's own words.
+  // Stage 2, Task 31e. The dig is admitted, held and joined by the server's own functions (Task 31d), from the author's own page: only they reach a point of no path.
   it("a dig from a point the answer left open: the writer and the check of its new path are told so, and no AI reads that a path was left out", async () => {
     const debate = await published();
     const by = world({ title: "The point's panettone" });
-    const { run } = await visitorDig(debate, by, { card: POINT_PLACE });
+    const { run } = await visitorDig(debate, by, { card: POINT_PLACE }, debate.author);
     expect(await versionsOf(debate)).toEqual([expect.objectContaining({ trigger_run_id: run, outcome: "READY", failure_code: null })]);
     const told = by.sent.filter((packet) => contractOf(packet).startsWith("path-rewrite.")).map((packet) => fieldsOf(packet).get("dug"));
     // The page's words, whatever the dig was sent with.
