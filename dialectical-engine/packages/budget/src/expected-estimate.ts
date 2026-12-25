@@ -35,6 +35,10 @@ import { isWebSearchProviderRef } from "./web-charge.js";
  * stored says which), so a MEASURED figure, and one from the start constants, adds what the plan's end-game calls are expected to cost
  * (`PlannedCall.endGame`); FIRST has them in its plan. A call the end game may not need (Free's one repair, a path's text sent back;
  * `PlannedCall.possible`) is added to the high member alone, on top of its band, in every case.
+ * The EXTRA ROUNDS (stage 2, Task 35a) differ in the same way: a first debate that writes an answer holds half of them, one that writes none
+ * argues them all, and nothing stored says which a finished run did. So the measured figure of a debate that argues them all is never below
+ * what its own planned calls cost (`PlannedCall.everyRound`), its measured spread on top; with no recent call to price them by, it stays as
+ * measured. One that holds rounds has no such floor: finished runs that argued every round can only make its figure too high, for a while.
  * What a path's OWN EXAMPLES cost to read (stage 2, Task 28b, `ExpectedAsk.ownExamplesMicros`) is in no planned call, for the calls are the same
  * and only longer: a FIRST figure adds it to the high member, on top of the band. A MEASURED one never does, so that it is not counted twice once
  * the finished debates of the kind have read theirs.
@@ -76,8 +80,11 @@ export type ExpectedFigure = Readonly<{
  * (true only): calls the debate makes only because the person asked for a thing, on top of what every debate of its kind makes. `possible`
  * (true only, on an end game's call): it is made only when it is needed, so only the high figure counts it. `heldBack`: calls of this kind the
  * debate paid extra rounds for and holds back (Task 35a), in no figure's price; they count only where a figure is shared out by its number of calls.
+ * `everyRound` (true only, on the points of a first debate that has extra rounds and writes no answer): it argues them all, while finished
+ * debates of its kind may have held some, so its measured figure has the plan's own price as its floor.
  */
-export type PlannedCall = Readonly<{ kind: string; calls: number; models: readonly string[]; endGame?: true; possible?: true; heldBack?: number }>;
+export type PlannedCall = Readonly<{ kind: string; calls: number; models: readonly string[]; endGame?: true; possible?: true; heldBack?: number;
+  everyRound?: true }>;
 
 /** One answered call's charge, by its kind (`expectedCallKindOf`) and the AI it was charged under. */
 export type CallCharge = Readonly<{ kind: string; model: string; chargeMicros: number }>;
@@ -284,6 +291,7 @@ function banded(raw: Readonly<{ typical: number; low: number; high: number }>, l
  * The expected figure from a kind's measured runs, the debate's plan and the call table (see the module's comment). `samples`: what
  * each recent finished run of the kind was charged. `fallbackTypicalMicros`: the start constants' figure for this debate. Neither knows
  * the end game's calls, so the plan's are added to both; the calls it may not need go on the high member alone, whatever that rests on.
+ * A debate that argues every extra round is never measured below its own planned calls (`flooredByPlan`).
  */
 export function expectedFigureOf(input: Readonly<{
   samples: readonly number[];
@@ -302,8 +310,9 @@ export function expectedFigureOf(input: Readonly<{
   const possible = (high: number): number => possibleMicros(high, maybe, plan ?? [], input.table);
   if (input.samples.length >= MIN_RUNS) {
     const figure = figureOf(input.samples);
-    return banded(withEndGame({ typical: figure.medianMicros, low: figure.lowMicros, high: figure.highMicros }, plan, input.table),
-      MEASURED_LOW_HUNDREDTHS, MEASURED_HIGH_HUNDREDTHS, input.maximumMicros, "MEASURED", input.samples.length, possible);
+    const measured = withEndGame({ typical: figure.medianMicros, low: figure.lowMicros, high: figure.highMicros }, plan, input.table);
+    return banded(flooredByPlan(measured, plan, input.table), MEASURED_LOW_HUNDREDTHS, MEASURED_HIGH_HUNDREDTHS, input.maximumMicros, "MEASURED",
+      input.samples.length, possible);
   }
   const fromPlan = plan === null ? null : planFigureOf(plan, input.table);
   const raw = fromPlan ?? withEndGame({ typical: input.fallbackTypicalMicros, low: input.fallbackTypicalMicros, high: input.fallbackTypicalMicros },
@@ -339,6 +348,21 @@ function withEndGame(figure: RawFigure, plan: readonly PlannedCall[] | null, tab
   const all = countOf(plan ?? []);
   const share = all / Math.max(1, all - countOf(added));
   return { typical: figure.typical * share, low: figure.low * share, high: figure.high * share };
+}
+
+/** The debate argues every extra round, while finished debates of its kind may have held some. */
+function arguesAll(plan: readonly PlannedCall[] | null): plan is readonly PlannedCall[] {
+  return plan?.some((call) => call.everyRound === true) === true;
+}
+
+/**
+ * A measured figure, each member at least what the debate's own planned calls cost, where it argues every extra round (`arguesAll`). Any other
+ * debate, and one with no recent call to price its plan by: the figure as it is.
+ */
+function flooredByPlan(figure: RawFigure, plan: readonly PlannedCall[] | null, table: CallCostTable): RawFigure {
+  const floor = arguesAll(plan) ? planFigureOf(plan, table) : null;
+  if (floor === null) return figure;
+  return { typical: Math.max(figure.typical, floor.typical), low: Math.max(figure.low, floor.low), high: Math.max(figure.high, floor.high) };
 }
 
 /** The plan priced call by call; null when the table has no call at all to price it with, or the plan is empty. */
@@ -379,8 +403,9 @@ export type PlannedDebate = Readonly<{
    */
   endGame?: Readonly<{ attackers: number; attackerModels: readonly string[] }>;
   /**
-   * Stage 2, Task 35a: a debate with an end game that argues every extra round all the same (true only): one model alone takes part, or it began
-   * without the mark `held_rounds`. Absent, with an end game: half of them, rounded up, are held for what is left open (`heldScrutinyRoundsOf`).
+   * Stage 2, Task 35a: a debate with an end game that argues every extra round all the same (true only): one model alone takes part. Absent, with
+   * an end game: half of them, rounded up, are held for what is left open (`heldScrutinyRoundsOf`). Its measured figure has no floor
+   * (`PlannedCall.everyRound`): where the panel has one model alone, no debate of its kind holds a round.
    */
   arguesEveryRound?: true;
   /**
@@ -425,9 +450,9 @@ export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly Planne
   const counts = debateShapeSiteCountsV2(debate.shape, debate.depth);
   const panel = debate.panelModels;
   const plan: PlannedCall[] = [];
-  const add = (kind: string, calls: number, models: readonly string[] = [], endGame = false, heldBack = 0): void => {
+  const add = (kind: string, calls: number, models: readonly string[] = [], endGame = false, heldBack = 0, everyRound = false): void => {
     if (calls > 0) plan.push(Object.freeze({ kind, calls, models: Object.freeze([...models]), ...(endGame ? { endGame: true as const } : {}),
-      ...(heldBack > 0 ? { heldBack } : {}) }));
+      ...(heldBack > 0 ? { heldBack } : {}), ...(everyRound ? { everyRound: true as const } : {}) }));
   };
   /** Calls the end game may turn out not to need: in the high figure only. */
   const maybe = (kind: string, calls: number): void => {
@@ -439,7 +464,10 @@ export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly Planne
   const places = debate.endGame === undefined || debate.arguesEveryRound === true ? 0
     : heldScrutinyRoundsOf(debate.shape.scrutinyRoundsPerPoint) * debate.shape.scrutinyPointsPerDebate;
   const held = 2 * places;
-  add("JUDGE:points", counts.nodes - counts.positionNodes - held, panel, false, held);
+  // A first debate that writes no answer argues them all, unlike others of its kind. A dig never holds any, and its kind is its own.
+  const everyRound = debate.origin === "START" && debate.endGame === undefined && debate.shape.scrutinyPointsPerDebate > 0
+    && heldScrutinyRoundsOf(debate.shape.scrutinyRoundsPerPoint) > 0;
+  add("JUDGE:points", counts.nodes - counts.positionNodes - held, panel, false, held, everyRound);
   add("PANEL", (counts.nodes - held) * debate.shape.graders, panel, false, held * debate.shape.graders);
   add("JUDGE:review", counts.nodes - held, panel, false, held);
   add("LEFTOVER:ATTACK", places, panel);
@@ -671,7 +699,7 @@ export class RecentChargesExpectedEstimator implements ExpectedCostEstimator {
     }
     // The call table is asked for beside the sample, so a process with neither yet waits for the slower of the two reads, not their sum;
     // it is used when the kind is short of measured runs, a failure it brings then being the caller's, and to price an end game's calls on
-    // top of measured runs, which stand without it (their share of the debate's calls answers).
+    // top of measured runs, which stand without it (their share of the debate's calls answers), or the floor under them (`flooredByPlan`).
     const tableRead = this.#fresh(this.#table, now, CALL_CACHE_MS, async () => callCostTableOf(await this.#calls.readCallCharges({
       since: new Date(now - CALL_LOOKBACK_MS), limit: CALL_ROWS_MAX })));
     tableRead.catch(() => undefined);
@@ -681,7 +709,7 @@ export class RecentChargesExpectedEstimator implements ExpectedCostEstimator {
     const fallbackTypicalMicros = Math.max(1, typicalStartPerPathMicros(ask.kind, this.#start) * paths);
     const none = callCostTableOf([]);
     const table = samples.length < MIN_RUNS ? await tableRead
-      : ask.plan?.some((call) => call.endGame === true) === true ? await tableRead.catch(() => none) : none;
+      : ask.plan?.some((call) => call.endGame === true || call.everyRound === true) === true ? await tableRead.catch(() => none) : none;
     return expectedFigureOf({ samples, plan: ask.plan, table, maximumMicros: this.#maximumMicros, fallbackTypicalMicros,
       ...(ask.ownExamplesMicros === undefined ? {} : { ownExamplesMicros: ask.ownExamplesMicros }) });
   }

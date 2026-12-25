@@ -431,13 +431,13 @@ describe("what Start holds for an end game: stage 1's amount and the possible se
     : [{ ...PAID_DAY, limitMicros: DAY }, { ...FREE_MONTH, limitMicros: MONTH.plus }];
   const policy = withEndGamePolicy(POLICY_ON);
 
-  type Asked = Readonly<{ plan: "free" | "plus"; depth: number; paths: number; dig?: true; scrutiny?: "deep" | "exhaustive" }>;
+  type Asked = Readonly<{ plan: "free" | "plus"; depth: number; paths: number; dig?: true; scrutiny?: "deep" | "exhaustive"; judged?: true; finished?: readonly number[] }>;
   /** The amount Start holds for the ask, and the high share the room read shows before it, in tenths of a percent of the day (Free: the month). */
   async function startOf(asked: Asked): Promise<Readonly<{ held: number; shown: number }>> {
     const held: number[] = [];
     const version = expectedRoomEstimatorOf({ shapePolicy: policy, enginePolicy: engineVersionPolicyStartValues(),
       previewConfig: { free_model_ids: PANEL, premium_model_ids: PANEL } as unknown as PreviewProviderTestConfig,
-      estimator: new RecentChargesExpectedEstimator({ samples: { readExpectedRunSamples: async () => new Map() },
+      estimator: new RecentChargesExpectedEstimator({ samples: { readExpectedRunSamples: async () => new Map(asked.finished === undefined ? [] : [[asked.paths, asked.finished]]) },
         calls: { readCallCharges: async () => CHARGES }, maximumMicros: 50_000_000 }) });
     const room = roomWith({ windows: windowsOf(asked.plan), held, expected: version });
     const settingsClass: RunSettingsClass = { planTier: asked.plan === "free" ? "free" : "premium", compositionBudgetTier: "low", makerCount: PANEL.length,
@@ -445,13 +445,13 @@ describe("what Start holds for an end game: stage 1's amount and the possible se
     const parent = { parent_run_id: DIG_PARENT, mode: "quick", places: [] };
     const ask: RoomQuestion = { access: ACCESS, settingsClass, expected: asked.dig === true
       ? expectedChoicesOfAsk({}, { depth_params: { depth: asked.depth }, parent } as never, asked.plan, { shape: { paths: asked.paths, pathsSource: "DIG_PICKS" } }, true, 1, true)
-      : expectedChoicesOfAsk({}, { depth_params: { depth: asked.depth } }, asked.plan, { shape: { paths: asked.paths, pathsSource: "MENU", result: true } }, false) };
+      : expectedChoicesOfAsk({}, { depth_params: { depth: asked.depth } }, asked.plan, { shape: { paths: asked.paths, pathsSource: "MENU", ...(asked.judged === true ? {} : { result: true }) } }, false) };
     await room.decide(ask, async (decided: RoomDecisionContext) => {
       await room.openStart(decided.tx, { runId: "11111111-1111-4111-8111-111111111139", access: ACCESS, heldMicros: decided.estimateMicros, now: decided.now });
     });
     const read = await room.readRoom({ access: ACCESS, settingsClass, ...(asked.dig === true
       ? { dig: { parentRunId: DIG_PARENT, mode: "quick" as const, picks: asked.paths, level: 1, paths: { maxPaths: asked.paths, web: null }, rootResult: true as const } }
-      : { start: { maxPaths: asked.paths, web: null, result: true as const } }) });
+      : { start: { maxPaths: asked.paths, web: null, ...(asked.judged === true ? {} : { result: true as const }) } }) });
     const share = (read.startTypicalShare ?? read.digTypicalShare)!;
     return { held: held[0]!, shown: share.dayHighPermille ?? share.monthHighPermille };
   }
@@ -484,5 +484,23 @@ describe("what Start holds for an end game: stage 1's amount and the possible se
     expect(held).toBe(now);
     expect(held).toBeLessThan(before);
     expect(shown).toBeLessThanOrEqual(sharePermille(before, DAY));
+  });
+
+  // Fix round 1: once five debates of the kind have finished, the hold is measured from them, and the kind does not say which held a round.
+  it.each([["deep", 3], ["deep", 5], ["exhaustive", 3]] as const)("a thorough debate measured from finished ones, %s, %i paths", async (scrutiny, paths) => {
+    const asked = { plan: "plus", depth: 2, paths, scrutiny } as const;
+    const first = { asks: (await startOf(asked)).held, judged: (await startOf({ ...asked, judged: true })).held };
+    // A first figure's hold is 1.8 times its usual one; five debates that each cost the usual one of a debate that asks (its possible calls among it).
+    const finished = Array.from({ length: 5 }, () => Math.round(first.asks / 1.8));
+    const judged = await startOf({ ...asked, judged: true, finished });
+    // One that writes no answer holds what its own rounds cost, with the measured spread, and never more than with no finished debate.
+    expect(judged.held).toBeGreaterThanOrEqual(Math.floor((first.judged / 1.8) * 1.25));
+    expect(judged.held).toBeLessThanOrEqual(first.judged);
+    // Where the finished debates argued every round, as before the holding, it holds what it held then: no more.
+    const argued = Array.from({ length: 5 }, () => Math.ceil(first.judged / 1.8));
+    expect((await startOf({ ...asked, judged: true, finished: argued })).held).toBe(Math.round(argued[0]! * 1.25));
+    // One that asks never holds more than from the finished debates alone and its own end-game calls: no floor is put under it.
+    const cheap = (await startOf({ ...asked, finished: finished.map((cost) => Math.round(cost / 2)) })).held;
+    expect(cheap).toBeLessThan((await startOf({ ...asked, finished })).held);
   });
 });

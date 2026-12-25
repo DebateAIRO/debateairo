@@ -389,6 +389,62 @@ describe("plannedCallsOfPathDebate", () => {
         }
       }
     });
+
+    // Fix round 1 of Task 35a: the kind of a finished debate does not say whether it wrote an answer, and one that did held a round.
+    describe("a debate that writes no answer argues every round, whatever the finished debates of its kind held", () => {
+      const KIND: ExpectedRunKind = { planTier: "premium", panel: "plus", depth: 2, ...STANDARD, scrutiny: "deep", web: false, origin: "START", paths: 3 };
+      const [held, whole] = [asks(extra(2, 6)), extra(2, 6)].map(plannedCallsOfPathDebate) as [readonly PlannedCall[], readonly PlannedCall[]];
+      const [heldTook, wholeTook] = [tookFor(held.filter((call) => call.possible !== true), 1), tookFor(whole, 1)];
+      const spread = [0.8, 0.9, 1, 1.1, 1.2].map((factor) => Math.round(heldTook * factor));
+      /** Five finished debates of the kind: all of them held a round, or three did and two argued every one. */
+      const FINISHED = { "all held a round": spread, "three held a round, two did not": [...[0.9, 0.95, 1].map((factor) => Math.round(heldTook * factor)), wholeTook, wholeTook] };
+      const priced = (plan: readonly PlannedCall[], costs: readonly number[], kind: ExpectedRunKind = KIND, calls: () => Promise<readonly CallCharge[]> = async () => CALLS) => {
+        const { paths, ...family } = kind;
+        return new RecentChargesExpectedEstimator({ samples: samplesOf({ [expectedFamilyKey(family)]: { [paths]: costs } }).source,
+          calls: { readCallCharges: calls }, maximumMicros: MAX }).expectedCost({ kind, plan });
+      };
+
+      it.each(Object.entries(FINISHED))("(a) %s: the usual figure is never below what its own planned calls cost", async (_name, costs) => {
+        expect(heldTook).toBeLessThan(wholeTook);
+        const figure = await priced(whole, costs);
+        expect(figure).toMatchObject({ basis: "MEASURED", measuredRuns: 5 });
+        expect(figure.typicalMicros).toBeGreaterThanOrEqual(wholeTook);
+      });
+
+      it.each(Object.entries(FINISHED))("(b) %s: \"rarely more than\" keeps the measured spread above it", async (_name, costs) => {
+        const figure = await priced(whole, costs);
+        expect(figure.highMicros).toBeGreaterThanOrEqual(tookFor(whole, 1.25));
+        expect(figure.lowMicros).toBeLessThanOrEqual(figure.typicalMicros);
+        // Never past what the same debate is told with no finished debate at all.
+        expect(figure.highMicros).toBeLessThanOrEqual((await priced(whole, [])).highMicros);
+      });
+
+      it("finished debates that cost more than the plan stand as they are, and so do they with no recent call to price the plan by", async () => {
+        const dearer = [1.2, 1.3, 1.4, 1.5, 1.6].map((factor) => Math.round(wholeTook * factor));
+        expect((await priced(whole, dearer)).typicalMicros).toBe(dearer[2]);
+        const asMeasured = { typicalMicros: heldTook, highMicros: Math.round(heldTook * 1.25), basis: "MEASURED" };
+        expect(await priced(whole, spread, KIND, async () => [])).toMatchObject(asMeasured);
+        expect(await priced(whole, spread, KIND, async () => { throw new Error("canceling statement due to statement timeout"); })).toMatchObject(asMeasured);
+        expect(expectedFigureOf({ samples: spread, plan: whole, table: TABLE, maximumMicros: 1_000, fallbackTypicalMicros: 1 }))
+          .toMatchObject({ lowMicros: 1_000, typicalMicros: 1_000, highMicros: 1_000 });
+      });
+
+      it("(c) a debate that holds a round is priced as before this rule, to the micro-unit", async () => {
+        const of = async (costs: readonly number[]) => { const { lowMicros, typicalMicros, highMicros } = await priced(held, costs); return [lowMicros, typicalMicros, highMicros]; };
+        expect({ all: await of(FINISHED["all held a round"]), some: await of(FINISHED["three held a round, two did not"]), none: await of([]) })
+          .toEqual({ all: [203_280, 254_100, 328_515], some: [203_280, 254_100, 328_515], none: [174_900, 233_200, 430_650] });
+      });
+
+      it("(d) a quick look, Free and a dig take the finished debates' cost as it is", async () => {
+        const free = { ...extra(0, 0), shape: { ...extra(0, 0).shape, plan: "free" as const } };
+        const costs = [11_000, 22_000, 33_000, 44_000, 55_000];
+        for (const [name, one, kind] of [["quick look", extra(0, 0), { ...KIND, scrutiny: "standard" }], ["Free", free, { ...KIND, scrutiny: "standard", planTier: "free", panel: "free" }],
+          ["dig", extra(2, 6, { origin: "DIG" }), { ...KIND, origin: "DIG" }]] as const) {
+          expect(await priced(plannedCallsOfPathDebate(one), costs, kind), name)
+            .toEqual({ lowMicros: 11_000, typicalMicros: 33_000, highMicros: 55_000, basis: "MEASURED", measuredRuns: 5 });
+        }
+      });
+    });
   });
 });
 
