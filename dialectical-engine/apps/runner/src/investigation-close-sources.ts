@@ -441,13 +441,19 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
   /**
    * The end game a report is told of: that of the version in force, and of no other; no notebook is read for it. Null when the debate never had
    * one, and, told by the run, the version and a code alone, when this version has none that reads or the page withholds its structure too: it is
-   * not the served text's own (`endGameIsOfText`), or a number of the first answer was put out of force. A failure of the database is thrown:
-   * the report is then tried later, never written without.
+   * not the served text's own (`endGameIsOfText`), or a number of the first answer was put out of force. Null too, and the structure not read, when
+   * the public page shows that version as its plain text alone (`holdsParts`). A failure of the database is thrown: the report is then tried
+   * later, never written without.
    */
   const answerEndGameOf = async (root: string): Promise<EndGame | null> => {
     if (!await pathResults.readHasEndGame(root)) return null;
-    const row = (await versionsOf(root)).at(-1)?.row ?? null;
+    const inForce = (await versionsOf(root)).at(-1) ?? null;
+    const row = inForce?.row ?? null;
     const version = row?.update_id ?? "first";
+    if (inForce !== null && !await inForce.holdsParts()) {
+      log?.("INVESTIGATION_REPORT_END_GAME_PASSED_OVER", { runId: root, version });
+      return null;
+    }
     const endGame = await pathResults.readEndGame(root, version);
     if (endGame === null) {
       log?.("INVESTIGATION_REPORT_END_GAME_UNREAD", { runId: root, version });

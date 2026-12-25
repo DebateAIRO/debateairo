@@ -1865,6 +1865,41 @@ describe("the author's next private dig and their report build on their own page
       expect(by.sent.filter((packet) => JSON.stringify(packet).includes("NOTE-ALONE")).length > 0).toBe(withNotes);
     }, 300_000);
 
+  /** What the person asked for, as the structure of that version alone says it: in none of its texts, wherever the structure is read. */
+  const STRUCTURE = "STRUCTURE-ALONE: the malt of the third rise";
+  const withStructure = (version: Version): void => {
+    const read = PostgresPathResultsRepository.prototype.readEndGame;
+    vi.spyOn(PostgresPathResultsRepository.prototype, "readEndGame").mockImplementation(async function (this: PostgresPathResultsRepository, runId, key) {
+      const game = await read.call(this, runId, key);
+      return game === null || key !== version.update_id ? game : { ...game, asked_for: STRUCTURE };
+    });
+  };
+  /** The version in force by whose dig: a visitor's, or the author's own public one, written on a visitor's the page refused. */
+  const inForceOf = async (debate: Debate, whose: "a visitor's" | "the author's own"): Promise<Version> => {
+    if (whose === "a visitor's") return written(debate);
+    const visitors = await written(debate);
+    const own = await asBeforeTheRule(() => written(debate, { title: "My public loaf", line: "My public crumb." }, {}, debate.author));
+    await refused(debate, visitors);
+    return own;
+  };
+  const TAKEN_AS = [["a visitor's", "as its plain text alone", false], ["a visitor's", "with its structure", true],
+    ["the author's own", "as its plain text alone", false], ["the author's own", "with its structure", true]] as const;
+
+  it.each(TAKEN_AS)("the author's report after %s public version the page took %s: it is told the structure only when the page keeps it (%s)", async (whose, _how, kept) => {
+    const debate = await published();
+    const version = await inForceOf(debate, whose);
+    withStructure(version);
+    await pageTakes(kept);
+    expect((await storedPieces(debate)).includes(version.update_id)).toBe(kept);
+    expect(JSON.stringify(await page(debate)).includes("STRUCTURE-ALONE")).toBe(kept);
+    const logged: Array<readonly [string, unknown]> = [];
+    const report = (await reportOf(debate, (event, detail) => { logged.push([event, detail]); }))!;
+    expect(JSON.stringify(report).includes("STRUCTURE-ALONE")).toBe(kept);
+    // Without it the report is told of no end game, not of an older version's either: that would stand beside a newer text.
+    expect(report.answerEndGame).toEqual(kept ? await results().readEndGame(debate.root, version.update_id) : undefined);
+    expect(logged.filter(([event]) => event.startsWith("INVESTIGATION_REPORT_"))).toEqual(kept ? [] : [["INVESTIGATION_REPORT_END_GAME_PASSED_OVER", { runId: debate.root, version: version.update_id }]]);
+  }, 300_000);
+
   it.each([["an end game", publicEndGame()], ["no end game", null]] as const)(
     "a visitor's version the page refused, never checked or has not looked at yet is in nothing the author's private dig or report reads (%s)", async (_what, game) => {
       for (const code of ["REFUSED", "CHECK_UNAVAILABLE", null]) {
