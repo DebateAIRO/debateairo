@@ -50,7 +50,7 @@ async function site(who: TestHttpIdentity, checks: Awaited<ReturnType<typeof che
 }
 type Count = Readonly<{ calls: number; micros: number }>;
 /** The site's day as its ceiling reads it; what the Owner's page shows, whole and for each of the two checks; and the person's month. */
-async function books(who: TestHttpIdentity): Promise<Readonly<{ day: number; shown: number; question: Count; language: Count; month: number }>> {
+async function books(who: TestHttpIdentity): Promise<Readonly<{ rows: number; day: number; shown: number; question: Count; language: Count; month: number }>> {
   const today = costEnvelopeDay(new Date());
   const page = await new PostgresCostReadoutReader(database.pool).readDays({ from: today, to: today });
   const store = new PostgresModelSpendStore(runner);
@@ -58,7 +58,7 @@ async function books(who: TestHttpIdentity): Promise<Readonly<{ day: number; sho
     const line = page.steps.find((one) => one.code === code);
     return { calls: line?.charges ?? 0, micros: line?.chargeMicros ?? 0 };
   };
-  return { day: await store.readDaySpentMicros(today), shown: page.total.chargeMicros, question: step("QUESTION_CHECK"), language: step("LANGUAGE_CHECK"),
+  return { rows: page.total.charges, day: await store.readDaySpentMicros(today), shown: page.total.chargeMicros, question: step("QUESTION_CHECK"), language: step("LANGUAGE_CHECK"),
     month: await store.readOwnerSpentMicros(who.authenticated.ownerRef, new Date(Date.now() - 86_400_000), new Date(Date.now() + 60_000)) };
 }
 /** What one press on Next added to each book. */
@@ -68,8 +68,12 @@ async function pressed(says: (call: CheckCall, nth: number) => Says) {
   const here = await site(who, checks);
   const before = await books(who);
   const answer = await here.next(TWO_LANGUAGES);
-  const added = async () => {
+  /** What was added once `rows` calls are written: a call's cost is written beside the answer, not before it. Read a moment later, so one too many shows. */
+  const added = async (rows: number) => {
+    await expect.poll(async () => (await books(who)).rows - before.rows, { timeout: 30_000 }).toBeGreaterThanOrEqual(rows);
+    await new Promise((resolve) => setTimeout(resolve, 300));
     const after = await books(who);
+    expect(after.rows - before.rows).toBe(rows);
     const less = (now: Count, then: Count): Count => ({ calls: now.calls - then.calls, micros: now.micros - then.micros });
     return { day: after.day - before.day, shown: after.shown - before.shown, question: less(after.question, before.question), language: less(after.language, before.language), month: after.month };
   };
@@ -92,7 +96,7 @@ describe("the two checks before Start, on a site with the gates", () => {
     const one = await pressed(({ check }) => (check === "QUESTION" ? "REFUSE" : "PASS"));
     expect(one.answer).not.toContain("check_ref");
     expect(one.checks.calls.map((call) => call.check).sort()).toEqual(["LANGUAGE", "QUESTION"]);
-    const added = await one.added();
+    const added = await one.added(2);
     expect([added.question.calls, added.language.calls]).toEqual([1, 1]);
     expect(added.question.micros).toBeGreaterThan(0);
     expect(added.language.micros).toBeGreaterThan(0);
@@ -104,7 +108,7 @@ describe("the two checks before Start, on a site with the gates", () => {
   it("a question that passes: both are the person's, and the site's own part stays as it was", async () => {
     const one = await pressed(() => "PASS");
     expect(one.answer).toContain("check_ref");
-    const added = await one.added();
+    const added = await one.added(2);
     expect([added.question, added.language]).toEqual([NONE, NONE]);
     expect(added.month).toBeGreaterThan(0);
     expect([added.day, added.shown]).toEqual([added.month, added.month]);
@@ -112,22 +116,22 @@ describe("the two checks before Start, on a site with the gates", () => {
 
   it("no AI could check it: every paid try is the site's; a call the gates refused is nobody's", async () => {
     const unread = await pressed(({ check }) => (check === "QUESTION" ? "NOT_JSON" : "PASS"));
-    const added = await unread.added();
+    const added = await unread.added(3);
     expect([added.question.calls, added.language.calls, added.month]).toEqual([2, 1, 0]);
     expect(added.day).toBe(added.question.micros + added.language.micros);
     await server?.close();
     server = null;
-    const halted = await (await pressed(() => "HALTED")).added();
+    const halted = await (await pressed(() => "HALTED")).added(0);
     expect(halted).toEqual({ day: 0, shown: 0, question: NONE, language: NONE, month: 0 });
   }, 300_000);
 
   it("the language check's answer that comes too late is the site's when it comes, and never the person's", async () => {
     const one = await pressed(({ check }) => (check === "LANGUAGE" ? "LATE" : "PASS"));
-    const before = await one.added();
+    const before = await one.added(1);
     expect([before.language, before.question]).toEqual([NONE, NONE]);
     await one.checks.lateAnswersCome();
-    await expect.poll(async () => (await one.added()).language.calls, { timeout: 30_000 }).toBe(1);
-    const after = await one.added();
+    const after = await one.added(2);
+    expect(after.language.calls).toBe(1);
     expect([after.month, after.day - before.day]).toEqual([before.month, after.language.micros]);
   }, 300_000);
 });
