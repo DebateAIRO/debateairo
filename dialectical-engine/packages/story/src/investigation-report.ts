@@ -26,6 +26,7 @@ import {
 } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import {
+  checkerOnRecordOf,
   correctedByWhoeverCan,
   otherWritersOf,
   runWithBackupWriters,
@@ -1358,17 +1359,21 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
       throw error;
     }
   };
+  type CheckedDraft = Parameters<StoryLoopDependencies<D>["checkStory"]>[0];
+  const checkRequest = (maker: StoryRoleMaker, backup: boolean, { round, candidate }: CheckedDraft, classifyContent: NonNullable<ProviderCallRequest["classifyContent"]>) =>
+    reportRequest(call, { site: step.checkerSite, round, providerRef: maker.providerRef, contract: step.checkerContract,
+      material: step.checkerMaterialOf(candidate), bound: call.checkerBound ?? INVESTIGATION_REPORT_POLICY.checkerBound,
+      classifyContent, revision: null, backup });
+  const checkContent = (content: string, reply?: ModelReplyFacts): ContentClassification =>
+    decide(content, reply, step.rules.checker, () => [], call.checkerLanguageCheck).classification;
   /** The check, by `maker`; a backup checker's (`backup`) at the backup call site. */
   const checkWith = (maker: StoryRoleMaker, backup: boolean): StoryLoopDependencies<D>["checkStory"] => async ({ round, candidate }) => {
     checksNow = maker.providerRef;
     // Whether a checker replied in this call: only a call the line refused before any reply can be "never asked" (`notCheckedWhen`, the
     // story step's). The call is this maker's one try, so its own failure is all the watch has to read.
     const watch = storyCheckerWatch();
-    const reading = rememberingAcceptedReply(watch.classify((content: string, reply?: ModelReplyFacts) =>
-      decide(content, reply, step.rules.checker, () => [], call.checkerLanguageCheck).classification));
-    const request = reportRequest(call, { site: step.checkerSite, round, providerRef: maker.providerRef, contract: step.checkerContract,
-      material: step.checkerMaterialOf(candidate), bound: call.checkerBound ?? INVESTIGATION_REPORT_POLICY.checkerBound,
-      classifyContent: reading.classifyContent, revision: null, backup });
+    const reading = rememberingAcceptedReply(watch.classify(checkContent));
+    const request = checkRequest(maker, backup, { round, candidate }, reading.classifyContent);
     let result: ProviderCallResult;
     try {
       result = await call.send(maker, request);
@@ -1398,15 +1403,20 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
     step: `INVESTIGATION_REPORT_${step.checkerSite}`, checkWith: (maker) => checkWith(maker, true), log: call.log
   })(asked);
   const notChecked = step.notCheckedWhen === undefined ? {} : { notCheckedWhen: step.notCheckedWhen };
+  /** The check of a draft that an earlier copy had from a backup, read back (`StoryCheckerBackups.onRecord`). */
+  const checksOnRecord: Pick<StoryLoopDependencies<D>, "checkerOnRecord"> = backups.onRecord === undefined ? {} : { checkerOnRecord: (draft) => {
+    const held = checkerOnRecordOf(backups, (maker) => checkRequest(maker, true, draft, checkContent));
+    return held === null ? null : { providerRef: held.providerRef, check: checkWith(held, true) };
+  } };
   const first = await runStoryLoop<D>({ maxRounds: call.maxRounds, v4: true, ...notChecked },
-    { writeStory: writeWith(call.writer), checkStory: check, backupChecker: backupChecker([]) });
+    { writeStory: writeWith(call.writer), checkStory: check, backupChecker: backupChecker([]), ...checksOnRecord });
   // Each backup writer in turn, each loop on the rounds after the first loop's (a loop that failed at its first write used none).
   return runWithBackupWriters<D>({ first, firstWrite, candidates: call.backupCandidates, makers: call.backupMakers,
     writerRef: call.writer.providerRef, checkerRef: call.checker.providerRef, step: `INVESTIGATION_REPORT_${step.writerSite}`, log: call.log,
     ...(call.writerSpentEarlier === true ? { spentEarlier: true } : {}),
     ...(call.backupSameCompany === true ? { sameCompany: true } : {}),
     loop: (teller, avoidRefs, loopWrite) => runStoryLoop<D>({ maxRounds: call.maxRounds, v4: true, firstRound: call.maxRounds + 1, ...notChecked },
-      { writeStory: writeWith(teller, loopWrite, call.maxRounds + 1), checkStory: check, backupChecker: backupChecker(avoidRefs) }) });
+      { writeStory: writeWith(teller, loopWrite, call.maxRounds + 1), checkStory: check, backupChecker: backupChecker(avoidRefs), ...checksOnRecord }) });
 }
 
 /**

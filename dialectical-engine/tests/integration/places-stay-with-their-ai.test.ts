@@ -760,6 +760,36 @@ describe("a debate of one company whose AIs stopped answering one after another"
       await handedBack(debate, await pickedUp(debate, opts, [DEEPSEEK]), ANSWER_STEPS);
     }, 900_000);
   }
+
+  const OTHER_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash";
+  for (const [name, kind, objects, lost, checks, second] of [
+    ["a path's answer", "PATH_OUTCOME_CHECKER", PATH_OBJECTS, { kind: "PATH_OUTCOME_WRITER", nth: 4 }, "PATH_OUTCOME:CHECKER:", /^PATH_OUTCOME:CHECKER:\d+:2(?::BACKUP)?$/iu],
+    ["the main answer", "REPORT_ANSWER_CHECK", ANSWER_OBJECTS, { kind: "REPORT_ANSWER", nth: 2 }, "POST_COMPOSE_R9:EVALUATOR:", /^POST_COMPOSE_R9:EVALUATOR:2(?::BACKUP)?$/iu],
+    ["a thing asked for", "END_GAME_CHECK", FAULT_FOUND, "END_GAME_REPAIR", "POST_COMPOSE_R9:EVALUATOR:", /^POST_COMPOSE_R9:EVALUATOR:2(?::BACKUP)?$/iu]
+  ] as const) for (const [whose, silent] of [["the company's other model", [HAIKU, MIMO, QWEN]], ["the writer's own model", [HAIKU, MIMO, QWEN, OTHER_MODEL]]] as const)
+    for (const [now, still] of [["the others are back", []], ["the others are back and the first of them gives none again", [HAIKU]]] as const)
+      it(`${name}, checked by ${whose} while the others gave none, and ${now}: its check is used, and another company checks the corrected text`, async () => {
+        const opts = optionsOf(`places-one-company-own-${shortOf(name)}-${String(silent.length)}-${String(still.length)}`,
+          { ...ONE_COMPANY, ...(kind === "END_GAME_CHECK" ? { purposeLines: THING, endGameAttackers: 2 } : {}) });
+        const answering = (models: readonly string[]) => (request: GateRequest): GateOverride | null =>
+          request.kind === kind && models.includes(request.model) ? { unbilled: true } : objects(request);
+        const { debate } = await admittedPathsRun(harness, database.pool, opts);
+        await lostAfterSomeCalls(world, debate, { ...opts, before: answering(silent) }, lost);
+        const checked = answeredAt(await callsOf(debate.runId), checks);
+        expect(checked.length).toBeGreaterThan(0);
+        const others = OTHERS.map((other) => other.providerRef);
+        expect(checked.filter((call) => others.includes(call.actor))).toEqual([]);
+        const picked = await pickedUp(debate, { ...opts, before: answering(still) });
+        // A path written anew has a new text, whose first check is a new question too.
+        const anew = new Set(picked.after.flatMap((call) => call.ok ? /^PATH_OUTCOME:WRITER:(\d+):1$/u.exec(call.site)?.[1] ?? [] : []));
+        const kept = checked.filter((call) => !anew.has(/^PATH_OUTCOME:CHECKER:(\d+):/u.exec(call.site)?.[1] ?? ""));
+        expect(kept.length).toBeGreaterThan(0);
+        const places = new Set(kept.map((call) => roundOf(call)));
+        expect(answeredAt(picked.after, checks).filter((call) => places.has(roundOf(call))).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
+        const corrected = picked.after.filter((call) => call.ok && second.test(call.site));
+        expect(corrected.length).toBeGreaterThan(0);
+        expect(corrected.filter((call) => !others.includes(call.actor)).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
+      }, 900_000);
 });
 
 describe("the usual checker's company wrote an answer, and the usual writer is back", () => {
