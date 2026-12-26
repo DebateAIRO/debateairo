@@ -244,13 +244,13 @@ export function answerSeatsKept<S extends AnswerSeat>(input: Readonly<{ usual: R
 }
 
 /**
- * Who corrects an answer whose writer is away (`correctedByWhoeverCan`): `answeredAt` names who has a round's correction on record, the
- * oldest first, and the newest keeps that place; `backupsOf` gives the AIs that may write in another's place, one that is away only where
- * it is named.
+ * Who corrects an answer whose writer is away (`correctedByWhoeverCan`). Who has a correction on record, the oldest first, the newest of
+ * whom keeps that place: of the first writer's draft (`first`, its second round), and of a backup writer's (`backups`, two rounds later).
+ * `backupsOf` gives the AIs that may write in another's place, one that is away only where it is named.
  */
-export function revisionStandInsOf(rounds: readonly number[], answeredAt: (round: number) => readonly string[],
+export function revisionStandInsOf(corrected: Readonly<{ first: readonly string[]; backups?: readonly string[] }>,
   backupsOf: (answered: readonly string[]) => StoryCheckerBackups): RevisionStandIns {
-  const by = new Map(rounds.map((round) => [round, answeredAt(round)] as const));
-  return Object.freeze({ ...backupsOf([...new Set([...by.values()].flat())]), neverAsked: refusedUnsent,
-    correctedBy: (round: number) => by.get(round)?.at(-1) ?? null });
+  const { first, backups = [] } = corrected;
+  return Object.freeze({ ...backupsOf([...new Set([...first, ...backups])]), neverAsked: refusedUnsent,
+    correctedBy: (round: number) => (round > 2 ? backups : first).at(-1) ?? null });
 }

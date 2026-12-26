@@ -249,9 +249,10 @@ describe("an answer's seats by its record", () => {
 describe("who corrects an answer whose writer is away", () => {
   it("the newest correction of a round keeps its place, and one that is away stands in only where it corrected before", () => {
     const asked: (readonly string[])[] = [];
-    const standIns = revisionStandInsOf([2, 4], (round) => round === 2 ? ["a", "b"] : [], (answered) => { asked.push(answered); return { candidates: [] }; });
+    const standIns = revisionStandInsOf({ first: ["a", "b"] }, (answered) => { asked.push(answered); return { candidates: [] }; });
     expect([2, 3, 4].map(standIns.correctedBy)).toEqual(["b", null, null]);
     expect(asked).toEqual([["a", "b"]]);
+    expect(revisionStandInsOf({ first: ["a"], backups: ["c"] }, () => ({ candidates: [] })).correctedBy(4)).toBe("c");
     expect(standIns.neverAsked(new Error("asked and failed"))).toBe(false);
   });
 });

@@ -12266,7 +12266,7 @@ export class WalkingSkeletonRunner {
             ...(backupWroteEarlier === undefined ? {} : { backupWroteEarlier }),
             // A one-company debate: its own list's next checkers.
             writerBackups: writersOf(firstWrittenBy),
-            revisionStandIns: revisionStandInsOf([2], () => writtenBy(2), writersOf),
+            revisionStandIns: revisionStandInsOf({ first: writtenBy(2) }, writersOf),
             checkerBackups: oneCompany ? pathsCheckersAfter(ownCheckers, gateway) : backupsOf(book.answeredBy((key) =>
               key.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX) && firstCheckerKeyOfBackup(key) !== null)) }), path: jobPath }), pathId);
         },
@@ -13719,9 +13719,10 @@ export class WalkingSkeletonRunner {
               .filter((candidate) => pathsMayStandIn(candidate.providerRef, answered))
               .map((candidate) => Object.freeze({ ...candidate, provider: mainAnswerGateway }))) });
           // A one-company debate: a backup writer of the company (never the writer nor its checker), and its own list's next checkers.
-          const mainAnswerWritersOf = (answered: readonly string[]): StoryCheckerBackups =>
-            oneCompany ? Object.freeze({ ...mainAnswerBackupsOf(answered), sameCompany: true as const }) : mainAnswerBackupsOf(answered);
-          const mainAnswerWriterBackups = mainAnswerWritersOf(mainAnswerBook.answeredBy((key) => key.startsWith("COMPOSER:SYNTHESIZER:")));
+          const asWriters = (backups: StoryCheckerBackups): StoryCheckerBackups => oneCompany ? Object.freeze({ ...backups, sameCompany: true as const }) : backups;
+          const mainAnswerWritersOf = (answered: readonly string[]): StoryCheckerBackups => asWriters(mainAnswerBackupsOf(answered));
+          const writersAsked = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => key.startsWith("COMPOSER:SYNTHESIZER:")));
+          const mainAnswerWriterBackups = asWriters(writersAsked);
           const checkedBefore = mainAnswerBook.answeredBy((key) => key.startsWith("POST_COMPOSE_R9:EVALUATOR:") && firstCheckerKeyOfBackup(key) === null);
           const seatsOnRecord = pathsSeatsKept(members, { checked: checkedBefore, wrote: mainAnswerBook.answeredBy((key, contractId, recordedHash) =>
             key === pathsMainAnswerCallSiteOf("ANSWER", 1) && !endGameOfAnotherSeal(contractId, recordedHash, engineSeal)) });
@@ -13767,7 +13768,7 @@ export class WalkingSkeletonRunner {
             const turn = endGameTurnOf(answeredBy, began.turn);
             endGame = await runEndGame({ runId: run.runId, free: pathsFree, answerWords: mainAnswerWords, question: pathsQuestion, paths,
               seats: calls.mainAnswerSeats, gateway: calls.mainAnswerGateway, writerBackups: calls.mainAnswerWriterBackups,
-              revisionStandIns: revisionStandInsOf([2], () => answeredBy((key) => endGameRepairKeysOf(turn).has(key)), calls.mainAnswerWritersOf),
+              revisionStandIns: revisionStandInsOf({ first: answeredBy((key) => endGameRepairKeysOf(turn).has(key)) }, calls.mainAnswerWritersOf),
               checkerBackups: calls.mainAnswerCheckerBackups, tokenCount: pathsTokenCount, log: pathsLog, brief: endGameBrief,
               askedFor: endGameAskedFor, harm: purposeLinesHarm(pathsPurposeLines), gap: pathsGapRound, packs: webPacks,
               pageLinkOf: pageLinkReaderOf(this.pool, run.runId, endsCopy),
@@ -13803,8 +13804,8 @@ export class WalkingSkeletonRunner {
               // A writer of another company when Haiku's draft cannot be had: the same members.
               writerBackups: mainAnswerWriterBackups,
               // Its corrections: the first writer's second round, and a backup writer's.
-              revisionStandIns: revisionStandInsOf([2, 4], (round) => ordinaryAnswerWrittenBy(mainAnswerBook, pathsMainAnswerCallSiteOf("ANSWER", round)),
-                mainAnswerWritersOf),
+              revisionStandIns: revisionStandInsOf({ first: ordinaryAnswerWrittenBy(mainAnswerBook, pathsMainAnswerCallSiteOf("ANSWER", 2)),
+                backups: ordinaryAnswerWrittenBy(mainAnswerBook, pathsMainAnswerCallSiteOf("ANSWER", 4)) }, mainAnswerWritersOf),
               tokenCount: pathsTokenCount, log: pathsLog,
               // Task 50b: the person said what they care about (the purpose lines' marked answer): the answer says how that goal fares.
               goalStated: pathsGoalStated(pathsPurposeLines) });
