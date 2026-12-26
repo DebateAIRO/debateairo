@@ -72,6 +72,8 @@ function counting(down: Down, twice = false) {
 }
 type Run = Awaited<ReturnType<typeof runPathsDebate>>;
 const rows = async (sql: string, runId: string) => (await database.pool.query(sql, [runId])).rows;
+const writersAt = (run: Run, step: RegExp): readonly string[] =>
+  [...new Set(run.calls.filter((call) => step.test(call.call_site_key) && call.outcome === "OK").map((call) => call.actor_ref as string))];
 async function checkedBy(run: Run) {
   const runId = run.debate.runId;
   const points = await rows(`SELECT writer.provider_ref AS writer, checker.provider_ref AS checker FROM core.node AS node
@@ -82,6 +84,8 @@ async function checkedBy(run: Run) {
   const checks = run.calls.filter((call) => /^(PATH_OUTCOME:CHECKER|POST_COMPOSE_R9:EVALUATOR|STORY:CHECKER):/u.test(call.call_site_key) && call.outcome === "OK");
   return {
     points, unchecked: points.filter((point) => point.checker === null).length,
+    answersChecked: checks.some((call) => !call.call_site_key.startsWith("STORY:")), storyChecked: checks.some((call) => call.call_site_key.startsWith("STORY:")),
+    answerWriters: writersAt(run, /^(?:PATH_OUTCOME:WRITER|COMPOSER:SYNTHESIZER):/u), storyWriters: writersAt(run, /^STORY:STORYTELLER:/u),
     answers: new Set(checks.map((call) => firstCheckerKeyOfBackup(call.call_site_key) ?? call.call_site_key)).size,
     checkers: new Set([...points.map((point) => point.checker), ...checks.map((call) => call.actor_ref as string)]),
     paths: (await rows("SELECT state FROM core.path_outcome WHERE run_id=$1 ORDER BY path_id", runId)).map((row) => row.state as string),
@@ -223,7 +227,7 @@ describe("checks that cannot reach their company", () => {
   }, 900_000);
 });
 
-it("nobody is left for the points of one AI, the others away or sitting out: they end unreviewed, and the arguing and the answer go on", async () => {
+it("nobody is left for the points of one AI, the others away or sitting out: they end unreviewed, the arguing goes on, and what another AI wrote is still served whole", async () => {
   const healthy = await checkedBy(await debateOf("nobody-left-healthy", { makers: 3, panelRefs: THREE, before: counting(() => false).before }));
   // Which of the two is asked first for a point follows the run's id: a debate where no point met the one after the other says nothing here.
   for (let turn = 1, met = false; !met; turn += 1) {
@@ -245,7 +249,12 @@ it("nobody is left for the points of one AI, the others away or sitting out: the
     const by = told.by[0]!;
     if (met) expect(by.unchecked).toBeGreaterThan(0);
     expect(by.points.filter((point) => point.checker === null).map((point) => point.writer)).toEqual(Array(by.unchecked).fill(DEEPSEEK_REF));
-    expect([by.points.length > healthy.points.length / 2, by.served, by.story]).toEqual([true, ["SERVED"], ["READY"]]);
+    // The run's id picks who writes the answers and the story too. Written by that one AI, they have nobody left to check them: then no path has an
+    // answer, what the debate has is served in parts, never as a checked answer, and a story nobody checked is not shown.
+    if (!by.answersChecked) expect([by.answerWriters, by.paths]).toEqual([[DEEPSEEK_REF], ["FAILED", "FAILED", "FAILED"]]);
+    if (!by.storyChecked) expect(by.storyWriters).toEqual([DEEPSEEK_REF]);
+    expect([by.points.length > healthy.points.length / 2, by.served, by.story])
+      .toEqual([true, [by.answersChecked ? "SERVED" : "COMPONENTS_ONLY"], [by.storyChecked ? "READY" : "FAILED"]]);
   }
 }, 1_800_000);
 
