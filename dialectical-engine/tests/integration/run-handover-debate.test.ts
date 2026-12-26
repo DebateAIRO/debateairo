@@ -58,7 +58,8 @@ function months(runSpent: () => Promise<number>) {
   });
   const spentInMonth = async (): Promise<number> => {
     const spent = await runSpent();
-    if (state.month === 2) return spent - state.spentAtReset;
+    // A call paid before the reset and made again after it takes its first charge back: the real month, a sum of charges, never falls below zero.
+    if (state.month === 2) return Math.max(0, spent - state.spentAtReset);
     if (state.wallDue && state.earlier === 0) state.earlier = EDGE - spent;
     return state.earlier + spent;
   };
