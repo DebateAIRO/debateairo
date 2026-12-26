@@ -45,6 +45,11 @@ const HELP_CHAT_SAVES = resolve(process.cwd(), "tests/support/fixtures/support-r
 // for a few other labels: 243 rows, whose actions, recovery sources and source policy stay as they were, but for one Dutch row, which no
 // longer has one article alone to recover with.
 const PROVIDER_NAMES = resolve(process.cwd(), "tests/support/fixtures/support-routing-provider-names-overlay.json");
+// Three articles name today's buttons and menus, and how to reach a person: app-navigation, settings-help-menus and support-cases.
+// 169 rows: "Help?" now finds support-cases, "Subscription confirmation?" the Settings article first, the account questions in English
+// app-navigation third; actions, recovery sources and source policy stay as they were. The two Italian rows found app-navigation only
+// because its old text said "informational"; they find no article now.
+const NAVIGATION_SETTINGS = resolve(process.cwd(), "tests/support/fixtures/support-routing-navigation-settings-overlay.json");
 const QUERY_KEYS = [
   "chrome:chrome.aiTransparency", "chrome:chrome.legal.notice", "chrome:chrome.legal.terms", "chrome:chrome.legal.versions",
   "chrome:chrome.legal.privacy", "chrome:chrome.legal.health", "chrome:chrome.legal.cookies", "chrome:chrome.legal.providers",
@@ -178,6 +183,16 @@ describe("S05 33-locale routing pin (SPEC-v5 R10, R13)", () => {
       const best = beforeProviderNames[key]!.split("|")[0]!.split(",")[0]!;
       if (NEEDS.test(best)) expect(value.split("|")[0]!.split(","), key).toContain(best);
     }
-    expect(now).toEqual({...beforeProviderNames,...providerNames});
+    const navigationSettings = JSON.parse(readFileSync(NAVIGATION_SETTINGS, "utf8")) as Record<string,string>;
+    const beforeNavigationSettings = {...beforeProviderNames,...providerNames};
+    expect(Object.keys(navigationSettings)).toHaveLength(169);
+    for (const [key,value] of Object.entries(navigationSettings)) {
+      const prior = beforeNavigationSettings[key]!.split("|");
+      const current = value.split("|");
+      expect(current.slice(1), key).toEqual(prior.slice(1));
+      if (key === "it|in|12" || key === "it|out|12") expect(current[0], key).toBe("");
+      else expect(current[0]!.split(","), key).toContain(prior[0]!.split(",")[0]);
+    }
+    expect(now).toEqual({...beforeNavigationSettings,...navigationSettings});
   });
 });

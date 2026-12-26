@@ -224,6 +224,50 @@ describe("somebody holds the debate at the press", () => {
     });
   }, 120_000);
 
+  it("a press that was kept without the debate's locks, while another waits for its turn: the other is told that it is leaving", async () => {
+    const waitsFor = async (lock: string) => {
+      for (let look = 0; look < 400; look += 1) {
+        if ((await world.database.pool.query(`SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted
+          AND ((classid::bigint << 32) | objid::bigint) = hashtextextended($1, 0)`, [lock])).rowCount !== 0) return;
+        await new Promise((resolve) => { setTimeout(resolve, 10); });
+      }
+      throw new Error(`NOBODY_WAITS ${lock}`);
+    };
+    for (const kind of ["two devices", "two devices, on a debate an earlier Delete had found public", "one press sent twice"] as const) {
+      const ana = await world.person("late"), run = await world.debate("Kept without its locks", ana), dig = await world.dig(run, "Its dig", ana);
+      if (kind === "two devices, on a debate an earlier Delete had found public") {
+        const free = await world.holdContent(run);
+        expect(await world.press(ana, run)).toBe("KEPT");
+        await visibility(run, "PUBLISHED");
+        await free();
+        expect(await world.coordinator().pass(run, SOURCE)).toBe("WENT_PUBLIC");
+        await visibility(run, "PRIVATE");
+      }
+      const first = await world.confirmation(ana, run), second = kind === "one press sent twice" ? first : await world.confirmation(ana, run);
+      const [start, digs] = [await world.database.pool.connect(), await world.database.pool.connect()];
+      try {
+        await start.query("BEGIN");
+        await start.query(PERSON_LOCK, [ana.ownerRef]);
+        await digs.query("BEGIN");
+        await digs.query("SELECT pg_advisory_xact_lock(hashtextextended('identity:dig-model:' || $1::text, 0))", [run]);
+        // The first press gives up its turn behind the start, is kept without it, and has then to wait for the dig's writer.
+        const one = world.coordinator().press(world.pressed(ana, run, first.hash));
+        await waitsFor(`identity:dig-model:${run}`);
+        // The second gets its turn, finds nothing written down yet, and waits for the first.
+        const two = world.coordinator().press(world.pressed(ana, run, second.hash)).catch((error: unknown) => error);
+        await start.query("COMMIT");
+        await waitsFor(`identity:page-memory:${run}`);
+        await digs.query("COMMIT");
+        expect([await one, await two], kind).toEqual(["KEPT", "LEAVING"]);
+      } finally {
+        for (const client of [start, digs]) { await client.query("ROLLBACK"); client.release(); }
+      }
+      expect([await world.used(first.hash), await world.used(second.hash)], kind).toEqual([true, first === second]);
+      expect(await world.coordinator().pass(run, SOURCE)).toBe("DONE");
+      expect(await states([run, dig])).toEqual(["ERASED", "ERASED"]);
+    }
+  }, 180_000);
+
   it("the same answers without those locks: a public debate, a dig alone, somebody else's and a used, foreign or ended confirmation keep nothing", async () => {
     const [ana, ion] = [await world.person("held-rules"), await world.person("held-other")];
     const run = await world.debate("A debate", ana), dig = await world.dig(run, "Its dig", ana), open = await world.debate("Went public", ana), other = await world.debate("Another", ana);

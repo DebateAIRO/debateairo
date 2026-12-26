@@ -42,6 +42,8 @@ let owner: Person;
 let other: Person;
 /** One key destroy that fails, for the resumability cases (the coordinator's key store is `flakyKeys`). */
 let failDestroyOnce: string | null = null;
+/** Called at each step a delete makes on a run's key, so that a case can let another delete come in just there. */
+let atKeyStep: ((step: "OWNER_READ" | "DESTROY" | "DESTROYED", runId: string) => Promise<void>) | null = null;
 
 const OLD_RELEASE = ["r16", "0123456789ab"].join("-");
 const NEW_RELEASE = ["r17", "0123456789ab"].join("-");
@@ -239,14 +241,20 @@ const flakyKeys = (): RunContentKeyStore => ({
   store: (runId, identity, key) => keys.store(runId, identity, key),
   load: (runId) => keys.load(runId),
   exists: (runId) => keys.exists(runId),
-  ownerRef: (runId) => keys.ownerRef(runId),
+  ownerRef: async (runId) => {
+    await atKeyStep?.("OWNER_READ", runId);
+    return keys.ownerRef(runId);
+  },
   listByOwner: (ownerRef) => keys.listByOwner(ownerRef),
   destroy: async (runId) => {
+    await atKeyStep?.("DESTROY", runId);
     if (failDestroyOnce === runId) {
       failDestroyOnce = null;
       throw new Error("KEY_STORE_UNAVAILABLE");
     }
-    return keys.destroy(runId);
+    const destroyed = await keys.destroy(runId);
+    await atKeyStep?.("DESTROYED", runId);
+    return destroyed;
   }
 });
 
@@ -665,6 +673,27 @@ describe("0247: deleting a private debate also deletes every dig made from it", 
     await coordinator().reconcile(SOURCE);
     for (const run of f.all) expect(await remains(run), run).toEqual(ERASED);
     expect(await audits("debate.private.erased")).toBe(before + f.all.length);
+  });
+
+  it("a second delete that finishes everything while the first is at a run's key: both say it is deleted, each run erased and written down once", async () => {
+    for (const step of ["OWNER_READ", "DESTROY", "DESTROYED"] as const) {
+      const f = await family(`meet-${step}`);
+      const grant = await deletionGrant(owner, f.newest);
+      const before = await audits("debate.private.erased");
+      let second: Awaited<ReturnType<typeof deleteDebate>> | undefined;
+      atKeyStep = async (now) => {
+        if (now !== step) return;
+        atKeyStep = null;
+        second = await deleteDebate(owner, f.oldest, grant);
+      };
+      try {
+        const first = await deleteDebate(owner, f.newest, grant);
+        const deleted = { status: 200, body: JSON.stringify({ status: "CLEANED" }) };
+        expect({ first, second }, step).toEqual({ first: deleted, second: deleted });
+      } finally { atKeyStep = null; }
+      for (const run of f.all) expect(await remains(run), run).toEqual(ERASED);
+      expect(await audits("debate.private.erased"), step).toBe(before + f.all.length);
+    }
   });
 
   it("a carry-on dig still being made (its key provision waits, its run not there yet) answers PENDING with nothing spent", async () => {
