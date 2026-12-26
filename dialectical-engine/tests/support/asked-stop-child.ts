@@ -56,7 +56,7 @@ const gateway: ProviderGateway = countModelCalls({
     }
     return { content: answer } as never;
   }
-}, calls, stop.beforeSend);
+}, calls, stop);
 const work = async (): Promise<void> => {
   await gateway.call({} as ProviderCallRequest);
   await gateway.call({} as ProviderCallRequest);

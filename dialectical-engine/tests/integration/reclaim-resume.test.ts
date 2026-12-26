@@ -212,7 +212,11 @@ async function argueInCopy(seedName: string, copy: string, seed: AdmittedRun, va
     let lostAtSequence = 0;
     if (lose) {
       if (variant.stopAsked === true) {
-        const first = await harness.previewRunner(gates, "resend", { ...runnerOptions, retirement, askedStop: { stop: askedStop, calls: stopCalls } });
+        // A pool of its own, as the process that ends has.
+        const firstPool = createPool(`${databaseUrl(copy)}?application_name=asked_to_stop`);
+        firstPool.on("error", () => undefined);
+        firstPool.on("connect", (client) => { client.on("error", () => undefined); });
+        const first = await previewDebateHarness({ pool: () => firstPool, stubClosers }).previewRunner(gates, "resend", { ...runnerOptions, retirement, askedStop: { stop: askedStop, calls: stopCalls } });
         const leave = stopExecutions.enter();
         const task = first.runner.executeWorkItem(seed.workItemId, { executionLimitMs: 3_600_000 }).then(() => "FINISHED", (error: unknown) =>
           (error as { code?: string }).code ?? "UNKNOWN").finally(leave);
@@ -224,6 +228,8 @@ async function argueInCopy(seedName: string, copy: string, seed: AdmittedRun, va
         // The task either left by itself, its item still claimed, or waits before a send it will never make.
         expect(await Promise.race([task, Promise.resolve("WAITING")])).toMatch(/^(RUNNER_RETIRING|WAITING)$/u);
         expect((await pool.query<{ state: string }>("SELECT state FROM core.work_item WHERE work_item_id=$1", [seed.workItemId])).rows).toEqual([{ state: "CLAIMED" }]);
+        // The process is gone, and with it every connection it had.
+        await pool.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'asked_to_stop'");
       } else {
         const first = await harness.previewRunner(gates, "resend", runnerOptions);
         await expect(first.runner.executeWorkItem(seed.workItemId, { executionLimitMs: 3_600_000, signal: abort.signal }))

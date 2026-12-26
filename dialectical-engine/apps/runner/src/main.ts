@@ -381,7 +381,7 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
     })
   });
   // Around the recording gateway itself: every wait above it is a call that is not on its way.
-  const gateway = countModelCalls(recordingGateway, sentCalls, askedStop.beforeSend);
+  const gateway = countModelCalls(recordingGateway, sentCalls, askedStop);
   // Spec §3.4: the policy marks the gate unhealthy on its FIRST unsent refusal, before the minute's resend wait.
   // Addition D16-D18 (SA5): each call runs at its OWN debate's thinking table, read per call by its run id through the
   // run → version map (`runPreviewThinkingLevelsOf`; a call of no debate: the site version's), so a debate keeps its

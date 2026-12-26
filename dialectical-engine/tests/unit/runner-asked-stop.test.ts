@@ -126,7 +126,7 @@ describe("a stop someone asks the runner for", () => {
     const call = countModelCalls({ async call() {
       await new Promise<void>((done) => { reply = done; });
       throw Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
-    } }, s.calls, s.stop.beforeSend).call({} as ProviderCallRequest);
+    } }, s.calls, s.stop).call({} as ProviderCallRequest);
     s.stop.ask();
     const heard = expect(call).rejects.toMatchObject({ code: "ECONNREFUSED" });
     await s.advance(30_000);
@@ -162,7 +162,7 @@ describe("nothing is sent once the stop was asked for", () => {
         await new Promise<void>((done) => { reply = done; });
       }
       return answered;
-    } }, s.calls, s.stop.beforeSend);
+    } }, s.calls, s.stop);
     const call = gateway.call({ admitAttempt: own } as never);
     await settle();
     expect(sends).toEqual([1]);
@@ -177,9 +177,46 @@ describe("nothing is sent once the stop was asked for", () => {
     expect(own.mock.calls).toEqual([[{ attempt: 1 }]]);
   });
 
+  it("a call that waits has left its gateway, so it holds none of the places a call on its way needs for its record", async () => {
+    const s = stopped();
+    let inside = 0, entered = 0, reply: () => void = () => undefined;
+    const gateway = countModelCalls({ async call(request: ProviderCallRequest) {
+      inside += 1; entered += 1;
+      try {
+        for (const attempt of [1, 2]) {
+          await request.admitAttempt?.({ attempt } as never);
+          await new Promise<void>((done) => { reply = done; });
+        }
+        return answered;
+      } finally { inside -= 1; }
+    } }, s.calls, s.stop);
+    const tried = gateway.call({} as never);
+    await settle();
+    s.stop.ask();
+    // One that starts after the stop never enters; one between two tries leaves.
+    const late = gateway.call({} as never);
+    await settle();
+    expect([entered, inside]).toEqual([1, 1]);
+    reply();
+    await settle(); await settle();
+    expect([entered, inside, s.calls.count()]).toEqual([1, 0, 0]);
+    expect([await pending(tried), await pending(late)]).toEqual([true, true]);
+  });
+
+  it("a stop asked for while the caller's own check runs still holds that send", async () => {
+    const s = stopped();
+    const send = vi.fn();
+    const call = countModelCalls({ async call(request: ProviderCallRequest) { await request.admitAttempt?.({} as never); send(); return answered; } }, s.calls, s.stop)
+      .call({ admitAttempt: async () => { s.stop.ask(); await settle(); } } as never);
+    expect(await pending(call)).toBe(true);
+    await settle();
+    expect(send).not.toHaveBeenCalled();
+    expect(s.calls.count()).toBe(0);
+  });
+
   it("a caller's own refusal of a send still ends the call, and a call before a stop is untouched", async () => {
     const s = stopped();
-    const gateway = countModelCalls({ async call(request: ProviderCallRequest) { await request.admitAttempt?.({} as never); return answered; } }, s.calls, s.stop.beforeSend);
+    const gateway = countModelCalls({ async call(request: ProviderCallRequest) { await request.admitAttempt?.({} as never); return answered; } }, s.calls, s.stop);
     const refusal = new Error("over the budget");
     await expect(gateway.call({ admitAttempt: () => { throw refusal; } } as never)).rejects.toBe(refusal);
     await expect(gateway.call({} as never)).resolves.toBe(answered);
@@ -262,7 +299,7 @@ describe("the runner's own wiring", () => {
     expect(look).toContain("fetchImplementation: async (...request) => { await askedStop.beforeSend(leaveSent); return send(...request); },");
     expect(look).toContain("return looking.finally(leaveSent);");
     // Around the recording gateway alone, so a call that waits for a slot, a busy AI or its repair is not waited for.
-    expect(main).toContain("const gateway = countModelCalls(recordingGateway, sentCalls, askedStop.beforeSend);");
+    expect(main).toContain("const gateway = countModelCalls(recordingGateway, sentCalls, askedStop);");
     expect(main).toContain("signal: retirementSignal, calls: sentCalls, executions,");
     expect(main.match(/runnerWebSearchSettings\(\{/g)).toHaveLength(2);
     expect(main.match(/withCountedSearches\(runnerWebSearchSettings\(\{/g)).toHaveLength(2);

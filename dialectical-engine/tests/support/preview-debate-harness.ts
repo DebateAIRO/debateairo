@@ -428,7 +428,7 @@ export function previewDebateHarness(input: Readonly<{
       /** Side-by-side spec §4 (B8): the retirement signal, as main.ts passes it; absent, the runner never retires. */
       retirement?: Pick<RunnerRetirementSignal, "claimsStopped" | "callsStopped">;
       /** The stop someone asks for, and the calls it waits for, around every recording gateway as main.ts has them; absent, neither. */
-      askedStop?: Readonly<{ stop: Pick<RunnerAskedStop, "beforeSend">; calls: ModelCallCounter }>;
+      askedStop?: Readonly<{ stop: Pick<RunnerAskedStop, "asked" | "beforeSend">; calls: ModelCallCounter }>;
       /** The AIs of other companies that head a one-company debate's list of checkers (`otherCompanyCheckersOf`); absent, none. */
       oneCompanyOtherCheckers?: OtherCompanyCheckers;
       /** What notices that a missing company is back (returning-companies.ts), told of each pickup; absent, nobody is looked for. */
@@ -562,7 +562,7 @@ export function previewDebateHarness(input: Readonly<{
       : Object.freeze({ call: (request: ProviderCallRequest) => gateway.call(options.reword!(request)) });
     // As main.ts: around the recording gateway itself.
     const counted = (gateway: ProviderGateway): ProviderGateway => options.askedStop === undefined ? gateway
-      : countModelCalls(gateway, options.askedStop.calls, options.askedStop.stop.beforeSend);
+      : countModelCalls(gateway, options.askedStop.calls, options.askedStop.stop);
     const targetGateway = (target: ProviderDiscoveryTarget) => reworded(withPreviewProviderCallPolicy(
       counted(createPostgresProviderGateway(own, {
         fetchImplementation: gates.guardedFetch, endpoint: target.baseUrl, model: target.model, maker: target.maker,

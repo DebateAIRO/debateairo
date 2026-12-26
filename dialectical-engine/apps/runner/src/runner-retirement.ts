@@ -93,22 +93,35 @@ export function createModelCallCounter(): ModelCallCounter {
   });
 }
 
+/** Leaves the gateway of a call whose next send is not made; it never leaves `countModelCalls`. */
+class SendHeldError extends Error {
+  constructor() { super("RUNNER_SEND_HELD"); this.name = "SendHeldError"; }
+}
+
 /**
  * R1: `gateway`, each of its calls counted in `calls` from the ask until it settles (main.ts wraps them all).
- * `beforeSend` (asked-stop.ts) stands before every send of the call, a later try and a resend included: once this process was asked to
- * end, the send waits there for good and the call leaves the count, for nothing of it is on its way.
+ * `stop` (asked-stop.ts): once this process was asked to end, no send of the call is made, a later try and a resend included. The call
+ * then waits for good OUT HERE, out of the count: the gateway is left first, by an error nobody else sees, so a call that waits holds no
+ * database connection and no turn of a lease that a call still on its way needs for its record.
  */
 export function countModelCalls(gateway: ProviderGateway, calls: Pick<ModelCallCounter, "enter">,
-  beforeSend?: (leave: () => void) => Promise<void>): ProviderGateway {
+  stop?: Readonly<{ asked(): boolean; beforeSend(leave?: () => void): Promise<void> }>): ProviderGateway {
   return Object.freeze({
     async call(request: ProviderCallRequest): Promise<ProviderCallResult> {
       const leave = calls.enter();
       try {
-        return await gateway.call(beforeSend === undefined ? request : Object.freeze({ ...request,
+        if (stop === undefined) return await gateway.call(request);
+        await stop.beforeSend(leave);
+        return await gateway.call(Object.freeze({ ...request,
           admitAttempt: async (attempt: AttemptProjection): Promise<void> => {
-            await beforeSend(leave);
+            if (stop.asked()) throw new SendHeldError();
             await request.admitAttempt?.(attempt);
+            // The caller's own check may have taken a while.
+            if (stop.asked()) throw new SendHeldError();
           } }));
+      } catch (error) {
+        if (error instanceof SendHeldError) await stop!.beforeSend(leave);
+        throw error;
       } finally {
         leave();
       }
