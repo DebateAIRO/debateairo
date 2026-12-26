@@ -25,6 +25,7 @@ import { rootCardPlace } from "./digCardPlan.js";
 import { pickPath, pickViewpoint } from "./digPathPlan.js";
 import { cardNamedShort, linkedCardTakenWords } from "./publicPage.js";
 import { dropDigBriefs, dropDigKept } from "./digKept.js";
+import { dropPrivatePlace } from "./digPrivate.js";
 import { dropDigPicks } from "./useDigCards.js";
 import { briefIsOfBefore, redrawnDigCauseKey } from "./digPageChange.js";
 import { NOT_DRAWN, type ReadPageAgain } from "./pageRedraw.js";
@@ -158,10 +159,9 @@ export function useDigQueue(input: Readonly<{
   digsStayPrivate?: boolean;
   /** Each card under this map's main question is a dig of its own unless linked (the person's own map of their public debate). */
   cardsApart?: boolean;
-  /**
-   * A dig kept private (the box ticked on the author's map of their public debate) started: the page takes the author to their private
-   * copy, where it shows. Nothing of it is kept as a dig of this map.
-   */
+  /** One dig kept private (the box ticked on the author's map of their public debate) started: its own choice has done its work. */
+  onPrivateStarted?: (target: DigTarget) => void;
+  /** Every such dig of its press started: the page takes the author to their private copy, where they show. Nothing of them is a dig of this map. */
   onKeptPrivate?: () => void;
   /** Where that private copy opens. The note of several digs offers it while some of them did not start, for the page then stays. */
   keptPrivateHref?: string | null;
@@ -177,6 +177,7 @@ export function useDigQueue(input: Readonly<{
   } = input;
   const keptPrivateRef = useRef(input.onKeptPrivate);
   const keptPrivateHrefRef = useRef(input.keptPrivateHref);
+  const privateStartedRef = useRef(input.onPrivateStarted);
   const pageChangedRef = useRef(input.onPageChanged);
   const startedRef = useRef(input.onStarted);
   const wordsStaleRef = useRef(input.onWordsStale);
@@ -187,6 +188,7 @@ export function useDigQueue(input: Readonly<{
     mapRef.current = map;
     keptPrivateRef.current = input.onKeptPrivate;
     keptPrivateHrefRef.current = input.keptPrivateHref;
+    privateStartedRef.current = input.onPrivateStarted;
     pageChangedRef.current = input.onPageChanged;
     startedRef.current = input.onStarted;
     wordsStaleRef.current = input.onWordsStale;
@@ -294,15 +296,22 @@ export function useDigQueue(input: Readonly<{
     if (outcome.kind === "STARTED" && dig.keepPrivate === true) {
       // On the author's private copy, not a dig of this map: nothing of it is kept here; the author goes to their copy.
       const started: DigUndoResult = { kind: "STARTED", childRunId: outcome.runId, startedAt: new Date().toISOString(), ...waits };
+      // Its own choice goes with it, and no other: a place chosen meanwhile stays as the person left it. Its cards are no picks any more, so
+      // none is dug twice.
+      dropPrivatePlace(parentRunId, dig.target);
+      if (mounted.current) {
+        privateStartedRef.current?.(dig.target);
+        startedRef.current?.(dig.target);
+        commitDraft(digPickedKeys(dig.target).reduce((left, key) => removePick(left, key), draftRef.current));
+      }
       if (press === undefined) {
         leaveForCopy();
         return started;
       }
       // One of several: the page stays until every one of them has started, since the ones still to be sent, and the note that says why one
-      // did not start, would go with it. Its card is no pick any more, so it is not dug twice.
+      // did not start, would go with it.
       press.started.add(digTargetKey(dig.target));
       if (press.started.size === press.size) leaveForCopy();
-      else if (mounted.current) commitDraft(digPickedKeys(dig.target).reduce((left, key) => removePick(left, key), draftRef.current));
       const href = keptPrivateHrefRef.current ?? null;
       return href === null ? started : { ...started, privateCopyHref: href };
     }

@@ -2,10 +2,12 @@
 
 import { useEffect, useState, type JSX } from "react";
 import type { BillingPlansPlace } from "@debateai/contract";
-import { SERVED_REGION_COUNTRY_CODES, regionCountryName } from "@debateai/kernel";
+import { SERVED_REGION_COUNTRY_CODES } from "@debateai/kernel";
 import { RegionField, type RegionPick } from "@/components/RegionField";
 import { I } from "@/components/ui/kit";
+import { byCountryName } from "@/lib/i18n/languageBook";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { regionCountryName } from "@/lib/regionSearch";
 
 /**
  * Terms §12: the place the cards are priced for, as the checkout asks it: the country where the visitor lives (the
@@ -43,7 +45,7 @@ export function PricingPlaceForm({
   const listed: readonly string[] = SERVED_REGION_COUNTRY_CODES;
   const choices = [...(place.country === null || listed.includes(place.country) ? listed : [...listed, place.country])]
     .map((code) => ({ code, label: regionCountryName(code, locale) }))
-    .sort((left, right) => left.label.localeCompare(right.label, locale));
+    .sort(byCountryName(locale));
   const off = scripted && pick.country === null;
   return (
     <form className={pick.country === null ? "pl-place pl-placeNone" : "pl-place"} method="get" action={action} data-pricing-place>

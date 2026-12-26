@@ -138,8 +138,10 @@ export function stopIsSetAside(terminalReason: string | null): boolean {
  * `RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP`: a debate admitted with several companies that had only one company's AIs left when the
  * runner first picked it up, stopped before any AI was asked, its whole quota given back. A later release would meet the same
  * debate with the same receipt, so moving it to another release changes nothing the person was told.
+ * `RUN_SET_ASIDE:COMPANY_NO_LONGER_ASKED`: a debate whose AIs are, but for too few, of companies that may not be asked. It keeps the AIs
+ * it was admitted with, so a Continue would stop at the same place.
  */
-const SET_ASIDE_NEVER_CONTINUED: ReadonlySet<string> = new Set(["RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP"]);
+const SET_ASIDE_NEVER_CONTINUED: ReadonlySet<string> = new Set(["RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP", "RUN_SET_ASIDE:COMPANY_NO_LONGER_ASKED"]);
 
 /** Whether a recorded terminal reason is a set-aside that is never continued, as recorded or as the runner's catch would wrap it. */
 export function setAsideNeverContinued(terminalReason: string | null): boolean {

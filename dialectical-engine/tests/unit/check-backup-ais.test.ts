@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  PreviewGateUnavailable, PreviewGateUnsent, PreviewModelCooling, PreviewModelNotServed, previewModelRow, previewModelSeatable, PreviewUnbilledRefusal,
+  PreviewGateUnavailable, PreviewGateUnsent, PreviewModelCooling, PreviewModelNotServed, previewModelRow, previewRowMayBeAsked, previewModelSeatable, PreviewUnbilledRefusal,
   PreviewVendorRefusedUnbilled, type PreviewProviderName
 } from "@debateai/providers";
 import { buildFramedPrompt } from "../../packages/providers/src/prompt-frame.js";
@@ -67,6 +67,8 @@ describe("each check's backup order", () => {
   ] as const)("%s asks the chosen order, DeepSeek through DeepInfra then Luna through OpenAI's own gate, and its boot accepts it", (_name, first, order) => {
     expect(order).toEqual([DEEPSEEK, LUNA]);
     expect(reachableCheckBackups(first, order, BOTH)).toEqual([DEEPSEEK, LUNA]);
+    // The company of every AI of the order is on the public Provider Register: a check's text goes to no other.
+    for (const model of [first, ...order.map((ai) => ai.model)]) expect(previewRowMayBeAsked(previewModelRow(model)!), model).toBe(true);
   });
 
   it.each([

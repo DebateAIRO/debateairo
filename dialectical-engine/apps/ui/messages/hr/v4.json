@@ -1321,6 +1321,7 @@
   "v4.publicReport.earlier": "Ranija izvješća",
   "v4.publicReport.earlierNote": "Ovo je ranije izvješće.",
   "v4.publicReport.readNewest": "Pročitajte najnovije izvješće",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Ne možemo pronaći to izvješće. Ovo je najnovije.",
   "v4.publicReport.asTheirs": "Modeli su ovo mišljenje odvagnuli kao osobno mišljenje te osobe. Nisu ga uzeli kao nalaz.",
   "v4.publicReport.updatedByDig": "Ažurirano produbljivanjem",

@@ -15,6 +15,7 @@ import { STORY_BACKUP_UNAVAILABLE, STORY_BACKUP_USED, type StoryBackupCandidate,
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { askedFirstThenCheapest } from "../../apps/runner/src/cheapest-first.js";
 import { passageRecordedPacket } from "../../apps/runner/src/passage-record.js";
+import { awayGateway, refusedUnsent } from "../../apps/runner/src/recorded-places.js";
 import { pathsFinalSeatsOf, runPathOutcomeFor, type PathOutcomesJob } from "../../apps/runner/src/path-outcomes.js";
 import { createReplayBook, recordedCalls, replayingGateway, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
 import type { PathRewriteQuestion } from "../../apps/runner/src/path-rewrite-material.js";
@@ -169,6 +170,35 @@ describe("a path's answer so far: a backup writer of another company", () => {
     // The backup's attempts are its own at the writer's site, never counted against Haiku's spent ones.
     expect(requests.map((request) => request.attemptScope)).toEqual([undefined, "actor", undefined]);
     expect(logged.find((entry) => entry.event === STORY_BACKUP_USED)?.detail).toMatchObject({ signal: "SPENT_EARLIER", backupModel: "ref-deepseek" });
+  });
+});
+
+describe("a writer that is away", () => {
+  /** The AIs in `gone` are refused before anything is sent; those in `silent` are asked and give no answer. */
+  const run = async (gone: readonly { providerRef: string }[], silent: readonly { providerRef: string }[] = [], wroteEarlier?: string) => {
+    const refused = (list: readonly { providerRef: string }[], ref: string) => list.some((member) => member.providerRef === ref);
+    const { gateway, requests } = scripted(byRole((ref) => written(`${ref}'s answer.`)),
+      (request) => (refused(silent, request.providerRef) ? new ProviderCallFailedError(new Error("socket hang up"), 3, "FAILED", "ledger:dead") : undefined));
+    const routed: ProviderGateway = { call: (request) =>
+      (refused(gone, request.providerRef) ? awayGateway(request.providerRef, "ledger:last") : gateway).call(request) };
+    const { job } = jobOf(routed, [HAIKU, GLM, DEEPSEEK, MIMO], wroteEarlier);
+    const outcome = await runPathOutcomeFor({ ...job, revisionStandIns: { candidates: [], neverAsked: refusedUnsent, correctedBy: () => null } }, PATH.pathId);
+    return [outcome.state, outcome.text?.line ?? null, requests.filter((request) => request.role === "SYNTHESIZER").map((request) => request.providerRef)];
+  };
+
+  it("and the first backup away too: the next one writes, and nobody else was asked", async () => {
+    expect(await run([HAIKU, DEEPSEEK])).toEqual(["READY", "ref-mimo's answer.", ["ref-mimo"]]);
+  });
+  it("the backup that wrote earlier is away: the writer is asked, then another backup", async () => {
+    expect(await run([DEEPSEEK], [], DEEPSEEK.providerRef)).toEqual(["READY", "ref-haiku's answer.", ["ref-haiku"]]);
+    expect(await run([DEEPSEEK], [HAIKU], DEEPSEEK.providerRef)).toEqual(["READY", "ref-mimo's answer.", ["ref-haiku", "ref-mimo"]]);
+  });
+  it("one backup is really asked, never two: the earlier one, or the first that can be asked", async () => {
+    expect(await run([HAIKU], [DEEPSEEK])).toEqual(["FAILED", null, ["ref-deepseek"]]);
+    expect(await run([], [DEEPSEEK, HAIKU], DEEPSEEK.providerRef)).toEqual(["FAILED", null, ["ref-deepseek", "ref-haiku"]]);
+  });
+  it("nobody is left: the path has no answer", async () => {
+    expect(await run([HAIKU, DEEPSEEK, MIMO])).toEqual(["FAILED", null, []]);
   });
 });
 

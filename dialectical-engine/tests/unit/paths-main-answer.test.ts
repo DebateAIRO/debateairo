@@ -762,7 +762,9 @@ describe("a path run's main answer whose checker cannot be reached", () => {
     expect(runner.slice(main, runner.indexOf("});", main))).toContain("writerBackups: mainAnswerWriterBackups");
     expect(runner).toContain("readReplayBook(this.pool, run.runId, PATHS_MAIN_ANSWER_SUBJECT);");
     expect(runner).toContain("const mainAnswerBook = await mainAnswerBookOnce();");
-    expect(runner).toContain("const mainAnswerBackupsOf = (answered: readonly string[]): StoryCheckerBackups => Object.freeze({ ...pathsCheckerBackups,");
+    // The members' own list, or, for who has an answer on record there and is away now, that list with them on it.
+    expect(runner).toContain("const answerBackups = members === pathsFinalMembers ? pathsCheckerBackups : pathsCheckerBackupsOf(members);");
+    expect(runner).toContain("const mainAnswerBackupsOf = (answered: readonly string[], askedFirst = answered): StoryCheckerBackups => Object.freeze({ ...answerBackups,");
     const base = runner.indexOf("const pathOutcomesBase");
     expect(runner.slice(base, runner.indexOf("});", base))).toContain("checkerBackups: pathsCheckerBackups");
   });

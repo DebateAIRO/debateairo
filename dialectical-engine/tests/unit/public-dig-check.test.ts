@@ -319,6 +319,47 @@ describe("code holds the check's offer to the texts it named", () => {
   });
 });
 
+describe("a path's text a later release wrote item by item", () => {
+  const LISTED = { ...ROW, settles: { items: [{ item: "Two piers.", rests_on: ["p1"], disputed: false, other: null }, { item: "Boats every ten minutes.", rests_on: ["p2"], disputed: true, other: "Every twenty." }],
+    not_taken: [{ point: "p2", what: "A bridge instead.", why: "It costs ten times more.", path_id: null }], nothing_settled: null } };
+  const judged = digPublicTextsOf(LISTED)!;
+  const settlesOf = (row: Readonly<Record<string, unknown>>) => row.settles as { items: { item: string }[] };
+
+  it("is read whole by the check: each item, its other side, what was not taken and why, and its one line when nothing was settled", () => {
+    const sent = new Map(digCheckCallsOf(judged).flatMap((call) => call.texts.map((text) => [text.pointer, text.text] as const)));
+    expect([...sent].filter(([pointer]) => /^(?:items|not_taken)/u.test(pointer))).toEqual([["items/0/item", "Two piers."], ["items/1/item", "Boats every ten minutes."],
+      ["items/1/other", "Every twenty."], ["not_taken/0/what", "A bridge instead."], ["not_taken/0/why", "It costs ten times more."]]);
+    const none = digPublicTextsOf({ ...ROW, settles: { items: [], not_taken: [], nothing_settled: "Nothing here is settled." } })!;
+    expect(none.texts).toContainEqual({ pointer: "nothing_settled", text: "Nothing here is settled." });
+  });
+
+  it("a refusal that names a line and an item: the version keeps neither refused text", () => {
+    const line = { pointer: "line", text: "Yes: a second pier cuts queues." };
+    const send = (on: DigVersion) => submittedVersionOf({ judged, problem: ["line", "items/1/item"], offer: on, submitted: { texts: [], remove: [] }, refused: new Map() });
+    const rewritten = send(offer([line, { pointer: "items/1/item", text: "Boats often." }]));
+    const removed = send(offer([line], [], ["items/1/item"]));
+    if ("problem" in rewritten || "problem" in removed) throw new Error("not a version");
+    expect(settlesOf(applyDigVersion(LISTED, rewritten.version, rewritten.edits)).items.map((one) => one.item)).toEqual(["Two piers.", "Boats often."]);
+    expect(settlesOf(applyDigVersion(LISTED, removed.version, removed.edits)).items.map((one) => one.item)).toEqual(["Two piers."]);
+    expect(send(offer([line]))).toEqual({ problem: "NAMED_TEXT_UNANSWERED" });
+  });
+});
+
+describe("a refusal a later release wrote, naming a text this one does not know", () => {
+  const judged = digPublicTextsOf(ROW)!;
+  const UNKNOWN = { pointer: "later_part/0/text", text: "Winter demand is likely." };
+
+  it("its offer is never the check's own offer as it was, so the full check reads the version", () => {
+    const line = { pointer: "line", text: "Yes: a second pier cuts queues." };
+    expect(proposalProblem(judged, ["line"], offer([line]))).toBeNull();
+    expect(proposalProblem(judged, ["line", UNKNOWN.pointer], offer([line, UNKNOWN]))).toBe("POINTER_UNKNOWN");
+  });
+
+  it("naming no text this release knows, it takes no version at all", () => {
+    expect(submittedVersionOf({ judged, problem: [UNKNOWN.pointer], offer: offer([UNKNOWN]), submitted: { texts: [], remove: [] }, refused: new Map() })).toEqual({ problem: "NOTHING_NAMED" });
+  });
+});
+
 describe("the person's version and the row it makes", () => {
   const judged = digPublicTextsOf(ROW)!;
   const problem = ["what_changed/1", "dig_paths/0/points/1", "dig_paths/0/sources/0"];

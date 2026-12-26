@@ -6,8 +6,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  AI_PROBLEM_LINES_SHOWN, AI_PROBLEM_NO_CALL_SITE, COST_STEP_NAMES, COST_STEP_WORDS, aiProblemStepOf, buildAiProblemsPage,
-  type AiProblemsLineAnswer, type AiProblemsRowAnswer, type AiProblemsSpanAnswer
+  AI_PROBLEM_LINES_SHOWN, AI_PROBLEM_NO_CALL_SITE, AI_RESCUED_CODES_SHOWN, COST_STEP_NAMES, COST_STEP_WORDS, aiProblemStepOf, buildAiProblemsPage,
+  type AiProblemsLineAnswer, type AiProblemsRowAnswer, type AiProblemsSpanAnswer, type AiRescuedAnswer
 } from "@debateai/budget";
 import * as contract from "@debateai/contract";
 import { backupCheckerCallSiteKey } from "@debateai/kernel";
@@ -46,7 +46,7 @@ function row(overrides: Partial<AiProblemsRowAnswer> = {}): AiProblemsRowAnswer 
 const NO_TASKS = { reports: { count: 0, newest: [] }, stories: { count: 0, newest: [] }, debates: { count: 0, newest: [] } };
 
 function answer(overrides: Partial<AiProblemsSpanAnswer> = {}): AiProblemsSpanAnswer {
-  return { from: "2026-12-01", to: "2026-12-07", sends: 40, problems: 9, calls: [], lines: [], latest: [], tasks: NO_TASKS, ...overrides };
+  return { from: "2026-12-01", to: "2026-12-07", sends: 40, problems: 9, calls: [], lines: [], rescued: [], latest: [], tasks: NO_TASKS, ...overrides };
 }
 
 describe("a call site's step in plain words", () => {
@@ -158,6 +158,49 @@ describe("the page's lines", () => {
     expect(() => buildAiProblemsPage(answer({ lines: [line({ site: "STORY:CHECKER:1", model: GLM, kind: "CUT_OFF", times: -1 })] }), 7)).toThrow(expect.objectContaining(invalid));
     expect(() => buildAiProblemsPage(answer({ latest: [row({ ended: "MAYBE" })] }), 7)).toThrow(expect.objectContaining(invalid));
     expect(() => buildAiProblemsPage(answer({ sends: 1.5 }), 7)).toThrow(expect.objectContaining(invalid));
+  });
+});
+
+describe("the replies the site put right", () => {
+  const rescued = (overrides: Partial<AiRescuedAnswer> = {}): AiRescuedAnswer =>
+    ({ site: "ENDGAME:ATTACK:1", model: GLM, times: 1, levels: ["high"], issues: [{ entry: "LINE_COPY_MATCHED", times: 1 }], ...overrides });
+
+  it("one line for a step and an AI, the call sites added together, the most first, with the step's sends as the rate's whole; none is a problem", () => {
+    const page = buildAiProblemsPage(answer({
+      calls: [{ site: "ENDGAME:ATTACK:1", model: GLM, sends: 5 }, { site: "ENDGAME:ATTACK:2", model: GLM, sends: 2 }, { site: "STORY:CHECKER:1", model: QWEN, sends: 9 }],
+      rescued: [
+        rescued({ site: "STORY:CHECKER:1", model: QWEN, issues: [{ entry: "INNER_QUOTE", times: 1 }], levels: [] }),
+        rescued({ times: 2, issues: [{ entry: "LINE_COPY_MATCHED", times: 1 }, { entry: "MARK_IN_TEXT_TOLD", times: 2 }] }),
+        rescued({ site: "ENDGAME:ATTACK:2", levels: ["low", "high"] })
+      ]
+    }), 7);
+    expect(page.rescued.map(({ step, model, kind, count, sends, levels, issues }) => [step, model, kind, count, sends, levels, issues])).toEqual([
+      ["ENDGAME:ATTACK", GLM, "RESCUED", 3, 7, ["high", "low"], [{ code: "LINE_COPY_MATCHED", count: 2 }, { code: "MARK_IN_TEXT_TOLD", count: 2 }]],
+      ["STORY:CHECKER", QWEN, "RESCUED", 1, 9, [], [{ code: "INNER_QUOTE", count: 1 }]]
+    ]);
+    expect(page.rescued[0]).toMatchObject({ name: COST_STEP_NAMES["ENDGAME:ATTACK"], words: COST_STEP_WORDS["ENDGAME:ATTACK"] });
+    expect(page.rescued[0]!.name).toEqual(expect.any(String));
+    expect([page.problems, page.lines, page.lines_total]).toEqual([9, [], 0]);
+    expect(contract.AiProblemsPageSchema.parse(page)).toEqual(page);
+  });
+
+  it("the most frequent codes and the most lines the contract allows; a count that is no whole number is refused", () => {
+    const codes = Array.from({ length: AI_RESCUED_CODES_SHOWN + 3 }, (_, at) => ({ entry: `CODE_${String.fromCharCode(65 + at)}`, times: at + 1 }));
+    const page = buildAiProblemsPage(answer({ rescued: [rescued({ times: 20, issues: codes }),
+      ...Array.from({ length: AI_PROBLEM_LINES_SHOWN }, (_, at) => rescued({ model: `preview:test-${String(at)}` }))] }), 7);
+    expect(page.rescued).toHaveLength(AI_PROBLEM_LINES_SHOWN);
+    expect(page.rescued[0]!.issues.map(({ count }) => count)).toEqual(codes.map(({ times }) => times).reverse().slice(0, AI_RESCUED_CODES_SHOWN));
+    expect(() => contract.AiProblemsPageSchema.parse(page)).not.toThrow();
+    for (const times of [-1, 1.5, "2" as unknown as number]) expect(() => buildAiProblemsPage(answer({ rescued: [rescued({ times })] }), 7), String(times)).toThrow();
+  });
+
+  it("the contract takes the page of a server of the release before, and a code only, never words", () => {
+    const { rescued: _none, ...earlier } = answer();
+    expect(buildAiProblemsPage(earlier, 7)).toEqual(buildAiProblemsPage(answer(), 7));
+    const { rescued: _rescued, ...before } = buildAiProblemsPage(answer(), 7);
+    expect(contract.AiProblemsPageSchema.parse(before)).toEqual(before);
+    const page = buildAiProblemsPage(answer({ rescued: [rescued()] }), 7);
+    expect(() => contract.AiProblemsPageSchema.parse({ ...page, rescued: [{ ...page.rescued[0]!, issues: [{ code: "the words of a reply", count: 1 }] }] })).toThrow();
   });
 });
 

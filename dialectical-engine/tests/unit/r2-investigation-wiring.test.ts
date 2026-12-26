@@ -74,7 +74,7 @@ describe("engine 2: the investigation step's place in the runner", () => {
     expect(body.match(/assertFairInvestigator\(/gu)).toHaveLength(1);
     expect(body).not.toMatch(/cooldownAttempt\(|withCooldownRetry\(/u);
     // The members the seat caller calls are lane-wrapped where they are built (the legacy book and the assigned one).
-    const sitOutAt = source.indexOf("const sitOutMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {");
+    const sitOutAt = source.indexOf("const sitOutMaker = <T extends ConfiguredSeatMaker>(maker: T, underRecord = places !== null): T => {");
     expect(sitOutAt).toBeGreaterThan(0);
     expect(source.slice(sitOutAt, sitOutAt + 400)).toContain("throughCallLane(maker.providerRef, sittingOut)");
     expect(source).toContain("const provider = throughCallLane(ref, maker.provider);");

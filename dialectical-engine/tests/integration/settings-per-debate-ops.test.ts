@@ -57,7 +57,7 @@ import {
   readCompleteRegisterFixtureRows,
   registerFixtureRow
 } from "../support/registerFixtures.js";
-import { TEST_DEVELOPMENT_PROVIDER_PANEL } from "../support/developmentProviderPanel.js";
+import { TEST_DEVELOPMENT_PROVIDER_PANEL, hostedDevelopmentTargetsJson } from "../support/developmentProviderPanel.js";
 import { fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 import { createTestAskAdmissionPoolFacades, startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -254,25 +254,10 @@ async function probeVersion(marker: string): Promise<number> {
     [registerFixtureRow("settingsPerDebateOpsProbe", marker, SOURCE_REF)], `${SOURCE_REF}:${marker}`)).registerVersion);
 }
 
-/** The development panel's configured providers as a HOSTED release declares them: https vendors, a credential file, a price. */
-function hostedTargets(): string {
-  const rows = JSON.parse(TEST_DEVELOPMENT_PROVIDER_PANEL.targetsJson) as Record<string, unknown>[];
-  return JSON.stringify(rows.map((row, index) => {
-    const { authorization_header: _inline, ...rest } = row;
-    return {
-      ...rest,
-      base_url: `https://vendor-${String(index)}.example/v1`,
-      authorization_file: `/etc/debateai/providers/vendor-${String(index)}.key`,
-      input_price_micros_per_million: 1,
-      output_price_micros_per_million: 1
-    };
-  }));
-}
-
-/** Both halves of check-version for the hosted release H (its own runner and API env, hosted, no preview overlay). */
-async function checkHosted(version: number): Promise<Readonly<{ runner: SettingsCheckReport; api: SettingsCheckReport }>> {
+/** Both halves of check-version for the hosted release H (its own runner and API env, hosted, no preview overlay), over its address list. */
+async function checkHosted(version: number, targetsJson: string = hostedDevelopmentTargetsJson()): Promise<Readonly<{ runner: SettingsCheckReport; api: SettingsCheckReport }>> {
   const common = { REGISTER_VERSION: HOSTED_SITE, RELEASE_KEY: H, DEPLOYMENT_MODE: "hosted" as const, NODE_ENV: "test",
-    PROVIDER_DISCOVERY_TARGETS_JSON: hostedTargets(), PREVIEW_GATE_SETTINGS: undefined, PREVIEW_ENV_LINE_UP: undefined };
+    PROVIDER_DISCOVERY_TARGETS_JSON: targetsJson, PREVIEW_GATE_SETTINGS: undefined, PREVIEW_ENV_LINE_UP: undefined };
   const runnerEnvironment: RunnerCheckEnvironment = Object.freeze({ ...common, CLAIM_MS: 7200000, CLAIM_MARGIN_MS: 1000 });
   const apiEnvironment: ApiCheckEnvironment = Object.freeze({ ...common });
   const runner = await checkRunnerSettingsVersion({ pool: devRunnerPool, environment: runnerEnvironment, version });
@@ -397,6 +382,19 @@ describe("case 4 (side-by-side §13 Testing): activation is refused by each cond
     // condition 5's own code: both are condition 5's.
     await expectRefusedByCondition(dev, version, await checkHosted(version),
       { runner: ["ENGINE_CONTRACT_HASH_UNSEALED", "SETTINGS_HASH_UNDECLARED:engineContractHash"], api: [] }, activateOnDev);
+  });
+
+  it("a debate address of a company nobody reviewed: PROVIDER_COMPANY_NOT_REVIEWED:<ref> from both halves, then refused; a known company the Register does not list passes", async () => {
+    // Two clean versions: only the server's address list differs from the control's.
+    const envelope = await devSiteRowValue("costEnvelopePolicy") as Record<string, number>;
+    const clean = (more: number) => publishFromDev({ replace: { costEnvelopePolicy: { ...envelope, per_run_ceiling_micros: envelope.per_run_ceiling_micros! + more } } });
+    const version = await clean(60000);
+    const code = "PROVIDER_COMPANY_NOT_REVIEWED:development:codex-cli";
+    await expectRefusedByCondition(dev, version, await checkHosted(version, hostedDevelopmentTargetsJson({ "development:codex-cli": "https://vendor-0.example/v1" })),
+      { runner: [code], api: [code] }, activateOnDev);
+    // NanoGPT's address may still stand in the list: the check and the start pass, and each call to it is refused.
+    const listed = await checkHosted(await clean(70000), hostedDevelopmentTargetsJson({ "development:codex-cli": "https://api.nano-gpt.com/v1" }));
+    expect([listed.runner.codes, listed.api.codes]).toEqual([[], []]);
   });
 });
 

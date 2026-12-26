@@ -37,6 +37,7 @@ import { deriveJudgesVerdict, type ConditionMarkRecord, type JudgesVerdict } fro
 import type { EngineSettings } from "@debateai/register";
 import { CALL_LANE_STOPPED } from "./call-scheduler.js";
 import { namedCodeDefect } from "./engine-investigations.js";
+import { PLANNED_STOP_CODES } from "./planned-stops.js";
 
 /** Why no judge's vote decided (the reason code of VERDICT-JUDGES-UNAVAILABLE). */
 export const COMPARING_JUDGES_UNAVAILABLE_CAUSES = Object.freeze(["MONEY_STOP", "ONE_ANSWER", "NO_JUDGE_SEAT", "ALL_JUDGES_FAILED"] as const);
@@ -141,8 +142,8 @@ export type ComparingJudgesStepResult = Readonly<{
  * judge, a lane stop would be reused by a resumed copy and never asked.
  */
 const ENDS_THIS_COPY: ReadonlySet<string> = new Set([
-  // R22 W3-8: the month wall's planned stop (./month-pause.ts) ends this copy too.
-  "RUNNER_CLAIM_LOST", "RUNNER_TIME_LIMIT_REACHED", "RUNNER_RETIRING", "RUN_MONTH_PAUSED", CALL_LANE_STOPPED
+  // R22 W3-8: a planned stop (./planned-stops.ts), the month wall's among them, ends this copy too.
+  "RUNNER_CLAIM_LOST", "RUNNER_TIME_LIMIT_REACHED", "RUNNER_RETIRING", ...PLANNED_STOP_CODES, CALL_LANE_STOPPED
 ]);
 export function endsThisCopy(error: unknown): boolean {
   const code = (error as Readonly<{ code?: unknown }> | null)?.code;

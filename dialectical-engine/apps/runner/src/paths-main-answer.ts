@@ -6,7 +6,7 @@ import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import type { ComposedSegment } from "@debateai/serve";
 import {
   REPORT_ANSWER_PROSE, REPORT_CHECKER_PROSE, investigationReportCallSiteKey, writeOverallAnswer, type OverallAnswerWritten, type ReportAnswerDraft,
-  type ReportCallMaterial, type ReportSite, type StoryCheckerBackups, type StoryRoleMaker
+  type ReportCallMaterial, type ReportSite, type RevisionStandIns, type StoryCheckerBackups, type StoryRoleMaker
 } from "@debateai/story";
 import { ANSWER_BACKUPS_PER_SITE } from "./answer-backups.js";
 import { engineContractHash } from "./engine-contracts.js";
@@ -91,6 +91,11 @@ export type PathsMainAnswerInput = Readonly<{
    * be. Absent: no backup writer.
    */
   writerBackups?: StoryCheckerBackups;
+  /**
+   * Who corrects the answer when its writer is away or sits out: another AI of neither the writer's nor the checker's company, once, at the
+   * writer's own key (packages/story backup.ts `correctedByWhoeverCan`). Absent: the draft is served with the problem named.
+   */
+  revisionStandIns?: RevisionStandIns;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>;
 
@@ -251,6 +256,7 @@ export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<R
     // A resumed copy: a writer whose allowance here an earlier copy spent goes on to the backup writers it is owed, as the classic
     // answer's backups do (SPENT_EARLIER); what an earlier copy's calls answered comes back from the record (the caller's replay).
     writerSpentEarlier: true,
+    ...(input.revisionStandIns === undefined ? {} : { revisionStandIns: input.revisionStandIns }),
     // At most ANSWER_BACKUPS_PER_SITE backup checkers per check, in the first writer's loop and the backup writers', as the
     // answer's other backups: the price shown before Start counts them. A one-company debate's list is asked to its end, where the
     // writer's own model stands.

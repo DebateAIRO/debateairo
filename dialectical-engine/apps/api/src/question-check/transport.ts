@@ -20,8 +20,8 @@ export const QUESTION_CHECK_MODEL = "claude-haiku-5-5";
  * (publication-check/gate-transport.ts reachableCheckBackups says what an entry must be): CHECK_BACKUP_AIS_CHOSEN, which says why
  * those two. To pick other models, put any order of reviewed rows a line-up may seat here, with a level on each row's menu; to
  * ask the first AI only, leave it empty.
- * The Privacy Policy and the Terms say that DeepInfra can run this check when the first AI does not answer, and the Provider
- * Register gives the job to DeepInfra and OpenAI: a provider added here is named there first.
+ * Any AI provider on the Provider Register may be given a check, and the Register must list a provider, confirmed, before it is
+ * asked: a provider added here is listed there first.
  */
 export const QUESTION_CHECK_BACKUP_AIS: readonly CheckBackupAi[] = CHECK_BACKUP_AIS_CHOSEN;
 // apps/api/src/support/model.ts:38 fixes the hosted max_tokens at 16,000; the preview asks for the same bound.

@@ -49,24 +49,24 @@
     {
       "id": "ai-transparency",
       "lang": "en",
-      "sha256": "b2d3c4dc1ee4d40d46a30861aede89faf2bf092e2800e6b978cdf0c66acc6388",
+      "sha256": "7ab54b1b9ba7c6216c04f1aae7e3837176018ba45246fd0f6087015581110763",
       "reviewedBy": "OWNER",
-      "reviewerSession": "f43657c1-25f1-4ea5-94dd-fd90bc3b599f",
-      "reviewedOn": "2026-10-23",
-      "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+      "reviewedOn": "2026-12-25",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
       "ratifiedBy": "V",
-      "ratifiedOn": "2026-10-23"
+      "ratifiedOn": "2026-12-25"
     },
     {
       "id": "ai-transparency",
       "lang": "ro",
-      "sha256": "266457a205f0364d138e4654ca4bdee07a9b0962edda657d1545c052e97ac184",
+      "sha256": "6a6f3f0cd43682e4a3f2e2c175ec5d69f11987df2f922e13255e54d2d669436d",
       "reviewedBy": "OWNER",
-      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-22)",
-      "reviewedOn": "2026-12-22",
-      "evidence": "docs/missions/translation/OWNER-SIGNOFF-support-kb-ro-ia.md",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+      "reviewedOn": "2026-12-25",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
       "ratifiedBy": "V",
-      "ratifiedOn": "2026-12-22"
+      "ratifiedOn": "2026-12-25"
     },
     {
       "id": "app-navigation",
@@ -129,22 +129,24 @@
     {
       "id": "debate-workspace-menus",
       "lang": "en",
-      "sha256": "e3f92be13a7d880e259c331e2c5dc3881abd9693e1846b90fcddafeda151170d",
-      "reviewedBy": "SOL",
-      "reviewerSession": "01a09ef7-e096-7c31-9b35-806840028cf0",
-      "reviewedOn": "2026-09-20",
-      "evidence": "docs/missions/support-conversation-20260914/reviews/GUIDE_QUALITY_REVIEW.md"
+      "sha256": "bb3ee13eeb174d6265a980c3838b45e5ed33285910757f59666827e2139a6d42",
+      "reviewedBy": "OWNER",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+      "reviewedOn": "2026-12-25",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
+      "ratifiedBy": "V",
+      "ratifiedOn": "2026-12-25"
     },
     {
       "id": "debate-workspace-menus",
       "lang": "ro",
-      "sha256": "8ad990c00886c52fb547cac2d5f4d3351d5c0fc48b937d36ec8e3459fedbf6b1",
+      "sha256": "3b19182a3d9646b90acadae76592ba2c4e6b9fce307ca7f44fb3aa276752c242",
       "reviewedBy": "OWNER",
-      "reviewerSession": "6f8863c5-3b17-4860-99d7-b3543f7474c7 (Claude Code desktop, cookie-compliance orchestrator chat, V answered the V1 question on 2026-10-01)",
-      "reviewedOn": "2026-10-01",
-      "evidence": "docs/missions/cookie-compliance/OWNER-SIGNOFF-S05-support-kb.md",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+      "reviewedOn": "2026-12-25",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
       "ratifiedBy": "V",
-      "ratifiedOn": "2026-10-01"
+      "ratifiedOn": "2026-12-25"
     },
     {
       "id": "delete-a-private-debate",
@@ -171,20 +173,24 @@
     {
       "id": "export-json",
       "lang": "en",
-      "sha256": "c31c5bd3a2eb80e1352f27431e459f8272ae37605a9988210cff2aa82d6b7ea5",
-      "reviewedBy": "SOL",
-      "reviewerSession": "/root/plan_review",
-      "reviewedOn": "2026-09-14",
-      "evidence": "docs/missions/support-conversation-20260914/reviews/EDITORIAL-p2.md"
+      "sha256": "9a6b58bf8dd0b9392204b8f8af06b33ed85e5b5cb3b30c3bcfffb1f44f406785",
+      "reviewedBy": "OWNER",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+      "reviewedOn": "2026-12-25",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
+      "ratifiedBy": "V",
+      "ratifiedOn": "2026-12-25"
     },
     {
       "id": "export-json",
       "lang": "ro",
-      "sha256": "5016b1370fbbd83ed2e647cfdeb8a2c10b4052ef8861807abed2ee4b0ae8f02b",
-      "reviewedBy": "SOL",
-      "reviewerSession": "/root/plan_review",
-      "reviewedOn": "2026-09-14",
-      "evidence": "docs/missions/support-conversation-20260914/reviews/EDITORIAL-p2.md"
+      "sha256": "cb362d7bec80e82093155bbb85661e4288d631b08249097b38cfdff010221997",
+      "reviewedBy": "OWNER",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+      "reviewedOn": "2026-12-25",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
+      "ratifiedBy": "V",
+      "ratifiedOn": "2026-12-25"
     },
     {
       "id": "getting-started-debate",
@@ -209,22 +215,24 @@
     {
       "id": "guide-how-it-works",
       "lang": "en",
-      "sha256": "05316f05e559cd866948ab7f464a681d6875fe8aad5143e956eeb20077bc46c5",
-      "reviewedBy": "SOL",
-      "reviewerSession": "/root/plan_review",
-      "reviewedOn": "2026-09-14",
-      "evidence": "docs/missions/support-conversation-20260914/reviews/EDITORIAL-p2.md"
+      "sha256": "0763e06b1cec669b6c318d18aad960b8d555cf9ced0bd8c2eb66d3f005127155",
+      "reviewedBy": "OWNER",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+      "reviewedOn": "2026-12-25",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
+      "ratifiedBy": "V",
+      "ratifiedOn": "2026-12-25"
     },
     {
       "id": "guide-how-it-works",
       "lang": "ro",
-      "sha256": "c396a00502bb96aaf7e981d20482a4068ba14f4d796fb1f8079162d3aa5b0568",
+      "sha256": "b0e1c84aa3d0a6d9e572bea7f5ccb941dde9afa6b7b36d5df22ebb9cb3ccde2e",
       "reviewedBy": "OWNER",
-      "reviewerSession": "6f8863c5-3b17-4860-99d7-b3543f7474c7 (Claude Code desktop, cookie-compliance orchestrator chat, V answered the V1 question on 2026-10-01)",
-      "reviewedOn": "2026-10-01",
-      "evidence": "docs/missions/cookie-compliance/OWNER-SIGNOFF-S05-support-kb.md",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+      "reviewedOn": "2026-12-25",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
       "ratifiedBy": "V",
-      "ratifiedOn": "2026-10-01"
+      "ratifiedOn": "2026-12-25"
     },
     {
       "id": "privacy-consent",
@@ -251,22 +259,24 @@
     {
       "id": "product-identity",
       "lang": "en",
-      "sha256": "3841870d3e2310a8fbee6325e59b4c25e92437b644b6a311910ade1e304ef4aa",
-      "reviewedBy": "SOL",
-      "reviewerSession": "01a09ef7-e096-7c31-9b35-806840028cf0",
-      "reviewedOn": "2026-09-17",
-      "evidence": "docs/missions/support-conversation-20260914/reviews/PRODUCT-IDENTITY-EDITORIAL.md"
+      "sha256": "c7fd5d142f957ae3fde0356a1e664bc543d7ef72018a0f3e5d003a383ae78ba0",
+      "reviewedBy": "OWNER",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+      "reviewedOn": "2026-12-25",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
+      "ratifiedBy": "V",
+      "ratifiedOn": "2026-12-25"
     },
     {
       "id": "product-identity",
       "lang": "ro",
-      "sha256": "b9a8b79cab22d3e8195022abb13df7361fca41fd7922a0b4196f471d2f473e0c",
+      "sha256": "fa71d372c0e44ab52ff8dde719f57d3ad5b0f7bab473bd63db18e6d5234c603a",
       "reviewedBy": "OWNER",
-      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-22)",
-      "reviewedOn": "2026-12-22",
-      "evidence": "docs/missions/translation/OWNER-SIGNOFF-support-kb-ro-ia.md",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+      "reviewedOn": "2026-12-25",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
       "ratifiedBy": "V",
-      "ratifiedOn": "2026-12-22"
+      "ratifiedOn": "2026-12-25"
     },
     {
       "id": "public-answer-disclosure",
@@ -409,26 +419,28 @@
     {
       "id": "unsupported-capabilities",
       "lang": "en",
-      "sha256": "6e7f19d6d7c00fe4d10660e4dff7ad52e16ae8ff3d85cea13717780af586ec6f",
-      "reviewedBy": "SOL",
-      "reviewerSession": "/root/plan_review",
-      "reviewedOn": "2026-09-14",
-      "evidence": "docs/missions/support-conversation-20260914/reviews/EDITORIAL-p2.md"
+      "sha256": "dcf8cc22bbedf487308cf362bbe27ababe0f63d94e0fd92275e647905f3578a3",
+      "reviewedBy": "OWNER",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+      "reviewedOn": "2026-12-25",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
+      "ratifiedBy": "V",
+      "ratifiedOn": "2026-12-25"
     },
     {
       "id": "unsupported-capabilities",
       "lang": "ro",
-      "sha256": "b2ebdc765ec96488ec564c1b5cd00d9d3f9e390abaf17cd5868ec7b505197f85",
+      "sha256": "32adfeb80d29ebbc481300955594df8ce902f6370f54e40c02a847560af8fb53",
       "reviewedBy": "OWNER",
-      "reviewerSession": "6f8863c5-3b17-4860-99d7-b3543f7474c7 (Claude Code desktop, cookie-compliance orchestrator chat, V answered the V1 question on 2026-10-01)",
-      "reviewedOn": "2026-10-01",
-      "evidence": "docs/missions/cookie-compliance/OWNER-SIGNOFF-S05-support-kb.md",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+      "reviewedOn": "2026-12-25",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
       "ratifiedBy": "V",
-      "ratifiedOn": "2026-10-01"
+      "ratifiedOn": "2026-12-25"
     }
   ],
   "recovery": {
-    "componentFileSha256": "eb4b3e456b9ca4cd8e91016ccfdabc9c60fd5decff98254e143ee8043f7fad2f",
+    "componentFileSha256": "b2c1955e69f662ac3e1c44de1c28c734f69c75aea2abb2111cd006e4a930efc1",
     "components": [
       {
         "id": "account-access",
@@ -485,28 +497,28 @@
       {
         "id": "ai-transparency",
         "lang": "en",
-        "articleSha256": "b2d3c4dc1ee4d40d46a30861aede89faf2bf092e2800e6b978cdf0c66acc6388",
-        "modelProjectionSha256": "a84af8cfaea76ce84a29bd9f8d8fffbcd37457c61ffdca349af0dfaf18f1ae9e",
+        "articleSha256": "7ab54b1b9ba7c6216c04f1aae7e3837176018ba45246fd0f6087015581110763",
+        "modelProjectionSha256": "cf0d62be4be209e0f613b5ed866f6e4e8b3bcd8d90dae440000023f5790be5fa",
         "fallbackSha256": "a116a35102a2208d4713e6df95e77148543f90cc5128e7374c869c4a2d2e32bd",
         "reviewedBy": "OWNER",
-        "reviewerSession": "f43657c1-25f1-4ea5-94dd-fd90bc3b599f",
-        "reviewedOn": "2026-10-23",
-        "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+        "reviewedOn": "2026-12-25",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
         "ratifiedBy": "V",
-        "ratifiedOn": "2026-10-23"
+        "ratifiedOn": "2026-12-25"
       },
       {
         "id": "ai-transparency",
         "lang": "ro",
-        "articleSha256": "266457a205f0364d138e4654ca4bdee07a9b0962edda657d1545c052e97ac184",
-        "modelProjectionSha256": "c8f4e1805a200f593e528e18866f506712c8d4ce57fe9d5a0feee5d7d3ae61ad",
+        "articleSha256": "6a6f3f0cd43682e4a3f2e2c175ec5d69f11987df2f922e13255e54d2d669436d",
+        "modelProjectionSha256": "9a5714a2cc093dfcc7c6d0f7b12d7a34b8353fa01201502c3b6b2dc23a06518a",
         "fallbackSha256": "1ed5b299185d47f438cc1eddf41b3f3838a2abc9ac9bb907d1460844d3520b0f",
         "reviewedBy": "OWNER",
-        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-22)",
-        "reviewedOn": "2026-12-22",
-        "evidence": "docs/missions/translation/OWNER-SIGNOFF-support-kb-ro-ia.md",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+        "reviewedOn": "2026-12-25",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
         "ratifiedBy": "V",
-        "ratifiedOn": "2026-12-22"
+        "ratifiedOn": "2026-12-25"
       },
       {
         "id": "app-navigation",
@@ -615,28 +627,28 @@
       {
         "id": "debate-workspace-menus",
         "lang": "en",
-        "articleSha256": "e3f92be13a7d880e259c331e2c5dc3881abd9693e1846b90fcddafeda151170d",
-        "modelProjectionSha256": "d4da3f54b348b1c78dad80b67cbe1db12d196f396e6385c2dc0d2fd0ef5d0f34",
-        "fallbackSha256": "28525e3135cc7b623a00f52d7f9aa520579959f4238bb51117866ad3ba89bcce",
-        "reviewedBy": "SOL",
-        "reviewerSession": "01a09ef7-e096-7c31-9b35-806840028cf0",
-        "reviewedOn": "2026-09-20",
-        "evidence": "docs/missions/support-conversation-20260914/reviews/GUIDE_QUALITY_REVIEW.md",
-        "ratifiedBy": "",
-        "ratifiedOn": ""
+        "articleSha256": "bb3ee13eeb174d6265a980c3838b45e5ed33285910757f59666827e2139a6d42",
+        "modelProjectionSha256": "fff8d05f79a2ba1171ed9b5bf025f65346d663eea0605ddb44fdc6099029c703",
+        "fallbackSha256": "fff8d05f79a2ba1171ed9b5bf025f65346d663eea0605ddb44fdc6099029c703",
+        "reviewedBy": "OWNER",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+        "reviewedOn": "2026-12-25",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
+        "ratifiedBy": "V",
+        "ratifiedOn": "2026-12-25"
       },
       {
         "id": "debate-workspace-menus",
         "lang": "ro",
-        "articleSha256": "8ad990c00886c52fb547cac2d5f4d3351d5c0fc48b937d36ec8e3459fedbf6b1",
-        "modelProjectionSha256": "b9a0bf0de664fcb0b6548121e532e4bcbf27861d68614fef9cbb00563f3f87ec",
-        "fallbackSha256": "5e558ff25dda284435df41eca3e9de5f6b1f940f95cb0b8a3126801bba415e97",
+        "articleSha256": "3b19182a3d9646b90acadae76592ba2c4e6b9fce307ca7f44fb3aa276752c242",
+        "modelProjectionSha256": "904d48caf0fbaee29769c6c46ca308cde837914a8bb476751adb2340aac10ab4",
+        "fallbackSha256": "904d48caf0fbaee29769c6c46ca308cde837914a8bb476751adb2340aac10ab4",
         "reviewedBy": "OWNER",
-        "reviewerSession": "6f8863c5-3b17-4860-99d7-b3543f7474c7 (Claude Code desktop, cookie-compliance orchestrator chat, V answered the V1 question on 2026-10-01)",
-        "reviewedOn": "2026-10-01",
-        "evidence": "docs/missions/cookie-compliance/OWNER-SIGNOFF-S05-support-kb.md",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+        "reviewedOn": "2026-12-25",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
         "ratifiedBy": "V",
-        "ratifiedOn": "2026-10-01"
+        "ratifiedOn": "2026-12-25"
       },
       {
         "id": "delete-a-private-debate",
@@ -667,28 +679,28 @@
       {
         "id": "export-json",
         "lang": "en",
-        "articleSha256": "c31c5bd3a2eb80e1352f27431e459f8272ae37605a9988210cff2aa82d6b7ea5",
-        "modelProjectionSha256": "690569195ed4098fd00b5bf102658f9bd26b2610897ca816163f8abb2a47946d",
-        "fallbackSha256": "6abec339af9fc96715c8964a17341461db4042701acb1f54e1e9deea37421afb",
-        "reviewedBy": "SOL",
-        "reviewerSession": "01a09ef7-e096-7c31-9b35-806840028cf0",
-        "reviewedOn": "2026-09-15",
-        "evidence": "docs/missions/support-conversation-20260914/reviews/EDITORIAL-RECOVERY-p2.md",
-        "ratifiedBy": "",
-        "ratifiedOn": ""
+        "articleSha256": "9a6b58bf8dd0b9392204b8f8af06b33ed85e5b5cb3b30c3bcfffb1f44f406785",
+        "modelProjectionSha256": "0a5168606dddf239aa991b83097a6a8ebacd1671926f1cd6ff16c8ff50635981",
+        "fallbackSha256": "0a5168606dddf239aa991b83097a6a8ebacd1671926f1cd6ff16c8ff50635981",
+        "reviewedBy": "OWNER",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+        "reviewedOn": "2026-12-25",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
+        "ratifiedBy": "V",
+        "ratifiedOn": "2026-12-25"
       },
       {
         "id": "export-json",
         "lang": "ro",
-        "articleSha256": "5016b1370fbbd83ed2e647cfdeb8a2c10b4052ef8861807abed2ee4b0ae8f02b",
-        "modelProjectionSha256": "70c63bd09f0577e45c6c20ab542013cf6caba0e2f0290782f4d6589ef868720f",
-        "fallbackSha256": "78dc48a23f8a2de1e4af205d26f1d743a9000ed2c375437b0cfe2acb66d82cd3",
-        "reviewedBy": "SOL",
-        "reviewerSession": "01a09ef7-e096-7c31-9b35-806840028cf0",
-        "reviewedOn": "2026-09-15",
-        "evidence": "docs/missions/support-conversation-20260914/reviews/EDITORIAL-RECOVERY-p2.md",
-        "ratifiedBy": "",
-        "ratifiedOn": ""
+        "articleSha256": "cb362d7bec80e82093155bbb85661e4288d631b08249097b38cfdff010221997",
+        "modelProjectionSha256": "98041aec52406f111c997ff39eba6af8642b3172e22dba18f04be246202bf82a",
+        "fallbackSha256": "98041aec52406f111c997ff39eba6af8642b3172e22dba18f04be246202bf82a",
+        "reviewedBy": "OWNER",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+        "reviewedOn": "2026-12-25",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
+        "ratifiedBy": "V",
+        "ratifiedOn": "2026-12-25"
       },
       {
         "id": "getting-started-debate",
@@ -719,28 +731,28 @@
       {
         "id": "guide-how-it-works",
         "lang": "en",
-        "articleSha256": "05316f05e559cd866948ab7f464a681d6875fe8aad5143e956eeb20077bc46c5",
-        "modelProjectionSha256": "758085d81051393bd3520c43c84a23689a652c5dc6b15e0154a46a1fcf7cd528",
-        "fallbackSha256": "c1ed3a89b00d46ac7f1710280ef768f9d66adec20d20aaa18815596e6a5c2265",
-        "reviewedBy": "SOL",
-        "reviewerSession": "01a09ef7-e096-7c31-9b35-806840028cf0",
-        "reviewedOn": "2026-09-15",
-        "evidence": "docs/missions/support-conversation-20260914/reviews/EDITORIAL-RECOVERY-p2.md",
-        "ratifiedBy": "",
-        "ratifiedOn": ""
+        "articleSha256": "0763e06b1cec669b6c318d18aad960b8d555cf9ced0bd8c2eb66d3f005127155",
+        "modelProjectionSha256": "d5f3870b5ee2390cfe21d3988162ada00eca9372935222af869f1856d3269a79",
+        "fallbackSha256": "d5f3870b5ee2390cfe21d3988162ada00eca9372935222af869f1856d3269a79",
+        "reviewedBy": "OWNER",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+        "reviewedOn": "2026-12-25",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
+        "ratifiedBy": "V",
+        "ratifiedOn": "2026-12-25"
       },
       {
         "id": "guide-how-it-works",
         "lang": "ro",
-        "articleSha256": "c396a00502bb96aaf7e981d20482a4068ba14f4d796fb1f8079162d3aa5b0568",
-        "modelProjectionSha256": "f34118491cc1fdfd73f1a810c00e6acd298928a51cb906710179ec8e644599b7",
-        "fallbackSha256": "cbf7d875d34bbb3a6a9ae338cb47a622340ddb3de3f6c1278336b1515d52a872",
+        "articleSha256": "b0e1c84aa3d0a6d9e572bea7f5ccb941dde9afa6b7b36d5df22ebb9cb3ccde2e",
+        "modelProjectionSha256": "20d5b6394536c15c6ad21c2abc2ec1b10cc19efc2849e1f3ebf528b1f014ae88",
+        "fallbackSha256": "20d5b6394536c15c6ad21c2abc2ec1b10cc19efc2849e1f3ebf528b1f014ae88",
         "reviewedBy": "OWNER",
-        "reviewerSession": "6f8863c5-3b17-4860-99d7-b3543f7474c7 (Claude Code desktop, cookie-compliance orchestrator chat, V answered the V1 question on 2026-10-01)",
-        "reviewedOn": "2026-10-01",
-        "evidence": "docs/missions/cookie-compliance/OWNER-SIGNOFF-S05-support-kb.md",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+        "reviewedOn": "2026-12-25",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
         "ratifiedBy": "V",
-        "ratifiedOn": "2026-10-01"
+        "ratifiedOn": "2026-12-25"
       },
       {
         "id": "privacy-consent",
@@ -771,28 +783,28 @@
       {
         "id": "product-identity",
         "lang": "en",
-        "articleSha256": "3841870d3e2310a8fbee6325e59b4c25e92437b644b6a311910ade1e304ef4aa",
-        "modelProjectionSha256": "797d3ca04d545f868a633dd67d7f52a9758ddb86fa26aaf87d3d87ee5ff32d64",
-        "fallbackSha256": "0f08312a2f6fcd13a67f7694dfefe1ac084bbda210df900eda65ec589cc4c032",
-        "reviewedBy": "SOL",
-        "reviewerSession": "01a09ef7-e096-7c31-9b35-806840028cf0",
-        "reviewedOn": "2026-09-17",
-        "evidence": "docs/missions/support-conversation-20260914/reviews/PRODUCT-IDENTITY-EDITORIAL.md",
-        "ratifiedBy": "",
-        "ratifiedOn": ""
+        "articleSha256": "c7fd5d142f957ae3fde0356a1e664bc543d7ef72018a0f3e5d003a383ae78ba0",
+        "modelProjectionSha256": "4034f5d783800336e258a40766353c9d3229d6bbc055271c564ef7089182f6c3",
+        "fallbackSha256": "9748843e88a8bfdcf8a201fd94bf4ae4a31f5028f1b3eda60c70b77613724e40",
+        "reviewedBy": "OWNER",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+        "reviewedOn": "2026-12-25",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
+        "ratifiedBy": "V",
+        "ratifiedOn": "2026-12-25"
       },
       {
         "id": "product-identity",
         "lang": "ro",
-        "articleSha256": "b9a8b79cab22d3e8195022abb13df7361fca41fd7922a0b4196f471d2f473e0c",
-        "modelProjectionSha256": "67f94d878035b81a592d1ca09bcd40ccf1487283ec6ef0daa5e9198852c66bea",
-        "fallbackSha256": "b903b5ce7f9b0a8787c99236980de5590d2007e93afc9a85902013d10460f418",
+        "articleSha256": "fa71d372c0e44ab52ff8dde719f57d3ad5b0f7bab473bd63db18e6d5234c603a",
+        "modelProjectionSha256": "e29675e6600868f40f3688e1061fba0e9cd1cb1131319bce5bb4390d280dab97",
+        "fallbackSha256": "3d80063c26907739cef5274c8fa6e1b1f932fc0ffe262160b6bf7ad1d0cdaeb3",
         "reviewedBy": "OWNER",
-        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-22; the question showed the article in full and named the one change in these two chat texts, without showing them)",
-        "reviewedOn": "2026-12-22",
-        "evidence": "docs/missions/translation/OWNER-SIGNOFF-support-kb-ro-ia.md",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+        "reviewedOn": "2026-12-25",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
         "ratifiedBy": "V",
-        "ratifiedOn": "2026-12-22"
+        "ratifiedOn": "2026-12-25"
       },
       {
         "id": "public-answer-disclosure",
@@ -979,28 +991,28 @@
       {
         "id": "unsupported-capabilities",
         "lang": "en",
-        "articleSha256": "6e7f19d6d7c00fe4d10660e4dff7ad52e16ae8ff3d85cea13717780af586ec6f",
-        "modelProjectionSha256": "784bf45291c975c87dd6bb1a11f5b1812ecbefc7f0f52ee5cfb66dbdb4f6e9bd",
-        "fallbackSha256": "4feec8aa3b78a1d52916a3484adce247fb94a68b2107c1d5816fdc9c29e7f41f",
-        "reviewedBy": "SOL",
-        "reviewerSession": "01a09ef7-e096-7c31-9b35-806840028cf0",
-        "reviewedOn": "2026-09-15",
-        "evidence": "docs/missions/support-conversation-20260914/reviews/EDITORIAL-RECOVERY-p2.md",
-        "ratifiedBy": "",
-        "ratifiedOn": ""
+        "articleSha256": "dcf8cc22bbedf487308cf362bbe27ababe0f63d94e0fd92275e647905f3578a3",
+        "modelProjectionSha256": "97f075f426c8cbb8f276cded23264bf2acdf6505322a07a546090d220e7b6911",
+        "fallbackSha256": "97f075f426c8cbb8f276cded23264bf2acdf6505322a07a546090d220e7b6911",
+        "reviewedBy": "OWNER",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+        "reviewedOn": "2026-12-25",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
+        "ratifiedBy": "V",
+        "ratifiedOn": "2026-12-25"
       },
       {
         "id": "unsupported-capabilities",
         "lang": "ro",
-        "articleSha256": "b2ebdc765ec96488ec564c1b5cd00d9d3f9e390abaf17cd5868ec7b505197f85",
-        "modelProjectionSha256": "b8d3adac101ca1f2814fa32e3b7cd307ed497f3158881dc834ea7cd2d5136da4",
-        "fallbackSha256": "b223418e6d366bd25ac2d36bfc64b43c40206776c1fc298839327349e721b8d0",
+        "articleSha256": "32adfeb80d29ebbc481300955594df8ce902f6370f54e40c02a847560af8fb53",
+        "modelProjectionSha256": "b55b204c18422a9ea3725b577928d318ab7e154391974814135996e452aa52c1",
+        "fallbackSha256": "b55b204c18422a9ea3725b577928d318ab7e154391974814135996e452aa52c1",
         "reviewedBy": "OWNER",
-        "reviewerSession": "6f8863c5-3b17-4860-99d7-b3543f7474c7 (Claude Code desktop, cookie-compliance orchestrator chat, V answered the V1 question on 2026-10-01)",
-        "reviewedOn": "2026-10-01",
-        "evidence": "docs/missions/cookie-compliance/OWNER-SIGNOFF-S05-support-kb.md",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner signed the six texts in the chat, 25 December 2026)",
+        "reviewedOn": "2026-12-25",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
         "ratifiedBy": "V",
-        "ratifiedOn": "2026-10-01"
+        "ratifiedOn": "2026-12-25"
       },
       {
         "id": "view-public-debate",

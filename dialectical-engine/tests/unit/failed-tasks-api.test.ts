@@ -358,8 +358,8 @@ describe("the person's \"it has finished\" mail", () => {
     expect(romanian.subject).toBe("Dezbaterea dumneavoastră s-a încheiat");
     expect(renderTemplatedMail("RUN_FINISHED", "ro", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: true })).subject)
       .toBe("Aprofundarea dumneavoastră s-a încheiat");
-    expect(romanian.text).toContain("Dezbaterea despre care ne-ați cerut un e-mail s-a terminat.");
-    expect(romanian.text).toContain("Deschideți pe site");
+    expect(romanian.text).toContain("Dezbaterea despre care ne-ați cerut un e-mail s-a încheiat.");
+    expect(romanian.text).toContain("Citiți pe site");
     expect(romanian.text).toContain("Primiți acest e-mail pentru că ați bifat „Trimiteți-mi un e-mail când s-a terminat” pe pagină.");
     const dig = renderTemplatedMail("RUN_FINISHED", "en", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: true }));
     expect(dig.subject).toBe("Your dig has finished");

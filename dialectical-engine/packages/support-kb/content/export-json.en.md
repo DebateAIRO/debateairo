@@ -1,15 +1,19 @@
 ---
 id: export-json
 lang: en
-title: "Export a debate as JSON"
+title: "Export your data"
 status: shipped
 sources:
-  - apps/ui/lib/v3/answerExport.ts:46
-  - apps/ui/lib/v3/publicAnswerExport.ts:9
-  - apps/ui/app/debate/[id]/DebatePageClient.tsx:1174
-verified_against: "b7ca2c41"
+  - apps/ui/messages/en/settings.json:47
+  - apps/ui/messages/en/settings.json:48
+  - apps/ui/messages/en/settings.json:65
+  - apps/ui/messages/en/settings.json:213
+  - apps/ui/messages/en/settings.json:215
+  - apps/ui/messages/en/v4.json:37
+  - apps/ui/messages/en/v4.json:1322
+verified_against: "f99ef695"
 ratified_by: ""
 ratified_on: ""
 ---
 
-For an owner debate, **Export** appears only after a served answer and a readable execution-ledger digest are available. It downloads JSON containing the answer, ledger digest, and current honesty records. A public debate can export its published JSON snapshot. The product does not offer Markdown export here, export an unfinished owner answer, or include private owner data in a public download.
+There is no download of one debate as a JSON file. To keep one debate, open its report and choose Download PDF, or Print. To get a copy of everything we store about you, your debates included, sign in, open Settings and choose Export data. Your account must have a passkey or an authenticator app. We send a download link to your verified email address, for a ZIP file with JSON files and a page you can open in any browser. The link works for 24 hours, and only while you are logged in to your account. Support cannot start an export or a download for you.

@@ -95,8 +95,12 @@ function pickParam(pick: AddressPick): string {
   return `${pick.kind === "SUGGESTION" ? "s" : "o"}.${pick.id}`;
 }
 
-/** The ticks of a draft the address may keep: suggestions and open questions by id; the person's own views never. */
+/**
+ * The ticks of a draft the address may keep: suggestions and open questions by id; the person's own views never. None of picks kept private:
+ * ticks an address alone brought back would come without that choice (lib/v4/digPrivate.ts), and this tab keeps both.
+ */
 export function addressPicksOf(draft: V4DigDraft): readonly AddressPick[] {
+  if (draft.keepPrivate === true) return Object.freeze([]);
   return Object.freeze(draft.picks.flatMap((pick: V4DigPick): AddressPick[] => {
     if (pick.kind === "SUGGESTION") return [{ kind: "SUGGESTION", id: pick.suggestion.suggestion_id }];
     if (pick.kind === "OPEN") return [{ kind: "OPEN", id: pick.question.id }];
@@ -133,7 +137,7 @@ export function addressWith(href: string, selection: V4Selection, picks: readonl
 /**
  * The picks this tab kept over a reload (lib/v4/digKept.ts), on the map as it is now: a suggestion or an open question the map no longer has
  * is left out, one it has is the map's own; the person's own views are as they wrote them. Null: nothing to bring back, or the person has
- * picked something else meanwhile.
+ * picked something else meanwhile. What was kept private still is (lib/v4/digPrivate.ts).
  */
 export function draftWithKept(map: V4Map, kept: unknown, now: V4DigDraft): V4DigDraft | null {
   const held = kept as Partial<V4DigDraft> | null | undefined;
@@ -150,7 +154,7 @@ export function draftWithKept(map: V4Map, kept: unknown, now: V4DigDraft): V4Dig
     return draftFromAddress(map, [{ kind: "SUGGESTION", id: pick.suggestion.suggestion_id }]).picks
       .map((fresh) => (fresh.kind === "SUGGESTION" ? { ...fresh, text: pick.text } : fresh));
   });
-  return back.length === 0 ? null : { group: back[0]!.group ?? group, picks: back };
+  return back.length === 0 ? null : { group: back[0]!.group ?? group, picks: back, ...(held?.keepPrivate === true || now.keepPrivate === true ? { keepPrivate: true as const } : {}) };
 }
 
 /**
@@ -172,7 +176,7 @@ export function draftsTogether(now: V4DigDraft, kept: V4DigDraft | null, planTie
   for (const pick of kept.picks) {
     if (!picks.some((one) => one.key === pick.key) && pickRefusal({ group: now.group, picks }, now.group, planTier) === null) picks.push(pick);
   }
-  return { group: now.group, picks };
+  return { group: now.group, picks, ...(now.keepPrivate === true || kept.keepPrivate === true ? { keepPrivate: true as const } : {}) };
 }
 
 /**

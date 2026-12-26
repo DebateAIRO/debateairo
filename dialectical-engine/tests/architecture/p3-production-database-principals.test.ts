@@ -2865,6 +2865,17 @@ describe("P3-01 production database-principal manifest", () => {
     "USAGE ON SCHEMA cleaned_version",
     "EXECUTE ON FUNCTION cleaned_version.read_data_export(uuid,uuid)"
   ]
+},
+// 0302: the replies the site put right: the next AI problems read for the staff owner, who owns its door; the door on the API's billing role.
+{
+  "roleName": "debateai_staff_security_owner",
+  "source": "migrations/0302_rescued_replies.sql",
+  "grants": ["EXECUTE ON FUNCTION ledger.read_ai_problems_v3(integer)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0302_rescued_replies.sql",
+  "grants": ["EXECUTE ON FUNCTION staff.read_ai_problems_v4(jsonb,text,integer,boolean)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -5037,6 +5048,20 @@ it("discloses exactly 0301's grants and takes none back: the site's work to the 
   expect(disclosed.map(({ roleName, grants }) => [roleName, grants.length])).toEqual([["debateai_rls_all_accounts", 18],
     ["debateai_billing_runtime", 4], ["debateai_runtime", 2], ["debateai_erasure_runtime", 2], ["debateai_data_export_worker", 2]]);
   expect(actual.some((statement) => /stand_of|drop_texts|hold_proposal|lock_debate|guard_|enforce_content|refused_codes/u.test(statement))).toBe(false);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0302's grants: the next AI problems read to the staff owner, its door to the API's billing role", async () => {
+  const SOURCE = "migrations/0302_rescued_replies.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement).sort();
+  const disclosed = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE);
+  expect(actual).toEqual(disclosed.flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort());
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION ledger.read_ai_problems_v3(integer) TO debateai_staff_security_owner;",
+    "GRANT EXECUTE ON FUNCTION staff.read_ai_problems_v4(jsonb,text,integer,boolean) TO debateai_billing_runtime;"
+  ]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

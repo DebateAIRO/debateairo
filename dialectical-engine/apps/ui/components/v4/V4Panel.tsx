@@ -8,6 +8,7 @@ import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } fr
 import { cx, I, State, Tile, TrustWord as TrustChip, type Trust } from "@/components/ui/kit";
 import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { formatDate, t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
+import { useViewerZone } from "@/lib/i18n/viewerZone";
 import { aisWaitKey } from "@/lib/v4/aisWait";
 import { addedLines, ownWords } from "@/lib/v4/askText";
 import type { DigProgress } from "@/lib/v4/digProgress";
@@ -175,8 +176,8 @@ type PanelProps = Readonly<{
    */
   keepPrivate?: Readonly<{
     tickedFor: (target: DigTarget) => boolean; onTick: (target: DigTarget, on: boolean) => void;
-    /** The key of the dig a box is for, and holding it while the box shows it (V4KeepPrivateBox `hold`). */
-    keyOf: (target: DigTarget) => string; hold: (key: string) => () => void;
+    /** Whether the box shows beside a button that digs `target`. */
+    shownFor: (target: DigTarget) => boolean;
   }>;
   /** Every dig from this page stays private: said under each dig button. Absent: today's page. */
   digsStayPrivate?: DigsStayPrivate;
@@ -293,13 +294,13 @@ type PanelProps = Readonly<{
   locale: string;
 }>;
 
-function basisLine(point: V4Point, catalog: MessageCatalog, locale: string): string | null {
+function basisLine(point: V4Point, catalog: MessageCatalog, locale: string, zone: "UTC" | undefined): string | null {
   if (point.basis === null) return null;
   if (point.basis === "AGREED_BUT_DATED") {
     return point.asOf === null
       ? t(catalog, "v4.basis.AGREED_BUT_DATED.noDate")
       // Questions 4 A and 5 B (owner, 5 Nov): the long form with the year, day first in English ("28 October 2026").
-      : t(catalog, "v4.basis.AGREED_BUT_DATED", { date: formatDate(locale, point.asOf, { dateStyle: "long" }) });
+      : t(catalog, "v4.basis.AGREED_BUT_DATED", { date: formatDate(locale, point.asOf, { dateStyle: "long", timeZone: zone }) });
   }
   const key = pointBasisKey(point);
   return key === null ? null : t(catalog, key);
@@ -320,13 +321,13 @@ const SECOND_AI_CHECKED: ReadonlySet<TrustBasis> = new Set<TrustBasis>([
  * Null when nothing is.
  */
 function pointMore(props: Readonly<{ point: V4Point; word: TrustWord | null; level: ReadingLevel; scope: string; catalog: MessageCatalog; locale: string;
-  oneCompany?: boolean }>): ReactNode {
+  zone: "UTC" | undefined; oneCompany?: boolean }>): ReactNode {
   const { point, word, level, catalog } = props;
-  const basis = level === "plain" ? null : basisLine(point, catalog, props.locale);
+  const basis = level === "plain" ? null : basisLine(point, catalog, props.locale, props.zone);
   // Question 27 A: at Plain words a point a second AI checked that has no sources gets one folded grey line, the twin of
   // a sourced point's "From iea.org ▸"; opened, it shows the check line the other levels show.
   const ownKnowledge = level === "plain" && (point.sources ?? []).length === 0 && point.basis !== null && SECOND_AI_CHECKED.has(point.basis)
-    ? basisLine(point, catalog, props.locale)
+    ? basisLine(point, catalog, props.locale, props.zone)
     : null;
   // A point with the grey mark has no check line of its own to open: its own-knowledge line stands plain, not folded. A running debate's
   // points do not say yet what they rest on (`sources` is absent), so nothing is said of it there.
@@ -383,6 +384,7 @@ export function PointGroups(props: Readonly<{
   oneCompany?: boolean;
 }>) {
   const headId = useId();
+  const zone = useViewerZone();
   const groups = [
     ...TRUST_WORDS.map((word) => ({ key: word as string, word: word as TrustWord | null, says: `v4.trust.${word}`,
       points: props.points.filter((point) => point.trust === word) })),
@@ -417,7 +419,7 @@ export function PointGroups(props: Readonly<{
                   key: point.id,
                   text: point.text,
                   targets: pointSourceTargets(scope, point.sources),
-                  more: pointMore({ point, word: group.word, level: props.level, scope, catalog: props.catalog, locale: props.locale,
+                  more: pointMore({ point, word: group.word, level: props.level, scope, catalog: props.catalog, locale: props.locale, zone,
                     ...(props.oneCompany === true ? { oneCompany: true } : {}) }),
                   className: `m4PanelPoint m4PanelPoint${group.key}`,
                   textClassName: "m4PanelPointText"
@@ -843,9 +845,9 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
       {starting !== null || waiting || resting ? null : ((note) => (note === null ? null : <p className="sm t2 m4PanelHint" data-dig-note="">{note}</p>))(panel.digNote?.(props.target) ?? null)}
       {/* The author's map of their public debate: the same box as the public page's Dig press, for a person it is offered to. Ticked, the
           dig goes on their private copy, and the block says so. Where the button starts several digs, it keeps every one of them private. */}
-      {panel.keepPrivate !== undefined && starting === null ? (
+      {panel.keepPrivate?.shownFor(props.target) === true && starting === null ? (
         <V4KeepPrivateBox checked={panel.keepPrivate.tickedFor(props.target)} several={several !== null} disabled={waiting || resting} catalog={panel.catalog}
-          onChange={(on) => panel.keepPrivate?.onTick(props.target, on)} hold={{ key: panel.keepPrivate.keyOf(props.target), on: panel.keepPrivate.hold }} />
+          onChange={(on) => panel.keepPrivate?.onTick(props.target, on)} />
       ) : null}
       {briefOpen ? (
         <V4DigBrief

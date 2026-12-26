@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AiProblemsPanel } from "../../apps/ui/components/staff/AiProblemsPanel.js";
-import { cutOffLine, endedLine, rateLine, refusedLine, rowRules, tokensLine } from "../../apps/ui/components/staff/aiProblemsWords.js";
+import { cutOffLine, endedLine, rateLine, refusedLine, rescuedLine, rowRules, tokensLine } from "../../apps/ui/components/staff/aiProblemsWords.js";
 import { createAiProblemsClient } from "../../apps/ui/lib/aiProblemsApi.js";
 import english from "../../apps/ui/messages/en/staff.json";
 import romanian from "../../apps/ui/messages/ro/staff.json";
@@ -36,6 +36,8 @@ const row = (overrides: Record<string, unknown>) => ({
   level: "high", kind: "FORM_REFUSED", backup: false, issues: [{ code: "too_big", path: "problem" }], input_tokens: 15_400, output_tokens: 2_200,
   thinking_tokens: 2_048, limit: 32_768, charge_micros: 33, ended: "NOT_ANSWERED", reply_ref: REPLY, ...overrides
 });
+const RESCUED = Object.freeze({ step: "ENDGAME:ATTACK", name: "Main answer: attack", words: "looking for weak points in the main answer", model: GLM,
+  kind: "RESCUED", levels: ["high"], count: 3, sends: 12, issues: [{ code: "LINE_COPY_MATCHED", count: 3 }, { code: "MARK_IN_TEXT_TOLD", count: 1 }] });
 function spanPage(days: number, empty = false) {
   return {
     days, from: days === 30 ? "2026-11-08" : days === 1 ? "2026-12-07" : "2026-12-01", to: "2026-12-07", sends: empty ? 12 : 40, problems: empty ? 0 : 4,
@@ -73,7 +75,7 @@ function readerPage(days: number) {
   return { ...page, money: false, lines: page.lines.map((line) => ({ ...line, charge_micros: null })),
     latest: page.latest.map((row) => ({ ...row, charge_micros: null })) };
 }
-function server({ refused = false, later, empty = false, reader = false }: { refused?: boolean; later?: number; empty?: boolean; reader?: boolean } = {}) {
+function server({ refused = false, later, empty = false, reader = false, rescued }: { refused?: boolean; later?: number; empty?: boolean; reader?: boolean; rescued?: readonly object[] } = {}) {
   const asked: string[] = [];
   const fetchImplementation = (async (input: RequestInfo | URL) => {
     const url = new URL(String(input).slice(String(input).indexOf("/v1/")), "http://localhost");
@@ -83,7 +85,7 @@ function server({ refused = false, later, empty = false, reader = false }: { ref
     if (url.pathname === "/v1/admin/ai-problems" && later !== undefined && days !== 7) {
       return Response.json({ error: later === 503 ? "STAFF_UNAVAILABLE" : "STAFF_REQUEST_REFUSED" }, { status: later });
     }
-    if (url.pathname === "/v1/admin/ai-problems") return Response.json(reader ? readerPage(days) : spanPage(days, empty || days === 1));
+    if (url.pathname === "/v1/admin/ai-problems") return Response.json({ ...(reader ? readerPage(days) : spanPage(days, empty || days === 1)), ...(rescued === undefined ? {} : { rescued }) });
     return Response.json({ error: "UNEXPECTED" }, { status: 500 });
   }) as typeof fetch;
   return { client: createAiProblemsClient({ fetchImplementation }), asked };
@@ -149,6 +151,21 @@ describe("the Owner's AI problems", () => {
     ]);
     expect(text("[data-ai-problems-legend]")).toContain("Cut off: the reply stopped at its output limit.");
     expect(host.querySelector("[data-ai-problems-more]")).toBeNull();
+  });
+
+  it("the replies the site put right: a line of their own after the problems', with what was put right and no charge; also when nothing went wrong", async () => {
+    const line = ["Main answer: attack (looking for weak points in the main answer)", GLM, "high", S["staff.aiProblems.kind.RESCUED"],
+      S["staff.aiProblems.rescuedEnded"], "3 of 12 (25%)", "LINE_COPY_MATCHED (3) · MARK_IN_TEXT_TOLD (1)"];
+    await mount(server({ rescued: [RESCUED] }));
+    expect(cells("[data-ai-problems-lines]")).toHaveLength(4);
+    expect(cells("[data-ai-problems-lines]").at(-1)).toEqual([...line, "—"]);
+    expect(host.textContent).toContain(S["staff.aiProblems.legend.rescued"]);
+    await act(async () => root.unmount()); root = createRoot(host);
+    await mount(server({ rescued: [RESCUED], empty: true }));
+    expect(cells("[data-ai-problems-lines]")).toEqual([[...line, "—"]]);
+    await act(async () => root.unmount()); root = createRoot(host);
+    await mount(server({ rescued: [RESCUED], reader: true }));
+    expect(cells("[data-ai-problems-lines]").at(-1)).toEqual(line);
   });
 
   it("names a step by its short name on one line, with its long words as the hover hint and for a screen reader", async () => {
@@ -267,6 +284,7 @@ describe("the AI problems words", () => {
     expect(cutOffLine("en", english, { limit: null, most_thinking: null })).toBe("thinking not reported");
     expect(refusedLine("en", english, { issues: [{ code: "unrecognized_keys", path: null, count: 4 }], unrecorded: 0 })).toBe("unrecognized_keys (4)");
     expect(rowRules(english, { kind: "FORM_REFUSED", issues: null })).toBe("not recorded");
+    expect(rescuedLine("en", english, { issues: [{ code: "LINE_COPY_MATCHED", count: 1_200 }] })).toBe("LINE_COPY_MATCHED (1,200)");
     expect(rowRules(english, { kind: "NO_ANSWER", issues: null })).toBe("—");
     expect(rowRules(english, { kind: "FORM_REFUSED", issues: [{ code: "custom", path: "?.0" }, { code: "PARSE_FAILED", path: null }] })).toBe("custom at ?.0 · PARSE_FAILED");
     expect(tokensLine("en", { input_tokens: 15_500, output_tokens: null, thinking_tokens: 0, limit: 8_192 })).toBe("15,500 / — / 0 / 8,192");

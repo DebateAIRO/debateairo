@@ -1331,6 +1331,7 @@
   "v4.publicReport.earlier": "Prejšnja poročila",
   "v4.publicReport.earlierNote": "To je prejšnje poročilo.",
   "v4.publicReport.readNewest": "Preberite najnovejše poročilo",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Tega poročila ne najdemo. To je najnovejše.",
   "v4.publicReport.asTheirs": "Modeli UI so ta pogled obravnavali kot osebno stališče te osebe. Niso ga sprejeli kot ugotovitev.",
   "v4.publicReport.updatedByDig": "Posodobljeno s poglobitvijo",

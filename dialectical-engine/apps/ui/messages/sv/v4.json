@@ -1301,6 +1301,7 @@
   "v4.publicReport.earlier": "Tidigare rapporter",
   "v4.publicReport.earlierNote": "Det här är en tidigare rapport.",
   "v4.publicReport.readNewest": "Läs den senaste rapporten",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Vi hittar inte den rapporten. Det här är den senaste.",
   "v4.publicReport.asTheirs": "AI-modellerna vägde den här synpunkten som personens egen. De behandlade den inte som ett fynd.",
   "v4.publicReport.updatedByDig": "Uppdaterad av en fördjupning",

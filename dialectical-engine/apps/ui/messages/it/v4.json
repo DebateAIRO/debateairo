@@ -1321,6 +1321,7 @@
   "v4.publicReport.earlier": "Rapporti precedenti",
   "v4.publicReport.earlierNote": "Questo è un rapporto precedente.",
   "v4.publicReport.readNewest": "Leggi il rapporto più recente",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Non troviamo quel rapporto. Questo è il più recente.",
   "v4.publicReport.asTheirs": "I modelli di IA hanno valutato questo punto di vista come quello della persona. Non l’hanno preso come un risultato.",
   "v4.publicReport.updatedByDig": "Aggiornato da un approfondimento",

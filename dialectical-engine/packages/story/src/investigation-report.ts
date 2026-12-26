@@ -26,8 +26,11 @@ import {
 } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import {
+  correctedByWhoeverCan,
+  otherWritersOf,
   runWithBackupWriters,
   storyBackupCheckerOf,
+  type RevisionStandIns,
   type StoryBackupCandidate,
   type StoryBackupMaker,
   type StoryBackupRecord,
@@ -1157,6 +1160,8 @@ export type ReportRunCall = Readonly<{
    * (`runWithBackupWriters`' `sameCompany`). Its backup checkers are only those `checkerBackups` hands over. Absent: today's rule.
    */
   backupSameCompany?: true;
+  /** Who corrects an answer whose writer cannot be asked (`correctedByWhoeverCan`). Absent: nobody, and the draft is kept as it is. */
+  revisionStandIns?: RevisionStandIns;
   material: ReportCallMaterial;
   send: (maker: StoryRoleMaker, request: ProviderCallRequest) => Promise<ProviderCallResult>;
   /** The 100K guard on every packet sent, as the gateway's `vendorPacketOf` with its count; rejects to refuse before sending. */
@@ -1283,6 +1288,8 @@ function reportRequest(call: StepRun, input: Readonly<{
 /** One checked step: the writer then the checker, `maxRounds` times, then each backup writer's loop in turn (as the rewrite's). */
 async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportStepWritten<D>> {
   const draftWriter = new Map<number, StoryRoleMaker>();
+  /** Who was asked last to check: it reads the corrected draft too, so whoever corrects one is of another company. */
+  let checksNow = call.checker.providerRef;
   const firstWrite: StoryFirstWrite = { failed: false, error: null };
   type Written = Readonly<{ draft: D | null; ask: readonly string[] | null; issue: Decided<unknown>["classification"] }>;
   /** One reply as this write reads it: a draft, or (decision 26) an ask, salvaged. */
@@ -1316,11 +1323,13 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
     try {
       const revision = priorDraft !== null && priorObjection !== null
         ? Object.freeze({ ownDraft: JSON.stringify(priorDraft), problems: priorObjection }) : null;
-      const author = revision === null ? teller : (draftWriter.get(round - 1) ?? teller);
-      const once = async (site: "ANSWER" | "ANSWER_ASKED" | "STORY", askable: ReadonlySet<string> | null) => {
+      let author = revision === null ? teller : (draftWriter.get(round - 1) ?? teller);
+      const once = async (site: "ANSWER" | "ANSWER_ASKED" | "STORY", askable: ReadonlySet<string> | null, standsIn = false) => {
         const reading = rememberingAcceptedReply((content, reply) => read(content, reply, askable, step.writerLanguageCheck).issue);
-        const request = reportRequest(call, { site, round, providerRef: author.providerRef, contract: step.writerContract,
+        const asked = reportRequest(call, { site, round, providerRef: author.providerRef, contract: step.writerContract,
           material: step.writerMaterial(), bound: step.writerBound, classifyContent: reading.classifyContent, revision });
+        // A stand-in's tries at the writer's call site are its own.
+        const request = standsIn ? Object.freeze({ ...asked, attemptScope: "actor" as const }) : asked;
         const result = await call.send(author, request);
         const accepted = reading.acceptedAs(result.content);
         const written = read(result.content, accepted.reply, askable, undefined);
@@ -1330,7 +1339,9 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
       };
       // Decision 26: only a first write may ask (a revision answers its problems), and only once in the step.
       const askable = revision === null ? step.asking?.askable() ?? null : null;
-      let sent = await once(step.writerSite, askable);
+      let sent = revision === null ? await once(step.writerSite, askable) : await correctedByWhoeverCan({ standIns: call.revisionStandIns,
+        writer: author, checkerRefs: [call.checker.providerRef, checksNow], round, step: `INVESTIGATION_REPORT_${step.writerSite}`, log: call.log,
+        write: (maker, standsIn) => { author = maker; return once(step.writerSite, askable, standsIn); } });
       if (sent.written.ask !== null) {
         call.log("INVESTIGATION_REPORT_ASKED", { round, site: step.writerSite, names: sent.written.ask.length });
         await step.asking!.ask(sent.written.ask, sent.result.rawArtifactRef);
@@ -1349,6 +1360,7 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
   };
   /** The check, by `maker`; a backup checker's (`backup`) at the backup call site. */
   const checkWith = (maker: StoryRoleMaker, backup: boolean): StoryLoopDependencies<D>["checkStory"] => async ({ round, candidate }) => {
+    checksNow = maker.providerRef;
     // Whether a checker replied in this call: only a call the line refused before any reply can be "never asked" (`notCheckedWhen`, the
     // story step's). The call is this maker's one try, so its own failure is all the watch has to read.
     const watch = storyCheckerWatch();
@@ -1378,12 +1390,13 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
   const check = checkWith(call.checker, false);
   const backups: StoryCheckerBackups = call.checkerBackups ?? { candidates: call.backupCandidates, makers: call.backupMakers };
   /** The loop's backup checker; `avoidRefs` names the first writer in the backup writer's loop (it has just failed). */
-  const backupChecker = (avoidRefs: readonly string[]) => storyBackupCheckerOf<D>({
-    candidates: backups.candidates, makers: backups.makers, checkerRef: call.checker.providerRef, avoidRefs,
+  const backupChecker = (avoidRefs: readonly string[]): NonNullable<StoryLoopDependencies<D>["backupChecker"]> => (asked) => storyBackupCheckerOf<D>({
+    candidates: backups.candidates, makers: backups.makers, checkerRef: call.checker.providerRef,
+    avoidRefs: [...avoidRefs, ...otherWritersOf([...draftWriter.values()].map((maker) => maker.providerRef), asked.writerRef, backups)],
     ...(backups.sameCompany === true ? { sameCompany: true } : {}),
     ...(call.checkerBackupLimit === undefined ? {} : { limit: call.checkerBackupLimit }),
     step: `INVESTIGATION_REPORT_${step.checkerSite}`, checkWith: (maker) => checkWith(maker, true), log: call.log
-  });
+  })(asked);
   const notChecked = step.notCheckedWhen === undefined ? {} : { notCheckedWhen: step.notCheckedWhen };
   const first = await runStoryLoop<D>({ maxRounds: call.maxRounds, v4: true, ...notChecked },
     { writeStory: writeWith(call.writer), checkStory: check, backupChecker: backupChecker([]) });

@@ -513,3 +513,6 @@ tests/integration/cleaned-versions-0301.test.ts
 # A cleaned version from the refusal to the public page: only the copy its owner said yes to goes public, on the press that names it, with
 # its mark in the same transaction; the taken-out name is in no sealed piece, no page and no packet of the last check.
 tests/integration/cleaned-version-publish.test.ts
+# The replies the site put right (0302): counted by step and AI beside the problems and never among them, what was only around a reply left
+# out, a span's edge, the door's rule with no charge in a member's answer, the earlier read unchanged, and the step applied twice.
+tests/integration/rescued-replies-0302.test.ts

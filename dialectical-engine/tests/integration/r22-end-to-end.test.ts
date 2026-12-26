@@ -783,12 +783,12 @@ describe("R22 on the real API", () => {
     expect(loneDone.map((job) => job.result)).toEqual([expect.objectContaining({ kind: "COMPLETED" })]);
     expect((await readPage(ivy, lone.id)).answer.branches?.source).toBe("RUN_BUILT");
     const noneReason = failed.events.find((event) => event.event === "none");
-    // Two of Plus's four lists (Qwen's and DeepSeek's) come after the cut: two in at the cut, the first menu from them, both late lists
+    // Two of Plus's four lists (MiMo's and DeepSeek's) come after the cut: two in at the cut, the first menu from them, both late lists
     // merged as revision 2, which keeps revision 1's paths; Start with revision 2 is admitted and the debate finishes.
     const jan = await world.account("jan", "PLUS");
     const slowQuestion = "Should Harbour Town turn the fish market into a library?";
     world.setScript(webScript);
-    world.setDelays(listsLate((model) => model.startsWith("Qwen/") || model.startsWith("deepseek-ai/")));
+    world.setDelays(listsLate((model) => model.startsWith("XiaomiMiMo/") || model.startsWith("deepseek-ai/")));
     let slow: StartStepDrive;
     try { slow = await driveStartStep(jan.client, readOf(slowQuestion)); } finally { world.setDelays(null); }
     expect(slow.events.find((event) => event.event === "cut")).toEqual({ event: "cut", data: { lists_in: 2 } });

@@ -122,7 +122,7 @@ describe("Support navigation", () => {
       {
         id: "owner-debate",
         label: "Open your debate",
-        href: "/debate/8a4e47f1-65a3-41a3-9759-c586d3eea3f5",
+        href: "/debates/8a4e47f1-65a3-41a3-9759-c586d3eea3f5",
       },
       {
         id: "public-debate",

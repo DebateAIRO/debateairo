@@ -1301,6 +1301,7 @@
   "v4.publicReport.earlier": "Προηγούμενες αναφορές",
   "v4.publicReport.earlierNote": "Αυτή είναι μια προηγούμενη αναφορά.",
   "v4.publicReport.readNewest": "Ανάγνωση της νεότερης αναφοράς",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Δεν βρίσκουμε εκείνη την αναφορά. Αυτή είναι η νεότερη.",
   "v4.publicReport.asTheirs": "Τα μοντέλα ΤΝ στάθμισαν αυτή την άποψη ως άποψη του ίδιου του προσώπου. Δεν τη δέχτηκαν ως εύρημα.",
   "v4.publicReport.updatedByDig": "Ενημερώθηκε από εμβάθυνση",

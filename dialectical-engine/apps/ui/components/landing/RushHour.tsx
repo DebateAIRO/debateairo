@@ -1,5 +1,6 @@
 import { useState, type JSX } from "react";
 import { I } from "@/components/ui/kit";
+import { formatNumber } from "@/lib/i18n/translate";
 import type { RushCopy } from "./mapCopy";
 
 const places = 80;
@@ -28,8 +29,8 @@ export function RushHour({ copy: c, locale, onBack }: { copy: RushCopy; locale: 
   const capacity = trips * places;
   const spare = capacity - riders;
   const verdict = spare > 0 ? c.fits : spare === 0 ? c.tight : riders > 60 * places ? c.beyond : c.more;
-  const numbers = new Intl.NumberFormat(locale);
-  const count = (text: string, value: number) => text.replace("{n}", numbers.format(value));
+  const written = (value: number) => formatNumber(locale, value);
+  const count = (text: string, value: number) => text.replace("{n}", written(value));
 
   return <section className="rushHour" aria-labelledby="rush-title">
     <div className="mapHeader">
@@ -40,7 +41,7 @@ export function RushHour({ copy: c, locale, onBack }: { copy: RushCopy; locale: 
     <p className="mapExample">{c.note}</p>
     <div className="rushLayout">
       <div>
-        <label className="mapHeader" htmlFor="rush-demand">{c.demand}<b>{numbers.format(riders)}</b></label>
+        <label className="mapHeader" htmlFor="rush-demand">{c.demand}<b>{written(riders)}</b></label>
         <input id="rush-demand" type="range" min="600" max={maxRiders} step="100" value={riders}
           onChange={event => setScenario({ ...scenario, riders: event.currentTarget.valueAsNumber })}/>
         <div role="group" aria-labelledby="rush-interval">

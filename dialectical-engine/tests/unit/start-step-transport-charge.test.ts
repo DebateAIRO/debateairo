@@ -6,12 +6,13 @@
  * record that cannot be written stops the calls until a restart (never spend unrecorded). A busy model's call ends at
  * once and the model sits out the next two minutes.
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import type { PreStartChargeEntry } from "@debateai/budget";
+import type { LanguageCheckSpendEntry, PreStartChargeEntry } from "@debateai/budget";
 import { START_STEP_TIMING, type MapCallRequest, type MapStepSpec } from "@debateai/map";
 import {
   PREVIEW_GLM_DEADLINE_MS, PREVIEW_GLM_GENERATION_TOKEN_FLOOR, PREVIEW_REVIEWED_PROVIDER_REFS, PreviewGateUnsent, PreviewVendorRefusedUnbilled, createPreviewGuardedFetch,
-  parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow, type PreviewBudgetExecution, type ProviderDiscoveryTarget
+  PREVIEW_MODEL_ROWS, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow, type PreviewBudgetExecution, type ProviderDiscoveryTarget
 } from "@debateai/providers";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { createPersonGates } from "@debateai/providers";
@@ -19,6 +20,9 @@ import { createStartBusyBook, startSeatsFor } from "../../apps/api/src/start-ste
 import {
   START_STEP_CALL_BOUNDS, createStartTransport, preStartKindOfCallSite, type StartCallEnd
 } from "../../apps/api/src/start-step/transport.js";
+
+// Qwen stands here for any other company's AI, though the Provider Register's list keeps it from text (tests/unit/register-at-the-call.test.ts).
+vi.mock("../../packages/providers/src/register-companies.js", async (original) => ({ ...await original<object>(), previewRowMayBeAsked: () => true, modelKeptFromText: () => false }));
 
 const GLM = "zai-org/GLM-5.3-Flash";
 const QWEN = "Qwen/Qwen3.8-Flash";
@@ -41,16 +45,19 @@ const CONFIG = parsePreviewProviderTestConfig(JSON.stringify({
   free_model_ids: [GLM, "claude-haiku-5-5"], premium_model_ids: [GLM, QWEN, "claude-haiku-5-5"]
 }))!;
 
-function charges(record: (entry: PreStartChargeEntry) => Promise<void> = async () => undefined, priced = true) {
+function charges(record: (entry: PreStartChargeEntry) => Promise<void> = async () => undefined, priced = true,
+  recordSite: (entry: LanguageCheckSpendEntry) => Promise<void> = async () => undefined) {
   const entries: PreStartChargeEntry[] = [];
+  const sites: LanguageCheckSpendEntry[] = [];
   const reports: Readonly<{ event: string; code: string }>[] = [];
   let ids = 0;
   const book = createStartCharges({
     record: async (entry) => { await record(entry); entries.push(entry); },
+    recordSite: async (entry) => { await recordSite(entry); sites.push(entry); },
     priceOf: () => priced ? PRICE : null, clock: () => NOW, report: (line) => { reports.push(line); },
     newId: () => `0000000${String(++ids)}-0000-4000-8000-000000000000`
   });
-  return { book, entries, reports };
+  return { book, entries, sites, reports };
 }
 const PROJECTION = Object.freeze({ requestBytes: 4_000, completionTokenCeiling: 8_192 });
 const codeOf = async (run: () => unknown): Promise<string> => {
@@ -148,6 +155,7 @@ describe("the per-person charge (0158)", () => {
     let pricesThrow = false;
     const book = createStartCharges({
       record: async () => { throw Object.assign(new Error("check violation"), { code: "23514" }); },
+      recordSite: async () => undefined,
       priceOf: () => { if (pricesThrow) throw new Error("price table unreadable"); return PRICE; }, clock: () => NOW,
       report: (line) => { reported.push(line.code); throw new Error("logger down"); }
     });
@@ -160,6 +168,37 @@ describe("the per-person charge (0158)", () => {
     pricesThrow = true;
     await expect(seam.recordCall({ providerRef: GLM_TARGET.providerRef, usage, projection: PROJECTION })).resolves.toBeUndefined();
     expect(reported).toEqual(["RECORD_DOWN", "RECORD_DOWN"]);
+  });
+
+  it("a cost no person pays for is one row of the site's own, at the same price, in the one form its writer takes; it names neither the person nor the call", async () => {
+    const { book, entries, sites } = charges();
+    const seam = book.seamFor({ ownerRef: OWNER, funding: GRANT, kind: "COMBINE", target: GLM_TARGET, tryRef: "b".repeat(64) });
+    const observed = { providerRef: GLM_TARGET.providerRef, usage: { prompt_tokens: 700, completion_tokens: 90 }, projection: PROJECTION };
+    await seam.recordForSite(observed);
+    expect([entries, sites]).toEqual([[], [{ spendId: expect.any(String), providerRef: "language-check:deepinfra:zai-org/GLM-5.3-Flash", chargedOn: "2026-11-03",
+      chargeMicros: expect.any(Number), inputTokens: 700, outputTokens: 90 }]]);
+    await seam.recordCall(observed);
+    expect(sites[0]!.chargeMicros).toBe(entries[0]!.chargeMicros);
+    // The form the site's writer refuses everything else than (0118).
+    const form = /p_provider_ref !~ '([^']+)'/u.exec(readFileSync(new URL("../../migrations/0118_language_check_spend.sql", import.meta.url), "utf8"))![1]!;
+    for (const row of PREVIEW_MODEL_ROWS) expect(`language-check:${row.provider}:${row.model}`).toMatch(new RegExp(form, "u"));
+    // No counts, no cost, as for the person.
+    await seam.recordForSite({ ...observed, usage: undefined });
+    expect(sites).toHaveLength(1);
+  });
+
+  it("the site's writer has its own breaker: a refusal every record would meet stops the step at once, any other on the third in a row, whatever the person's writer does", async () => {
+    const observed = { providerRef: GLM_TARGET.providerRef, usage: { prompt_tokens: 1, completion_tokens: 1 }, projection: PROJECTION };
+    const seamOf = (book: ReturnType<typeof charges>["book"]) => book.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: GLM_TARGET, tryRef: null });
+    const refused = charges(undefined, true, async () => { throw Object.assign(new Error("permission denied"), { code: "42501" }); });
+    await expect(seamOf(refused.book).recordForSite(observed)).resolves.toBeUndefined();
+    expect([refused.book.recordDown(), refused.reports]).toEqual([true, [{ event: "api.start_step.charge_unrecorded", code: "RECORD_DOWN" }]]);
+    const away = charges(undefined, true, async () => { throw Object.assign(new Error("timeout"), { code: "57014" }); });
+    for (const down of [false, false, true]) {
+      await seamOf(away.book).recordForSite(observed);
+      expect(away.book.recordDown()).toBe(down);
+      await seamOf(away.book).recordCall(observed);
+    }
   });
 
   it("any other failure latches only on the third in a row; a success resets the count", async () => {

@@ -1321,6 +1321,7 @@
   "v4.publicReport.earlier": "דוחות קודמים",
   "v4.publicReport.earlierNote": "זה דוח קודם.",
   "v4.publicReport.readNewest": "קריאת הדוח החדש ביותר",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "לא מצאנו את הדוח הזה. זה הדוח החדש ביותר.",
   "v4.publicReport.asTheirs": "המודלים שקלו את הדעה הזו כדעתו של האדם עצמו. הם לא התייחסו אליה כאל ממצא.",
   "v4.publicReport.updatedByDig": "עודכן בהעמקה",

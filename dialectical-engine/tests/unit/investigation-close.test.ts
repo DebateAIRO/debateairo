@@ -805,18 +805,23 @@ describe("the report's checker cannot be reached", () => {
     });
 
     it("a Free root's backup is from the Free roster: a company seated only on paid plans is never asked for it", async () => {
-      const seated = (_runId: string, free: boolean) => free ? [MODELS.haiku, MODELS.glm, MODELS.qwen] : [MODELS.haiku, MODELS.glm, MODELS.deepseek];
-      const free = team({ glm: refused, deepseek: satisfiedCheck, qwen: satisfiedCheck });
+      const seated = (_runId: string, free: boolean) => free ? [MODELS.haiku, MODELS.glm, MODELS.qwen, MODELS.deepseekReplaced] : [MODELS.haiku, MODELS.glm, MODELS.deepseek];
+      const answering = () => team({ glm: refused, deepseekReplaced: satisfiedCheck, deepseek: satisfiedCheck, qwen: satisfiedCheck });
+      const free = answering();
       const freeStore = memoryReports();
       await closeInvestigation(settingsOver({ store: freeStore, vendors: free, free: true, rolesOf: composedRoles(seated) }), closingOf());
-      expect(freeStore.records[0]!.checkerLineage).toMatchObject({ provider_ref: "ref-qwen" });
+      expect(freeStore.records[0]!.checkerLineage).toMatchObject({ provider_ref: "ref-deepseek-replaced" });
       expect(free.deepseek!.requests).toEqual([]);
-      // The same members on a paid root: DeepSeek, first in the configured order, checks.
-      const paid = team({ glm: refused, deepseek: satisfiedCheck, qwen: satisfiedCheck });
+      // The same members on a paid root: DeepSeek, which that roster seats, checks.
+      const paid = answering();
       const paidStore = memoryReports();
       await closeInvestigation(settingsOver({ store: paidStore, vendors: paid, rolesOf: composedRoles(seated) }), closingOf());
       expect(paidStore.records[0]!.checkerLineage).toMatchObject({ provider_ref: "ref-deepseek" });
-      expect(paid.qwen!.requests).toEqual([]);
+      expect(paid.deepseekReplaced!.requests).toEqual([]);
+      // A seated AI that may not be asked is nobody's stand-in, even the last one.
+      const alone = team({ glm: refused, qwen: satisfiedCheck });
+      await closeInvestigation(settingsOver({ store: memoryReports(), vendors: alone, rolesOf: composedRoles(() => [MODELS.haiku, MODELS.glm, MODELS.qwen]) }), closingOf());
+      expect([...free.qwen!.requests, ...alone.qwen!.requests]).toEqual([]);
     });
 
     it("no line-up (local mode, or a hosted runner without the preview): every configured member may stand in, in its order, as before", async () => {

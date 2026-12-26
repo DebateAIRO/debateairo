@@ -2,6 +2,7 @@ import type { PublicDebate } from "@debateai/contract";
 import { I } from "@/components/ui/kit";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { formatDateAndTime, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { useViewerZone } from "@/lib/i18n/viewerZone";
 
 export function PublicAnswerDisclosure({
   answer,
@@ -24,6 +25,7 @@ export function PublicAnswerDisclosure({
    */
   title?: string;
 }) {
+  const zone = useViewerZone();
   const lines = <>
     <p className={title === undefined ? undefined : "t2"}>{t(catalog, "public.disclosure.indexing")}</p>
     {engineLines ? <p className={title === undefined ? undefined : "t2"}>{t(catalog, "public.disclosure.answerStatus", { status: answer.terminal })}</p> : null}
@@ -36,7 +38,7 @@ export function PublicAnswerDisclosure({
     {/* The owner's answer to question 4 (5 Nov 2026, A): the long form with the year, and its clock on the 24-hour form. The
         third round: a page keeps the comma between them ("20 October 2026, 11:00"); only the data download, the sign-in link
         email and the classic report PDF keep "at". */}
-    <p className={title === undefined ? undefined : "t2"}>{t(catalog, "public.disclosure.evidenceAsOf", { date: formatDateAndTime(locale, answer.as_of) })}</p>
+    <p className={title === undefined ? undefined : "t2"}>{t(catalog, "public.disclosure.evidenceAsOf", { date: formatDateAndTime(locale, answer.as_of, zone) })}</p>
   </>;
   if (title === undefined) return <div aria-label={t(catalog, "public.disclosure.aria")}>{lines}</div>;
   return (

@@ -8,7 +8,7 @@
 // replies are TEXT read by each call's own spec and that never ends a call at its bound (as the preview's policy never does), the real
 // per-person charge seam over a recording writer. Prices and data are made up.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PreStartChargeEntry } from "@debateai/budget";
+import type { LanguageCheckSpendEntry, PreStartChargeEntry } from "@debateai/budget";
 import {
   StartCombineResponseSchema, StartListSchema, StartMergeResponseSchema, purposeAnswerSentence, type SignedStartList, type StartList,
   type StartMenu, type StartMergeResponse
@@ -132,6 +132,8 @@ function harness(options: Readonly<{
   /** Whether each caller the step made sends a call once only. */
   const once: (boolean | undefined)[] = [];
   const entries: PreStartChargeEntry[] = [];
+  /** What was written as the site's own cost, naming nobody. */
+  const sites: LanguageCheckSpendEntry[] = [];
   const reports: Readonly<Record<string, string | number>>[] = [];
   const versions: number[] = [];
   const charges = createStartCharges({
@@ -139,6 +141,7 @@ function harness(options: Readonly<{
       if (options.recordDown === true) throw Object.assign(new Error("denied"), { code: "42501" });
       entries.push(entry);
     },
+    recordSite: async (entry) => { sites.push(entry); },
     priceOf: () => PRICE, clock: () => new Date(), report: () => undefined });
   const targetOf = (model: string): ProviderDiscoveryTarget | null =>
     options.haiku === false && model === HAIKU ? null : TARGETS.find((target) => target.model === model) ?? null;
@@ -189,8 +192,12 @@ function harness(options: Readonly<{
     planKey: "plus", settingsVersion: 30, ...over });
   const count = (callSite: string): number => requests.filter((request) => request.callSiteKey === callSite).length;
   const timing = (step: string) => reports.filter((line) => line.event === "api.start_step.timing" && line.step === step);
-  return { step, key, requests, once, entries, reports, versions, checkRef, list, mergeInput, combineInput, fitInput, count, timing };
+  return { step, key, requests, once, entries, sites, reports, versions, checkRef, list, mergeInput, combineInput, fitInput, count, timing };
 }
+
+/** A late call as the site's own cost: the vendor's counts at their price, and nothing of whose it was. */
+const SITE_ROW = { spendId: expect.any(String), providerRef: `language-check:anthropic:${HAIKU}`, chargedOn: expect.any(String), chargeMicros: expect.any(Number),
+  inputTokens: expect.any(Number), outputTokens: expect.any(Number) };
 
 const MEMBERS: StartCombineInput["members"] = [
   { viewpoint_id: "pt11", pick_no: null, title: "Queues at the old pier", question: "Would shorter queues at the old pier make a second one needless?" },
@@ -616,6 +623,7 @@ describe("the combine: one question for points put together", () => {
       // Its answer comes after all, and does not count on the person who was told "no AI"; the next press is sent again.
       await vi.advanceTimersByTimeAsync(10 * START_STEP_TIMING.combineDeadlineMs);
       expect(h.entries).toEqual([]);
+      expect(h.sites).toEqual([SITE_ROW]);
       expect(h.reports.filter((line) => line.event === "api.start_step.late_call_not_counted")).toHaveLength(1);
       const next = other("Would the storms change it?");
       await vi.advanceTimersByTimeAsync(1_000);
@@ -646,6 +654,8 @@ describe("the combine: one question for points put together", () => {
     expect(slow.count(START_CALL_SITES.combine)).toBe(2);
     // Both answers came after the person was told that no AI wrote the words: neither counts on them, and each says so once.
     expect(slow.entries).toEqual([]);
+    // They were paid, so each is one row of the site's day, which names neither the person nor their question.
+    expect(slow.sites).toEqual([1, 2].map(() => SITE_ROW));
     expect(slow.reports.filter((line) => line.event === "api.start_step.late_call_not_counted"))
       .toEqual([1, 2].map(() => ({ event: "api.start_step.late_call_not_counted", kind: "COMBINE" })));
     const unreadable = harness({ replies: { COMBINE: () => "not a reply" } });
@@ -669,24 +679,27 @@ describe("the combine: one question for points put together", () => {
       expect(h.entries, context).toMatchObject([{ kind: "COMBINE", ownerRef: OWNER }]);
       await vi.advanceTimersByTimeAsync(START_STEP_TIMING.combineDeadlineMs);
       expect(h.entries, context).toHaveLength(1);
+      expect(h.sites, context).toEqual([]);
       const late = harness({ times: { COMBINE: START_STEP_TIMING.combineDeadlineMs + 1 } });
       expect(await after(late.step.combine(context === "MENU" ? late.combineInput() : late.combineInput(dig), live())), context)
         .toEqual({ source: "NONE", reason: "DEADLINE" });
       await vi.advanceTimersByTimeAsync(START_STEP_TIMING.combineDeadlineMs);
       expect(late.entries, context).toEqual([]);
+      expect(late.sites, context).toEqual([SITE_ROW]);
     }
   });
 
-  it("of one answer's calls, those answered before the time ran out count and a later one does not; when it did not run out, a later one counts too", async () => {
+  it("of one answer's calls, those answered before the time ran out count on the person and a later one on the site; when it did not run out, a later one counts on the person too", async () => {
     for (const ranOut of [true, false]) {
-      const [written, late] = [[] as string[], [] as string[]];
+      const [written, late, site] = [[] as string[], [] as string[], [] as string[]];
       const charges = chargesOfOneAnswer(() => { late.push("late"); });
-      await charges.take(async () => { written.push("in time"); });
+      const cost = (name: string) => ({ onThePerson: async () => { written.push(name); }, onTheSite: async () => { site.push(name); } });
+      await charges.take(cost("in time"));
       expect(written).toEqual([]);
       await charges.given(ranOut);
       expect(written).toEqual(["in time"]);
-      await charges.take(async () => { written.push("after"); });
-      expect([written, late]).toEqual(ranOut ? [["in time"], ["late"]] : [["in time", "after"], []]);
+      await charges.take(cost("after"));
+      expect([written, late, site]).toEqual(ranOut ? [["in time"], ["late"], ["after"]] : [["in time", "after"], [], []]);
     }
   });
 

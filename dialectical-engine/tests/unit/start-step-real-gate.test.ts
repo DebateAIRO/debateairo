@@ -654,7 +654,7 @@ describe("the points of a dig on somebody else's debate put together: one call b
     }) as typeof fetch;
     const charged: PreStartChargeEntry[] = [];
     const step = createStartStep({ route: "PREVIEW", key: newStartStepKey(), transport: createStartTransport({ fetch: personGates.behind(vendor), targets }), report: () => undefined,
-      charges: createStartCharges({ record: async (entry) => { charged.push(entry); }, clock: () => new Date(), report: () => undefined,
+      charges: createStartCharges({ record: async (entry) => { charged.push(entry); }, recordSite: async () => undefined, clock: () => new Date(), report: () => undefined,
         priceOf: () => ({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 2_000_000 }) }),
       questionCheck: undefined, settingsFor: async () => ({ debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() }, previewConfig: CONFIG,
         questionLanguage: { decide: async () => { throw new Error("not asked here"); } } }) as never,

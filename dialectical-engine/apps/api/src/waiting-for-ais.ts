@@ -1,7 +1,7 @@
 import { receiptIsOneCompany } from "@debateai/budget";
 import type { DiscoveredPanelMember, ProviderProbeRecord } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
-import { gatesClearTheirCounts, previewModelRow, PROVIDER_PROBE_GATE_UNAVAILABLE, PROVIDER_PROBE_UNBILLED_REFUSAL, type PreviewGateName, type PreviewGateState, type PreviewGateStatePort } from "@debateai/providers";
+import { gateMayBeAsked, gatesClearTheirCounts, modelKeptFromText, previewModelRow, PROVIDER_PROBE_GATE_UNAVAILABLE, PROVIDER_PROBE_UNBILLED_REFUSAL, type PreviewGateName, type PreviewGateState, type PreviewGateStatePort } from "@debateai/providers";
 import { assertPreviewBudgetAdmits, type PreviewBudgetGateSettings, type PreviewStoryTier } from "./preview-budget-estimate.js";
 import type { AisStanding } from "./ask-room.js";
 import { carriedPanelOf } from "./waiting-handover.js";
@@ -79,6 +79,9 @@ export function createWaitingAis(input: Readonly<{
   clock?: () => Date;
 }>): WaitingAisPort {
   const clock = input.clock ?? (() => new Date());
+  // An AI whose company the public Provider Register does not list is never asked, so no debate waits for it: a debate goes on with its
+  // others, and one with too few others cannot run in this release.
+  const addresses = input.addresses.filter((address) => !modelKeptFromText(address.model));
   const gateOf = (model: string): PreviewGateName | null => previewModelRow(model)?.provider ?? null;
 
   /** Each gate read once; null: it does not answer. */
@@ -93,12 +96,12 @@ export function createWaitingAis(input: Readonly<{
     };
   };
   const clearing = async (stateOf: GateStates): Promise<ReturnType<typeof gatesClearTheirCounts>> =>
-    gatesClearTheirCounts(await Promise.all((Object.keys(input.gates) as PreviewGateName[]).map(stateOf)));
+    gatesClearTheirCounts(await Promise.all((Object.keys(input.gates) as PreviewGateName[]).filter(gateMayBeAsked).map(stateOf)));
 
   const lineUp = (models: readonly string[]): readonly DiscoveredPanelMember[] => {
     const probedAt = clock().toISOString();
     return Object.freeze(models.flatMap((model) => {
-      const address = input.addresses.find((entry) => entry.model === model);
+      const address = addresses.find((entry) => entry.model === model);
       return address === undefined ? [] : [Object.freeze({ provider_ref: address.providerRef, maker: address.maker, model_id: address.model,
         probe_evidence_ref: WAITING_PANEL_EVIDENCE, probed_at: probedAt })];
     }));
@@ -131,7 +134,7 @@ export function createWaitingAis(input: Readonly<{
         if (known !== undefined) return known;
         const found = (async (): Promise<AiEvidence> => {
           const gate = gateOf(member.model_id);
-          if (gate === null) return "AWAY";
+          if (gate === null || modelKeptFromText(member.model_id)) return "AWAY";
           const state = await stateOf(gate);
           if (!gateLets(gate, member.model_id, state)) return "AWAY";
           return evidenceOf((await input.readLatest([member.provider_ref])).find((row) => row.providerRef === member.provider_ref), state);
@@ -155,7 +158,7 @@ export function createWaitingAis(input: Readonly<{
           return await seatedOf(panel, 2) !== null;
         },
         async standing(run: WaitingAisRun): Promise<Exclude<AisStanding, "NOT_LOOKED">> {
-          const panel = carriedPanelOf(run, input.addresses.map((address) => ({ model_id: address.model, provider_ref: address.providerRef })));
+          const panel = carriedPanelOf(run, addresses.map((address) => ({ model_id: address.model, provider_ref: address.providerRef })));
           if (panel === null) return "GONE";
           const seated = await seatedOf(panel, receiptIsOneCompany(run.receipt) ? 1 : 2);
           if (seated === null) return "BUSY";

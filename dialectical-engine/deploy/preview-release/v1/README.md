@@ -3147,10 +3147,10 @@ launchers print only `PREVIEW_API_STARTUP_REFUSED` / `PREVIEW_RUNNER_STARTUP_REF
 ### Taking Qwen out of the live line-up
 
 **In plain words.** DeepInfra does not run Qwen3.8-Flash itself: it passes those requests to a partner company it does
-not name (`docs/legal/2026-11-24-partner-model-out.md`). From the release that carries that note on, the Privacy Policy,
-the Terms and the Provider Register name no such company, and that release's code refuses every new settings version
-that seats Qwen, in a list of AIs or in an answer seat. Its row stays, so debates already recorded with Qwen read and
-show as before, and a debate admitted on an older version still finishes on it. So the order is fixed:
+not name (`docs/legal/2026-11-24-partner-model-out.md`). The Provider Register must list a company, confirmed, before it is
+asked, and it cannot list one nobody names, so the code refuses every new settings version that seats Qwen, in a list of
+AIs or in an answer seat, and sends it nothing. Its row stays, so debates already recorded with Qwen read and show as
+before, and a debate admitted on an older version goes on with its other AIs. So the order is fixed:
 
 1. **First, with the release that runs now, an activation without Qwen** (the steps below). Nothing is uploaded. On the
    live server this is done (the dated note above says when and with which version); the steps stay here as the record
@@ -3251,9 +3251,9 @@ refuses any version that seats it (`SETTINGS_GATE_MODEL_DISABLED`).
 
 **Bringing Qwen back** needs, in this order: DeepInfra's written answer naming the company that serves Qwen3.8-Flash,
 where it processes, how long it keeps data, whether it may train on it, the transfer basis and a contact, checked and
-recorded in a dated note under `docs/legal/`; that company's entry in the Register, filled from those facts, and the
-Privacy Policy and the Terms naming it in a new version (a new recipient: Privacy Policy section 14 says people are told
-before it receives anything); then the code, in an upload: the `partnerServed` mark off Qwen's row in
+recorded in a dated note under `docs/legal/`; that company's entry in the Register, filled from those facts, and its line
+in the Register's list of changes (a new recipient: Privacy Policy section 14 says people are told before it receives
+anything); no new version of the Privacy Policy or the Terms; then the code, in an upload: the `partnerServed` mark off Qwen's row in
 `packages/providers/src/preview-models.ts`, or a rule that seats a partner-served model only beside its checked entry,
 with the set of partner-served models pinned in `tests/unit/partner-served-line-up.test.ts` changed with it; then the
 gate's `enabled_models` and an activation with Qwen in a list. If DeepInfra instead runs Qwen on its own servers (no
@@ -3357,17 +3357,19 @@ echo "the new release passes its own site version $V"
 ### The providers page
 
 - **It follows the API by itself.** The "AI providers" legal page (`/providers`) names the companies the API's declared
-  targets (`PROVIDER_DISCOVERY_TARGETS_JSON`) reach, read from the API at request time (`GET /v1/public/ai-providers`),
-  companies only, no models. Today: DeepInfra and Anthropic. When the API does not answer, the page shows its last good
-  answer, however old; if it never had one, every company of the reviewed catalogue: it never hides one.
+  targets (`PROVIDER_DISCOVERY_TARGETS_JSON`) reach, and the companies behind the support chat and the checks, their
+  backups included, read from the API at request time (`GET /v1/public/ai-providers`), companies only, no models. The jobs
+  stand once, in a box above the list, and no entry says which company does which job. When the API does not answer, the
+  page shows its last good answer, however old; if it never had one, every company of the reviewed catalogue: it never
+  hides one. The code sends text only to a company that is in the reviewed catalogue with every fact confirmed.
 - **A line-up or model change never needs a website upload.** Activations change no page; nor does a new model of a
   company the page already names.
 - **Adding a company is an upload**, never an activation: its code, a reviewed spending gate, its targets in the env,
   and its legal facts checked by a person into the catalogue (`apps/ui/lib/legal/pages.ts`). The page lists it from that
   release on: the switch hands the website and the API to the new release together, before its runner takes a debate.
   The page itself needs no edit for this: it lists the company by itself, from the new release's declared targets, once
-  that release is current, and its intro keeps saying "This list is kept up to date automatically. It always shows the
-  companies we currently send data to." (owner, 2026-10-23).
+  that release is current. A company is on the page before it receives any text. The Privacy Policy and the Terms name no
+  AI provider, so adding one changes neither: the Register gets its entry and a line in its list of changes.
 - **A new AI company: tell people first, and note it in the Register (only an upload that adds one).** The Privacy
   Policy (its sections 14 and 5) makes two promises the owner keeps (2026-10-23), so before that upload's switch:
   1. **Privacy Policy §14: tell people before.** Before a new recipient starts receiving data, people are told by email
@@ -3379,9 +3381,9 @@ echo "the new release passes its own site version $V"
      reviewed catalogue in `apps/ui/lib/legal/pages.ts` (one entry per company, listed in `REVIEWED_PROVIDER_COMPANIES`,
      its host in `PROVIDER_COMPANY_HOSTS` in `packages/providers/src/provider-companies.ts`). The upload's code adds the
      company's row there, with its facts checked by a person and its `checkedOn` date (the page shows it as "Last
-     checked"); `docs/missions/provider-register/FILL-IN.md` lists the fields. The Register has no version number or
-     change list of its own today, so that dated row is the note; a version line or change list on the page would be a
-     separate change, the owner's call.
+     checked"); `docs/missions/provider-register/FILL-IN.md` lists the fields. The same upload adds the company's line to
+     "Changes to this list" at the bottom of the page (`apps/ui/lib/legal/registerChanges.ts`), with the day the release
+     goes live. The company receives no text before both are there. A company that leaves gets its line the same way.
 
   No legal text changes for this step, and no Privacy Policy version. The yes before the switch names both (SB6; the
   drained path's yes before DR2). An upload that adds no new company skips this step: so does every activation (a
@@ -3400,7 +3402,7 @@ echo "the new release passes its own site version $V"
   after a switch the old release's runner keeps finishing its own debates for up to 6 hours, still sending text to the
   companies it used. So take a company's targets out only in an upload after the release that stopped using it (by an
   activation or an upload), never in that same upload; otherwise the page would drop the company while it may still
-  receive text. The tools hold the first half of the order: a release without the company's targets refuses a settings
+  receive text. The upload that takes them out adds the company's line to "Changes to this list". The tools hold the first half of the order: a release without the company's targets refuses a settings
   version that still seats one of its models (the check names `SETTINGS_NEEDS_ENV_CHANGE:TARGET:<model>`).
 - **The website build's model list** (`ui-build --models`, `NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON`) now only sets the
   new-debate page's fallback list (shown when an older API sends no line-up with the room read), the new-debate page's
@@ -4266,10 +4268,9 @@ that makes Luna a reader of web pages, it also receives, for every debate that s
 path's answer and the page texts Luna re-reads: Luna reads from the server's list of model addresses, not from the
 line-up, so it reads as soon as its key is in, before any line-up seats it (README-nanogpt.md, "Luna reads web pages
 before it debates"). It receives nothing before the key. What the Privacy Policy in force asks before a new recipient
-receives anything (its section on changes: the texts that name NanoGPT on the live site, and the notice and its time
-to object when that section asks for them) is done before the key goes in. The key never goes in from SB3 to the
-switch; on the upload day it may follow once SB13b passed, when the release that just became current carries those
-texts.
+receives anything (its section on changes: the notice and its time to object when that section asks for them) is done
+before the key goes in, and so is NanoGPT's own entry in the Provider Register, confirmed. It has none today, so the code
+sends it nothing and the key does not go in.
 
 **The way back.** The NanoGPT gate can stay, stopped (its own `stop`). An older release's files never named its socket
 or its row, so it is simply not asked.
@@ -4316,8 +4317,8 @@ other steps at DR4 on the drained path, as A2 lists it; nothing is done by hand 
 
 **What OpenAI receives, and the notice.** OpenAI receives the questions of debates that seat Luna through OpenAI, with
 `store` false on every request (README-openai.md, "In plain words"). Before the switch it receives only the team's own
-calls: the probe and the practice. People's questions reach it from the switch on, with the new release, whose texts
-must name OpenAI as a recipient (a separate change). What the Privacy Policy in force asks before a new recipient
+calls: the probe and the practice. People's questions reach it from the switch on, with the new release, whose Provider
+Register must list OpenAI, confirmed. What the Privacy Policy in force asks before a new recipient
 receives anything (its section on changes: the notice and its time to object, when owed) is done before the upload day.
 
 **At SB4.** `LIFECYCLE_FILES` names, for this change, `deploy/preview-lifecycle/v1/common.mjs` (the tools' list of gates
@@ -4568,6 +4569,8 @@ while the old release was live: it stays off, and nobody runs its `activate` for
 itself whether it needs that gate, and refuses if it does ("A gate with a switch of its own", in the Amazon section).
 
 ### Taking the NanoGPT gate out of use
+
+On the live server part 1 is done (19 December 2026: the gate is halted). Part 2, the key at NanoGPT, is the owner's.
 
 After the upload that brings the OpenAI gate. The owner runs this, once, right after the switch and the owner's test
 debate: that upload is drained, so no debate runs across the switch, and no settings version the switch leaves in force
@@ -5303,6 +5306,7 @@ The points, each to be done first but for the exceptions above:
   dig. The privacy page and the terms page are translated whole as well.
   A line added in English later gets its key here until it is translated: `tests/unit/preview-release-guide.test.ts` asks
   for it.
+  Still in English: `v4.publicReport.notPublic`, what a report page says when its debate is no longer public.
 - **(g) Go through the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
   Each is closed first, but for two that no change closes before this upload. The operator and the owner read these two
@@ -6689,7 +6693,7 @@ would drop one still waiting to go out.
 **The upload that first carries the partner rule** (`docs/legal/2026-11-24-partner-model-out.md`): before its SB1,
 QWENOUT ("Taking Qwen out of the live line-up") must print `QWENOUT_DONE`. While the active version seats Qwen, its SB2
 and SB3 stop anyway, with the site unchanged; while an open debate can still call Qwen, nothing else stops the upload,
-and its texts would go live untrue.
+and that debate would lose its Qwen seat in the middle.
 
 **The legal texts' day.** An upload that carries a new version of the Terms of Service or the Privacy Policy gives it
 the upload day as its effective day. Every upload is built from `origin/dev` (SB1's `REV`), and dev changes only through
@@ -7762,10 +7766,10 @@ Right before SB7, fresh in the live chat; SB7 to SB13 run on it. It names:
 - the new commit and its release key;
 - the switch;
 - only when this upload adds a new AI company: that the Privacy Policy §14 notice went out (by email and in the
-  product, on which date) and its time to object has passed, and that the company's dated Register row (§5) is in this
-  release ("The providers page");
+  product, on which date) and its time to object has passed, and that the company's dated Register row (§5) and its line
+  in "Changes to this list" are in this release ("The providers page");
 - only when this upload lists a company that no line-up seats yet: that no
-  §14 notice is owed now, and why, and that its dated Register row is in this release ("The providers page", "A
+  §14 notice is owed now, and why, and that its dated Register row and its line in "Changes to this list" are in this release ("The providers page", "A
   company listed before it receives anything"; when someone outside the team already has an account, ask before this
   yes);
 - the Caddy payment-marks rule (PM2), when this upload adds it.
@@ -9068,8 +9072,8 @@ section says.
 When SB3's `ENDGAME` is `on`, the yes before DR2 also says that results come on with this upload, and that they go up
 without a trial with real AIs before it.
 When this upload adds the Caddy payment-marks rule, the yes before DR2 names PM2 too, and comes before MT1.
-When this upload adds a new AI company, the yes before DR2 also names the Privacy Policy §14 notice and the dated
-Register row (§5), as in SB6. When it only lists a company that no line-up seats yet, the yes before DR2 says instead that no notice is owed, and why, and comes after the same six lines, `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`. When
+When this upload adds a new AI company, the yes before DR2 also names the Privacy Policy §14 notice, the dated
+Register row (§5) and its line in "Changes to this list", as in SB6. When it only lists a company that no line-up seats yet, the yes before DR2 says instead that no notice is owed, and why, and comes after the same six lines, `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`. When
 someone outside the team already has an account then, ask before that yes ("The providers page").
 When SB3's `NEWNUM` is not empty, the yes before DR2 names the inputs it names; and, with plans in `LIMITS`, those
 plans, and for each one whose limit goes lower or is said to have changed either that nobody holds it or the date the
@@ -10308,9 +10312,11 @@ line ends when the reader closes the tab, and Caddy, left to its own habits, wri
 IP address, the line's address with the debate's id in it, and the browser. The same happens when any page is cut while
 it loads, and when no website answers. The site keeps no list of who read which debate, so none of that may be written.
 
-This server's Caddyfile, as recorded, has `log { output discard }` in its global options: that throws away every line
-Caddy would write, its own errors too. No site in the file has a `log` of its own. `caddy-slots.mjs` and every step that
-changes the Caddyfile leave those lines as they are. LINELOOK reads that this is so on the server. It changes nothing
+This server's Caddyfile has `log { output discard }` in its global options: that throws away every line Caddy would
+write, its own errors too, except the lines of a site with a `log` of its own. Such a site's `log` must say
+`output discard` too: every log of the web server, the file's own and each site's, has its output discarded.
+`caddy-slots.mjs` and every step that changes the Caddyfile leave those lines as they are. LINELOOK reads that this is so
+on the server, and names the log, and the server that uses it, when one is not thrown away. It changes nothing
 and restarts nothing. It prints counts and days, never a line of the journal and never the file it read (which holds the
 site password's hash).
 
@@ -10328,7 +10334,9 @@ set -euo pipefail
 AD=$(cad adapt --config "$C" --adapter caddyfile 2>/dev/null) || { echo "LINELOOK_NOT_DONE: Caddy could not read the live Caddyfile: ask"; exit 1; }
 LG=$(jq -er '[(.logging.logs // {}) | to_entries[] | "\(.key) \(.value.writer.output // "journal")"] | join(", ")' <<<"$AD" 2>/dev/null) && AL=$(jq -er '[.apps.http.servers[] | select(has("logs"))] | length' <<<"$AD" 2>/dev/null) || { echo "LINELOOK_NOT_DONE: what Caddy read out of its file is not a web server's settings: ask"; exit 1; }
 echo "Caddy's lines go to: ${LG:-journal}; servers with an access log: $AL"
-[ "$LG" = "default discard" ] && [ "$AL" = 0 ] || { echo "LINELOOK_NOT_DONE: the live Caddyfile does not throw Caddy's lines away, so it would write who read which debate: ask"; exit 1; }
+# Every logger must discard, and "default" must be there: without it Caddy makes its own, which writes to the journal. A server may name a logger only if that one discards; a name that no logger has is judged by "default". Prints none, or each one that fails.
+BAD=$(jq -er '(.logging.logs // {}) as $l | def to: $l[.].writer.output // "journal"; [($l + {default: $l.default} | keys[] | select(to != "discard") | "\(.) goes to \(to)"), (.apps.http.servers | to_entries[] | select(.value | has("logs")) | .key as $s | [.value.logs | (.default_logger_name // "default"), ((.logger_names // {})[])] | flatten | map(. as $n | if $l | has($n) then $n else "default" end) | unique[] | select(to != "discard") | "server \($s) uses \(.)")] | if . == [] then "none" else join(", ") end' <<<"$AD" 2>/dev/null) || { echo "LINELOOK_NOT_DONE: what Caddy read out of its file is not a web server's settings: ask"; exit 1; }
+[ "$BAD" = none ] || { echo "LINELOOK_NOT_DONE: the live Caddyfile does not throw Caddy's lines away ($BAD), so it would write who read which debate: ask"; exit 1; }
 # Whether Caddy runs and has started since the live Caddyfile was last written (the same line as in MAIN-SITE.md's HEALTH1).
 cnew() { local v s; [ "$(systemctl is-active caddy || true)" = active ] || return 1; v=$(systemctl show -p ActiveEnterTimestamp --value caddy 2>/dev/null || true); [ -n "$v" ] && [ "$v" != n/a ] || return 1; s=$(date -d "$v" +%s 2>/dev/null) || return 1; [ "$s" -ge "$(stat -c %Y "$C")" ]; }
 cnew || { echo "LINELOOK_NOT_DONE: Caddy does not run, or has not started since the live Caddyfile was written, so it may run an older file: ask"; exit 1; }

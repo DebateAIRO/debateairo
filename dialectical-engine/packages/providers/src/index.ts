@@ -70,12 +70,17 @@ export interface PromptPacket {
  *
  * LG-A (INTERFACE §2.2): `jsonRepairs` is every repair in order, present only when there were two or more (read it
  * with `contentRepairsOf`). `failureClass` is set by a classifier that knows its refusal's class (`ReplyFailureClass`).
+ *
+ * `sitePays` is set by a step whose refusal is our own fault and not the AI's: the attempt is charged as every other, and the site takes the
+ * charge over (`ProviderCostEnvelopeSeam.recordCall`).
  */
 export type ContentClassification =
   | { readonly parseStatus: "PARSED"; readonly parseError: null; readonly jsonRepair?: ModelJsonRepair;
       readonly jsonRepairs?: readonly ModelJsonRepair[] }
   | { readonly parseStatus: "PARSE_FAILED" | "SCHEMA_FAILED"; readonly parseError: string;
-      readonly failureClass?: ReplyFailureClass };
+      readonly failureClass?: ReplyFailureClass; readonly sitePays?: true };
+
+const sitePaysFor = (classified: Readonly<{ parseStatus: string; sitePays?: true }>): boolean => classified.sitePays === true;
 
 /**
  * Refused-repair salvage (2026-10-16, A1): a STRUCTURE reply A1 rescued in code (`structureSalvageFor`,
@@ -1559,6 +1564,8 @@ export interface ProviderCostEnvelopeSeam {
      * (`ledger.model_spend.attempt_id`). The gateway always passes it.
      */
     attemptId?: string;
+    /** The reply was refused by our own fault (`ContentClassification.sitePays`): the site takes this one charge over. */
+    sitePays?: true;
   }>) => void | Promise<void>;
   /**
    * NV-50 (security audit run 3): called once for an attempt that was SENT, may
@@ -3153,7 +3160,9 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
             requestBytes: Buffer.byteLength(body, "utf8"),
             completionTokenCeiling: attemptTokenCeiling
           },
-          attemptId
+          attemptId,
+          // A whole answer given in place of the patch is judged as the whole answer it is.
+          ...(sitePaysFor(wholeAnswerRefusal ?? classifiedContent) ? { sitePays: true as const } : {})
         });
         chargeWritten = true;
         /**
@@ -3846,6 +3855,7 @@ export {
   previewProbeRoundBusy,
   probeTarget,
   PROVIDER_PROBE_GATE_UNAVAILABLE,
+  PROVIDER_PROBE_NOT_ON_REGISTER,
   PROVIDER_PROBE_UNBILLED_REFUSAL,
   type ProviderProbeObservation,
   type ProviderProbeRecorder
@@ -3862,6 +3872,7 @@ export {
   contentRepairsOf,
   decodedRepairsOf,
   decodeModelJson,
+  END_GAME_REPLY_REPAIRS,
   MAP_REPLY_SALVAGE_REPAIRS,
   MODEL_JSON_STRUCTURE_REPAIRS,
   modelJsonFenceBody,
@@ -3917,7 +3928,11 @@ export * from "./perplexity-search.js";
 export * from "./preview-line-up.js";
 // Side-by-side spec §13, addition D24 (owner 2026-10-22: providers only, not the models, listed automatically): the
 // companies the declared targets reach, for the "AI providers" legal page.
-export { PROVIDER_COMPANY_HOSTS, providerCompaniesOfTargets } from "./provider-companies.js";
+export {
+  assertReviewedProviderCompanies, providerCompaniesOfTargets
+} from "./provider-companies.js";
+// The companies text may be sent to: the ones the public Provider Register lists, confirmed.
+export * from "./register-companies.js";
 // Parallel calls §3.3 (owner ruling O4): one probe for a busy preview model.
 export * from "./preview-busy.js";
 
