@@ -17,7 +17,7 @@ import {
   type PublicReportCopyRead, type PublicReportOutcomeRead, type WebSealed
 } from "@debateai/db";
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
-import { isFromShown, isOnOwnPage, locatorSourcesOf, saysNothing } from "@debateai/serve";
+import { isFromShown, isInItems, isOnOwnPage, locatorSourcesOf, saysNothing } from "@debateai/serve";
 import type { PoolClient } from "pg";
 import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, type DigPathIndex, type DigPickAuthor } from "./dig-admission.js";
 import { PUBLIC_DIG_UNMATCHED_SUGGESTION, type PublicDigPickKept } from "./question-check/typed-texts.js";
@@ -30,7 +30,7 @@ import { digCallsOf, pageCountsCopyOf, pageCountsIn, pageTotalsOf, type PageCoun
  *  - THE COPY: what a stranger's AI work may read is the page, `publicMaterialOf`, sealed again under the dig's (or the report's carrier's) own run key. Nothing else ever reaches them.
  *  - THE ADMISSION: a dig names a page (`public_ref`) and, under a contribution, its public reference (`dig_ref`), never a run id. A debate that is not public is the closed 404, whatever is guessed.
  *  - THE PAGE'S SWEEP: a contribution the one check allowed (0250) is copied under the publication's key, and so is whatever the climb and the main answer wrote, each after the
- *    publication check (HS-S02), unless nothing new came into the dig (0250's NOTHING_NEW: copied unchecked and recorded so) and the text was written on what the page showed; an answer written as the thing asked for always has the check. A contribution the check before 0250 passed goes
+ *    publication check (HS-S02), unless nothing new came into the dig (0250's NOTHING_NEW: copied unchecked and recorded so) and the text was written on what the page showed; an answer written as the thing asked for, and a path's text written item by item, always have the check. A contribution the check before 0250 passed goes
  *    through the publication check on the very strings that would go public first, as before. A text the publication check refuses never reaches the page: the older text stands.
  * `readPublicDebate` serves the first snapshot with these copies merged in (`mergedPublicDebate`); the snapshot itself never changes.
  */
@@ -1604,14 +1604,15 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
       }
       // A dig's own rewrite was checked before it was allowed; what the climb and the main answer wrote since has not been. But a release from before the
       // signs let one through as nothing new without asking whether the page showed what it was written on, and such a rewrite says nothing of it: it is
-      // checked here. One of this release that names its rows was let through only once the page had taken them.
+      // checked here. So is one written item by item (`isInItems`) that a release which does not know that form let through as nothing new. One of this release that names its rows was let through only once the page had taken them.
       // The record names the dig's run; the sweeps' turn is this update's own, so a failing update of a dig holds back no later one of it.
       // 0250: a dig allowed with nothing new to check has its texts above it copied with no check, each recorded as such first; never a version
-      // written as the thing asked for, with its end game or as its plain text alone, nor a text that does not say the page showed all it was written on
-      // (`isFromShown`). Such a version waits for its check as any other text does, and past the give-up it is skipped: the page keeps its older text.
+      // written as the thing asked for, with its end game or as its plain text alone, nor a path's text written item by item, nor a text that does not say the page showed
+      // all it was written on (`isFromShown`). Such a version waits for its check as any other text does, and past the give-up it is skipped: the page keeps its older text.
       const ownRewrite = owed.kind === "PATH" && owed.step === 0;
-      const judged = ownRewrite && !(saysNothing(opened) && (nothingNewRead === null || nothingNew.has(owed.dig_run_id.toLowerCase())));
-      const unchecked = !hasEndGame && isFromShown(opened) && !ownRewrite && nothingNew.has(owed.dig_run_id.toLowerCase())
+      const inItems = owed.kind === "PATH" && isInItems(opened);
+      const judged = ownRewrite && !((saysNothing(opened) || inItems) && (nothingNewRead === null || nothingNew.has(owed.dig_run_id.toLowerCase())));
+      const unchecked = !hasEndGame && !inItems && isFromShown(opened) && !ownRewrite && nothingNew.has(owed.dig_run_id.toLowerCase())
         && await deps.digChecks!.recordPageUnchecked(owed.source_id, owed.dig_run_id, owed.kind) !== "NOT_NOTHING_NEW";
       if (!judged && !unchecked) {
         const snapshot = owed.kind === "PATH" ? checkedPathSnapshot(content as PublicPathCopy, owed.position_ref ?? owed.source_id)

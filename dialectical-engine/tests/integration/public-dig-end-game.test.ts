@@ -1944,6 +1944,7 @@ describe("a dig with nothing new to check, written on words the page does not sh
     await digChecks().recordVerdict({ runId: run, round: 1, verdict: "NOTHING_NEW", reason: null, checkRef: randomUUID(), judgedUpdateId: await ownRowOf(run), problem: [], proposal: null,
       possiblyIllegal: false, settingsVersion: null });
     expect(await verdicts(run)).toEqual(["NOTHING_NEW"]);
+    const charged = await callsOf(run, "CONTRIBUTION_CHECK");
     const by = world({ title: "Mine", ordinary: ON_IT });
     await advancePublicDig(by.composed.publicTree, run);
     expect((await versionBy(debate, run)).outcome).toBe("READY");
@@ -1953,7 +1954,8 @@ describe("a dig with nothing new to check, written on words the page does not sh
     const shown = JSON.stringify(await page(debate));
     for (const text of [UNREAD, ON_IT, IN_ITEMS.settled]) expect(shown).not.toContain(text);
     expect(await uncheckedOf(run)).toEqual([]);
-    expect(await callsOf(run, "CONTRIBUTION_CHECK")).toBe(0);
+    // The page's check is the site's to pay.
+    expect(await callsOf(run, "CONTRIBUTION_CHECK")).toBe(charged);
   }, 300_000);
 
   it("the text one level above it written in items by a later release, on what the page shows: the page's check reads it before it is copied", async () => {
@@ -1971,7 +1973,7 @@ describe("a dig with nothing new to check, written on words the page does not sh
     expect(await uncheckedOf(run)).not.toContain("PATH");
   }, 300_000);
 
-  it("the answer this release writes on that level in items: it names it, and the page's check reads it before it is copied, whatever the check says of the level", async () => {
+  it("the answer this release writes on that level in items: it names it, and the page's check reads it before it is copied", async () => {
     const { debate, under } = await dugOnce(null);
     const { run } = await visitorStarts(debate, quiet(under));
     const by = inItems("above", { title: "Mine", line: UNREAD, result: { line: "A colder oven gives a thinner crust." }, ordinary: ON_IT });

@@ -319,6 +319,23 @@ describe("code holds the check's offer to the texts it named", () => {
   });
 });
 
+describe("a refusal a later release wrote, naming a text this one does not know", () => {
+  // A path's items, as a later release names them; their words stand in `settled` too, which this release reads.
+  const judged = digPublicTextsOf({ ...ROW, settles: { items: [{ item: ROW.settled, rests_on: ["p1"], disputed: false, other: null }], not_taken: [], nothing_settled: null } })!;
+  const ITEM = { pointer: "items/0/item", text: "Winter demand is likely." };
+
+  it("its offer is never the check's own offer as it was, so the full check reads the version, the refused words among them", () => {
+    const line = { pointer: "line", text: "Yes: a second pier cuts queues." };
+    expect(proposalProblem(judged, ["line"], offer([line]))).toBeNull();
+    expect(proposalProblem(judged, ["line", ITEM.pointer], offer([line, ITEM]))).toBe("POINTER_UNKNOWN");
+    expect(digCheckCallsOf(judged).flatMap((call) => call.texts.map((text) => text.text))).toContain(ROW.settled);
+  });
+
+  it("naming no text this release knows, it takes no version at all", () => {
+    expect(submittedVersionOf({ judged, problem: [ITEM.pointer], offer: offer([ITEM]), submitted: { texts: [], remove: [] }, refused: new Map() })).toEqual({ problem: "NOTHING_NAMED" });
+  });
+});
+
 describe("the person's version and the row it makes", () => {
   const judged = digPublicTextsOf(ROW)!;
   const problem = ["what_changed/1", "dig_paths/0/points/1", "dig_paths/0/sources/0"];
