@@ -2,7 +2,7 @@
  * V4 start step, Task 27 (spec 2026-11-03 §4.1 "Allowance"): THE PREVIEW TRANSPORT AND THE PER-PERSON CHARGE. Every
  * call before Start goes through one fresh preview gateway (the gates, the preview call policy), with no debate and
  * nothing written but the money rows. Each call is charged to the person (0158's writer) from the vendor's real counts
- * only: on the preview the gate settles the money, so a call with no readable counts costs the person nothing. A
+ * only: a call with no readable counts costs the person nothing, and is the site's at the most it can come to. A
  * record that cannot be written stops the calls until a restart (never spend unrecorded). A busy model's call ends at
  * once and the model sits out the next two minutes.
  */
@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { LanguageCheckSpendEntry, PreStartChargeEntry } from "@debateai/budget";
 import { START_STEP_TIMING, type MapCallRequest, type MapStepSpec } from "@debateai/map";
 import {
-  PREVIEW_GLM_DEADLINE_MS, PREVIEW_GLM_GENERATION_TOKEN_FLOOR, PREVIEW_REVIEWED_PROVIDER_REFS, PreviewGateUnsent, PreviewVendorRefusedUnbilled, createPreviewGuardedFetch,
+  PREVIEW_GLM_DEADLINE_MS, PREVIEW_GLM_GENERATION_TOKEN_FLOOR, PREVIEW_REVIEWED_PROVIDER_REFS, PreviewChargeBookedMax, PreviewGateUnsent, PreviewVendorRefusedUnbilled, createPreviewGuardedFetch,
   PREVIEW_MODEL_ROWS, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow, type PreviewBudgetExecution, type ProviderDiscoveryTarget
 } from "@debateai/providers";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
@@ -119,10 +119,23 @@ describe("the per-person charge (0158)", () => {
     ["no usage at all", undefined],
     ["an empty usage block", {}],
     ["unreadable counts (the gate settles the projection)", { prompt_tokens: "many", completion_tokens: 3 }]
-  ])("a call with %s charges the person nothing", async (_name, usage) => {
-    const { book, entries } = charges();
+  ])("a call with %s charges the person nothing; it is the site's, once, at the most it can come to", async (_name, usage) => {
+    const { book, entries, sites, reports } = charges();
     const seam = book.seamFor({ ownerRef: OWNER, funding: null, kind: "FIT", target: GLM_TARGET, tryRef: null });
     await seam.recordCall({ providerRef: GLM_TARGET.providerRef, usage, projection: PROJECTION });
+    expect(entries).toEqual([]);
+    // 4,000 bytes at two a token, and the whole room of the answer, at the target's own price.
+    expect(sites).toEqual([{ spendId: "00000001-0000-4000-8000-000000000000", providerRef: "language-check:deepinfra:zai-org/GLM-5.3-Flash", chargedOn: "2026-11-03",
+      chargeMicros: 2_000 + 16_384, inputTokens: 2_000, outputTokens: 8_192 }]);
+    expect(reports).toEqual([]);
+  });
+
+  it("a call that was sent and brought no answer is the site's, once: by its counts when they were read, else at the most it can come to", async () => {
+    const { book, entries, sites } = charges();
+    const seam = book.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: GLM_TARGET, tryRef: null });
+    await seam.recordUnanswered!({ providerRef: GLM_TARGET.providerRef, usage: undefined, projection: PROJECTION, attemptId: "a" });
+    await seam.recordUnanswered!({ providerRef: GLM_TARGET.providerRef, usage: { prompt_tokens: 1_000, completion_tokens: 500 }, projection: PROJECTION, attemptId: "b" });
+    expect(sites.map((entry) => entry.chargeMicros)).toEqual([18_384, 2_000]);
     expect(entries).toEqual([]);
   });
 
@@ -182,9 +195,9 @@ describe("the per-person charge (0158)", () => {
     // The form the site's writer refuses everything else than (0118).
     const form = /p_provider_ref !~ '([^']+)'/u.exec(readFileSync(new URL("../../migrations/0118_language_check_spend.sql", import.meta.url), "utf8"))![1]!;
     for (const row of PREVIEW_MODEL_ROWS) expect(`language-check:${row.provider}:${row.model}`).toMatch(new RegExp(form, "u"));
-    // No counts, no cost, as for the person.
+    // No counts: the most the call can come to, for it was paid all the same.
     await seam.recordForSite({ ...observed, usage: undefined });
-    expect(sites).toHaveLength(1);
+    expect(sites.slice(1)).toMatchObject([{ providerRef: sites[0]!.providerRef, inputTokens: 2_000, outputTokens: 8_192 }]);
   });
 
   it("the site's writer has its own breaker: a refusal every record would meet stops the step at once, any other on the third in a row, whatever the person's writer does", async () => {
@@ -298,6 +311,20 @@ describe("the preview transport", () => {
       } finally {
         vi.useRealTimers();
       }
+    }
+  });
+
+  it("a call the gate says it charged its most for is the site's, once for each send; one it never sent is nobody's", async () => {
+    for (const [failure, sites] of [[() => new PreviewChargeBookedMax(), true], [() => new PreviewGateUnsent(), false]] as const) {
+      let sent = 0;
+      const money = charges();
+      const caller = createStartTransport({ fetch: createPreviewGuardedFetch({ execute: async () => { sent += 1; throw failure(); } }), targets: TARGETS })
+        .callerFor({ config: CONFIG, busy: createStartBusyBook(), onCallEnd: () => undefined, once: true,
+          seamFor: (kind, target) => money.book.seamFor({ ownerRef: OWNER, funding: null, kind, target, tryRef: null }) });
+      expect((await caller.call(request("START:list:1", GLM, "Z.AI"))).kind).toBe("FAILED");
+      expect(sent).toBeGreaterThan(0);
+      expect([money.entries.length, money.sites.length]).toEqual([0, sites ? sent : 0]);
+      expect(money.sites.every((entry) => entry.providerRef === "language-check:deepinfra:zai-org/GLM-5.3-Flash" && entry.chargeMicros > 0)).toBe(true);
     }
   });
 
