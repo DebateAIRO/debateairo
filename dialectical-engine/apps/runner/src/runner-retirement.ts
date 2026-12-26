@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { WorkItemRepository, type WorkItemFence } from "@debateai/battery";
 import { readReleaseState, type ReleaseLifecycleState } from "@debateai/db";
-import type { ProviderCallRequest, ProviderCallResult, ProviderGateway } from "@debateai/providers";
+import type { AttemptProjection, ProviderCallRequest, ProviderCallResult, ProviderGateway } from "@debateai/providers";
 
 /**
  * Side-by-side spec §4 (D1): how a release retires inside its own process. A retiring release "stops claiming; it lets
@@ -93,13 +93,22 @@ export function createModelCallCounter(): ModelCallCounter {
   });
 }
 
-/** R1: `gateway`, each of its calls counted in `calls` from the ask until it settles (main.ts wraps them all). */
-export function countModelCalls(gateway: ProviderGateway, calls: Pick<ModelCallCounter, "enter">): ProviderGateway {
+/**
+ * R1: `gateway`, each of its calls counted in `calls` from the ask until it settles (main.ts wraps them all).
+ * `beforeSend` (asked-stop.ts) stands before every send of the call, a later try and a resend included: once this process was asked to
+ * end, the send waits there for good and the call leaves the count, for nothing of it is on its way.
+ */
+export function countModelCalls(gateway: ProviderGateway, calls: Pick<ModelCallCounter, "enter">,
+  beforeSend?: (leave: () => void) => Promise<void>): ProviderGateway {
   return Object.freeze({
     async call(request: ProviderCallRequest): Promise<ProviderCallResult> {
       const leave = calls.enter();
       try {
-        return await gateway.call(request);
+        return await gateway.call(beforeSend === undefined ? request : Object.freeze({ ...request,
+          admitAttempt: async (attempt: AttemptProjection): Promise<void> => {
+            await beforeSend(leave);
+            await request.admitAttempt?.(attempt);
+          } }));
       } finally {
         leave();
       }

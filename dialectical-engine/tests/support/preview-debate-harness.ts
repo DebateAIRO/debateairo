@@ -92,7 +92,8 @@ import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "../.
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import type { DebateShapeRunnerSettings } from "../../apps/runner/src/debate-shape-boot.js";
 import type { EngineRunnerSettings } from "../../apps/runner/src/engine-boot.js";
-import type { RunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
+import type { RunnerAskedStop } from "../../apps/runner/src/asked-stop.js";
+import { countModelCalls, type ModelCallCounter, type RunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
 import type { WebStepRunnerSettings } from "../../apps/runner/src/web-step.js";
 import { composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
 import {
@@ -426,6 +427,8 @@ export function previewDebateHarness(input: Readonly<{
       reword?: (request: ProviderCallRequest) => ProviderCallRequest;
       /** Side-by-side spec §4 (B8): the retirement signal, as main.ts passes it; absent, the runner never retires. */
       retirement?: Pick<RunnerRetirementSignal, "claimsStopped" | "callsStopped">;
+      /** The stop someone asks for, and the calls it waits for, around every recording gateway as main.ts has them; absent, neither. */
+      askedStop?: Readonly<{ stop: Pick<RunnerAskedStop, "beforeSend">; calls: ModelCallCounter }>;
       /** The AIs of other companies that head a one-company debate's list of checkers (`otherCompanyCheckersOf`); absent, none. */
       oneCompanyOtherCheckers?: OtherCompanyCheckers;
       /** What notices that a missing company is back (returning-companies.ts), told of each pickup; absent, nobody is looked for. */
@@ -557,8 +560,11 @@ export function previewDebateHarness(input: Readonly<{
     };
     const reworded = (gateway: ProviderGateway): ProviderGateway => options.reword === undefined ? gateway
       : Object.freeze({ call: (request: ProviderCallRequest) => gateway.call(options.reword!(request)) });
+    // As main.ts: around the recording gateway itself.
+    const counted = (gateway: ProviderGateway): ProviderGateway => options.askedStop === undefined ? gateway
+      : countModelCalls(gateway, options.askedStop.calls, options.askedStop.stop.beforeSend);
     const targetGateway = (target: ProviderDiscoveryTarget) => reworded(withPreviewProviderCallPolicy(
-      createPostgresProviderGateway(own, {
+      counted(createPostgresProviderGateway(own, {
         fetchImplementation: gates.guardedFetch, endpoint: target.baseUrl, model: target.model, maker: target.maker,
         ...providerTargetGatewayControls(target), ...previewTargetGatewayControls(PREVIEW, target), inFlight: gatewayInFlight,
         ...(options.money === undefined ? {} : {
@@ -571,7 +577,7 @@ export function previewDebateHarness(input: Readonly<{
           })
         }),
         ...versionSeams(target)
-      }),
+      })),
       PREVIEW, target, {
         sleep: async (milliseconds) => { callSleeps.push(milliseconds); }, busy,
         // Addition D17 (SA5): each call at its own debate's table, by its run id (a call of no debate: the site's).
