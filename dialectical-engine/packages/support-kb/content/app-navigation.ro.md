@@ -1,21 +1,25 @@
 ---
 id: app-navigation
 lang: ro
-title: "Navighează în Dialectical Engine"
+title: "Cum găsiți ce căutați pe site"
 status: shipped
 sources:
-  - apps/ui/components/landing/LandingChrome.tsx:37
-  - apps/ui/components/TopBar.tsx:98
-  - apps/ui/app/page.tsx:136
-  - apps/ui/components/support/Assistant.tsx:106
-  - apps/ui/components/SiteFooter.tsx:49
-verified_against: "e4a6cf202"
+  - apps/ui/components/landing/LandingChrome.tsx:29
+  - apps/ui/components/landing/LandingPricing.tsx:317
+  - apps/ui/components/TopBar.tsx:290
+  - apps/ui/components/TopBar.tsx:306
+  - apps/ui/components/TopBar.tsx:240
+  - apps/ui/app/page.tsx:309
+  - apps/ui/components/support/Assistant.tsx:928
+  - apps/ui/components/support/Assistant.tsx:1032
+  - apps/ui/components/SiteFooter.tsx:179
+verified_against: "b29a0d844a"
 ratified_by: ""
 ratified_on: ""
 ---
 
-Pagina de prezentare oferă legături către „Metodă” și „Tarife”. „Tarife” este o secțiune informativă, nu o pagină de plată. „Puneți o întrebare” și „Dezbatere nouă” deschid creatorul de dezbateri după autentificare; un vizitator neautentificat este trimis mai întâi la autentificare.
+Pagina de prezentare oferă legături către „Metodă” și „Tarife”. „Tarife” deschide pagina cu planurile. O persoană poate alege acolo un plan și continuă cu plata. „Puneți o întrebare” deschide pagina în care se scrie întrebarea. Un vizitator neautentificat își creează mai întâi un cont sau se autentifică.
 
-„Acasă” este biblioteca de dezbateri. „Dezbaterile dvs.” este lista privată a vizitatorului autentificat, iar „Dezbateri publice” este catalogul publicat. Asistența poate explica aceste file și poate oferi navigarea lor fixă, dar nu poate citi lista privată a vizitatorului și nu poate inventa o legătură către o dezbatere. „Cont” și „Setări” deschid setările contului pentru un vizitator autentificat. Controlul temei (☀/☾) schimbă numai aspectul din acest browser.
+„Dezbateri”, în bara de sus, deschide biblioteca. Aceasta are două liste: „Dezbaterile dvs.”, lista persoanei autentificate, și „Dezbateri publice”. Alături, „Întrebările mele” arată întrebările puse de acea persoană. Asistența poate explica aceste file și poate oferi navigarea lor fixă, dar nu poate citi lista privată a vizitatorului și nu poate inventa o legătură către o dezbatere. Butonul rotund din dreapta sus deschide meniul contului. „Setări” se află în acest meniu. Controlul temei (☀/☾) schimbă numai aspectul din acest browser.
 
-„Ajutor” deschide conversația liberă cu Asistența. Butoanele de subiect și întrebările sugerate sunt scurtături opționale care completează sau trimit text obișnuit; ele nu limitează întrebările acceptate. Panoul mic deschis de butonul „Ajutor”, „Modulele cookie pe care le stocăm” (deschide lista „Ce stocăm”) și tema rămân controale locale ale paginii sau browserului și sunt explicate în text, nu executate de la distanță. „Raportați o eroare” completează text obișnuit pentru ghidul public în caseta Asistenței și nu trimite nimic unei persoane. Pentru a ajunge la o persoană, scrieți la support@dezbatere.ro, adresa afișată de „Vorbiți cu o persoană”.
+„Ajutor” deschide conversația liberă cu Asistența. Butoanele de subiect și întrebările sugerate sunt scurtături opționale care completează sau trimit text obișnuit; ele nu limitează întrebările acceptate. Chatul nu le poate apăsa în locul unei persoane. Poate spune doar unde se află: panoul mic al butonului „Ajutor”, „Modulele cookie pe care le stocăm”, care deschide lista „Ce stocăm”, și controlul temei. „Raportați o eroare” completează text obișnuit pentru ghidul public în caseta Asistenței și nu trimite nimic unei persoane. Pentru a semnala echipei noastre o problemă, folosiți „Raportați o problemă”, din meniul contului și din josul paginilor. Se deschide un e-mail către support@dezbatere.ro, pe care îl citește o persoană. Pentru a ajunge la o persoană, scrieți la support@dezbatere.ro, adresa afișată de „Vorbiți cu o persoană”.
