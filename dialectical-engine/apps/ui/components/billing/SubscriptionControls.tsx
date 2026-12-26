@@ -610,7 +610,7 @@ export function SubscriptionControls({
                   client={client}
                   successText={t(catalog, "billing.subscription.upgraded", { plan: planName(catalog, upgradeCharge.planId) })}
                   failureText={t(catalog, "billing.subscription.upgradeFailed")}
-                  onSettled={(state) => { if (state === "SUCCEEDED") void reload(); }}
+                  onSettled={(state) => { if (state === "SUCCEEDED") void planWasChanged(); }}
                   render={(status) => (
                     <p className={status.state === "PENDING" ? "row g8 t2" : "b"} role="status" data-charge-state={status.state}>
                       {status.state === "PENDING" ? <Spinner /> : null}<span>{status.text}</span>

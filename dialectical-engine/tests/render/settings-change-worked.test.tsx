@@ -487,4 +487,54 @@ describe('the paid plan', () => {
       expect(document.activeElement).toBe(moved ? elsewhere : button(billing['billing.subscription.cancel']));
     }
   });
+  it('an upgrade whose payment went through is not told as failed: the buttons wait, and the plan is read again until it comes', async () => {
+    const c = {
+      ...billingClient({}), getBillingCharge: vi.fn().mockResolvedValue({ state: 'SUCCEEDED', kind: 'UPGRADE', reason_code: null }),
+      quoteSubscriptionUpgrade: vi.fn().mockResolvedValue({ quote_ref: 'quote', total: '30.00', recurring_total: '60.50', currency: 'USD', renews_on: '2026-10-29T10:00:00.000Z', undoes_cancel: false }),
+      upgradeSubscription: vi.fn().mockResolvedValue({ state: 'PENDING', charge_ref: '0123456789abcdef0123456789abcdef' })
+    };
+    await show(<SubscriptionControls client={c as any} catalog={billing} now={() => NOW} renewalConsent={{ version: 'consent-renewal-1', sha256: 'a'.repeat(64) }}/>);
+    await press(billing['billing.subscription.changePlan']); await press('Upgrade to Pro');
+    await act(async () => document.querySelector<HTMLInputElement>('#upgrade-agreement')!.click());
+    c.getBillingSubscription.mockRejectedValue(lostConnection());
+    await press('Upgrade and pay $30.00');
+    const waits = () => {
+      expect(said()).toContain("You're on Pro now.");
+      expect(body()).not.toContain(PLAN_FAILED);
+      nothingFailed();
+      expect(on()).toEqual([]);
+      expect(said()).not.toContain(RENEWS);
+      expect(body()).toContain(LOADING);
+    };
+    waits();
+    await later(600_000);
+    waits();
+    c.getBillingSubscription.mockResolvedValue({ subscription: plan({ plan_id: 'PRO', renewal_total: '60.50' }) });
+    await later(60_000);
+    expect(said()).toContain('Plan: Pro');
+    expect(said()).toContain(RENEWS);
+    expect(body()).not.toContain(LOADING);
+    expect(on()).toContain(billing['billing.subscription.changePlan']);
+    const read = c.getBillingSubscription.mock.calls.length, asked = c.getBillingCharge.mock.calls.length;
+    await later(600_000);
+    expect(c.getBillingSubscription.mock.calls.length).toBe(read);
+    expect(c.getBillingCharge.mock.calls.length).toBe(asked);
+    expect(c.upgradeSubscription).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    { name: 'a withdrawal', before: {}, make: async () => { await press(billing['billing.subscription.withdraw']); await press(billing['billing.subscription.withdrawConfirm']); }, sent: 'withdrawSubscription', says: "We've received your withdrawal." },
+    { name: 'a move to a lower plan', before: { plan_id: 'PRO' }, make: async () => { await press(billing['billing.subscription.changePlan']); await press('Move to Plus at renewal'); await press('Yes, move to Plus'); }, sent: 'downgradeSubscription', says: "Done. You'll move to Plus on 29 October 2026." }
+  ] as const)('$name that went through says so, and nothing else, when the plan cannot be read', async ({ before, make, sent, says }) => {
+    const c = {
+      ...billingClient(before), withdrawSubscription: vi.fn().mockResolvedValue({ refund: '18.00', currency: 'USD' }), downgradeSubscription: vi.fn().mockResolvedValue(undefined),
+      getBillingPlans: vi.fn().mockResolvedValue({ currency: 'USD', plans: [{ plan_id: 'PLUS', net_prices: { USD: '20.00', EUR: '20.00', RON: '100.00' }, allowance_vs_plus: '1' }] }),
+      getBillingCardDetails: vi.fn().mockRejectedValue(lostConnection()), readAccountEmail: vi.fn().mockRejectedValue(lostConnection())
+    };
+    await card(c);
+    c.getBillingSubscription.mockRejectedValue(lostConnection());
+    await make();
+    expect(said()).toContain(says);
+    expect(body()).not.toContain(PLAN_FAILED);
+    expect(c[sent]).toHaveBeenCalledTimes(1);
+  });
 });
