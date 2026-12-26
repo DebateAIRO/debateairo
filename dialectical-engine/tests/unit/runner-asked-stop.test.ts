@@ -227,11 +227,11 @@ describe("nothing is sent once the stop was asked for", () => {
     const s = stopped();
     const sent = vi.fn(async () => new Response("busy", { status: 503 }));
     const leave = s.calls.enter();
+    const held = s.stop.holdingFetch({ fetchImplementation: sent }, leave).fetchImplementation;
     const look = async (): Promise<void> => {
-      const send = async (): Promise<Response> => { await s.stop.beforeSend(leave); return sent(); };
-      await send();
+      await held("http://127.0.0.1:9/");
       s.stop.ask();
-      await send();
+      await held("http://127.0.0.1:9/");
     };
     const looking = look();
     await settle();
@@ -296,12 +296,15 @@ describe("the runner's own wiring", () => {
   });
   it("every look at an AI stands behind the stop, and so does every web search", () => {
     const look = main.slice(main.indexOf("function observeClaimTarget("), main.indexOf("const workFence ="));
-    expect(look).toContain("fetchImplementation: async (...request) => { await askedStop.beforeSend(leaveSent); return send(...request); },");
+    expect(look).toContain("...askedStop.holdingFetch({ fetchImplementation: through ?? previewFetch }, leaveSent),");
     expect(look).toContain("return looking.finally(leaveSent);");
     // Around the recording gateway alone, so a call that waits for a slot, a busy AI or its repair is not waited for.
-    expect(main).toContain("const gateway = countModelCalls(recordingGateway, sentCalls, askedStop);");
+    expect(main).toContain("=> countModelCalls(composeProviderGateway(...input), sentCalls, askedStop);");
+    expect(main.match(/composeProviderGateway/g)).toHaveLength(3);
     expect(main).toContain("signal: retirementSignal, calls: sentCalls, executions,");
-    expect(main.match(/runnerWebSearchSettings\(\{/g)).toHaveLength(2);
-    expect(main.match(/withCountedSearches\(runnerWebSearchSettings\(\{/g)).toHaveLength(2);
+    // One composer in this file, and it is the counted one: the shipped one is only named in it and in its import.
+    expect(main).toContain("=> withCountedSearches(composeWebSearchSettings(...input), askedStop);");
+    expect(main.match(/composeWebSearchSettings/g)).toHaveLength(3);
+    expect(main.match(/= runnerWebSearchSettings\(\{|: runnerWebSearchSettings\(\{/g)).toHaveLength(2);
   });
 });

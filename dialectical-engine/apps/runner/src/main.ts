@@ -61,7 +61,7 @@ import {
   resolveStoryPackDir,
   type StoryPack
 } from "@debateai/story";
-import { buildProviderPriceMap, createPostgresProviderGateway, declareHatchetWalkingSkeletonTask, logBodyCostFallback, logServeDisclosure, WalkingSkeletonRunner } from "./index.js";
+import { buildProviderPriceMap, createPostgresProviderGateway as composeProviderGateway, declareHatchetWalkingSkeletonTask, logBodyCostFallback, logServeDisclosure, WalkingSkeletonRunner } from "./index.js";
 import { createCallScheduler, type CallSubject } from "./call-scheduler.js";
 import { applyPreviewGateCapacities, previewCallSubjects, previewGateNames, previewGateRemainingReaders, previewGateStateReader, structureRepairThroughLane, targetCallSubjects } from "./call-lane-gateway.js";
 import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "./structure-repair-choice.js";
@@ -69,7 +69,7 @@ import { createPickupChecks } from "./pickup-checks.js";
 import { createBackInLine } from "./back-in-line.js";
 import { createLateWorkRoom } from "./late-work-room.js";
 import { createRunInFlight } from "./run-in-flight.js";
-import { createRunFinalWriterTerms, createRunnerSettingsCache, createRunSettingsVersions, finalWriterTermsResolver, loadRunnerVersionSettings, preloadRunnerSettings, readRunnerSiteContext, readRunSettingsVersionNow, createSwitchedOnSettingsReader, runCostEnvelopeGuardOf, runnerSettingsLine, runnerWebSearchSettings, runnerSettingsOfVersion, runPreviewThinkingLevelsOf, runVersionMapper, staleReadyDayAdmission } from "./run-settings.js";
+import { createRunFinalWriterTerms, createRunnerSettingsCache, createRunSettingsVersions, finalWriterTermsResolver, loadRunnerVersionSettings, preloadRunnerSettings, readRunnerSiteContext, readRunSettingsVersionNow, createSwitchedOnSettingsReader, runCostEnvelopeGuardOf, runnerSettingsLine, runnerWebSearchSettings as composeWebSearchSettings, runnerSettingsOfVersion, runPreviewThinkingLevelsOf, runVersionMapper, staleReadyDayAdmission } from "./run-settings.js";
 import {
   assertRunnerPrimaryProviderConfiguration,
   createRunnerProviderTopology
@@ -220,13 +220,17 @@ let readyAnnounced = false;
  */
 const askedStop = createRunnerAskedStop({
   signal: retirementSignal, calls: sentCalls, executions,
-  log: (line) => console.warn(JSON.stringify(line)),
+  log: (line) => { console.warn(JSON.stringify(line)); },
   end: () => {
     if (!readyAnnounced) process.exit(0);
     setTimeout(() => process.exit(0), 1_000).unref();
   }
 });
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => { askedStop.ask(); });
+/** Every recording gateway of this process, counted and held by the stop. Around the gateway itself: every wait above it is a call that is not on its way. */
+const createPostgresProviderGateway = (...input: Parameters<typeof composeProviderGateway>) => countModelCalls(composeProviderGateway(...input), sentCalls, askedStop);
+/** Every web search of this process, counted and held by the stop, whoever asks for one. */
+const runnerWebSearchSettings = (...input: Parameters<typeof composeWebSearchSettings>) => withCountedSearches(composeWebSearchSettings(...input), askedStop);
 /**
  * Side-by-side spec §13 (S14) — THE SITE READS, read once by `readRunnerSiteContext` (run-settings.ts), the one
  * function this boot, the preview practice and `check-version`'s runner half share: the declared provider targets with
@@ -339,7 +343,7 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
   }
   // R22 decision 28: Anthropic's free token count, near the 100K line. A count that fails is logged and the byte guard stands.
   const tokenCount = targetTokenCounter(target, previewFetch, storyLog);
-  const recordingGateway = createPostgresProviderGateway(pool, {
+  const gateway = createPostgresProviderGateway(pool, {
     fetchImplementation: previewFetch,
     endpoint: target.baseUrl,
     model: target.model,
@@ -380,8 +384,6 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
       buildPublicReportCostEnvelopeSeam: (runId: string) => runCostEnvelopeGuard(runId).publicReportSeam({ runId, price, requireReportedUsage: true })
     })
   });
-  // Around the recording gateway itself: every wait above it is a call that is not on its way.
-  const gateway = countModelCalls(recordingGateway, sentCalls, askedStop);
   // Spec §3.4: the policy marks the gate unhealthy on its FIRST unsent refusal, before the minute's resend wait.
   // Addition D16-D18 (SA5): each call runs at its OWN debate's thinking table, read per call by its run id through the
   // run → version map (`runPreviewThinkingLevelsOf`; a call of no debate: the site version's), so a debate keeps its
@@ -551,14 +553,13 @@ function observeClaimTarget(target: (typeof providerTargets)[number], through?: 
   // R1: a probe is a model call through the gate too (its 60-second resend included): counted until it settles.
   const leave = modelCalls.enter();
   const leaveSent = sentCalls.enter();
-  const send = through ?? previewFetch;
   const looking = observeClaimTimeTarget({
     preview: previewGate !== undefined && through === undefined,
     target,
     timeoutMs: previewGate === undefined ? environment.PROVIDER_PROBE_TIMEOUT_MS : PREVIEW_GLM_DEADLINE_MS,
     ...(previewGate === undefined ? {} : previewProbeControls(target)),
     // Neither the probe nor its resend leaves once this process was asked to end: one cut on its way counts against the company's gate.
-    fetchImplementation: async (...request) => { await askedStop.beforeSend(leaveSent); return send(...request); },
+    ...askedStop.holdingFetch({ fetchImplementation: through ?? previewFetch }, leaveSent),
     clock: () => new Date()
   }).finally(leave);
   return looking.finally(leaveSent);
@@ -703,8 +704,8 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
   // Perplexity plan W3-1: the web step after the map's answer check, where this server has a search gate (else every
   // path is SWITCHED_OFF, no call). Searches are charged to their run's own version's guard, hosted only, and pause at
   // the month wall as the AI calls do (W4-2, the same month pause).
-  webSearch: withCountedSearches(runnerWebSearchSettings({ pool, previewGate, fetch: previewFetch,
-    guardOf: runnerSite.money === null ? null : runCostEnvelopeGuard, pause: monthPause }), askedStop),
+  webSearch: runnerWebSearchSettings({ pool, previewGate, fetch: previewFetch,
+    guardOf: runnerSite.money === null ? null : runCostEnvelopeGuard, pause: monthPause }),
   callSubjects: previewGate === undefined ? targetCallSubjects(providerTargets) : previewCallSubjects(previewGate),
   // Preview only: a one-company debate's checks by its own AIs never close the gate it stands on (own-company-checks.ts).
   ...(previewGate === undefined || gateBook === null ? {} : {
@@ -852,7 +853,7 @@ const lateStorySweep = retireRequestStanding ? null : startLateStorySweep({
 const passageSweep = retireRequestStanding ? null : startPassageSweep(pool, { paused: () => retirementSignal.claimsStopped() });
 // W4-4: "Add to researched": the pages people added are read every few seconds, and after a stop; its calls are charged on the climb's
 // never-walled seam, its one search (a page whose text has gone) on the search's. No month pause here: this is not a debate.
-const webResearchedSearch = withCountedSearches(runnerWebSearchSettings({ pool, previewGate, fetch: previewFetch, guardOf: runnerSite.money === null ? null : runCostEnvelopeGuard }), askedStop);
+const webResearchedSearch = runnerWebSearchSettings({ pool, previewGate, fetch: previewFetch, guardOf: runnerSite.money === null ? null : runCostEnvelopeGuard });
 const webResearched = composeWebResearched({ pool, targets: providerTargets,
   members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
   search: webResearchedSearch.search, searchSeamOf: webResearchedSearch.searchSeamOf, settingsVersionOf: pieceSettingsVersionOf });

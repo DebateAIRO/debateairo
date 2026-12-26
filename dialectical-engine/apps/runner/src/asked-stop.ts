@@ -42,6 +42,8 @@ export type RunnerAskedStop = Readonly<{
   asked(): boolean;
   /** Before anything is sent: goes on, or, once the stop was asked for, waits until the process ends (`leave` is called first). */
   beforeSend(leave?: () => void): Promise<void>;
+  /** The fetch of a look at an AI, held as `beforeSend` holds a send: one cut on its way would count against the company's gate. */
+  holdingFetch(input: Readonly<{ fetchImplementation: typeof fetch }>, leave: () => void): Readonly<{ fetchImplementation: typeof fetch }>;
   /** `port`, each search counted among the calls on their way until it ended, and none sent once the stop was asked for. */
   countedSearches(port: PerplexitySearchPort): PerplexitySearchPort;
   /** `running` while no stop was asked for; once one was, it settles only when this process may end, however `running` ended. */
@@ -124,6 +126,12 @@ export function createRunnerAskedStop(input: Readonly<{
     },
     asked: () => askedAt !== null,
     beforeSend,
+    holdingFetch: ({ fetchImplementation }, leave) => Object.freeze({
+      fetchImplementation: async (...request: Parameters<typeof fetch>) => {
+        await beforeSend(leave);
+        return fetchImplementation(...request);
+      }
+    }),
     countedSearches: (port: PerplexitySearchPort): PerplexitySearchPort => Object.freeze({
       async search(request, signal) {
         await beforeSend();
