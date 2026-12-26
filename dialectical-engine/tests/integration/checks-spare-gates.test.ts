@@ -251,8 +251,14 @@ it("nobody is left for the points of one AI, the others away or sitting out: the
     expect(by.points.filter((point) => point.checker === null).map((point) => point.writer)).toEqual(Array(by.unchecked).fill(DEEPSEEK_REF));
     // The run's id picks who writes the answers and the story too. Written by that one AI, they have nobody left to check them: then no path has an
     // answer, what the debate has is served in parts, never as a checked answer, and a story nobody checked is not shown.
-    if (!by.answersChecked) expect([by.answerWriters, by.paths]).toEqual([[DEEPSEEK_REF], ["FAILED", "FAILED", "FAILED"]]);
-    if (!by.storyChecked) expect(by.storyWriters).toEqual([DEEPSEEK_REF]);
+    if (!by.answersChecked) {
+      expect(met, "answers went unchecked while the third AI could still check them").toBe(true);
+      expect([by.answerWriters, by.paths]).toEqual([[DEEPSEEK_REF], ["FAILED", "FAILED", "FAILED"]]);
+    }
+    if (!by.storyChecked) {
+      expect(met, "the story went unchecked while the third AI could still check it").toBe(true);
+      expect(by.storyWriters).toEqual([DEEPSEEK_REF]);
+    }
     expect([by.points.length > healthy.points.length / 2, by.served, by.story])
       .toEqual([true, [by.answersChecked ? "SERVED" : "COMPONENTS_ONLY"], [by.storyChecked ? "READY" : "FAILED"]]);
   }
