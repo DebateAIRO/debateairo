@@ -443,6 +443,11 @@ export interface ModelSpendStore {
    */
   recordSpendBasis?(spendId: string, listMicros: number, basis: ChargeBasis): Promise<boolean>;
   /**
+   * Hands one charge already written to the site (0165's call waiver): the person's month, a funded grant's, the team's and the run's own ceiling
+   * leave it out, the site's day still counts it. Safe to ask twice. Optional: without it the charge stays the person's.
+   */
+  waiveCall?(runId: string, attemptId: string): Promise<void>;
+  /**
    * Everything this ONE run's DEBATE has been charged, across every vendor it
    * touched. STORY charges (and NV-50's STORY_UNANSWERED) are excluded: the story
    * has its own envelope.
@@ -524,6 +529,8 @@ export interface ProviderCostSeam {
     projection: Readonly<{ requestBytes: number; completionTokenCeiling: number }>;
     /** Model scorecard §2.3: the gateway attempt this charge pays for. */
     attemptId?: string;
+    /** The reply was refused by our own fault: once charged, the attempt is handed to the site (`ModelSpendStore.waiveCall`). */
+    sitePays?: true;
   }>): Promise<void>;
   /** I4: the hosted requirement, asked only of a successful completion. */
   assertUsageReported(observed: Readonly<{ providerRef: string; usage: unknown }>): Promise<void>;
@@ -1094,6 +1101,17 @@ export class CostEnvelopeGuard {
     }
   }
 
+  /** Asked before the call's next attempt is admitted, which is so measured without this charge. One that fails alarms the team, and never stops the call. */
+  async #handToSite(entry: ModelSpendEntry): Promise<void> {
+    if (this.#store.waiveCall === undefined || entry.runId === null || typeof entry.attemptId !== "string") return;
+    try {
+      await this.#store.waiveCall(entry.runId, entry.attemptId);
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      teamAlarm("CALL_WAIVER_NOT_WRITTEN", { code: typeof code === "string" && /^[0-9A-Z_]{1,64}$/u.test(code) ? code : "UNTYPED", runId: entry.runId, attempts: 1 });
+    }
+  }
+
   providerSeam(input: RunProviderSeamInput): ProviderCostSeam {
     if (!isCostEnvelopePhase(input?.phase)) throw new TypeError("MODEL_SPEND_PHASE_INVALID");
     const application = input.sharedWall ?? "APPLY";
@@ -1321,6 +1339,7 @@ export class CostEnvelopeGuard {
           // An INTERNAL admission's charge is written under its call id (billing.settle_internal_provider_call), the
           // spend id this entry carries, so both ways a charge is written find their row.
           await this.#recordSpendBasis(entry, settled);
+          if (observed.sitePays === true) await this.#handToSite(entry);
         } finally {
           // After the charge is written (or could not be): from here the run's
           // spent total carries it, so it stops counting in flight.
@@ -1859,6 +1878,10 @@ export class PostgresModelSpendStore implements ModelSpendStore {
     const result = await this.pool.query<{ written: unknown }>("SELECT ledger.record_spend_basis($1::uuid,$2::bigint,$3::text) AS written",
       [spendId, listMicros, basis]);
     return result.rows[0]?.written === true;
+  }
+
+  async waiveCall(runId: string, attemptId: string): Promise<void> {
+    await this.pool.query("SELECT ledger.record_call_waiver($1::uuid, $2::uuid[])", [runId, [attemptId]]);
   }
 
   /**

@@ -20,14 +20,17 @@ import { companyHeadKey } from "../../apps/ui/lib/v4/oneCompany.js";
  * the plain line, where the fonts cannot print the language), and the earlier reports listed on this page only, by date, each opening here.
  * A person's own view on a path is named in the third person, as the PDF prints it. The page's server read: as the debate's own public page.
  */
-const mocks = vi.hoisted(() => ({ readPublicDebate: vi.fn(), session: null as string | null }));
+const mocks = vi.hoisted(() => ({ readPublicDebate: vi.fn(), session: null as string | null, /** The read goes through the page's own fetch. */ answered: false }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => name === "__Host-debateai-session" && mocks.session !== null ? { value: mocks.session } : undefined }),
   headers: async () => new Headers({ "user-agent": "vitest-render-browser", host: "dezbatere.example" })
 }));
 vi.mock("@/lib/serverApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/serverApi.js")>()),
-  createServerContractClient: () => ({ readPublicDebate: mocks.readPublicDebate })
+  createServerContractClient: (fetchIt: typeof fetch) => ({ readPublicDebate: async (id: string) => {
+    if (mocks.answered) await fetchIt("http://api.test/");
+    return mocks.readPublicDebate(id) as unknown;
+  } })
 }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -58,6 +61,7 @@ let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 beforeEach(() => {
   mocks.session = null;
+  mocks.answered = false;
   mocks.readPublicDebate.mockReset();
 });
 afterEach(async () => {
@@ -452,12 +456,33 @@ describe("the report page's server read (/public/debate/{ref}/report)", () => {
     expect(html).toContain('data-public-report-page="EARLIER"');
   });
 
+  it("the open page follows the debate from what the server's own read stood for", async () => {
+    mocks.answered = true;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { headers: { "x-debateai-live": "p1.c1" } })));
+    mocks.readPublicDebate.mockResolvedValue(twoReports());
+    const page = await serverPage(PUBLIC_REF) as ReactElement<{ children: readonly ReactElement<{ liveToken?: string | null }>[] }>;
+    expect(page.props.children[0]!.props.liveToken).toBe("p1.c1");
+  });
+
   it("a debate hidden while it is reviewed says so, and shows nothing of it; one that does not exist is not found", async () => {
     const html = renderToStaticMarkup(await serverPage(PUBLIC_REF, undefined, ({ ContractHttpError }) => new ContractHttpError("NOT_FOUND", 410, "x", "DEBATE_UNDER_REVIEW")));
     expect(html).toContain('data-public-note="under-review"');
     expect(html).not.toContain(seeded().question);
     await expect(serverPage(PUBLIC_REF, undefined, ({ ContractHttpError }) => new ContractHttpError("NOT_FOUND", 404, "x", "DEBATE_NOT_FOUND")))
       .rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it.each([["signed in", "s".repeat(43), true], ["signed out", null, false]] as const)("the open page and every note in its place know whether the reader is %s", async (_name, session, signedIn) => {
+    mocks.session = session;
+    mocks.readPublicDebate.mockResolvedValue(twoReports());
+    type Told = Readonly<{ signedIn?: boolean; notPublicLine?: string }>;
+    const read = await serverPage(PUBLIC_REF) as ReactElement<{ children: readonly ReactElement<Told>[] }>;
+    expect(read.props.children[0]!.props.signedIn).toBe(signedIn);
+    for (const [status, code] of [[410, "DEBATE_UNDER_REVIEW"], [409, "MADE_BY_NEWER_RELEASE"], [503, "UNAVAILABLE"]] as const) {
+      const note = await serverPage(PUBLIC_REF, undefined, ({ ContractHttpError }) => new ContractHttpError("NOT_FOUND", status, "x", code)) as ReactElement<Told>;
+      expect(note.props.signedIn, code).toBe(signedIn);
+      expect(note.props.notPublicLine).toBe(code === "DEBATE_UNDER_REVIEW" ? "This debate is no longer public, so its report can't be read here." : undefined);
+    }
   });
 
   it("search engines: the newest report at its plain address, with its canonical link; an earlier, unknown or missing report is kept out", async () => {

@@ -1381,6 +1381,7 @@
   "v4.publicReport.earlier": "التقارير السابقة",
   "v4.publicReport.earlierNote": "هذا تقرير سابق.",
   "v4.publicReport.readNewest": "اقرأ أحدث تقرير",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "لم نعثر على ذلك التقرير. هذا هو الأحدث.",
   "v4.publicReport.asTheirs": "وزنت نماذج الذكاء الاصطناعي هذا الرأي على أنه رأي الشخص نفسه. ولم تأخذه على أنه نتيجة ثابتة.",
   "v4.publicReport.updatedByDig": "حدّثه تعمّق",

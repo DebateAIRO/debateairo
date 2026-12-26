@@ -16,7 +16,7 @@ import {
   MAIN_ANSWER_UPDATE_CARRIER, PATH_REWRITE_CARRIER, PUBLIC_MATERIAL_CARRIER, PUBLIC_REPORT_CARRIER, RUN_PURPOSE_LINES_CARRIER, PostgresTreeUpdateRunnerRepository, encryptAttestedContentForRun, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, readPublicCards,
   PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresPublicTreeRunnerRepository, PostgresPublicationRepository, PostgresStartPathsStore, PostgresTreeUpdateRepository, configureContentEncryption, contentCipherFor, createPool,
   decryptContentForRun, migrate, type PublicPageMark, PostgresModerationStatementRepository, PostgresPublicFlagMailRepository, withRunContentLease, type Pool, type PublicFlagLimits,
-  PUBLIC_REPORT_CARRIER_MARK, PostgresPublicationCheckRecordRepository, RunRepository, withOwnerAskAdmissionLease,
+  PostgresInvestigationReportRepository, PostgresPublicDebateUpvoteRepository, PUBLIC_REPORT_CARRIER_MARK, PostgresPublicationCheckRecordRepository, RunRepository, withOwnerAskAdmissionLease,
   PostgresCheckDeletedPublicPageRepository, PostgresSynthesisCheckErasureRepository, SynthesisCheckErasureCoordinator, outsideRequestScope, PostgresDigCheckRunnerRepository, DIG_CHECK_VERDICT_CARRIER, digCheckSealIdOf
 } from "@debateai/db";
 import { PostgresOwnPageReader, ServeRepository, SynthesisCheckRepository, makerKeysOf, readRowsOfRuns, readRunCallRows, runCallCountsByKind, runCallsOf, runTotalsOf, synthesisCheckWindowMs } from "@debateai/serve";
@@ -45,7 +45,8 @@ import { readRunReceiptOneCompany } from "../../apps/api/src/web-researched.js";
 import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, publicPageSweepMemory, textPiecesOf, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicMaterialOf, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
 import { RepositoryAnswerStoryApplication } from "../../apps/api/src/stories.js";
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
-import { newStartStepKey, signDigBriefWords, signStartCombine, startMembersHash, startPickTextsHash, startPublicDigContextOf } from "../../apps/api/src/start-step/signing.js";
+import { newStartStepKey, signDigBriefWords, signStartCombine, startMembersHash, startPickTextsHash, startPublicDigContextOf, type BriefRunWriting } from "../../apps/api/src/start-step/signing.js";
+import { accountMemoryStoreFrom } from "../../apps/api/src/account-memory.js";
 import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
 import { debateShapePolicyStartValues, debateShapeStartStepStartValues } from "@debateai/register";
 import { digBriefLinesOf, digBriefSlotLinesOf, pageSuggestionsByIdOf, publicDigStartDecision } from "../../apps/api/src/question-check/typed-texts.js";
@@ -78,6 +79,7 @@ import { wirePacket } from "../support/framed-packet.js";
 import { stubChatBody } from "../support/preview-gate-stubs.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { refreshPublicListing } from "../support/public-listing.js";
+import { readableIn } from "../support/startReferences.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { watchLiveMarks } from "../support/live-mark-watch.js";
 
@@ -7957,6 +7959,92 @@ describe("an open question sent as a pick, through the asks route", () => {
     expect(typed.splice(0)).toContain("path:0");
     await close();
   });
+});
+
+describe("the run behind a public page, over every read a stranger can make", () => {
+  const WORDS = { goal_question: "Do the storms decide it?", candidates: ["They do", "They do not"], done_when: "When it is clear.", already_found: [], questions: [], needs_facts: false,
+    note_for_debaters: "Weigh both candidates.", note_per_candidate: "Argue your path's candidate." } satisfies DigBrief;
+  /** The site for one signed-in person, their own reads on the request login as the product makes them, and their brief as `briefRunWriting` says. */
+  async function strangersSite(who: StoryEncryptedOwner, briefRunWriting: BriefRunWriting) {
+    const token = await ownersSession(who);
+    const pools = logins!.apiPools();
+    const real = new PostgresAskApplication(pools.runtime, {} as never, { releaseKey: testReleaseKey(1), registerVersion: 1 } as never, undefined, pools.runtime,
+      { server: pools.serverAskAdmission, legacy: pools.legacyAskAdmission });
+    const asThem = <T>(read: () => Promise<T>): Promise<T> => outsideRequestScope(() => inAccountRequest(token, read));
+    const reads = new Proxy(real, { get: (target, name) => {
+      const value = Reflect.get(target, name, target) as unknown;
+      if (name === "submit") return async () => ({ run_ref: await outsideRequestScope(() => createEncryptedStoryRun(database.pool, who, "What would change the answer?")), status: "QUEUED" });
+      return typeof value !== "function" ? value : (...sent: unknown[]) => asThem(() => (value as (...values: unknown[]) => Promise<unknown>).apply(target, sent));
+    } });
+    const base = testHttpIdentity(randomUUID());
+    const identity = { ...base, authenticated: { ...base.authenticated, userId: who.userId, ownerRef: who.ownerRef,
+      session: { ...base.authenticated.session, session_id: who.sessionId, asker_id: `owner:${who.ownerRef}` } } };
+    const investigations = new PostgresInvestigationRepository(api);
+    const memory = accountMemoryStoreFrom((text, values) => api.query(text, values));
+    const http = buildApi({ application: reads as unknown as ApiOptions["application"], sessions: { ...testSessionApplication([identity]), readSensitiveDataConsent: async () => "given" as const },
+      allowedOrigin: TEST_APP_ORIGIN, publications: application() as never, startStepKey: newStartStepKey(), briefRunWriting, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
+      digBrief: { read: async () => ({ source: "AI" as const, brief: WORDS }) }, stories: new RepositoryAnswerStoryApplication(new StoryRepository(api)), accountMemory: memory, investigations,
+      investigationReports: { reports: new PostgresInvestigationReportRepository(api), investigations, owns: async (ownerRef: string, runId: string) => (await memory.readLastVisit(ownerRef, runId)) !== null,
+        openRootContent: async () => null } as never, digPicks: new PostgresDigPicksRepository(api), digCheck: { pool: api },
+      publicVotes: { repository: new PostgresPublicDebateUpvoteRepository(api) } as never,
+      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), ownPage: new PostgresOwnPageReader(api),
+        readPublicDebate: (ref) => application().readPublicDebate(ref), readPublicPageForDig: (ref) => application().readPublicPageForDig(ref) } });
+    const send = (method: "GET" | "POST" | "PUT", url: string, payload?: object) => http.inject({ method, url, headers: testSessionHeaders(identity, method !== "GET"), ...(payload === undefined ? {} : { payload }) });
+    return { send, close: () => http.close() };
+  }
+
+  it("no answer tells it, save a brief's references while they are written in the clear", async () => {
+    const [ana, dan, eve] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const world = vendors();
+    // The page holds a stranger's dig, a main answer written after it, and a stranger's report: every kind of thing a page can show.
+    const dansDig = await dig(dan, debate, world);
+    await settleAll(world);
+    const evesDig = await dig(eve, debate, world);
+    await settleAll(world);
+    const pressed = await strangersSite(dan, "KEYED");
+    expect((await pressed.send("POST", `/v1/public/debates/${debate.ref}/report`, {})).statusCode).toBe(202);
+    await pressed.close();
+    await settleAll(world);
+    const shown = await page(debate.ref);
+    expect([shown.contributions?.length, shown.reports?.length]).toEqual([2, 1]);
+    await refreshPublicListing(database.pool);
+
+    const told = async (writing: BriefRunWriting): Promise<Readonly<Record<string, number>>> => {
+      const site = await strangersSite(eve, writing);
+      const found: Record<string, number> = {};
+      const look = async (method: "GET" | "POST" | "PUT", url: string, payload?: object): Promise<void> => {
+        const answered = await site.send(method, url, payload);
+        const name = `${method} ${url.replaceAll(debate.ref, "<page>").replaceAll(evesDig, "<her dig>").replace(/\?.*$/u, "")}`;
+        const readable = readableIn(`${answered.body}\n${JSON.stringify(answered.headers)}`);
+        // Her own list and her dig's own answer are really read.
+        if (url.startsWith("/v1/answers") || url.endsWith("/answer")) expect(readable).toContain(evesDig);
+        // The page's own run, and the run of another reader's dig on it.
+        const names = [debate.root, dansDig].some((run) => [run, run.replaceAll("-", "")].some((form) => readable.includes(form)));
+        found[`${name}${names ? " TELLS IT" : ""}`] = answered.statusCode;
+      };
+      await look("GET", "/v1/public/debates?limit=100&offset=0");
+      await look("GET", `/v1/public/debates/${debate.ref}`);
+      await look("GET", `/v1/account/own-public-debates/${debate.ref}`);
+      await look("PUT", `/v1/public/debates/${debate.ref}/vote`, {});
+      await look("GET", `/v1/account/public-debate-votes?refs=${debate.ref}`);
+      await look("POST", "/v1/asks/dig-brief", { public_ref: debate.ref, place: "w", reads_words_ref: true });
+      // What Start answers when it refuses, and when it starts.
+      await look("POST", "/v1/asks", askWith({ public_parent: { public_ref: debate.ref, places: ["path:nowhere"], mode: "quick" } }));
+      await look("GET", "/v1/answers?limit=50&offset=0&dig_links=1");
+      for (const read of ["", "/answer", "/dig-links", "/dig-check", "/investigation", "/last-visit", "/calls", "/visibility", "/public-changes"]) await look("GET", `/v1/runs/${evesDig}${read}`);
+      await site.close();
+      return found;
+    };
+    const nobody = await told("KEYED");
+    expect(nobody).toEqual({
+      ...Object.fromEntries(["GET /v1/public/debates", "GET /v1/public/debates/<page>", "GET /v1/account/own-public-debates/<page>", "PUT /v1/public/debates/<page>/vote",
+        "GET /v1/account/public-debate-votes", "POST /v1/asks/dig-brief", "GET /v1/answers",
+        ...["", "/answer", "/dig-links", "/investigation", "/last-visit", "/calls", "/visibility"].map((read) => `GET /v1/runs/<her dig>${read}`)].map((read) => [read, 200])),
+      "POST /v1/asks": 400, "GET /v1/runs/<her dig>/dig-check": 404, "GET /v1/runs/<her dig>/public-changes": 404 });
+    const { "POST /v1/asks/dig-brief": _keyed, ...others } = nobody;
+    expect(await told("IN_CLEAR")).toEqual({ ...others, "POST /v1/asks/dig-brief TELLS IT": 200 });
+  }, 600_000);
 });
 
 // Last in the file: it counts what every test above looked at, and imports nothing.

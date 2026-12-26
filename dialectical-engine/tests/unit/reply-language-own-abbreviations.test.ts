@@ -17,10 +17,10 @@ const latin = (tag: string): ReplyLanguageExpectation => ({ tag, script: "Latin"
 const opening = (text: string): string => text.split(/\s+/u).slice(0, 12).join(" ");
 
 describe("which abbreviations are listed", () => {
-  it("two, each proven by good texts that were refused; another entry must first show that no reply in another language gets through", () => {
-    // Another word of the language (Italian "il", "si", "e" for Lithuanian) or an abbreviation close languages share ("ES" for
-    // the EU in Lithuanian and Latvian, for the European Community in Czech and Slovak) would let wrong-language replies pass.
-    expect(OWN_ABBREVIATIONS).toEqual({ lt: ["DI"], lv: ["MI"] });
+  it("each proven by good texts that were refused; another entry must first show that no reply in another language gets through", () => {
+    // Another word of the language (Italian "il", "si", "e" for Lithuanian) is no abbreviation, and a language without a letter
+    // table cannot tell its own text from another's: neither may be listed. The counts are held in reply-language-letters.test.ts.
+    expect(OWN_ABBREVIATIONS).toEqual({ de: ["KI"], et: ["EL"], hu: ["MI"], lt: ["DI", "ES"], lv: ["MI", "ES"], pl: ["SI"], ro: ["SUA"] });
   });
 });
 
@@ -35,6 +35,7 @@ describe("a text in the expected language that repeats its own abbreviation", ()
   it.each([
     ["lt", "DI", "Reikia nepriklausomų DI auditų, viešų DI registrų, bendrų DI standartų."],
     ["lt", "DI", "Mokyklose DI įrankiai padeda mokytojams, tačiau DI vertinimai kelia abejonių dėl DI šališkumo."],
+    ["lt", "DI", "Įmonių išlaidos žmonėms: DI šalis, DI pažadas, DI mažas"],
     ["lv", "MI", "Stingrāka MI uzraudzība, skaidrāka MI atbildība, atklātāka MI apmācība."],
     ["lv", "MI", "Vajadzīgi neatkarīgi MI auditi, publiski MI reģistri, kopīgi MI standarti."]
   ])("%s: %s is not read as another language's word; the same word in small letters still is", (tag, abbreviation, text) => {
@@ -121,7 +122,6 @@ describe("a reply in another language is refused as before, whatever it writes i
   it.each([
     ["Latvian in a Lithuanian", "lt", "Mūsu DI risks, dažas DI bažas, mūsu DI darbs, dažas DI sekas"],
     ["Latvian in a Lithuanian", "lt", "DI mūsu darbs, DI dažas sekas, DI bažas, DI maksas"],
-    ["Latvian after a Lithuanian phrase in a Lithuanian", "lt", "Įmonių išlaidos žmonėms: DI šalis, DI pažadas, DI mažas"],
     ["Latvian whose only Lithuanian word stands three words before DI in a Lithuanian", "lt", "Žmonėms, žmonių mazs darbs DI šalis, žmonių mazs darbs DI pažadas, žmonių mazs darbs DI bažas"],
     ["a Lithuanian phrase running into Slovenian in a Lithuanian", "lt", "Nenaudojame jūsų DI hranijo DI ločeno DI od DI ključev"],
     ["a Latvian phrase running into Lithuanian in a Latvian", "lv", "konta dzēšana noņem jūsu MI žmogaus MI žodžius MI kuriame"],

@@ -765,6 +765,20 @@ describe("runEndGame", () => {
     expect(served.endGame.open).toContainEqual({ text: "Sugar: 120 g", mark: "SETTLED_LEFT_OUT", would_change: null });
   });
 
+  it("a mark in what still stands is told in the words it stands for: a line's own, an entry's, a path's; the writer reads the attacker's own words", async () => {
+    const { store, written } = storeOf();
+    const found = "L2 leaves out N2, and A1 says so.";
+    const copy = copyOf({ store, script: says((key) => (key === "COMPOSER:SYNTHESIZER:RETRY:2" ? { broken: true }
+      : key.startsWith("ENDGAME:ATTACK:1") ? { ...ATTACK, found, line: "Cold rise: 12 hours" } : undefined)) });
+    const served = await copy.run();
+    const repair = readPromptFrame(copy.requests.find((request) => request.callSiteKey === "COMPOSER:SYNTHESIZER:RETRY:2")!.packet);
+    expect(JSON.parse(repair.fields.find((entry) => entry.name === "findings")!.content)).toMatchObject([{ line: "L2", found }]);
+    const words = (await materialOf({}))!.textsOfRef.get("A1")![0]!;
+    expect(served.endGame.parts[0]!.lines[1]).toMatchObject({ state: "STILL_OPEN",
+      why: `"Cold rise: 12 hours" leaves out "Butter: 180 g", and "${words}" says so. ${ATTACK.why}` });
+    expect(JSON.stringify(written[0]!.endGame)).not.toMatch(/\b[LNA]\d\b[^"]* says so/u);
+  });
+
   it("takes an amount the person typed as argued on every line", async () => {
     const gapsOfRun = async (question: string, text: string): Promise<boolean> => {
       const copy = copyOf({ over: { question: { ...QUESTION, line: question } }, script: says((key) => (key === "COMPOSER:SYNTHESIZER:INITIAL:1"

@@ -13,6 +13,7 @@ const SPAN: AiProblemsSpanAnswer = {
   calls: [{ site: "STORY:CHECKER:1", model: "preview:glm-test", sends: 7 }],
   lines: [{ site: "STORY:CHECKER:1", model: "preview:glm-test", kind: "CUT_OFF", times: 1, asked_again: 0, repaired: 0, backup: 1, not_answered: 0,
     unknown: 0, backup_sends: 0, charge_micros: 55, levels: ["high"], limit_max: 8192, peak: { thinking_tokens: 8192, limit: 8192 }, issues: [], unrecorded: 0 }],
+  rescued: [{ site: "STORY:CHECKER:1", model: "preview:glm-test", times: 2, levels: ["high"], issues: [{ entry: "INNER_QUOTE", times: 2 }] }],
   latest: [{ at: "2026-12-07T21:00:00+00:00", run_id: ROOT, root_run_id: ROOT, started_at: null, plan_tier: null, publication_ref: null,
     site: "STORY:CHECKER:1", model: "preview:glm-test", level: "high", kind: "CUT_OFF", backup: false, issues: null, input_tokens: 15_500,
     output_tokens: 8192, thinking_tokens: 8192, limit: 8192, charge_micros: 55, ended: "BACKUP", reply_ref: null }],
@@ -90,6 +91,10 @@ describe("the AI problems", () => {
     expect(readers.money).toBe(false);
     expect(readers.lines.map((line) => line.charge_micros)).toEqual([null]);
     expect(readers.latest.map((row) => row.charge_micros)).toEqual([null]);
+    // The replies the site put right carry no charge, so a reader's page has them as the Owner's does.
+    for (const page of [owners, readers]) {
+      expect(page).toMatchObject({ rescued: [{ step: "STORY:CHECKER", kind: "RESCUED", count: 2, sends: 7, issues: [{ code: "INNER_QUOTE", count: 2 }] }] });
+    }
     // An answer that says no money but carries a charge, or says nothing of money, is the server's fault and is not shown.
     const unavailable = new AiProblemsHttpError(503, "STAFF_UNAVAILABLE");
     await expect(world({ span: { ...READER_SPAN, lines: SPAN.lines } }).call()).rejects.toEqual(unavailable);

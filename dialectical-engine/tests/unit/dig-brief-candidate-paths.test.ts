@@ -12,6 +12,7 @@ import type { DebateShapeWidths } from "@debateai/register";
 import { askStartShapeOf } from "../../apps/api/src/debate-shape-ask.js";
 import { signBriefCandidatePaths, startOfAsk, verifyStartPathsAtAsk, type StartDig } from "../../apps/api/src/start-paths-at-ask.js";
 import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
+import { readableIn } from "../support/startReferences.js";
 
 const KEY = newStartStepKey();
 const OWNER = "owner:44444444-4444-4444-8444-444444444444";
@@ -85,6 +86,24 @@ describe("one path per candidate: signed by the brief, read back at Start as the
     expect(codeOf(() => verify(asPaths(list), { ownerScope: OTHER_OWNER }))).toBe("START_PATHS_INVALID");
     // A dig of several points has no one point its candidates were signed for.
     expect(codeOf(() => verify(asPaths(list), { dig: { ...DIG, place: null } }))).toBe("START_PATHS_INVALID");
+  });
+
+  it("whichever way the run was written, a reference starts the dig it was signed for and no other; keyed, it does not tell the debate", () => {
+    const copy = { publicationRef: "99999999-9999-4999-8999-999999999999", copyId: "66666666-6666-4666-8666-666666666666", version: 1, restsOnSeq: 2, textRevision: 3 };
+    for (const [of, dig] of [[{}, DIG], [{ copy }, { ...DIG, briefCopy: copy }]] as const) {
+      const [inClear, keyed] = (["IN_CLEAR", "KEYED"] as const).map((writing) => {
+        const list = signBriefCandidatePaths(KEY, { ownerScope: OWNER, parentRunId: PARENT, place: "w", ...of }, CANDIDATES, writing);
+        expect(readableIn(JSON.stringify(list)).includes(PARENT)).toBe(writing === "IN_CLEAR");
+        const sent = asPaths(list);
+        expect(codeOf(() => verify(sent, { dig: { ...dig, parentRunId: OTHER_PARENT } }))).toBe("START_PATHS_INVALID");
+        expect(codeOf(() => verify(sent, { dig: { ...dig, place: "o:0" } }))).toBe("START_PATHS_INVALID");
+        expect(codeOf(() => verify(sent, { dig, ownerScope: OTHER_OWNER }))).toBe("START_PATHS_INVALID");
+        expect(codeOf(() => verify(asPaths(list.map((path) => ({ ...path, ref: flipped(path.ref) }))), { dig }))).toBe("START_PATHS_INVALID");
+        return verify(sent, { dig });
+      });
+      expect(inClear!.paths).toHaveLength(3);
+      expect(keyed).toEqual(inClear);
+    }
   });
 
   it("a candidate is a path alone: mixed with the person's words or another member, or numbered out of order, it is refused", () => {

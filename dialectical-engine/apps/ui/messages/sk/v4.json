@@ -1331,6 +1331,7 @@
   "v4.publicReport.earlier": "Staršie správy",
   "v4.publicReport.earlierNote": "Toto je staršia správa.",
   "v4.publicReport.readNewest": "Prečítať najnovšiu správu",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Túto správu nevieme nájsť. Toto je najnovšia.",
   "v4.publicReport.asTheirs": "Modely AI posudzovali tento názor ako vlastný názor danej osoby. Nebrali ho ako zistenie.",
   "v4.publicReport.updatedByDig": "Aktualizované prehĺbením",

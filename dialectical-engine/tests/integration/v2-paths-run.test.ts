@@ -17,7 +17,7 @@ import { ROLE_ROTATION_RULE, type RotatedRoles } from "@debateai/scorecard";
 import { LivenessRepository, ServeRepository, verdictDerivationOfPaths } from "@debateai/serve";
 // Part II (Task 54): the paths' answers so far, the main answer, the story, and the run's money.
 import { WEB_CONTRACT_LIMITS, endGamePlainTexts, mainAnswerTrustWordOf, trustOfPoint, type PathOutcome, type PurposeLines } from "@debateai/contract";
-import { BudgetRepository, CostEnvelopeGuard, PostgresModelSpendStore, attemptCeilingForPhase, parseCostEnvelopeBasis } from "@debateai/budget";
+import { BudgetRepository, CostEnvelopeGuard, PostgresModelSpendStore, attemptCeilingForPhase, costEnvelopeDay, parseCostEnvelopeBasis } from "@debateai/budget";
 import { PREVIEW_PROVIDER_REF_MODELS, type ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { cheapestFirst } from "../../apps/runner/src/cheapest-first.js";
 import { REPORT_ANSWER_V6_PROMPT_CONTRACT, StoryRepository, endGameText } from "@debateai/story";
@@ -1385,6 +1385,104 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     expect(notebook.written).toMatchObject({ attempt: 1 });
   }, 900_000);
 
+  /** An answer's numbered lines as an attacker is shown them, and the first whose words no other line has and that is longer than a mark. */
+  const rowsShown = (request: GateRequest) => materialOf(request).fields.find((entry) => entry.name === "candidate_answer")!.content.split("\n")
+    .flatMap((row) => { const told = /^(L\d+) (.*)$/u.exec(row); return told === null ? [] : [{ ref: told[1]!, words: told[2]! }]; });
+  const ownRow = (request: GateRequest) => {
+    const rows = rowsShown(request);
+    return rows.find(({ words }) => words.length > 32 && rows.filter((row) => row.words === words).length === 1)!;
+  };
+  /** The six ways of saying which line, two for each attacker, that the reader once refused whole: what the reply says, and the code it is stored with. */
+  type Said = Readonly<{ found: string; line: unknown }>;
+  const SIX: readonly (readonly [code: string, line: "own" | null, say: (row: Readonly<{ ref: string; words: string }>, found: string) => Said])[] = [
+    ["LINE_COPY_MATCHED", "own", (row, found) => ({ found, line: row.words.replace(/ \[.*$/u, "") })],
+    ["LINE_NOT_FOUND", null, (_row, found) => ({ found, line: "L99" })],
+    ["LINE_COPY_MATCHED", "own", (row, found) => ({ found, line: row.words })],
+    ["MARK_IN_TEXT_TOLD", "own", (row, found) => ({ found: `${found} It is in ${row.ref}.`, line: row.ref })],
+    ["LINE_MARK_READ", "own", (row, found) => ({ found, line: Number(row.ref.slice(1)) })],
+    ["LINE_COPY_MATCHED", "own", (row, found) => ({ found, line: `${row.ref} ${row.words}` })]
+  ];
+  it.each([[0, 2, 4], [1, 3, 5]])("three attackers answer in the forms that were once refused (%i, %i, %i): each is taken at its first reply and all three findings reach the repair",
+    async (...forms) => {
+      const names = forms.map((form) => `Finding ${String(form + 1)} stands.`);
+      const seats: string[] = [];
+      let row: ReturnType<typeof ownRow> | null = null;
+      const script = argued(() => ({ content: "not an answer" }));
+      const run = await recipeRun(`end-game-six-${forms.join("")}`, { endGameAttackers: 3, before: (request, chat) => {
+        if (request.kind !== "END_GAME_ATTACK") return script(request, chat);
+        row = ownRow(request);
+        const at = seats.push(request.model) - 1;
+        return { content: JSON.stringify({ why: FOUND_WHY, fix: FOUND_FIX, ...SIX[forms[at]!]![2](row, names[at]!) }) };
+      } });
+      // Three attackers, three calls: nobody was asked a second time.
+      expect(run.gates.requests.filter((request) => request.kind === "END_GAME_ATTACK")).toHaveLength(3);
+      expect((await answerKeys(run.runId)).filter((key) => key.startsWith("ENDGAME:ATTACK:")).sort()).toEqual([1, 2, 3].map((n) => `ENDGAME:ATTACK:${String(n)} OK`));
+      const findings = findingsOf(run.gates.requests.find((request) => request.kind === "END_GAME_REPAIR")!);
+      forms.forEach((form, at) => {
+        const finding = findings.find((one) => one.found.startsWith(names[at]!));
+        expect(finding, names[at]).toMatchObject({ line: SIX[form]![1] === null ? null : row!.ref, change: FOUND_FIX });
+      });
+      // The repair was refused, so all three stand on the page, and no mark of the AIs among them.
+      const stored = JSON.stringify((await storedEndGame(run.runId))!);
+      for (const name of names) expect(stored).toContain(name);
+      expect(stored).not.toMatch(/It is in L\d/u);
+      // Each reply is kept with the code of its mend, and none of a refusal.
+      const kept = await q(database.pool, `SELECT a.reply_repairs, a.refusal_issues FROM ledger.raw_artifact a JOIN ledger.ledger_entry e ON e.raw_artifact_ref = a.raw_artifact_id
+        WHERE e.run_id = $1 AND e.call_site_key LIKE 'ENDGAME:ATTACK:%'`, run.runId);
+      expect(kept).toHaveLength(3);
+      for (const form of forms) expect(kept.some((reply) => (reply.reply_repairs as string[] | null)?.includes(SIX[form]![0]) === true), SIX[form]![0]).toBe(true);
+      expect(kept.every((reply) => reply.refusal_issues === null)).toBe(true);
+    }, 900_000);
+
+  it("three testers and the checker say in words that they found nothing: each is asked again, nobody rewrites the answer, and none of it stands on the page", async () => {
+    const said = ["I found nothing that would make it fail.", "The answer holds.", "N-am găsit nimic care să-l facă să eșueze."];
+    const asked = new Map<string, number>();
+    const again = (request: GateRequest): boolean => {
+      const sends = asked.get(request.model + request.kind) ?? 0;
+      asked.set(request.model + request.kind, sends + 1);
+      return sends > 0;
+    };
+    let tester = 0;
+    const run = await recipeRun("end-game-found-nothing-said", { endGameAttackers: 3, before: (request, chat) => {
+      if (request.kind !== "END_GAME_ATTACK" && request.kind !== "END_GAME_CHECK") return faultless(request, chat);
+      if (again(request)) return faultless(request, chat);
+      return { content: JSON.stringify(request.kind === "END_GAME_ATTACK" ? { found: said[tester++], why: null, fix: null, line: null }
+        : { gaps: [{ gap: "Nothing is missing.", entry: null, line: null, change: null }] }) };
+    } });
+    // One writing; the check and the three testers twice each: the words are refused, the form's own nothing is taken.
+    const twice = (key: string) => [`${key} FAILED`, `${key} OK`];
+    expect([...await answerKeys(run.runId)].sort()).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK", ...twice("ENDGAME:ATTACK:1"), ...twice("ENDGAME:ATTACK:2"), ...twice("ENDGAME:ATTACK:3"),
+      ...twice("POST_COMPOSE_R9:EVALUATOR:1")]);
+    expect(endGameRequests(run.gates.requests)).toHaveLength(9);
+    const stored = JSON.stringify((await storedEndGame(run.runId))!);
+    for (const words of [...said, "Nothing is missing."]) expect(stored).not.toContain(words);
+  }, 900_000);
+
+  it("a tester that names a line with another word in it, or a range, is read on the answer as a whole, beside one that found nothing", async () => {
+    let row: ReturnType<typeof ownRow> | null = null;
+    let asked = 0;
+    const script = argued(() => ({ content: "not an answer" }));
+    const names = ["The near copy stands.", "The range stands."];
+    const NOTHING_FOUND = { found: null, why: null, fix: null, line: null };
+    const run = await recipeRun("end-game-no-line-guessed", { endGameAttackers: 3, before: (request, chat) => {
+      if (request.kind !== "END_GAME_ATTACK") return script(request, chat);
+      row = ownRow(request);
+      const words = row.words.replace(/ \[.*$/u, "").split(" ");
+      const place = [`${words.slice(0, -1).join(" ")} otherwise`, "lines 1-2", null][asked]!;
+      const found = names[asked];
+      asked += 1;
+      return { content: JSON.stringify(found === undefined ? NOTHING_FOUND : { found, why: FOUND_WHY, fix: FOUND_FIX, line: place }) };
+    } });
+    expect(asked).toBe(3);
+    const findings = findingsOf(run.gates.requests.find((request) => request.kind === "END_GAME_REPAIR")!);
+    for (const name of names) expect(findings).toContainEqual({ line: null, entry: null, found: name, why: FOUND_WHY, change: FOUND_FIX });
+    const endGame = (await storedEndGame(run.runId))!;
+    for (const name of names) {
+      expect(JSON.stringify(endGame.parts)).not.toContain(name);
+      expect(JSON.stringify(endGame.open)).toContain(name);
+    }
+  }, 900_000);
+
   /** A store that ends its copy at the answer's write: before the parts are stored, or right after. */
   const losingStore = (when: "BEFORE" | "AFTER"): PathResultsStore => new (class extends PostgresPathResultsRepository {
     override async recordEndGame(input: Parameters<PathResultsStore["recordEndGame"]>[0]): ReturnType<PathResultsStore["recordEndGame"]> {
@@ -1585,6 +1683,72 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     // Every call, the attackers' too, in the phase it was reserved in.
     expect(unbrokenCharges.map((charge) => charge.key).sort()).toEqual(firstTurn);
     expect([...charges, ...unbrokenCharges].every((charge) => charge.phase === "SERVE")).toBe(true);
+  }, 900_000);
+
+  /** What the person's month and the site's day say was spent, as the walls read them. */
+  const spentNow = async () => {
+    const store = new PostgresModelSpendStore(database.pool);
+    const [from, to] = [new Date(Date.now() - 86_400_000), new Date(Date.now() + 86_400_000)];
+    const days = [...new Set([from, new Date(), to].map((at) => costEnvelopeDay(at)))];
+    return { month: await store.readOwnerSpentMicros(own().ownerRef, from, to), day: (await Promise.all(days.map((day) => store.readDaySpentMicros(day)))).reduce((sum, one) => sum + one, 0) };
+  };
+  const sumOf = (charges: readonly { micros: number }[]) => charges.reduce((sum, charge) => sum + charge.micros, 0);
+
+  it("half a finding of each tester and of the checker, refused by our rule and answered at the second send: the site pays the refused ones, the person one answer; the site's day holds all", async () => {
+    const refusedOnce = new Set<string>();
+    const run = await recipeRun("end-game-refused-by-our-rule", { endGameAttackers: 3, money: chargedMoney(), before: (request, chat) => {
+      const seat = `${request.kind}|${request.model}`;
+      if ((request.kind !== "END_GAME_ATTACK" && request.kind !== "END_GAME_CHECK") || refusedOnce.has(seat)) return faultless(request, chat);
+      refusedOnce.add(seat);
+      return { content: JSON.stringify(request.kind === "END_GAME_ATTACK" ? { found: FOUND, why: null, fix: null, line: "L1" } : { gaps: [{ gap: CHECK_GAP, entry: null, line: null, change: null }] }) };
+    } });
+    const charges = await answerCharges(run.runId);
+    const calls = ["COMPOSER:SYNTHESIZER:INITIAL:1", "ENDGAME:ATTACK:1", "ENDGAME:ATTACK:2", "ENDGAME:ATTACK:3", "POST_COMPOSE_R9:EVALUATOR:1"];
+    const keysOf = (person: boolean) => charges.filter((charge) => charge.person === person).map((charge) => charge.key).sort();
+    expect(keysOf(true)).toEqual(calls);
+    expect(keysOf(false)).toEqual(calls.slice(1));
+    // The run's own ceiling and the person's figure leave the site's part out.
+    const site = sumOf(charges.filter((charge) => !charge.person));
+    expect(site).toBeGreaterThan(0);
+    const all = Number((await q(database.pool, `SELECT sum(charge_micros)::int AS n FROM ledger.model_spend WHERE run_id=$1`, run.runId))[0]!.n);
+    expect(await new PostgresModelSpendStore(database.pool).readRunSpentMicros(run.runId)).toBe(all - site);
+  }, 900_000);
+
+  it("a writer our rule refuses to the last try, a restart and a Continue: no refused writing is ever the person's, each is the site's once, and one answer is paid", async () => {
+    let refusing = true;
+    const options: PathsDebateOptions = { label: "end-game-writer-refused-by-our-rule", owner: own(), endGameAttackers: 0, plan: "free", purposeLines: RESULT_LINES, money: chargedMoney(),
+      before: (request, chat) => refusing && request.kind === "END_GAME_WRITE" ? { content: JSON.stringify({ answer: "Mix, rest and bake." }) } : faultless(request, chat) };
+    const before = await spentNow();
+    const { debate } = await admittedPathsRun(harness, database.pool, options);
+    // As a debate's start pins it to its person's month.
+    await database.pool.query(`INSERT INTO billing.run_charge_scope (run_id,owner_ref,admitted_at,funding_kind,plan_id,entitlement_event_id)
+      VALUES ($1,$2,clock_timestamp(),'SUBSCRIPTION','PLUS',gen_random_uuid())`, [debate.runId, own().ownerRef]);
+    const work = new WorkItemRepository(database.pool, { releaseKey: "legacy", workerId: "runner:preview-busy-model" });
+    const once = async () => endedWith((await composedPathsRunner(harness, debate, options)).composed, debate.workItemId);
+    expect(await once()).toMatchObject({ code: "END_GAME_WRITE_FAILED" });
+    const first = await answerCharges(debate.runId);
+    expect(first.length).toBeGreaterThan(1);
+    // Before anything is bought again.
+    expect(first.filter((charge) => charge.person)).toEqual([]);
+    expect(await work.parkForRetry({ runId: debate.runId, workItemId: debate.workItemId, delaySeconds: 1 })).toBe("PARKED");
+    await lapse(debate.workItemId);
+    const again = await once();
+    expect(await work.recordTerminalFailure({ runId: debate.runId, workItemId: debate.workItemId, reason: runnerTerminalFailureReason(again) })).toBe(true);
+    const second = await answerCharges(debate.runId);
+    expect(second.length).toBeGreaterThan(first.length);
+    expect(second.filter((charge) => charge.person)).toEqual([]);
+    expect(await new PostgresDigModelRepository(database.pool).continueFailedRun(own().ownerRef, debate.runId, null, null)).toBe("RECORDED");
+    refusing = false;
+    const next = await composedPathsRunner(harness, debate, options);
+    await harness.completedRun(next.composed, debate, next.gates);
+    const charges = await answerCharges(debate.runId);
+    expect(charges.slice(0, second.length)).toEqual(second);
+    expect(charges.slice(second.length).map((charge) => charge.person)).toEqual([true, true]);
+    expect(await q(database.pool, `SELECT attempt_id FROM ledger.model_spend_call_waiver WHERE run_id=$1`, debate.runId)).toHaveLength(second.length);
+    const after = await spentNow();
+    const rows = (await q(database.pool, `SELECT sum(charge_micros)::int AS n FROM ledger.model_spend WHERE run_id=$1`, debate.runId))[0]!;
+    expect(after.day - before.day).toBe(Number(rows.n));
+    expect(after.month - before.month).toBe(Number(rows.n) - sumOf(second));
   }, 900_000);
 
   /** What a debate without an end game asks for its answer and its story, as it always has: each step, its contract and its fields. */

@@ -167,20 +167,25 @@ export function useAddressPicks(input: Readonly<{
   canDig: boolean;
   draft: V4DigDraft;
   commit: (draft: V4DigDraft) => void;
+  /**
+   * Whether the ticks an address names may come back (null: it is not known yet): not on a debate where the person
+   * chose to keep digs private, as an older step of the history may name the ticks as they were before that choice.
+   */
+  allowed?: (() => boolean) | null;
 }>): readonly AddressPick[] | null {
-  const { map, canDig, draft, commit } = input;
+  const { map, canDig, draft, commit, allowed } = input;
   /** The address's ticks as the page opened (read once, before the page writes any). */
   const [fromAddress] = useState<readonly AddressPick[]>(() => (typeof window === "undefined" ? [] : picksFromSearch(window.location.search)));
   const [restored, setRestored] = useState(false);
   useEffect(() => {
     // While the story is being written the map's paths stand in for the real ones; their ticks wait for those.
-    if (restored || map === null || map.storyState === "WRITING") return;
-    if (canDig && fromAddress.length > 0 && draft.picks.length === 0) {
+    if (restored || map === null || map.storyState === "WRITING" || allowed === null) return;
+    if (canDig && allowed?.() !== false && fromAddress.length > 0 && draft.picks.length === 0) {
       const back = draftFromAddress(map, fromAddress);
       if (back.picks.length > 0) commit(back);
     }
     setRestored(true);
-  }, [restored, map, canDig, fromAddress, draft, commit]);
+  }, [restored, map, canDig, fromAddress, draft, commit, allowed]);
   const picks = useMemo(() => addressPicksOf(draft), [draft]);
   return restored ? picks : null;
 }

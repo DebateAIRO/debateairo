@@ -1403,6 +1403,8 @@ const REASONS_AND_KEPT_LINES: Readonly<Record<"en" | "ro", Readonly<Record<strin
     "This debate is under review, so it can't be dug for now.",
   "v4.public.refusal.notPublic":
     "This debate is no longer public, so it can't be dug.",
+  "v4.publicReport.notPublic":
+    "This debate is no longer public, so its report can't be read here.",
   "v4.public.refusal.digGone":
     "The dig you wanted to continue from is no longer on this page.",
   "v4.public.refusal.placeGone":
@@ -1435,6 +1437,8 @@ const REASONS_AND_KEPT_LINES: Readonly<Record<"en" | "ro", Readonly<Record<strin
     "Această dezbatere este în curs de examinare, așa că deocamdată nu poate fi aprofundată.",
   "v4.public.refusal.notPublic":
     "Această dezbatere nu mai este publică, așa că nu poate fi aprofundată.",
+  "v4.publicReport.notPublic":
+    "Această dezbatere nu mai este publică, așa că raportul ei nu mai poate fi citit aici.",
   "v4.public.refusal.digGone":
     "Aprofundarea de la care voiați să continuați nu mai este pe această pagină.",
   "v4.public.refusal.placeGone":

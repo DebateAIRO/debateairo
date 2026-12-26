@@ -1286,6 +1286,7 @@
   "v4.publicReport.earlier": "以前のレポート",
   "v4.publicReport.earlierNote": "これは以前のレポートです。",
   "v4.publicReport.readNewest": "最新のレポートを読む",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "そのレポートが見つかりません。こちらが最新のレポートです。",
   "v4.publicReport.asTheirs": "AIはこの見解を、その人自身の見解として検討しました。調査で判明した事実としては扱っていません。",
   "v4.publicReport.updatedByDig": "掘り下げにより更新",

@@ -1286,6 +1286,7 @@
   "v4.publicReport.earlier": "Laporan sebelumnya",
   "v4.publicReport.earlierNote": "Ini laporan sebelumnya.",
   "v4.publicReport.readNewest": "Baca laporan terbaru",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Kami tidak dapat menemukan laporan itu. Ini laporan terbaru.",
   "v4.publicReport.asTheirs": "AI menimbang pandangan ini sebagai pandangan orang itu sendiri. AI tidak menganggapnya sebagai temuan.",
   "v4.publicReport.updatedByDig": "Diperbarui oleh penelusuran",

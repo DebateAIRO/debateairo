@@ -1301,6 +1301,7 @@
   "v4.publicReport.earlier": "Önceki raporlar",
   "v4.publicReport.earlierNote": "Bu, önceki bir rapor.",
   "v4.publicReport.readNewest": "En yeni raporu oku",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "O raporu bulamıyoruz. Bu, en yenisi.",
   "v4.publicReport.asTheirs": "Yapay zekâ modelleri bu görüşü kişinin kendi görüşü olarak değerlendirdi. Onu bir bulgu olarak kabul etmediler.",
   "v4.publicReport.updatedByDig": "Bir derinlemesine incelemeyle güncellendi",

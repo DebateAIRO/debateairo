@@ -1301,6 +1301,7 @@
   "v4.publicReport.earlier": "Korábbi jelentések",
   "v4.publicReport.earlierNote": "Ez egy korábbi jelentés.",
   "v4.publicReport.readNewest": "A legújabb jelentés elolvasása",
+  "v4.publicReport.notPublic": "This debate is no longer public, so its report can't be read here.",
   "v4.publicReport.versionMissing": "Nem találjuk azt a jelentést. Ez a legújabb.",
   "v4.publicReport.asTheirs": "Az MI-modellek ezt a nézőpontot az illető saját véleményeként mérlegelték. Nem tekintették megállapításnak.",
   "v4.publicReport.updatedByDig": "Egy vizsgálat frissítette",
