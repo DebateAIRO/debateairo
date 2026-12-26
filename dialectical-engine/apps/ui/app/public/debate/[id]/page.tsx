@@ -69,7 +69,7 @@ export default async function PublicDebatePage({ params }: { params: Promise<{ i
     // Decision 33: hidden while it is reviewed. One plain line, nothing of the debate, and no search engine keeps it.
     // public-f8: both inside the normal header, with the ways on.
     if (failure instanceof ContractHttpError && failure.serverCode === "DEBATE_UNDER_REVIEW") {
-      return <UnderReviewNote drawing={{ public_ref: id }} v4Catalog={v4Catalog} signedIn={signedIn} />;
+      return <UnderReviewNote drawing={{ public_ref: id }} v4Catalog={v4Catalog} signedIn={signedIn} notPublicLine={t(v4Catalog, "v4.public.refusal.notPublic")} />;
     }
     if (failure instanceof ContractHttpError
       && (failure.serverCode === MADE_BY_NEWER_RELEASE || failure.code === "INVALID_RESPONSE")) {

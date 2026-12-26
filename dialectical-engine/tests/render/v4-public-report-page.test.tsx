@@ -472,6 +472,19 @@ describe("the report page's server read (/public/debate/{ref}/report)", () => {
       .rejects.toThrow("NEXT_NOT_FOUND");
   });
 
+  it.each([["signed in", "s".repeat(43), true], ["signed out", null, false]] as const)("the open page and every note in its place know whether the reader is %s", async (_name, session, signedIn) => {
+    mocks.session = session;
+    mocks.readPublicDebate.mockResolvedValue(twoReports());
+    type Told = Readonly<{ signedIn?: boolean; notPublicLine?: string }>;
+    const read = await serverPage(PUBLIC_REF) as ReactElement<{ children: readonly ReactElement<Told>[] }>;
+    expect(read.props.children[0]!.props.signedIn).toBe(signedIn);
+    for (const [status, code] of [[410, "DEBATE_UNDER_REVIEW"], [409, "MADE_BY_NEWER_RELEASE"], [503, "UNAVAILABLE"]] as const) {
+      const note = await serverPage(PUBLIC_REF, undefined, ({ ContractHttpError }) => new ContractHttpError("NOT_FOUND", status, "x", code)) as ReactElement<Told>;
+      expect(note.props.signedIn, code).toBe(signedIn);
+      expect(note.props.notPublicLine).toBe(code === "DEBATE_UNDER_REVIEW" ? "This debate is no longer public, so its report can't be read here." : undefined);
+    }
+  });
+
   it("search engines: the newest report at its plain address, with its canonical link; an earlier, unknown or missing report is kept out", async () => {
     const metadata = async (debate: PublicDebate | null, version?: string) => {
       vi.resetModules();

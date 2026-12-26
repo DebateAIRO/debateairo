@@ -99,7 +99,7 @@ export default async function PublicReportPage({ params, searchParams }: {
     );
     if (read.timedOut) return couldNotLoad;
     if (failure instanceof ContractHttpError && failure.serverCode === "DEBATE_UNDER_REVIEW") {
-      return <UnderReviewNote drawing={{ public_ref: id }} v4Catalog={v4Catalog} signedIn={signedIn} />;
+      return <UnderReviewNote drawing={{ public_ref: id }} v4Catalog={v4Catalog} signedIn={signedIn} notPublicLine={t(v4Catalog, "v4.publicReport.notPublic")} />;
     }
     if (failure instanceof ContractHttpError && (failure.serverCode === MADE_BY_NEWER_RELEASE || failure.code === "INVALID_RESPONSE")) {
       return <MadeByNewerRelease catalog={await loadNamespace(locale, "chrome")} v4Catalog={v4Catalog} signedIn={signedIn} />;
