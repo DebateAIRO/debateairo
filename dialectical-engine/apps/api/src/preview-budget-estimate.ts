@@ -2036,6 +2036,9 @@ export function previewRoomRefusal(needs: readonly PreviewGateNeed[], figures: R
  *   finished within the last $2 seconds (the story runs after the job is DONE). Side-by-side spec §4 (plan C16): the
  *   API passes true, so each debate's OWN register version decides whether it has a story (a version
  *   without one holds no story calls); `register_version` names it.
+ * A debate paused at its person's month limit is neither: no AI works for it, only its person's Continue ends the pause, and it may
+ * stand for weeks, so it holds nothing here and nothing bounds how many there are. It is held while a runner still has it, and again
+ * from the moment it goes on.
  * A debate between its start and its first job is never seen here: the admission lock is held until
  * that job is queued. `rotated` (spec 2026-10-11): the run has a role rotation pin. Plain columns only;
  * never content.
@@ -2061,6 +2064,11 @@ export const PREVIEW_UNFINISHED_RUNS_SQL = `SELECT run.envelope_basis, run.disco
                            AND EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry
                                        WHERE entry.run_id = run.run_id AND entry.action_kind = 'MODEL_CALL'
                                          AND entry.finished_at > clock_timestamp() - make_interval(secs => $2::integer))))))
+         AND (NOT EXISTS (SELECT 1 FROM core.work_item AS work
+                          WHERE work.run_id = run.run_id AND work.state IN ('READY', 'CLAIMED'))
+              OR EXISTS (SELECT 1 FROM core.work_item AS work
+                         WHERE work.run_id = run.run_id AND work.state IN ('READY', 'CLAIMED')
+                           AND NOT identity.run_work_is_parked(work.run_id, work.state, work.claim_deadline)))
        ORDER BY late_try
        LIMIT ${String(PREVIEW_UNFINISHED_RUNS_MAX + 1 + PREVIEW_LATE_TRIES_HELD_MAX)}` as const;
 

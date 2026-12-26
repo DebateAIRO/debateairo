@@ -17,9 +17,10 @@ import { PostgresDebateDeletionRepository } from "../../packages/db/src/debate-d
 import { configureContentEncryption, contentCipherFor, crossAccountPool, EntitlementRepository, migrate, PostgresPublicTreeRepository, ProviderProbeRepository,
   PostgresRightNowRepository, RunWaitRepository } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
+import { LedgerRepository } from "@debateai/ledger";
 import { parsePreviewProviderTestConfig, previewModelRow, type PreviewGateRemaining, type PreviewGateState } from "@debateai/providers";
 import { createWaitingAis, WAITING_PANEL_EVIDENCE } from "../../apps/api/src/waiting-for-ais.js";
-import type { PreviewBudgetGateSettings } from "../../apps/api/src/preview-budget-estimate.js";
+import { PREVIEW_UNFINISHED_RUNS_SQL, previewUnfinishedRunFrom, type PreviewBudgetGateSettings } from "../../apps/api/src/preview-budget-estimate.js";
 import { inAccountRequest, provisionRlsLogins, runnerPoolOrSuperuser, seedLiveSession, type ApiTestPools, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
@@ -997,6 +998,81 @@ describe("0294: the step itself", () => {
     await expect(asRequest(ana, "SELECT core.record_run_ais_wait($1,'REACHED',now())", [run])).rejects.toMatchObject({ code: "42501" });
     await expect(asRequest(ana, "SELECT * FROM core.count_ais_wait(now())")).rejects.toMatchObject({ code: "42501" });
     for (const pool of [pools.runtime, pools.roomDecision]) await expect(pool.query("SELECT * FROM core.run_ais_wait")).rejects.toMatchObject({ code: "42501" });
+  });
+});
+
+describe("debates paused because their person's month is used up", () => {
+  /** The unfinished debates as the check before Start reads them: on the system login, with the product's own statement. */
+  const held = async () => (await crossAccountPool(pools.runtime, "X21").query(PREVIEW_UNFINISHED_RUNS_SQL, [true, 3_600])).rows.map((row) => previewUnfinishedRunFrom(row as never));
+  const start = async () => press(await account(), {}, { extra: { previewBudgetGate: { ...ROOM, readUnfinishedRuns: held } } });
+  /** The site's money kept for debates today, asked inside a person's request, as the room asks it. */
+  const keptToday = (who: StoryEncryptedOwner) => inside(who, () => new PostgresModelSpendStore(pools.runtime).readSiteCountedHoldsMicros(costEnvelopeDay(new Date())));
+  const over = (run: string) => seeded([["UPDATE core.work_item SET state='DONE', claimed_by=NULL, claim_deadline=NULL WHERE run_id=$1", [run]]]);
+  const pauseRow = (run: string, who: StoryEncryptedOwner, no: number): readonly [string, readonly unknown[]] => [
+    "INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind,reason,resumable_at,planned_calls,planned_searches,planned_micros) VALUES ($1,$2,$3,'PAUSED','MONTH_WALL',now()+interval '20 days',1,0,1)",
+    [run, no, who.ownerRef]];
+  const goesOn = (run: string, who: StoryEncryptedOwner, no: number) => seeded([
+    ["INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind) VALUES ($1,$2,$3,'RESUMED')", [run, no, who.ownerRef]]]);
+
+  it("hold no place in the check before Start and none of the site's day, however many they are; each counts again once it goes on", async () => {
+    const owners: StoryEncryptedOwner[] = [];
+    for (let no = 0; no < 13; no += 1) owners.push(await account());
+    const first = await start();
+    expect(first.status).toBe("QUEUED");
+    await over(first.run_ref);
+    const paused: { run: string; who: StoryEncryptedOwner }[] = [];
+    const pauseUpTo = async (count: number): Promise<void> => {
+      while (paused.length < count) {
+        const who = owners[paused.length % owners.length]!;
+        const run = await createEncryptedStoryRun(database.pool, who, "Would winter ridership fill the pier?");
+        await seeded([
+          ["UPDATE core.run AS run SET (discovered_panel,envelope_basis,agent_count,register_version)=(SELECT discovered_panel,envelope_basis,agent_count,register_version FROM core.run WHERE run_id=$2) WHERE run_id=$1", [run, first.run_ref]],
+          ["INSERT INTO core.work_item (work_item_id,run_id,battery_row_id,node_set,command_key,state,created_at_seq) VALUES ($1,$2,'Q1','[]'::jsonb,$3,'READY',ledger.allocate_sequence())", [randomUUID(), run, `month:${run}`]],
+          ["INSERT INTO ledger.model_spend_hold (hold_id,run_id,held_micros,opened_at) VALUES ($1,$2,1000,clock_timestamp()-interval '1 minute')", [randomUUID(), run]],
+          pauseRow(run, who, 1)]);
+        paused.push({ run, who });
+      }
+    };
+    for (const count of [64, 65]) {
+      await pauseUpTo(count);
+      const accepted = await start();
+      expect([count, accepted.status]).toEqual([count, "QUEUED"]);
+      await over(accepted.run_ref);
+    }
+    expect(await held()).toEqual([]);
+    expect(await keptToday(owners[0]!)).toBe(0);
+
+    // One goes on: it is held again, whole, with its money.
+    await goesOn(paused[0]!.run, paused[0]!.who, 2);
+    expect((await held()).map((run) => run.phase)).toEqual(["DEBATE"]);
+    expect(await keptToday(owners[0]!)).toBe(1_000);
+    // Paused again while a runner still has it, its last calls on their way: held until the runner lets go or its time runs out.
+    await seeded([pauseRow(paused[0]!.run, paused[0]!.who, 3),
+      ["UPDATE core.work_item SET state='CLAIMED', claimed_by='worker:test', claim_deadline=clock_timestamp()+interval '1 hour' WHERE run_id=$1", [paused[0]!.run]]]);
+    expect(await held()).toHaveLength(1);
+    expect(await keptToday(owners[0]!)).toBe(1_000);
+    await seeded([["UPDATE core.work_item SET claim_deadline=clock_timestamp()-interval '1 second' WHERE run_id=$1", [paused[0]!.run]]]);
+    expect(await held()).toEqual([]);
+    expect(await keptToday(owners[0]!)).toBe(0);
+
+    // The bound itself stands: sixty-five that are not paused are still too many, and the next question waits.
+    await goesOn(paused[0]!.run, paused[0]!.who, 4);
+    for (const one of paused.slice(1)) await goesOn(one.run, one.who, 2);
+    expect(await held()).toHaveLength(65);
+    expect(await start()).toMatchObject({ status: "WAITING", waits_for_ais: "BUSY" });
+  }, 240_000);
+
+  it("one that has an answer already, and paused again while more was written for it, is not held as one writing its report either", async () => {
+    const who = await account();
+    const run = await createEncryptedStoryRun(database.pool, who, "Would winter ridership fill the pier?");
+    await persistTerminalRun({ pool: database.pool, runId: run, fixtureKey: randomUUID(), factBundle: FACTS });
+    await new LedgerRepository(database.pool).append({ runId: run, actionKind: "MODEL_CALL", subjectItemId: `story:${run}`, callSiteKey: "STORY:STORYTELLER:1", stanceAtAction: "UNASSIGNED",
+      outcome: "OK", actorRef: "preview:fixture-a", inputHash: "fixture-input", contractHash: "fixture-contract", startedAt: new Date(Date.now() - 1_000), finishedAt: new Date() });
+    const listed = async () => (await crossAccountPool(pools.runtime, "X21").query(PREVIEW_UNFINISHED_RUNS_SQL, [true, 3_600])).rows.map((row) => (row as { phase: string }).phase);
+    expect(await listed()).toEqual(["STORY"]);
+    await seeded([["INSERT INTO core.work_item (work_item_id,run_id,battery_row_id,node_set,command_key,state,created_at_seq) VALUES ($1,$2,'Q1','[]'::jsonb,$3,'READY',ledger.allocate_sequence())", [randomUUID(), run, `month:${run}`]],
+      pauseRow(run, who, 1)]);
+    expect(await listed()).toEqual([]);
   });
 });
 
