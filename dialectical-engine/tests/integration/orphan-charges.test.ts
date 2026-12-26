@@ -8,7 +8,7 @@ import { buildAiCostDebate, CostEnvelopeGuard, PostgresModelSpendStore, type AiC
 import { buildFramedPrompt, type ProviderCallRequest } from "@debateai/providers";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { createPostgresProviderGateway } from "../../apps/runner/src/index.js";
-import { ORPHAN_CHARGE_ALARM_OVER, takeOverOrphanCharges } from "../../apps/runner/src/orphan-charges.js";
+import { ORPHAN_CHARGES, takeOverOrphanCharges } from "../../apps/runner/src/orphan-charges.js";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { waiveRedoneCalls } from "../../apps/runner/src/run-replay.js";
 import { startContentRunFixture, type ContentRunFixture } from "../support/contentRunFixture.js";
@@ -246,7 +246,7 @@ describe("what is said, and what a failure does", () => {
       expect(await takeOverOrphanCharges(database.pool, runId, counted, () => clock)).toBe(many);
     };
     try {
-      await take(ORPHAN_CHARGE_ALARM_OVER);
+      await take(ORPHAN_CHARGES.alarmOver);
       expect(alarms()).toBe(0);
       await take(1);
       await take(1);

@@ -15,7 +15,7 @@ import { callWaiverAlarm, waiveRedoneCalls } from "./run-replay.js";
  *   - its prompt is recorded, which the gateway of the AI calls alone does. A web search and the check of a finished answer also leave a
  *     charge with no call record, by design, and are never taken;
  *   - the call has no record under any outcome. A refused or unanswered try has one, and stays whose it was;
- *   - it is older than `ORPHAN_CHARGE_AGE_SECONDS`, the time a call of another step of the same debate may still need for its record;
+ *   - it is older than `ORPHAN_CHARGES.ageSeconds`, the time a call of another step of the same debate may still need for its record;
  *   - the person's own month would count it. A report someone wrote on another person's public debate is counted from a record of its own,
  *     which this take-over does not reach.
  *
@@ -23,10 +23,12 @@ import { callWaiverAlarm, waiveRedoneCalls } from "./run-replay.js";
  * The charge is handed over by the one door every other such charge uses, so the person's month and the debate's own ceilings leave it
  * out, and the site's day and the owner's cost page keep it as paid by the site.
  */
-export const ORPHAN_CHARGE_AGE_SECONDS = 30;
-
-/** More charges than this taken over in one UTC day by one process: calls lose their record for a reason that is not a stop. */
-export const ORPHAN_CHARGE_ALARM_OVER = 20;
+export const ORPHAN_CHARGES = Object.freeze({
+  /** A younger charge is left alone. */
+  ageSeconds: 30,
+  /** More charges than this taken over in one UTC day by one process: calls lose their record for a reason that is not a stop. */
+  alarmOver: 20
+});
 
 /** One hand-over takes at most this many attempts (`ledger.record_call_waiver`). */
 const ATTEMPTS_PER_HAND_OVER = 1_000;
@@ -50,7 +52,7 @@ export async function takeOverOrphanCharges(pool: Pick<Pool, "query">, runId: st
           AND EXISTS (SELECT 1 FROM ledger.call_prompt AS prompt WHERE prompt.run_id = spend.run_id AND prompt.attempt_id = spend.attempt_id)
           AND NOT EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry WHERE entry.run_id = spend.run_id AND entry.attempt_id = spend.attempt_id)
           AND NOT (spend.attempt_id = ANY ((SELECT ledger.call_waived_attempts_of_run($1))::uuid[]))`,
-      [runId, [...OWNER_SPEND_SOURCES], ORPHAN_CHARGE_AGE_SECONDS]);
+      [runId, [...OWNER_SPEND_SOURCES], ORPHAN_CHARGES.ageSeconds]);
     const attempts = orphans.rows.map((row) => row.attempt_id);
     found = attempts.length;
     for (let at = 0; at < attempts.length; at += ATTEMPTS_PER_HAND_OVER) {
@@ -64,7 +66,7 @@ export async function takeOverOrphanCharges(pool: Pick<Pool, "query">, runId: st
   const day = now().toISOString().slice(0, 10);
   if (counted.day !== day) Object.assign(counted, { day, taken: 0, alarmed: false });
   counted.taken += taken;
-  if (counted.taken > ORPHAN_CHARGE_ALARM_OVER && !counted.alarmed) {
+  if (counted.taken > ORPHAN_CHARGES.alarmOver && !counted.alarmed) {
     counted.alarmed = true;
     teamAlarm("ORPHAN_CHARGES_MANY", { runId, calls: counted.taken });
   }
