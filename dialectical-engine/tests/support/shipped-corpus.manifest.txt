@@ -1912,6 +1912,7 @@ packages/db/src/migration-forward0276.ts
 packages/db/src/migration-forward0295.ts
 packages/db/src/migration-forward0297.ts
 packages/db/src/migration-forward0301.ts
+packages/db/src/migration-forward0302.ts
 packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts
 packages/db/src/right-now-rows.ts
@@ -2198,7 +2199,9 @@ packages/story/src/blocks.ts
 packages/story/src/charts.ts
 packages/story/src/contracts.ts
 packages/story/src/dig-result-text.ts
+packages/story/src/end-game-payer.ts
 packages/story/src/end-game-prompts.ts
+packages/story/src/end-game-reply.ts
 packages/story/src/end-game.ts
 packages/story/src/enrichment.ts
 packages/story/src/forms.ts
