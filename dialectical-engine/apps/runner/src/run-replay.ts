@@ -502,6 +502,16 @@ const ARGUING_PLACE = /^JUDGE(?::(?!review:)|$)/u;
 const ONE_ANSWER_PLACE = /^(?:PATH_OUTCOME:(?:WRITER|CHECKER):|VERDICT:investigate:|MAP:gap-paths:)/u;
 /** The writings of a debate's final answer, the first and after a dig. */
 const FINAL_WRITING = /^(?:COMPOSER:SYNTHESIZER:|ANSWER_UPDATE:ANSWER(?:_ASKED)?:)/u;
+/**
+ * Which text of a final answer, or which check of one, is asked for at a place, whoever is asked: in each four rounds the first two are the
+ * usual writer's draft and correction, the last two a backup writer's draft and correction of the same answer. Null at every other place.
+ */
+function answerPartOf(place: string): string | null {
+  const [, part, round] = /^(COMPOSER:SYNTHESIZER|POST_COMPOSE_R9:EVALUATOR|ANSWER_UPDATE:ANSWER(?:_ASKED|_CHECK)?)(?::INITIAL|:RETRY)?:(\d+)$/u.exec(place) ?? [];
+  if (part === undefined) return null;
+  const at = Number(round) - 1;
+  return `${part}:${String(Math.floor(at / 4))}:${at % 2 === 0 ? "draft" : "correction"}`;
+}
 /** The point a review is of, lower case (`JUDGE:review:<point>`, a later catch-up's `JUDGE:review:catch-up:<visit>:<point>`), or null. */
 const reviewedPointOf = (place: string): string | null => /^JUDGE:review:(?:catch-up:[^:]+:)?([^:]+)$/u.exec(place)?.[1]?.toLowerCase() ?? null;
 
@@ -601,6 +611,7 @@ export function createReplayBook(input: Readonly<{
    * what was handed back is settled, so a debate that lost no answer gives nothing back. In order:
    *  - an AI this copy asked at that place too and that gave nothing: its older answer;
    *  - at an arguing place, any AI's older answer that gave a point this copy did not take over; where one AI answers at a time, every older one;
+   *  - a final answer's draft, its correction and the check of either: every older one, also from a backup writer's rounds (`answerPartOf`);
    *  - a path's grouped grades: the same AI's in all their parts; every AI's once the group's recorded grades proved to be of other points;
    *  - a final answer written anew: every call of the end game before it; a path's answer written anew: every answer and check of that path;
    *  - the reviews and single grades of each point so lost, by any AI;
@@ -626,6 +637,8 @@ export function createReplayBook(input: Readonly<{
         || ARGUING_PLACE.test(here) && lostPointsOf(credit).length > 0
         || grouped && (own || credit.answered && otherPoints.has(here));
     });
+    const part = answerPartOf(here);
+    if (part !== null) take((credit, place) => credit.answered && repairedOf(credit) === null && answerPartOf(place) === part);
     if (FINAL_WRITING.test(here)) take((credit) => credit.contractId !== null && END_GAME_CONTRACT.test(credit.contractId));
     const path = /^PATH_OUTCOME:WRITER:(\d+):/u.exec(here)?.[1];
     if (path !== undefined) take((_credit, place) => /^PATH_OUTCOME:(?:WRITER|CHECKER):(\d+):/u.exec(place)?.[1] === path);
