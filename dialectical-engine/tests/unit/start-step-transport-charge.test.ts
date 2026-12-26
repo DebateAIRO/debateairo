@@ -214,6 +214,29 @@ describe("the per-person charge (0158)", () => {
     }
   });
 
+  it("a count that cannot be written stops nobody: a call with no answer or no counts is said and forgotten, and neither its failure nor its success touches the breaker", async () => {
+    const none = { providerRef: GLM_TARGET.providerRef, usage: undefined, projection: PROJECTION };
+    const named = { ...none, usage: { prompt_tokens: 1, completion_tokens: 1 } };
+    const failing = { with: "42501" as string | null };
+    const { book, reports } = charges(undefined, true, async () => { if (failing.with !== null) throw Object.assign(new Error("refused"), { code: failing.with }); });
+    const seam = book.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: GLM_TARGET, tryRef: null });
+    const counted = [() => seam.recordUnanswered!({ ...none, attemptId: "a" }), () => seam.recordUnanswered!({ ...named, attemptId: "b" }),
+      () => seam.recordCall(none), () => seam.recordForSite(none)];
+    for (const write of counted) await write();
+    expect([book.recordDown(), reports]).toEqual([false, counted.map(() => ({ event: "api.start_step.charge_unrecorded", code: "RECORD_DOWN" }))]);
+    expect(await codeOf(() => seam.assertCallAllowed(PROJECTION))).toBe("NO_THROW");
+    // Two failures of a row that was always written, a count that is written in between, and the third stops the step as before.
+    failing.with = "57014";
+    await seam.recordForSite(named);
+    await seam.recordForSite(named);
+    failing.with = null;
+    for (const write of counted) await write();
+    failing.with = "57014";
+    expect(book.recordDown()).toBe(false);
+    await seam.recordForSite(named);
+    expect(book.recordDown()).toBe(true);
+  });
+
   it("any other failure latches only on the third in a row; a success resets the count", async () => {
     let fail = true;
     const { book } = charges(async () => { if (fail) throw Object.assign(new Error("timeout"), { code: "57014" }); });

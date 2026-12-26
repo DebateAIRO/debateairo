@@ -131,7 +131,7 @@ describe("the fast check's transport", () => {
     answer({ status: 200, body: message('{"main_language":"en"}') });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(seen[0]?.aborted ?? false).toBe(false);
-    expect(usage).toEqual([{ inputTokens: 310, outputTokens: 28, projected: false }]);
+    expect(usage).toEqual([{ inputTokens: 310, outputTokens: 28, projected: false, countOnly: true }]);
   });
 
   it("hosted: the time limit still cancels the vendor call itself (no gate to halt)", async () => {

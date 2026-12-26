@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { languageCheckChargeMicros } from "@debateai/budget";
 import { previewChargedInputTokens, previewModelRow } from "@debateai/providers";
 import type { CheckBill, CheckSend } from "../../apps/api/src/check-charge.js";
-import { ASK_CLARIFY_MODEL_SETTINGS, askClarifyTransportFor } from "../../apps/api/src/ask-clarify.js";
+import { ASK_CLARIFY_MODEL_SETTINGS, askClarifyTransportFor, createAskClarify, type AskClarifyReportLine } from "../../apps/api/src/ask-clarify.js";
+import { createDigBrief, digBriefTransportFor, type DigBriefMaterial } from "../../apps/api/src/dig-brief.js";
+import { CHECK_BACKUP_AIS_CHOSEN, createChatCompletionsCheckGateCall } from "../../apps/api/src/publication-check/gate-transport.js";
 import { hostedLanguageCheckPrice, reviewedRowCheckPrice } from "../../apps/api/src/question-language/boot.js";
 import { framedQuestionLanguageCheck } from "../../apps/api/src/question-language/fast-check.js";
 import type { FastCheckUsage } from "../../apps/api/src/question-language/transport.js";
@@ -124,6 +126,27 @@ describe("the check of the question, on a site with the gates", () => {
     expect(booked.sites).toEqual([row("question", "anthropic", HAIKU, most(booked.calls[0]!.body))]);
   });
 
+  it("a backup whose reply cannot be read, in time or after the check gave up, was paid all the same: told once, at the most it can come to", async () => {
+    const packet = framedQuestionLanguageCheck("Made up.", QUESTION, { code: "en", name: "English" });
+    for (const late of [false, true]) {
+      const told: FastCheckUsage[] = [];
+      const controller = new AbortController();
+      let come = (): void => undefined;
+      let sent = "";
+      const call = createChatCompletionsCheckGateCall({ ai: CHECK_BACKUP_AIS_CHOSEN[0]!, handSignalToFetch: false, fetch: async (_url, init) => {
+        sent = String(init?.body);
+        if (late) await new Promise<void>((resolve) => { come = resolve; });
+        return new Response("not a reply");
+      } });
+      const answer = call({ packet, signal: controller.signal, paid: async (usage) => { told.push(usage); } }).catch((failure: unknown) => String(failure));
+      if (late) controller.abort();
+      await answer;
+      expect(told).toHaveLength(late ? 0 : 1);
+      come();
+      await expect.poll(() => told).toEqual([{ ...most(sent), projected: true }]);
+    }
+  });
+
   it("a record that fails is said by its code and never closes the check: people go on asking", async () => {
     let down = true;
     const one = await site(() => "PASS", { recordFails: () => (down ? Object.assign(new Error("made up"), { code: "42501" }) : null) });
@@ -202,9 +225,73 @@ describe("the call that writes the questions, on a site with the gates", () => {
     await press("UNREACHED");
     expect(told).toEqual([]);
     const { body } = await press("BOOKED");
-    expect(told).toEqual([{ ...most(body), projected: true }]);
+    expect(told).toEqual([{ ...most(body), projected: true, countOnly: true }]);
     expect(most(body).outputTokens).toBe(ASK_CLARIFY_MODEL_SETTINGS.maxOutputTokens);
     expect((await press("LATE")).before).toBe(1);
-    expect(told.slice(1)).toEqual([{ ...VENDOR_COUNTS, projected: false }]);
+    expect(told.slice(1)).toEqual([{ ...VENDOR_COUNTS, projected: false, countOnly: true }]);
+  });
+});
+
+describe("a count that cannot be written never stops what people asked for", () => {
+  const MATERIAL: DigBriefMaterial = { question: QUESTION, language: "English", point: { kind: "WOULD_CHANGE", text: "The cost of the pier.", under: null },
+    beside: { under: "MAIN_QUESTION", main_answer: "It depends on the cost.", paths: [], other_points: [] } };
+  /** The clarifying questions and the dig's question over the real sender, with a site's book that refuses every write; each ask is another person's. */
+  async function step(which: "CLARIFY" | "DIG", says: () => Says, book: () => string | null = () => "42501") {
+    const one = await site(says);
+    const lines: AskClarifyReportLine[] = [];
+    const deps = { limits: { perHour: 9, perDay: 9 }, reserve: async () => undefined, record: async () => undefined, clock: () => new Date(),
+      report: (line: AskClarifyReportLine) => { lines.push(line); }, recordSite: async () => {
+        const refusal = book();
+        if (refusal !== null) throw Object.assign(new Error("refused"), { code: refusal });
+      } };
+    const route = { kind: "PREVIEW", fetch: one.fetch } as const;
+    const clarify = createAskClarify({ ...deps, transportFor: askClarifyTransportFor(route) });
+    const dig = createDigBrief({ ...deps, transportFor: digBriefTransportFor(route) });
+    const ask = async (nth: number): Promise<void> => {
+      const answer = which === "CLARIFY" ? clarify.read(`person-${String(nth)}`, QUESTION, null, { tryRef: null }) : dig.read(`person-${String(nth)}`, MATERIAL, null, { tryRef: null });
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      await answer;
+      await one.lateAnswersCome();
+    };
+    return { ...one, lines, ask };
+  }
+
+  it.each([["CLARIFY", "BOOKED"], ["CLARIFY", "NO_COUNTS"], ["CLARIFY", "LATE"], ["DIG", "BOOKED"], ["DIG", "NO_COUNTS"], ["DIG", "LATE"]] as const)(
+    "%s, a call that ended as %s: each failure is one line, and the next people's calls go", async (which, says) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const one = await step(which, () => says);
+      for (const nth of [1, 2, 3, 4]) {
+        const before = one.calls.length;
+        await one.ask(nth);
+        expect(one.calls.length).toBeGreaterThan(before);
+      }
+      expect(one.lines.filter((line) => line.event.endsWith(".charge_unrecorded"))).toHaveLength(one.calls.length);
+      expect(one.lines.filter((line) => line.event.endsWith(".none") && line.code === "RECORD_DOWN")).toEqual([]);
+    });
+
+  it.each(["CLARIFY", "DIG"] as const)("%s: a cost of the site that was always written still stops the calls when it cannot be", async (which) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const one = await step(which, () => "PASS");
+    await one.ask(1);
+    const sent = one.calls.length;
+    await one.ask(2);
+    expect([sent > 0, one.calls.length]).toEqual([true, sent]);
+  });
+
+  it.each(["CLARIFY", "DIG"] as const)("%s: a count that is written does not start the stop's own count again", async (which) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let says: Says = "PASS";
+    let refusal: string | null = "57014";
+    const one = await step(which, () => says, () => refusal);
+    // Two replies that could not be read, two costs that were always written, and neither can be; then a call that is only counted, and is.
+    await one.ask(1);
+    expect(one.calls).toHaveLength(2);
+    [says, refusal] = ["BOOKED", null];
+    await one.ask(2);
+    [says, refusal] = ["PASS", "57014"];
+    await one.ask(3);
+    const sent = one.calls.length;
+    await one.ask(4);
+    expect(one.calls).toHaveLength(sent);
   });
 });

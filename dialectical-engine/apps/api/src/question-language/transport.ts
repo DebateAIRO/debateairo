@@ -10,8 +10,10 @@ import type { FastCheckTransport } from "./fast-check.js";
  * What one fast check cost, in tokens. `projected`: true when the vendor named no usage, the reply could not be
  * read, or the call failed or was aborted after it was sent; the counts are then the projected maximum (pre-flight
  * PF-L16, the money law: never under-count). Through a gate it is told only of a call the gate was paid for.
+ * `countOnly`: a call of a gate that gave the person nothing to pay for (told at its most, or after the time limit). It is
+ * told so that the site's book is whole; a record of it that fails is said, and must never stop anybody's next call.
  */
-export type FastCheckUsage = Readonly<{ inputTokens: number; outputTokens: number; projected: boolean }>;
+export type FastCheckUsage = Readonly<{ inputTokens: number; outputTokens: number; projected: boolean; countOnly?: true }>;
 
 /** The largest reply body read (as the support chat's relay reads, support/model.ts); a fast reply is a few KB. */
 const LIMITS = Object.freeze({ replyBytes: 256 * 1024 });
@@ -137,7 +139,8 @@ export function anthropicFastCheckTransport(deps: Readonly<{
     const projectedMaximum: FastCheckUsage = Object.freeze({
       inputTokens: Number(previewChargedInputTokens(Buffer.byteLength(body, "utf8"))),
       outputTokens: deps.settings.maxOutputTokens,
-      projected: true
+      projected: true,
+      ...(deps.credential === undefined ? { countOnly: true as const } : {})
     });
     // Aborted before anything left the app: nothing was sent, so nothing is recorded.
     if (signal.aborted) throw failure("QUESTION_LANGUAGE_FAST_CHECK_ABORTED");
@@ -162,7 +165,7 @@ export function anthropicFastCheckTransport(deps: Readonly<{
         } catch {
           // An answer that cannot be read was paid for all the same.
         }
-        await record(usage ?? projectedMaximum);
+        await record(usage === null ? projectedMaximum : Object.freeze({ ...usage, countOnly: true }));
       }, async (error: unknown) => { if (error instanceof ProviderSentBilledFailure) await record(projectedMaximum); });
     };
     let response: Response;
