@@ -64,7 +64,7 @@ const GENERIC_BRANDED_WORDS = new Set([
 const GENERIC_EVIDENCE_WORDS = new Set([
   ...STOP_WORDS,
   "about","after","before","does","every","exactly","explain","give","here","many","new","next",
-  "open","please","product","products","read","section","should","support","that","what","where","which",
+  "open","please","product","products","read","section","should","support","that","what","where","which","who",
   "debate","debates","model","models",
   "acest","aceasta","anumita","care","ce","cum","deschid","dupa","explica","gasesc","mai",
   "nou","noua","noi","poate","pot","produs","produsul","sectiune","spune","suport","unde",

@@ -23,13 +23,24 @@ export type DebateDeletionPass = Readonly<{ state: DebateDeletionState | "HELD" 
 export type OwnDebateDeletion = Readonly<{ state: DebateDeletionState; askedAt: string }>;
 export type DebateDeletionPress = Readonly<{ runId: string; userId: string; ownerRef: string; sessionId: string; grantTokenHash: string }>;
 
+/** 0295's own word, raised where a request is written, that this debate has one already. */
+const askedBefore = (error: unknown): boolean => error instanceof Error && error.message === "DEBATE_DELETION_ASKED_BEFORE"
+  && (error as { code?: unknown }).code === "23505";
+
 export class PostgresDebateDeletionRepository {
   constructor(private readonly erasurePool: Executor) {}
 
   /** `lockMs`: the longest the press waits for each lock before it is kept without it. BUSY: not even its own rows were free, and nothing is kept or used. */
   async press(input: DebateDeletionPress, lockMs: number): Promise<DebateDeletionPressOutcome> {
-    return (await this.erasurePool.query<{ outcome: DebateDeletionPressOutcome }>("SELECT debate_deletion.press($1,$2,$3,$4,$5,$6) AS outcome",
-      [input.runId, input.userId, input.ownerRef, input.sessionId, input.grantTokenHash, lockMs])).rows[0]!.outcome;
+    try {
+      return (await this.erasurePool.query<{ outcome: DebateDeletionPressOutcome }>("SELECT debate_deletion.press($1,$2,$3,$4,$5,$6) AS outcome",
+        [input.runId, input.userId, input.ownerRef, input.sessionId, input.grantTokenHash, lockMs])).rows[0]!.outcome;
+    } catch (error) {
+      // The debate's other press was kept without the locks this one waited for, after this one had looked: its request stands, and this
+      // one is undone with its confirmation unused.
+      if (askedBefore(error)) return "LEAVING";
+      throw error;
+    }
   }
 
   async advance(runId: string): Promise<DebateDeletionPass> {
@@ -113,8 +124,15 @@ export class DebateDeletionCoordinator {
 
   /** BUSY only when the rows of the account itself were not free in several tries: nothing is kept then, and nothing used. */
   async press(input: DebateDeletionPress): Promise<DebateDeletionPressOutcome> {
+    let refused = false;
     for (let attempt = 1; ; attempt += 1) {
       const outcome = await this.repository.press(input, DEBATE_DELETION_DEFAULTS.lockMs);
+      if (outcome === "NOT_FOUND" && !refused) {
+        // The same press sent twice: the first may have used the confirmation while this one waited. Asked again, the site says that the
+        // debate is leaving; of a debate or a confirmation that was never good it says the same as before.
+        refused = true;
+        continue;
+      }
       if (outcome !== "BUSY" || attempt >= DEBATE_DELETION_DEFAULTS.pressTries) return outcome;
     }
   }
