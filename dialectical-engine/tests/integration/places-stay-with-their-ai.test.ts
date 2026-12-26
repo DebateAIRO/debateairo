@@ -403,19 +403,6 @@ describe("the answers after the arguing", () => {
   }
 });
 
-describe("the main answer waits for its check", () => {
-  it("its checker and the two that would check in its place first are away: the one that is there checks it", async () => {
-    const opts = optionsOf("places-main-unchecked");
-    const { debate } = await admittedPathsRun(harness, database.pool, opts);
-    await lostAfterSomeCalls(world, debate, opts, "REPORT_ANSWER");
-    const inTurn = cheapestFirst([DEEPSEEK, MIMO, QWEN], (model) => model);
-    const picked = await pickedUp(debate, opts, [GLM, ...inTurn.slice(0, 2)]);
-    allKept(picked);
-    const present = TARGETS.find((target) => target.model === inTurn[2])!.providerRef;
-    expect(answeredAt(picked.after, "POST_COMPOSE_R9:").map((call) => call.actor)).toEqual([present]);
-  }, 900_000);
-});
-
 describe("an answer written while the usual writer or checker was away", () => {
   for (const [name, model] of [["writer", HAIKU], ["checker", GLM]] as const) {
     it(`the ${name} is back while the main answer is repaired: whoever wrote and checked it keeps that place`, async () => {
@@ -541,6 +528,19 @@ describe("whoever wrote an answer is away, and what it wrote cannot stand as it 
     const inTurn = cheapestFirst(TARGETS.filter((target) => testers.includes(target.providerRef)), (target) => target.model).map((target) => target.model);
     await pickedUp(debate, opts, [HAIKU, ...inTurn.slice(0, 2)]);
     expect(await new PostgresPathResultsRepository(database.pool).readEndGame(debate.runId, "first")).not.toBeNull();
+  }, 900_000);
+
+  // Two AIs at most are asked in its checker's place, so one that is away must not use one of those turns up.
+  it("a thing asked for waits for its second check, its checker gives none, and two of its testers are away: the one left checks it", async () => {
+    const opts = optionsOf("places-thing-unchecked", { purposeLines: THING, endGameAttackers: 3 });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, { ...opts, before: FAULT_FOUND }, "END_GAME_REPAIR");
+    const testers = (await callsOf(debate.runId)).filter((call) => call.ok && call.site.startsWith("ENDGAME:")).map((call) => call.actor);
+    expect(new Set(testers)).toEqual(new Set([GLM, DEEPSEEK, QWEN].map(refOf)));
+    const picked = await pickedUp(debate, { ...opts, before: (request) => request.kind === "END_GAME_CHECK" && request.model === GLM ? { unbilled: true } : null },
+      [DEEPSEEK, QWEN]);
+    allKept(picked);
+    expect(answeredAt(picked.after, "POST_COMPOSE_R9:").map((call) => call.actor)).toEqual([refOf(MIMO)]);
   }, 900_000);
 
   it("a path's answer has a known problem: another AI, never the checker's, corrects it, and the answer is checked again", async () => {
