@@ -621,7 +621,7 @@ describe("an AI stopped answering in the middle of an answer, and it is back", (
     ["the main answer's checker", {}, silent(GLM, ["REPORT_ANSWER_CHECK"], ANSWER_OBJECTS), { kind: "REPORT_ANSWER", nth: 2 }, "POST_COMPOSE_R9:"],
     ["a path's writer", {}, silent(HAIKU, ["PATH_OUTCOME_WRITER"]), { kind: "PATH_OUTCOME_CHECKER", nth: 1 }, "PATH_OUTCOME:WRITER:"],
     ["a path's checker", {}, silent(GLM, ["PATH_OUTCOME_CHECKER"], PATH_OBJECTS), { kind: "PATH_OUTCOME_WRITER", nth: 4 }, "PATH_OUTCOME:CHECKER:"],
-    ["the writer of a thing asked for", THING_ASKED, silent(HAIKU, ["END_GAME_WRITE"]), "END_GAME_ATTACK", "COMPOSER:"],
+    ["the writer of a thing asked for", THING_ASKED, silent(HAIKU, ["END_GAME_WRITE"], FAULT_FOUND), "END_GAME_REPAIR", "COMPOSER:"],
     ["the checker of a thing asked for", THING_ASKED, silent(GLM, ["END_GAME_CHECK"], FAULT_FOUND), "END_GAME_REPAIR", "POST_COMPOSE_R9:"]
   ] as const) {
     it(`${name}: whoever stood in keeps the place, and nobody is asked for it again`, async () => {
