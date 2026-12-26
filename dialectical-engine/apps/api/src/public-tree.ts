@@ -16,6 +16,7 @@ import {
   type PostgresPublicDebateRepository, type PostgresPublicDebateRunnerRepository, type PostgresPublicPageRepository, type PostgresPublicTreeRepository, type PublicCardTaken, type PublicCardsRead, type PublicPageMark, type PublicPageOwed, type PublicPageUpdateRead,
   type PublicReportCopyRead, type PublicReportOutcomeRead, type WebSealed
 } from "@debateai/db";
+import { digItemTextsOf } from "@debateai/judgement";
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
 import { isFromShown, isInItems, isOnOwnPage, locatorSourcesOf, saysNothing } from "@debateai/serve";
 import type { PoolClient } from "pg";
@@ -1372,12 +1373,16 @@ export function backedOffContentCheck(check: PublicationContentCheck, input: Rea
 const openUnder = (pool: Pool, runId: string, carrier: string, id: string, envelope: CryptoEnvelope | null): Promise<unknown> =>
   withRunContentLease(pool, [runId], () => decryptContentForRun<unknown>(pool, runId, carrier as never, id, envelope, null));
 
-/** The strings a path's copy would put on the page, in the publication check's own lists. */
-function checkedPathSnapshot(copy: PublicPathCopy, positionRef: string): PublicDebate {
+/**
+ * The strings a path's copy would put on the page, in the publication check's own lists. `list`: those of its list, when a later release wrote it item by item
+ * (`digItemTextsOf`). This page does not draw them, but that release takes a text on the page for one whose list was read; they stand in the points' list.
+ */
+function checkedPathSnapshot(copy: PublicPathCopy, positionRef: string, list: readonly string[]): PublicDebate {
   return { contributions: [{ position_ref: positionRef, contributor: null, contributed_on: "2000-01-01", line: copy.line, summary: copy.summary, fate: copy.fate, what_changed: [...copy.what_changed],
     dig_paths: copy.dig_paths.map((path) => ({ ...path, points: [...path.points] })),
     // What the dig gave back goes public with its path, so the check reads it too.
-    ...(copy.settled === undefined ? {} : { settled: copy.settled }), ...(copy.still_open === undefined ? {} : { still_open: copy.still_open }) }] } as unknown as PublicDebate;
+    ...(copy.settled === undefined ? {} : { settled: copy.settled }), ...(copy.still_open === undefined ? {} : { still_open: copy.still_open }) }],
+    ...(list.length === 0 ? {} : { branches: { also_raised: [...list] } }) } as unknown as PublicDebate;
 }
 function checkedAnswerSnapshot(segments: readonly string[], moved: string | undefined, piece: PublicEndGamePiece | null): PublicDebate {
   // The version's end game goes public with it, so the check reads it too (material.ts's `end_game` list), and so it reads every text of the
@@ -1543,7 +1548,7 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
         settled += 1;
         continue;
       }
-      const result = await deps.contentCheck.check({ runId: passed.dig_run_id, snapshot: checkedPathSnapshot(copy, passed.position_ref ?? passed.update_id) });
+      const result = await deps.contentCheck.check({ runId: passed.dig_run_id, snapshot: checkedPathSnapshot(copy, passed.position_ref ?? passed.update_id, digItemTextsOf(opened)) });
       if (result.outcome === "ALLOW") await deps.contributions.settleCheck(passed.dig_run_id, "ALLOWED", null);
       else if (refused(result)) await deps.contributions.settleCheck(passed.dig_run_id, "REFUSED", null);
       else if (now.getTime() - Date.parse(passed.recorded_at) >= giveUp) await deps.contributions.settleCheck(passed.dig_run_id, "UNAVAILABLE", null);
@@ -1615,7 +1620,7 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
       const unchecked = !hasEndGame && !inItems && isFromShown(opened) && !ownRewrite && nothingNew.has(owed.dig_run_id.toLowerCase())
         && await deps.digChecks!.recordPageUnchecked(owed.source_id, owed.dig_run_id, owed.kind) !== "NOT_NOTHING_NEW";
       if (!judged && !unchecked) {
-        const snapshot = owed.kind === "PATH" ? checkedPathSnapshot(content as PublicPathCopy, owed.position_ref ?? owed.source_id)
+        const snapshot = owed.kind === "PATH" ? checkedPathSnapshot(content as PublicPathCopy, owed.position_ref ?? owed.source_id, digItemTextsOf(opened))
           : checkedAnswerSnapshot((content as PublicAnswerCopy).segments, (content as PublicAnswerCopy).moved, piece);
         // The very texts an earlier pass had allowed, before a read or a write failed: that answer stands, and no judge is paid again.
         const digest = createHash("sha256").update(JSON.stringify(snapshot), "utf8").digest("hex");

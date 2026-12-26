@@ -1683,9 +1683,10 @@ export type AnswerContribution = z.infer<typeof AnswerContributionSchema>;
  * rewritten, a text taken out where the page can do without it, or a web source dropped whole (a source's quote is never changed). The
  * person may send a version: each named text as offered, in their own words, or taken out where that is allowed; the same check judges it
  * again, fresh. Three versions with their own words may be refused; after that only the offer as it was may be sent. Pointers name the
- * dig's texts as `PUBLIC_DIG_TEXT_POINTER` does, and a source as `dig_paths/<i>/sources/<k>`.
+ * dig's texts as `PUBLIC_DIG_TEXT_POINTER` does, and a source as `dig_paths/<i>/sources/<k>`. Of a path written item by item it also names an item
+ * and its other side, what was not taken and why, and `nothing_settled`: texts the public page does not draw.
  */
-export const DIG_CHECK_POINTER = /^(?:line|summary|settled|still_open\/(?:text|would_settle)|what_changed\/\d{1,3}|dig_paths\/\d{1,3}\/(?:line|points\/\d{1,3}|sources\/\d{1,3}))$/u;
+export const DIG_CHECK_POINTER = /^(?:line|summary|settled|items\/\d{1,3}\/(?:item|other)|not_taken\/\d{1,3}\/(?:what|why)|nothing_settled|still_open\/(?:text|would_settle)|what_changed\/\d{1,3}|dig_paths\/\d{1,3}\/(?:line|points\/\d{1,3}|sources\/\d{1,3}))$/u;
 /**
  * `textsMax`: the most texts one version sends; `namedMax`: the most texts and sources one refusal names; `editedMax`: the most marks of who changed a text one row keeps;
  * `textMaxChars`: the longest text at any pointer (each pointer's own limit is the page's, held by the server); `requestTextChars`: the
