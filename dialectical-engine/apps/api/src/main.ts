@@ -821,8 +821,8 @@ const readSupportCredentialOnce = (path: string): string => {
   return value;
 };
 /**
- * The site's own cost of a call no person pays for (0118's writer), built once for its users: the fast language check, and a clarifying call
- * or a dig's brief nobody got an answer from. 0171: the writer is the cross-account marker's alone, so each record runs inside the ask's request on its site (X30),
+ * The site's own cost of a call no person pays for (0118's writer), built once for its users: the fast language check, a clarifying call
+ * or a dig's brief nobody got an answer from, and a call of the start step that answered after its person was told that the time ran out. 0171: the writer is the cross-account marker's alone, so each record runs inside the ask's request on its site (X30),
  * the system login, and the probe asks that login.
  */
 const siteCheckSpend = Object.freeze({
@@ -2560,6 +2560,7 @@ const startStep = createStartStep({
   ...(checkCharges === undefined ? {} : { checkCharges }),
   charges: createStartCharges({
     record: (entry) => recordPreStartCharge(pool, entry),
+    recordSite: (entry) => siteCheckSpend.record(entry),
     making: beforeStart.making,
     priceOf: (providerRef) => {
       const target = declaredProviderTargets.find((declared) => declared.providerRef === providerRef);

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  settledChargeForUsage, chargeableUsage, costEnvelopeDay, preStartSpendRef, readUsageCounters, type PreStartChargeEntry, type PreStartChargeKind,
+  settledChargeForUsage, chargeableUsage, costEnvelopeDay, preStartSpendRef, readUsageCounters, type LanguageCheckSpendEntry, type PreStartChargeEntry, type PreStartChargeKind,
   type ProviderTargetPrice, type ReportedUsage
 } from "@debateai/budget";
 import { TypedDomainError, type FundingBasis } from "@debateai/kernel";
@@ -22,7 +22,11 @@ import { previewModelRow, type ProviderCostEnvelopeSeam, type ProviderDiscoveryT
  *  · It never throws after a call: a record that fails is one code line (a report that throws is dropped), and the
  *    breaker latches until a restart on a refusal every later record would meet too (42501, 42883, 23514) or on the third
  *    failure in a row (a success resets that count). Nothing here logs the person, the question or the reply.
+ *
+ * A call that does not count on the person is still money spent: it is the site's own cost (`recordForSite`), one run-less row that names nobody,
+ * as a clarifying call nobody got an answer from (ask-clarify.ts), so the site's day and its ceiling hold it. Never both for one call.
  */
+export type StartChargeSeam = ProviderCostEnvelopeSeam & Readonly<{ recordForSite: ProviderCostEnvelopeSeam["recordCall"] }>;
 export type StartCharges = Readonly<{
   recordDown(): boolean;
   /**
@@ -30,35 +34,42 @@ export type StartCharges = Readonly<{
    * reading's random id its check carries, signing.ts), rides the record, so Start can give the try's charges to its debate and 0165 gives
    * them back if it fails.
    */
-  seamFor(input: Readonly<{ ownerRef: string; funding: FundingBasis | null; kind: PreStartChargeKind; target: ProviderDiscoveryTarget } & MadeFor>): ProviderCostEnvelopeSeam;
+  seamFor(input: Readonly<{ ownerRef: string; funding: FundingBasis | null; kind: PreStartChargeKind; target: ProviderDiscoveryTarget } & MadeFor>): StartChargeSeam;
 }>;
 
 /**
  * The calls of one answer a person waits for, up to a deadline of the server's own. Until that answer is given they are kept; then those whose
  * vendor had answered by then count, whatever the answer was. When it was "no AI" because the time ran out, a call its vendor answers after
- * that counts for nobody: the person never sees it, so it stays the site's cost (its gate has settled it) and `late` says so once for each.
+ * that does not count on them: the person never sees it, so it is written as the site's own cost, and `late` says so once for each.
  */
-export type AnswerCharges = Readonly<{ take(write: () => Promise<void>): Promise<void>; given(timeRanOut: boolean): Promise<void> }>;
+/** A call's cost, written in one of two ways: on the person's quota, or as the site's own. */
+export type CallCost = Readonly<{ onThePerson(): Promise<void>; onTheSite(): Promise<void> }>;
+export type AnswerCharges = Readonly<{ take(cost: CallCost): Promise<void>; given(timeRanOut: boolean): Promise<void> }>;
 export function chargesOfOneAnswer(late: () => void): AnswerCharges {
-  let kept: (() => Promise<void>)[] | null = [];
+  let kept: CallCost[] | null = [];
   let ranOut = false;
   return Object.freeze({
-    async take(write: () => Promise<void>): Promise<void> {
-      if (kept !== null) kept.push(write);
-      else if (ranOut) late();
-      else await write();
+    async take(cost: CallCost): Promise<void> {
+      if (kept !== null) kept.push(cost);
+      else if (ranOut) {
+        late();
+        await cost.onTheSite();
+      } else await cost.onThePerson();
     },
     async given(timeRanOut: boolean): Promise<void> {
       const calls = kept ?? [];
       kept = null;
       ranOut = timeRanOut;
-      for (const write of calls) await write();
+      for (const cost of calls) await cost.onThePerson();
     }
   });
 }
 
 const RECORD_LATCHING_CODES: ReadonlySet<string> = new Set(["42501", "42883", "23514"]);
 const RECORD_FAILURES_IN_A_ROW = 3;
+
+/** The one form the site's writer takes (0118): codes only. The row names neither the person nor the kind of call. */
+const siteSpendRef = (provider: string, model: string): string => `language-check:${provider}:${model}`;
 
 /** The vendor's own counts (an absent side is zero, the cache parts kept), or null when they cannot be read. */
 function realUsage(usage: unknown, projection: Readonly<{ requestBytes: number; completionTokenCeiling: number }>): ReportedUsage | null {
@@ -71,6 +82,8 @@ function realUsage(usage: unknown, projection: Readonly<{ requestBytes: number; 
 export function createStartCharges(deps: Readonly<{
   /** The one writer (0158): identity.record_pre_start_charge. */
   record(entry: PreStartChargeEntry): Promise<void>;
+  /** The writer of a cost no person pays for (0118): ledger.record_language_check_spend. */
+  recordSite(entry: LanguageCheckSpendEntry): Promise<void>;
   /** The target's price (main: previewTargetChargePrice over providerTargetPrice), or null: none. */
   priceOf(providerRef: string): ProviderTargetPrice | null;
   clock(): Date;
@@ -81,10 +94,12 @@ export function createStartCharges(deps: Readonly<{
 }>): StartCharges {
   const newId = deps.newId ?? randomUUID;
   let down = false;
-  let failuresInARow = 0;
-  const unrecorded = (code: string): void => {
-    failuresInARow += 1;
-    if (RECORD_LATCHING_CODES.has(code) || failuresInARow >= RECORD_FAILURES_IN_A_ROW) down = true;
+  /** In a row, each writer its own: one that still works never hides that the other does not. */
+  const failuresInARow = { person: 0, site: 0 };
+  const unrecorded = (failure: unknown, whose: "person" | "site"): void => {
+    const code = typeof failure === "object" && failure !== null && "code" in failure ? String(failure.code) : "";
+    failuresInARow[whose] += 1;
+    if (RECORD_LATCHING_CODES.has(code) || failuresInARow[whose] >= RECORD_FAILURES_IN_A_ROW) down = true;
     // Wave 2 review fix (Task 27): the report is this seam's one log line, so a report that throws has nowhere else to go;
     // it is dropped, after the count and the latch above, and recordCall still never throws.
     try {
@@ -100,7 +115,15 @@ export function createStartCharges(deps: Readonly<{
       const grant = input.funding?.kind === "INTERNAL"
         ? Object.freeze({ grantId: input.funding.grantId, grantEventId: input.funding.grantEventId }) : null;
       const written = input.tryRef === null ? undefined : deps.making?.(input.tryRef);
-      const seam: ProviderCostEnvelopeSeam = {
+      /** What a call came to by the vendor's own counts, or null: nothing to charge. */
+      const costOf = (observed: Parameters<ProviderCostEnvelopeSeam["recordCall"]>[0]) => {
+        const usage = realUsage(observed.usage, observed.projection);
+        const price = deps.priceOf(input.target.providerRef);
+        return usage === null || price === null || provider === null ? null
+          : { provider, spendId: newId(), chargedOn: costEnvelopeDay(deps.clock()), chargeMicros: settledChargeForUsage(price, usage, observed.usage).chargeMicros,
+            inputTokens: usage.promptTokens, outputTokens: usage.completionTokens };
+      };
+      const seam: StartChargeSeam = {
         assertCallAllowed: () => {
           if (down) throw new TypedDomainError("START_STEP_RECORD_DOWN", "START_STEP_RECORD_DOWN");
           if (provider === null || deps.priceOf(input.target.providerRef) === null) {
@@ -108,27 +131,29 @@ export function createStartCharges(deps: Readonly<{
           }
         },
         recordCall: async (observed) => {
-          let entry: PreStartChargeEntry;
           try {
-            const usage = realUsage(observed.usage, observed.projection);
-            const price = deps.priceOf(input.target.providerRef);
-            if (usage === null || price === null || provider === null) return;
-            entry = Object.freeze({ spendId: newId(), ownerRef: input.ownerRef, kind: input.kind,
-              providerRef: preStartSpendRef(input.kind, provider, input.target.model), chargedOn: costEnvelopeDay(deps.clock()),
-              chargeMicros: settledChargeForUsage(price, usage, observed.usage).chargeMicros, inputTokens: usage.promptTokens, outputTokens: usage.completionTokens, grant,
-              tryRef: input.tryRef });
-          } catch {
-            unrecorded("");
-            return;
-          }
-          try {
-            await deps.record(entry);
-            failuresInARow = 0;
+            const cost = costOf(observed);
+            if (cost === null) return;
+            const { provider: vendor, ...counted } = cost;
+            await deps.record(Object.freeze({ ...counted, ownerRef: input.ownerRef, kind: input.kind, providerRef: preStartSpendRef(input.kind, vendor, input.target.model),
+              grant, tryRef: input.tryRef }));
+            failuresInARow.person = 0;
           } catch (failure) {
-            unrecorded(typeof failure === "object" && failure !== null && "code" in failure ? String(failure.code) : "");
+            unrecorded(failure, "person");
             return;
           }
           await written?.();
+        },
+        recordForSite: async (observed) => {
+          try {
+            const cost = costOf(observed);
+            if (cost === null) return;
+            const { provider: vendor, ...counted } = cost;
+            await deps.recordSite(Object.freeze({ ...counted, providerRef: siteSpendRef(vendor, input.target.model) }));
+            failuresInARow.site = 0;
+          } catch (failure) {
+            unrecorded(failure, "site");
+          }
         },
         assertUsageReported: () => undefined
       };

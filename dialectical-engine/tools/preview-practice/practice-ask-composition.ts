@@ -53,6 +53,7 @@ import {
   askClarifyChargeWriterPresent,
   preStartChargeWriterPresent,
   recordAskClarifyCharge,
+  recordLanguageCheckSpend,
   recordPreStartCharge,
   type CostEstimator,
   type TypicalCostEstimator
@@ -446,6 +447,7 @@ export async function composePracticeAsk(input: Readonly<{
     ...(checkCharges === undefined ? {} : { checkCharges }),
     charges: createStartCharges({
       record: (entry) => recordPreStartCharge(pool, entry),
+      recordSite: (entry) => recordLanguageCheckSpend(pool, entry),
       priceOf: (providerRef) => {
         const target = declaredProviderTargets.find((declared) => declared.providerRef === providerRef);
         return target === undefined ? null : previewTargetChargePrice(previewGate !== undefined, target, providerTargetPrice(target));
