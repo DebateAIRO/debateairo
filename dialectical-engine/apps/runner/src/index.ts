@@ -8163,10 +8163,8 @@ export class WalkingSkeletonRunner {
       // Pre-flight PF-B34: every maker already CALLED at this node — the ones heard and the ones that failed — so no
       // panel key (`PANEL:<node>:<providerRef>`, `panelKeyFor`) is ever asked twice.
       const onPanelMakers = [...heard.map((entry) => entry.memberRole), ...calledMakers];
-      // Whoever else graded these words before: their grades are in the point's number, however the first voices spread now.
-      const extendedBefore = recordedSeats.filter((at) => calledSeats[at] !== true && !onPanelMakers.includes(plannedSeats[at]!.planned!.maker));
-      if (shapeRun !== null && spendStop === null && ((!unfinished && extendedBefore.length > 0)
-        || shapeCloseCallFires(firstDispersion, panelPolicy.disagreementThreshold, shapeRun.shape.closeCallExtraGraders))) {
+      if (shapeRun !== null && spendStop === null
+        && shapeCloseCallFires(firstDispersion, panelPolicy.disagreementThreshold, shapeRun.shape.closeCallExtraGraders)) {
         const computedExtras = shapeCloseCallExtraSeats({
           seatMakers: plannedSeats.map((entry) => entry.planned?.maker ?? null),
           called: calledSeats,
@@ -8177,7 +8175,8 @@ export class WalkingSkeletonRunner {
         });
         // The extension keeps its places too: whoever extended this panel before, and nobody new unless it was cut short.
         const extraSeats = gradersInPlace({ computed: computedExtras, anyOnRecord: recordedSeats.length > 0, unfinished,
-          recorded: extendedBefore, cap: shapeRun.shape.closeCallExtraGraders });
+          recorded: recordedSeats.filter((at) => calledSeats[at] !== true && !onPanelMakers.includes(plannedSeats[at]!.planned!.maker)),
+          cap: shapeRun.shape.closeCallExtraGraders });
         if (extraSeats.length > 0) {
           const extension = await runJudgePanel({
             artifactProducerRef: input.authorProviderRef,
