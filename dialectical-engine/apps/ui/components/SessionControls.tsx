@@ -8,6 +8,7 @@ import { formatDate, t, type MessageCatalog } from "../lib/i18n/translate.js";
 import settingsEnglish from "../messages/en/settings.json";
 import { endSession, finishSessionCleanup } from "../lib/endSession";
 import { focusIsLost } from "../lib/focusGuard";
+import { useQuietReread } from "../lib/useQuietReread";
 import { Note } from "@/components/ui/kit";
 import { Sec } from "@/components/settings/SettingsFrame";
 
@@ -110,10 +111,14 @@ export function SessionControls({
     onSessionEnded?.();
   };
 
+  // Only the newest reading may set the list: one that left before a device was signed out would bring it back.
+  const newestRead = useRef(0);
   async function refresh(): Promise<void> {
+    const read = ++newestRead.current;
     const result = await client.listSessions();
-    setSessions(result.sessions);
+    if (read === newestRead.current) setSessions(result.sessions);
   }
+  const { again: readQuietly, stop: stopReading } = useQuietReread(refresh);
 
   useEffect(() => {
     let active = true;
@@ -130,7 +135,14 @@ export function SessionControls({
     try {
       await client.revokeSession(session.session_id);
       if (session.current) finishSession();
-      else { revokedAt.current = sessions.indexOf(session); await refresh(); }
+      else {
+        // It is signed out: it leaves the list now, and a reading of the list that fails is repeated quietly, not told as a
+        // failure of the sign-out.
+        revokedAt.current = sessions.indexOf(session);
+        setSessions((shown) => shown.filter((one) => one.session_id !== session.session_id));
+        stopReading();
+        try { await refresh(); } catch { readQuietly(); }
+      }
     } catch (failure) {
       setError(describeFailure(failure, catalog));
     } finally {

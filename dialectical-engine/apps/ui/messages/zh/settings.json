@@ -196,7 +196,6 @@
   "settings.security.lockoutReminderPasskey": "您还没有恢复代码。如果丢失通行密钥，已保存的恢复代码是您重新进入账户的唯一途径。",
   "settings.security.lockoutReminderBoth": "您没有恢复代码。如果您丢失了存有通行密钥和身份验证器应用的手机，恢复代码可让您立即重新登录。",
   "settings.security.lockoutReminderPasskeyEmail": "您还没有恢复代码。如果丢失通行密钥，您仍可以用密码和我们通过邮件发送的验证码登录；已保存的恢复代码则是即使无法使用邮箱也能重新进入账户的途径。",
-  "settings.security.refreshFailed": "无法刷新安全信息。请重新加载页面。",
   "settings.security.pendingRecovery.title": "有人开始更换您的身份验证器应用",
   "settings.security.pendingRecovery.body": "有人使用您的密码和一封电子邮件中的链接，开始更换此账户的身份验证器应用。您可以从 {time} 起完成更换。",
   "settings.security.pendingRecovery.bodyReady": "有人使用您的密码和一封电子邮件中的链接，开始更换此账户的身份验证器应用。现在即可完成更换，请使用您邮箱中的链接。",

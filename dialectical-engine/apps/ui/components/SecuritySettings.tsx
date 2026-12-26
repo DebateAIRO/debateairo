@@ -20,6 +20,7 @@ import { EphemeralCodes } from './auth/EphemeralCodes';
 import { useFormAnnouncer } from './auth/InlineFieldMessage';
 import { useDeadlineWarning } from './auth/timedStep';
 import { focusIsLost } from '@/lib/focusGuard';
+import { useQuietReread } from '@/lib/useQuietReread';
 import { hasNoRecoveryCodes, lockoutNeed } from '@/lib/lockoutRisk';
 import { useMfaRecoveryCatalog } from './MfaRecoveryCatalog';
 import { OkTag, Sec, SettingsNav, SettingsPage, StDialog, StTile, bareWords, type SettingsNavLabels } from './settings/SettingsFrame';
@@ -97,11 +98,27 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, deleteEn
             client.recoveryEmail().then(value => { if (active.current && epoch === metadataSequence.current) setRecovery(value); })
         ]);
     }
+    const { again: readQuietly, stop: stopReading } = useQuietReread(refresh);
+    /**
+     * After a change that worked. The change is already told, so a reading that fails is not told as a failure of it: it is
+     * repeated quietly until it comes. It never throws.
+     */
+    async function refreshAfterChange() {
+        stopReading();
+        try { await refresh(); }
+        catch { if (active.current) readQuietly(); }
+    }
+    // What a change that worked makes true, shown at once: the reading after it may be late, and until then a passkey that
+    // was removed must not stand in the list, to be removed again.
+    function changeMethods(change: (value: AuthMethodsResponse) => AuthMethodsResponse) { if (active.current) setMethods(value => value && change(value)); }
+    const methodRemoved = (id: string) => changeMethods(value => ({ ...value, methods: value.methods.filter(method => method.factor_id !== id) }));
+    const passkeyTrusted = (id: string) => changeMethods(value => ({ ...value, methods: value.methods.map(method => method.factor_id === id ? { ...method, trusted_from: null } : method) }));
+    const emailCodesAre = (state: AuthMethodsResponse['email_codes']) => changeMethods(value => ({ ...value, email_codes: state }));
     useEffect(() => {
         active.current = true;
         const epoch = ++generation.current;
         void refresh().catch(() => { if (active.current && epoch === generation.current) setError(t(catalog, 'settings.email.unavailable')); });
-        const ended = (event: Event) => { if (event instanceof CustomEvent && event.detail?.ended === true) { metadataSequence.current++; generation.current++; setHeld(null); setSelected(null); setEnrollment(null); setCodes(null); setEmail(''); } };
+        const ended = (event: Event) => { if (event instanceof CustomEvent && event.detail?.ended === true) { stopReading(); metadataSequence.current++; generation.current++; setHeld(null); setSelected(null); setEnrollment(null); setCodes(null); setEmail(''); } };
         window.addEventListener('debateai:staff-session-ended', ended);
         return () => { active.current = false; metadataSequence.current++; generation.current++; window.removeEventListener('debateai:staff-session-ended', ended); };
     }, [client, catalog]);
@@ -249,8 +266,8 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, deleteEn
     }
     /**
      * A new passkey's "It was me" and "Remove it" when this session may do them at once (`new_passkey_actions` says
-     * "now"), and "Never sign me in with an emailed code", which needs only the session. The page then reads the account
-     * again, so it shows what is true now.
+     * "now"), and "Never sign me in with an emailed code", which needs only the session. `work` makes the change and shows
+     * it in the list; the page then reads the account again, so it shows what is true now.
      */
     async function decideNow(work: () => Promise<unknown>, done: string) {
         if (flight.current || !active.current) return;
@@ -264,7 +281,7 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, deleteEn
             if (!active.current || epoch !== generation.current) return;
             setNotice(done);
             returnFocus.current = true;
-            await refresh();
+            await refreshAfterChange();
         } catch {
             if (active.current && epoch === generation.current) { returnFocus.current = true; setError(t(catalog, 'settings.email.actionFailed')); }
         } finally { if (active.current && epoch === generation.current) { flight.current = false; setBusy(false); } }
@@ -272,12 +289,9 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, deleteEn
     function enrollmentFinished() {
         cancel();
         returnFocus.current = true;
-        const epoch = ++generation.current;
         setError(null);
         setNotice(t(authCatalog, 'auth.enroll.methodAdded'));
-        void refresh().catch(() => {
-            if (active.current && epoch === generation.current) setError(t(catalog, 'settings.security.refreshFailed'));
-        });
+        void refreshAfterChange();
     }
     const allowed = selected?.action === 'REMOVE_AUTH_METHOD' ? !!methods?.methods.find(value => value.factor_id === selected.target_factor_id && value.removable)
         : selected?.action === 'UNLINK_PROVIDER' ? !!links?.providers.find(value => value.provider === selected.target_provider && value.removable)
@@ -300,21 +314,28 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, deleteEn
                     await client.removeNewPasskey(authorization.target_factor_id, token);
                     done = t(catalog, 'settings.security.newPasskeyRemoved');
                 } else await client.removeAuthMethod(authorization.target_factor_id, token);
+                methodRemoved(authorization.target_factor_id);
             }
-            else if (authorization.action === 'TRUST_PASSKEY') { await client.trustNewPasskey(authorization.target_factor_id, token); done = t(catalog, 'settings.security.newPasskeyTrusted'); }
-            else if (authorization.action === 'ENABLE_EMAIL_CODES') { await client.switchOnEmailCodes(token); done = t(catalog, 'settings.security.emailCodes.switchedOn'); }
+            else if (authorization.action === 'TRUST_PASSKEY') { await client.trustNewPasskey(authorization.target_factor_id, token); passkeyTrusted(authorization.target_factor_id); done = t(catalog, 'settings.security.newPasskeyTrusted'); }
+            else if (authorization.action === 'ENABLE_EMAIL_CODES') { emailCodesAre((await client.switchOnEmailCodes(token)).email_codes); done = t(catalog, 'settings.security.emailCodes.switchedOn'); }
             else if (authorization.action === 'REGENERATE_RECOVERY_CODES') {
                 const value = await client.regenerateRecoveryCodes(token);
                 if (active.current && epoch === generation.current) setCodes(value.codes);
+                changeMethods(account => ({ ...account, recovery_codes_remaining: value.codes.length }));
             } else if (authorization.action === 'CHANGE_RECOVERY_EMAIL') {
+                let now: RecoveryEmailSettings = { state: 'absent', email: null, pending: null };
                 if (removeRecovery) await client.removeRecoveryEmail({ grantToken: token });
-                else await client.requestRecoveryEmail({ email: email.trim(), grantToken: token });
-            } else if (authorization.action === 'UNLINK_PROVIDER') await client.unlinkSocialProvider(authorization.target_provider, token);
+                else now = await client.requestRecoveryEmail({ email: email.trim(), grantToken: token });
+                if (active.current) setRecovery(now);
+            } else if (authorization.action === 'UNLINK_PROVIDER') {
+                await client.unlinkSocialProvider(authorization.target_provider, token);
+                if (active.current) setLinks(value => value && { ...value, providers: value.providers.filter(link => link.provider !== authorization.target_provider) });
+            }
             else if (authorization.action === 'LINK_PROVIDER') {
                 const value = await client.beginSocialLink(authorization.target_provider, token);
                 if (active.current && epoch === generation.current) window.location.assign(value.authorization_url);
             }
-            if (active.current && epoch === generation.current) { setSelected(null); setEmail(''); if (done) setNotice(done); returnFocus.current = true; await refresh(); }
+            if (active.current && epoch === generation.current) { setSelected(null); setEmail(''); if (done) setNotice(done); returnFocus.current = true; await refreshAfterChange(); }
         } catch (failure) {
             if (active.current && epoch === generation.current) {
                 setSelected(null); setEmail(''); returnFocus.current = true;
@@ -369,9 +390,9 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, deleteEn
             {elsewhere ? <p className="sm t2" data-new-passkey-elsewhere>{t(catalog, 'settings.security.newPasskeyElsewhere', { date: until })}</p> : null}
             {newPasskeyActions.trust !== 'not_available' || newPasskeyActions.remove !== 'not_available' ? <div className="row g8">
                 {newPasskeyActions.trust === 'not_available' ? null : <button type="button" className={off('btn out sm', busy)} disabled={busy} aria-describedby={lineId} data-trust-passkey
-                    onClick={() => newPasskeyActions.trust === 'now' ? void decideNow(() => client.trustNewPasskey(method.factor_id), trusted) : choose({ action: 'TRUST_PASSKEY', target_factor_id: method.factor_id })}>{t(authCatalog, 'auth.newPasskey.itWasMe')}</button>}
+                    onClick={() => newPasskeyActions.trust === 'now' ? void decideNow(async () => { await client.trustNewPasskey(method.factor_id); passkeyTrusted(method.factor_id); }, trusted) : choose({ action: 'TRUST_PASSKEY', target_factor_id: method.factor_id })}>{t(authCatalog, 'auth.newPasskey.itWasMe')}</button>}
                 {newPasskeyActions.remove === 'not_available' ? null : <button type="button" className={off('btn out sm', busy || !method.removable)} disabled={busy || !method.removable} aria-describedby={lineId} data-remove-new-passkey
-                    onClick={() => newPasskeyActions.remove === 'now' ? void decideNow(() => client.removeNewPasskey(method.factor_id), removed) : choose({ action: 'REMOVE_AUTH_METHOD', target_factor_id: method.factor_id })}>{t(authCatalog, 'auth.newPasskey.removeIt')}</button>}
+                    onClick={() => newPasskeyActions.remove === 'now' ? void decideNow(async () => { await client.removeNewPasskey(method.factor_id); methodRemoved(method.factor_id); }, removed) : choose({ action: 'REMOVE_AUTH_METHOD', target_factor_id: method.factor_id })}>{t(authCatalog, 'auth.newPasskey.removeIt')}</button>}
             </div> : null}
         </>;
     }
@@ -433,7 +454,7 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, deleteEn
             {emailCodes === 'on' ? <div className="stack g12" data-email-codes="on">
                 <p className="t2 read">{t(catalog, 'settings.security.emailCodes.on')}</p>
                 {onePasskeyLeft ? <div className="note ask"><I.warn /><div><p className="t2" id="email-codes-lockout">{t(catalog, 'settings.security.emailCodes.lockout')}</p></div></div> : null}
-                <div className="row"><button type="button" className={off('btn out', busy)} disabled={busy} aria-describedby={onePasskeyLeft ? 'email-codes-lockout' : undefined} onClick={() => void decideNow(() => client.switchOffEmailCodes(), t(catalog, 'settings.security.emailCodes.switchedOff'))}>{t(catalog, 'settings.security.emailCodes.switchOff')}</button></div>
+                <div className="row"><button type="button" className={off('btn out', busy)} disabled={busy} aria-describedby={onePasskeyLeft ? 'email-codes-lockout' : undefined} onClick={() => void decideNow(async () => { emailCodesAre((await client.switchOffEmailCodes()).email_codes); }, t(catalog, 'settings.security.emailCodes.switchedOff'))}>{t(catalog, 'settings.security.emailCodes.switchOff')}</button></div>
             </div> : emailCodes === 'off' ? <div className="stack g12" data-email-codes="off">
                 <p className="t2 read">{t(catalog, 'settings.security.emailCodes.off')}</p>
                 <p className="sm t2">{t(catalog, 'settings.security.emailCodes.switchOnNote')}</p>

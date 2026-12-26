@@ -197,7 +197,6 @@
   "settings.security.lockoutReminderPasskey": "Sinulla ei ole vielä palautuskoodeja. Jos menetät pääsyavaimesi, tallennettu palautuskoodi on ainoa tapa päästä takaisin tilillesi.",
   "settings.security.lockoutReminderBoth": "Sinulla ei ole palautuskoodeja. Jos kadotat puhelimen, jossa ovat pääsyavaimesi ja todennussovelluksesi, palautuskoodilla pääset heti takaisin sisään.",
   "settings.security.lockoutReminderPasskeyEmail": "Sinulla ei ole vielä palautuskoodeja. Jos menetät pääsyavaimesi, pääset yhä sisään salasanallasi ja koodilla, jonka lähetämme sähköpostiisi. Tallennetut palautuskoodit ovat tie takaisin myös ilman sähköpostiasi.",
-  "settings.security.refreshFailed": "Turvallisuustietoja ei voitu päivittää. Lataa sivu uudelleen.",
   "settings.security.pendingRecovery.title": "Joku on aloittanut todennussovelluksesi vaihtamisen",
   "settings.security.pendingRecovery.body": "Joku käytti salasanaasi ja sähköpostilinkkiä aloittaakseen tämän tilin todennussovelluksen vaihtamisen. Voit viimeistellä vaihdon alkaen {time}.",
   "settings.security.pendingRecovery.bodyReady": "Joku käytti salasanaasi ja sähköpostilinkkiä aloittaakseen tämän tilin todennussovelluksen vaihtamisen. Voit viimeistellä vaihdon nyt — käytä sähköpostissasi olevaa linkkiä.",

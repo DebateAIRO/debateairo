@@ -199,7 +199,6 @@
   "settings.security.lockoutReminderPasskey": "Dar neturite atkūrimo kodų. Jei prarasite prieigos raktą, išsaugotas atkūrimo kodas bus vienintelis būdas grįžti į paskyrą.",
   "settings.security.lockoutReminderBoth": "Neturite atkūrimo kodų. Jei pamesite telefoną, kuriame yra jūsų prieigos raktas ir autentifikavimo programėlė, atkūrimo kodas leis iškart vėl prisijungti.",
   "settings.security.lockoutReminderPasskeyEmail": "Dar neturite atkūrimo kodų. Jei prarasite prieigos raktą, vis tiek galėsite prisijungti slaptažodžiu ir kodu, kurį atsiųsime el. paštu; išsaugoti atkūrimo kodai leidžia grįžti net ir be jūsų el. pašto.",
-  "settings.security.refreshFailed": "Nepavyko atnaujinti saugumo duomenų. Įkelkite puslapį iš naujo.",
   "settings.security.pendingRecovery.title": "Kažkas pradėjo pakeisti jūsų autentifikavimo programėlę",
   "settings.security.pendingRecovery.body": "Kažkas panaudojo jūsų slaptažodį ir el. pašto nuorodą, kad pradėtų šios paskyros autentifikavimo programėlės keitimą. Baigti galite nuo {time}.",
   "settings.security.pendingRecovery.bodyReady": "Kažkas panaudojo jūsų slaptažodį ir el. pašto nuorodą, kad pradėtų šios paskyros autentifikavimo programėlės keitimą. Baigti galite dabar – naudokite nuorodą savo el. laiške.",

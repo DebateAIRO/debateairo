@@ -1338,6 +1338,7 @@ apps/ui/lib/trustedClientIp.test.mjs
 apps/ui/lib/turnstile.ts
 apps/ui/lib/types.ts
 apps/ui/lib/upvoteWords.ts
+apps/ui/lib/useQuietReread.ts
 apps/ui/lib/useSelectionChallenge.ts
 apps/ui/lib/useSignInTrip.ts
 apps/ui/lib/v3/adapter.ts
