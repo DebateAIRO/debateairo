@@ -836,6 +836,51 @@ describe("the backup checker", () => {
     expect(outcome.rounds[0]!.checker?.callSiteKey).toBe("STORY:CHECKER:3:BACKUP");
     expect(backup.picks).toEqual([{ round: 3, writerRef: WRITER_LINEAGE.provider_ref, signal: "TOO_SLOW" }]);
   });
+
+  describe("a check on record from an earlier copy of the run, given in the planned checker's place", () => {
+    const misleading: StoryCheckerVerdict = { ...SATISFIED, satisfied: false, objection: "It calls the winter question settled.", misleading: true };
+    /** The record holds the check of round 1 alone, by the AI of `BACKUP_LINEAGE`. */
+    function withRecord(double: ReturnType<typeof recorder>, readsBack: () => StoryCheckerVerdict, script: Parameters<typeof withBackup>[1] = {}) {
+      const backup = withBackup(double, script);
+      const read: number[] = [];
+      const deps: StoryLoopDependencies = { ...backup.deps, checkerOnRecord: ({ round }) => round !== 1 ? null : {
+        providerRef: BACKUP_LINEAGE.provider_ref,
+        check: async () => { read.push(round); return { ...backupRecord(round), verdict: readsBack() }; }
+      } };
+      return { ...backup, deps, read };
+    }
+
+    it("is read back before anybody is asked, and the corrected draft goes to the planned checker", async () => {
+      const double = recorder({});
+      const record = withRecord(double, () => misleading);
+      const outcome = await runStoryLoop({ maxRounds: 2, v4: true }, record.deps);
+      expect(outcome).toMatchObject({ outcome: "READY", servedRound: 2 });
+      expect(outcome.rounds.map((round) => round.checker)).toEqual([backupRecord(1), checkerRecord(2)]);
+      expect(outcome.rounds[0]).toMatchObject({ checkerBackup: { signal: "SPENT_EARLIER" } });
+      expect(outcome.rounds[1]).not.toHaveProperty("checkerBackup");
+      expect([record.read, double.checks.map((check) => check.round), record.checks]).toEqual([[1], [2], []]);
+    });
+
+    it("the planned checker fails at the corrected draft: the list says who is next, the one on record not counted as failed", async () => {
+      const record = withRecord(recorder({ checkFails: transportDied }), () => misleading);
+      expect(await runStoryLoop({ maxRounds: 2, v4: true }, record.deps)).toMatchObject({ outcome: "READY", servedRound: 2 });
+      expect(record.picks).toEqual([{ round: 2, writerRef: WRITER_LINEAGE.provider_ref, signal: "TOO_SLOW" }]);
+    });
+
+    it("that cannot be read back: the draft is checked as if there were none", async () => {
+      const double = recorder({});
+      const record = withRecord(double, () => { throw contentRefused(); });
+      expect(await runStoryLoop({ maxRounds: 2, v4: true }, record.deps)).toMatchObject({ outcome: "READY", servedRound: 1 });
+      expect([record.read, double.checks.map((check) => check.round), record.checks]).toEqual([[1], [1], []]);
+    });
+
+    it("read back while this copy has to stop: the loop ends, and nobody is asked", async () => {
+      const double = recorder({});
+      const record = withRecord(double, () => { throw new Error("this copy stops"); });
+      expect(await runStoryLoop({ maxRounds: 2, v4: true }, record.deps)).toMatchObject({ outcome: "FAILED" });
+      expect([double.checks, record.checks]).toEqual([[], []]);
+    });
+  });
 });
 
 describe("a draft served not checked (the owner's rule: a check of ours must not end work a person paid for)", () => {

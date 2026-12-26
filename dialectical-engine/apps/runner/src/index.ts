@@ -372,7 +372,7 @@ import { resultDebateOfRun, resultLegMark } from "./result-debate.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
-  callWaiverAlarm, EMPTY_REPLAY_BOOK, endGameOfAnotherSeal, lastAnswerRowsOf, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveOpenAt, waiveRedoneCalls,
+  callWaiverAlarm, EMPTY_REPLAY_BOOK, endGameOfAnotherSeal, lastAnswerRowsOf, readReplayBook, replayHolds, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveOpenAt, waiveRedoneCalls,
   waiveTurnCalls,
   type ReplayBook
 } from "./run-replay.js";
@@ -12074,13 +12074,17 @@ export class WalkingSkeletonRunner {
       checker === undefined || seats === null ? seats : Object.freeze({ writer: seats.writer,
         checker: Object.freeze({ providerRef: checker.providerRef, model: checker.model, maker: checker.maker }) });
     /**
-     * Who takes over when the first cannot complete its check, asked through `provider`: whoever already checked in another's place there
-     * (`stoodIn`), whatever the list says now, so a finished check is used, then the rest of the list. None when the first is alone on it.
+     * Who takes over when the first cannot complete its check, asked through `provider`: the rest of the list, none when the first is alone
+     * on it. Whoever already checked in another's place there (`stoodIn`) hands back the checks on record in `book`, whatever the list says
+     * now, and has its own place on the list for every other text: a corrected one goes to another company's AI first.
      */
-    const pathsCheckersAfter = (checkers: ReturnType<typeof pathsCheckersNow>, stoodIn: readonly string[], provider: ProviderGateway): StoryCheckerBackups => {
-      const listed = stoodIn.flatMap((ref) => checkers.find((checker) => checker.providerRef === ref) ?? checkersOfRefs([ref]));
-      return Object.freeze({ sameCompany: true as const, candidates: Object.freeze([...listed, ...checkers.slice(1).filter((checker) => !listed.includes(checker))]
-        .map((checker) => Object.freeze({ provider, providerRef: checker.providerRef, maker: checker.maker }))) });
+    const pathsCheckersAfter = (checkers: ReturnType<typeof pathsCheckersNow>, stoodIn: readonly string[], provider: ProviderGateway,
+      book: Pick<ReplayBook, "holds">): StoryCheckerBackups => {
+      const asked = (listed: ReturnType<typeof pathsCheckersNow>) =>
+        Object.freeze(listed.map((checker) => Object.freeze({ provider, providerRef: checker.providerRef, maker: checker.maker })));
+      return Object.freeze({ sameCompany: true as const, candidates: asked(checkers.slice(1)),
+        ...(stoodIn.length === 0 ? {} : { onRecord: Object.freeze({ checkers: asked(checkersOfRefs(stoodIn)),
+          holds: (request: ProviderCallRequest) => replayHolds(book, request) }) }) });
     };
     /**
      * The question the paths' answers so far and the main answer read (Task 53 (a)): the run's line as the person asked it, the step-2
@@ -12271,7 +12275,7 @@ export class WalkingSkeletonRunner {
             // A one-company debate: its own list's next checkers.
             writerBackups: writersOf(firstWrittenBy),
             revisionStandIns: revisionStandInsOf({ first: writtenBy(2) }, writersOf),
-            checkerBackups: oneCompany ? pathsCheckersAfter(ownCheckers, checkedInPlace, gateway) : backupsOf(checkedInPlace) }), path: jobPath }), pathId);
+            checkerBackups: oneCompany ? pathsCheckersAfter(ownCheckers, checkedInPlace, gateway, book) : backupsOf(checkedInPlace) }), path: jobPath }), pathId);
         },
         found: (foundPath: PathId, nodeId: string, trust: TrustWord) => { pathMarks.found(foundPath, nodeId, trust); },
         failed: async () => {
@@ -13731,7 +13735,7 @@ export class WalkingSkeletonRunner {
             key === pathsMainAnswerCallSiteOf("ANSWER", 1) && !endGameOfAnotherSeal(contractId, recordedHash, engineSeal)) });
           const mainAnswerCheckers = pathsCheckersNow(checkedBefore, members, seatsOnRecord);
           const backupsAnswered = mainAnswerBook.answeredBy((key) => firstCheckerKeyOfBackup(key) !== null);
-          const mainAnswerCheckerBackups = oneCompany ? pathsCheckersAfter(mainAnswerCheckers, backupsAnswered, mainAnswerGateway) : mainAnswerBackupsOf(backupsAnswered);
+          const mainAnswerCheckerBackups = oneCompany ? pathsCheckersAfter(mainAnswerCheckers, backupsAnswered, mainAnswerGateway, mainAnswerBook) : mainAnswerBackupsOf(backupsAnswered);
           // Its attackers keep their own seats by the record (`endGameAttackersFor`), so their list stays in its usual order.
           const mainAnswerAttackers = (attackedBy: readonly string[]): StoryCheckerBackups => mainAnswerBackupsOf(attackedBy, []);
           return Object.freeze({ mainAnswerBook, mainAnswerGateway, mainAnswerAttackers, mainAnswerWritersOf, mainAnswerWriterBackups, mainAnswerCheckerBackups,
