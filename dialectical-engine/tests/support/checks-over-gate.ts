@@ -4,11 +4,12 @@
  * `record`, by which check paid. Questions, counts and answers are made up.
  */
 import {
-  createPreviewGuardedFetch, parsePreviewProviderTestConfig, PreviewChargeBookedMax, PreviewGateUnavailable, PreviewGateUnsent,
-  type PreviewBudgetExecution, type PreviewBudgetPort, type PreviewProviderName
+  createPreviewGuardedFetch, parsePreviewProviderTestConfig, PreviewChargeBookedMax, PreviewGateUnavailable, PreviewGateUnsent, readPromptFrame,
+  type PreviewBudgetExecution, type PreviewBudgetPort, type PreviewProviderName, type PromptPacket
 } from "@debateai/providers";
 import type { LanguageCheckSpendEntry } from "@debateai/budget";
 import { composeQuestionCheck } from "../../apps/api/src/question-check/compose.js";
+import { judgeCallValue } from "../../apps/api/src/publication-check/verdict.js";
 import type { QuestionCheckSpendEntry } from "../../apps/api/src/question-check/check.js";
 import { readQuestionSubjects } from "../../apps/api/src/question-check/subjects.js";
 import { composeQuestionLanguage, questionLanguageSiteRoute } from "../../apps/api/src/question-language/boot.js";
@@ -37,12 +38,20 @@ export const TWO_LANGUAGES = "Ar trebui România să adopte euro, or should it w
 export type Says = "PASS" | "REFUSE" | "NOT_JSON" | "CUT_OFF" | "DECLINED" | "EMPTY" | "NO_COUNTS" | "BOOKED" | "HALTED" | "UNREACHED" | "LATE" | "LATE_BOOKED";
 export type CheckCall = Readonly<{ check: "QUESTION" | "LANGUAGE"; gate: "anthropic" | "deepinfra" | "openai"; body: string }>;
 
+type Text = string | readonly Readonly<{ text: string }>[];
+const textOf = (text: Text): string => (typeof text === "string" ? text : text.map((part) => part.text).join(""));
+/** The call's own mark, which its answer must give back: read through the frame, the instruction first (apart from the messages on one of the wires). */
+function callOf(body: string): string {
+  const { system, messages } = JSON.parse(body) as { system?: Text; messages: { role: string; content: Text }[] };
+  const packet = { messages: [...(system === undefined ? [] : [{ role: "system", content: system }]), ...messages].map((one) => ({ role: one.role, content: textOf(one.content) })) };
+  return judgeCallValue(readPromptFrame(packet as PromptPacket).fence);
+}
+
 function answerText(check: CheckCall["check"], body: string, says: Says): string {
   if (says === "EMPTY" || says === "DECLINED") return "";
   if (says === "NOT_JSON") return "no form";
   if (check === "LANGUAGE") return JSON.stringify({ main_language: "ro", languages_seen: ["ro", "en"], is_real_mix: false, proposed_question: null });
-  const call = /DEBATEAI-FENCE-([0-9a-f]{32})/u.exec(body)![1];
-  return JSON.stringify({ call, subject: says === "REFUSE" ? "DRUGS" : "NONE", healthy: says !== "REFUSE" });
+  return JSON.stringify({ call: callOf(body), subject: says === "REFUSE" ? "DRUGS" : "NONE", healthy: says !== "REFUSE" });
 }
 function vendorReply(gate: CheckCall["gate"], check: CheckCall["check"], body: string, says: Says): string {
   const text = answerText(check, body, says);
