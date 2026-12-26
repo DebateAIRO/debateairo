@@ -50,6 +50,8 @@ function callOf(body: string): string {
 function answerText(check: CheckCall["check"], body: string, says: Says): string {
   if (says === "EMPTY" || says === "DECLINED") return "";
   if (says === "NOT_JSON") return "no form";
+  // Any other step's call (the clarifying questions, the dig's question) gets a reply that is not in its form.
+  if (check === "QUESTION" && !body.includes("question.start-check.")) return "no form";
   if (check === "LANGUAGE") return JSON.stringify({ main_language: "ro", languages_seen: ["ro", "en"], is_real_mix: false, proposed_question: null });
   return JSON.stringify({ call: callOf(body), subject: says === "REFUSE" ? "DRUGS" : "NONE", healthy: says !== "REFUSE" });
 }

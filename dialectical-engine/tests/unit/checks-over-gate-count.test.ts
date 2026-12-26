@@ -3,10 +3,11 @@
 // charged; what a person pays stays what it was; and a call that was never sent, or was refused before it was sent, is nobody's.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { languageCheckChargeMicros } from "@debateai/budget";
+import type { DigBriefMaterial } from "@debateai/judgement";
 import { previewChargedInputTokens, previewModelRow } from "@debateai/providers";
 import type { CheckBill, CheckSend } from "../../apps/api/src/check-charge.js";
 import { ASK_CLARIFY_MODEL_SETTINGS, askClarifyTransportFor, createAskClarify, type AskClarifyReportLine } from "../../apps/api/src/ask-clarify.js";
-import { createDigBrief, digBriefTransportFor, type DigBriefMaterial } from "../../apps/api/src/dig-brief.js";
+import { createDigBrief, digBriefTransportFor } from "../../apps/api/src/dig-brief.js";
 import { CHECK_BACKUP_AIS_CHOSEN, createChatCompletionsCheckGateCall } from "../../apps/api/src/publication-check/gate-transport.js";
 import { hostedLanguageCheckPrice, reviewedRowCheckPrice } from "../../apps/api/src/question-language/boot.js";
 import { framedQuestionLanguageCheck } from "../../apps/api/src/question-language/fast-check.js";
