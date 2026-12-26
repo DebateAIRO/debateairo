@@ -67,7 +67,7 @@ describe("R2b: the comparing judges in the run body", () => {
     // Through the debate's call lane (pre-flight PF-R2a5.6, PF-R2b3.12): the members' gateways are lane-wrapped where they
     // are built, and the step never takes the cooldown book.
     expect(body).not.toMatch(/cooldownAttempt\(|withCooldownRetry\(/u);
-    const sitOutAt = source.indexOf("const sitOutMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {");
+    const sitOutAt = source.indexOf("const sitOutMaker = <T extends ConfiguredSeatMaker>(maker: T, underRecord = places !== null): T => {");
     expect(sitOutAt).toBeGreaterThan(0);
     expect(source.slice(sitOutAt, sitOutAt + 400)).toContain("throughCallLane(maker.providerRef, sittingOut)");
     expect(source).toContain("const provider = throughCallLane(ref, maker.provider);");

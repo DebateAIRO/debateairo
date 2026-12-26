@@ -636,12 +636,15 @@ describe("the runner's wiring (source pins)", () => {
    * at perDebate 1 (the absent row, hosted and local) every debate would deadlock on its first call. And ruling R9's
    * order: the lane wraps the SIT-OUT gateway, so a call that waited for a slot meets the sit-out check when it starts.
    */
-  it("the lane wraps each maker once: throughCallLane at its definition, the sit-out loop and the assigned seats only", () => {
+  it("the lane wraps each maker once: throughCallLane at its definition, the members that are away, the sit-out loop and the assigned seats only", () => {
     const code = RUNNER.replace(/\/\*[\s\S]*?\*\//gu, "").replace(/^\s*\/\/.*$/gmu, "");
-    expect(code.match(/\bthroughCallLane\b/gu) ?? []).toHaveLength(3);
+    expect(code.match(/\bthroughCallLane\b/gu) ?? []).toHaveLength(4);
+    // A member that is away: the lane around its record, and under the record only a refusal, never its gateway.
+    expect(code).toContain("overRecord: ({ providerRef }, refuses) => observedFailures(throughCallLane(providerRef,\n        replayingGateway(replayBook, refuses,");
     expect(code).toContain("const throughCallLane = (providerRef: string, provider: ProviderGateway): ProviderGateway =>");
-    // R9: the sit-out book's gateway first, then the lane around it.
-    expect(code).toContain("const sittingOut = sitOut === null ? maker.provider : sitOut.gateway(maker.providerRef, maker.provider);\n      const laned = throughCallLane(maker.providerRef, sittingOut);");
+    // R9: the sit-out book's gateway first, then the lane around it. Where places stay with the AI that filled them, the record lies between
+    // the two, so an AI that sits out still hands back what it answered.
+    expect(code).toContain("const satOut = sitOut === null ? maker.provider : sitOut.gateway(maker.providerRef, maker.provider);\n      const sittingOut = underRecord ? overItsRecord(maker, satOut) : satOut;\n      const laned = throughCallLane(maker.providerRef, sittingOut);");
     // The assigned book reads the configured makers (never the sit-out copies, which are already laned).
     const assigned = code.slice(code.indexOf("const assignedConfigured: ReadonlyMap<string, ConfiguredSeatMaker>"), code.indexOf("assignedSeats = buildAssignedRunSeatBook({"));
     expect(assigned).toContain("new Map([...configuredByProviderRef].map(([ref, maker]) => {\n          const provider = throughCallLane(ref, maker.provider);");
@@ -655,10 +658,12 @@ describe("the runner's wiring (source pins)", () => {
     // it does not hold is asked of the shared guard, last, once the call has its place, and leaves only while the debate still runs; its refusals read as that AI's failure.
     expect(code.match(/\bsitOutMaker\(/gu) ?? []).toHaveLength(7);
     expect(code).toContain("const recordFirst = replayedMaker(Object.freeze({ ...configured!,\n          provider: others?.guarded(run.runId, providerRef, leavesWhileTheDebateRuns(configured!.provider, () => keepAlive.assertMayCall())) ?? neverAsked(providerRef) }));");
-    expect(code).toContain("const laned = sitOutMaker(Object.freeze({ ...recordFirst, provider: outsideCallAsFailed(recordFirst.provider) }));");
+    expect(code).toContain("const laned = sitOutMaker(Object.freeze({ ...recordFirst, provider: outsideCallAsFailed(recordFirst.provider) }), false);");
     expect(code).toContain("const provider = others?.inTurn(run.runId, providerRef, laned.provider) ?? laned.provider;");
     expect(code).toContain("checkersHeld.set(providerRef, made);");
-    expect(code.split("members: [...configuredByProviderRef.values()].map((maker) => ({ provider: sitOutMaker(maker).provider,")).toHaveLength(3);
+    expect(code.split("members: [...configuredByProviderRef.values()].map((maker) => ({ provider: sitOutMaker(maker).provider,")).toHaveLength(2);
+    // A path debate's web step: the same, and a member that is away takes part with its record alone.
+    expect(code).toContain("members: [...configuredByProviderRef.values()].flatMap((maker) => places?.recordOnly(maker.providerRef) !== true ? [sitOutMaker(maker)]\n          : webReadersAway().filter((away) => away.providerRef === maker.providerRef)).map((maker) => ({");
     expect(code).toContain("const wrapped = pathsMapOnly.get(aiRef) ?? sitOutMaker(configured);\n          pathsMapOnly.set(aiRef, wrapped);");
     expect(code).toContain("members: [...configuredByProviderRef.values()].map((maker) => ({ provider: sitOutMaker(maker).provider,");
     expect(code).toContain("configuredMakers.forEach((maker, index) => { configuredMakers[index] = sitOutMaker(maker); });");
@@ -675,13 +680,14 @@ describe("the runner's wiring (source pins)", () => {
     // (spec 2026-10-14): on a run taken over from an earlier copy each maker's gateway is first wrapped by the replay
     // gateway, the innermost wrapper — it lanes nothing; a recorded call it answers still took its slot above it, and
     // asks the debate's keep-alive first, as a real call does.
-    expect(code).toContain("const configuredByProviderRef = new Map(this.#configuredMakers.map((maker) => [maker.providerRef, replayedMaker(guardedMaker(maker))] as const));");
+    // Where places stay the record is laid over the sit-out book instead (above), never twice.
+    expect(code).toContain("const configuredByProviderRef = new Map(this.#configuredMakers.map((maker) =>\n      [maker.providerRef, placesStay ? guardedMaker(maker) : replayedMaker(guardedMaker(maker))] as const));");
     // V4 start step, Task 57f: the replay gateway also hands the site a call an earlier copy paid for and this copy buys again (waiveCalls).
     expect(code).toContain("const provider = replayingGateway(replayBook, maker.provider, () => keepAlive.assertMayCall(), structureReplay, waiveCalls, waiveMadeAgain);\n      return Object.freeze({ ...maker, provider, judge: new Judge(provider) });");
     // Refused-repair salvage (Task 6 review): the replay reads A1 and B calls only on a run whose structure-repair route is
     // wired (the runner composition's `structureRepairCeiling`); hosted and local replay as today.
     expect(code).toContain("const structureReplay = (settings.structureRepairCeiling ?? null) !== null;");
-    expect(code).toContain("const sitOutMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {");
+    expect(code).toContain("const sitOutMaker = <T extends ConfiguredSeatMaker>(maker: T, underRecord = places !== null): T => {");
   });
 
   it("the lane's beforeSlot is the runner setting, and the panel asks together only when the debate's calls run together", () => {

@@ -25,7 +25,8 @@ import {
 } from "@debateai/providers";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
 import {
-  STORY_BACKUP_UNAVAILABLE, STORY_BACKUP_USED, pickBackupStoryteller, storyBackupCheckerOf, storyCheckerBackupSignalOf, type StoryCheckerBackups
+  STORY_BACKUP_UNAVAILABLE, STORY_BACKUP_USED, correctedByWhoeverCan, otherWritersOf, pickBackupStoryteller, storyBackupCheckerOf,
+  storyCheckerBackupSignalOf, type RevisionStandIns, type StoryCheckerBackups
 } from "./backup.js";
 import { runStoryLoop, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 
@@ -447,9 +448,12 @@ export type PathOutcomeRunCall = Readonly<{
    * The member an earlier copy of the run got this path's first write from, when that was a backup writer (the run's record holds
    * its answer). The first write goes to it straight away, so the replay hands its answer back and the writer's refused write is not
    * bought again. Taken only while it may still be the backup (one of `writerBackups`' candidates, of neither the writer's nor the
-   * checker's company); otherwise, and when absent, the writer writes first, as on a first copy.
+   * checker's company); otherwise, and when absent, the writer writes first, as on a first copy. When it cannot give it (its recorded
+   * answer is to another question than today's and it is away, or it was asked again and failed), the writer is asked after it.
    */
   backupWroteEarlier?: string;
+  /** Who corrects a draft whose writer cannot be asked (`correctedByWhoeverCan`). Absent: nobody, and the draft is kept as it is. */
+  revisionStandIns?: RevisionStandIns;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>;
 
@@ -503,6 +507,8 @@ export async function writePathOutcome(call: PathOutcomeRunCall): Promise<StoryL
   }
   /** Who wrote each round's draft: a revision goes to the writer of the draft it revises (the backup, when one wrote it). */
   const draftWriter = new Map<number, string>();
+  /** Who was asked last to check: it reads the corrected draft too, so whoever corrects one is of another company. */
+  let checksNow = call.checkerRef;
   const writeOutcome: StoryLoopDependencies<PathOutcomeDraft>["writeStory"] = async ({ round, priorObjection, priorDraft }) => {
     const revision = priorDraft !== null && priorObjection !== null
       ? Object.freeze({ ownDraft: JSON.stringify(priorDraft), problems: priorObjection }) : null;
@@ -527,32 +533,54 @@ export async function writePathOutcome(call: PathOutcomeRunCall): Promise<StoryL
       : pickBackupStoryteller({ candidates, firstRef: call.writerRef, checkerRef: call.checkerRef, makers: backups.makers,
         ...(backups.sameCompany === true ? { sameCompany: true } : {}) });
     const told = { step: "PATH_OUTCOME", round, firstModel: call.writerRef };
+    const neverAsked = (error: unknown): boolean => call.revisionStandIns?.neverAsked(error) === true;
+    /** The backups that gave no answer here; and whether the earlier copy's was really asked, which then was this write's one backup. */
+    const passedOver = new Set<string>();
+    let earlierWasAsked = false;
     // A resumed copy whose earlier copy got this write from a backup: that backup is asked first, and its recorded answer comes back.
     const earlier = firstWrite && backups !== undefined && call.backupWroteEarlier !== undefined
       ? backupAmong(backups.candidates.filter((candidate) => candidate.providerRef === call.backupWroteEarlier)) : null;
     if (earlier !== null) {
       call.log(STORY_BACKUP_USED, { ...told, signal: "ANSWERED_EARLIER", backupModel: earlier.providerRef });
-      return await write(earlier.providerRef);
+      try {
+        return await write(earlier.providerRef);
+      } catch (error) {
+        if (storyCheckerBackupSignalOf(error) === null) throw error;
+        passedOver.add(earlier.providerRef);
+        earlierWasAsked = !neverAsked(error);
+      }
     }
     const author = revision === null ? call.writerRef : draftWriter.get(round - 1) ?? call.writerRef;
+    if (revision !== null) return await correctedByWhoeverCan({ standIns: call.revisionStandIns, checkerRefs: [call.checkerRef, checksNow], round, step: told.step,
+      writer: { provider: { call: call.send }, providerRef: author }, log: call.log, write: ({ providerRef }) => write(providerRef) });
     try {
       return await write(author);
     } catch (error) {
       // An allowance spent by an earlier copy is a signal too: that copy's refusals are the reason, and a backup it got answered is
       // in the record.
       const signal = firstWrite ? storyCheckerBackupSignalOf(error) : null;
-      if (signal === null || backups === undefined) throw error;
-      const backup = backupAmong(backups.candidates);
-      if (backup === null) {
-        call.log(STORY_BACKUP_UNAVAILABLE, { ...told, signal, reason: "NO_CANDIDATE" });
-        throw error;
+      if (signal === null || backups === undefined || earlierWasAsked) throw error;
+      // One backup is asked; one that turns out to be away was not asked, so the next one is.
+      for (let refusal: unknown = error; ;) {
+        const backup = backupAmong(backups.candidates.filter((candidate) => !passedOver.has(candidate.providerRef)));
+        if (backup === null) {
+          call.log(STORY_BACKUP_UNAVAILABLE, { ...told, signal, reason: "NO_CANDIDATE" });
+          throw refusal;
+        }
+        call.log(STORY_BACKUP_USED, { ...told, signal, backupModel: backup.providerRef });
+        try {
+          return await write(backup.providerRef);
+        } catch (failure) {
+          if (!neverAsked(failure)) throw failure;
+          passedOver.add(backup.providerRef);
+          refusal = failure;
+        }
       }
-      call.log(STORY_BACKUP_USED, { ...told, signal, backupModel: backup.providerRef });
-      return await write(backup.providerRef);
     }
   };
   /** The check, by the member `checkerRef` names; a backup checker's (`backup`) at the backup call site. */
   const checkWith = (checkerRef: string, backup: boolean): StoryLoopDependencies<PathOutcomeDraft>["checkStory"] => async ({ round, candidate }) => {
+    checksNow = checkerRef;
     const resultDebate = call.material.index.result === true;
     const reading = rememberingAcceptedReply((content, reply) =>
       classifyPathOutcomeCheckerContent(content, reply, call.checkerLanguageCheck, resultDebate));
@@ -566,11 +594,12 @@ export async function writePathOutcome(call: PathOutcomeRunCall): Promise<StoryL
   const backups = call.checkerBackups;
   return runStoryLoop<PathOutcomeDraft>({ maxRounds: call.maxRounds, v4: true }, {
     writeStory: writeOutcome, checkStory: checkWith(call.checkerRef, false),
-    ...(backups === undefined ? {} : { backupChecker: storyBackupCheckerOf<PathOutcomeDraft>({
+    ...(backups === undefined ? {} : { backupChecker: (asked) => storyBackupCheckerOf<PathOutcomeDraft>({
       candidates: backups.candidates, makers: backups.makers, checkerRef: call.checkerRef, step: "PATH_OUTCOME",
+      avoidRefs: otherWritersOf(draftWriter.values(), asked.writerRef, backups),
       ...(backups.sameCompany === true ? { sameCompany: true } : {}),
       checkWith: (backup) => checkWith(backup.providerRef, true), log: call.log
-    }) })
+    })(asked) })
   });
 }
 
