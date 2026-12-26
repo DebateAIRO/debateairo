@@ -646,16 +646,17 @@ describe("a debate of one company, checked by the AIs of others, and they stoppe
   for (const [name, kind, objects, lost, step] of [
     ["a path's answer", "PATH_OUTCOME_CHECKER", PATH_OBJECTS, { kind: "PATH_OUTCOME_WRITER", nth: 4 }, "PATH_OUTCOME:CHECKER:"],
     ["the main answer", "REPORT_ANSWER_CHECK", ANSWER_OBJECTS, { kind: "REPORT_ANSWER", nth: 2 }, "POST_COMPOSE_R9:EVALUATOR:"]
-  ] as const) for (const silent of [[HAIKU], [HAIKU, MIMO]] as const) {
-    it(`${name}, ${String(silent.length)} gave none and all are back: whoever checked it in their place keeps it, and nobody else is asked`, async () => {
-      const opts = optionsOf(`places-one-company-${shortOf(name)}-${String(silent.length)}`, ONE_COMPANY);
+  ] as const) for (const [who, silent, gone] of [["one gave none and is back", [HAIKU], []], ["two gave none and are back", [HAIKU, MIMO], []],
+    ["one gave none and is back, and who checked is away", [HAIKU], [MIMO]]] as const) {
+    it(`${name}, ${who}: whoever checked it in their place keeps it, and nobody else is asked`, async () => {
+      const opts = optionsOf(`places-one-company-${shortOf(name)}-${String(silent.length)}-${String(gone.length)}`, ONE_COMPANY);
       const { debate } = await admittedPathsRun(harness, database.pool, opts);
       await lostAfterSomeCalls(world, debate, { ...opts, before: (request) =>
         request.kind === kind && silent.some((model) => model === request.model) ? { unbilled: true } : objects(request) }, lost);
       const checked = answeredAt(await callsOf(debate.runId), step);
       expect(checked.length).toBeGreaterThan(0);
       expect(checked.filter((call) => silent.some((model) => call.actor === refOf(model)))).toEqual([]);
-      const picked = await pickedUp(debate, opts);
+      const picked = await pickedUp(debate, { ...opts, otherCheckers: () => OTHERS.filter((other) => !gone.some((model) => model === other.model)) }, gone);
       expect(picked.boughtAgain).toEqual([]);
       const places = new Set(checked.map((call) => roundOf(call)));
       expect(answeredAt(picked.after, step).filter((call) => places.has(roundOf(call))).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
