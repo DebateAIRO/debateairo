@@ -1971,6 +1971,40 @@ describe("a dig with nothing new to check, written on words the page does not sh
     expect(await uncheckedOf(run)).not.toContain("PATH");
   }, 300_000);
 
+  it("the answer this release writes on that level in items: it names it, and the page's check reads it before it is copied, whatever the check says of the level", async () => {
+    const { debate, under } = await dugOnce(null);
+    const { run } = await visitorStarts(debate, quiet(under));
+    const by = inItems("above", { title: "Mine", line: UNREAD, result: { line: "A colder oven gives a thinner crust." }, ordinary: ON_IT });
+    await settled(run, by);
+    await advancePublicDig(by.composed.publicTree, run);
+    expect(await verdicts(run)).toEqual(["NOTHING_NEW"]);
+    expect(await climbedOf(run)).toHaveLength(1);
+    expect((await swept()).filter((one) => one.runId === run && one.text.includes(ON_IT))).toHaveLength(1);
+    const shown = JSON.stringify(await page(debate));
+    for (const text of [UNREAD, ON_IT]) expect(shown).not.toContain(text);
+    expect(await uncheckedOf(run)).toEqual([]);
+  }, 300_000);
+
+  // What the site does today, written down so it is seen and not found out: whether such an answer should have a check of its own, at the site's cost, is not decided.
+  it("AS IT IS TODAY: the page's answer is the thing asked for, and what a quiet dig's answer is written from is too large for that form: the ordinary answer it writes instead goes public with no check", async () => {
+    const wide = (position: string): Notebook => ({ ...pageBook(position), entries: [...pageBook(position).entries, ...Array.from({ length: 60 }, (_, at) =>
+      entry(`N${String(at + 40)}`, { kind: "GAP", status: "OPEN", text: `Gap ${String(at)} ${"words ".repeat(1_600)}`.trim() }))] });
+    const debate = await published({ book: wide });
+    expect((await page(debate)).end_game).toBeDefined();
+    const mine = await dug(debate, { title: "Mine", line: "A colder oven gives a thinner crust.", ordinary: "The answer after mine, that no check has read." }, quiet());
+    // The runner's half: the form is given up for the size alone, and the version keeps no part of it.
+    expect(mine.by.logged.map((line) => JSON.parse(line) as { event: string; reason?: string }).filter((line) => line.event === "END_GAME_AFTER_DIG_ORDINARY").map((line) => line.reason)).toEqual(["MATERIAL_TOO_LARGE"]);
+    expect(mine.by.answerCalls().filter((contract) => contract.startsWith("end-game."))).toEqual([]);
+    const { update_id: version } = await versionBy(debate, mine.run);
+    expect((await partsOf(debate.root)).filter((part) => part.endsWith(version))).toEqual([]);
+    expect(await verdicts(mine.run)).toEqual(["NOTHING_NEW"]);
+    // The page's half: nobody is asked, and it is on the page.
+    expect((await swept()).filter((one) => one.runId === mine.run)).toEqual([]);
+    expect(await uncheckedOf(mine.run)).toEqual(["MAIN_ANSWER"]);
+    expect((await page(debate)).main_answer_update?.segments[0]?.text).toBe("The answer after mine, that no check has read.");
+    expect(await callsOf(mine.run, "CONTRIBUTION_CHECK")).toBe(0);
+  }, 300_000);
+
   it.each(["shown", "refused before it began", "shown while it was being written"] as const)(
     "written only on what the page shows, it has no check and no charge, as before: the text above %s", async (what) => {
       const { debate, under } = await dugOnce(null);
