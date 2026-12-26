@@ -71,19 +71,19 @@
     {
       "id": "app-navigation",
       "lang": "en",
-      "sha256": "5abaed35b884dad5f2e6347b97e47bc00852c2703becf4b431d62e8feaf99482",
+      "sha256": "6f579d0e3fc887b31cbdd5565f0cbeb27ac6844cc83e94fcc424395003f7e941",
       "reviewedBy": "SOL",
-      "reviewerSession": "release-wording-2026-11-19 (the landing's Transcripts link was removed and Start a round became Ask a question; the owner has not read this text)",
-      "reviewedOn": "2026-11-19",
+      "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; the owner has not read this text)",
+      "reviewedOn": "2026-12-26",
       "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md"
     },
     {
       "id": "app-navigation",
       "lang": "ro",
-      "sha256": "5eb00657e74fc590e0356cebbe24b0edad965ef7b8c8887896bc3d45bc2b9f75",
+      "sha256": "16db53cb3920011870e41596070e961d12ad2c7f58118f12e847d5832dd2f94c",
       "reviewedBy": "SOL",
-      "reviewerSession": "release-wording-2026-11-19 (the landing's Transcripts link was removed and Start a round became Ask a question; the owner has not read this text)",
-      "reviewedOn": "2026-11-19",
+      "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; the owner has not read this text)",
+      "reviewedOn": "2026-12-26",
       "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md"
     },
     {
@@ -345,37 +345,37 @@
     {
       "id": "settings-help-menus",
       "lang": "en",
-      "sha256": "cd0617f306e5f245fe245dee53ca2a582f486b93d2fcda57b70c136b22b7d11d",
+      "sha256": "1f9d1e49c9ca519c8748b9068273bf7318f50dd93fbedcb0d807f212cb3aaba6",
       "reviewedBy": "SOL",
-      "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; the owner has not read this text)",
-      "reviewedOn": "2026-12-11",
+      "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; the owner has not read this text)",
+      "reviewedOn": "2026-12-26",
       "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md"
     },
     {
       "id": "settings-help-menus",
       "lang": "ro",
-      "sha256": "7088f050584604c629210e1f82a5c6ec0f4c50e8897d01e0ecd70a12ebdb3a41",
+      "sha256": "a1ba216e37d0fa78a48bf44859aa4dac6aba06d0f56a71892ac6572782ae879e",
       "reviewedBy": "SOL",
-      "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; the owner has not read this text)",
-      "reviewedOn": "2026-12-11",
+      "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; the owner has not read this text)",
+      "reviewedOn": "2026-12-26",
       "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md"
     },
     {
       "id": "support-cases",
       "lang": "en",
-      "sha256": "1173d1ef4fd1892f548f90a8f923e9d8eddf22e798ed2424f9e0fb2230b0480d",
+      "sha256": "106b1a9b14bfac54ea5d2530cc0b8d7c08ebac6b91c4ad6756216c216134ec6f",
       "reviewedBy": "SOL",
-      "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; the owner has not read this text)",
-      "reviewedOn": "2026-12-11",
+      "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; the owner has not read this text)",
+      "reviewedOn": "2026-12-26",
       "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md"
     },
     {
       "id": "support-cases",
       "lang": "ro",
-      "sha256": "9debda584b199463252dc00f44cbfeddb5e64000a49c2218bd655fc5912bced6",
+      "sha256": "d2ab7023e4662b6ef1aba0593e04fcb3d49045d22108a7547340351dd0ef817d",
       "reviewedBy": "SOL",
-      "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; the owner has not read this text)",
-      "reviewedOn": "2026-12-11",
+      "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; the owner has not read this text)",
+      "reviewedOn": "2026-12-26",
       "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md"
     },
     {
@@ -440,7 +440,7 @@
     }
   ],
   "recovery": {
-    "componentFileSha256": "b2c1955e69f662ac3e1c44de1c28c734f69c75aea2abb2111cd006e4a930efc1",
+    "componentFileSha256": "8868e3d759e3152277dfe8eeebc741bc6591544e01867bbcb52aae3284f674c2",
     "components": [
       {
         "id": "account-access",
@@ -523,12 +523,12 @@
       {
         "id": "app-navigation",
         "lang": "en",
-        "articleSha256": "5abaed35b884dad5f2e6347b97e47bc00852c2703becf4b431d62e8feaf99482",
-        "modelProjectionSha256": "b01d868a22a45b301634464e927371f41dd3856ebe6f943d3c39df9e34ca5c30",
-        "fallbackSha256": "5f72d0d447cb61481951585f2bc42d3a0c5450ab504c1c8204a0c1a78505360a",
+        "articleSha256": "6f579d0e3fc887b31cbdd5565f0cbeb27ac6844cc83e94fcc424395003f7e941",
+        "modelProjectionSha256": "38b5548f15639033827f9c991d442fadd37112b71d08a477fc4c3531e873a6b2",
+        "fallbackSha256": "a52aa90cdfbe25b756e305fbf3cc7b7550552488df05a7d6d57200f6b733ac55",
         "reviewedBy": "SOL",
-        "reviewerSession": "release-wording-2026-11-19 (the landing's Transcripts link was removed and Start a round became Ask a question; no separate editor read it and the owner has not read this chat text)",
-        "reviewedOn": "2026-11-19",
+        "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; no separate editor read it and the owner has not read this chat text)",
+        "reviewedOn": "2026-12-26",
         "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
         "ratifiedBy": "",
         "ratifiedOn": ""
@@ -536,12 +536,12 @@
       {
         "id": "app-navigation",
         "lang": "ro",
-        "articleSha256": "5eb00657e74fc590e0356cebbe24b0edad965ef7b8c8887896bc3d45bc2b9f75",
-        "modelProjectionSha256": "1b38d0bba1e67870e7fcb1862b6cc3dc7731f4ffc338f897115e78b14c9b906e",
-        "fallbackSha256": "ce9355e41bd2e02b7197e69b09391bc44c4e3f5dfd57859ae54aca289df630c1",
+        "articleSha256": "16db53cb3920011870e41596070e961d12ad2c7f58118f12e847d5832dd2f94c",
+        "modelProjectionSha256": "4bf5c3f5c06e40ff811b64de27a97b025c9a6d0de0e4652ad06f589e09d9591d",
+        "fallbackSha256": "1c91a2590d7474be8d21e3857e61bc6b3395835c2f19f1290ecd46a7fce7ce3b",
         "reviewedBy": "SOL",
-        "reviewerSession": "release-wording-2026-11-19 (the landing's Transcripts link was removed and Start a round became Ask a question; no separate editor read it and the owner has not read this chat text)",
-        "reviewedOn": "2026-11-19",
+        "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; no separate editor read it and the owner has not read this chat text)",
+        "reviewedOn": "2026-12-26",
         "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
         "ratifiedBy": "",
         "ratifiedOn": ""
@@ -887,12 +887,12 @@
       {
         "id": "settings-help-menus",
         "lang": "en",
-        "articleSha256": "cd0617f306e5f245fe245dee53ca2a582f486b93d2fcda57b70c136b22b7d11d",
-        "modelProjectionSha256": "022b625b96e3ee87a83fbfe30a374f6dee48eebed9cad33087640af70d4c6396",
-        "fallbackSha256": "022b625b96e3ee87a83fbfe30a374f6dee48eebed9cad33087640af70d4c6396",
+        "articleSha256": "1f9d1e49c9ca519c8748b9068273bf7318f50dd93fbedcb0d807f212cb3aaba6",
+        "modelProjectionSha256": "36febaeabab1733866bd2216f55c1c643212264fa3157d37530bffd32ab723e4",
+        "fallbackSha256": "36febaeabab1733866bd2216f55c1c643212264fa3157d37530bffd32ab723e4",
         "reviewedBy": "SOL",
-        "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; no separate editor read it and the owner has not read this chat text)",
-        "reviewedOn": "2026-12-11",
+        "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; no separate editor read it and the owner has not read this chat text)",
+        "reviewedOn": "2026-12-26",
         "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
         "ratifiedBy": "",
         "ratifiedOn": ""
@@ -900,12 +900,12 @@
       {
         "id": "settings-help-menus",
         "lang": "ro",
-        "articleSha256": "7088f050584604c629210e1f82a5c6ec0f4c50e8897d01e0ecd70a12ebdb3a41",
-        "modelProjectionSha256": "a61978797da260bc155d808bd01b15f1cfbf239319332527286fcb03ce062b46",
-        "fallbackSha256": "a61978797da260bc155d808bd01b15f1cfbf239319332527286fcb03ce062b46",
+        "articleSha256": "a1ba216e37d0fa78a48bf44859aa4dac6aba06d0f56a71892ac6572782ae879e",
+        "modelProjectionSha256": "078d7287216557c614cefcfed58b3a3946a0ac60e6e83d8c5cc78a19ba48d5dd",
+        "fallbackSha256": "078d7287216557c614cefcfed58b3a3946a0ac60e6e83d8c5cc78a19ba48d5dd",
         "reviewedBy": "SOL",
-        "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; no separate editor read it and the owner has not read this chat text)",
-        "reviewedOn": "2026-12-11",
+        "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; no separate editor read it and the owner has not read this chat text)",
+        "reviewedOn": "2026-12-26",
         "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
         "ratifiedBy": "",
         "ratifiedOn": ""
@@ -913,12 +913,12 @@
       {
         "id": "support-cases",
         "lang": "en",
-        "articleSha256": "1173d1ef4fd1892f548f90a8f923e9d8eddf22e798ed2424f9e0fb2230b0480d",
-        "modelProjectionSha256": "133ade4c5d3f92e75dbb1cf715007378e07b4f196ac9de82a95db8c13d8fada4",
-        "fallbackSha256": "bdf8886d520d0cda4866eb8beca0733c34903556a9f5a93fa8ab660564afddf7",
+        "articleSha256": "106b1a9b14bfac54ea5d2530cc0b8d7c08ebac6b91c4ad6756216c216134ec6f",
+        "modelProjectionSha256": "932f1191173a71cb233df4da26a761a6c142305e718c2481d4d42c0861f7fccb",
+        "fallbackSha256": "0ac79543a64caf13785b581605ec1aa9c02c96789f4c64d9b52371bd65c8a876",
         "reviewedBy": "SOL",
-        "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; no separate editor read it and the owner has not read this chat text)",
-        "reviewedOn": "2026-12-11",
+        "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; no separate editor read it and the owner has not read this chat text)",
+        "reviewedOn": "2026-12-26",
         "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
         "ratifiedBy": "",
         "ratifiedOn": ""
@@ -926,12 +926,12 @@
       {
         "id": "support-cases",
         "lang": "ro",
-        "articleSha256": "9debda584b199463252dc00f44cbfeddb5e64000a49c2218bd655fc5912bced6",
-        "modelProjectionSha256": "100f5c760f8f94d7aaee1a0b37042b4d85b42db69771e9ab911dfb8588eb4e37",
-        "fallbackSha256": "dd8cd00a0ad5ce0fef5351c6fdc300aaaec5d511e61ea0eafe91715f311e2c6d",
+        "articleSha256": "d2ab7023e4662b6ef1aba0593e04fcb3d49045d22108a7547340351dd0ef817d",
+        "modelProjectionSha256": "dd3cb1671f072bb1bf8f5d7de595f3c47020de80366cd2c6ea00857d16739199",
+        "fallbackSha256": "432133985c6c51d1b5fad878dcdb24412b3cf590feb94ec598cc7cd574c8e2b3",
         "reviewedBy": "SOL",
-        "reviewerSession": "help-chat-saves-2026-12-11 (the help chat saves each conversation for 12 months; no separate editor read it and the owner has not read this chat text)",
-        "reviewedOn": "2026-12-11",
+        "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; no separate editor read it and the owner has not read this chat text)",
+        "reviewedOn": "2026-12-26",
         "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
         "ratifiedBy": "",
         "ratifiedOn": ""

@@ -144,6 +144,12 @@ describe("who sees my text: no company and no AI is named, so the articles on sh
     expect(found("en", "I forgot my password. Who reads my question?").recoverySourceIds).toEqual(["account-access"]);
   });
 
+  it("the word 'who' alone does not find an article: a text that says 'a visitor who' is not about every question with 'who'", () => {
+    expect(found("en", "My code does not work, who can help?").sourceIds).toEqual([]);
+    expect(found("en", "Who can see my report?").sourceIds).toEqual(["debate-workspace-menus"]);
+    expect(found("en", "Can I ask a question without signing in?").sourceIds).toContain("app-navigation");
+  });
+
   it("with a company or an AI in it, the question is about the providers and its words find nothing else", () => {
     for (const query of ["Which companies receive my text when I share it?", "Which provider reads my question?", "Who reads my question, OpenAI?"]) expect(found("en", query).sourceIds, query).toEqual(["product-identity"]);
   });
