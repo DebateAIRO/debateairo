@@ -642,6 +642,7 @@ describe("an AI stopped answering in the middle of an answer", () => {
   const THING_ASKED = { purposeLines: THING, endGameAttackers: 2 };
   for (const [name, more, silent, kind, otherwise, lost, step] of [
     ["the main answer's writer", {}, HAIKU, "REPORT_ANSWER", ANSWER_OBJECTS, { kind: "REPORT_ANSWER", nth: 4 }, "COMPOSER:"],
+    ["the main answer's writer, before any check of it", {}, HAIKU, "REPORT_ANSWER", ANSWER_OBJECTS, "REPORT_ANSWER_CHECK", "COMPOSER:"],
     ["the main answer's checker", {}, GLM, "REPORT_ANSWER_CHECK", ANSWER_OBJECTS, { kind: "REPORT_ANSWER", nth: 2 }, "POST_COMPOSE_R9:"],
     ["a path's writer", {}, HAIKU, "PATH_OUTCOME_WRITER", undefined, { kind: "PATH_OUTCOME_CHECKER", nth: 1 }, "PATH_OUTCOME:WRITER:"],
     ["a path's checker", {}, GLM, "PATH_OUTCOME_CHECKER", PATH_OBJECTS, { kind: "PATH_OUTCOME_WRITER", nth: 4 }, "PATH_OUTCOME:CHECKER:"],
@@ -780,16 +781,44 @@ describe("a debate of one company whose AIs stopped answering one after another"
         const others = OTHERS.map((other) => other.providerRef);
         expect(checked.filter((call) => others.includes(call.actor))).toEqual([]);
         const picked = await pickedUp(debate, { ...opts, before: answering(still) });
-        // A path written anew has a new text, whose first check is a new question too.
-        const anew = new Set(picked.after.flatMap((call) => call.ok ? /^PATH_OUTCOME:WRITER:(\d+):1$/u.exec(call.site)?.[1] ?? [] : []));
-        const kept = checked.filter((call) => !anew.has(/^PATH_OUTCOME:CHECKER:(\d+):/u.exec(call.site)?.[1] ?? ""));
-        expect(kept.length).toBeGreaterThan(0);
-        const places = new Set(kept.map((call) => roundOf(call)));
-        expect(answeredAt(picked.after, checks).filter((call) => places.has(roundOf(call))).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
+        await handedBack(debate, picked, ANSWER_STEPS);
         const corrected = picked.after.filter((call) => call.ok && second.test(call.site));
         expect(corrected.length).toBeGreaterThan(0);
         expect(corrected.filter((call) => !others.includes(call.actor)).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
       }, 900_000);
+
+  for (const [name, more, objects, lost, checks, second] of [
+    ["a path's answer", {}, PATH_OBJECTS, { kind: "PATH_OUTCOME_WRITER", nth: 4 }, "PATH_OUTCOME:CHECKER:", /^PATH_OUTCOME:CHECKER:\d+:2(?::BACKUP)?$/iu],
+    ["the main answer", {}, ANSWER_OBJECTS, { kind: "REPORT_ANSWER", nth: 2 }, "POST_COMPOSE_R9:EVALUATOR:", /^POST_COMPOSE_R9:EVALUATOR:2(?::BACKUP)?$/iu],
+    ["a thing asked for", { purposeLines: THING, endGameAttackers: 2 }, FAULT_FOUND, "END_GAME_REPAIR", "POST_COMPOSE_R9:EVALUATOR:", /^POST_COMPOSE_R9:EVALUATOR:2(?::BACKUP)?$/iu]
+  ] as const) it(`${name}, checked within the company while nobody else was there, and the others are there now: its check is used, and another company checks the corrected text`, async () => {
+    const opts = optionsOf(`places-one-company-alone-${shortOf(name)}`, { ...ONE_COMPANY, ...more, before: objects });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, { ...opts, otherCheckers: () => [] }, lost);
+    const others = OTHERS.map((other) => other.providerRef);
+    const checked = answeredAt(await callsOf(debate.runId), checks);
+    expect(checked.length).toBeGreaterThan(0);
+    expect(checked.filter((call) => others.includes(call.actor))).toEqual([]);
+    const picked = await pickedUp(debate, opts);
+    await handedBack(debate, picked, ANSWER_STEPS);
+    const corrected = picked.after.filter((call) => call.ok && second.test(call.site));
+    expect(corrected.length).toBeGreaterThan(0);
+    expect(corrected.filter((call) => !others.includes(call.actor)).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
+  }, 900_000);
+
+  it("another company's AI stops answering in a later copy: the reviews it gave before are used, and nobody reviews those points again", async () => {
+    const opts = optionsOf("places-one-company-review", ONE_COMPANY);
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, opts, LATE);
+    const reviews = answeredAt(await callsOf(debate.runId), "JUDGE:review:").filter((call) => call.actor === refOf(HAIKU));
+    expect(reviews.length).toBeGreaterThan(2);
+    // Its first review is for words nobody asks now, so it is asked anew there, and gives nothing any more.
+    await askedOtherwise(debate, reviews[0]!.site);
+    const picked = await pickedUp(debate, { ...opts, before: silentAt([HAIKU], ["REVIEW"]) });
+    expect(answeredAt(picked.after, "JUDGE:review:").map((call) => call.site)).toEqual([reviews[0]!.site]);
+    const kept = new Set(reviews.slice(1).map((call) => call.site));
+    expect((await callsOf(debate.runId)).filter((call) => call.ok && kept.has(call.site)).map((call) => [call.actor, call.charged, call.waived])).toEqual(reviews.slice(1).map((call) => [call.actor, 1, 0]));
+  }, 900_000);
 });
 
 describe("the usual checker's company wrote an answer, and the usual writer is back", () => {

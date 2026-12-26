@@ -112,6 +112,9 @@ function askedInItsSeat(book: Pick<ReplayBook, "holds">, request: ProviderCallRe
   return key === undefined ? request : Object.freeze({ ...request, callSiteKey: key });
 }
 
+/** Whether the AI's own answer to this request is on record, in this seat or, for the very same words, in another one it had there. */
+export const heldInAnySeat = (book: Pick<ReplayBook, "holds">, request: ProviderCallRequest): boolean => replayHolds(book, askedInItsSeat(book, request));
+
 /** A member of the debate's panel that is away. */
 export type AwayMember = Readonly<{ providerRef: string; maker: string }>;
 

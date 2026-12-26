@@ -438,7 +438,7 @@ import {
   type RunSitOutView
 } from "./run-sit-out.js";
 import {
-  answerSeatsKept, createRecordedPlaces, gradersInPlace, passingOn, passingOver, PlacePassedOver, placeAsked, placesStayIn, refusedUnsent, revisionStandInsOf,
+  answerSeatsKept, createRecordedPlaces, gradersInPlace, heldInAnySeat, passingOn, passingOver, PlacePassedOver, placeAsked, placesStayIn, refusedUnsent, revisionStandInsOf,
   seatOnRecordOf, writerOnRecordOf, type RecordedPlaces
 } from "./recorded-places.js";
 
@@ -6935,10 +6935,9 @@ export class WalkingSkeletonRunner {
     /** Where places stay: what the AI answered is handed back before `provider` is asked, also while it sits out. */
     const overItsRecord = (maker: ConfiguredSeatMaker, provider: ProviderGateway): ProviderGateway => places === null ? provider
       : replayedMaker(Object.freeze({ ...maker, provider: passingOn(places, maker.providerRef, () => cannotAsk(maker.providerRef), provider) })).provider;
-    const sitOutMaker = <T extends ConfiguredSeatMaker>(maker: T, underRecord = places !== null): T => {
+    const sitOutMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {
       const satOut = sitOut === null ? maker.provider : sitOut.gateway(maker.providerRef, maker.provider);
-      const sittingOut = underRecord ? overItsRecord(maker, satOut) : satOut;
-      const laned = throughCallLane(maker.providerRef, sittingOut);
+      const laned = throughCallLane(maker.providerRef, overItsRecord(maker, satOut));
       const inTurn = ownChecks !== null && ownPanelRefs.has(maker.providerRef) ? ownChecks.inTurn(maker.providerRef, laned) : laned;
       const provider = sitOut === null ? inTurn : observedFailures(inTurn);
       if (provider === maker.provider) return maker;
@@ -7429,10 +7428,12 @@ export class WalkingSkeletonRunner {
       if (onPanel === undefined && configured === undefined) return null;
       const maker = onPanel ?? ((): ConfiguredSeatMaker => {
         const others = settings.oneCompanyOtherCheckers;
-        const recordFirst = replayedMaker(Object.freeze({ ...configured!,
-          provider: others?.guarded(run.runId, providerRef, leavesWhileTheDebateRuns(configured!.provider, () => keepAlive.assertMayCall())) ?? neverAsked(providerRef) }));
-        // Its record is already laid under what makes an outside call's stop its own failure.
-        const laned = sitOutMaker(Object.freeze({ ...recordFirst, provider: outsideCallAsFailed(recordFirst.provider) }), false);
+        const outside = Object.freeze({ ...configured!,
+          provider: others?.guarded(run.runId, providerRef, leavesWhileTheDebateRuns(configured!.provider, () => keepAlive.assertMayCall())) ?? neverAsked(providerRef) });
+        // Where places stay, its record is laid over the sit-out like a panel member's: one that stops answering still hands back what it
+        // gave. Elsewhere it lies under what makes an outside call's stop its own failure.
+        const recordFirst = places === null ? replayedMaker(outside) : outside;
+        const laned = sitOutMaker(Object.freeze({ ...recordFirst, provider: outsideCallAsFailed(recordFirst.provider) }));
         const provider = others?.inTurn(run.runId, providerRef, laned.provider) ?? laned.provider;
         return Object.freeze({ ...laned, provider,
           judge: new Judge(settings.bodyCostFallback === true ? bodyGatewayFor(laned, provider) : provider) });
@@ -12038,10 +12039,12 @@ export class WalkingSkeletonRunner {
     /**
      * Who may check an answer of a one-company debate whose step starts now (`answeredHere`: who an earlier copy asked to check it and got
      * answered), off the same ordered list as its points' reviewers and to its end: the other companies' AIs, at most
-     * ANSWER_BACKUPS_PER_SITE of them, the company's other models, then the writer's own.
+     * ANSWER_BACKUPS_PER_SITE of them, the company's other models, then the writer's own. One of the company's own that answered keeps its
+     * usual place on the list: its check is read back (`pathsCheckersAfter`), and a corrected text goes to another company's AI first.
      */
-    const pathsCheckersNow = (answeredHere: readonly string[], members = pathsFinalMembers, seats = pathsFinalSeats): ReturnType<typeof oneCompanyCheckers> => {
+    const pathsCheckersNow = (answeredBefore: readonly string[], members = pathsFinalMembers, seats = pathsFinalSeats): ReturnType<typeof oneCompanyCheckers> => {
       if (!oneCompany || seats === null) return [];
+      const answeredHere = places === null ? answeredBefore : answeredBefore.filter((ref) => checkerOfRef(ref)?.maker !== seats.writer.maker);
       const inOrder = oneCompanyCheckers({ writerRef: seats.writer.providerRef, company: members.map((member) => member.providerRef),
         firstModel: PREVIEW_V2_FINAL_SEATS.checker, answeredHere })
         // One that cannot be asked is among them for the check it gave here alone.
@@ -12075,16 +12078,18 @@ export class WalkingSkeletonRunner {
         checker: Object.freeze({ providerRef: checker.providerRef, model: checker.model, maker: checker.maker }) });
     /**
      * Who takes over when the first cannot complete its check, asked through `provider`: the rest of the list, none when the first is alone
-     * on it. Whoever already checked in another's place there (`stoodIn`) hands back the checks on record in `book`, whatever the list says
-     * now, and has its own place on the list for every other text: a corrected one goes to another company's AI first.
+     * on it. Whoever already checked there, in another's place (`stoodIn`) or in its own (`checkedBy`) without being the first now, hands back
+     * the checks on record in `book`, whatever the list says now, and has its own place on the list for every other text: a corrected one goes
+     * to another company's AI first.
      */
-    const pathsCheckersAfter = (checkers: ReturnType<typeof pathsCheckersNow>, stoodIn: readonly string[], provider: ProviderGateway,
-      book: Pick<ReplayBook, "holds">): StoryCheckerBackups => {
+    const pathsCheckersAfter = (checkers: ReturnType<typeof pathsCheckersNow>, stoodIn: readonly string[], checkedBy: readonly string[],
+      provider: ProviderGateway, book: Pick<ReplayBook, "holds">): StoryCheckerBackups => {
+      const onRecord = checkersOfRefs([...new Set([...stoodIn, ...places === null ? [] : checkedBy.filter((ref) => ref !== checkers[0]?.providerRef)])]);
       const asked = (listed: ReturnType<typeof pathsCheckersNow>) =>
         Object.freeze(listed.map((checker) => Object.freeze({ provider, providerRef: checker.providerRef, maker: checker.maker })));
       return Object.freeze({ sameCompany: true as const, candidates: asked(checkers.slice(1)),
-        ...(stoodIn.length === 0 ? {} : { onRecord: Object.freeze({ checkers: asked(checkersOfRefs(stoodIn)),
-          holds: (request: ProviderCallRequest) => replayHolds(book, request) }) }) });
+        ...(onRecord.length === 0 ? {} : { onRecord: Object.freeze({ checkers: asked(onRecord),
+          holds: (request: ProviderCallRequest) => places === null ? replayHolds(book, request) : heldInAnySeat(book, request) }) }) });
     };
     /**
      * The question the paths' answers so far and the main answer read (Task 53 (a)): the run's line as the person asked it, the step-2
@@ -12275,7 +12280,7 @@ export class WalkingSkeletonRunner {
             // A one-company debate: its own list's next checkers.
             writerBackups: writersOf(firstWrittenBy),
             revisionStandIns: revisionStandInsOf({ first: writtenBy(2) }, writersOf),
-            checkerBackups: oneCompany ? pathsCheckersAfter(ownCheckers, checkedInPlace, gateway, book) : backupsOf(checkedInPlace) }), path: jobPath }), pathId);
+            checkerBackups: oneCompany ? pathsCheckersAfter(ownCheckers, checkedInPlace, checkedBy, gateway, book) : backupsOf(checkedInPlace) }), path: jobPath }), pathId);
         },
         found: (foundPath: PathId, nodeId: string, trust: TrustWord) => { pathMarks.found(foundPath, nodeId, trust); },
         failed: async () => {
@@ -13736,7 +13741,7 @@ export class WalkingSkeletonRunner {
             key === pathsMainAnswerCallSiteOf("ANSWER", round) && !endGameOfAnotherSeal(contractId, recordedHash, engineSeal));
           const seatsOnRecord = pathsSeatsKept(members, { checked: checkedBefore, checkedInPlace: backupsAnswered, wrote: wroteAt(1), stoodIn: wroteAt(3) });
           const mainAnswerCheckers = pathsCheckersNow(checkedBefore, members, seatsOnRecord);
-          const mainAnswerCheckerBackups = oneCompany ? pathsCheckersAfter(mainAnswerCheckers, backupsAnswered, mainAnswerGateway, mainAnswerBook) : mainAnswerBackupsOf(backupsAnswered);
+          const mainAnswerCheckerBackups = oneCompany ? pathsCheckersAfter(mainAnswerCheckers, backupsAnswered, checkedBefore, mainAnswerGateway, mainAnswerBook) : mainAnswerBackupsOf(backupsAnswered);
           // Its attackers keep their own seats by the record (`endGameAttackersFor`), so their list stays in its usual order.
           const mainAnswerAttackers = (attackedBy: readonly string[]): StoryCheckerBackups => mainAnswerBackupsOf(attackedBy, []);
           return Object.freeze({ mainAnswerBook, mainAnswerGateway, mainAnswerAttackers, mainAnswerWritersOf, mainAnswerWriterBackups, mainAnswerCheckerBackups,
