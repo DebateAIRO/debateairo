@@ -578,6 +578,7 @@ apps/runner/src/public-dig-sources.ts
 apps/runner/src/public-end-game.ts
 apps/runner/src/public-tree-sources.ts
 apps/runner/src/recorded-codes.ts
+apps/runner/src/recorded-places.ts
 apps/runner/src/refused-prompt.ts
 apps/runner/src/result-amounts.ts
 apps/runner/src/result-debate.ts

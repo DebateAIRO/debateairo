@@ -310,3 +310,74 @@ export async function runWithBackupWriters<B>(input: Readonly<{
   }
   return Object.freeze({ outcome, rounds: Object.freeze(rounds), backup });
 }
+
+/* ----------------------------------------------------------------- the correction of a draft whose writer cannot be asked */
+
+/**
+ * WHO CORRECTS A DRAFT WHEN ITS WRITER IS AWAY. A checker found a problem in the draft, and a correction goes to the AI that wrote it. When
+ * that AI is away or sits out, its call is refused before anything is sent: the draft would then be served with a problem everybody knows of,
+ * while other AIs are there. So the same draft and the same problem go to another AI, once. It costs what the writer's own correction would
+ * have cost. A writer that was asked and failed is another matter: its call was the correction, and the draft is kept as it is.
+ */
+export type RevisionStandIns = StoryCheckerBackups & Readonly<{
+  /** Whether a call was refused before anything was sent, because its AI is away or sits out. */
+  neverAsked: (error: unknown) => boolean;
+  /** Who an earlier copy of the run got this round's correction from, whose place it then is; null: it is on record from nobody. */
+  correctedBy: (round: number) => string | null;
+}>;
+
+/** Logged when another AI than the draft's writer is asked to correct it, and when nobody is left to ask. */
+export const STORY_REVISION_STOOD_IN = "STORY_REVISION_STOOD_IN" as const;
+export const STORY_REVISION_NOBODY_LEFT = "STORY_REVISION_NOBODY_LEFT" as const;
+
+/**
+ * One correction: by whoever is on record for it, then by the draft's writer, then by the stand-ins in their order, going on only from an AI
+ * that was never asked. A stand-in is of another company than the writer and than every AI in `checkerRefs`, since one of those reads the
+ * corrected draft next (`pickBackupStoryteller`'s rule; in a one-company debate only those AIs themselves are left out). `write` is told
+ * whether the AI stands in, so its tries are counted as its own. No `standIns`: the writer alone.
+ */
+export async function correctedByWhoeverCan<T>(input: Readonly<{
+  standIns: RevisionStandIns | undefined;
+  writer: StoryRoleMaker;
+  checkerRefs: readonly string[];
+  round: number;
+  step: string;
+  log: (event: string, detail: Record<string, unknown>) => void;
+  write: (maker: StoryRoleMaker, standsIn: boolean) => Promise<T>;
+}>): Promise<T> {
+  const { standIns, writer, round, step } = input;
+  if (standIns === undefined) return await input.write(writer, false);
+  const nextOf = (candidates: readonly StoryBackupCandidate[]): StoryRoleMaker | null => {
+    const allowed = candidates.filter((candidate) => input.checkerRefs.every((checkerRef) => pickBackupStoryteller({ candidates: [candidate],
+      firstRef: writer.providerRef, checkerRef, makers: standIns.makers ?? standIns.candidates, sameCompany: standIns.sameCompany }) !== null));
+    return allowed[0] === undefined ? null : Object.freeze({ provider: allowed[0].provider, providerRef: allowed[0].providerRef });
+  };
+  const correctedBy = standIns.correctedBy(round);
+  const refused = new Set<string>();
+  let next = correctedBy === null || correctedBy === writer.providerRef ? null
+    : nextOf(standIns.candidates.filter((candidate) => candidate.providerRef === correctedBy));
+  next ??= writer;
+  for (;;) {
+    const standsIn = next.providerRef !== writer.providerRef;
+    try {
+      if (standsIn) input.log(STORY_REVISION_STOOD_IN, { step, round, writerModel: writer.providerRef, model: next.providerRef });
+      return await input.write(next, standsIn);
+    } catch (error) {
+      if (!standIns.neverAsked(error)) throw error;
+      refused.add(next.providerRef);
+      const left = refused.has(writer.providerRef) ? nextOf(standIns.candidates.filter((candidate) => !refused.has(candidate.providerRef))) : writer;
+      if (left === null) {
+        input.log(STORY_REVISION_NOBODY_LEFT, { step, round, writerModel: writer.providerRef });
+        throw error;
+      }
+      next = left;
+    }
+  }
+}
+
+/**
+ * The other AIs that wrote a draft of an answer than the one that wrote it last (`writerRef`): its text is partly theirs, so none of their
+ * company checks it either. None in a one-company debate, whose list ends with the writer's own model (`StoryCheckerBackups`).
+ */
+export const otherWritersOf = (writerRefs: Iterable<string>, writerRef: string, checkers: Pick<StoryCheckerBackups, "sameCompany">): readonly string[] =>
+  checkers.sameCompany === true ? [] : [...new Set(writerRefs)].filter((ref) => ref !== writerRef);

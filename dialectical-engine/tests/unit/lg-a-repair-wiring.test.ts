@@ -104,7 +104,7 @@ describe("LG-A: where the structure repair sits", () => {
     const runner = readFileSync("apps/runner/src/index.ts", "utf8");
     // The sit-out book and the call lane (and so every judge, fallback and seat backup built over them) wrap the member's
     // own gateway: withStructureRepair is inside all of them.
-    expect(runner).toContain("const sittingOut = sitOut === null ? maker.provider : sitOut.gateway(maker.providerRef, maker.provider);");
+    expect(runner).toContain("const satOut = sitOut === null ? maker.provider : sitOut.gateway(maker.providerRef, maker.provider);");
     expect(runner).toContain("const laned = throughCallLane(maker.providerRef, sittingOut);");
     expect(runner).toContain("const provider = throughCallLane(ref, maker.provider);");
   });

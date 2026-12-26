@@ -91,6 +91,12 @@ export function endGameAnsweredBy(book: Pick<ReplayBook, "answeredBy">, contract
 /** Whether an ordinary main answer's call is on record, answered and not read back yet. */
 export const ordinaryAnswerOnRecord = (book: Pick<ReplayBook, "answeredBy">): boolean =>
   book.answeredBy((callSiteKey, contractId) => callSiteKey.startsWith("COMPOSER:SYNTHESIZER:") && contractId !== null && !END_GAME_CONTRACT.test(contractId)).length > 0;
+/** Who has an ordinary main answer's text on record at one of its writer's keys, the oldest first; an end game's at the same key is left out. */
+export const ordinaryAnswerWrittenBy = (book: Pick<ReplayBook, "answeredBy">, writerKey: string): readonly string[] =>
+  book.answeredBy((callSiteKey, contractId) => callSiteKey === writerKey && (contractId === null || !END_GAME_CONTRACT.test(contractId)));
+/** The keys a turn's one repair may be asked at. */
+export const endGameRepairKeysOf = (turn: number): ReadonlySet<string> =>
+  new Set([endGameCallSiteKey("REPAIR", false, turn), endGameCallSiteKey("REPAIR", true, turn)]);
 
 /**
  * Why no further try of a writing that failed is possible, or null while one is: the run used every AI attempt its receipt allows, so no
@@ -128,7 +134,7 @@ export function endGameTurnOf(answeredBy: AnsweredBy, now: number): number {
 export function endGameAttackersFor(input: Readonly<{ backups: StoryCheckerBackups; count: number; turn: number; answeredBy: AnsweredBy;
   oneCompany: boolean; modelOf: (providerRef: string) => string }>): EndGameCall["attackersFor"] {
   const recordedAt = (n: number): readonly string[] => input.answeredBy((key) => key === endGameAttackKey(n, input.turn));
-  const repairKeys = new Set([endGameCallSiteKey("REPAIR", false, input.turn), endGameCallSiteKey("REPAIR", true, input.turn)]);
+  const repairKeys = endGameRepairKeysOf(input.turn);
   return (writerRef, failedRefs) => {
     const repairBought = input.answeredBy((key) => repairKeys.has(key)).length > 0;
     const recorded = new Set(Array.from({ length: input.count }, (_, at) => recordedAt(at + 1)).flat());
@@ -147,7 +153,7 @@ export function endGameAttackersFor(input: Readonly<{ backups: StoryCheckerBacku
  */
 export function endGameLastAttackerFor(input: Readonly<{ backups: StoryCheckerBackups; count: number; turn: number; answeredBy: AnsweredBy;
   modelOf: (providerRef: string) => string }>): NonNullable<EndGameCall["lastAttacker"]> {
-  const repairKeys = new Set([endGameCallSiteKey("REPAIR", false, input.turn), endGameCallSiteKey("REPAIR", true, input.turn)]);
+  const repairKeys = endGameRepairKeysOf(input.turn);
   return (writerRef, lost) => input.answeredBy((key) => repairKeys.has(key)).length > 0 ? null
     : oneCompanyLastAttacker(input.backups, writerRef, input.count, input.modelOf, lost);
 }
@@ -654,6 +660,7 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed 
     contracts: endGameContractsOf({ afterDig: false }), keyOf: (step, backup) => endGameCallSiteKey(step, backup, input.turn),
     attackKeyOf: (n) => endGameAttackKey(n, input.turn), writer: maker(input.seats.writer.providerRef), checker: maker(input.seats.checker.providerRef),
     writerBackups: input.writerBackups ?? none, checkerBackups: input.checkerBackups ?? none, attackersFor: input.attackersFor,
+    ...(input.revisionStandIns === undefined ? {} : { revisionStandIns: input.revisionStandIns }),
     ...(input.lastAttacker === undefined ? {} : { lastAttacker: input.lastAttacker }),
     ...checkOnRecordOf(input), secondReading: !input.free, afterDig: false, material: built.material,
     codeGaps: (draft) => codeFindingsOf(draft, notebook, { textsOfRef, alwaysArgued }),

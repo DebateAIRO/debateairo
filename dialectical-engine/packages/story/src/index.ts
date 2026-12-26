@@ -115,6 +115,8 @@ export {
   STORY_CHECKER_BACKUP_USED,
   STORY_CHECKER_OVER_LINE,
   pickBackupChecker,
+  correctedByWhoeverCan,
+  otherWritersOf,
   pickBackupStoryteller,
   runWithBackupWriters,
   storyBackupCheckerOf,
@@ -126,7 +128,8 @@ export {
   type StoryBackupRecord,
   type StoryBackupSignal,
   type StoryCheckerBackupSignal,
-  type StoryCheckerBackups
+  type StoryCheckerBackups,
+  type RevisionStandIns
 } from "./backup.js";
 export {
   StoryRepository,
