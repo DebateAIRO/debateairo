@@ -964,12 +964,14 @@ describe("P20 SubscriptionControls (S1)", () => {
 
   it("keeps the last plan and invoices the server named when a later read fails", async () => {
     await render();
-    client.getBillingSubscription.mockRejectedValueOnce(new ContractHttpError("SERVER_FAILURE", 503, "x"));
+    client.getBillingSubscription.mockRejectedValue(new ContractHttpError("SERVER_FAILURE", 503, "x"));
     await click("Cancel");
     await click("Yes, cancel");
     expect(client.cancelSubscription).toHaveBeenCalledTimes(1);
     expect(text()).toContain("Plan: Plus");
-    expect(text()).toContain("That didn't work. Please try again.");
+    // The cancel went through: only the reading failed, and it is repeated by itself (settings-change-worked.test.tsx).
+    expect(text()).not.toContain("That didn't work. Please try again.");
+    expect(text()).toContain("Loading…");
     expect(invoiceRow("DBAI 0042")).toEqual(["DBAI 0042", "1 October 2026", "$24.20"]);
     expect(text()).not.toContain("You're on the Free plan.");
   });

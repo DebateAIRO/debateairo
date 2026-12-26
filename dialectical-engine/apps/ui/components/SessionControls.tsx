@@ -63,8 +63,9 @@ function currentDeviceLabel(): string | null {
   return parts.length === 0 ? null : parts.join(", ");
 }
 
-function describeFailure(failure: unknown, catalog: MessageCatalog): string {
-  return failure instanceof Error ? failure.message : t(catalog, "settings.sessions.operationFailed");
+/** The section's own sentence: an error's text is written for programs, in English only. */
+function operationFailed(catalog: MessageCatalog): string {
+  return t(catalog, "settings.sessions.operationFailed");
 }
 
 export function SessionControls({
@@ -124,7 +125,7 @@ export function SessionControls({
     let active = true;
     void client.listSessions().then(
       (result) => { if (active) { setSessions(result.sessions); setError(null); } },
-      (failure) => { if (active) setError(describeFailure(failure, catalog)); }
+      () => { if (active) setError(operationFailed(catalog)); }
     ).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [catalog, client]);
@@ -143,8 +144,8 @@ export function SessionControls({
         stopReading();
         try { await refresh(); } catch { readQuietly(); }
       }
-    } catch (failure) {
-      setError(describeFailure(failure, catalog));
+    } catch {
+      setError(operationFailed(catalog));
     } finally {
       setBusy(null);
     }
@@ -157,8 +158,8 @@ export function SessionControls({
       await endSession(client, { all: true, redirectTo: onSessionEnded ? null : "/settings" });
       setSessions([]);
       onSessionEnded?.();
-    } catch (failure) {
-      setError(describeFailure(failure, catalog));
+    } catch {
+      setError(operationFailed(catalog));
     } finally {
       setBusy(null);
     }
@@ -172,8 +173,8 @@ export function SessionControls({
       await client.forgetRememberedDevices();
       setRemembered(0);
       setForgotten(true);
-    } catch (failure) {
-      setError(describeFailure(failure, catalog));
+    } catch {
+      setError(operationFailed(catalog));
     } finally {
       setBusy(null);
     }
@@ -186,8 +187,8 @@ export function SessionControls({
       await endSession(client, { redirectTo: onSessionEnded ? null : "/settings" });
       setSessions([]);
       onSessionEnded?.();
-    } catch (failure) {
-      setError(describeFailure(failure, catalog));
+    } catch {
+      setError(operationFailed(catalog));
     } finally {
       setBusy(null);
     }

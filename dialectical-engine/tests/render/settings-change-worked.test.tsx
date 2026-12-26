@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import settings from '../../apps/ui/messages/en/settings.json';
 import auth from '../../apps/ui/messages/en/auth.json';
 import publicCatalog from '../../apps/ui/messages/en/public.json';
+import billing from '../../apps/ui/messages/en/billing.json';
+import chrome from '../../apps/ui/messages/en/chrome.json';
 import { ContractHttpError } from '../../packages/contract/src/http-error.js';
 import { holdSessionCookies } from '../support/sessionCookie.js';
 const webAuthn = vi.hoisted(() => ({ register: vi.fn().mockResolvedValue({}), authenticate: vi.fn().mockResolvedValue({}), cancel: vi.fn() }));
@@ -18,6 +20,7 @@ import { SecuritySettings } from '../../apps/ui/components/SecuritySettings.js';
 import { PhoneProfileCard } from '../../apps/ui/components/PhoneProfileCard.js';
 import { SessionControls } from '../../apps/ui/components/SessionControls.js';
 import { EmailSettingsCard } from '../../apps/ui/components/EmailSettings.js';
+import { SubscriptionControls } from '../../apps/ui/components/billing/SubscriptionControls.js';
 
 const OLD = '11111111-1111-4111-8111-111111111111';
 const NEW = '22222222-2222-4222-8222-222222222222';
@@ -334,7 +337,24 @@ describe('signing out another device', () => {
     await show(<SessionControls client={c as any} catalog={settings}/>);
     await revoke();
     expect(document.querySelector(`button[aria-label$="${NEW}"]`)).not.toBeNull();
-    expect(body()).toContain('refused');
+    expect(alerts()).toBe(settings['settings.sessions.operationFailed']);
+  });
+  it('a failure is told in the section\'s own sentence, never in the text of the error', async () => {
+    const SAYS = settings['settings.sessions.operationFailed'];
+    const c = { ...sessionsClient(), readRememberedDevices: vi.fn().mockResolvedValue({ remembered: 2 }), forgetRememberedDevices: vi.fn().mockRejectedValue(lostConnection()) };
+    c.logout.mockRejectedValue(lostConnection()); c.revokeAllSessions.mockRejectedValue(lostConnection());
+    c.listSessions.mockRejectedValueOnce(lostConnection()).mockRejectedValueOnce(lostConnection());
+    await show(<SessionControls client={c as any} catalog={settings}/>);
+    expect(alerts()).toBe(SAYS);
+    await act(async () => root.unmount()); root = createRoot(document.getElementById('root')!);
+    await show(<SessionControls client={c as any} catalog={settings}/>);
+    expect(alerts()).toBe('');
+    for (const [name, call] of [['settings.sessions.revokeAll', c.revokeAllSessions], ['settings.sessions.logOut', c.logout], ['settings.sessions.forgetRemembered', c.forgetRememberedDevices]] as const) {
+      await press(settings[name]);
+      expect(call, name).toHaveBeenCalledTimes(1);
+      expect(alerts(), name).toBe(SAYS);
+      expect(body(), name).not.toContain('PRIVATE_NETWORK_TEXT');
+    }
   });
 });
 
@@ -356,5 +376,115 @@ describe('a change of the email address that was sent', () => {
     const c = { readAccountEmail: vi.fn().mockRejectedValue(lostConnection()), resendEmailChange: vi.fn(), cancelEmailChange: vi.fn() };
     await show(<EmailSettingsCard client={c as any} catalog={settings} onChange={vi.fn()}/>);
     expect(body()).toContain(settings['settings.email.unavailable']);
+  });
+});
+
+describe('the paid plan', () => {
+  const NOW = new Date('2026-10-03T12:00:00.000Z'), PLAN_FAILED = billing['billing.subscription.actionFailed'], LOADING = chrome['v4.common.loading'];
+  const plan = (over: object = {}) => ({
+    plan_id: 'PLUS', status: 'ACTIVE', cancel_requested: false, current_period_end: '2026-10-29T10:00:00.000Z', renews_on: '2026-10-29T10:00:00.000Z', renewal_total: '24.20', currency: 'USD',
+    scheduled_downgrade_plan_id: null, withdrawal_open_until: '2026-10-13T21:00:00.000Z', withdrawal_last_day: '2026-10-13', started_on: '2026-09-29',
+    can_upgrade: true, can_change_card: true, can_revoke_cancel: false, can_buy_new: false, ...over
+  });
+  const CANCELLED = { cancel_requested: true, renews_on: null, renewal_total: null, can_revoke_cancel: true };
+  const billingClient = (now: object) => ({
+    getBillingSubscription: vi.fn().mockResolvedValue({ subscription: plan(now) }), getBillingInvoices: vi.fn().mockResolvedValue({ invoices: [] }),
+    cancelSubscription: vi.fn().mockResolvedValue(undefined), revokeSubscriptionCancel: vi.fn().mockResolvedValue(undefined)
+  });
+  const card = (c: object) => show(<SubscriptionControls client={c as any} catalog={billing} now={() => NOW}/>);
+  const said = () => body().replace(/\s+/g, ' ');
+  const on = () => [...document.querySelectorAll<HTMLButtonElement>('button')].filter(b => !b.disabled).map(b => b.textContent);
+  const cancel = async () => { await press(billing['billing.subscription.cancel']); await press(billing['billing.subscription.cancelYes']); };
+  const undo = () => press(billing['billing.subscription.revoke']);
+  const RENEWS = 'Renews on 29 October 2026', ENDS = 'Your plan ends on 29 October 2026.', FREE = billing['billing.subscription.free'], PAST_DUE = billing['billing.subscription.pastDue'];
+  /** Each: the plan before, the press, the plan the site then has, the old line that no longer holds, and what the page says once it has read. */
+  const PLANS = [
+    { name: 'cancelling a plan that ends on a date', before: {}, make: cancel, sent: 'cancelSubscription', now: plan(CANCELLED), old: RENEWS, then: ENDS },
+    { name: 'cancelling a plan that ends the same day, its payment having failed', before: { status: 'PAST_DUE', can_upgrade: false }, make: cancel, sent: 'cancelSubscription', now: null, old: PAST_DUE, then: FREE },
+    { name: 'cancelling a plan that ends the same day, its month being over', before: { current_period_end: '2026-10-03T09:00:00.000Z', renews_on: '2026-10-03T09:00:00.000Z' }, make: cancel, sent: 'cancelSubscription', now: null, old: billing['billing.subscription.renewalProcessing'], then: FREE },
+    { name: 'cancelling a plan with a move to a lower one waiting', before: { plan_id: 'PRO', scheduled_downgrade_plan_id: 'PLUS' }, make: cancel, sent: 'cancelSubscription', now: plan({ ...CANCELLED, plan_id: 'PRO' }), old: 'to Plus on 29 October 2026', then: ENDS },
+    { name: 'undoing the cancellation', before: CANCELLED, make: undo, sent: 'revokeSubscriptionCancel', now: plan(), old: ENDS, then: RENEWS }
+  ] as const;
+  it.each(PLANS)('$name: nothing is told as failed, the buttons wait, and the plan is read again until it comes', async ({ before, make, sent, now, old, then }) => {
+    const c = billingClient(before);
+    await card(c);
+    expect(said()).toContain(old);
+    c.getBillingSubscription.mockRejectedValue(lostConnection());
+    await make();
+    const waits = () => {
+      expect(c[sent]).toHaveBeenCalledTimes(1);
+      expect(body()).not.toContain(PLAN_FAILED);
+      nothingFailed();
+      expect(on()).toEqual([]);
+      // The line that was true before the change is not left standing, and something says that the page is still at it.
+      expect(said()).not.toContain(old);
+      expect([...document.querySelectorAll('[role=status]')].map(node => node.textContent)).toContain(LOADING);
+    };
+    waits();
+    await later(600_000);
+    waits();
+    c.getBillingSubscription.mockResolvedValue({ subscription: now });
+    await later(60_000);
+    expect(said()).toContain(then);
+    expect(body()).not.toContain(LOADING);
+    expect([...document.querySelectorAll<HTMLButtonElement>('button')].every(b => !b.disabled)).toBe(true);
+    const read = c.getBillingSubscription.mock.calls.length;
+    await later(600_000);
+    expect(c.getBillingSubscription.mock.calls.length).toBe(read);
+    expect(c[sent]).toHaveBeenCalledTimes(1);
+  });
+  it.each(PLANS)('$name: while the first reading is on its way the old line is gone and the buttons wait', async ({ before, make, sent, now, old, then }) => {
+    const c = billingClient(before);
+    await card(c);
+    let answer!: (value: unknown) => void;
+    c.getBillingSubscription.mockReturnValueOnce(new Promise(resolve => { answer = resolve; }));
+    await make();
+    expect(said()).not.toContain(old);
+    expect(body()).toContain(LOADING);
+    expect(on()).toEqual([]);
+    await act(async () => answer({ subscription: now }));
+    expect(said()).toContain(then);
+    expect(body()).not.toContain(LOADING);
+    expect(c[sent]).toHaveBeenCalledTimes(1);
+  });
+  it.each(PLANS)('$name: a list of invoices that cannot be read is not told as its failure', async ({ before, make, now, then }) => {
+    const c = billingClient(before);
+    await card(c);
+    c.getBillingSubscription.mockResolvedValue({ subscription: now });
+    c.getBillingInvoices.mockRejectedValue(lostConnection());
+    await make();
+    expect(said()).toContain(then);
+    expect(body()).not.toContain(PLAN_FAILED);
+  });
+  it.each(PLANS)('$name: refused, or with its answer lost, it still says that it did not work, and the plan stands as it was', async ({ before, make, sent, old }) => {
+    for (const failure of [new ContractHttpError('SERVER_FAILURE', 503, 'refused'), lostConnection()]) {
+      const c = billingClient(before);
+      await act(async () => root.unmount()); root = createRoot(document.getElementById('root')!);
+      await card(c);
+      const read = c.getBillingSubscription.mock.calls.length;
+      c[sent].mockRejectedValue(failure);
+      await make();
+      expect(body()).toContain(PLAN_FAILED);
+      expect(said()).toContain(old);
+      expect(on().length).toBeGreaterThan(0);
+      await later(600_000);
+      expect(c[sent]).toHaveBeenCalledTimes(1);
+      expect(c.getBillingSubscription.mock.calls.length).toBe(read);
+    }
+  });
+  it('after an undo read late, Cancel takes the focus Undo had, and not from a person who has moved on', async () => {
+    for (const moved of [false, true]) {
+      const c = billingClient(CANCELLED);
+      await act(async () => root.unmount()); root = createRoot(document.getElementById('root')!);
+      await card(c);
+      c.getBillingSubscription.mockRejectedValue(lostConnection());
+      button(billing['billing.subscription.revoke']).focus();
+      await undo();
+      const elsewhere = document.querySelector<HTMLAnchorElement>('a[href="/settings/card"]')!;
+      if (moved) elsewhere.focus();
+      c.getBillingSubscription.mockResolvedValue({ subscription: plan() });
+      await later(60_000);
+      expect(document.activeElement).toBe(moved ? elsewhere : button(billing['billing.subscription.cancel']));
+    }
   });
 });
