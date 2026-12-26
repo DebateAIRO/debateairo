@@ -504,8 +504,12 @@ const ANSWER_OBJECTS = (request: GateRequest): GateOverride | null => request.ki
 const refOf = (model: string): string => TARGETS.find((target) => target.model === model)!.providerRef;
 
 const answeredAt = (calls: readonly Call[], step: string): readonly Call[] => calls.filter((call) => call.ok && call.site.startsWith(step));
-/** The step of an answer a call is for, whoever takes it: a check by a stand-in is the check, a main answer's third round its first, by a stand-in. */
-const roundOf = (call: Call): string => `${call.subject}|${call.site.replace(/:backup$/iu, "").replace(/^COMPOSER:SYNTHESIZER:RETRY:3$/u, "COMPOSER:SYNTHESIZER:INITIAL:1")}`;
+/**
+ * The step of an answer a call is for, whoever takes it: a check by a stand-in is the check, a main answer's third and fourth rounds its first
+ * two, by a stand-in, and a page's reading or a plan by the runner-up is that reading or plan.
+ */
+const roundOf = (call: Call): string => `${call.subject}|${call.site.replace(/(?::backup|:seat:runnerUp)$/iu, "").replace(/^COMPOSER:SYNTHESIZER:RETRY:3$/u, "COMPOSER:SYNTHESIZER:INITIAL:1")
+  .replace(/^COMPOSER:SYNTHESIZER:RETRY:4$/u, "COMPOSER:SYNTHESIZER:RETRY:2").replace(/^POST_COMPOSE_R9:EVALUATOR:([34])$/u, (_, round) => `POST_COMPOSE_R9:EVALUATOR:${String(Number(round) - 2)}`)}`;
 
 describe("whoever wrote an answer is away, and what it wrote cannot stand as it is", () => {
   for (const away of [[HAIKU], [HAIKU, GLM], [HAIKU, GLM, MIMO]] as const) {
@@ -611,45 +615,132 @@ describe("the main answer was asked for in other words, and another AI wrote it 
   }, 900_000);
 });
 
-describe("an AI stopped answering in the middle of an answer, and it is back", () => {
-  /** The AI answers nothing of these kinds. */
-  const silent = (model: string, kinds: readonly GateRequest["kind"][], otherwise: (request: GateRequest) => GateOverride | null = () => null) =>
-    (request: GateRequest): GateOverride | null => request.model === model && kinds.includes(request.kind) ? { unbilled: true } : otherwise(request);
+/** The AIs answer nothing of these kinds. */
+const silentAt = (models: readonly string[], kinds: readonly GateRequest["kind"][], otherwise: (request: GateRequest) => GateOverride | null = () => null) =>
+  (request: GateRequest): GateOverride | null => models.includes(request.model) && kinds.includes(request.kind) ? { unbilled: true } : otherwise(request);
+/** Nothing an earlier copy was answered at `step` is asked again, of anybody, and the person pays each of those answers, once. */
+async function handedBack(debate: AdmittedRun, picked: Picked, step: RegExp): Promise<void> {
+  const answered = picked.before.filter((call) => call.ok && step.test(call.site));
+  expect(answered.length).toBeGreaterThan(0);
+  const steps = new Set(answered.map(roundOf));
+  expect(picked.after.filter((call) => call.ok && step.test(call.site) && steps.has(roundOf(call))).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
+  expect(picked.boughtAgain).toEqual([]);
+  expect((await callsOf(debate.runId)).filter((call) => call.ok && (call.charged !== 1 || call.waived > 0) && !call.site.startsWith("STORY:")).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
+}
+/** Nobody checked a text of an answer that its own AI wrote. */
+async function nobodyCheckedItself(debate: AdmittedRun): Promise<void> {
+  const calls = (await callsOf(debate.runId)).filter((call) => call.ok);
+  const wrote = new Set(calls.filter((call) => /^(?:COMPOSER:|PATH_OUTCOME:WRITER:)/u.test(call.site)).map((call) => `${call.subject}|${/^PATH_OUTCOME:WRITER:(\d+)/u.exec(call.site)?.[1] ?? ""}|${call.actor}`));
+  expect(calls.filter((call) => /^(?:POST_COMPOSE_R9:EVALUATOR:|PATH_OUTCOME:CHECKER:)/u.test(call.site)
+    && wrote.has(`${call.subject}|${/^PATH_OUTCOME:CHECKER:(\d+)/u.exec(call.site)?.[1] ?? ""}|${call.actor}`)).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
+}
+const namesOf = (models: readonly string[]): string => models.length === 0 ? "everybody is back" : `away: ${models.map(shortOf).join(" and ")}`;
+const EVERYBODY = [HAIKU, GLM, DEEPSEEK, MIMO, QWEN];
+const ANSWER_STEPS = /^(?:COMPOSER:|POST_COMPOSE_R9:|PATH_OUTCOME:|ENDGAME:)/u;
+
+describe("an AI stopped answering in the middle of an answer", () => {
   const THING_ASKED = { purposeLines: THING, endGameAttackers: 2 };
-  for (const [name, more, before, lost, step] of [
-    ["the main answer's writer", {}, silent(HAIKU, ["REPORT_ANSWER"], ANSWER_OBJECTS), { kind: "REPORT_ANSWER", nth: 4 }, "COMPOSER:"],
-    ["the main answer's checker", {}, silent(GLM, ["REPORT_ANSWER_CHECK"], ANSWER_OBJECTS), { kind: "REPORT_ANSWER", nth: 2 }, "POST_COMPOSE_R9:"],
-    ["a path's writer", {}, silent(HAIKU, ["PATH_OUTCOME_WRITER"]), { kind: "PATH_OUTCOME_CHECKER", nth: 1 }, "PATH_OUTCOME:WRITER:"],
-    ["a path's checker", {}, silent(GLM, ["PATH_OUTCOME_CHECKER"], PATH_OBJECTS), { kind: "PATH_OUTCOME_WRITER", nth: 4 }, "PATH_OUTCOME:CHECKER:"],
-    ["the writer of a thing asked for", THING_ASKED, silent(HAIKU, ["END_GAME_WRITE"], FAULT_FOUND), "END_GAME_REPAIR", "COMPOSER:"],
-    ["the checker of a thing asked for", THING_ASKED, silent(GLM, ["END_GAME_CHECK"], FAULT_FOUND), "END_GAME_REPAIR", "POST_COMPOSE_R9:"]
-  ] as const) {
-    it(`${name}: whoever stood in keeps the place, and nobody is asked for it again`, async () => {
-      const opts = optionsOf(`places-silent-${shortOf(name)}`, more);
+  for (const [name, more, silent, kind, otherwise, lost, step] of [
+    ["the main answer's writer", {}, HAIKU, "REPORT_ANSWER", ANSWER_OBJECTS, { kind: "REPORT_ANSWER", nth: 4 }, "COMPOSER:"],
+    ["the main answer's checker", {}, GLM, "REPORT_ANSWER_CHECK", ANSWER_OBJECTS, { kind: "REPORT_ANSWER", nth: 2 }, "POST_COMPOSE_R9:"],
+    ["a path's writer", {}, HAIKU, "PATH_OUTCOME_WRITER", undefined, { kind: "PATH_OUTCOME_CHECKER", nth: 1 }, "PATH_OUTCOME:WRITER:"],
+    ["a path's checker", {}, GLM, "PATH_OUTCOME_CHECKER", PATH_OBJECTS, { kind: "PATH_OUTCOME_WRITER", nth: 4 }, "PATH_OUTCOME:CHECKER:"],
+    ["the writer of a thing asked for", THING_ASKED, HAIKU, "END_GAME_WRITE", FAULT_FOUND, "END_GAME_REPAIR", "COMPOSER:"],
+    ["the checker of a thing asked for", THING_ASKED, GLM, "END_GAME_CHECK", FAULT_FOUND, "END_GAME_REPAIR", "POST_COMPOSE_R9:"]
+  ] as const) for (const gone of [[], [silent], ...EVERYBODY.filter((model) => model !== silent).map((model) => [silent, model])]) {
+    it(`${name}, ${namesOf(gone)}: whoever stood in keeps the place, and nobody is asked for it again`, async () => {
+      const opts = optionsOf(`places-silent-${shortOf(name)}-${gone.map(shortOf).join("-")}`, more);
       const { debate } = await admittedPathsRun(harness, database.pool, opts);
-      await lostAfterSomeCalls(world, debate, { ...opts, before }, lost);
-      const answered = answeredAt(await callsOf(debate.runId), step);
-      expect(answered.length).toBeGreaterThan(0);
-      const picked = await pickedUp(debate, opts);
-      const places = new Set(answered.map((call) => roundOf(call)));
-      expect(answeredAt(picked.after, step).filter((call) => places.has(roundOf(call))).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
+      await lostAfterSomeCalls(world, debate, { ...opts, before: silentAt([silent], [kind], otherwise) }, lost);
+      expect(answeredAt(await callsOf(debate.runId), step).length).toBeGreaterThan(0);
+      const picked = await pickedUp(debate, opts, gone);
+      await handedBack(debate, picked, ANSWER_STEPS);
       allKept(picked);
+      await nobodyCheckedItself(debate);
     }, 900_000);
   }
+
+  for (const gone of [[], [HAIKU], [GLM], [HAIKU, GLM], [HAIKU, GLM, MIMO], [HAIKU, GLM, QWEN]])
+    it(`the main answer's writer and its checker, ${namesOf(gone)}: both answers given in their place are used, and the correction is checked`, async () => {
+      const opts = optionsOf(`places-silent-both-${gone.map(shortOf).join("-")}`);
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await lostAfterSomeCalls(world, debate, { ...opts, before: silentAt([HAIKU, GLM], ["REPORT_ANSWER", "REPORT_ANSWER_CHECK"], ANSWER_OBJECTS) }, { kind: "REPORT_ANSWER", nth: 4 });
+      const picked = await pickedUp(debate, opts, gone);
+      await handedBack(debate, picked, ANSWER_STEPS);
+      await nobodyCheckedItself(debate);
+      expect(answeredAt(picked.after, "POST_COMPOSE_R9:EVALUATOR:")).toHaveLength(1);
+    }, 900_000);
+
+  for (const gone of [[HAIKU], [HAIKU, GLM], [HAIKU, DEEPSEEK], [HAIKU, MIMO]])
+    it(`the main answer's writer, then who stood in was away while another AI corrected, and is back, ${namesOf(gone)}: the correction stands`, async () => {
+      const opts = optionsOf(`places-silent-corrected-${gone.map(shortOf).join("-")}`);
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await lostAfterSomeCalls(world, debate, { ...opts, before: silentAt([HAIKU], ["REPORT_ANSWER"], ANSWER_OBJECTS) }, "REPORT_ANSWER_CHECK");
+      const wrote = answeredAt(await callsOf(debate.runId), "COMPOSER:SYNTHESIZER:RETRY:3")[0]!.actor;
+      const model = TARGETS.find((target) => target.providerRef === wrote)!.model;
+      await lostAfterSomeCalls(world, debate, { ...opts, probeScripts: { [HAIKU]: GONE, [model]: GONE }, before: ANSWER_OBJECTS }, "REPORT_ANSWER");
+      await handedBack(debate, await pickedUp(debate, opts, gone), ANSWER_STEPS);
+    }, 900_000);
+
+  // Its replies are read, charged and of no use, so they count as failed tries.
+  const spoiled = (silent: string, kind: GateRequest["kind"], otherwise: (request: GateRequest) => GateOverride | null) =>
+    (request: GateRequest): GateOverride | null => request.model === silent && request.kind === kind ? { content: "not an answer" } : otherwise(request);
+  for (const [name, more, silent, kind, otherwise, lost] of [
+    ["the main answer's writer", {}, HAIKU, "REPORT_ANSWER", ANSWER_OBJECTS, { kind: "REPORT_ANSWER", nth: 4 }],
+    ["the main answer's checker", {}, GLM, "REPORT_ANSWER_CHECK", ANSWER_OBJECTS, { kind: "REPORT_ANSWER", nth: 2 }],
+    ["the writer of a thing asked for", THING_ASKED, HAIKU, "END_GAME_WRITE", FAULT_FOUND, "END_GAME_REPAIR"],
+    ["the checker of a thing asked for", THING_ASKED, GLM, "END_GAME_CHECK", FAULT_FOUND, "END_GAME_REPAIR"]
+  ] as const) it(`${name} answered nothing of use: the person pays what a debate that was never lost costs, whether that AI is back or away`, async () => {
+    const paid: string[][] = [];
+    for (const copies of ["never lost", "back", "away"] as const) {
+      const opts = optionsOf(`places-paid-${shortOf(name)}`, { ...more, before: otherwise });
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      const failing = { ...opts, before: spoiled(silent, kind, otherwise) };
+      if (copies !== "never lost") await lostAfterSomeCalls(world, debate, failing, lost);
+      if (copies === "never lost") {
+        const { gates, composed } = await composedPathsRunner(harness, debate, failing);
+        expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
+      } else await handedBack(debate, await pickedUp(debate, opts, copies === "away" ? [silent] : []), ANSWER_STEPS);
+      paid.push((await callsOf(debate.runId)).filter((call) => call.charged > 0 && call.waived === 0 && /^(?:COMPOSER:|POST_COMPOSE_R9:|ENDGAME:)/u.test(call.site))
+        .map((call) => `${roundOf(call).split("|")[1]!}${call.ok ? "" : " failed"}`).sort());
+    }
+    expect(paid[0]!.filter((call) => call.endsWith(" failed")).length).toBeGreaterThan(0);
+    expect(paid[1]).toEqual(paid[0]);
+    expect(paid[2]).toEqual(paid[0]);
+  }, 900_000);
+
+  for (const [name, silent, kind, lost] of [["the planner of the web's reading", HAIKU, "WEB_DIG_PLAN", { kind: "WEB_READ_TOP", nth: 1 }], ["a reader of the best pages", DEEPSEEK, "WEB_READ_TOP", { kind: "WEB_READ_TOP", nth: 6 }]] as const)
+    for (const gone of [[], [silent]]) it(`${name}, ${namesOf(gone)}: what was planned and read in its place is used`, async () => {
+      // An AI that is away takes part only where it answered something before, so debates are begun until the silent one had.
+      for (let at = 1; ; at += 1) {
+        expect(at, "the silent AI never answered anything").toBeLessThan(12);
+        const opts = optionsOf(`places-silent-web-${shortOf(kind)}-${gone.map(shortOf).join("-")}-${String(at)}`, { web: { webPlan: "PLUS", planSearch: true } });
+        const { debate } = await admittedPathsRun(harness, database.pool, opts);
+        await lostAfterSomeCalls(world, debate, { ...opts, before: silentAt([silent], [kind]) }, lost);
+        const calls = (await callsOf(debate.runId)).filter((call) => call.ok);
+        expect(calls.some((call) => call.site.endsWith(":seat:runnerUp"))).toBe(true);
+        if (!calls.some((call) => call.actor === refOf(silent))) continue;
+        await handedBack(debate, await pickedUp(debate, opts, gone), /^WEB:/u);
+        return;
+      }
+    }, 900_000);
 });
 
-describe("a debate of one company, checked by the AIs of others, and they stopped answering one after another", () => {
+describe("a debate of one company whose AIs stopped answering one after another", () => {
   const COMPANYS_OWN = ["preview:deepseek-v4-1-flash-1017", "preview:deepseek-v4-1-flash"] as const;
   const OTHERS = [HAIKU, MIMO, QWEN].map((name) => { const { providerRef, maker, model } = TARGETS.find((target) => target.model === name)!; return { providerRef, maker, model }; });
   const ONE_COMPANY: Partial<PathsDebateOptions> = { panelRefs: COMPANYS_OWN, oneCompany: true, otherCheckers: () => OTHERS,
     enabledModels: { deepinfra: [GLM, DEEPSEEK, "deepseek-ai/DeepSeek-V4.1-Flash", MIMO, QWEN], anthropic: [HAIKU] } };
   for (const [name, kind, objects, lost, step] of [
     ["a path's answer", "PATH_OUTCOME_CHECKER", PATH_OBJECTS, { kind: "PATH_OUTCOME_WRITER", nth: 4 }, "PATH_OUTCOME:CHECKER:"],
-    ["the main answer", "REPORT_ANSWER_CHECK", ANSWER_OBJECTS, { kind: "REPORT_ANSWER", nth: 2 }, "POST_COMPOSE_R9:EVALUATOR:"]
+    ["the main answer", "REPORT_ANSWER_CHECK", ANSWER_OBJECTS, { kind: "REPORT_ANSWER", nth: 2 }, "POST_COMPOSE_R9:EVALUATOR:"],
+    ["a thing asked for", "END_GAME_CHECK", FAULT_FOUND, "END_GAME_REPAIR", "POST_COMPOSE_R9:EVALUATOR:"]
   ] as const) for (const [who, silent, gone] of [["one gave none and is back", [HAIKU], []], ["two gave none and are back", [HAIKU, MIMO], []],
-    ["one gave none and is back, and who checked is away", [HAIKU], [MIMO]]] as const) {
+    ["one gave none and is back, and who checked is away", [HAIKU], [MIMO]], ["one gave none and is away", [HAIKU], [HAIKU]],
+    ["two gave none and one is away", [HAIKU, MIMO], [HAIKU]], ["two gave none and are away", [HAIKU, MIMO], [HAIKU, MIMO]]] as const) {
     it(`${name}, ${who}: whoever checked it in their place keeps it, and nobody else is asked`, async () => {
-      const opts = optionsOf(`places-one-company-${shortOf(name)}-${String(silent.length)}-${String(gone.length)}`, ONE_COMPANY);
+      const opts = optionsOf(`places-one-company-${shortOf(name)}-${String(silent.length)}-${gone.map(shortOf).join("-")}`,
+        { ...ONE_COMPANY, ...(kind === "END_GAME_CHECK" ? { purposeLines: THING, endGameAttackers: 2 } : {}) });
       const { debate } = await admittedPathsRun(harness, database.pool, opts);
       await lostAfterSomeCalls(world, debate, { ...opts, before: (request) =>
         request.kind === kind && silent.some((model) => model === request.model) ? { unbilled: true } : objects(request) }, lost);
@@ -657,9 +748,16 @@ describe("a debate of one company, checked by the AIs of others, and they stoppe
       expect(checked.length).toBeGreaterThan(0);
       expect(checked.filter((call) => silent.some((model) => call.actor === refOf(model)))).toEqual([]);
       const picked = await pickedUp(debate, { ...opts, otherCheckers: () => OTHERS.filter((other) => !gone.some((model) => model === other.model)) }, gone);
-      expect(picked.boughtAgain).toEqual([]);
-      const places = new Set(checked.map((call) => roundOf(call)));
-      expect(answeredAt(picked.after, step).filter((call) => places.has(roundOf(call))).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
+      await handedBack(debate, picked, ANSWER_STEPS);
+    }, 900_000);
+  }
+  for (const [name, more, kind, objects, lost] of [["the main answer", {}, "REPORT_ANSWER", ANSWER_OBJECTS, { kind: "REPORT_ANSWER", nth: 4 }],
+    ["a thing asked for", { purposeLines: THING, endGameAttackers: 2 }, "END_GAME_WRITE", FAULT_FOUND, "END_GAME_REPAIR"]] as const) {
+    it(`${name}: the company's usual writer gave no text and is away, and what the other one wrote is used`, async () => {
+      const opts = optionsOf(`places-one-company-writer-${shortOf(name)}`, { ...ONE_COMPANY, ...more });
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await lostAfterSomeCalls(world, debate, { ...opts, before: silentAt([DEEPSEEK], [kind], objects) }, lost);
+      await handedBack(debate, await pickedUp(debate, opts, [DEEPSEEK]), ANSWER_STEPS);
     }, 900_000);
   }
 });

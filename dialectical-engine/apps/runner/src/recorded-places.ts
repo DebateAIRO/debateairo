@@ -33,11 +33,16 @@ export interface RecordedPlaces {
   handsBackUnder(providerRef: string, prefixes: readonly string[]): boolean;
   /** The AI has no answer for what is asked at the place now: it is not chosen there again in this copy. */
   passOver(callSiteKey: string, providerRef: string): void;
-  /** The AI of `providerRef` without a new call at a place that another AI has an answer on record for: that one keeps it (`keepers`). */
+  /**
+   * The AI of `providerRef` without a new call at a place that another AI has an answer on record for: that one keeps it (`keepers`). Its own
+   * answer to these very words comes back from the step's other seat (`askedInItsSeat`).
+   */
   leavingPlaces(providerRef: string, provider: ProviderGateway): ProviderGateway;
   /**
    * An answer's calls (`book`: its own record), without a new one at a step that a stand-in answered, under its own key, for these very
-   * words: the usual AI of the step, away or silent then, is refused unsent, and the stand-in, asked next, hands its answer back.
+   * words: the usual AI of the step, away or silent then, is refused unsent, and the stand-in, asked next, hands its answer back. Where the
+   * stand-in is itself in the usual seat now, its answer comes back there (`askedInItsSeat`). So too, for the very same words, a correction and
+   * a check that a stand-in gave in the backup writer's rounds (`standInKeysElsewhere`).
    */
   leavingAnswers(book: Pick<ReplayBook, "answeredBy" | "holds">, provider: ProviderGateway): ProviderGateway;
   /** The members that are away, by ref: each hands its recorded answers back and refuses every other call. */
@@ -61,6 +66,50 @@ export function standInKeyOf(callSiteKey: string): string | null {
   if (round % 4 === 1) return `COMPOSER:SYNTHESIZER:RETRY:${String(round + 2)}`;
   const checks = callSiteKey.startsWith("POST_COMPOSE_R9:EVALUATOR:") || callSiteKey.startsWith(`${PATH_OUTCOME_CALL_SITE_PREFIX}CHECKER:`);
   return checks && firstCheckerKeyOfBackup(callSiteKey) === null ? backupCheckerCallSiteKey(callSiteKey) : null;
+}
+
+const ANSWER_CHECK_KEY = /^POST_COMPOSE_R9:EVALUATOR:(\d+)$/u;
+const WEB_SEAT_KEY = /^(WEB:(?:plan(?::\d+)?|read-top:\d+:[23]))(:seat:runnerUp)?$/u;
+/**
+ * The other keys one step is asked at, its usual seat's and its stand-in's: a check's with and without the backup checker's ending, a web
+ * plan's and a second or third web reader's with and without the runner-up's; and an answer's round and the same round of its backup writer,
+ * two rounds on in each four. None for a step whose stand-in has the usual AI's own key.
+ */
+export function otherSeatKeysOf(callSiteKey: string): readonly string[] {
+  const web = WEB_SEAT_KEY.exec(callSiteKey);
+  if (web !== null) return [web[2] === undefined ? `${web[1]!}:seat:runnerUp` : web[1]!];
+  const partner = (round: number): number => (round - 1) % 4 < 2 ? round + 2 : round - 2;
+  const wrote = ANSWER_WRITER_KEY.exec(callSiteKey);
+  if (wrote !== null) {
+    const round = partner(Number(wrote[1]));
+    return [`COMPOSER:SYNTHESIZER:${round === 1 ? "INITIAL" : "RETRY"}:${String(round)}`];
+  }
+  const first = firstCheckerKeyOfBackup(callSiteKey) ?? callSiteKey;
+  const checked = ANSWER_CHECK_KEY.exec(first);
+  if (checked === null && !first.startsWith(`${PATH_OUTCOME_CALL_SITE_PREFIX}CHECKER:`)) return [];
+  const rounds = checked === null ? [first] : [first, `POST_COMPOSE_R9:EVALUATOR:${String(partner(Number(checked[1])))}`];
+  return rounds.flatMap((key) => [key, backupCheckerCallSiteKey(key)]).filter((key) => key !== callSiteKey);
+}
+
+/**
+ * Where else a stand-in may have answered this step of an answer, counted only for the very same words: a correction's in the backup writer's
+ * rounds, and a check's by a backup checker there or here. Who answered at one of these keys is asked next when the AI of this one is not.
+ */
+function standInKeysElsewhere(callSiteKey: string): readonly string[] {
+  if (Number(ANSWER_WRITER_KEY.exec(callSiteKey)?.[1] ?? 0) % 4 === 2) return otherSeatKeysOf(callSiteKey);
+  const usual = standInKeyOf(callSiteKey);
+  return ANSWER_CHECK_KEY.test(callSiteKey) ? otherSeatKeysOf(callSiteKey).filter((key) => key !== usual && firstCheckerKeyOfBackup(key) !== null) : [];
+}
+
+/**
+ * The request as it is on record: an AI that answered a step in another's place, and now sits in the usual seat there (or the reverse), is
+ * asked under the key it answered at, so that its answer is handed back and not asked for again. Only its own answer, and only to these very
+ * words; an answer at the request's own key comes first.
+ */
+function askedInItsSeat(book: Pick<ReplayBook, "holds">, request: ProviderCallRequest): ProviderCallRequest {
+  if (replayHolds(book, request)) return request;
+  const key = otherSeatKeysOf(request.callSiteKey).find((other) => replayHolds(book, { ...request, callSiteKey: other }, true));
+  return key === undefined ? request : Object.freeze({ ...request, callSiteKey: key });
 }
 
 /** A member of the debate's panel that is away. */
@@ -104,7 +153,7 @@ export async function passingOver<T>(places: RecordedPlaces | null, callSiteKey:
 }
 
 export function createRecordedPlaces(input: Readonly<{
-  book: Pick<ReplayBook, "answeredAt" | "answeredBy">;
+  book: Pick<ReplayBook, "answeredAt" | "answeredBy" | "holds">;
   /** The panel's members that are away now, in the panel's order. */
   away: readonly AwayMember[];
   /** The ledger row of the newest answer of each AI that ever answered in this debate. */
@@ -133,18 +182,23 @@ export function createRecordedPlaces(input: Readonly<{
       input.book.answeredBy((key) => prefixes.some((prefix) => key.startsWith(prefix))).includes(providerRef),
     // The keeper is another AI of the same step (its backup, asked right after this refusal) and hands its own answer back.
     leavingPlaces: (providerRef: string, provider: ProviderGateway) => Object.freeze({
-      call: (request: ProviderCallRequest): Promise<ProviderCallResult> => {
+      call: (asked: ProviderCallRequest): Promise<ProviderCallResult> => {
+        const request = askedInItsSeat(input.book, asked);
+        if (request !== asked) return provider.call(request);
         const [keeper, ...others] = places.keepers(request.callSiteKey);
         return keeper === undefined || keeper === providerRef || others.includes(providerRef) ? provider.call(request)
           : awayGateway(providerRef, input.lastAnswerRows.get(keeper) ?? "").call(request);
       }
     }),
     leavingAnswers: (book: Pick<ReplayBook, "answeredBy" | "holds">, provider: ProviderGateway) => Object.freeze({
-      call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
-        const standInKey = standInKeyOf(request.callSiteKey);
-        const standIn = standInKey === null || replayHolds(book, request) ? undefined
-          : book.answeredBy((key) => key === standInKey).find((providerRef) => providerRef !== request.providerRef
-            && replayHolds(book, { ...request, callSiteKey: standInKey, providerRef }));
+      call: async (asked: ProviderCallRequest): Promise<ProviderCallResult> => {
+        const request = askedInItsSeat(book, asked);
+        if (request !== asked) return provider.call(request);
+        const usual = standInKeyOf(request.callSiteKey);
+        const answeredThere = (key: string, wordForWord: boolean): string | undefined => book.answeredBy((recorded) => recorded === key)
+          .find((providerRef) => providerRef !== request.providerRef && replayHolds(book, { ...request, callSiteKey: key, providerRef }, wordForWord));
+        const standIn = replayHolds(book, request) ? undefined : (usual === null ? undefined : answeredThere(usual, false))
+          ?? standInKeysElsewhere(request.callSiteKey).flatMap((key) => answeredThere(key, true) ?? [])[0];
         return standIn === undefined ? provider.call(request)
           : awayGateway(request.providerRef, input.lastAnswerRows.get(request.providerRef) ?? input.lastAnswerRows.get(standIn) ?? "").call(request);
       }
@@ -229,14 +283,19 @@ type AnswerSeat = Readonly<{ providerRef: string; maker: string }>;
  * then, is back (`wrote`, `checked`: who was answered there, the oldest first; the usual AI keeps its seat when it is among them). When the
  * one that wrote is of the checker's company, the text stays, since it is paid for, and another company's AI checks it: the first of
  * `mayCheck`, those that can be asked, in their order. Nobody of another company there: the usual seats, as if nothing were on record.
+ * `stoodIn` and `checkedInPlace`: who wrote and who checked the draft in the usual AI's place, under a key of their own, the oldest first. Who
+ * stood in keeps the writing when it would check now, or when one that checked its draft would write now.
  * `oneCompany`: a debate of one company, whose checker is picked off a list of its own.
  */
 export function answerSeatsKept<S extends AnswerSeat>(input: Readonly<{ usual: Readonly<{ writer: S; checker: S }>; wrote: readonly string[];
-  checked: readonly string[]; oneCompany: boolean; seatOf: (providerRef: string) => S | undefined; mayCheck: readonly S[] }>): Readonly<{ writer: S; checker: S }> {
+  stoodIn?: readonly string[]; checked: readonly string[]; checkedInPlace?: readonly string[]; oneCompany: boolean;
+  seatOf: (providerRef: string) => S | undefined; mayCheck: readonly S[] }>): Readonly<{ writer: S; checker: S }> {
   const { usual } = input;
   const kept = (own: S, there: readonly string[]): S =>
     there.length === 0 || there.includes(own.providerRef) ? own : input.seatOf(there.at(-1)!) ?? own;
-  const writer = kept(usual.writer, input.wrote);
+  const stoodIn = input.wrote.length === 0 ? input.stoodIn ?? [] : [];
+  const checkedIt = [...input.checked, ...input.checkedInPlace ?? []].includes(usual.writer.providerRef);
+  const writer = stoodIn.includes(usual.checker.providerRef) ? usual.checker : kept(usual.writer, checkedIt && stoodIn.length > 0 ? stoodIn : input.wrote);
   const checker = input.oneCompany ? usual.checker : kept(usual.checker, input.checked);
   if (input.oneCompany || writer.maker !== checker.maker) return Object.freeze({ writer, checker });
   const other = input.mayCheck.find((seat) => seat.maker !== writer.maker);

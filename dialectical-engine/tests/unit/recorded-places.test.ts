@@ -4,7 +4,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import { ProviderCallFailedError, buildFramedPrompt, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway } from "@debateai/providers";
 import {
   PlacePassedOver, answerSeatsKept, awayGateway, createRecordedPlaces, gradersInPlace, passingOn, passingOver, placeAsked, placesStayIn, refusedUnsent,
-  revisionStandInsOf, seatOnRecordOf, standInKeyOf, writerOnRecordOf
+  otherSeatKeysOf, revisionStandInsOf, seatOnRecordOf, standInKeyOf, writerOnRecordOf
 } from "../../apps/runner/src/recorded-places.js";
 import { createReplayBook, gradedStatementsOf, recordedCalls, replayingGateway, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
@@ -241,6 +241,15 @@ describe("an answer's seats by its record", () => {
   it("nobody of another company is there: the usual seats", () => {
     expect(seated({ wrote: ["c"], mayCheck: [seat("c2", "C")] })).toEqual(["w", "c"]);
   });
+  it("who wrote the draft in the usual writer's place and would check now keeps the writing, and another company checks it; the usual writer's own draft comes first", () => {
+    expect(seated({ stoodIn: ["c"], mayCheck: [seat("c2", "C"), seat("d")] })).toEqual(["c", "d"]);
+    expect(seated({ stoodIn: ["c"], wrote: ["w"], mayCheck: [seat("d")] })).toEqual(["w", "c"]);
+    expect(seated({ stoodIn: ["d"], mayCheck: [seat("d")] })).toEqual(["w", "c"]);
+    // Who checked that draft would write now: it stays the checker, and the draft stays with who wrote it.
+    expect(seated({ stoodIn: ["x"], checked: ["w"] })).toEqual(["x", "w"]);
+    expect(seated({ stoodIn: ["x"], checkedInPlace: ["w"] })).toEqual(["x", "c"]);
+    expect(seated({ checked: ["y"], checkedInPlace: ["w"] })).toEqual(["w", "y"]);
+  });
   it("a debate of one company keeps its writer and takes its checker off its own list", () => {
     expect(seated({ wrote: ["c2"], checked: ["y"], oneCompany: true })).toEqual(["c2", "c"]);
   });
@@ -276,5 +285,75 @@ describe("a step of an answer that a stand-in took", () => {
     expect(await outcome([answer(backup!, "backup")], "other words")).toBe("asked");
     expect(await outcome([answer(own!, "usual"), answer(backup!, "backup")])).toBe("asked");
     expect(await outcome([])).toBe("asked");
+  });
+
+  it("the keys one step is asked at: every seat's leads to the others', and a step whose stand-in has the usual key has none", () => {
+    const keys = ["COMPOSER:SYNTHESIZER:INITIAL:1", "COMPOSER:SYNTHESIZER:RETRY:2", "COMPOSER:SYNTHESIZER:RETRY:3", "COMPOSER:SYNTHESIZER:RETRY:4", "COMPOSER:SYNTHESIZER:RETRY:5",
+      "PATH_OUTCOME:CHECKER:2:1", "PATH_OUTCOME:CHECKER:2:1:BACKUP", "WEB:plan", "WEB:plan:2:seat:runnerUp", "WEB:read-top:0:3"];
+    expect(keys.map(otherSeatKeysOf)).toEqual([["COMPOSER:SYNTHESIZER:RETRY:3"], ["COMPOSER:SYNTHESIZER:RETRY:4"], ["COMPOSER:SYNTHESIZER:INITIAL:1"], ["COMPOSER:SYNTHESIZER:RETRY:2"],
+      ["COMPOSER:SYNTHESIZER:RETRY:7"], ["PATH_OUTCOME:CHECKER:2:1:BACKUP"], ["PATH_OUTCOME:CHECKER:2:1"], ["WEB:plan:seat:runnerUp"], ["WEB:plan:2"], ["WEB:read-top:0:3:seat:runnerUp"]]);
+    expect(otherSeatKeysOf("POST_COMPOSE_R9:EVALUATOR:2:BACKUP")).toEqual(["POST_COMPOSE_R9:EVALUATOR:2", "POST_COMPOSE_R9:EVALUATOR:4", "POST_COMPOSE_R9:EVALUATOR:4:BACKUP"]);
+    for (const key of [...keys, "POST_COMPOSE_R9:EVALUATOR:1", "POST_COMPOSE_R9:EVALUATOR:3:BACKUP"]) for (const other of otherSeatKeysOf(key)) expect(otherSeatKeysOf(other)).toContain(key);
+    for (const key of ["PATH_OUTCOME:WRITER:1:1", "ENDGAME:ATTACK:1", "JUDGE", "JUDGE:review:n", "PANEL:JUDGE:a", "VERDICT:investigate:1", "WEB:read1:0:0", "WEB:pick:0", "MAP:gap-paths:1"])
+      expect(otherSeatKeysOf(key)).toEqual([]);
+  });
+});
+
+describe("a stand-in that now sits in the usual seat", () => {
+  const [own, backup] = ["POST_COMPOSE_R9:EVALUATOR:1", "POST_COMPOSE_R9:EVALUATOR:1:BACKUP"] as const;
+  /** What the AI is told at `key`, over its record; `asked` when a gate was reached, `left` when it was refused unsent. */
+  const told = async (recorded: readonly RecordedAttempt[], asked: ProviderCallRequest, seat: "answer" | "web" = "answer") => {
+    const { book, places } = placesOf(recorded, []);
+    const under = replayingGateway(book, nobody);
+    const provider = seat === "web" ? places.leavingPlaces(asked.providerRef, under) : places.leavingAnswers(book, under);
+    return await provider.call(asked).then((given) => `${String(given.content)} (${given.ledgerEntryRef})`, (error: unknown) => refusedUnsent(error) ? "left" : (error as Error).message);
+  };
+  const GATE = "test: a gate was reached";
+  it("is handed its own answer back, from the key it was given at, whichever of the two seats it had", async () => {
+    for (const [was, now] of [[backup, own], [own, backup], ["COMPOSER:SYNTHESIZER:RETRY:3", "COMPOSER:SYNTHESIZER:INITIAL:1"], ["COMPOSER:SYNTHESIZER:RETRY:4", "COMPOSER:SYNTHESIZER:RETRY:2"],
+      ["POST_COMPOSE_R9:EVALUATOR:3", own], ["PATH_OUTCOME:CHECKER:1:2:BACKUP", "PATH_OUTCOME:CHECKER:1:2"]] as const) {
+      const given = answer(was, "a");
+      expect(await told([given], request(now, "a"))).toBe(`said by a (${given.ledgerEntryRef})`);
+    }
+    for (const [was, now] of [["WEB:plan:1:seat:runnerUp", "WEB:plan:1"], ["WEB:read-top:0:3", "WEB:read-top:0:3:seat:runnerUp"]] as const) {
+      const given = answer(was, "a");
+      expect(await told([given], request(now, "a"), "web")).toBe(`said by a (${given.ledgerEntryRef})`);
+    }
+  });
+  it("is asked for other words, also where its answer would stand under another release's wording at its own key", async () => {
+    expect(await told([answer(backup, "a")], request(own, "a", "other words"))).toBe(GATE);
+    expect(await told([answer(backup, "a", { contractHash: "release-0" })], request(own, "a", "other words"))).toBe(GATE);
+    expect(await told([answer(own, "a", { contractHash: "release-0" })], request(own, "a", "other words"))).toContain("said by a");
+    expect(await told([answer("WEB:plan:seat:runnerUp", "a", { contractHash: "release-0" })], request("WEB:plan", "a", "other words"), "web")).toBe(GATE);
+  });
+  it("its answer at the key it is asked under comes first; each answer is handed back once", async () => {
+    const [first, second] = [answer(backup, "a"), answer(own, "a")];
+    expect(await told([first, second], request(own, "a"))).toContain(second.ledgerEntryRef);
+    const { book, places } = placesOf([first], []);
+    const provider = places.leavingAnswers(book, replayingGateway(book, nobody));
+    await provider.call(request(own, "a"));
+    await expect(provider.call(request(own, "a"))).rejects.toThrow(GATE);
+  });
+  it("is never given another AI's answer, and a call that got no answer is asked as ever", async () => {
+    expect(await told([answer(backup, "b")], request(own, "a"))).toBe("left");
+    expect(await told([answer(own, "b")], request(backup, "a"))).toBe(GATE);
+    const unanswered = { outcome: "FAILED", rawArtifactRef: null, artifact: null } as unknown as Partial<RecordedAttempt>;
+    expect(await told([answer(backup, "a", unanswered)], request(own, "a"))).toBe(GATE);
+  });
+  it("the usual checker leaves a check to the backup checker that gave it in the backup writer's round, for the same words alone", async () => {
+    const there = "POST_COMPOSE_R9:EVALUATOR:3:BACKUP";
+    expect(await told([answer(there, "b")], request(own, "a"))).toBe("left");
+    expect(await told([answer(there, "b")], request(backup, "b"))).toContain("said by b");
+    expect(await told([answer(there, "b")], request(own, "a", "other words"))).toBe(GATE);
+    expect(await told([answer(there, "b", { contractHash: "release-0" })], request(own, "a", "other words"))).toBe(GATE);
+    // Who checked it as the usual checker of that round keeps that seat, so nobody is refused for it here.
+    expect(await told([answer("POST_COMPOSE_R9:EVALUATOR:3", "b")], request(own, "a"))).toBe(GATE);
+  });
+  it("a writer whose draft another AI corrected leaves that correction to it, for the same words alone", async () => {
+    const [first, later] = ["COMPOSER:SYNTHESIZER:RETRY:2", "COMPOSER:SYNTHESIZER:RETRY:4"] as const;
+    expect(await told([answer(later, "b")], request(first, "a"))).toBe("left");
+    expect(await told([answer(later, "b")], request(first, "b"))).toContain("said by b");
+    expect(await told([answer(later, "b")], request(first, "a", "other words"))).toBe(GATE);
+    expect(await told([answer(later, "b", { contractHash: "release-0" })], request(first, "a", "other words"))).toBe(GATE);
   });
 });

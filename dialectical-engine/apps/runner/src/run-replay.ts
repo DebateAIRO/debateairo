@@ -393,8 +393,11 @@ export interface ReplayBook {
   siteNodeId(nodeId: string): string;
   /** The recorded answer to this request, consumed, or null. `contractHash`: what the request is asked under. */
   take(request: ReplayRequest): TakenReplay | null;
-  /** Whether `take` would hand out an answer to this request now; nothing is taken, counted or settled by asking. */
-  holds(request: ReplayRequest): boolean;
+  /**
+   * Whether `take` would hand out an answer to this request now; nothing is taken, counted or settled by asking. `wordForWord`: only an
+   * answer given to these very words, never one that stands under another release's wording.
+   */
+  holds(request: ReplayRequest, wordForWord?: boolean): boolean;
   /**
    * This copy is asking the call at `callSiteKey` anew, of the AI `providerRef` (no recorded answer was taken for it). A checker's recorded
    * answer of the same round may then no longer stand under another release's wording: it judged a draft this copy did not keep
@@ -822,8 +825,9 @@ export function createReplayBook(input: Readonly<{
       stepOf(request.callSiteKey)?.stood.add(request.callSiteKey);
       return Object.freeze({ ...found.replay, stood: true, step: request.callSiteKey });
     },
-    holds(request) {
-      return answerTo(request) !== null;
+    holds(request, wordForWord = false) {
+      const found = answerTo(request);
+      return found !== null && !(wordForWord && found.stood);
     },
     askedAnew(callSiteKey, providerRef) {
       if (providerRef !== undefined) askedAnewAt.add(askedOf(placeOf(callSiteKey, providerRef), providerRef));
@@ -904,7 +908,8 @@ const replayRequestOf = (request: ProviderCallRequest): ReplayRequest => ({ call
   fingerprint: canonicalPromptFingerprint(passageRecordedPacket(request.runId, request.packet).messages), contractHash: request.contractHash });
 
 /** Whether an earlier copy got exactly this request answered, as `replayingGateway` compares it; the answer stays in the book. */
-export const replayHolds = (book: Pick<ReplayBook, "holds">, request: ProviderCallRequest): boolean => book.holds(replayRequestOf(request));
+export const replayHolds = (book: Pick<ReplayBook, "holds">, request: ProviderCallRequest, wordForWord = false): boolean =>
+  book.holds(replayRequestOf(request), wordForWord);
 
 /** A stood answer could not be read and the step's other members already stood: asking it again would mix the step. */
 export const RUN_HANDOVER_IMPOSSIBLE = "RUN_HANDOVER_IMPOSSIBLE" as const;

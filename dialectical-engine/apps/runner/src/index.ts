@@ -12022,7 +12022,7 @@ export class WalkingSkeletonRunner {
      * One answer's seats by its record (`answerSeatsKept`). `wrote` and `checked`: who was answered there as the seat's own, never in
      * another's place. A one-company debate's checkers have their own list (`pathsCheckersNow`).
      */
-    const pathsSeatsKept = (members: typeof pathsFinalMembers, answered: Readonly<{ wrote: readonly string[]; checked: readonly string[] }>):
+    const pathsSeatsKept = (members: typeof pathsFinalMembers, answered: Pick<Parameters<typeof answerSeatsKept>[0], "wrote" | "stoodIn" | "checked" | "checkedInPlace">):
       PathOutcomesJob["seats"] | null => {
       const seats = members === pathsFinalMembers ? pathsFinalSeats : pathsFinalSeatsFor(members);
       if (places === null || seats === null) return seats;
@@ -13727,10 +13727,11 @@ export class WalkingSkeletonRunner {
           const writersAsked = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => key.startsWith("COMPOSER:SYNTHESIZER:")));
           const mainAnswerWriterBackups = asWriters(writersAsked);
           const checkedBefore = mainAnswerBook.answeredBy((key) => key.startsWith("POST_COMPOSE_R9:EVALUATOR:") && firstCheckerKeyOfBackup(key) === null);
-          const seatsOnRecord = pathsSeatsKept(members, { checked: checkedBefore, wrote: mainAnswerBook.answeredBy((key, contractId, recordedHash) =>
-            key === pathsMainAnswerCallSiteOf("ANSWER", 1) && !endGameOfAnotherSeal(contractId, recordedHash, engineSeal)) });
-          const mainAnswerCheckers = pathsCheckersNow(checkedBefore, members, seatsOnRecord);
           const backupsAnswered = mainAnswerBook.answeredBy((key) => firstCheckerKeyOfBackup(key) !== null);
+          const wroteAt = (round: number): readonly string[] => mainAnswerBook.answeredBy((key, contractId, recordedHash) =>
+            key === pathsMainAnswerCallSiteOf("ANSWER", round) && !endGameOfAnotherSeal(contractId, recordedHash, engineSeal));
+          const seatsOnRecord = pathsSeatsKept(members, { checked: checkedBefore, checkedInPlace: backupsAnswered, wrote: wroteAt(1), stoodIn: wroteAt(3) });
+          const mainAnswerCheckers = pathsCheckersNow(checkedBefore, members, seatsOnRecord);
           const mainAnswerCheckerBackups = oneCompany ? pathsCheckersAfter(mainAnswerCheckers, backupsAnswered, mainAnswerGateway) : mainAnswerBackupsOf(backupsAnswered);
           // Its attackers keep their own seats by the record (`endGameAttackersFor`), so their list stays in its usual order.
           const mainAnswerAttackers = (attackedBy: readonly string[]): StoryCheckerBackups => mainAnswerBackupsOf(attackedBy, []);
