@@ -23,7 +23,7 @@ import {
   MAKER_SAT_OUT,
   createRunSitOutBook,
   reviewEndsForMembersSatOut,
-  runPanelRevisedReason
+  panelNotWholeReason, runPanelRevisedReason
 } from "../../apps/runner/src/run-sit-out.js";
 import {
   buildMakerPositionDisclosure,
@@ -427,5 +427,19 @@ describe("finding 3: a review ends the arguing for members that sat out only whe
   });
   it("without the book (hosted and local): never", () => {
     expect(reviewEndsForMembersSatOut({ book: null, reviewerRefs: [GLM_A], candidateMakers: [], authorMaker: author })).toBe(false);
+  });
+});
+
+describe("the AIs that were not there to a debate's end", () => {
+  const away = (...refs: string[]) => refs.map((providerRef) => ({ providerRef, failureCode: "PROVIDER_PROBE_HTTP_503" }));
+  it("one that never took part and one that stopped answering are told apart; those that sat out are of the second kind", () => {
+    expect(panelNotWholeReason([], () => true, null)).toBeNull();
+    expect(panelNotWholeReason([], () => true, "RUN_PANEL_REVISED:c=PROVIDER_BUSY")).toBe("RUN_PANEL_REVISED:c=PROVIDER_BUSY");
+    expect(panelNotWholeReason(away("a", "b"), () => false, "RUN_PANEL_REVISED:c=PROVIDER_BUSY"))
+      .toBe("CLAIM_PANEL_REVISED:a=PROVIDER_PROBE_HTTP_503,b=PROVIDER_PROBE_HTTP_503|RUN_PANEL_REVISED:c=PROVIDER_BUSY");
+    expect(panelNotWholeReason(away("a", "b"), (ref) => ref === "b", null))
+      .toBe("CLAIM_PANEL_REVISED:a=PROVIDER_PROBE_HTTP_503|RUN_PANEL_REVISED:b=PROVIDER_PROBE_HTTP_503");
+    expect(panelNotWholeReason(away("b"), () => true, "RUN_PANEL_REVISED:c=PROVIDER_BUSY"))
+      .toBe("RUN_PANEL_REVISED:c=PROVIDER_BUSY,b=PROVIDER_PROBE_HTTP_503");
   });
 });

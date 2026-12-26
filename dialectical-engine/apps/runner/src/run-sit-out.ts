@@ -113,6 +113,24 @@ export function runPanelRevisedReason(book: RunSitOutBook | null, providerRefs: 
   return entries.length === 0 ? null : `RUN_PANEL_REVISED:${entries.join(",")}`;
 }
 
+/**
+ * The reason of the answer's record of the AIs that were not there to its end, in codes; null when all were. One that never took part
+ * (`CLAIM_PANEL_REVISED`, a gate that could not be reached at the start) is told apart from one that stopped answering
+ * (`RUN_PANEL_REVISED`): an AI that is away now but answered in an earlier copy of the debate (`tookPart`) is of the second kind, since what
+ * it wrote is in the debate. `satOut`: `runPanelRevisedReason`'s own list.
+ */
+export function panelNotWholeReason(absent: readonly Readonly<{ providerRef: string; failureCode: string }>[], tookPart: (providerRef: string) => boolean,
+  satOut: string | null): string | null {
+  const named = (kept: boolean): readonly string[] => absent.filter((one) => tookPart(one.providerRef) === kept)
+    .map((one) => `${one.providerRef}=${one.failureCode}`);
+  const [neverThere, stopped] = [named(false), named(true)];
+  const parts = [
+    ...(neverThere.length === 0 ? [] : [`CLAIM_PANEL_REVISED:${neverThere.join(",")}`]),
+    ...(stopped.length === 0 ? (satOut === null ? [] : [satOut]) : [[satOut ?? "RUN_PANEL_REVISED:", ...stopped].join(satOut === null ? "" : ",")])
+  ];
+  return parts.length === 0 ? null : parts.join("|");
+}
+
 export function createRunSitOutBook(settings: RunResilienceSettings): RunSitOutBook {
   const modelMarks = new Map<string, SitOutMark>();
   const closedGates = new Map<string, SitOutMark>();

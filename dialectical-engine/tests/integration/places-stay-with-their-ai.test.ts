@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
 import type { DebateShapeSettings, PurposeLines } from "@debateai/contract";
 import { migrate, PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresPathResultsRepository, PostgresStartPathsStore, type Pool } from "@debateai/db";
+import { ServeRepository } from "@debateai/serve";
 import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { debateShapePolicyStartValues, resolveDebateShapeV2 } from "@debateai/register";
 import { cheapestFirst } from "../../apps/runner/src/cheapest-first.js";
@@ -662,5 +663,23 @@ describe("a dig", () => {
     })).toBe("RECORDED");
     await lostAfterSomeCalls(world, debate, opts, LATE);
     allKept(await pickedUp(debate, opts, [MIMO, DEEPSEEK]));
+  }, 900_000);
+});
+
+describe("what the debate says of the AIs that were not there to its end", () => {
+  const recordsOf = async (debate: AdmittedRun) => {
+    const { rows } = await database.pool.query<{ id: string }>("SELECT answer_id::text AS id FROM serve.answer WHERE run_id=$1", [debate.runId]);
+    return (await new ServeRepository(database.pool).readAnswerProjection(rows[0]!.id, { ownerRef: owner!.ownerRef, legacyAskerId: null }))!.condition_mark_records;
+  };
+  it("one that took part and is away stopped answering; one that was never there could not be reached", async () => {
+    const opts = optionsOf("places-notes");
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, { ...opts, probeScripts: { [MIMO]: GONE } }, 40);
+    await pickedUp(debate, opts, [GLM, MIMO]);
+    const records = await recordsOf(debate);
+    const reasons = records.map((record) => record.reason).filter((reason) => reason.includes("PANEL_REVISED"));
+    // No point says that an AI that checks it gave no answer: whoever could be asked took the place.
+    expect(records.filter((record) => record.scope !== "answer")).toEqual([]);
+    expect(reasons.map((reason) => reason.replace(/=[A-Z0-9_]+/gu, ""))).toEqual([`CLAIM_PANEL_REVISED:${refOf(MIMO)}|RUN_PANEL_REVISED:${refOf(GLM)}`]);
   }, 900_000);
 });

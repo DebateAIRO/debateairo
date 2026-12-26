@@ -431,6 +431,7 @@ import {
 import {
   createRunSitOutBook,
   runPanelRevisedReason,
+  panelNotWholeReason,
   reviewEndsForMembersSatOut,
   type RunResilienceSettings,
   type RunSitOutBook,
@@ -6928,6 +6929,9 @@ export class WalkingSkeletonRunner {
     });
     /** Whether nothing new may be asked of the AI: it sits out the rest of this copy, or it is away and only its record is read. */
     const cannotAsk = (providerRef: string): boolean => places?.recordOnly(providerRef) === true || sitOut?.sitsOut(providerRef) === true;
+    /** Who of the debate's AIs was not there to its end, for the answer's record (`panelNotWholeReason`), as one part of its reason or none. */
+    const notWholeWith = (satOut: string | null): readonly string[] => [panelNotWholeReason(absentAtClaim.map(({ member, failureCode }) =>
+      Object.freeze({ providerRef: member.provider_ref, failureCode })), (providerRef) => places?.recordOnly(providerRef) === true, satOut) ?? []].flat();
     /** Where places stay: what the AI answered is handed back before `provider` is asked, also while it sits out. */
     const overItsRecord = (maker: ConfiguredSeatMaker, provider: ProviderGateway): ProviderGateway => places === null ? provider
       : replayedMaker(Object.freeze({ ...maker, provider: passingOn(places, maker.providerRef, () => cannotAsk(maker.providerRef), provider) })).provider;
@@ -12540,9 +12544,7 @@ export class WalkingSkeletonRunner {
             scope: "answer",
             subjectRef: monoServedRoot.nodeId,
             reason: [
-              ...(absentAtClaim.length === 0 ? [] : [
-                `CLAIM_PANEL_REVISED:${absentAtClaim.map(({ member, failureCode }) => `${member.provider_ref}=${failureCode}`).join(",")}`
-              ]),
+              ...notWholeWith(null),
               // A path debate run on one company's AIs is argued to its depth: what it lacks is only another company's check.
               oneCompany ? ONE_COMPANY_REASON : `MONO_LINEAGE_DEPTH_NOT_EXPANDED:requested_depth=${expansionDepth}`
             ].join("|"),
@@ -13281,10 +13283,7 @@ export class WalkingSkeletonRunner {
         scope: "answer" as const,
         subjectRef: servedRoot.nodeId,
         reason: [
-          ...(absentAtClaim.length === 0 ? [] : [
-            `CLAIM_PANEL_REVISED:${absentAtClaim.map(({ member, failureCode }) => `${member.provider_ref}=${failureCode}`).join(",")}`
-          ]),
-          ...(panelRevisedDuringRun === null ? [] : [panelRevisedDuringRun])
+          ...notWholeWith(panelRevisedDuringRun)
         ].join("|"),
         liftPath: "RESTORE_PINNED_PROVIDER_AND_RUN_AGAIN",
         servedRootRule: null,
