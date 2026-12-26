@@ -91,15 +91,75 @@ describe("which line is meant", () => {
     }
   });
 
-  it("a very long text is read in no time", () => {
+});
+
+/*
+ * The runner waits for a reply to be read, and an AI may send a very long one: eight times the text may take about eight times as long, never
+ * the sixty-four of a reading that goes back over the text for every part of it. Two timings of one run are compared, never one with a clock:
+ * a slow machine is slow for both. The best of a few tries counts, so a pause of the machine in one of them says nothing.
+ */
+it("the spaces around a text do not count against its limit, and one over it only loses its marks", () => {
+  expect(toldInWords(`${" ".repeat(60)}Too much: L2.${" ".repeat(60)}`, shown, 26)).toBe("Too much: \"Butter: 180 g\".");
+  expect(toldInWords(`${" ".repeat(60)}Too much: L2.${" ".repeat(60)}`, shown, 25)).toBe("Too much:.");
+});
+
+describe("a text eight times as long takes about eight times as long to read, never the square of it", () => {
+  const TIMES = 8;
+  const LINEAR_AT_MOST = 3 * TIMES;
+  const msOf = (read: () => unknown): number => {
     const from = performance.now();
-    lineOf("[".repeat(200_000));
-    lineOf("L4 ".repeat(100_000));
-    tidyAttack({ found: "( L4 ".repeat(50_000), why: null, fix: null, line: null }, shown, new Set());
-    toldInWords("(L4, ".repeat(20_000), shown, 4_000);
-    toldInWords(`L4${" ".repeat(100_000)}P4${"\n".repeat(100_000)}x`, shown, 4_000);
-    expect(performance.now() - from).toBeLessThan(2_000);
-  });
+    read();
+    return performance.now() - from;
+  };
+  const growthOf = (read: (length: number) => unknown, length: number): number => {
+    let [short, long] = [Infinity, Infinity];
+    for (let round = 0; round < 6 && (round === 0 || long >= LINEAR_AT_MOST * short); round += 1) {
+      // The short text is read often enough to be timed at all.
+      for (let again = 0; again < 20; again += 1) short = Math.min(short, msOf(() => read(length)));
+      for (let again = 0; again < 2; again += 1) long = Math.min(long, msOf(() => read(TIMES * length)));
+    }
+    return long / short;
+  };
+  const filled = (unit: string, length: number): string => unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
+  /** Every member that holds a text, of each of the three replies. */
+  const readAll = (text: string): void => {
+    tidyAttack({ found: text, why: text, fix: text, line: text }, shown, new Set());
+    tidyCheck({ gaps: [{ gap: text, entry: text, line: text, change: text }] }, shown, new Set(), false);
+    tidyWriter({ title: text, parts: [{ heading: text, lines: [{ text, state: text, other: text, why: text, rests_on: text }] }], choices: [{ choice: text, why: text, rests_on: [text] }],
+      entries: [{ entry: text, used: false, why: text }], why_this_version: text, stands_against: text, what_next: text, checking_changed: text }, shown, new Set(), ["title", "parts.*.lines.*.text"]);
+  };
+
+  it.each<readonly [string, (length: number) => string]>([
+    ["a long run of spaces before its words", (length) => `${filled(" ", length)}x`], ["line breaks before its words", (length) => `${filled("\n", length)}x`],
+    ["spaces between two words", (length) => `x${filled(" ", length)}x`], ["dashes", (length) => `${filled("-", length)}x`], ["dots", (length) => `${filled(".", length)}x`],
+    ["brackets that open", (length) => filled("[", length)], ["marks", (length) => filled("L4 ", length)], ["marks in brackets", (length) => filled("(L4, ", length)],
+    ["brackets that cite marks", (length) => filled("(L4) ", length)], ["marks far apart", (length) => `L4${filled(" ", length)}P4${filled("\n", length)}x`],
+    ["a line's own mark, again and again", (length) => filled("[still open: a] ", length)], ["ordinary sentences", (length) => filled("The base will burn before the middle is done. ", length)]
+  ])("%s", (_name, of) => {
+    expect(growthOf((length) => readAll(of(length)), 1_000), "read").toBeLessThan(LINEAR_AT_MOST);
+    expect(growthOf((length) => toldInWords(of(length), shown, 4_000), 4_000), "told to a person").toBeLessThan(LINEAR_AT_MOST);
+  }, 120_000);
+
+  it.each<readonly [string, (length: number) => string]>([
+    ["\"line\" and spaces", (length) => `line${filled(" ", length - 5)}x`], ["\"entry\" and spaces", (length) => `entry${filled(" ", length - 6)}x`],
+    ["dots", (length) => `${filled(".", length - 1)}x`], ["marks", (length) => filled("L4 ", length)], ["copied lines", (length) => filled("L5 Bake at 170 °C ", length)]
+  ])("the place it names, up to the longest that is looked at: %s", (_name, of) => {
+    const read = (length: number): void => {
+      shown.lineOf(of(length));
+      shown.entryOf(of(length));
+    };
+    expect(growthOf(read, 500)).toBeLessThan(LINEAR_AT_MOST);
+  }, 120_000);
+
+  it("a list of gaps, all but the last empty", () => {
+    expect(growthOf((count) => tidyCheck({ gaps: [...Array.from({ length: count }, () => ""), "The eggs are missing."] }, shown, new Set(), false), 2_000)).toBeLessThan(LINEAR_AT_MOST);
+  }, 120_000);
+
+  it("the lines of the answer that is asked about", () => {
+    const answers = new Map([250, 2_000].map((count) => [count, shownToAi({ refs: new Set(["N1"]), draft: { ...DRAFT,
+      parts: [{ heading: null, lines: Array.from({ length: count }, (_, at) => line(`Rest the dough for ${String(at)} hours`)) }] } })]));
+    expect(growthOf((count) => answers.get(count)!.lineOf(filled("L7 Rest the dough for 6 hours, ", 4_000)), 250)).toBeLessThan(LINEAR_AT_MOST);
+  }, 120_000);
 });
 
 describe("never a guess between two lines", () => {
