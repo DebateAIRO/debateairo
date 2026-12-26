@@ -80,6 +80,51 @@ export class PostgresInvestigationRepository {
   }
 }
 
+/** A dig's own debate is being deleted, was deleted, or is no longer this account's: the dig is not made. */
+export class DigParentGoneError extends Error {
+  constructor() {
+    super("DIG_PARENT_GONE");
+    this.name = "DigParentGoneError";
+  }
+}
+
+/**
+ * MAKES A DIG OF A PERSON'S OWN DEBATE WHILE NO DELETE OF THAT DEBATE CAN BEGIN. A Delete takes each debate's page-memory lock before it looks
+ * for the debate's digs, so this takes the same lock, on the dug debate and on every debate above it, asks whether one of them is being
+ * deleted, and holds it until the dig is made and joined. So either the Delete finds the dig and takes it too, or the dig finds the Delete and
+ * nothing of it is written (`DigParentGoneError`). `make` commits the dig's run on its own connection and joins it through the repository it
+ * is given, which runs on this transaction; a throw from it takes the join back and passes on. The locks are taken in one order, as the join does.
+ */
+export async function makeDigOfHeldDebate<T>(pool: Pool, of: Readonly<{ ownerRef: string; parentRunId: string }>,
+  make: (investigations: PostgresInvestigationRepository) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  let broken: Error | undefined;
+  try {
+    await client.query("BEGIN");
+    const members = (await client.query<{ members: readonly Readonly<{ run_id: string; parent_run_id: string | null }>[] | null }>(
+      "SELECT identity.read_investigation_of_run($1)->'members' AS members", [of.parentRunId])).rows[0]?.members ?? [];
+    const above = new Map(members.map((member) => [member.run_id, member.parent_run_id]));
+    const held = new Set<string>();
+    for (let at: string | null | undefined = of.parentRunId; at !== null && at !== undefined && !held.has(at); at = above.get(at)) held.add(at);
+    for (const runId of [...held].sort()) {
+      await client.query("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:page-memory:' || $1, 0))", [runId]);
+    }
+    const stands = (await client.query<{ stands: boolean }>(
+      `SELECT identity.read_dig_level($1,$2) IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM pg_catalog.unnest($3::uuid[]) AS one(run_id) WHERE debate_deletion.is_leaving(one.run_id)) AS stands`,
+      [of.ownerRef, of.parentRunId, [...held]])).rows[0]?.stands === true;
+    if (!stands) throw new DigParentGoneError();
+    const made = await make(new PostgresInvestigationRepository(client));
+    await client.query("COMMIT");
+    return made;
+  } catch (error) {
+    await client.query("ROLLBACK").catch((failure: unknown) => { broken = failure instanceof Error ? failure : new Error("ROLLBACK_FAILED"); });
+    throw error;
+  } finally {
+    client.release(broken);
+  }
+}
+
 export class PostgresInvestigationRunnerRepository {
   constructor(private readonly pool: Executor) {}
 
