@@ -1,7 +1,8 @@
-import { TypedDomainError } from "@debateai/kernel";
+import { TypedDomainError, backupCheckerCallSiteKey, firstCheckerKeyOfBackup } from "@debateai/kernel";
 import { ProviderCallFailedError, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway } from "@debateai/providers";
 import { seatBaseCallSiteKey } from "@debateai/serve";
-import { placeOf, type PointAsked, type ReplayBook } from "./run-replay.js";
+import { PATH_OUTCOME_CALL_SITE_PREFIX, type RevisionStandIns, type StoryCheckerBackups } from "@debateai/story";
+import { placeOf, replayHolds, type PointAsked, type ReplayBook } from "./run-replay.js";
 import type { ConfiguredSeatMaker } from "./run-seats.js";
 import { MAKER_SAT_OUT } from "./run-sit-out.js";
 
@@ -34,21 +35,42 @@ export interface RecordedPlaces {
   passOver(callSiteKey: string, providerRef: string): void;
   /** The AI of `providerRef` without a new call at a place that another AI has an answer on record for: that one keeps it (`keepers`). */
   leavingPlaces(providerRef: string, provider: ProviderGateway): ProviderGateway;
+  /**
+   * An answer's calls (`book`: its own record), without a new one at a step that a stand-in answered, under its own key, for these very
+   * words: the usual AI of the step, away or silent then, is refused unsent, and the stand-in, asked next, hands its answer back.
+   */
+  leavingAnswers(book: Pick<ReplayBook, "answeredBy" | "holds">, provider: ProviderGateway): ProviderGateway;
   /** The members that are away, by ref: each hands its recorded answers back and refuses every other call. */
   readonly awayMembers: ReadonlyMap<string, ConfiguredSeatMaker>;
+}
+
+/**
+ * Whether a run's places stay with who filled them: a debate argued as paths, not seated by a scorecard, that an earlier copy got an answer
+ * for (`pending`: how many answers are still to be handed back). Every other run is seated by the AIs that are present now.
+ */
+export const placesStayIn = (run: Readonly<{ arguedAsPaths: boolean; seatedByScorecard: boolean; pending: number }>): boolean =>
+  run.arguedAsPaths && !run.seatedByScorecard && run.pending > 0;
+
+const ANSWER_WRITER_KEY = /^COMPOSER:SYNTHESIZER:(?:INITIAL|RETRY):(\d+)$/u;
+/**
+ * The key a stand-in answers this step of an answer at, or null: a check's is the backup checker's; a first draft's is two rounds on, in
+ * each four (the main answer's, and every turn of a thing asked for). A path's stand-in writer has no key of its own.
+ */
+export function standInKeyOf(callSiteKey: string): string | null {
+  const round = Number(ANSWER_WRITER_KEY.exec(callSiteKey)?.[1] ?? 0);
+  if (round % 4 === 1) return `COMPOSER:SYNTHESIZER:RETRY:${String(round + 2)}`;
+  const checks = callSiteKey.startsWith("POST_COMPOSE_R9:EVALUATOR:") || callSiteKey.startsWith(`${PATH_OUTCOME_CALL_SITE_PREFIX}CHECKER:`);
+  return checks && firstCheckerKeyOfBackup(callSiteKey) === null ? backupCheckerCallSiteKey(callSiteKey) : null;
 }
 
 /** A member of the debate's panel that is away. */
 export type AwayMember = Readonly<{ providerRef: string; maker: string }>;
 
-/** Every refusal of a call to a member that cannot be asked, made before anything was sent. */
-const refusals = new WeakSet<object>();
-
 /** A call that was refused, unsent, because its AI is away or sits out: nothing was asked, so the place may go to another AI at once. */
 export function refusedUnsent(error: unknown): boolean {
   const failure = error instanceof ProviderCallFailedError ? error : (error as { cause?: unknown } | null | undefined)?.cause;
-  return failure instanceof ProviderCallFailedError && (refusals.has(failure)
-    || (failure.attempts === 0 && failure.cause instanceof TypedDomainError && failure.cause.code === MAKER_SAT_OUT));
+  return failure instanceof ProviderCallFailedError && failure.attempts === 0 && failure.cause instanceof TypedDomainError
+    && failure.cause.code === MAKER_SAT_OUT;
 }
 
 /**
@@ -58,10 +80,8 @@ export function refusedUnsent(error: unknown): boolean {
 export function awayGateway(providerRef: string, ledgerEntryRef: string): ProviderGateway {
   return Object.freeze({
     call: async (): Promise<never> => {
-      const refusal = new ProviderCallFailedError(
+      throw new ProviderCallFailedError(
         new TypedDomainError(MAKER_SAT_OUT, `${providerRef} is away: only its recorded answers are read`), 0, "FAILED", ledgerEntryRef);
-      refusals.add(refusal);
-      throw refusal;
     }
   });
 }
@@ -119,6 +139,16 @@ export function createRecordedPlaces(input: Readonly<{
           : awayGateway(providerRef, input.lastAnswerRows.get(keeper) ?? "").call(request);
       }
     }),
+    leavingAnswers: (book: Pick<ReplayBook, "answeredBy" | "holds">, provider: ProviderGateway) => Object.freeze({
+      call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
+        const standInKey = standInKeyOf(request.callSiteKey);
+        const standIn = standInKey === null || replayHolds(book, request) ? undefined
+          : book.answeredBy((key) => key === standInKey).find((providerRef) => providerRef !== request.providerRef
+            && replayHolds(book, { ...request, callSiteKey: standInKey, providerRef }));
+        return standIn === undefined ? provider.call(request)
+          : awayGateway(request.providerRef, input.lastAnswerRows.get(request.providerRef) ?? input.lastAnswerRows.get(standIn) ?? "").call(request);
+      }
+    }),
     passOver: (callSiteKey: string, providerRef: string) => { passed.add(passedKey(placeOf(callSiteKey, providerRef), providerRef)); }
   });
   for (const [providerRef, row, member] of members) {
@@ -126,6 +156,27 @@ export function createRecordedPlaces(input: Readonly<{
     awayMembers.set(providerRef, input.seated(member, provider));
   }
   return places;
+}
+
+/**
+ * Who keeps the place of a call: the seat, among `seats`, of the AI whose answer is on record there, the newest answer first, if `allowed`
+ * lets it sit there. Null: nobody does, and the place goes to a seat that can be asked, as it always did.
+ */
+export function seatOnRecordOf<M extends Readonly<{ providerRef: string; maker: string }>, S extends Readonly<{ main: M }>>(
+  places: Pick<RecordedPlaces, "keepers"> | null, callSiteKey: string, seats: readonly S[], about?: PointAsked, allowed: (member: M) => boolean = () => true): S | null {
+  for (const ref of places?.keepers(callSiteKey, about) ?? []) {
+    const seat = seats.find((one) => one.main.providerRef === ref && allowed(one.main));
+    if (seat !== undefined) return seat;
+  }
+  return null;
+}
+
+/** The place, among `seats`, of the AI that wrote this reply for these very words of its parent. Its company is another than the parent's, as every writer's. */
+export function writerOnRecordOf<S extends Readonly<{ main: Readonly<{ providerRef: string; maker: string }> }>>(places: Pick<RecordedPlaces, "keepers"> | null,
+  reply: Readonly<{ callSiteKey: string; seats: readonly S[]; parentReply: string; parentMaker: string | undefined; oneCompany: boolean }>): number | null {
+  const kept = seatOnRecordOf(places, reply.callSiteKey, reply.seats, { reply: reply.parentReply },
+    (member) => reply.oneCompany || member.maker !== reply.parentMaker);
+  return kept === null ? null : reply.seats.indexOf(kept);
 }
 
 /** The place a call site stands at when it names no AI: a point's own site, or a point's panel (`PANEL:<site>`). */
@@ -150,9 +201,11 @@ export function passingOn(places: RecordedPlaces, providerRef: string, cannotBeA
 
 /**
  * WHICH SEATS GRADE A POINT, by their place in the list of its possible graders. Nobody on record: today's pick (`computed`). Else the
- * graders on record, those today's pick names first and then the earliest answered, at most `cap`: a new grade would change the point's
- * number, and with it what is argued and written after it. Only a panel that was cut short (`unfinished`: its point was never saved, and
- * everyone of the debate is there) is finished as it always was, by today's pick, when that holds the recorded graders or is held by them.
+ * graders on record, the earliest answered first, at most `cap`: a new grade would change the point's number, and with it what is argued and
+ * written after it. The earliest, never today's pick among them: that one moves with who is there, while a close call's extra graders were
+ * asked after every other had answered, so the first panel is the first by the record too. Only a panel that was cut short (`unfinished`: its
+ * point was never saved, and everyone of the debate is there) is finished as it always was, by today's pick, when that holds the recorded
+ * graders or is held by them.
  */
 export function gradersInPlace(input: Readonly<{
   computed: readonly number[];
@@ -167,6 +220,37 @@ export function gradersInPlace(input: Readonly<{
   if (!input.anyOnRecord) return computed;
   const within = (inner: readonly number[], outer: readonly number[]): boolean => inner.every((seat) => outer.includes(seat));
   if (input.unfinished && (within(computed, recorded) || within(recorded, computed))) return computed;
-  return Object.freeze([...computed.filter((seat) => recorded.includes(seat)), ...recorded.filter((seat) => !computed.includes(seat))]
-    .slice(0, input.cap));
+  return Object.freeze(recorded.slice(0, input.cap));
+}
+
+type AnswerSeat = Readonly<{ providerRef: string; maker: string }>;
+/**
+ * ONE ANSWER'S SEATS BY ITS RECORD. Who wrote its first draft and who checked it keep those places, though the usual AI of the seat, away
+ * then, is back (`wrote`, `checked`: who was answered there, the oldest first; the usual AI keeps its seat when it is among them). When the
+ * one that wrote is of the checker's company, the text stays, since it is paid for, and another company's AI checks it: the first of
+ * `mayCheck`, those that can be asked, in their order. Nobody of another company there: the usual seats, as if nothing were on record.
+ * `oneCompany`: a debate of one company, whose checker is picked off a list of its own.
+ */
+export function answerSeatsKept<S extends AnswerSeat>(input: Readonly<{ usual: Readonly<{ writer: S; checker: S }>; wrote: readonly string[];
+  checked: readonly string[]; oneCompany: boolean; seatOf: (providerRef: string) => S | undefined; mayCheck: readonly S[] }>): Readonly<{ writer: S; checker: S }> {
+  const { usual } = input;
+  const kept = (own: S, there: readonly string[]): S =>
+    there.length === 0 || there.includes(own.providerRef) ? own : input.seatOf(there.at(-1)!) ?? own;
+  const writer = kept(usual.writer, input.wrote);
+  const checker = input.oneCompany ? usual.checker : kept(usual.checker, input.checked);
+  if (input.oneCompany || writer.maker !== checker.maker) return Object.freeze({ writer, checker });
+  const other = input.mayCheck.find((seat) => seat.maker !== writer.maker);
+  return other === undefined ? usual : Object.freeze({ writer, checker: other });
+}
+
+/**
+ * Who corrects an answer whose writer is away (`correctedByWhoeverCan`): `answeredAt` names who has a round's correction on record, the
+ * oldest first, and the newest keeps that place; `backupsOf` gives the AIs that may write in another's place, one that is away only where
+ * it is named.
+ */
+export function revisionStandInsOf(rounds: readonly number[], answeredAt: (round: number) => readonly string[],
+  backupsOf: (answered: readonly string[]) => StoryCheckerBackups): RevisionStandIns {
+  const by = new Map(rounds.map((round) => [round, answeredAt(round)] as const));
+  return Object.freeze({ ...backupsOf([...new Set([...by.values()].flat())]), neverAsked: refusedUnsent,
+    correctedBy: (round: number) => by.get(round)?.at(-1) ?? null });
 }

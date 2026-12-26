@@ -5,19 +5,23 @@
 // question and figure is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
-import type { PurposeLines } from "@debateai/contract";
-import { migrate, PostgresDigPicksRepository, PostgresInvestigationRepository, type Pool } from "@debateai/db";
+import type { DebateShapeSettings, PurposeLines } from "@debateai/contract";
+import { migrate, PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresPathResultsRepository, PostgresStartPathsStore, type Pool } from "@debateai/db";
 import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
+import { debateShapePolicyStartValues, resolveDebateShapeV2 } from "@debateai/register";
+import { cheapestFirst } from "../../apps/runner/src/cheapest-first.js";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { placeOf } from "../../apps/runner/src/run-replay.js";
 import { PICKS } from "../support/dig-run-harness.js";
 import { OBJECTION } from "../support/investigation-close-world.js";
-import { admittedPathsRun, composedPathsRunner, type PathsDebateOptions } from "../support/paths-run-harness.js";
+import { PATHS_SETTINGS, admittedPathsRun, composedPathsRunner, storedPathsOf, type PathsDebateOptions } from "../support/paths-run-harness.js";
+import { newGradingReceipt } from "../support/newGradingSettings.js";
 import {
-  DEEPSEEK, FIVE_MAKER_REFS, GLM, HAIKU, MIMO, QWEN, TARGETS, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney
+  DEEPSEEK, FIVE_MAKER_REFS, GLM, HAIKU, MIMO, QWEN, TARGETS, olderReleaseWording, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney
 } from "../support/preview-debate-harness.js";
 import { GONE, lostAfterSomeCalls } from "../support/stopped-debate-harness.js";
-import type { GateRequest } from "../support/preview-gate-stubs.js";
+import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js";
+import { groupedNodesOf } from "../support/scripted-answers.js";
 import { requestedReviewEdges, reviewArtifact, withRequestDerivedBearings } from "../support/reviewBearings.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -80,17 +84,29 @@ const olderThanTheirParent = async (runId: string): Promise<number> => (await da
      JOIN ledger.ledger_entry AS answered ON answered.run_id = parent.run_id AND answered.raw_artifact_ref::text = parent.provenance_ref::text AND answered.action_kind = 'MODEL_CALL'
     WHERE child.run_id=$1 AND child.generation_status <> 'stale' AND said.sequence < answered.sequence`, [runId])).rows[0]!.n;
 
+/** Each point in force with its number and whose grades it was worked out from. */
+const gradesOf = async (runId: string): Promise<ReadonlyMap<string, string>> => new Map((await database.pool.query<{ point: string; grade: string }>(
+  `SELECT node.provenance_ref::text AS point, coalesce(grade.tau::text, 'none') || ' of ' || coalesce((SELECT string_agg(voice ->> 'memberRole', '+' ORDER BY voice ->> 'memberRole')
+             FROM jsonb_array_elements(grade.disagreement -> 'panel' -> 'members') AS voice), 'nobody') AS grade
+     FROM core.node AS node
+     JOIN LATERAL (SELECT tau, disagreement FROM ledger.reduced_judgement AS reduced WHERE reduced.node_id = node.node_id ORDER BY at_seq DESC LIMIT 1) AS grade ON true
+    WHERE node.run_id=$1 AND node.generation_status <> 'stale'`, [runId])).rows.map((row) => [row.point, row.grade] as const));
+/** Each path's answer so far: how it ended. */
+const pathStates = async (runId: string): Promise<readonly string[]> => (await database.pool.query<{ state: string }>(
+  "SELECT state FROM core.path_outcome WHERE run_id=$1 ORDER BY path_id", [runId])).rows.map((row) => row.state);
+
 type Picked = Readonly<{ before: readonly Call[]; after: readonly Call[]; pointsBefore: readonly string[]; pointsAfter: readonly string[];
   /**
    * What the copy was answered at a place answered before (a panel has several places, one for each of its graders), the grades it was given
    * by anybody new for a point already saved, and what it asked of an AI that was away.
    */
-  boughtAgain: readonly string[]; newGraders: readonly string[]; askedOfTheAway: readonly string[] }>;
+  regraded: readonly string[]; boughtAgain: readonly string[]; newGraders: readonly string[]; askedOfTheAway: readonly string[] }>;
 /** The debate's next copy, to its end, with the models of `away` gone; what it asked is set beside what the copies before it were answered. */
 async function pickedUp(debate: AdmittedRun, options: PathsDebateOptions, away: readonly string[] = []): Promise<Picked> {
   const before = await callsOf(debate.runId);
   const pointsBefore = await pointsOf(debate.runId);
   const savedPlaces = await savedPlacesOf(debate.runId);
+  const gradesBefore = await gradesOf(debate.runId);
   const { gates, composed } = await composedPathsRunner(harness, debate, { ...options, probeScripts: Object.fromEntries(away.map((model) => [model, GONE])) });
   expect((await harness.completedRun(composed, debate, gates)).kind).toBe("COMPLETED");
   const last = before.at(-1)!.sequence;
@@ -99,24 +115,27 @@ async function pickedUp(debate: AdmittedRun, options: PathsDebateOptions, away: 
     return `${call.subject}|${place}${place.startsWith("PANEL:") ? `|${call.actor}` : ""}`; };
   const answered = new Set(before.filter((call) => call.ok).map(placeAt));
   const pointsAfter = await pointsOf(debate.runId);
+  const gradesAfter = await gradesOf(debate.runId);
+  const regraded = [...gradesBefore].flatMap(([point, was]) => { const is = gradesAfter.get(point); return is === undefined || is === was ? [] : [`${was} -> ${is}`]; });
   const boughtAgain = after.filter((call) => call.ok && answered.has(placeAt(call))).map((call) => `${call.site}|${call.actor}`);
   const newGraders = after.filter((call) => call.site.startsWith("PANEL:") && savedPlaces.has(placeOf(call.site, call.actor).slice("PANEL:".length)))
     .map((call) => `${call.site}|${call.actor}`);
   const askedOfTheAway = gates.arrivals.filter((arrival) => arrival.kind !== "PROBE" && away.includes(arrival.model)).map((arrival) => `${arrival.kind}|${arrival.model}`);
   console.info(JSON.stringify({ label: options.label, answeredInCopy1: before.filter((call) => call.ok).length,
     arguingAnsweredInCopy1: before.filter((call) => call.ok && ARGUING.test(call.site)).length, askedInCopy2: after.length,
-    arguingAskedInCopy2: after.filter((call) => ARGUING.test(call.site)).length, boughtAgainAtAPlaceAnsweredBefore: boughtAgain.length, again: boughtAgain, newGraders,
+    arguingAskedInCopy2: after.filter((call) => ARGUING.test(call.site)).length, boughtAgainAtAPlaceAnsweredBefore: boughtAgain.length, again: boughtAgain, newGraders, regraded,
     points: pointsBefore.length, pointsKept: pointsBefore.filter((point) => pointsAfter.includes(point)).length, pointsAfter: pointsAfter.length,
     askedOfTheAway: askedOfTheAway.length,
     charged: { before: before.filter((call) => call.charged > 0).length, after: after.filter((call) => call.charged > 0).length },
     takenOverByTheSite: (await callsOf(debate.runId)).filter((call) => call.waived > 0).length }));
   expect(askedOfTheAway).toEqual([]);
   expect(await olderThanTheirParent(debate.runId)).toBe(0);
-  return { before, after, pointsBefore, pointsAfter, boughtAgain, newGraders, askedOfTheAway };
+  return { before, after, pointsBefore, pointsAfter, regraded, boughtAgain, newGraders, askedOfTheAway };
 }
-/** What the earlier copies were answered is kept: nothing is asked again, no saved point is graded by anybody new, every point saved stands. */
+/** What the earlier copies were answered is kept: nothing is asked again, no saved point is graded by anybody new, every point saved stands with its number. */
 function answersKept(picked: Picked): void {
   expect(picked.boughtAgain).toEqual([]);
+  expect(picked.regraded).toEqual([]);
   expect(picked.newGraders).toEqual([]);
   expect(picked.pointsBefore.filter((point) => !picked.pointsAfter.includes(point))).toEqual([]);
 }
@@ -242,6 +261,21 @@ async function askedOtherwise(debate: AdmittedRun, site: string, laterRelease = 
     return answered[0]!.actor_ref;
   } catch (error) { await seed.query("ROLLBACK"); throw error; } finally { seed.release(); }
 }
+
+describe("two AIs began a debate, and one of them is away", () => {
+  it("the other one opened two paths; three more are back: enough are left to argue, so the arguing goes on", async () => {
+    const opts = optionsOf("places-two-began");
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, { ...opts, probeScripts: { [DEEPSEEK]: GONE, [MIMO]: GONE, [QWEN]: GONE } }, 14);
+    const openers = (await callsOf(debate.runId)).filter((call) => call.ok && /^JUDGE(?::root:(?:secondary|2))?$/u.test(placeOf(call.site, call.actor))).map((call) => call.actor);
+    expect(openers).toHaveLength(3);
+    const [away] = TARGETS.filter((target) => openers.filter((opener) => opener === target.providerRef).length === 1).map((target) => target.model);
+    const picked = await pickedUp(debate, opts, [away!]);
+    answersKept(picked);
+    expect(picked.pointsAfter).toHaveLength(15);
+    expect(await pathStates(debate.runId)).toEqual(["READY", "READY", "READY"]);
+  }, 900_000);
+});
 
 describe("a point whose words are new", () => {
   // The second path's opening is asked anew while its AI is away: another AI opens the path in other words.
@@ -389,6 +423,227 @@ describe("an answer written while the usual writer or checker was away", () => {
       expect(picked.before.some((call) => call.ok && call.site.startsWith("ENDGAME"))).toBe(true);
       allKept(picked);
     }, 900_000);
+  }
+});
+
+/** Each company grades otherwise, so a point is a close call, and a voice left out shows in its number. */
+const GRADES: Readonly<Record<string, number>> = { [HAIKU]: 0.9, [GLM]: 0.7, [DEEPSEEK]: 0.55, [MIMO]: 0.35, [QWEN]: 0.2 };
+const DISAGREEING = (request: GateRequest, chat: string): GateOverride | null => {
+  const grade = GRADES[request.model];
+  if (request.kind !== "PANEL" || grade === undefined) return null;
+  const nodes = groupedNodesOf(chat);
+  const graded = {
+    steelman: { summary: "The point holds as far as it goes.", fidelity: 1 },
+    critic: { summary: "It may fail in winter.", counterargumentStrength: 1 - grade, basis: "PLAUSIBLE_COUNTER" },
+    evidence: { quality: grade, relevance: grade }, context: { fit: grade, ambiguityFlags: [] }, fallacy: { severity: 0, fatalFlags: [] } };
+  return { content: JSON.stringify(nodes === null ? graded : { assessments: nodes.map((node) => ({ node: node.id, ...graded })) }) };
+};
+/** As `admittedPathsRun`, for a debate whose person chose more rounds for the points that need them. */
+async function withExtraRounds(opts: PathsDebateOptions): Promise<AdmittedRun> {
+  const settings = { ...PATHS_SETTINGS, scrutiny: "deep" } as DebateShapeSettings;
+  const shapeV2 = resolveDebateShapeV2(debateShapePolicyStartValues(), "plus", { ...settings, paths: 3, pathsSource: "MENU" }, 5);
+  const { length, engine } = newGradingReceipt({ makers: 5, mapOpening: false, plan: "plus", answerLength: PATHS_SETTINGS.answerLength });
+  const debate = await harness.admittedRun(opts.label, { panelRefs: opts.panelRefs!, depth: 1, shapeV2, settings, length, engine, owner: opts.owner, question: opts.question! });
+  expect(await new PostgresStartPathsStore(database.pool).recordStartPaths(storedPathsOf(debate.runId, 3))).toBe("RECORDED");
+  return debate;
+}
+
+describe("graders that disagree", () => {
+  /** Who wrote the points that were a close call, those that more AIs graded than others, each AI once, by model. */
+  const closeCallWriters = async (runId: string): Promise<readonly string[]> => {
+    const calls = (await callsOf(runId)).filter((call) => call.ok);
+    const graders = new Map<string, number>();
+    for (const call of calls) if (call.site.startsWith("PANEL:")) graders.set(placeOf(call.site, call.actor), (graders.get(placeOf(call.site, call.actor)) ?? 0) + 1);
+    const most = Math.max(...graders.values());
+    expect(Math.min(...graders.values())).toBeLessThan(most);
+    const writers = calls.filter((call) => call.site.startsWith("JUDGE:") && graders.get(`PANEL:${placeOf(call.site, call.actor)}`) === most).map((call) => call.actor);
+    return TARGETS.filter((target) => writers.includes(target.providerRef)).map((target) => target.model);
+  };
+  for (const [name, count] of [["nobody away", 0], ["who wrote one of them away", 1], ["who wrote two of them away", 2], ["who wrote three of them away", 3]] as const) {
+    it(`${name}: every point keeps its grades, those of its close call too, and its number`, async () => {
+      // The turns of the graders follow the debate's own number, so three debates.
+      for (const at of [1, 2, 3]) {
+        const opts = optionsOf(`places-disagree-${String(count)}-${String(at)}`, { before: DISAGREEING });
+        const { debate } = await admittedPathsRun(harness, database.pool, opts);
+        await lostAfterSomeCalls(world, debate, opts, LATE);
+        allKept(await pickedUp(debate, opts, (await closeCallWriters(debate.runId)).slice(0, count)));
+      }
+    }, 900_000);
+  }
+
+  it("an AI that was away at the start is back: every point keeps its grades and its number", async () => {
+    for (const model of [HAIKU, MIMO, QWEN]) {
+      const opts = optionsOf(`places-disagree-back-${shortOf(model)}`, { before: DISAGREEING });
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await lostAfterSomeCalls(world, debate, { ...opts, probeScripts: { [model]: GONE } }, LATE);
+      allKept(await pickedUp(debate, opts));
+    }
+  }, 900_000);
+
+  it("graded a path at a time, with one or two away: the grades and the numbers stay", async () => {
+    for (const at of [1, 2, 3]) {
+      const opts = optionsOf(`places-disagree-grouped-${String(at)}`, { before: DISAGREEING, panelScoring: "PER_PATH" });
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await lostAfterSomeCalls(world, debate, opts, LATE);
+      allKept(await pickedUp(debate, opts, at === 3 ? [MIMO] : [GLM, DEEPSEEK].slice(0, at)));
+    }
+  }, 900_000);
+
+  it("with more rounds for the points that need them: the same points need them, and nothing is argued again", async () => {
+    const opts = optionsOf("places-disagree-rounds", { before: DISAGREEING });
+    const debate = await withExtraRounds(opts);
+    await lostAfterSomeCalls(world, debate, opts, LATE);
+    allKept(await pickedUp(debate, opts, [HAIKU, GLM]));
+  }, 900_000);
+});
+
+const PATH_OBJECTION = JSON.stringify({ satisfied: false, problem: "It calls the winter question settled.", part: "summary" });
+const PATH_OBJECTS = (request: GateRequest): GateOverride | null => request.kind === "PATH_OUTCOME_CHECKER" ? { content: PATH_OBJECTION } : null;
+const ANSWER_OBJECTS = (request: GateRequest): GateOverride | null => request.kind === "REPORT_ANSWER_CHECK" ? { content: OBJECTION } : null;
+const refOf = (model: string): string => TARGETS.find((target) => target.model === model)!.providerRef;
+
+const answeredAt = (calls: readonly Call[], step: string): readonly Call[] => calls.filter((call) => call.ok && call.site.startsWith(step));
+/** The step of an answer a call is for, whoever takes it: a check by a stand-in is the check, a main answer's third round its first, by a stand-in. */
+const roundOf = (call: Call): string => `${call.subject}|${call.site.replace(/:backup$/iu, "").replace(/^COMPOSER:SYNTHESIZER:RETRY:3$/u, "COMPOSER:SYNTHESIZER:INITIAL:1")}`;
+
+describe("whoever wrote an answer is away, and what it wrote cannot stand as it is", () => {
+  for (const away of [[HAIKU], [HAIKU, GLM], [HAIKU, GLM, MIMO]] as const) {
+    it(`a later release asks for the paths' answers in other words, without ${away.map(shortOf).join(" and ")}: every path gets its answer from an AI that is there`, async () => {
+      const opts = optionsOf(`places-path-release-${String(away.length)}`);
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await lostAfterSomeCalls(world, debate, { ...opts, reword: olderReleaseWording }, { kind: "PATH_OUTCOME_WRITER", nth: 1 });
+      await pickedUp(debate, opts, away);
+      expect(await pathStates(debate.runId)).toEqual(["READY", "READY", "READY"]);
+    }, 900_000);
+  }
+
+  it("a later release asks for the thing in other words, and its writer and two of its testers are away: whoever is there writes it", async () => {
+    const opts = optionsOf("places-thing-release", { purposeLines: THING, endGameAttackers: 3 });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, { ...opts, reword: olderReleaseWording, before: FAULT_FOUND }, "END_GAME_REPAIR");
+    const testers = [...new Set((await callsOf(debate.runId)).filter((call) => call.ok && call.site.startsWith("ENDGAME:")).map((call) => call.actor))];
+    expect(testers).toHaveLength(3);
+    // Those asked first in another's place are the ones that are away.
+    const inTurn = cheapestFirst(TARGETS.filter((target) => testers.includes(target.providerRef)), (target) => target.model).map((target) => target.model);
+    await pickedUp(debate, opts, [HAIKU, ...inTurn.slice(0, 2)]);
+    expect(await new PostgresPathResultsRepository(database.pool).readEndGame(debate.runId, "first")).not.toBeNull();
+  }, 900_000);
+
+  it("a path's answer has a known problem: another AI, never the checker's, corrects it, and the answer is checked again", async () => {
+    const opts = optionsOf("places-path-corrected");
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, { ...opts, before: PATH_OBJECTS }, "PATH_OUTCOME_CHECKER");
+    const picked = await pickedUp(debate, opts, [HAIKU]);
+    const corrected = picked.after.filter((call) => call.ok && /^PATH_OUTCOME:WRITER:\d+:2$/u.test(call.site));
+    expect(corrected.length).toBeGreaterThan(0);
+    for (const call of corrected) expect([refOf(HAIKU), refOf(GLM)]).not.toContain(call.actor);
+    expect(await pathStates(debate.runId)).toEqual(["READY", "READY", "READY"]);
+    allKept(picked);
+  }, 900_000);
+
+  it("the main answer has a known problem: another AI, never the checker's, corrects it, and the answer is checked again", async () => {
+    const opts = optionsOf("places-main-corrected");
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, { ...opts, before: ANSWER_OBJECTS }, "REPORT_ANSWER_CHECK");
+    const picked = await pickedUp(debate, opts, [HAIKU]);
+    const corrected = picked.after.filter((call) => call.ok && call.site === "COMPOSER:SYNTHESIZER:RETRY:2");
+    expect(corrected).toHaveLength(1);
+    expect([refOf(HAIKU), refOf(GLM)]).not.toContain(corrected[0]!.actor);
+    expect(picked.after.filter((call) => call.ok && call.site === "POST_COMPOSE_R9:EVALUATOR:2")).toHaveLength(1);
+    allKept(picked);
+  }, 900_000);
+
+  it("a thing asked for has a known problem: another AI, never the checker's, corrects it, and it is read once more", async () => {
+    const opts = optionsOf("places-thing-corrected", { purposeLines: THING, endGameAttackers: 2 });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, { ...opts, before: FAULT_FOUND }, "END_GAME_ATTACK");
+    const picked = await pickedUp(debate, { ...opts, before: FAULT_FOUND }, [HAIKU]);
+    const corrected = picked.after.filter((call) => call.ok && call.site === "COMPOSER:SYNTHESIZER:RETRY:2");
+    expect(corrected).toHaveLength(1);
+    expect([refOf(HAIKU), refOf(GLM)]).not.toContain(corrected[0]!.actor);
+    expect(picked.after.filter((call) => call.ok && call.site === "POST_COMPOSE_R9:EVALUATOR:2")).toHaveLength(1);
+    allKept(picked);
+  }, 900_000);
+});
+
+describe("another AI corrected an answer, and its writer is back", () => {
+  for (const [name, more, objects, lost, next] of [
+    ["a path's answer", {}, PATH_OBJECTS, "PATH_OUTCOME_CHECKER", "PATH_OUTCOME_WRITER"],
+    ["the main answer", {}, ANSWER_OBJECTS, "REPORT_ANSWER_CHECK", "REPORT_ANSWER"],
+    ["a thing asked for", { purposeLines: THING, endGameAttackers: 2 }, FAULT_FOUND, "END_GAME_ATTACK", "END_GAME_REPAIR"]
+  ] as const) {
+    it(`${name}: the correction stands, and nobody is asked for it again`, async () => {
+      const opts = optionsOf(`places-corrected-back-${shortOf(name)}`, more);
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await lostAfterSomeCalls(world, debate, { ...opts, before: objects }, lost);
+      await lostAfterSomeCalls(world, debate, { ...opts, ...(objects === FAULT_FOUND ? { before: FAULT_FOUND } : {}), probeScripts: { [HAIKU]: GONE } }, next);
+      const corrections = (await callsOf(debate.runId)).filter((call) => call.ok && /^(?:PATH_OUTCOME:WRITER:\d+:2|COMPOSER:SYNTHESIZER:RETRY:2)$/u.test(call.site));
+      expect(corrections.length).toBeGreaterThan(0);
+      allKept(await pickedUp(debate, { ...opts, ...(objects === FAULT_FOUND ? { before: FAULT_FOUND } : {}) }));
+    }, 900_000);
+  }
+});
+
+describe("the main answer was asked for in other words, and another AI wrote it while its writer was away", () => {
+  it("the writer is back: the newer text stands, and nobody writes a third one", async () => {
+    const opts = optionsOf("places-main-release-back");
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, opts, "REPORT_ANSWER");
+    await askedOtherwise(debate, "COMPOSER:SYNTHESIZER:INITIAL:1");
+    await lostAfterSomeCalls(world, debate, { ...opts, probeScripts: { [HAIKU]: GONE } }, "REPORT_ANSWER");
+    expect(answeredAt(await callsOf(debate.runId), "COMPOSER:")).toHaveLength(2);
+    const picked = await pickedUp(debate, opts);
+    expect(answeredAt(picked.after, "COMPOSER:")).toEqual([]);
+  }, 900_000);
+});
+
+describe("an AI stopped answering in the middle of an answer, and it is back", () => {
+  /** The AI answers nothing of these kinds. */
+  const silent = (model: string, kinds: readonly GateRequest["kind"][], otherwise: (request: GateRequest) => GateOverride | null = () => null) =>
+    (request: GateRequest): GateOverride | null => request.model === model && kinds.includes(request.kind) ? { unbilled: true } : otherwise(request);
+  const THING_ASKED = { purposeLines: THING, endGameAttackers: 2 };
+  for (const [name, more, before, lost, step] of [
+    ["the main answer's writer", {}, silent(HAIKU, ["REPORT_ANSWER"], ANSWER_OBJECTS), { kind: "REPORT_ANSWER", nth: 4 }, "COMPOSER:"],
+    ["the main answer's checker", {}, silent(GLM, ["REPORT_ANSWER_CHECK"], ANSWER_OBJECTS), { kind: "REPORT_ANSWER", nth: 2 }, "POST_COMPOSE_R9:"],
+    ["a path's writer", {}, silent(HAIKU, ["PATH_OUTCOME_WRITER"]), { kind: "PATH_OUTCOME_CHECKER", nth: 1 }, "PATH_OUTCOME:WRITER:"],
+    ["a path's checker", {}, silent(GLM, ["PATH_OUTCOME_CHECKER"], PATH_OBJECTS), { kind: "PATH_OUTCOME_WRITER", nth: 4 }, "PATH_OUTCOME:CHECKER:"],
+    ["the writer of a thing asked for", THING_ASKED, silent(HAIKU, ["END_GAME_WRITE"]), "END_GAME_ATTACK", "COMPOSER:"],
+    ["the checker of a thing asked for", THING_ASKED, silent(GLM, ["END_GAME_CHECK"], FAULT_FOUND), "END_GAME_REPAIR", "POST_COMPOSE_R9:"]
+  ] as const) {
+    it(`${name}: whoever stood in keeps the place, and nobody is asked for it again`, async () => {
+      const opts = optionsOf(`places-silent-${shortOf(name)}`, more);
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await lostAfterSomeCalls(world, debate, { ...opts, before }, lost);
+      const answered = answeredAt(await callsOf(debate.runId), step);
+      expect(answered.length).toBeGreaterThan(0);
+      const picked = await pickedUp(debate, opts);
+      const places = new Set(answered.map((call) => roundOf(call)));
+      expect(answeredAt(picked.after, step).filter((call) => places.has(roundOf(call))).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
+      allKept(picked);
+    }, 900_000);
+  }
+});
+
+describe("the usual checker's company wrote an answer, and the usual writer is back", () => {
+  for (const [name, lost, written] of [["a path's answer", "PATH_OUTCOME_CHECKER", /^PATH_OUTCOME:WRITER:\d+:1$/u], ["the main answer", "REPORT_ANSWER", /^COMPOSER:SYNTHESIZER:INITIAL:1$/u]] as const) {
+    it(`${name}: what was written stands, and another company checks it`, async () => {
+      // Who of the two that are there writes follows the debate's own turn, so debates are begun until the usual checker did.
+      for (let at = 1; ; at += 1) {
+        expect(at, "the usual checker never wrote").toBeLessThan(12);
+        const opts = optionsOf(`places-checker-wrote-${shortOf(name)}-${String(at)}`);
+        const { debate } = await admittedPathsRun(harness, database.pool, opts);
+        await lostAfterSomeCalls(world, debate, { ...opts, probeScripts: { [HAIKU]: GONE, [DEEPSEEK]: GONE, [MIMO]: GONE } }, lost);
+        const wrote = (await callsOf(debate.runId)).filter((call) => call.ok && written.test(call.site));
+        if (!wrote.some((call) => call.actor === refOf(GLM))) continue;
+        const picked = await pickedUp(debate, opts);
+        allKept(picked);
+        // Nobody checked what its own company wrote.
+        const written1 = [...picked.before, ...picked.after].filter((call) => call.ok && written.test(call.site));
+        for (const answer of written1) for (const check of picked.after.filter((call) => call.ok && call.subject === answer.subject
+          && /^(?:PATH_OUTCOME:CHECKER:\d+:1|POST_COMPOSE_R9:EVALUATOR:1)(?::BACKUP|:backup)?$/u.test(call.site))) expect(check.actor).not.toBe(answer.actor);
+        return;
+      }
+    }, 1_800_000);
   }
 });
 

@@ -11,8 +11,8 @@ import {
 } from "@debateai/providers";
 import { ANSWER_BACKUP_POLICY } from "@debateai/register";
 import {
-  pickBackupStoryteller, runWithBackupWriters, storyBackupCheckerOf, storyCheckerBackupSignalOf, type StoryBackupCandidate, type StoryCheckerBackups,
-  type StoryFirstWrite
+  correctedByWhoeverCan, otherWritersOf, pickBackupStoryteller, runWithBackupWriters, storyBackupCheckerOf, storyCheckerBackupSignalOf,
+  type RevisionStandIns, type StoryBackupCandidate, type StoryCheckerBackups, type StoryFirstWrite
 } from "./backup.js";
 import { marksIn, withoutEndMarks } from "./end-game-prompts.js";
 import {
@@ -200,6 +200,8 @@ export type EndGameCall = Readonly<{
   keyOf: (step: EndGameStep, backup: boolean) => string;
   attackKeyOf: (n: number) => string;
   writer: StoryRoleMaker; checker: StoryRoleMaker; writerBackups: StoryCheckerBackups; checkerBackups: StoryCheckerBackups;
+  /** Who repairs an answer whose writer cannot be asked (`correctedByWhoeverCan`). Absent: nobody, and the answer is kept as it is. */
+  revisionStandIns?: RevisionStandIns;
   /**
    * Who attacks the answer: asked once, when it is written and first checked, with the AI that really wrote it and every AI that failed until
    * then (writers and checkers), so no AI attacks its own answer. The caller knows the plan's number and the rule on companies; none on Free
@@ -430,7 +432,7 @@ function framedWith(call: EndGameCall, contract: PromptContract, material: reado
   }
 }
 
-type Asked<T, M extends Tidied> = Readonly<{ maker: StoryRoleMaker; callSiteKey: string; role: "SYNTHESIZER" | "EVALUATOR";
+type Asked<T, M extends Tidied> = Readonly<{ maker: StoryRoleMaker; standsIn?: boolean; callSiteKey: string; role: "SYNTHESIZER" | "EVALUATOR";
   contract: PromptContract; own: readonly FramedMaterialField[]; bound: ProviderCallRequest["bound"];
   form: ReplyForm<T, M> }>;
 
@@ -444,7 +446,9 @@ function requestOf<T, M extends Tidied>(call: EndGameCall, input: Asked<T, M>) {
     packet: framed.packet, sharedFirstFieldCount: call.material.shared.length, sentInputTokensBelow: ANTHROPIC_TOKEN_COUNT.line,
     classifyContent: reading.classifyContent,
     buildRepairPacket: (rejected: RejectedProviderContent): PromptPacket => buildFramedRepairPrompt(framed, schemaFailureLocator(rejected)),
-    vendorPacketOf: (recorded: PromptPacket, count?: SentPacketCount) => call.guard(recorded, count)
+    vendorPacketOf: (recorded: PromptPacket, count?: SentPacketCount) => call.guard(recorded, count),
+    // A stand-in's tries at the writer's call site are its own.
+    ...(input.standsIn === true ? { attemptScope: "actor" as const } : {})
   });
   return { request, reading };
 }
@@ -523,7 +527,7 @@ type Checked = StoryCallRecord & Readonly<{ verdict: StoryLoopVerdict; gaps: rea
  * cannot be had: at most `ANSWER_BACKUP_POLICY.perSite`, the main answer's own rule); CODE's checks; the CHECKER (its backups likewise);
  * the ATTACKERS side by side, each reading the same answer and nothing another AI found, and one more where none of them answered and the
  * caller names it (`lastAttacker`); then, only when anything was found, ONE REPAIR by
- * the writer that wrote the draft, given everything found together; code's checks again; and with `secondReading` the checker ONCE MORE.
+ * the writer that wrote the draft (another AI when that one is away: `revisionStandIns`), given everything found together; code's checks again; and with `secondReading` the checker ONCE MORE.
  * No other call is ever made: the price shown before Start counts these. The attackers are named by the caller once it is known who wrote.
  *
  * What a failure leaves. No writer: FAILED, and nothing is stored. No checker: the answer goes on unchecked (`checked: false`), since a
@@ -542,12 +546,12 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
   };
 
   const writing = async (step: "WRITE" | "REPAIR", maker: StoryRoleMaker, backup: boolean, failedRefs: readonly string[],
-    repair: Readonly<{ draft: EndGameDraft; findings: readonly EndGameFinding[] }> | null): Promise<Draft> => {
+    repair: Readonly<{ draft: EndGameDraft; findings: readonly EndGameFinding[] }> | null, standsIn = false): Promise<Draft> => {
     const schema = (repair === null ? (call.afterDig ? EndGameWriteAfterDigReplySchema : EndGameWriteReplySchema)
       : call.afterDig ? EndGameRepairAfterDigReplySchema : EndGameRepairReplySchema) as unknown as z.ZodType<WriterReply>;
     const shown = shownWith(call.material, repair === null ? null : repair.draft);
     const { value, said, record } = await ask(call, {
-      maker, callSiteKey: call.keyOf(step, backup), role: "SYNTHESIZER", contract: repair === null ? call.contracts.write : call.contracts.repair,
+      maker, standsIn, callSiteKey: call.keyOf(step, backup), role: "SYNTHESIZER", contract: repair === null ? call.contracts.write : call.contracts.repair,
       own: repair === null ? [] : [field("your_answer", call.textOf(repair.draft)),
         field("findings", JSON.stringify(repair.findings.map((finding) => Object.fromEntries(END_GAME_FINDING_FIELDS.map((name) => [name, finding[name]])))))],
       bound: call.writerBound,
@@ -632,11 +636,12 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
         if (checking.backup) failedCheckers.push(checking.maker.providerRef);
         const signal = storyCheckerBackupSignalOf(error);
         const next = signal === null || !backups ? null : storyBackupCheckerOf<Draft>({
-          candidates: call.checkerBackups.candidates, makers: call.checkerBackups.makers, checkerRef: call.checker.providerRef, avoidRefs: first.failedRefs,
+          candidates: call.checkerBackups.candidates, makers: call.checkerBackups.makers, checkerRef: call.checker.providerRef,
+          avoidRefs: [...first.failedRefs, ...otherWritersOf([first.maker.providerRef], candidate.maker.providerRef, call.checkerBackups)],
           // A one-company debate's list is asked to its end, where the writer's own model stands, as for its ordinary answer.
           ...(call.checkerBackups.sameCompany === true ? { sameCompany: true } : { limit: ANSWER_BACKUP_POLICY.perSite }),
           step: `END_GAME_${step}`, checkWith: (maker) => checkWith(step, maker, true), log
-        })({ round, writerRef: first.maker.providerRef, signal, failedRefs: failedCheckers });
+        })({ round, writerRef: candidate.maker.providerRef, signal, failedRefs: failedCheckers });
         const maker = call.checkerBackups.candidates.find((member) => member.providerRef === next?.providerRef);
         // Nobody left for this reading: a second one starts from the planned checker again, never from a backup that failed.
         checking = maker === undefined ? { maker: call.checker, backup: false } : { maker, backup: true };
@@ -725,11 +730,13 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
   // A dig's version waits for a reader, so a repair nobody could have read is not bought.
   if (findings.length === 0 || (call.afterDig && read === null)) return written(first, false, findings);
 
-  /* ---- the one repair, by the writer that wrote the draft */
+  /* ---- the one repair, by the writer that wrote the draft, or in its place when it cannot be asked */
   let repaired: Draft;
   let left: readonly EndGameFinding[];
   try {
-    repaired = await writing("REPAIR", first.maker, first.backup, first.failedRefs, { draft: first.draft, findings });
+    repaired = await correctedByWhoeverCan({ standIns: call.revisionStandIns, writer: first.maker, round: 2, step: "END_GAME_REPAIR", log,
+      checkerRefs: [call.checker.providerRef, checking.maker.providerRef],
+      write: (maker, standsIn) => writing("REPAIR", maker, first.backup, first.failedRefs, { draft: first.draft, findings }, standsIn) });
     left = call.codeGaps(repaired.draft);
   } catch (error) {
     if (call.endsCopy(error)) throw error;

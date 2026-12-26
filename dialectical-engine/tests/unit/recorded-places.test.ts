@@ -3,7 +3,8 @@ import { Judge } from "@debateai/judgement";
 import { TypedDomainError } from "@debateai/kernel";
 import { ProviderCallFailedError, buildFramedPrompt, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway } from "@debateai/providers";
 import {
-  PlacePassedOver, awayGateway, createRecordedPlaces, gradersInPlace, passingOn, passingOver, placeAsked, refusedUnsent
+  PlacePassedOver, answerSeatsKept, awayGateway, createRecordedPlaces, gradersInPlace, passingOn, passingOver, placeAsked, placesStayIn, refusedUnsent,
+  revisionStandInsOf, seatOnRecordOf, standInKeyOf, writerOnRecordOf
 } from "../../apps/runner/src/recorded-places.js";
 import { createReplayBook, gradedStatementsOf, recordedCalls, replayingGateway, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
@@ -184,7 +185,95 @@ describe("which seats grade a point", () => {
   it("others graded it while some were away: they stay its graders", () => {
     expect(pick({ recorded: [0, 3], anyOnRecord: true })).toEqual([0, 3]);
   });
-  it("never more than the panel holds, those of today's pick first", () => {
-    expect(pick({ recorded: [0, 3, 2], anyOnRecord: true, unfinished: false })).toEqual([2, 0]);
+  it("never more than the panel holds, the earliest first whatever today's pick is: a close call's extra grader answered after them", () => {
+    expect(pick({ recorded: [0, 3, 2], anyOnRecord: true, unfinished: false })).toEqual([0, 3]);
+  });
+});
+
+describe("whose places stay", () => {
+  it("those of a debate argued as paths that an earlier copy got an answer for, and of no other run", () => {
+    const run = { arguedAsPaths: true, seatedByScorecard: false, pending: 1 };
+    expect(placesStayIn(run)).toBe(true);
+    for (const other of [{ pending: 0 }, { arguedAsPaths: false }, { seatedByScorecard: true }]) expect(placesStayIn({ ...run, ...other })).toBe(false);
+  });
+});
+
+describe("the seat an answer on record keeps", () => {
+  const seats = [{ main: { providerRef: "a", maker: "A" } }, { main: { providerRef: "b", maker: "B" } }, { main: { providerRef: "c", maker: "C" } }];
+  const keptBy = (...refs: string[]) => ({ keepers: () => refs });
+  const reply = { callSiteKey: "JUDGE:attack:root0:r1:p0", seats, parentReply: "reply-1", oneCompany: false };
+
+  it("the newest answer's, among the seats there are; nobody's without a record", () => {
+    expect(seatOnRecordOf(keptBy("c", "a"), "JUDGE:root:x", seats)).toBe(seats[2]);
+    expect(seatOnRecordOf(keptBy("gone", "a"), "JUDGE:root:x", seats)).toBe(seats[0]);
+    expect(seatOnRecordOf(null, "JUDGE:root:x", seats)).toBeNull();
+  });
+  it("a reply never stays with an AI of its parent's company, whoever answered last", () => {
+    expect(writerOnRecordOf(keptBy("b", "a"), { ...reply, parentMaker: "B" })).toBe(0);
+    expect(writerOnRecordOf(keptBy("b"), { ...reply, parentMaker: "B" })).toBeNull();
+    expect(writerOnRecordOf(keptBy("b", "a"), { ...reply, parentMaker: "C" })).toBe(1);
+    expect(writerOnRecordOf(keptBy("b"), { ...reply, parentMaker: "B", oneCompany: true })).toBe(1);
+  });
+});
+
+describe("an answer's seats by its record", () => {
+  const seat = (providerRef: string, maker = providerRef.toUpperCase()) => ({ providerRef, maker });
+  const there = [seat("w"), seat("c"), seat("c2", "C"), seat("x"), seat("y")];
+  const seated = (over: Partial<Parameters<typeof answerSeatsKept<ReturnType<typeof seat>>>[0]>) => {
+    const { writer, checker } = answerSeatsKept({ usual: { writer: seat("w"), checker: seat("c") }, wrote: [], checked: [], oneCompany: false,
+      seatOf: (ref) => there.find((one) => one.providerRef === ref), mayCheck: [seat("c2", "C"), seat("y"), seat("w")], ...over });
+    return [writer.providerRef, checker.providerRef];
+  };
+
+  it("nobody on record: the usual ones; the usual ones on record keep their seats", () => {
+    expect(seated({})).toEqual(["w", "c"]);
+    expect(seated({ wrote: ["w", "x"], checked: ["c", "y"] })).toEqual(["w", "c"]);
+  });
+  it("whoever wrote and whoever checked keep their seats", () => {
+    expect(seated({ wrote: ["x"] })).toEqual(["x", "c"]);
+    expect(seated({ checked: ["x", "y"] })).toEqual(["w", "y"]);
+  });
+  it("the checker, or another AI of its company, wrote: the text stays, and the first AI of another company checks it", () => {
+    expect(seated({ wrote: ["c"] })).toEqual(["c", "y"]);
+    expect(seated({ wrote: ["c2"] })).toEqual(["c2", "y"]);
+    expect(seated({ wrote: ["x"], checked: ["x"] })).toEqual(["x", "c2"]);
+  });
+  it("nobody of another company is there: the usual seats", () => {
+    expect(seated({ wrote: ["c"], mayCheck: [seat("c2", "C")] })).toEqual(["w", "c"]);
+  });
+  it("a debate of one company keeps its writer and takes its checker off its own list", () => {
+    expect(seated({ wrote: ["c2"], checked: ["y"], oneCompany: true })).toEqual(["c2", "c"]);
+  });
+});
+
+describe("who corrects an answer whose writer is away", () => {
+  it("the newest correction of a round keeps its place, and one that is away stands in only where it corrected before", () => {
+    const asked: (readonly string[])[] = [];
+    const standIns = revisionStandInsOf([2, 4], (round) => round === 2 ? ["a", "b"] : [], (answered) => { asked.push(answered); return { candidates: [] }; });
+    expect([2, 3, 4].map(standIns.correctedBy)).toEqual(["b", null, null]);
+    expect(asked).toEqual([["a", "b"]]);
+    expect(standIns.neverAsked(new Error("asked and failed"))).toBe(false);
+  });
+});
+
+describe("a step of an answer that a stand-in took", () => {
+  it("the stand-in's own key: a check's, and a first draft's in every four rounds; a correction and a path's draft have none", () => {
+    expect(["COMPOSER:SYNTHESIZER:INITIAL:1", "COMPOSER:SYNTHESIZER:RETRY:5", "COMPOSER:SYNTHESIZER:RETRY:2", "COMPOSER:SYNTHESIZER:RETRY:3",
+      "POST_COMPOSE_R9:EVALUATOR:2", "POST_COMPOSE_R9:EVALUATOR:2:BACKUP", "PATH_OUTCOME:CHECKER:1:1", "PATH_OUTCOME:WRITER:1:1", "JUDGE"].map(standInKeyOf))
+      .toEqual(["COMPOSER:SYNTHESIZER:RETRY:3", "COMPOSER:SYNTHESIZER:RETRY:7", null, null, "POST_COMPOSE_R9:EVALUATOR:2:BACKUP", null,
+        "PATH_OUTCOME:CHECKER:1:1:BACKUP", null, null]);
+  });
+  it("the usual AI is refused unsent for the words the stand-in answered, and asked for other words or where its own answer is on record", async () => {
+    const [own, backup] = ["POST_COMPOSE_R9:EVALUATOR:1", "POST_COMPOSE_R9:EVALUATOR:1:BACKUP"];
+    const outcome = async (recorded: readonly RecordedAttempt[], words?: string) => {
+      const { places } = placesOf(recorded, []);
+      const provider = places.leavingAnswers(bookOf(recorded), { call: () => Promise.reject(new Error("asked")) });
+      const error = await provider.call(request(own!, "usual", words)).then(() => null, (thrown: unknown) => thrown);
+      return refusedUnsent(error) ? "left" : (error as Error).message;
+    };
+    expect(await outcome([answer(backup!, "backup")])).toBe("left");
+    expect(await outcome([answer(backup!, "backup")], "other words")).toBe("asked");
+    expect(await outcome([answer(own!, "usual"), answer(backup!, "backup")])).toBe("asked");
+    expect(await outcome([])).toBe("asked");
   });
 });

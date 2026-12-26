@@ -239,7 +239,7 @@ import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, pathsMainAnswerCallSiteOf, 
 // The end game: in a debate that asks for a thing, the main answer is that thing.
 import {
   END_GAME_LAST_TRY, END_GAME_STORED_MEANWHILE, END_GAME_UNEXPECTED_ERROR, END_GAME_WRITE_FAILED, endGameAnsweredBy, endGameAttackersFor, endGameLastAttackerFor,
-  endGameKeysOfTurn, endGameLastTryOf, endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame, type AnsweredBy
+  endGameKeysOfTurn, endGameLastTryOf, endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame, ordinaryAnswerWrittenBy, endGameRepairKeysOf, type AnsweredBy
 } from "./end-game.js";
 import { purposeLinesHarm, resultBriefOf, type EndGame } from "@debateai/contract";
 import { fitStoryPathsToTokenLine } from "./token-line.js";
@@ -436,7 +436,10 @@ import {
   type RunSitOutBook,
   type RunSitOutView
 } from "./run-sit-out.js";
-import { createRecordedPlaces, gradersInPlace, passingOn, passingOver, PlacePassedOver, placeAsked, refusedUnsent, type RecordedPlaces } from "./recorded-places.js";
+import {
+  answerSeatsKept, createRecordedPlaces, gradersInPlace, passingOn, passingOver, PlacePassedOver, placeAsked, placesStayIn, refusedUnsent, revisionStandInsOf,
+  seatOnRecordOf, writerOnRecordOf, type RecordedPlaces
+} from "./recorded-places.js";
 
 // Model scorecard A15/A16: the seat book and the seat caller live in their own module.
 export * from "./run-seats.js";
@@ -6868,7 +6871,7 @@ export class WalkingSkeletonRunner {
      * copy got an answer for. A debate without paths, and one under a scorecard's assignment, keep the rule they had: their seats are those
      * of the AIs that are present now, and an AI that sits out is refused before its record is read.
      */
-    const placesStay = shapeV2 !== null && roleAssignment === null && replayBook.pending > 0;
+    const placesStay = placesStayIn({ arguedAsPaths: shapeV2 !== null, seatedByScorecard: roleAssignment !== null, pending: replayBook.pending });
     // Where places stay, the record is laid over the sit-out book below (`sitOutMaker`), so an AI that sits out still hands back what it answered.
     const configuredByProviderRef = new Map(this.#configuredMakers.map((maker) =>
       [maker.providerRef, placesStay ? guardedMaker(maker) : replayedMaker(guardedMaker(maker))] as const));
@@ -6941,18 +6944,9 @@ export class WalkingSkeletonRunner {
     /** Fix (d): a seat sits out when every member it could call does; never without the book. */
     const seatSitsOut = (seat: RunSeat): boolean => (sitOut !== null || places !== null)
       && membersOf(seat).every((member) => cannotAsk(member.providerRef));
-    /**
-     * Who keeps the place of a call: the seat, among `seats`, of the AI whose answer is on record there, the newest answer first, if
-     * `allowed` lets it sit there. Null: nobody does, and the place goes to a seat that can be asked, as it always did.
-     */
+    /** Who keeps the place of a call by this debate's record (`seatOnRecordOf`). */
     const seatOnRecord = (callSiteKey: string, seats: readonly RunSeat[], about?: Parameters<RecordedPlaces["keepers"]>[1],
-      allowed: (member: SeatMember) => boolean = () => true): RunSeat | null => {
-      for (const ref of places?.keepers(callSiteKey, about) ?? []) {
-        const seat = seats.find((one) => one.main.providerRef === ref && allowed(one.main));
-        if (seat !== undefined) return seat;
-      }
-      return null;
-    };
+      allowed?: (member: SeatMember) => boolean): RunSeat | null => seatOnRecordOf<SeatMember, RunSeat>(places, callSiteKey, seats, about, allowed);
     /**
      * B9 (budget spec §2.9) — CHEAPER MODELS WHILE ARGUING, under the new
      * settings. Each claim-eligible maker's judge is given a gateway for this
@@ -8162,11 +8156,13 @@ export class WalkingSkeletonRunner {
       let closeCallAdded = 0;
       let closeCallStop: EnvelopeStopKind | null = null;
       const firstDispersion = reduced.dispersion.kind === "MEASURED" ? reduced.dispersion.value : null;
-      if (shapeRun !== null && spendStop === null
-        && shapeCloseCallFires(firstDispersion, panelPolicy.disagreementThreshold, shapeRun.shape.closeCallExtraGraders)) {
-        // Pre-flight PF-B34: every maker already CALLED at this node — the ones heard and the ones that failed — so no
-        // panel key (`PANEL:<node>:<providerRef>`, `panelKeyFor`) is ever asked twice.
-        const onPanelMakers = [...heard.map((entry) => entry.memberRole), ...calledMakers];
+      // Pre-flight PF-B34: every maker already CALLED at this node — the ones heard and the ones that failed — so no
+      // panel key (`PANEL:<node>:<providerRef>`, `panelKeyFor`) is ever asked twice.
+      const onPanelMakers = [...heard.map((entry) => entry.memberRole), ...calledMakers];
+      // Whoever else graded these words before: their grades are in the point's number, however the first voices spread now.
+      const extendedBefore = recordedSeats.filter((at) => calledSeats[at] !== true && !onPanelMakers.includes(plannedSeats[at]!.planned!.maker));
+      if (shapeRun !== null && spendStop === null && ((!unfinished && extendedBefore.length > 0)
+        || shapeCloseCallFires(firstDispersion, panelPolicy.disagreementThreshold, shapeRun.shape.closeCallExtraGraders))) {
         const computedExtras = shapeCloseCallExtraSeats({
           seatMakers: plannedSeats.map((entry) => entry.planned?.maker ?? null),
           called: calledSeats,
@@ -8177,8 +8173,7 @@ export class WalkingSkeletonRunner {
         });
         // The extension keeps its places too: whoever extended this panel before, and nobody new unless it was cut short.
         const extraSeats = gradersInPlace({ computed: computedExtras, anyOnRecord: recordedSeats.length > 0, unfinished,
-          recorded: recordedSeats.filter((at) => calledSeats[at] !== true && !onPanelMakers.includes(plannedSeats[at]!.planned!.maker)),
-          cap: shapeRun.shape.closeCallExtraGraders });
+          recorded: extendedBefore, cap: shapeRun.shape.closeCallExtraGraders });
         if (extraSeats.length > 0) {
           const extension = await runJudgePanel({
             artifactProducerRef: input.authorProviderRef,
@@ -11304,13 +11299,9 @@ export class WalkingSkeletonRunner {
         const parentReply = answeredReplies[leg.parentIndex];
         // What is asked here is about the parent's words of now: an answer given to older ones never stands for it.
         if (places !== null && legKey !== null && parentReply !== undefined) replayBook.asksAbout(placeAsked(legKey), parentReply);
-        /** The seat of the AI that wrote this leg for these very words of its parent; its company is another than the parent's, as every writer's. */
-        const writerOnRecord = (): number | null => {
-          if (legKey === null || parentReply === undefined) return null;
-          const kept = seatOnRecord(legKey, seatBook.supportAttack, { reply: parentReply },
-            (member) => oneCompany || member.maker !== answeredMakers[leg.parentIndex]);
-          return kept === null ? null : seatBook.supportAttack.indexOf(kept);
-        };
+        /** The seat of the AI that wrote this leg for these very words of its parent (`writerOnRecordOf`). */
+        const writerOnRecord = (): number | null => legKey === null || parentReply === undefined ? null
+          : writerOnRecordOf(places, { callSiteKey: legKey, seats: seatBook.supportAttack, parentReply, parentMaker: answeredMakers[leg.parentIndex], oneCompany });
         const writerSeat = (): number | null => writerOnRecord() ?? (shapeLeg === null ? null : oneCompany ? oneCompanyWriterSeat({
           seatRefs: seatBook.supportAttack.map((seat) => seat.main.providerRef),
           avoidRef: answeredRefs[leg.parentIndex] ?? null,
@@ -12025,21 +12016,20 @@ export class WalkingSkeletonRunner {
     };
     const pathsFinalSeats = pathsFinalSeatsFor(pathsFinalMembers);
     /**
-     * One answer's seats by its record: who wrote its first draft and who checked it keep those places, though the usual AI of the seat, away
-     * then, is back. `wrote` and `checked`: who was answered there as the seat's own, never in another's place. A one-company debate's
-     * checkers have their own list (`pathsCheckersNow`).
+     * One answer's seats by its record (`answerSeatsKept`). `wrote` and `checked`: who was answered there as the seat's own, never in
+     * another's place. A one-company debate's checkers have their own list (`pathsCheckersNow`).
      */
     const pathsSeatsKept = (members: typeof pathsFinalMembers, answered: Readonly<{ wrote: readonly string[]; checked: readonly string[] }>):
       PathOutcomesJob["seats"] | null => {
       const seats = members === pathsFinalMembers ? pathsFinalSeats : pathsFinalSeatsFor(members);
       if (places === null || seats === null) return seats;
-      const kept = (own: PathOutcomesSeat, there: readonly string[]): PathOutcomesSeat => {
-        const member = there.includes(own.providerRef) ? undefined : members.find((candidate) => candidate.providerRef === there.at(-1));
-        return member === undefined ? own : Object.freeze({ providerRef: member.providerRef, model: member.model, maker: member.maker });
+      const seatOf = (providerRef: string): PathOutcomesSeat | undefined => {
+        const member = members.find((candidate) => candidate.providerRef === providerRef);
+        return member === undefined ? undefined : Object.freeze({ providerRef: member.providerRef, model: member.model, maker: member.maker });
       };
-      const writer = kept(seats.writer, answered.wrote);
-      const checker = oneCompany ? seats.checker : kept(seats.checker, answered.checked);
-      return !oneCompany && writer.maker === checker.maker ? seats : Object.freeze({ writer, checker });
+      const mayCheck = askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,
+        (candidate) => seatOf(candidate.providerRef)?.model, []).flatMap((candidate) => seatOf(candidate.providerRef) ?? []);
+      return answerSeatsKept({ usual: seats, ...answered, oneCompany, seatOf, mayCheck });
     };
     if (oneCompany) finalWriterRef = pathsFinalSeats?.writer.providerRef ?? null;
     /**
@@ -12236,9 +12226,10 @@ export class WalkingSkeletonRunner {
           // backup and got answered comes first, in the order asked, whatever a newer release's price rows say; the members never
           // asked follow cheapest first (`askedFirstThenCheapest`), as the main answer's backups.
           const book = await readReplayBook(this.pool, run.runId, pathOutcomeSubjectOf(pathId));
-          const gateway: ProviderGateway = book.pending === 0 && (book.redoCredits ?? 0) === 0 ? pathOutcomesBase.gateway
+          const underRecord: ProviderGateway = book.pending === 0 && (book.redoCredits ?? 0) === 0 ? pathOutcomesBase.gateway
             // Task 30 (repairs of stage 1): the guard outermost, so a stop met while a recorded answer is read back is kept too.
             : pathsStops.guard(replayingGateway(book, pathOutcomesBase.gateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls));
+          const gateway = places?.leavingAnswers(book, underRecord) ?? underRecord;
           // Whoever wrote or checked this path's answer before keeps that place, though it is away now.
           const members = pathsMembersFor(book);
           const pathBackups = members === pathsFinalMembers ? pathsCheckerBackups : pathsCheckerBackupsOf(members);
@@ -12247,19 +12238,31 @@ export class WalkingSkeletonRunner {
               (candidate) => members.find((member) => member.providerRef === candidate.providerRef)?.model, answered)
               .filter((candidate) => pathsMayStandIn(candidate.providerRef, answered))
               .map((candidate) => Object.freeze({ ...candidate, provider: gateway }))) });
+          // A one-company debate: a backup writer of the company (never the writer nor its checker).
+          const writersOf = (answered: readonly string[]): StoryCheckerBackups =>
+            oneCompany ? Object.freeze({ ...backupsOf(answered), sameCompany: true as const }) : backupsOf(answered);
           const checkerSite = pathOutcomeCallSiteKey("CHECKER", jobPath.pathNo, 1).slice(0, -1);
           const checkedBy = book.answeredBy((key) => key.startsWith(checkerSite) && firstCheckerKeyOfBackup(key) === null);
-          const seatsOnRecord = pathsSeatsKept(members, { wrote: [], checked: checkedBy }) ?? pathOutcomesBase.seats;
-          const writerSite = pathOutcomeCallSiteKey("WRITER", jobPath.pathNo, 1);
-          const firstWrittenBy = book.answeredBy((key) => key === writerSite);
+          const writtenBy = (round: 1 | 2): readonly string[] => {
+            const writerSite = pathOutcomeCallSiteKey("WRITER", jobPath.pathNo, round);
+            return book.answeredBy((key) => key === writerSite);
+          };
+          const firstWrittenBy = writtenBy(1);
+          const wroteLast = firstWrittenBy.at(-1);
+          // A backup that wrote stays a backup, asked first, unless it is of the company that would check it: then it has the writer's seat.
+          const usualSeats = pathsSeatsKept(members, { wrote: [], checked: checkedBy }) ?? pathOutcomesBase.seats;
+          const seatsOnRecord = oneCompany || wroteLast === undefined
+            || members.find((member) => member.providerRef === wroteLast)?.maker !== usualSeats.checker.maker ? usualSeats
+            : pathsSeatsKept(members, { wrote: [wroteLast], checked: checkedBy }) ?? usualSeats;
           // An earlier copy's first write answered by a backup: this copy goes to it first, and its answer comes back from the record.
-          const backupWroteEarlier = firstWrittenBy.find((ref) => ref !== seatsOnRecord.writer.providerRef);
+          const backupWroteEarlier = wroteLast === seatsOnRecord.writer.providerRef ? undefined : wroteLast;
           const ownCheckers = pathsCheckersNow(checkedBy, members, seatsOnRecord);
           return runPathOutcomeFor(pathOutcomesJobFor({ base: Object.freeze({ ...pathOutcomesBase, gateway,
             seats: pathsSeatsWith(ownCheckers, seatsOnRecord),
             ...(backupWroteEarlier === undefined ? {} : { backupWroteEarlier }),
-            // A one-company debate: a backup writer of the company (never the writer nor its checker), and its own list's next checkers.
-            writerBackups: oneCompany ? Object.freeze({ ...backupsOf(firstWrittenBy), sameCompany: true as const }) : backupsOf(firstWrittenBy),
+            // A one-company debate: its own list's next checkers.
+            writerBackups: writersOf(firstWrittenBy),
+            revisionStandIns: revisionStandInsOf([2], () => writtenBy(2), writersOf),
             checkerBackups: oneCompany ? pathsCheckersAfter(ownCheckers, gateway) : backupsOf(book.answeredBy((key) =>
               key.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX) && firstCheckerKeyOfBackup(key) !== null)) }), path: jobPath }), pathId);
         },
@@ -13701,9 +13704,10 @@ export class WalkingSkeletonRunner {
          */
         const mainAnswerCallsOnce = async () => {
           const mainAnswerBook = await mainAnswerBookOnce();
-          const mainAnswerGateway: ProviderGateway = mainAnswerBook.pending === 0 && (mainAnswerBook.redoCredits ?? 0) === 0 ? pathsGateway
+          const underRecord: ProviderGateway = mainAnswerBook.pending === 0 && (mainAnswerBook.redoCredits ?? 0) === 0 ? pathsGateway
             // Task 30 (repairs of stage 1): the guard outermost, as for a path's answer.
             : pathsStops.guard(replayingGateway(mainAnswerBook, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls));
+          const mainAnswerGateway = places?.leavingAnswers(mainAnswerBook, underRecord) ?? underRecord;
           // Who an earlier copy already asked as a backup writer, or as a backup checker, and got answered, comes first, in the
           // order it was asked, so its recorded answer is handed back whatever a newer release's price rows say; the members
           // never asked follow cheapest first (`askedFirstThenCheapest`).
@@ -13715,9 +13719,10 @@ export class WalkingSkeletonRunner {
               (candidate) => members.find((member) => member.providerRef === candidate.providerRef)?.model, askedFirst)
               .filter((candidate) => pathsMayStandIn(candidate.providerRef, answered))
               .map((candidate) => Object.freeze({ ...candidate, provider: mainAnswerGateway }))) });
-          const writersAsked = mainAnswerBackupsOf(mainAnswerBook.answeredBy((key) => key.startsWith("COMPOSER:SYNTHESIZER:")));
           // A one-company debate: a backup writer of the company (never the writer nor its checker), and its own list's next checkers.
-          const mainAnswerWriterBackups = oneCompany ? Object.freeze({ ...writersAsked, sameCompany: true as const }) : writersAsked;
+          const mainAnswerWritersOf = (answered: readonly string[]): StoryCheckerBackups =>
+            oneCompany ? Object.freeze({ ...mainAnswerBackupsOf(answered), sameCompany: true as const }) : mainAnswerBackupsOf(answered);
+          const mainAnswerWriterBackups = mainAnswerWritersOf(mainAnswerBook.answeredBy((key) => key.startsWith("COMPOSER:SYNTHESIZER:")));
           const checkedBefore = mainAnswerBook.answeredBy((key) => key.startsWith("POST_COMPOSE_R9:EVALUATOR:") && firstCheckerKeyOfBackup(key) === null);
           const seatsOnRecord = pathsSeatsKept(members, { checked: checkedBefore, wrote: mainAnswerBook.answeredBy((key, contractId, recordedHash) =>
             key === pathsMainAnswerCallSiteOf("ANSWER", 1) && !endGameOfAnotherSeal(contractId, recordedHash, engineSeal)) });
@@ -13729,7 +13734,7 @@ export class WalkingSkeletonRunner {
             : mainAnswerBackupsOf(backupsAnswered);
           // Its attackers keep their own seats by the record (`endGameAttackersFor`), so their list stays in its usual order.
           const mainAnswerAttackers = (attackedBy: readonly string[]): StoryCheckerBackups => mainAnswerBackupsOf(attackedBy, []);
-          return Object.freeze({ mainAnswerBook, mainAnswerGateway, mainAnswerAttackers, mainAnswerWriterBackups, mainAnswerCheckerBackups,
+          return Object.freeze({ mainAnswerBook, mainAnswerGateway, mainAnswerAttackers, mainAnswerWritersOf, mainAnswerWriterBackups, mainAnswerCheckerBackups,
             mainAnswerSeats: pathsSeatsWith(mainAnswerCheckers, seatsOnRecord) });
         };
         /**
@@ -13763,6 +13768,7 @@ export class WalkingSkeletonRunner {
             const turn = endGameTurnOf(answeredBy, began.turn);
             endGame = await runEndGame({ runId: run.runId, free: pathsFree, answerWords: mainAnswerWords, question: pathsQuestion, paths,
               seats: calls.mainAnswerSeats, gateway: calls.mainAnswerGateway, writerBackups: calls.mainAnswerWriterBackups,
+              revisionStandIns: revisionStandInsOf([2], () => answeredBy((key) => endGameRepairKeysOf(turn).has(key)), calls.mainAnswerWritersOf),
               checkerBackups: calls.mainAnswerCheckerBackups, tokenCount: pathsTokenCount, log: pathsLog, brief: endGameBrief,
               askedFor: endGameAskedFor, harm: purposeLinesHarm(pathsPurposeLines), gap: pathsGapRound, packs: webPacks,
               pageLinkOf: pageLinkReaderOf(this.pool, run.runId, endsCopy),
@@ -13791,12 +13797,15 @@ export class WalkingSkeletonRunner {
         }
         if (endGame === null && pathsFinalSeats !== null) {
           try {
-            const { mainAnswerGateway, mainAnswerWriterBackups, mainAnswerCheckerBackups, mainAnswerSeats } = await mainAnswerCallsOnce();
+            const { mainAnswerBook, mainAnswerGateway, mainAnswerWritersOf, mainAnswerWriterBackups, mainAnswerCheckerBackups, mainAnswerSeats } = await mainAnswerCallsOnce();
             main = await runPathsMainAnswer({ runId: run.runId, free: pathsFree, answerWords: mainAnswerWords,
               // Task 50's note: the main answer reads the language lock and the reading level from its question.
               question: pathsQuestion, paths, seats: mainAnswerSeats ?? pathsFinalSeats, gateway: mainAnswerGateway, checkerBackups: mainAnswerCheckerBackups,
               // A writer of another company when Haiku's draft cannot be had: the same members.
               writerBackups: mainAnswerWriterBackups,
+              // Its corrections: the first writer's second round, and a backup writer's.
+              revisionStandIns: revisionStandInsOf([2, 4], (round) => ordinaryAnswerWrittenBy(mainAnswerBook, pathsMainAnswerCallSiteOf("ANSWER", round)),
+                mainAnswerWritersOf),
               tokenCount: pathsTokenCount, log: pathsLog,
               // Task 50b: the person said what they care about (the purpose lines' marked answer): the answer says how that goal fares.
               goalStated: pathsGoalStated(pathsPurposeLines) });

@@ -18,12 +18,15 @@ import {
   STORY_CHECKER_BACKUP_SIGNALS,
   STORY_CHECKER_BACKUP_UNAVAILABLE,
   STORY_CHECKER_BACKUP_USED,
+  correctedByWhoeverCan,
+  otherWritersOf,
   pickBackupChecker,
   pickBackupStoryteller,
   runWithBackupWriters,
   storyBackupCheckerOf,
   storyBackupSignalOf,
   storyCheckerBackupSignalOf,
+  type RevisionStandIns,
   type StoryBackupCandidate
 } from "@debateai/story";
 import { CALL_LANE_HELD_BACK, CALL_LANE_STOPPED } from "../../apps/runner/src/call-scheduler.js";
@@ -399,5 +402,49 @@ describe("one company: the backup writer is another model of it, the backup chec
       loop: async (teller, _avoid, write) => { asked.push(teller.providerRef); write.failed = true; write.error = unreachable; return failedLoop; } });
     expect(asked).toEqual([OTHER.providerRef, FOURTH.providerRef]);
     expect(ran.backup).toMatchObject({ code: STORY_BACKUP_USED, firstModel: WRITER.providerRef });
+  });
+});
+
+describe("the correction of a draft whose writer cannot be asked", () => {
+  const away = new Error("refused, unsent");
+  const member = (providerRef: string, maker: string): StoryBackupCandidate => Object.freeze({ provider: {} as never, providerRef, maker });
+  const members = [member("writer", "A"), member("writer-2", "A"), member("checker", "B"), member("checker-2", "C"), member("third", "D"), member("fourth", "E")];
+  /** Who was asked, and what came of it; `gone`: the AIs that are away, `silent`: those that are asked and fail. */
+  const corrected = async (over: Partial<RevisionStandIns> = {}, gone: readonly string[] = ["writer"], silent: readonly string[] = []) => {
+    const asked: string[] = [];
+    const ended = await correctedByWhoeverCan({ standIns: { candidates: members, neverAsked: (error) => error === away, correctedBy: () => null, ...over },
+      writer: { provider: {} as never, providerRef: "writer" }, checkerRefs: ["checker", "checker-2"], round: 2, step: "TEST", log: () => undefined,
+      write: async ({ providerRef }, standsIn) => {
+        asked.push(`${providerRef}${standsIn ? "*" : ""}`);
+        if (gone.includes(providerRef)) throw away;
+        if (silent.includes(providerRef)) throw new Error("asked and failed");
+        return providerRef;
+      } }).catch((error: unknown) => error);
+    return { asked, ended };
+  };
+
+  it("the writer's own while it can be asked; one that is asked and fails leaves the draft as it is", async () => {
+    expect(await corrected({}, [])).toEqual({ asked: ["writer"], ended: "writer" });
+    expect(await corrected({}, [], ["writer"])).toEqual({ asked: ["writer"], ended: new Error("asked and failed") });
+  });
+  it("the writer is away: the next AI of another company than the writer's and than every checker's, passing over one that is away too", async () => {
+    expect(await corrected()).toEqual({ asked: ["writer", "third*"], ended: "third" });
+    expect(await corrected({}, ["writer", "third"])).toEqual({ asked: ["writer", "third*", "fourth*"], ended: "fourth" });
+    expect(await corrected({}, ["writer"], ["third"])).toEqual({ asked: ["writer", "third*"], ended: new Error("asked and failed") });
+  });
+  it("nobody is left: the refusal, so the draft is kept", async () => {
+    expect(await corrected({ candidates: members.slice(0, 4) })).toEqual({ asked: ["writer"], ended: away });
+  });
+  it("whoever corrected it before is asked first, though the writer is back; away with nothing for these words, the writer is next", async () => {
+    expect(await corrected({ correctedBy: () => "fourth" }, [])).toEqual({ asked: ["fourth*"], ended: "fourth" });
+    expect(await corrected({ correctedBy: () => "fourth" }, ["fourth"])).toEqual({ asked: ["fourth*", "writer"], ended: "writer" });
+  });
+  it("one company: another of its models, never the writer or a checker itself", async () => {
+    const own = [member("writer", "A"), member("checker", "A"), member("checker-2", "A"), member("other", "A")];
+    expect(await corrected({ candidates: own, sameCompany: true })).toEqual({ asked: ["writer", "other*"], ended: "other" });
+  });
+  it("every other writer of the text is kept from checking it, but in a one-company debate", () => {
+    expect(otherWritersOf(["writer", "third", "writer"], "third", {})).toEqual(["writer"]);
+    expect(otherWritersOf(["writer", "third"], "third", { sameCompany: true })).toEqual([]);
   });
 });
