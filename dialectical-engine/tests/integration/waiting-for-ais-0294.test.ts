@@ -1073,6 +1073,11 @@ describe("debates paused because their person's month is used up", () => {
     await seeded([["INSERT INTO core.work_item (work_item_id,run_id,battery_row_id,node_set,command_key,state,created_at_seq) VALUES ($1,$2,'Q1','[]'::jsonb,$3,'READY',ledger.allocate_sequence())", [randomUUID(), run, `month:${run}`]],
       pauseRow(run, who, 1)]);
     expect(await listed()).toEqual([]);
+    // Its report is written, so the tests after this one do not find it held.
+    await seeded([[`INSERT INTO serve.answer_story (story_id,run_id,answer_id,answer_version,outcome,failure_code,rounds,artifact_refs,content)
+      SELECT $1,run_id,answer_id,answer_version,'FAILED','STORY_FIXTURE_FAILED',0,'[]'::jsonb,'{}'::jsonb FROM serve.answer WHERE run_id=$2`, [randomUUID(), run]]]);
+    await over(run);
+    expect(await listed()).toEqual([]);
   });
 });
 
