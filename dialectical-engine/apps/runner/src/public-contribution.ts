@@ -12,7 +12,7 @@ import {
 } from "@debateai/judgement";
 import { isPublicAddedPathRef } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
-import { isFromShown, unshownReadOf } from "@debateai/serve";
+import { isFromShown, isInItems, unshownReadOf } from "@debateai/serve";
 import {
   appendFramedRejection, buildFramedRepairPrompt, previewModelRowForRef, rememberingAcceptedReply, schemaFailureLocator, type AttemptProjection, type ContentClassification, type ModelReplyFacts,
   type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type RejectedProviderContent, type TokenCounter, type PromptPacket
@@ -49,7 +49,7 @@ import { runVersionMapper, type RunVersionMapper } from "./run-settings.js";
  *     contribution's settle are one write (0250's record_verdict). ALLOWED: the API's sweep copies the text under the publication's key (the runner holds no publication key).
  *     REFUSED: the dig stays private, the path is free at once, and the texts the check named and its proposal are kept for the digger (the proposal under the dig's key).
  *     The check cannot run: UNAVAILABLE, the same for the page. Nothing the person typed (as Start decided and kept it), no web page read, and written on what the page
- *     shows: NOTHING_NEW, allowed with no check; written on another dig's text the page had not taken yet, it has the check as any dig. A dig the check before 0250 passed (0147's mark) is left to the API's sweep, which finishes it with the publication check, as before.
+ *     shows: NOTHING_NEW, allowed with no check; written on another dig's text the page had not taken yet, or item by item (`isInItems`), it has the check as any dig. A dig the check before 0250 passed (0147's mark) is left to the API's sweep, which finishes it with the publication check, as before.
  *  3b. A ROUND: the digger's version for a refusal re-opens the dig (0250's submit, their own press). Its new turn is at the end of the path's line; the row is their version on
  *     the text it judged, or, when the path moved, written again on the newest text from their version (`writePublicDigRound`); then the one check judges it, fresh.
  *  4. ALLOWED and really changed: the climb and the main answer (`climbFrom`), charged to the digger, never walled, on the public ports; the sweep copies each to the page.
@@ -620,7 +620,8 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
     // Written on a text that waited for the page's check: that is not the page as it is, unless the page has taken that text since. Nor is one that does
     // not say what it was written on (a release from before the signs wrote it) known to be.
     const fromUnshown = !isFromShown(own.content) && await restsOnUnshown(settings.pool, digRunId, contribution.parent_run_id, unshownReadOf(own.content), settings.log);
-    if (nothingNewCameIn({ picks: dig.picks, picksRead: dig.picksRead !== false, nothingTypedAtStart, web, rewriteNotChecked, fromUnshown })) {
+    // A text written item by item is always read by the one check: the release that writes them says so of every one.
+    if (!isInItems(own.content) && nothingNewCameIn({ picks: dig.picks, picksRead: dig.picksRead !== false, nothingTypedAtStart, web, rewriteNotChecked, fromUnshown })) {
       // Nothing the person typed and no page read: the texts are the AIs' own, from the page as it is. Allowed with no check, and the record
       // says so; the database refuses the verdict when Start kept no such decision, a stored pick is the person's or the dig kept a web row.
       settings.log("PUBLIC_CONTRIBUTION_NOTHING_NEW", { runId: digRunId });
