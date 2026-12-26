@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
-  isRunContentKeyRecordMissing,
   type AuditContextHasher,
   type CryptoEnvelope,
   decrypt,
@@ -32,6 +31,7 @@ import {
 import { MAIL_LOCALE_SETTING, withMailLocale } from "./mail-locale.js";
 import { withPublicationContentLease } from "./publication-lease.js";
 import { LEASE_LOCK_WAITS } from "./pool-budget.js";
+import { storedRunKeyOwner } from "./run-key-owner.js";
 
 const ERASURE_FUNCTION_SIGNATURES = Object.freeze([
   "identity.schedule_account_erasure(uuid,uuid,uuid,text)",
@@ -247,12 +247,6 @@ type PrivateRunErasureManifest = Readonly<{
 
 const CONTENT_LEASE_NAMESPACE = "debateai:run-content-lease:v1:" as const;
 const NOTIFICATION_LEASE_NAMESPACE = "debateai:account-erasure-notification:v1:" as const;
-
-/** NV-10: the published owner of a run key, or null when its directory holds no published record (nothing usable). */
-async function recordedOwnerRef(runs: RunContentKeyStore, runId: string): Promise<string | null> {
-  try { return await runs.ownerRef(runId); }
-  catch (error) { if (isRunContentKeyRecordMissing(error)) return null; throw error; }
-}
 
 /**
  * The account-erasure timer's run-content leases (PostgresAccountErasureRepository.prepare only), taken EXCLUSIVE in
@@ -978,13 +972,13 @@ export class AccountErasureCoordinator {
     const physicalRunIds = await this.runs.listByOwner(cleanup.ownerRef);
     for (const runId of cleanup.runIds) {
       // NV-10: a record-less directory the manifest names is this owner's half-destroyed run; it is destroyed below.
-      const owner = await this.runs.exists(runId) ? await recordedOwnerRef(this.runs, runId) : null;
+      const owner = await storedRunKeyOwner(this.runs, runId);
       if (owner !== null && owner !== cleanup.ownerRef) {
         return "INVALID_EVIDENCE";
       }
     }
     for (const runId of physicalRunIds) {
-      const owner = await recordedOwnerRef(this.runs, runId);
+      const owner = await storedRunKeyOwner(this.runs, runId);
       if (owner !== null && owner !== cleanup.ownerRef) return "INVALID_EVIDENCE";
     }
     let destroyedRunKeyCount = 0;
@@ -1062,7 +1056,7 @@ export class AccountErasureCoordinator {
     for (const intent of await this.repository.claimRunKeyProvisionCleanup(limit)) {
       try {
         // NV-10: a record-less directory under this claimed intent is its own crash orphan; it is destroyed below.
-        const intentOwner = await this.runs.exists(intent.runId) ? await recordedOwnerRef(this.runs, intent.runId) : null;
+        const intentOwner = await storedRunKeyOwner(this.runs, intent.runId);
         if (intentOwner !== null && intentOwner !== intent.ownerRef) {
           outcomes.push({ runId: intent.runId, outcome: "INVALID_EVIDENCE" });
           continue;
@@ -1316,11 +1310,9 @@ export class PrivateRunErasureCoordinator {
     source: AuthSourceContext
   ): Promise<PrivateRunErasureOutcome> {
     const manifest = await this.repository.manifest(erasureId);
-    if (manifest === null) {
-      return await this.repository.status(erasureId) === "CLEANED" ? "CLEANED" : "NOT_FOUND";
-    }
+    if (manifest === null) return await this.finishedElsewhere(erasureId) ? "CLEANED" : "NOT_FOUND";
     // NV-10: a record-less directory the private-erasure manifest names holds nothing usable; it is destroyed below.
-    const manifestOwner = await this.runs.exists(manifest.runId) ? await recordedOwnerRef(this.runs, manifest.runId) : null;
+    const manifestOwner = await storedRunKeyOwner(this.runs, manifest.runId);
     if (manifestOwner !== null && manifestOwner !== manifest.ownerRef) {
       return "INVALID_EVIDENCE";
     }
@@ -1346,8 +1338,18 @@ export class PrivateRunErasureCoordinator {
       destroyedKeyCount: destroyResult === "DESTROYED" ? 1 : 0,
       alreadyAbsentKeyCount: destroyResult === "ALREADY_ABSENT" ? 1 : 0
     });
-    if (finalized !== "COMMITTED" && finalized !== "CLEANED") return finalized;
-    return "CLEANED";
+    if (finalized === "COMMITTED" || finalized === "CLEANED") return "CLEANED";
+    if (finalized === "NOT_FOUND" && await this.finishedElsewhere(erasureId)) return "CLEANED";
+    return finalized;
+  }
+
+  /**
+   * True when another erasure of the same run, a second press or the background pass, finished it meanwhile. Every id completed here was
+   * handed out by the database as marked, and the mark is taken away only in the transaction that writes the run's tombstone: no mark any
+   * more means deleted. A run refused for any other reason keeps its mark.
+   */
+  private async finishedElsewhere(erasureId: string): Promise<boolean> {
+    return await this.repository.status(erasureId) !== "PREPARED";
   }
 
   async reconcile(source: AuthSourceContext, limit = 100): Promise<readonly Readonly<{
