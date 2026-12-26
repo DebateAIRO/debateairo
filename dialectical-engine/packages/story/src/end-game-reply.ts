@@ -17,9 +17,12 @@ import { markedLineOf, onOneLine, withoutMarks } from "./end-game-prompts.js";
 export type ReplyRepairs = Set<ModelJsonRepair>;
 type Json = Record<string, unknown>;
 const isRecord = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
-/** Nothing said: no value, an empty text, or a text that only spells the form's own null. */
+/**
+ * Nothing said: no value, an empty text, or a text that only spells the form's own null. The spaces around it are cut off first: two runs of
+ * them in one pattern are tried against each other, and a text that begins with a long run would hold the runner for seconds.
+ */
 const isBlank = (value: unknown): boolean => value === undefined || value === null
-  || (typeof value === "string" && /^\s*(?:(?:null|none|nil|undefined|n\/a)\.?|[-–—]*)\s*$/iu.test(value));
+  || (typeof value === "string" && /^(?:(?:null|none|nil|undefined|n\/a)\.?|[-–—]*)$/iu.test(value.trim()));
 /** Whether a value holds a text that says something, at any depth. A number, a yes or a no is none. */
 export const holdsText = (value: unknown): boolean => (typeof value === "string" ? !isBlank(value)
   : typeof value === "object" && value !== null && Object.values(value).some(holdsText));
@@ -91,8 +94,10 @@ const PLACE_MAX_VALUES = 8;
 type Copied = Readonly<{ ref: string | null; text: string; endsCut: boolean }>;
 /** The marks of one kind: which there are, its name in words, and every text a copy may be of. */
 type Marked = Readonly<{ refs: ReadonlySet<string>; letter: "L" | "N"; texts: readonly Copied[] }>;
-const ENDS_CUT = /(?:…|\.{3})[^\p{L}\p{N}]*$/u;
-const copiedOf = (ref: string | null, text: string): Copied => ({ ref, text: plain(text), endsCut: ENDS_CUT.test(text) });
+/** What stands after a text's last letter or number; each run of other signs is tried from its start alone. */
+const TAIL = /(?<![^\p{L}\p{N}])[^\p{L}\p{N}]*$/u;
+const endsCutOf = (text: string): boolean => /…|\.{3}/u.test(TAIL.exec(text)?.[0] ?? "");
+const copiedOf = (ref: string | null, text: string): Copied => ({ ref, text: plain(text), endsCut: endsCutOf(text) });
 
 /** Whether `copy` is the beginning of `text`: never half a number, and only a longer copy may stop inside a word. */
 const begins = (text: string, copy: string): boolean => text.startsWith(copy) && !cutsNumber(text, copy.length)
@@ -103,7 +108,7 @@ function copiesOf(said: string, texts: readonly Copied[]): readonly (string | nu
   const copy = plain(said);
   // Digits alone are a number, not a line's words.
   if (!hasLetter(copy)) return [];
-  const isCut = ENDS_CUT.test(said);
+  const isCut = endsCutOf(said);
   const whole = texts.filter((one) => one.text === copy && (!isCut || one.endsCut));
   const fits = whole.length > 0 ? whole
     : texts.filter(({ text }) => (isCut ? copy.length >= BEGINNING_MIN_CHARS && text.startsWith(copy) : begins(text, copy)));
@@ -133,8 +138,8 @@ function areWordsOf(ref: string, said: string, { refs, texts }: Marked): boolean
 const AROUND = "[\\s#\"'“”„«»‘’`*_()[\\]{}.:,;]*";
 const MARK = "([apgwnl]) ?([1-9]\\d{0,3}(?:\\.d\\d+)?)";
 const NUMBER = "([1-9]\\d{0,3})";
-/** The kind named in English, as the form names it: "line 3", "Line no. 3". */
-const KIND = Object.freeze({ L: "lines?\\s*(?:no\\.?|number|#|:)?\\s*", N: "(?:notebook\\s+)?entry\\s*(?:no\\.?|number|#|:)?\\s*" });
+/** The kind named in English, as the form names it: "line 3", "Line no. 3". The second run of spaces is there only after a word or a sign. */
+const KIND = Object.freeze({ L: "lines?\\s*(?:(?:no\\.?|number|#|:)\\s*)?", N: "(?:notebook\\s+)?entry\\s*(?:(?:no\\.?|number|#|:)\\s*)?" });
 const NO_WORD = "(?![\\p{L}\\p{N}])";
 const MARK_ALONE = new RegExp(`^${AROUND}${MARK}${AROUND}$`, "iu");
 const NUMBER_ALONE = new RegExp(`^${AROUND}${NUMBER}${AROUND}$`, "u");
@@ -162,6 +167,7 @@ function placeOfText(said: string, marked: Marked): Place {
     return refs.has(ref) && (kind !== undefined || !texts.some((one) => one.ref !== ref && isNumbered(one.text, number))) ? { ref, how: "MARK" } : NOT_FOUND;
   }
   const copies = copiesOf(text, texts);
+  const copy = plain(text);
   const [first, bare, last] = [MARK_FIRST.exec(text), NUMBER_FIRST[letter].exec(text), MARK_LAST.exec(text)];
   const marks: readonly (readonly [ref: string, words: string])[] = [
     ...(first === null ? [] : [[markOf(first[1]!, first[2]!), first[3]!] as const]),
@@ -169,7 +175,7 @@ function placeOfText(said: string, marked: Marked): Place {
     ...(last === null ? [] : [[markOf(last[2]!, last[3]!), last[1]!] as const])
   ];
   // A number in front of a whole line copied is that line's own.
-  const isWhole = copies.length === 1 && texts.some((one) => one.text === plain(text));
+  const isWhole = copies.length === 1 && texts.some((one) => one.text === copy);
   const beside = marks.filter(([ref, words]) => !isWhole && refs.has(ref) && areWordsOf(ref, words, marked)).map(([ref]) => ref);
   // A copy that fits several is told apart by the mark beside it; one that fits a single line must agree with any mark.
   const named = new Set<string | null>([...(copies.length === 1 ? copies : []), ...beside]);
@@ -257,7 +263,7 @@ function quoted(words: string): string {
 export function toldInWords(text: string, shown: ShownToAi, max: number): string | null {
   const unmarked = withoutMarks(text);
   if (!namesMark(unmarked, shown)) return unmarked === text ? text : unmarked.trim() || null;
-  const source = withoutCitations(unmarked, shown);
+  const source = withoutCitations(unmarked, shown).trim();
   const bare = (): string | null => source.replace(REF_WORD, (word) => (isShownMark(word, shown) ? "" : word)).replace(/[^\S\n]{2,}/gu, " ")
     .replace(/(?<!\s)\s+(?=[.,;:!?)])/gu, "").replace(/^[\s.,;:–—-]+/u, "").trim() || null;
   let told = "";
@@ -277,6 +283,8 @@ export function toldInWords(text: string, shown: ShownToAi, max: number): string
       const isQuoted = /["“„«'‘]/u.test(told.at(-1) ?? "") && /^["”“»'’]/u.test(after);
       told += isQuoted ? quoted(words) : `"${quoted(words)}"`;
     }
+    // What follows only makes it longer: a text of many thousand marks is not told to its end for nothing.
+    if (told.length > max) return bare();
   }
   const whole = `${told}${source.slice(from)}`.trim();
   return whole === "" || whole.length > max ? bare() : whole;
@@ -403,7 +411,8 @@ export function tidyCheck(reply: unknown, shown: ShownToAi, repairs: ReplyRepair
   if (!isRecord(reply) || !Array.isArray(reply.gaps) || (reply.gaps.length === 0 && saysBeside(reply, ["gaps"]))) return { value: reply };
   unasked(reply, ["gaps"], repairs);
   const all = reply.gaps.map((gap: unknown, index) => ({ gap, index, says: isRecord(gap) ? saysFinding(gap, shown) : holdsText(gap) }));
-  const kept = all.filter(({ says }) => says || forPerson || !all.some((one) => one.says));
+  const isAnySaid = all.some(({ says }) => says);
+  const kept = all.filter(({ says }) => says || forPerson || !isAnySaid);
   if (kept.length < all.length) repairs.add("FINDING_LEFT_OUT");
   const cut = new Set<string>();
   const gaps = kept.map(({ gap }, at): unknown => {
