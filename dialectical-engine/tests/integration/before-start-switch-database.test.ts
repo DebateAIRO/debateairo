@@ -9,8 +9,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  PostgresModelSpendStore, linkBeforeStartCalls, preStartSpendRef, readRunQuotaUsed, recordAskClarifyCharge, recordPreStartCharge, reserveAskClarifyCharge,
-  type AskClarifyChargeEntry, type BeforeStartRule, type PreStartChargeEntry
+  PostgresCostReadoutReader, PostgresModelSpendStore, linkBeforeStartCalls, preStartSpendRef, readRunQuotaUsed, recordAskClarifyCharge, recordLanguageCheckSpend,
+  recordPreStartCharge, reserveAskClarifyCharge,
+  costEnvelopeDay, type AskClarifyChargeEntry, type BeforeStartRule, type PreStartChargeEntry
 } from "@debateai/budget";
 import { WorkItemRepository } from "@debateai/battery";
 import type { AskRequest } from "@debateai/contract";
@@ -95,7 +96,7 @@ async function site(who: Person, checks?: ReturnType<typeof checksWithCounts>, r
   const here = await beforeStartServer({ identities: [who.identity], ...(timing === undefined ? {} : { timing }),
     ...(checks === undefined ? {} : { takesStart: true, checks: { ...checks, charges: createCheckCharges({ record, making: beforeStart.making, clock: () => new Date(), report: (line) => { giving.push(line.event); } }) } }),
     money: {
-    record, reserve: (entry) => reserveAskClarifyCharge(pools.runtime, entry),
+    record, recordSite: (entry) => recordLanguageCheckSpend(crossAccountPool(pools.runtime, "X30"), entry), reserve: (entry) => reserveAskClarifyCharge(pools.runtime, entry),
     // The process in force, so that `restarted` forgets the book of Starts as a real one does.
     beforeStart,
     application: { submit: async (ask, _session, principal, handOver, admitted) => {
@@ -211,6 +212,16 @@ const monthPasses = (who: Person, runs: readonly string[]) => {
 };
 const quota = (who: Person, runId: string, rule?: BeforeStartRule) => readRunQuotaUsed(runner, { ownerRef: who.ownerRef, runId }, ...(rule === undefined ? [] : [rule]) as []);
 const sum = (of: readonly Row[], keep: (row: Row) => boolean = () => true): number => of.filter(keep).reduce((total, row) => total + row.micros, 0);
+/**
+ * The site's own day as its ceiling reads it, and what the Owner's cost page shows for it: all of it, and the site's own part (0118's source; no
+ * other test of this file writes one).
+ */
+async function siteDay(): Promise<Readonly<{ day: number; shown: number; sites: Readonly<{ calls: number; micros: number }> }>> {
+  const today = costEnvelopeDay(new Date());
+  const page = await new PostgresCostReadoutReader(database.pool).readDays({ from: today, to: today });
+  const own = page.steps.find((line) => line.code === "LANGUAGE_CHECK");
+  return { day: await store().readDaySpentMicros(today), shown: page.total.chargeMicros, sites: { calls: own?.charges ?? 0, micros: own?.chargeMicros ?? 0 } };
+}
 const NOTHING: Used = { endedMonth: 0, thisMonth: 0, endedTeam: 0, thisTeam: 0, grant: 0 };
 
 beforeAll(async () => {
@@ -638,13 +649,14 @@ describe("the check of the question and the choice of its language", () => {
 
 describe("the words two paths are joined with", () => {
   const LINE = "Should Harbour Town build a second pier?";
-  it("count when the AI answered in time; answered after the person was told that no AI wrote them, they count for nobody, not even once the debate is made", async () => {
+  it("count when the AI answered in time; answered after the person was told that no AI wrote them, they count on the site and never on the person, not even once the debate is made", async () => {
     for (const late of [false, true]) {
       const who = await person();
       const s = await site(who, undefined, undefined, late ? { combineDeadlineMs: 300 } : undefined);
       const id = randomUUID();
       const check = await s.next(LINE, id);
       const before = await used(who);
+      const dayBefore = await siteDay();
       if (late) s.here.hold("COMBINE");
       const answer = await s.post("/v1/asks/paths/combine", { context: { kind: "MENU", question_line: LINE, check_ref: check, menu_id: "AAAAAAAAAAAAAAAAAAAAAA" },
         reading_level: "plain", members: [{ viewpoint_id: "pt11", pick_no: null, title: "Queues", question: "Would shorter queues at the old pier make a second one needless?" },
@@ -658,6 +670,12 @@ describe("the words two paths are joined with", () => {
       } else {
         expect(said.source).toBe("AI");
       }
+      // Paid either way, so it is in the site's day either way, once, and the Owner's page shows it there.
+      await vi.waitFor(async () => { expect((await siteDay()).day).toBeGreaterThan(dayBefore.day); }, 10_000);
+      const day = await siteDay();
+      const cost = day.day - dayBefore.day;
+      expect(day.shown - dayBefore.shown).toBe(cost);
+      expect([day.sites.calls - dayBefore.sites.calls, day.sites.micros - dayBefore.sites.micros]).toEqual(late ? [1, cost] : [0, 0]);
       // The check at Next goes with the Start, so it asks no clarifying question of its own.
       const run = await s.start(LINE, id, check);
       const after = await used(who);

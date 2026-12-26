@@ -8,7 +8,7 @@
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PreStartChargeEntry } from "@debateai/budget";
+import type { LanguageCheckSpendEntry, PreStartChargeEntry } from "@debateai/budget";
 import { startListNosOfMenu, type StartCheckEvent, type StartListsEvent, type StartMenu } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import { START_CALL_SITES, START_STEP_TIMING, type MapCallOutcome, type MapCallRequest } from "@debateai/map";
@@ -124,12 +124,14 @@ function harness(options: Readonly<{
   /** The calls beside each other at one vendor, the most there were. */
   const beside = { now: new Map<string, number>(), most: 0 };
   const entries: PreStartChargeEntry[] = [];
+  /** What was written as the site's own cost, naming nobody. */
+  const sites: LanguageCheckSpendEntry[] = [];
   const reports: Readonly<Record<string, string | number>>[] = [];
   const checks: string[] = [];
   const decided: string[] = [];
   const versions: number[] = [];
   const times = options.times ?? {};
-  const charges = createStartCharges({ record: async (entry) => { entries.push(entry); }, priceOf: () => PRICE, clock: () => new Date(),
+  const charges = createStartCharges({ record: async (entry) => { entries.push(entry); }, recordSite: async (entry) => { sites.push(entry); }, priceOf: () => PRICE, clock: () => new Date(),
     report: () => undefined });
   const transport: StartTransport = Object.freeze({
     targetOf,
@@ -223,7 +225,7 @@ function harness(options: Readonly<{
     check: input.check ?? await checkOfCopy(keeper) ?? signedCheck(key, input.question_line), box_line: input.box_line ?? input.question_line,
     said: input.said ?? { answers: [] } }, keeper, gates);
   const count = (callSite: string): number => requests.filter((request) => request.callSiteKey.startsWith(callSite)).length;
-  return { step, key, beside, requests, entries, reports, checks, checkArgs, decided, versions, checked, read, resume, count };
+  return { step, key, beside, requests, entries, sites, reports, checks, checkArgs, decided, versions, checked, read, resume, count };
 }
 
 /** What a test asks: the check's members, and the lists' own where a test gives them. */
@@ -527,7 +529,7 @@ describe("the step port: the check at Next, then the lists posted with it", () =
   });
 
   it("the record down: none RECORD_DOWN before any call", async () => {
-    const charges = createStartCharges({ record: async () => { throw Object.assign(new Error("denied"), { code: "42501" }); }, priceOf: () => PRICE,
+    const charges = createStartCharges({ record: async () => { throw Object.assign(new Error("denied"), { code: "42501" }); }, recordSite: async () => undefined, priceOf: () => PRICE,
       clock: () => new Date(), report: () => undefined });
     const seam = charges.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: targetOf(GLM)!, tryRef: null });
     await seam.recordCall({ providerRef: targetOf(GLM)!.providerRef, usage: USAGE, projection: PROJECTION });
@@ -545,7 +547,7 @@ describe("the step port: the check at Next, then the lists posted with it", () =
 
   it("no seat left (the line-up's models have no target): none NO_LISTS, no call", async () => {
     const key = newStartStepKey();
-    const step = createStartStep({ route: "PREVIEW", key, charges: createStartCharges({ record: async () => undefined, priceOf: () => PRICE,
+    const step = createStartStep({ route: "PREVIEW", key, charges: createStartCharges({ record: async () => undefined, recordSite: async () => undefined, priceOf: () => PRICE,
       clock: () => new Date(), report: () => undefined }), report: () => undefined, questionCheck: { check: async () => ({ outcome: "PASS" }) },
     settingsFor: async () => ({ debateShapePolicy: POLICY_ON, previewConfig: CONFIG, questionLanguage: { decide: async () => lockOf() } }),
     transport: { targetOf: () => null, callerFor: () => ({ call: async () => ({ kind: "FAILED", code: "X" }) }) } });

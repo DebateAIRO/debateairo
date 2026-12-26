@@ -570,6 +570,7 @@ export async function startR22World(options: R22WorldOptions = {}) {
     checkCharges,
     charges: createStartCharges({
       record: (entry) => recordPreStartCharge(apiPool, entry),
+      recordSite: (entry) => recordLanguageCheckSpend(crossAccountPool(apiPool, "X30"), entry),
       making: beforeStart.making,
       priceOf: (providerRef) => {
         const target = declaredProviderTargets.find((declared) => declared.providerRef === providerRef);
