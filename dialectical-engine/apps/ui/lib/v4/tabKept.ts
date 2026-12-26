@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { ContractHttpError } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
 import { loadPageForAnotherPerson } from "../loadPageAnew.js";
@@ -72,6 +73,8 @@ let leaves = false;
  * from elsewhere while the page was open, or a page the browser brought back as it was left, for whoever pressed Back.
  */
 export type TabForgotten = Readonly<{ whose: string | null; next: string | null; how: "HERE" | "ELSEWHERE" | "BACK" }>;
+/** Told when the server has said whose what the tab keeps is (useTabRead). */
+const tabRead = new Set<() => void>();
 const forgotten = new Set<(gone: TabForgotten) => void>();
 /** How the boxes the tab kept join those already in this page's memory (digKept.ts); null: no page has any. */
 let joinBoxes: ((part: Json, newer: boolean) => Json | null) | null = null;
@@ -149,15 +152,15 @@ async function open(): Promise<void> {
 function belongsTo(who: Readonly<{ id: string }> | "NOBODY"): void {
   const held = heldIn(stored());
   if (who === "NOBODY" || (held !== null && held.owner !== who.id)) put(null);
-  if (who === "NOBODY") {
-    nobody = true;
-    return;
+  if (who === "NOBODY") nobody = true;
+  else {
+    nobody = false;
+    owner = who.id;
+    if (held?.owner === who.id) takeBack(held);
+    joined = true;
+    write();
   }
-  nobody = false;
-  owner = who.id;
-  if (held?.owner === who.id) takeBack(held);
-  joined = true;
-  write();
+  for (const listener of [...tabRead]) listener();
 }
 
 function readOwner(): Promise<void> {
@@ -211,6 +214,18 @@ export function tabIsOfRead(): (session: Parameters<typeof tabIsOf>[0]) => void 
 /** Whether the tab's item is there at all: with none, a page has nothing to wait for. */
 export function tabKeepsAnything(): boolean {
   return stored() !== null;
+}
+
+/**
+ * Whether nothing that the tab keeps is still unread: it is until the server has said whose it is, also for a page that has gone on without it
+ * (PAGE_WAITS_MS).
+ */
+export function useTabRead(): boolean {
+  return useSyncExternalStore(
+    (listener) => { tabRead.add(listener); return () => { tabRead.delete(listener); }; },
+    () => joined || nobody || closed || !tabKeepsAnything(),
+    () => true
+  );
 }
 
 /**

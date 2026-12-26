@@ -1392,6 +1392,7 @@ apps/ui/lib/v4/digIndex.ts
 apps/ui/lib/v4/digKept.ts
 apps/ui/lib/v4/digPageChange.ts
 apps/ui/lib/v4/digPathPlan.ts
+apps/ui/lib/v4/digPrivate.ts
 apps/ui/lib/v4/digProgress.ts
 apps/ui/lib/v4/digQuota.ts
 apps/ui/lib/v4/digResult.ts

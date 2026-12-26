@@ -176,8 +176,8 @@ type PanelProps = Readonly<{
    */
   keepPrivate?: Readonly<{
     tickedFor: (target: DigTarget) => boolean; onTick: (target: DigTarget, on: boolean) => void;
-    /** The key of the dig a box is for, and holding it while the box shows it (V4KeepPrivateBox `hold`). */
-    keyOf: (target: DigTarget) => string; hold: (key: string) => () => void;
+    /** Whether the box shows beside a button that digs `target`. */
+    shownFor: (target: DigTarget) => boolean;
   }>;
   /** Every dig from this page stays private: said under each dig button. Absent: today's page. */
   digsStayPrivate?: DigsStayPrivate;
@@ -845,9 +845,9 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
       {starting !== null || waiting || resting ? null : ((note) => (note === null ? null : <p className="sm t2 m4PanelHint" data-dig-note="">{note}</p>))(panel.digNote?.(props.target) ?? null)}
       {/* The author's map of their public debate: the same box as the public page's Dig press, for a person it is offered to. Ticked, the
           dig goes on their private copy, and the block says so. Where the button starts several digs, it keeps every one of them private. */}
-      {panel.keepPrivate !== undefined && starting === null ? (
+      {panel.keepPrivate?.shownFor(props.target) === true && starting === null ? (
         <V4KeepPrivateBox checked={panel.keepPrivate.tickedFor(props.target)} several={several !== null} disabled={waiting || resting} catalog={panel.catalog}
-          onChange={(on) => panel.keepPrivate?.onTick(props.target, on)} hold={{ key: panel.keepPrivate.keyOf(props.target), on: panel.keepPrivate.hold }} />
+          onChange={(on) => panel.keepPrivate?.onTick(props.target, on)} />
       ) : null}
       {briefOpen ? (
         <V4DigBrief

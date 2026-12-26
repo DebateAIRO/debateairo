@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { busyForLoad } from "../../apps/ui/lib/v3/newVersionLoad.js";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import { AnswerSchema, type Answer, type DigSuggestion } from "../../packages/contract/src/index.js";
 import { advance, branch, buttonNamed, CATALOG, click, digPart, expandBranch, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, settle, tray, unmountMap } from "./v4-debate-harness.js";
@@ -95,6 +96,34 @@ describe("the box on the author's own map of their public debate", () => {
     expect(box()?.checked ?? false).toBe(false);
     expect(harness.submit.mock.calls[0]![3]).toStrictEqual({ parent_run_id: runId, places: ["path:n-renew"], mode: "quick", keep_private: true });
     expect(goTo).toHaveBeenCalledWith(`/public/debate/${PUBLIC_REF}/private-copy`);
+  });
+
+  it("ticked, the box holds an automatic load of a new version, which would forget the tick; unticked, it does not", async () => {
+    await mountMap(1600, undefined, null, "background", null, undefined, { privateCopyOn: true });
+    await openPath(PATHS.renew);
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(busyForLoad(true)).toBe(false);
+    await click(box()!);
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(busyForLoad(true)).toBe(true);
+    await click(box()!);
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(busyForLoad(true)).toBe(false);
+  });
+
+  it("undone, the dig's box is still ticked: pressed again, it is private again", async () => {
+    await mountMap(1600, undefined, null, "background", null, undefined, { privateCopyOn: true, goTo: vi.fn() });
+    await openPath(PATHS.renew);
+    await click(box()!);
+    await click(digButton());
+    expect(box()).toBeNull();
+    await click(buttonNamed(CATALOG["v4.dig.undo"]!, panel()));
+    await settle();
+    expect(harness.submit).not.toHaveBeenCalled();
+    expect(box()!.checked).toBe(true);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit.mock.calls[0]![3]).toMatchObject({ places: ["path:n-renew"], keep_private: true });
   });
 
   it("the brief follows the box: unticked, the author's own debate's; ticked, their private copy's, the only one Start takes for a dig on it", async () => {
