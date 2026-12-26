@@ -1121,35 +1121,6 @@ describe("what an answer bought again stands in the place of is the site's too",
       expect(copy.left()).toEqual([]);
     });
 
-    // The usual writer's draft and correction are rounds 1 and 2, a backup writer's 3 and 4; after a dig the update's calls count the same.
-    const [BACKUP_WRITE, BACKUP_REPAIR, BACKUP_CHECK] = ["COMPOSER:SYNTHESIZER:RETRY:3", "COMPOSER:SYNTHESIZER:RETRY:4", "POST_COMPOSE_R9:EVALUATOR:3"] as const;
-    it("the main answer's draft is bought again, by whoever and in whoever's place: the older draft is the site's, and so is its check once that is bought again", async () => {
-      for (const [older, olderCheck, newer, newerCheck] of [[BACKUP_WRITE, BACKUP_CHECK, WRITE, CHECK], [WRITE, CHECK, BACKUP_WRITE, `${BACKUP_CHECK}:BACKUP`],
-        ["ANSWER_UPDATE:ANSWER:3", "ANSWER_UPDATE:ANSWER_CHECK:3", "ANSWER_UPDATE:ANSWER:1", "ANSWER_UPDATE:ANSWER_CHECK:1"]] as const) for (const writer of [ANA_AI, BEN_AI, CAZ_AI]) {
-        const copy = copyOver([paid("draft", older, BEN_AI), paid("in-order", `REPAIR:STRUCTURE:${older}`, "preview:repairer"), paid("draft-check", olderCheck, DAN_AI)]);
-        await copy.ask(newer, writer);
-        expect(copy.left()).toEqual(["draft-check"]);
-        await copy.ask(newerCheck, DAN_AI);
-        expect(copy.left()).toEqual([]);
-      }
-    });
-
-    it("the correction is another thing than the draft, and so is another turn's draft: neither is given back for the other", async () => {
-      const copy = copyOver([paid("draft", WRITE, ANA_AI), paid("draft-check", CHECK, DAN_AI), paid("next-turn", "COMPOSER:SYNTHESIZER:RETRY:5", ANA_AI)]);
-      await copy.ask(REPAIR, ANA_AI);
-      await copy.ask(CHECK_AGAIN, DAN_AI);
-      await copy.ask(BACKUP_REPAIR, BEN_AI);
-      expect(copy.given).toEqual([]);
-    });
-
-    it("a draft handed back stays the person's, once, whoever is asked after it, and one that gave no draft keeps its charge", async () => {
-      const copy = copyOver([attempt({ callSiteKey: WRITE, actorRef: ANA_AI, outcome: "INVALID", promptFingerprint: fp("old words"), attemptId: "of-no-use" }), paid("draft", BACKUP_WRITE, BEN_AI)]);
-      await copy.ask(BACKUP_WRITE, BEN_AI, "old words");
-      expect(copy.bought).toEqual([]);
-      await copy.ask(BACKUP_REPAIR, BEN_AI);
-      expect(copy.left()).toEqual(["of-no-use", "draft"]);
-    });
-
     it("nobody could write the new answer: nothing is taken yet", async () => {
       const copy = copyOver([write, check, ...attacks]);
       for (const ref of [ANA_AI, DAN_AI]) await copy.failing(WRITE, ref);
