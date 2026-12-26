@@ -529,6 +529,15 @@ describe("when an AI cannot be had", () => {
     expect(JSON.stringify(logged)).not.toContain("Butter");
   });
 
+  // Both ask at the same call site, where the writer's own tries may be used up already.
+  it("the writer cannot be asked for the repair: whoever repairs in its place has tries of its own", async () => {
+    const other = { provider: gatewayOf(() => REPAIRED), providerRef: "other", maker: "other company" };
+    expect(await run({ check: "gap", repair: "down", over: { revisionStandIns: { candidates: [other], neverAsked: () => true, correctedBy: () => null } } }))
+      .toMatchObject({ repaired: true });
+    expect(asked.filter(({ request }) => request.callSiteKey === "REPAIR").map(({ request }) => [request.providerRef, request.attemptScope]))
+      .toEqual([["writer", undefined], ["other", "actor"]]);
+  });
+
   it("no checker for the first answer: the second reading asks the planned checker again, never a backup that failed", async () => {
     const first = () => { throw down(); };
     expect(await run({ gaps: [gap], checkerBackup: "down", secondReading: true, replies: { CHECK: first } }))
