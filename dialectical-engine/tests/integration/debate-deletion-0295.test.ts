@@ -276,6 +276,26 @@ describe("the site's own answer to a press, its reads and its doors", () => {
     expect(await world.coordinator().pass(busy, SOURCE)).toBe("DONE");
   }, 120_000);
 
+  it("a second press, and another server's pass that finishes everything, while the first press is at the key: both presses end well, each run once", async () => {
+    const run = await world.debate("Pressed twice, met at the key", ana), dig = await world.dig(run, "Its dig", ana);
+    const audits = async () => Number((await world.database.pool.query("SELECT count(*) AS n FROM identity.audit_event WHERE event_type='debate.private.erased'")).rows[0]!.n);
+    const [before, said] = [await audits(), world.journal.length];
+    const [one, two] = [await asked(ana, run), await asked(ana, run)];
+    let second: string | undefined;
+    world.atKey = async () => {
+      world.atKey = null;
+      second = await application().press(two);
+      expect(await world.coordinator().pass(run, SOURCE)).toBe("DONE");
+    };
+    try { expect(await application().press(one)).toBe("CLEANED"); } finally { world.atKey = null; }
+    expect(second).toBe("PENDING");
+    // The same press sent again when all of it is over: already deleted, and nothing happens a second time.
+    expect(await application().press(one)).toBe("CLEANED");
+    expect(await states([run, dig])).toEqual(["ERASED", "ERASED"]);
+    expect([await audits(), world.journal.slice(said)]).toEqual([before + 2, []]);
+    expect([await world.used(hashToken("step-up-grant", one.grantToken)), await world.used(hashToken("step-up-grant", two.grantToken))]).toEqual([true, false]);
+  }, 120_000);
+
   it("an answer is gone with its debate, for the reads that name only the answer", async () => {
     const [going, staying] = [await world.debate("Going", ana), await world.debate("Staying", ana)];
     const [gone, kept] = [randomUUID(), randomUUID()];

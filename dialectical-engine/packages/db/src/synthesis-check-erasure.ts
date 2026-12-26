@@ -1,7 +1,8 @@
 import type { Pool } from "pg";
-import { isRunContentKeyRecordMissing, type PublicationCipher, type RunContentKeyStore } from "@debateai/crypto";
+import type { PublicationCipher, RunContentKeyStore } from "@debateai/crypto";
 import { finalizeWithPageMemory } from "./erasure-page-memory.js";
 import { withPublicationContentLease } from "./publication-lease.js";
+import { storedRunKeyOwner } from "./run-key-owner.js";
 
 const SYNTHESIS_CHECK_ERASURE_WAITING_OUTCOMES = Object.freeze([
   "PUBLISHED", "LEGACY_PLAINTEXT_RETAINED", "OWNERSHIP_MOVED"
@@ -34,12 +35,6 @@ type CleanupManifest = Readonly<{
   ownerRef: string;
   cleanupPublicationRefs: readonly string[];
 }>;
-
-/** NV-10: the published owner of a run key, or null when its directory holds no published record (nothing usable). */
-async function recordedOwnerRef(runs: RunContentKeyStore, runId: string): Promise<string | null> {
-  try { return await runs.ownerRef(runId); }
-  catch (error) { if (isRunContentKeyRecordMissing(error)) return null; throw error; }
-}
 
 /**
  * 0190's core.take_down_check_deleted_debates, on the API's system pool outside any request (the cross-account marker's, as the
@@ -125,8 +120,8 @@ export class SynthesisCheckErasureCoordinator {
 
   private async completePrepared(erasureId: string, manifest: CleanupManifest): Promise<SynthesisCheckErasureOutcome> {
     // NV-10 (security fixes run 3): a record-less directory the manifest names is this run's half-destroyed key; it is
-    // destroyed below, as the account and private-run erasures do (account-erasure.ts, recordedOwnerRef).
-    const manifestOwner = await this.runs.exists(manifest.runId) ? await recordedOwnerRef(this.runs, manifest.runId) : null;
+    // destroyed below, as the account and private-run erasures do (run-key-owner.ts).
+    const manifestOwner = await storedRunKeyOwner(this.runs, manifest.runId);
     if (manifestOwner !== null && manifestOwner !== manifest.ownerRef) return "INVALID_EVIDENCE";
     if (manifest.cleanupPublicationRefs.length > 0 && this.publications === undefined) {
       return "INVALID_EVIDENCE";
