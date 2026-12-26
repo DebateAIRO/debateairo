@@ -264,14 +264,14 @@ async function askedOtherwise(debate: AdmittedRun, site: string, laterRelease = 
 }
 
 describe("two AIs began a debate, and one of them is away", () => {
-  it("the other one opened two paths; three more are back: enough are left to argue, so the arguing goes on", async () => {
-    const opts = optionsOf("places-two-began");
+  for (const [name, stillGone] of [["three more are", []], ["one more is", [MIMO, QWEN]]] as const) it(`the other one opened two paths; ${name} back: enough are left to argue, so the arguing goes on`, async () => {
+    const opts = optionsOf(`places-two-began-${String(stillGone.length)}`);
     const { debate } = await admittedPathsRun(harness, database.pool, opts);
     await lostAfterSomeCalls(world, debate, { ...opts, probeScripts: { [DEEPSEEK]: GONE, [MIMO]: GONE, [QWEN]: GONE } }, 14);
     const openers = (await callsOf(debate.runId)).filter((call) => call.ok && /^JUDGE(?::root:(?:secondary|2))?$/u.test(placeOf(call.site, call.actor))).map((call) => call.actor);
     expect(openers).toHaveLength(3);
     const [away] = TARGETS.filter((target) => openers.filter((opener) => opener === target.providerRef).length === 1).map((target) => target.model);
-    const picked = await pickedUp(debate, opts, [away!]);
+    const picked = await pickedUp(debate, opts, [away!, ...stillGone]);
     answersKept(picked);
     expect(picked.pointsAfter).toHaveLength(15);
     expect(await pathStates(debate.runId)).toEqual(["READY", "READY", "READY"]);
@@ -401,6 +401,19 @@ describe("the answers after the arguing", () => {
       allKept(picked);
     }, 900_000);
   }
+});
+
+describe("the main answer waits for its check", () => {
+  it("its checker and the two that would check in its place first are away: the one that is there checks it", async () => {
+    const opts = optionsOf("places-main-unchecked");
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await lostAfterSomeCalls(world, debate, opts, "REPORT_ANSWER");
+    const inTurn = cheapestFirst([DEEPSEEK, MIMO, QWEN], (model) => model);
+    const picked = await pickedUp(debate, opts, [GLM, ...inTurn.slice(0, 2)]);
+    allKept(picked);
+    const present = TARGETS.find((target) => target.model === inTurn[2])!.providerRef;
+    expect(answeredAt(picked.after, "POST_COMPOSE_R9:").map((call) => call.actor)).toEqual([present]);
+  }, 900_000);
 });
 
 describe("an answer written while the usual writer or checker was away", () => {
