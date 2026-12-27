@@ -99,9 +99,12 @@ afterEach(async () => {
 });
 
 const flat = (node: Node | null | undefined): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
-const at = (name: string): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>(`[data-debate-under-answer] [data-make-public-${name}]`);
+const at = (name: string): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>(`[data-make-public-${name}]`);
+/** At the top of the page, under the byline; and right after the answer. */
+const top = (selector: string): HTMLElement | null => page().querySelector<HTMLElement>(`[data-debate-head] [data-version-place] ${selector}`);
+const under = (selector: string): HTMLElement | null => page().querySelector<HTMLElement>(`[data-debate-under-answer] ${selector}`);
 const where = (): string => flat(at("where"));
-const mark = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-debate-under-answer] [data-publish-request], [data-debate-under-answer] [data-public-stage]");
+const mark = (): HTMLElement | null => top("[data-public-stage]");
 const dialog = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-make-public-dialog]");
 const words = (key: string): string => CATALOG[`v4.cleaned.${key}`]!;
 const named = (name: string, within: ParentNode = document): HTMLButtonElement =>
@@ -111,7 +114,7 @@ async function press(element: HTMLElement): Promise<void> {
   await settle();
 }
 const facts = (): string => flat(dialog()!.querySelector("ul"));
-const opener = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>("[data-debate-under-answer] [data-cleaned-open]");
+const opener = (): HTMLButtonElement | null => top("[data-cleaned-open]") as HTMLButtonElement | null;
 const PROPOSAL = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const READY = CleanedVersionShownSchema.parse({ state: "OFFERED", proposal_id: PROPOSAL,
   changes: [{ reason: "PRIVATE_PERSON", before: "Ilinca bakes at home.", after: "The tenant bakes at home." }, { reason: "SAME_DETAIL", before: "She is Ilinca.", after: null }],
@@ -152,11 +155,64 @@ describe("a version is being prepared", () => {
     expect([at("open"), at("where")]).toEqual([null, null]);
   });
 
-  it("when none can be made, says so, and the reasons of the refusal stay", async () => {
+  it("when none can be made, says so at the top, and the reasons of the refusal stay beside Make public, under the answer", async () => {
     Object.assign(scene, { kept: REFUSED, cleaned: { state: "NOT_POSSIBLE" } });
     await mountMap(1600);
-    expect(where()).toBe(words("notPossible"));
-    expect(at("why")).not.toBeNull();
+    expect(flat(top("[data-cleaned-none]"))).toBe(words("notPossible"));
+    expect([top("[data-mark-place]"), under("[data-make-public-why]") === null, under("[data-make-public-open]") === null, at("where")]).toEqual([null, false, false, null]);
+  });
+});
+
+describe("where a version stands on the page", () => {
+  const states: readonly (readonly [string, Record<string, unknown>, string, string])[] = [
+    ["being prepared", { kept: REFUSED, cleaned: { state: "PREPARING" } }, "PRIVATE", "preparing"],
+    ["ready to be read", { kept: REFUSED, cleaned: READY }, "PRIVATE", "title"],
+    ["agreed, not pressed yet", { kept: REFUSED, cleaned: { ...READY, state: "ACCEPTED" } }, "PRIVATE", "title"]
+  ];
+  it.each([1600, 375] as const)("at %d px each of its states is at the top, between the byline and the answer, and Delete stays under the answer", async (width) => {
+    for (const [name, now, stage, word] of states) {
+      Object.assign(scene, now);
+      await mountMap(width);
+      const place = top("[data-mark-place]")!;
+      expect([flat(place).includes(words(word)), mark()!.getAttribute("data-public-stage")], name).toEqual([true, stage]);
+      const before = (a: Element, b: Element): boolean => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      expect([before(page().querySelector("[data-debate-byline-row]")!, place), before(place, page().querySelector("[data-debate-under-answer]")!)], name).toEqual([true, true]);
+      expect(page().querySelectorAll("[data-mark-place]"), name).toHaveLength(1);
+      expect([under("[data-mark-place]"), under("[data-make-public-open]")], name).toEqual([null, null]);
+      expect(under("[data-delete-private-open]"), name).not.toBeNull();
+      await unmountMap();
+    }
+  });
+
+  it("while the press for it is on its way, that and Stop waiting are at the top too", async () => {
+    Object.assign(scene, { kept: { state: "CHECKING" }, cleaned: { ...READY, state: "ACCEPTED" } });
+    await mountMap(1600);
+    expect([mark()!.getAttribute("data-public-stage"), top("[data-make-public-stop]") === null, under("[data-mark-place]")]).toEqual(["WAITING_FOR_CHECKS", false, null]);
+  });
+
+  it("with no version the place at the top is empty, and Make public, Delete and a press on its way are under the answer", async () => {
+    await mountMap(1600);
+    const place = page().querySelector("[data-version-place]")!;
+    expect([place.childNodes.length, under("[data-make-public-open]") === null, under("[data-delete-private-open]") === null]).toEqual([0, false, false]);
+    await unmountMap();
+    scene.kept = { state: "CHECKING" };
+    await mountMap(1600);
+    expect([page().querySelector("[data-version-place]")!.childNodes.length, under("[data-make-public-stop]") === null]).toEqual([0, false]);
+  });
+
+  it("closing the version gives focus back to the button at the top; Keep it private takes it under the answer, said by the region that was there", async () => {
+    Object.assign(scene, { kept: REFUSED, cleaned: READY });
+    scene.answer = async () => { scene.cleaned = { state: "NONE" }; return { state: "SAID" }; };
+    await mountMap(1600);
+    const said = at("said");
+    await press(opener()!);
+    await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await settle();
+    expect([dialog(), document.activeElement === opener()]).toEqual([null, true]);
+    await press(opener()!);
+    await press(named(words("keepPrivate"), dialog()!));
+    expect(document.activeElement).toBe(under("[data-mark-place]"));
+    expect([at("said") === said, flat(said)]).toEqual([true, CATALOG["v4.makePublic.stillPrivate"]]);
   });
 });
 

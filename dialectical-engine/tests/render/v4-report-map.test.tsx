@@ -163,8 +163,8 @@ describe("report-d1: \"Write my report\" turns into a short strip in the same sp
     const runId = crypto.randomUUID();
     reports.load = async () => investigation(runId, "OPEN", [], 0);
     await mountMap(1600, runId);
-    // The report is one button near the top, in the public page's words: before any report, "Write a report".
-    expect(topButton()!.textContent).toContain(CATALOG["v4.public.report.write"]);
+    // The report is one button near the top, in the public page's words: before any report, "Write my report".
+    expect(topButton()!.textContent).toContain(CATALOG["v4.rail.writeReport"]);
     // Before the press nothing waits: no card, no rail line, the dig buttons work.
     expect(waitCard()).toBeNull();
     expect(railStep()).toBeNull();
@@ -723,20 +723,20 @@ describe("the owner's answers of 5 Nov 2026, question 2 A: \"See my report\" unt
     expect(hold()!.textContent).toBe("");
     expect(hold()!.getAttribute("aria-hidden")).toBe("true");
     expect(header().querySelector(".m4DebReportLink")).toBeNull();
-    expect(flat(header())).not.toContain(CATALOG["v4.public.report.write"]);
+    expect(flat(header())).not.toContain(CATALOG["v4.rail.writeReport"]);
     await act(async () => answer(investigation(runId, "CLOSED", [finished(1)], 1)));
     await settle(50);
     expect(hold()).toBeNull();
     expect(flat(header().querySelector("a.m4DebReportLink"))).toBe(CATALOG["v4.reportButton.read"]);
   });
 
-  it("when that first check fails, a \"Write a report\" link to the report page stays", async () => {
+  it("when that first check fails, a \"Write my report\" link to the report page stays", async () => {
     const runId = crypto.randomUUID();
     reports.load = async () => null;
     await mountMap(1600, runId);
     expect(hold()).toBeNull();
     const link = header().querySelector<HTMLAnchorElement>("a.m4DebReportLink")!;
-    expect(flat(link)).toBe(CATALOG["v4.public.report.write"]);
+    expect(flat(link)).toBe(CATALOG["v4.rail.writeReport"]);
     expect(link.getAttribute("href")).toBe(`/debates/${runId}/report`);
   });
 
@@ -774,7 +774,7 @@ describe("the owner's answers of 5 Nov 2026, question 2 A: \"See my report\" unt
     const read = older.querySelector<HTMLAnchorElement>("a[data-report-read]")!;
     expect(flat(read)).toBe(CATALOG["v4.reportButton.readOlder"]);
     expect(read.getAttribute("href")).toBe(`/debates/${runId}/report`);
-    // "Write a newer one" opens the same short strip "Write a report" does.
+    // "Write a newer one" opens the same short strip "Write my report" does.
     await click(topButton()!);
     expect(strip()).not.toBeNull();
   });
