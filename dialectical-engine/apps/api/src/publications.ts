@@ -54,6 +54,7 @@ import { reasonOfRecord } from "./refusal-reasons.js";
 import { NO_MAP_VIEWS, answerNodeIds, type MapViewReader } from "./map-views.js";
 import { TypedDomainError } from "@debateai/kernel";
 import type { AuthenticatedSession } from "./sessions.js";
+import { withCompanyMarks } from "./company-marks.js";
 import { MadeByNewerReleaseError, madeByNewerRelease } from "./made-by-newer-release.js";
 import {
   mergedPublicPage, publicDebateOfStoredCopy, storedPublicCopyOf, type AddedPageUpdate, type PublicPageForDig, type PublicPageRead, type PublicReviewOverlay
@@ -1895,7 +1896,11 @@ export class PostgresPublicationApplication implements PublicationApplication {
       : this.#readPublicPageOrNull(publicationRef, view ?? null, { forDig: true });
   }
 
-  /** The one read of the page. It rejects with PublicDebateUnavailableError where the page only cannot be read for the moment. */
+  /**
+   * The one read of the page. It rejects with PublicDebateUnavailableError where the page only cannot be read for the moment. Every public
+   * read ends here, so here the AI companies' and models' names of the stored copy give way to marks (./company-marks.ts), after
+   * everything that goes by the names themselves (`mayBeOneCompanys`).
+   */
   async #readPublicPage(publicationRef: string, view: PublicPageView | null,
     { withOneCompany = true, listRow = false, forDig = false }: PublicPageAsked): Promise<PublicPageForDig | null> {
     return this.repository.withContentLease(publicationRef,async (client) => {
@@ -1949,11 +1954,11 @@ export class PostgresPublicationApplication implements PublicationApplication {
             if (listRow) return false;
             throw new PublicDebateUnavailableError({ cause: error });
           });
-        if (!oneCompany) return { endGameBase, debate: page.debate };
+        if (!oneCompany) return { endGameBase, debate: withCompanyMarks(page.debate) };
         // A row of the public list says nothing of who checked. The page does, so it waits for this read as for the one above.
         const checked = listRow ? null : await this.#runOtherCompanyChecked(snapshot.runId)
           .catch((error: unknown) => { throw new PublicDebateUnavailableError({ cause: error }); });
-        return { endGameBase, debate: PublicDebateSchema.parse({ ...page.debate, one_company: true, ...(checked === null ? {} : { other_company_checked: checked }) }) };
+        return { endGameBase, debate: withCompanyMarks(PublicDebateSchema.parse({ ...page.debate, one_company: true, ...(checked === null ? {} : { other_company_checked: checked }) })) };
       }
       const readKey = await this.#runReleaseKey(snapshot.runId);
       const releaseKey = readKey ?? null;
@@ -2098,9 +2103,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
         author_pseudonym: debate.author_pseudonym,
         question: debate.question,
         published_at: debate.published_at,
-        models: Object.freeze([...new Set((debate.answer.nodes ?? []).flatMap((node) =>
-          node.maker_lineage === null ? [] : [node.maker_lineage.model_id]
-        ))]),
+        // No model is named on the public list. The member stays, empty, for a reader that expects it.
+        models: Object.freeze([]),
         verdict: debate.answer.verdict,
         confidence_band: debate.answer.confidence_band,
         // Upvotes (0194): the count read with the page, in the same cross-account frame. `?.` on purpose: a page from a repository that carries no counts reads as 0.

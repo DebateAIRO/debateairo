@@ -12,6 +12,7 @@ import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-r
 import { PREVIEW_TURNED_AWAY, type PreviewTurnedAway } from "./preview-gate-state.js";
 import { createPreviewRemainingRpcPort, previewGateOffersFinalWriterTier, type PreviewGateRemaining, type PreviewRemainingPort } from "./preview-remaining.js";
 import { keepUntakenMarked } from "./kept-answer-mark.js";
+import { keptModelsPass } from "./kept-model-pass.js";
 import { NO_BUSY_COORDINATION, type PreviewBusyCoordinator } from "./preview-busy.js";
 import {
   PREVIEW_ANTHROPIC_COUNT_TOKENS_URL, PREVIEW_ANTHROPIC_MESSAGES_URL, PREVIEW_CALL_TIER_LIMITS,
@@ -23,6 +24,7 @@ import {
   type PreviewPromptCacheForm, type PreviewProviderName
 } from "./preview-models.js";
 import { PROMPT_CACHE_KEY_HEX_CHARS, promptCacheMembersRemoved } from "./prompt-cache.js";
+import { companyOnRegister, previewRowMayBeAsked, textMayGoTo } from "./register-companies.js";
 import { previewFinalWriterAsk, previewFinalWriterRoleOf, type PreviewFinalWriterPlan } from "./preview-final-writer.js";
 import {
   parsePreviewThinkingLevels, previewThinkingLevelBelow, previewThinkingLevelFor, previewThinkingLevelOnRequest,
@@ -717,13 +719,18 @@ export class PreviewModelCooling extends PreviewVendorRefusedUnbilled {
  * app this is that one model sitting out the rest of the run, like a busy model: a REFUSED row, then the sit-out book
  * (apps/runner/src/run-sit-out.ts) drops it, but at once (R5, final review): the call policy sends no 60-second resend,
  * as the GO will not serve it again within the minute. Never a money stop. (The claim-time probe's own one resend,
- * provider-probe.ts, still reads every unbilled refusal alike.)
+ * provider-probe.ts, still reads the gate's unbilled refusals alike.)
+ *
+ * COMPANY_NOT_ON_REGISTER is the app's own refusal, made before the gate is asked anything: the public Provider Register must list a
+ * model's company, confirmed, before it is asked (register-companies.ts). The debate goes on without that model in the same way, and
+ * no gate counts anything.
  */
 export class PreviewModelNotServed extends PreviewVendorRefusedUnbilled {
-  /** The gate's own word for it, so a journal or the practice can tell it from the vendor's busy refusal. */
-  readonly gateCode: PreviewNotServedRefusal;
-  constructor(gateCode: PreviewNotServedRefusal) {
-    super("Private preview gate does not serve this model or this price");
+  /** The gate's own word for it, or the app's, so a journal or the practice can tell it from the vendor's busy refusal. */
+  readonly gateCode: PreviewNotServedRefusal | "COMPANY_NOT_ON_REGISTER";
+  constructor(gateCode: PreviewNotServedRefusal | "COMPANY_NOT_ON_REGISTER") {
+    super(gateCode === "COMPANY_NOT_ON_REGISTER" ? "The Provider Register does not list this model's company"
+      : "Private preview gate does not serve this model or this price");
     this.gateCode = gateCode;
   }
 }
@@ -1295,6 +1302,10 @@ function carriesKeyHeader(headers: RequestInit["headers"]): boolean {
  * Perplexity plan 2026-10-30, task W2-1: the exact search URL (PERPLEXITY_SEARCH_URL) goes to the web search gate's
  * port only, with a body that gate accepts (perplexitySearchBodyAccepted: exactly its reviewed members and bounds, at
  * most 16 KiB), never a key header, and a hold of exactly one search ($0.001, the gate's request_usd).
+ *
+ * The Provider Register must list a company, confirmed, before it is asked: a call to any other (`previewRowMayBeAsked`) ends here,
+ * whatever settings version its debate runs on. Its gate is not asked, so nothing is reserved, counted or sent. The one way past
+ * it is a set of made-up gates the whole-debate tests marked (kept-model-pass.ts), which no program can reach.
  */
 export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudgetPorts,
   cacheMembers: PreviewCacheMemberFallback = PREVIEW_CACHE_MEMBER_FALLBACK): typeof fetch {
@@ -1315,6 +1326,7 @@ export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudg
     let decoded: unknown; try { decoded = JSON.parse(init!.body as string); } catch { return refused(); }
     if (!isPlainObject(decoded)) return refused();
     const reviewed: PreviewModelRow = previewModelRow(decoded.model) ?? refused();
+    if (!previewRowMayBeAsked(reviewed) && !keptModelsPass(ports)) throw new PreviewModelNotServed("COMPANY_NOT_ON_REGISTER");
     const port = byProvider[provider];
     /**
      * One send of one body: checked as the gate checks it, then reserved and sent. LG-B deviation 2: a body over a standard
@@ -1367,6 +1379,19 @@ export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudg
   };
 }
 /**
+ * The fetch of a hosted site without the budget gates, whose guard would refuse these calls: nothing is sent to a company that is not
+ * on the Register, nor a model its company passes on. The refusal is the guard's own, so the AI is left out just the same. A listed
+ * company's answer that points elsewhere ends the call: followed, it would carry the text to an address nobody looked at.
+ */
+export function createRegisterOnlyFetch(next: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    let model: unknown;
+    try { model = (JSON.parse(String(init?.body)) as { model?: unknown }).model; } catch { /* No model named: decided by the address alone. */ }
+    if (!textMayGoTo(input instanceof Request ? input.url : String(input), model)) throw new PreviewModelNotServed("COMPANY_NOT_ON_REGISTER");
+    return next(input, { ...init, redirect: "error" });
+  };
+}
+/**
  * What the guarded fetch remembers of the gates that refused a prompt-cache member, and how it tells the operator: the
  * gates found so (each told once), and the one line. The default is this process's own, so every guarded fetch of the
  * process shares it; a test hands in its own.
@@ -1406,6 +1431,7 @@ async function previewGuardedSearch(ports: PreviewBudgetPorts, init: RequestInit
   const body = init!.body as string;
   let decoded: unknown; try { decoded = JSON.parse(body); } catch { return refused(); }
   if (!perplexitySearchBodyAccepted(decoded)) refused();
+  if (!companyOnRegister("perplexity")) throw new PreviewModelNotServed("COMPANY_NOT_ON_REGISTER");
   const port = ports.perplexity;
   // No search gate configured: nothing is reserved or sent.
   if (port === undefined) throw new TypedDomainError("PROVIDER_CALL_FAILED", "Private preview gate for this provider is not configured");

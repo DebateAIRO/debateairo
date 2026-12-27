@@ -10,7 +10,7 @@ import { usePageSession, type PageSession, type PageSessionHost } from "@/lib/v4
 
 /*
  * public-f13 (owner screen review, 3 Nov): one sign-in check for the whole public page. The page reads the session once,
- * here, and every part that offers something (Dig here, Write a report, Report a problem) reads that one answer, so
+ * here, and every part that offers something (Dig here, Write my report, Report a problem) reads that one answer, so
  * nothing pops in at a different moment. A part mounted without this provider (a test, the publication review) reads it
  * itself. Nothing is kept in the browser. A page that stays open follows the session (`follow`, lib/v4/usePageSession.ts).
  */

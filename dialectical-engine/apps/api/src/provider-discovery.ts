@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import {
   assertDeploymentProviderTargets,
   assertPricedProviderTargets,
+  assertReviewedProviderCompanies,
   observeProviderTarget,
   parseProviderDiscoveryTargets,
   PREVIEW_LATER_PROVIDER_REFS,
@@ -36,7 +37,8 @@ export {
  * here. Parsed over the register's configured providers; then V-9(c)'s mode decision, the runner's own, over the same
  * target set and taken on the DECLARED targets, before any credential file is resolved; then V-28: a hosted DEBATE
  * target must carry its price, or its calls cannot be billed against the per-run and daily envelopes (separate from the
- * rule above because the support chat's target shares that one and keeps its own accounting). Pure.
+ * rule above because the support chat's target shares that one and keeps its own accounting); then its company must be one somebody
+ * reviewed (`assertReviewedProviderCompanies`). Pure.
  */
 export function parseDeclaredProviderTargets(input: Readonly<{
   targetsJson: string;
@@ -47,6 +49,7 @@ export function parseDeclaredProviderTargets(input: Readonly<{
   const declared = parseProviderDiscoveryTargets(input.targetsJson, input.configuredProviders);
   assertDeploymentProviderTargets(declared, { mode: input.mode, nodeEnv: input.nodeEnv });
   assertPricedProviderTargets(declared, input.mode);
+  assertReviewedProviderCompanies(declared, input.mode);
   return declared;
 }
 

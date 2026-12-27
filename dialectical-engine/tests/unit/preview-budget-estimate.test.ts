@@ -752,6 +752,17 @@ describe("one ask at a time is estimated and started on the preview (review find
     expect(previewRoomRefusal(check.needs, new Map(), new Map())).toMatchObject({ kind: "unavailable" });
   });
 
+  it("a late story's try needs no room at a gate for an AI that may not be asked, whichever seat it held", async () => {
+    const counters = { probes: 0, remaining: 0 };
+    const gate = gateWith(counters, async () => remainingWith());
+    const withNanoGpt = [...PANEL, { provider_ref: "preview:gpt-6-luna-nanogpt", model_id: "openai/gpt-6-luna" }];
+    const gatesOf = async (panel: typeof withNanoGpt) => (await previewLateStoryCheck(gate, { basis: basis(3), panel, registerVersion: 5 })).needs.map((need) => need.gate);
+    expect(await gatesOf(withNanoGpt)).toEqual(["deepinfra"]);
+    // The same story told by NanoGPT's model, by its settings version: its gate is not asked for room either.
+    const told = { ...gate, termsForVersion: async () => ({ ...ROLES, ...GATE_TERMS, roleModels: { ...ROLES.roleModels, storyteller: "openai/gpt-6-luna" } }) };
+    expect((await previewLateStoryCheck(told as never, { basis: basis(2), panel: PANEL, registerVersion: 5 })).needs.map((need) => need.gate)).toEqual(["deepinfra"]);
+  });
+
   it("late holds (0242): held like their story, never counted towards the unfinished debates' bound; their number never refuses a Start", async () => {
     const counters = { probes: 0, remaining: 0 };
     const lateHolds = (count: number) => Array.from({ length: count }, () => previewUnfinishedRunFrom({ envelope_basis: basis(2), discovered_panel: PANEL,

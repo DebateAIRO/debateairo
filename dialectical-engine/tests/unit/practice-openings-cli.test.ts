@@ -18,6 +18,9 @@ import { OPENINGS_DRY_MODELS, openingsDryPorts } from "../../tools/preview-pract
 import { practiceSocketsFromEnvironment } from "../../tools/preview-practice/practice-settings.js";
 import { parsePracticeArgs, practiceFinishedUnit, repositoryRoot, runPractice } from "../../tools/preview-practice/practice.js";
 
+// Qwen stands here for any other company's AI, though the Provider Register's list keeps it from text (tests/unit/register-at-the-call.test.ts).
+vi.mock("../../packages/providers/src/register-companies.js", async (original) => ({ ...await original<object>(), previewRowMayBeAsked: () => true }));
+
 vi.mock("@debateai/providers", async (importOriginal) => {
   const real = await importOriginal<typeof import("@debateai/providers")>();
   return { ...real, createPreviewBudgetRpcPort: vi.fn(real.createPreviewBudgetRpcPort) };

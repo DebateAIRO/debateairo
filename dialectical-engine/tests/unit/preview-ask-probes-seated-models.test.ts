@@ -235,13 +235,14 @@ describe("the preview round over a set of models", () => {
     expect(refsOf(probes.written)).toEqual(["preview:fixture-a", "preview:fixture-b"]);
   });
 
-  it("with no set it probes every declared target, as before", async () => {
+  it("with no set it probes every declared target it may ask", async () => {
     const gate = gates();
     const probes = probeStore();
     const panel = await resolverOver({ gate, probes })();
-    expect(panel.map((member) => member.provider_ref)).toEqual([...PREVIEW_REVIEWED_PROVIDER_REFS]);
-    expect([...new Set(gate.sent)].sort()).toEqual([GLM, "deepseek-ai/DeepSeek-V4.1-Flash", DEEPSEEK, MIMO, QWEN, HAIKU, LUNA_NANOGPT, "gpt-6-luna"].sort());
-    expect(gate.sent).toHaveLength(8);
+    expect(panel.map((member) => member.provider_ref)).toEqual(PREVIEW_REVIEWED_PROVIDER_REFS.filter((ref) => ref !== LUNA_NANOGPT_REF && ref !== QWEN_REF));
+    // But the two whose company the Provider Register does not list: their checks are refused before any gate.
+    expect([...new Set(gate.sent)].sort()).toEqual([GLM, "deepseek-ai/DeepSeek-V4.1-Flash", DEEPSEEK, MIMO, HAIKU, "gpt-6-luna"].sort());
+    expect(gate.sent).toHaveLength(6);
   });
 
   it("a Free and a Premium ask at the same moment send each model they share one request", async () => {

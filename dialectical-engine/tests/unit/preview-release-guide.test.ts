@@ -1261,11 +1261,12 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     // None of these blocks is a step of its own (the settings steps stay SV0-SV6, the upload's stay as STEPS).
     for (const block of t1Blocks) expect(stepOf(block)).toBeNull();
     // The providers page: automatic, one release later to drop a company; the page itself is never edited for a new
-    // company (owner 2026-10-23 reworded its promise, superseding R21).
+    // company, and neither are the Privacy Policy and the Terms, which name no AI provider.
     const providers = sectionOf(guide, '### The providers page').replace(/\s+/g, ' ');
     for (const text of ['A line-up or model change never needs a website upload.', 'Adding a company is an upload',
       'The page itself needs no edit for this: it lists the company by itself, from the new release\'s declared targets, once that release is current',
-      'its intro keeps saying "This list is kept up to date automatically. It always shows the companies we currently send data to." (owner, 2026-10-23)',
+      'A company is on the page before it receives any text. The Privacy Policy and the Terms name no AI provider, so adding one changes neither: the Register gets its entry and a line in its list of changes.',
+      'The code sends text only to a company that is in the reviewed catalogue with every fact confirmed.', 'The upload that takes them out adds the company\'s line to "Changes to this list".',
       'A company leaves the targets one release later.', 'never in that same upload', 'now only sets the new-debate page\'s fallback list']) expect(providers, text).toContain(text);
     // Owner 2026-10-23 (OA2): Privacy Policy 3.5 §14 and §5 stay, so an upload that adds a new AI company tells people
     // first and notes the change in the Register, before its switch; every other upload skips the step.
@@ -1276,7 +1277,7 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
       'There is no tool for this in the release kit: the owner sends the notice.',
       '**Privacy Policy §5: note the change in the Register.** The Register is the `/providers` page; its facts are the reviewed catalogue in `apps/ui/lib/legal/pages.ts`',
       'with its facts checked by a person and its `checkedOn` date (the page shows it as "Last checked")', '`docs/missions/provider-register/FILL-IN.md` lists the fields.',
-      'The Register has no version number or change list of its own today, so that dated row is the note',
+      'The same upload adds the company\'s line to "Changes to this list" at the bottom of the page (`apps/ui/lib/legal/registerChanges.ts`), with the day the release goes live. The company receives no text before both are there.',
       'No legal text changes for this step, and no Privacy Policy version.',
       'An upload that adds no new company skips this step: so does every activation (a line-up or model change) and a new model of a company the page already names.'])
       expect(providers, text).toContain(text);
@@ -1286,9 +1287,9 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     expect(providers.indexOf('A new AI company: tell people first')).toBeLessThan(providers.indexOf('A company leaves the targets one release later.'));
     // The owner's yes before the switch names it, on both paths (SB6; the drained path's yes before DR2).
     const sb6 = sectionOf(guide, guide.split('\n').find(line => line.startsWith('### SB6. '))!).replace(/\s+/g, ' ');
-    expect(sb6).toContain('- only when this upload adds a new AI company: that the Privacy Policy §14 notice went out (by email and in the product, on which date) and its time to object has passed, and that the company\'s dated Register row (§5) is in this release ("The providers page");');
+    expect(sb6).toContain('- only when this upload adds a new AI company: that the Privacy Policy §14 notice went out (by email and in the product, on which date) and its time to object has passed, and that the company\'s dated Register row (§5) and its line in "Changes to this list" are in this release ("The providers page");');
     expect(sb6.indexOf('a new AI company')).toBeLessThan(sb6.indexOf('- the Caddy payment-marks rule (PM2), when this upload adds it.'));
-    expect(sectionOf(guide, DRAINED).replace(/\s+/g, ' ')).toContain('When this upload adds a new AI company, the yes before DR2 also names the Privacy Policy §14 notice and the dated Register row (§5), as in SB6.');
+    expect(sectionOf(guide, DRAINED).replace(/\s+/g, ' ')).toContain('When this upload adds a new AI company, the yes before DR2 also names the Privacy Policy §14 notice, the dated Register row (§5) and its line in "Changes to this list", as in SB6.');
     // A company the page lists while no line-up seats its models receives nothing yet: no
     // notice at that upload while only the team's accounts exist, and the notice before the activation that seats it.
     for (const text of ['**A company listed before it receives anything.** A company is added when it starts receiving data.',
@@ -5192,6 +5193,23 @@ describe('the upload that seats a model\'s newer build (DeepSeek\'s -1017): its 
       expect(step(dir, named('DS1017_GO'), [stubpy]).at(-1)).toMatch(/^DS1017_GO_NOT_DONE: the DeepInfra gate does not run this release's gate code yet/);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }, 30_000);
+
+  it('a company receives nothing before the Register lists it, confirmed, and the older page\'s address is tried once', () => {
+    const flat = (path: string) => read(path).replace(/\s+/g, ' ');
+    const site = flat('deploy/preview-auth-dev/v1/MAIN-SITE.md');
+    expect(site).toContain('Open `/debate/<id>` with the id of an older debate of yours, signed in. The address must change to `/debates/<id>` and the debate must open.');
+    expect(site).toContain('with the new release, whose Provider Register must list OpenAI, confirmed; before it, only your probe and the practice do.');
+    expect(flat('deploy/preview-gate/v3/README-openai.md')).toContain('with the new release, whose Provider Register must list OpenAI, confirmed; before the switch only the probe and the practice do.');
+    const nano = flat('deploy/preview-gate/v3/README-nanogpt.md');
+    for (const text of ['For this reason the Provider Register does not list NanoGPT, and the site sends it nothing.',
+      '**and** the Provider Register on the live site lists NanoGPT, confirmed (it does not today, so none of these steps is to be done)',
+      '(NanoGPT\'s entry in the Register, and the notice and its time to object where the Privacy Policy in force asks for them) is done before step 3']) expect(nano, text).toContain(text);
+    const release = guide.replace(/\s+/g, ' ');
+    for (const text of ['and so is NanoGPT\'s own entry in the Provider Register, confirmed. It has none today, so the code sends it nothing and the key does not go in.',
+      'Part 2, the key at NanoGPT, is the owner\'s.', 'with the new release, whose Provider Register must list OpenAI, confirmed.',
+      'so the code refuses every new settings version that seats Qwen, in a list of AIs or in an answer seat, and sends it nothing.',
+      'and a debate admitted on an older version goes on with its other AIs.', 'and that debate would lose its Qwen seat in the middle.']) expect(release, text).toContain(text);
+  });
 
   it('the NanoGPT guide, the owner\'s runbook and the switch\'s watcher say what holds now', () => {
     const nano = read('deploy/preview-gate/v3/README-nanogpt.md').replace(/\s+/g, ' ');

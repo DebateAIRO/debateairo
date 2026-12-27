@@ -35,6 +35,7 @@ vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harness.js")).digBriefMock(await original()));
 
+import { withCompanyMarks } from "../../apps/api/src/company-marks.js";
 import { PublicDebatesBuffer } from "../../apps/ui/components/DebatesBuffer.js";
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
 import { CheckedSection, ReportVersion, V4ReportClient } from "../../apps/ui/components/v4/V4ReportClient.js";
@@ -591,6 +592,42 @@ describe("the public page and its list row", () => {
     expect(lead(publicOf("ONE_MODEL", ["AGREED"]))).toBe(CATALOG["v4.report.checkedOneCompany"]);
     expect(lead(publicOf("ONE_MODEL", MIXED))).toBe(CATALOG["v4.report.checkedMixed"]);
     expect(lead(publicReadsDebate())).toBe(CATALOG["v4.report.checkedSecondAi"]);
+  });
+
+  it("the marks alone (withCompanyMarks): the page and its report draw from them what they draw from the companies' names; that every read gives the marks is tests/unit/s8-publication.test.ts's", () => {
+    const named = (debate: PublicDebate): PublicDebate => {
+      const names = new Map<string, string>();
+      const real = ["Anthropic", "Z.AI", "DeepSeek", "OpenAI"];
+      const of = <T extends { maker: string; model_id: string }>(lineage: T): T => {
+        if (!names.has(lineage.maker)) names.set(lineage.maker, real[names.size]!);
+        return { ...lineage, maker: names.get(lineage.maker)!, model_id: `${names.get(lineage.maker)!}-model` };
+      };
+      return PublicDebateSchema.parse({ ...debate, answer: { ...debate.answer, nodes: debate.answer.nodes!.map((node) => ({ ...node,
+        maker_lineage: node.maker_lineage === null ? null : of(node.maker_lineage),
+        review: node.review === null ? null : { ...node.review, reviewer_lineage: of(node.review.reviewer_lineage) } })) } });
+    };
+    const drawn = (debate: PublicDebate): string => {
+      const { map, views, subs, subById } = publicMapOf(debate);
+      return [
+        <PublicDebateOverview debate={debate} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined} />,
+        ...map.paths.map((path) => <V4PublicPanel debate={debate} map={map} views={views} subs={subs} subById={subById} selected={`path:${path.id}`}
+          onSelect={() => undefined} words catalog={CATALOG} publicCatalog={PUBLIC} storyLocale="en" locale="en" actions={null} headingRef={{ current: null }} />),
+        <V4PublicReportPage debate={debate} version={null} pdfOffered={false} catalog={CATALOG} publicCatalog={PUBLIC} storyLocale="en" locale="en" />
+      ].map((part) => renderToStaticMarkup(part)).join("\n");
+    };
+    const { one_company: _one, ...several } = publicOf("ONE_MODEL", MIXED);
+    const debates = [publicOf("ONE_MODEL", ["AGREED"]), publicOf("ONE_MODEL", MIXED), publicOf("TWO_MODELS", MIXED), PublicDebateSchema.parse(several), publicReadsDebate()];
+    for (const [at, debate] of debates.entries()) {
+      const before = named(debate);
+      const marked = withCompanyMarks(before);
+      expect(JSON.stringify(before), String(at)).toContain("Anthropic");
+      expect(JSON.stringify(marked), String(at)).not.toMatch(/Anthropic|Z\.AI|DeepSeek|OpenAI/u);
+      expect(drawn(marked), String(at)).toBe(drawn(before));
+    }
+    // The grey mark is among the words a reader sees on the drawn page, so the comparison is of something.
+    const read = document.createElement("div");
+    read.innerHTML = drawn(withCompanyMarks(named(debates[1]!)));
+    expect(flat(read)).toContain(MARK);
   });
 
   it("the list row: grey points are said in its words and never as sure, even when no other word is there", () => {

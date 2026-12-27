@@ -167,7 +167,7 @@ describe("CSS-1 / CSS-5 / CSS-8", () => {
   });
 });
 
-describe("the strip \"Write a report\" opens under the head's report button", () => {
+describe("the strip \"Write my report\" opens under the head's report button", () => {
   /** The body of the first `@media (<query>)` block that holds `selector`. */
   function mediaBlock(css: string, query: string, selector: string): string {
     let from = 0;

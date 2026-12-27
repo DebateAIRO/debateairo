@@ -5,7 +5,7 @@ import {
   START_CALL_SITES, START_STEP_TIMING, mapErrorCodeOf, mapProviderPieces, type MapCallOutcome, type MapCallRequest, type MapCaller
 } from "@debateai/map";
 import {
-  OpenAICompatibleProviderGateway, previewTargetGatewayControls, promptContractFingerprintText, providerCallEndedVendorRefusedUnbilled,
+  OpenAICompatibleProviderGateway, modelKeptFromText, previewTargetGatewayControls, promptContractFingerprintText, providerCallEndedVendorRefusedUnbilled,
   providerTargetGatewayControls, withPreviewProviderCallPolicy, type CallBound, type PersonGateFetch, type PersonGateGoes, type PreviewBusyCoordinator,
   type PreviewProviderTestConfig, type PromptContract, type ProviderCostEnvelopeSeam, type ProviderDiscoveryTarget
 } from "@debateai/providers";
@@ -96,7 +96,9 @@ const contractHashOf = (contract: PromptContract): string =>
 
 export function createStartTransport(deps: Readonly<{ fetch: typeof fetch & Partial<Pick<PersonGateFetch, "goes">>; targets: readonly ProviderDiscoveryTarget[]; now?: () => number }>): StartTransport {
   const now = deps.now ?? Date.now;
-  const targetOf = (model: string): ProviderDiscoveryTarget | null => deps.targets.find((target) => target.model === model) ?? null;
+  // An AI that may not be asked has no target here, so another company's AI takes its seat and no list is lost to its refusal.
+  const targetOf = (model: string): ProviderDiscoveryTarget | null =>
+    modelKeptFromText(model) ? null : deps.targets.find((target) => target.model === model) ?? null;
   const fetchFor = (goes: PersonGateGoes | undefined): typeof fetch => goes === undefined ? deps.fetch
     : deps.fetch.goes?.(goes) ?? ((...asked) => { goes.left(); return deps.fetch(...asked); });
   const gatewayFor = (config: PreviewProviderTestConfig, target: ProviderDiscoveryTarget, once: boolean, goes?: PersonGateGoes) => withPreviewProviderCallPolicy(

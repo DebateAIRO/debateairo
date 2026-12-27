@@ -57,7 +57,8 @@ function arrange(models: readonly string[] = [GLM, DEEPSEEK]) {
   };
   const room: PreviewBudgetGateSettings = Object.freeze({ ...terms, askProbeModelIds: [], readUnfinishedRuns: async () => [], termsForVersion: async () => terms,
     remaining: { [OPEN_GATE]: remaining, [OTHER_GATE]: remaining } });
-  const ais = createWaitingAis({ addresses, gates: { [OPEN_GATE]: { state: stateOf(OPEN_GATE) }, [OTHER_GATE]: { state: stateOf(OTHER_GATE) } },
+  const names = new Set([OPEN_GATE, OTHER_GATE, ...models.map((model) => previewModelRow(model)!.provider)]);
+  const ais = createWaitingAis({ addresses, gates: Object.fromEntries([...names].map((gate) => [gate, { state: stateOf(gate) }])),
     readLatest: async (refs) => [...site.checks.values()].filter((row) => refs.includes(row.providerRef)),
     readAbsentSince: async (ref) => site.awaySince.get(ref) ?? null, clock: () => site.now });
   const panel = ais.lineUp(models);
@@ -72,6 +73,30 @@ function arrange(models: readonly string[] = [GLM, DEEPSEEK]) {
   const look = (which: WaitingAisRun = run()) => ais.pass(room).standing(which);
   return { site, ais, room, panel, run, check, later, look };
 }
+
+describe("a waiting debate that names an AI whose company the Provider Register does not list", () => {
+  const QWEN = "Qwen/Qwen3.8-Flash", NANOGPT = "openai/gpt-6-luna";
+  it("goes on with its others, however well that AI answered last; with too few others this release cannot run it", async () => {
+    const { ais, look, run, check } = arrange([GLM, DEEPSEEK, HAIKU, QWEN, NANOGPT]);
+    for (const model of [GLM, DEEPSEEK, HAIKU, QWEN, NANOGPT]) check(model, "HEALTHY");
+    const panelOf = (...models: readonly string[]): readonly DiscoveredPanelMember[] => models.map((model) => ({ provider_ref: `at:${model}`,
+      maker: previewModelRow(model)!.maker, model_id: model, probe_evidence_ref: "probe", probed_at: "2026-12-01T09:00:00.000Z" }));
+    expect(ais.lineUp([GLM, QWEN, NANOGPT, DEEPSEEK]).map((member) => member.model_id)).toEqual([GLM, DEEPSEEK]);
+    expect(await look(run({ panel: panelOf(GLM, QWEN, DEEPSEEK) }))).toBe("READY");
+    expect(await look(run({ panel: panelOf(GLM, QWEN) }))).toBe("GONE");
+    expect(await look(run({ panel: panelOf(QWEN, NANOGPT) }))).toBe("GONE");
+    const pass = ais.pass(undefined);
+    expect([await pass.reachable(panelOf(GLM, QWEN)), await pass.reachable(panelOf(GLM, NANOGPT)), await pass.reachable(panelOf(GLM, HAIKU))]).toEqual([false, false, true]);
+  });
+
+  it("the gate that serves only such an AI has no say in whether others may wait, whatever it answers", async () => {
+    const { ais, site } = arrange([GLM, DEEPSEEK, HAIKU, NANOGPT]);
+    site.gates.set("nanogpt", { clears: false, state: "halted" } as never);
+    expect([await ais.offered(), await ais.pass(undefined).inUse()]).toEqual([true, true]);
+    site.gates.set(OTHER_GATE, { clears: false });
+    expect([await ais.offered(), await ais.pass(undefined).inUse()]).toEqual([false, false]);
+  });
+});
 
 let sent: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {

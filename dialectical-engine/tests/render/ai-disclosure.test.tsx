@@ -16,6 +16,7 @@ import { availablePaymentMarks } from "../../apps/ui/lib/billing/paymentMarks.js
 import chromeEnglish from "../../apps/ui/messages/en/chrome.json" with { type: "json" };
 import homeEnglish from "../../apps/ui/messages/en/home.json" with { type: "json" };
 import settingsEnglish from "../../apps/ui/messages/en/settings.json" with { type: "json" };
+import settingsRomanian from "../../apps/ui/messages/ro/settings.json" with { type: "json" };
 import supportEnglish from "../../apps/ui/messages/en/support.json" with { type: "json" };
 import { resetSupportOfferedForTests, SUPPORT_OFFERED_STORAGE_KEY } from "../../apps/ui/components/support/availability.js";
 import type { ReactElement } from "react";
@@ -39,6 +40,14 @@ describe("AI disclosure at the point of use", () => {
   afterEach(() => {
     sessionStorage.clear();
     resetSupportOfferedForTests();
+  });
+
+  it("the explanation speaks of the data export's files, not of a debate's own download or of a model named beside an argument", () => {
+    const said = (words: Record<string, string>) => ["visibleLabelsBody", "downloadsLead", "downloadsTail"].map((key) => words[`settings.transparency.${key}`]).join(" ");
+    expect(said(settingsEnglish)).toContain("The JSON files that hold AI-generated content in your data export include an object describing");
+    expect(said(settingsEnglish)).not.toMatch(/Debate JSON downloads|model attribution|model provenance/u);
+    expect(said(settingsRomanian)).toContain("Fișierele JSON cu conținut generat de IA din exportul datelor dvs. includ un obiect care descrie");
+    expect(said(settingsRomanian)).not.toMatch(/Descărcările JSON|Atribuirea înregistrată|proveniența modelului/u);
   });
 
   it("makes the linked explanation available without signing in", async () => {

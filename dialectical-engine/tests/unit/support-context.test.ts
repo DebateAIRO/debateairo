@@ -128,7 +128,9 @@ describe("Support knowledge context", () => {
     // "AI"; their bytes, recovery rows and OWNER records moved the version.
     // 2026-12-24: the owner said yes to 9 storage items in the privacy-consent pair (what a tab keeps of a question and a dig's
     // box); its bytes, recovery rows and OWNER records moved the version.
-    expect(corpus.kbVersion).toBe("8f04d08779282e138c6b950beb4f461648de3caa7cca9adee755041b7e11857f");
+    // 2026-12-25: the owner signed six articles, English and Romanian (who runs the assistant, today's debate page, the data
+    // export); their bytes, recovery rows and OWNER records moved the version.
+    expect(corpus.kbVersion).toBe("673d45b4aca61fbe8abd3ec3daa29f7b88ef584c8a0cc2434c04e44b24ce90dd");
     expect(Object.isFrozen(corpus)).toBe(true);
     expect(Object.isFrozen(corpus.entries)).toBe(true);
 
@@ -290,7 +292,10 @@ describe("Support knowledge context", () => {
         maxCodePoints: 24_000,
       });
 
-      expect(result.sourceIds).toEqual(expect.arrayContaining(capability.articleIds.slice(0,3)));
+      // The catalogue gives the Provider Register the article on cookies, which says nothing about it: a question about the AI
+      // providers finds product-identity, which answers it.
+      expect(result.sourceIds).toEqual(expect.arrayContaining(
+        capability.id === "legal-providers" ? ["product-identity"] : capability.articleIds.slice(0,3)));
       expect(result.sourceIds.length).toBeLessThanOrEqual(3);
     }
   );
@@ -592,7 +597,8 @@ describe("Support knowledge context", () => {
     // support-cases now says the chat saves each conversation, so it ranks above settings-help-menus for this prompt.
     ["en","support.topic.privacy.prompt",["app-navigation","support-cases","settings-help-menus"],[],[]],
     ["ro","support.topic.gettingStarted.prompt",["getting-started-debate"],[],[]],
-    ["ro","support.topic.reading.prompt",[],[],[]],
+    // The Romanian guide-how-it-works says how to read a debate, so it answers this prompt, as the English one does.
+    ["ro","support.topic.reading.prompt",["guide-how-it-works"],[],[]],
     ["ro","support.topic.scores.prompt",[],[],[]],
     ["ro","support.topic.publishing.prompt",["public-answer-disclosure","view-public-debate","browse-public-debates"],[],[]],
     ["ro","support.topic.account.prompt",["settings-help-menus","account-settings","privacy-consent"],["settings-help-menus"],["active-sessions"]],

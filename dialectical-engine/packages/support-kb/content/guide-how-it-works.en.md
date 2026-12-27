@@ -4,14 +4,15 @@ lang: en
 title: "How to read a debate"
 status: shipped
 sources:
-  - apps/ui/app/debate/[id]/DebatePageClient.tsx:1164
-  - apps/ui/app/debate/[id]/DebatePageClient.tsx:1169
-  - apps/ui/app/debate/[id]/DebatePageClient.tsx:1174
-  - apps/ui/components/NodeDetailDrawer.tsx:121
-  - apps/ui/components/NodeDetailDrawer.tsx:281
-verified_against: "b7ca2c41"
+  - apps/ui/messages/en/v4.json:3
+  - apps/ui/messages/en/v4.json:4
+  - apps/ui/messages/en/v4.json:5
+  - apps/ui/messages/en/v4.json:6
+  - apps/ui/messages/en/v4.json:8
+  - apps/ui/messages/en/v4.json:9
+verified_against: "f99ef695"
 ratified_by: ""
 ratified_on: ""
 ---
 
-The debate workspace can present the argument tree, threads, split inspection, a map, answer status, evidence, and honesty details when those artifacts exist. Claim cards identify their model and side. Challenge changes local scrutiny and investigation state in the current page; it does not prove a durable rebuttal run. Generation history may be unavailable, and an empty history panel does not prove there were never older versions. Export is conditional JSON, not Markdown.
+Start with the answer: it stands under the question. Then use the map to see the paths the AIs looked into, and open a path to read its points and their sources. Each point carries a word that says how it held up. “Sure” means that a second AI agreed, and the point says where it comes from or how it was worked out. “Sure, for the case named” sets a condition: a second AI agreed, but the point holds only as argued there, or may be out of date. “Still argued” means that a second AI disagreed or could not check it. “Didn't hold” means that the debate weighed it as an answer and found it did not hold. The page also says when a point was not checked by a second AI, or only by an AI from the same company. It does not name the companies or the models. The AIs can be wrong, so check the sources before you rely on an answer.

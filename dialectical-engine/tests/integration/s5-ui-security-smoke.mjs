@@ -207,9 +207,9 @@ async function assertFirstVisitLanguage(base, surface) {
     // A link followed inside the site fetches the next page's navigation data, not a document.
     ["/terms", "a Romanian browser's navigation data", { "accept-language": "ro", rsc: "1" }, 200, null, ROMANIAN_TERMS, null],
     // The report download reads the cookie header itself, not through Next's cookie store; it is not a rendered page.
-    ["/debate/s5-first-visit/report", "a Romanian browser asking for a report while signed out", { "accept-language": "ro" }, 401, null, "Autentificați-vă pentru a descărca acest raport.", null],
-    ["/debate/s5-first-visit/report", "a crawler asking for a report", {}, 401, null, "Sign in to download this report.", null],
-    ["/debate/s5-first-visit/report", "a Romanian browser whose visitor picked English, asking for a report", { "accept-language": "ro", cookie: "debateai.locale=en-GB" }, 401, null, "Sign in to download this report.", null]
+    ["/debates/s5-first-visit/report/pdf", "a Romanian browser asking for a report while signed out", { "accept-language": "ro" }, 401, null, "Autentificați-vă pentru a descărca acest raport.", null],
+    ["/debates/s5-first-visit/report/pdf", "a crawler asking for a report", {}, 401, null, "Sign in to download this report.", null],
+    ["/debates/s5-first-visit/report/pdf", "a Romanian browser whose visitor picked English, asking for a report", { "accept-language": "ro", cookie: "debateai.locale=en-GB" }, 401, null, "Sign in to download this report.", null]
   ];
   for (const [path, label, headers, status, language, text, title] of cases) {
     const answer = await getExactly(`${base}${path}`, headers);
@@ -220,6 +220,12 @@ async function assertFirstVisitLanguage(base, surface) {
     assert.match(answer.header("vary") ?? "", /(?:^|,\s*)Accept-Language(?:,|$)/iu, `${surface} ${path}, ${label}: Vary names Accept-Language`);
     assert.match(answer.header("cache-control") ?? "", /(?:^|,\s*)no-store(?:,|$)/u, `${surface} ${path}, ${label}: no-store`);
     assert.doesNotMatch(answer.header("set-cookie") ?? "", /debateai\.locale=/u, `${surface} ${path}, ${label}: the language is never stored`);
+  }
+  // The older debate page's addresses open the debate's page and its report's page, with nothing of the older page on the way.
+  for (const [from, to] of [["/debate/s5-first-visit", "/debates/s5-first-visit"], ["/debate/s5-first-visit/report", "/debates/s5-first-visit/report"]]) {
+    const answer = await getExactly(`${base}${from}`, { "accept-language": "ro" });
+    assert.equal(answer.status, 307, `${surface} ${from}: status`);
+    assert.equal(answer.header("location"), to, `${surface} ${from}: where it leads`);
   }
   // A /_next/static chunk never reaches the middleware and is the same in every language, so it keeps one cache entry
   // for everyone.

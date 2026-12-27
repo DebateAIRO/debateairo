@@ -18,6 +18,8 @@
  *     manifest entries, then made again from the re-dated texts. A copy of an older version is never touched;
  *   - generate-legal-data.mjs: the modules and the manifest, the record of each translation that followed the English
  *     text before (`--translated`), then the archive (`--archive`);
+ *   - the Provider Register's dated list of changes (apps/ui/lib/legal/registerChanges.ts): its first line takes the new
+ *     day with the Privacy Policy that promises the list; the later lines carry days of their own and stay as they are;
  *   - last, legal-release-check.mjs, whose exit code this command returns.
  * Before writing anything it refuses:
  *   - a day that is not YYYY-MM-DD, a day before today (Romanian time), or a day that is not after the day the
@@ -252,6 +254,13 @@ export function releasedByLiveRelease(root) {
   return (path) => git("cat-file", "-e", `${commit}:${prefix === "" ? path : `${prefix}/${path}`}`).status === 0;
 }
 
+const REGISTER_CHANGES_PATH = "apps/ui/lib/legal/registerChanges.ts";
+
+/** The source of the Provider Register's dated list with its first line moved from `from` to `to`; every later line has a day of its own. */
+export function redateRegisterChanges(source, from, to) {
+  return source.replace(`{ date: "${legalDayIso(from)}", kind: "started"`, `{ date: "${legalDayIso(to)}", kind: "started"`);
+}
+
 function parseArguments(argv) {
   let date;
   let dryRun = false;
@@ -308,12 +317,16 @@ export function main(argv, now = new Date()) {
     process.stdout.write(`${draft.path}\n${draft.lines.map((line) => `  - ${line.before}\n  + ${line.after}\n`).join("")}`);
   }
   for (const removal of plan.archiveRemovals) process.stdout.write(`${removal.path}: removed, made again by --archive\n`);
+  const registerChanges = readFileSync(resolve(REPO_ROOT, REGISTER_CHANGES_PATH), "utf8");
+  const movedChanges = keptKinds.has("PRIVACY") ? registerChanges : redateRegisterChanges(registerChanges, plan.from.PRIVACY, plan.to);
+  if (movedChanges !== registerChanges) process.stdout.write(`${REGISTER_CHANGES_PATH}: its first line of ${legalDayText("en", plan.from.PRIVACY, "line")} moves to ${day}\n`);
   if (dryRun) {
     process.stdout.write(`dry run: ${plan.drafts.length} draft(s) would change; nothing was written\n`);
     return 0;
   }
   if (plan.drafts.length > 0) {
     for (const draft of plan.drafts) writeFileSync(resolve(REPO_ROOT, draft.path), draft.after);
+    if (movedChanges !== registerChanges) writeFileSync(resolve(REPO_ROOT, REGISTER_CHANGES_PATH), movedChanges);
     const manifest = readJson(LEGAL_MANIFEST_OUTPUT);
     for (const removal of plan.archiveRemovals) {
       delete manifest.archive[removal.kind][removal.code][removal.sha256];

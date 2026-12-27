@@ -10,7 +10,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { chargeableUsage, settledChargeForUsage } from "@debateai/budget";
 import {
   ANTHROPIC_DOSSIER_FIRST_SYSTEM, AnthropicMessagesProviderGateway, OpenAICompatibleProviderGateway, PREVIEW_MODEL_ROWS, PREVIEW_PROMPT_CACHE_FORMS, PROMPT_CACHE_KEY_HEX_CHARS,
@@ -21,6 +21,9 @@ import {
   sharedFirstChatMessages, type CallPromptRecordInput, type PreviewBudgetExecution, type PreviewGateRemaining, type PreviewPromptCacheForm,
   type PreviewProviderName, type PromptPacket, type ProviderCallRequest
 } from "@debateai/providers";
+
+// The bodies of every reviewed row, whoever the Provider Register lists (tests/unit/register-at-the-call.test.ts).
+vi.mock("../../packages/providers/src/register-companies.js", async (original) => ({ ...await original<object>(), previewRowMayBeAsked: () => true }));
 
 const GLM = "zai-org/GLM-5.3-Flash";
 const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";

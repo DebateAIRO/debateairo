@@ -482,7 +482,7 @@ export function usedUpWords(catalog: MessageCatalog, room: AskRoom | null, local
 }
 
 /**
- * V4 start step, Task 56c (item public-f25; owner answer Q20 B): "Write a report" says when it can start, only once the debate already
+ * V4 start step, Task 56c (item public-f25; owner answer Q20 B): "Write my report" says when it can start, only once the debate already
  * shows a report version (then any further report waits for the reset, the owner's too) and new starts wait. With no report shown it
  * says nothing before a press: the press may be the owner's first report, which goes ahead, and the page does not know who owns it (a
  * refused press then names the time, usedUpWords). Null otherwise.
@@ -507,7 +507,7 @@ function reportRefusedWords(catalog: MessageCatalog, room: AskRoom | null, local
  */
 export type PublicReportPress = Readonly<{ kind: "WRITING"; version: number }> | Readonly<{ kind: "REFUSED"; message: string; notThere?: true }>;
 
-/** "Write a report": what the API said, in the page's words. */
+/** "Write my report": what the API said, in the page's words. */
 export async function pressPublicReport(publicRef: string, input: Readonly<{ catalog: MessageCatalog; room: AskRoom | null; locale: string }>,
   client: Pick<ContractClient, "writePublicReport"> = contractClient): Promise<PublicReportPress> {
   const { catalog, room, locale } = input;

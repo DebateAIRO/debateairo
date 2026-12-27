@@ -65,7 +65,8 @@ import {
   type PreviewGateSettings,
   type PreviewModelRow,
   type PreviewProviderName,
-  type PreviewProviderTestConfig
+  type PreviewProviderTestConfig,
+  gateMayBeAsked, modelKeptFromText
 } from "@debateai/providers";
 import {
   ANSWER_BACKUP_POLICY, lengthGuidanceAllowanceTokens, PATH_REWRITE_POLICY, readStoryPolicyFromRegister, readStructuralCeilingPolicyInputs,
@@ -2010,9 +2011,11 @@ export async function previewLateStoryCheck(gate: PreviewBudgetGateSettings, lat
 }>> {
   const pricing = await previewPricingOf(gate);
   const terms = await gate.termsForVersion(late.registerVersion).catch(() => versionTermsFallback(gate, late.registerVersion));
-  const needs = estimateUnfinishedRunHolds({ basis: late.basis, panel: late.panel, phase: "STORY", registerVersion: late.registerVersion,
+  // The try never asks an AI that may not be asked, so it needs no room at a gate for one.
+  const panel = late.panel.filter((member) => !modelKeptFromText(member.model_id));
+  const needs = estimateUnfinishedRunHolds({ basis: late.basis, panel, phase: "STORY", registerVersion: late.registerVersion,
     ...(late.storyTier === undefined ? {} : { storyTier: late.storyTier }) }, { ...gate, ...terms },
-  pricing.pricerFor(late.storyTier, late.basis, terms.callOutputTokens), pricing.debateCallCount);
+  pricing.pricerFor(late.storyTier, late.basis, terms.callOutputTokens), pricing.debateCallCount).filter((need) => gateMayBeAsked(need.gate));
   return Object.freeze({ needs, holdsNow: () => previewHeldOf(gate, pricing) });
 }
 

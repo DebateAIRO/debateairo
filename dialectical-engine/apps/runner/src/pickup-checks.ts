@@ -17,7 +17,7 @@
  */
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  GATE_COUNT, PersonGateHeld, PROVIDER_PROBE_UNBILLED_REFUSAL, createPersonGates, gateClearsItsCount, providerCallGateUnsent, type PersonGatePort,
+  GATE_COUNT, PersonGateHeld, PROVIDER_PROBE_UNBILLED_REFUSAL, createPersonGates, gateClearsItsCount, modelKeptFromText, providerCallGateUnsent, type PersonGatePort,
   type PreviewGateName, type PreviewGateState, type ProviderProbeObservation
 } from "@debateai/providers";
 import type { CallSubjectResolver } from "./call-lane-gateway.js";
@@ -167,7 +167,11 @@ export function createPickupChecks(input: Readonly<{
       if (seen !== UNWANTED) return seen;
     }
   };
-  const gateOf = (providerRef: string): string | null => input.subjects.subjectOf(providerRef).gate;
+  /** An AI whose company the Provider Register does not list waits for no gate: its check ends in this server's own guard, never sent. */
+  const gateOf = (providerRef: string): string | null => {
+    const { gate, model } = input.subjects.subjectOf(providerRef);
+    return modelKeptFromText(model) ? null : gate;
+  };
 
   const one = async (providerRef: string, stays: DebateStays): Promise<PickupCheck> => {
     const gate = gateOf(providerRef);

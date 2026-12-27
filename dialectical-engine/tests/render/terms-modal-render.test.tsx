@@ -238,7 +238,8 @@ describe("terms of service modal — rendered", () => {
     // 123 since the text started again at 1.0 and section 14's change history left (owner's decision of 4 December 2026).
     // 124 since section 8 gained its paragraph on the models and checks Anthropic serves.
     // 125 since section 9 gained its paragraph on keeping a dig private.
-    expect(dialog().querySelectorAll(".lm-body .sec > div > p").length).toBe(125);
+    // 123 since section 8 describes its AI providers in one paragraph instead of three.
+    expect(dialog().querySelectorAll(".lm-body .sec > div > p").length).toBe(123);
     expect(dialog().querySelectorAll(".lm-body ul.list > li").length + dialog().querySelectorAll(".lm-body tbody tr").length).toBe(14);
   });
 

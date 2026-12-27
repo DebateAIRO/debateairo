@@ -1,4 +1,4 @@
-import { gatesClearTheirCounts, type PreviewGateState } from "@debateai/providers";
+import { PROVIDER_PROBE_NOT_ON_REGISTER, gatesClearTheirCounts, modelKeptFromText, type PreviewGateState } from "@debateai/providers";
 import { TypedDomainError } from "@debateai/kernel";
 
 /**
@@ -12,8 +12,23 @@ export interface BackInLine {
   returnToLine(job: Readonly<{ runId: string; workItemId: string; workerId: string }>): Promise<boolean>;
 }
 
-/** The failures of an AI that does not come back by waiting: no address for it in this release, or another model at its address. */
-export const GONE_AT_PICKUP: ReadonlySet<string> = new Set(["CLAIM_GATEWAY_UNRESOLVED", "CLAIM_MODEL_IDENTITY_CHANGED"]);
+/**
+ * The failures of an AI that does not come back by waiting: no address for it in this release, another model at its address, or a company
+ * the public Provider Register does not list, which is never asked.
+ */
+export const GONE_AT_PICKUP: ReadonlySet<string> = new Set(["CLAIM_GATEWAY_UNRESOLVED", "CLAIM_MODEL_IDENTITY_CHANGED", PROVIDER_PROBE_NOT_ON_REGISTER]);
+
+/**
+ * The one failure no later pickup can cure, so the only one a debate is set aside for: the AI's company may not be asked. The other two of
+ * GONE_AT_PICKUP can come from a mistake in the server's address list, which correcting the list cures, while a debate set aside is never
+ * continued.
+ */
+export const NEVER_ASKED_AGAIN = PROVIDER_PROBE_NOT_ON_REGISTER;
+
+/** Why an AI this server has no address for is out: it may not be asked at all, or only its address is missing. */
+export function unresolvedAtPickup(modelId: string | undefined): string {
+  return modelKeptFromText(modelId) ? NEVER_ASKED_AGAIN : "CLAIM_GATEWAY_UNRESOLVED";
+}
 
 /** The planned stop of the copy that gave its job up, never a failure of one AI. */
 export const RUN_BACK_IN_LINE = "RUN_BACK_IN_LINE" as const;

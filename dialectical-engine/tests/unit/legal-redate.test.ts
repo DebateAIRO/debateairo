@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { LegalManifest, LegalTranslations } from "../../apps/ui/scripts/generate-legal-data.mjs";
 import {
-  englishVersionAndDay, legalDayText, parseLegalDay, planLegalRedate, romanianToday
+  englishVersionAndDay, legalDayIso, legalDayText, parseLegalDay, planLegalRedate, romanianToday
 } from "../../apps/ui/scripts/legal-redate.mjs";
 import { LOCALES } from "../../apps/ui/lib/i18n/locales.js";
 
@@ -304,6 +304,10 @@ describe("the command on a copy of the legal files", () => {
     }
     expect(readFileSync(join(copy, "apps/ui/legal/en/privacy-policy.md"), "utf8")).toContain(`This policy was last updated on ${legalDayText("en", to, "line")}.`);
     expect(readFileSync(join(copy, "apps/ui/lib/privacyPolicy.ts"), "utf8")).toContain(legalDayText("en", to, "eyebrow"));
+    // The Provider Register's dated list, which the policy promises, moves with it.
+    const changes = readFileSync(join(copy, "apps/ui/lib/legal/registerChanges.ts"), "utf8");
+    expect(changes).toContain(`{ date: "${legalDayIso(to)}"`);
+    expect(changes).not.toContain(`{ date: "${legalDayIso(current.day)}"`);
   });
 
   it("is the package script legal:redate", () => {

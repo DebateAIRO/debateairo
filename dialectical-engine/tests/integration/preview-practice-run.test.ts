@@ -6,7 +6,7 @@
 // and imported through the register's own publication paths, the real ask path (PostgresAskApplication.submit) and
 // the real runner. Only the waits (60-second resend, 10-minute cooldown) are injected. No vendor is ever contacted.
 // Integration suites are skipped by the CI gate: run this file by hand before merging.
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,6 +41,19 @@ import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { startTestDatabase } from "../support/testDatabase.js";
 import { TEST_OWNER_LIMIT_ROWS } from "../support/hostedRegisterRows.js";
+
+/**
+ * The scripted practice asks five AIs. One of them, Qwen3.8-Flash, is passed on by its host to a partner the Provider Register does not
+ * list, so the site refuses to ask it. These cases are about the practice's own work with five AIs, so it is let through here; one case
+ * keeps the rule.
+ */
+const register = vi.hoisted(() => ({ kept: false }));
+vi.mock("../../packages/providers/src/register-companies.js", async (original) => {
+  const real = await original<typeof import("../../packages/providers/src/register-companies.js")>();
+  return { ...real,
+    previewRowMayBeAsked: (row: Parameters<typeof real.previewRowMayBeAsked>[0]) => !register.kept || real.previewRowMayBeAsked(row),
+    modelKeptFromText: (model: unknown) => register.kept && real.modelKeptFromText(model) };
+});
 
 const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const GLM = "zai-org/GLM-5.3-Flash";
@@ -218,6 +231,27 @@ describe("preview practice: formats mode", () => {
     expect(stubs.requests.filter((request) => request.kind === "UNKNOWN")).toEqual([]);
     expect(stubs.requests.filter((request) => request.kind === "STORYTELLER")).toHaveLength(5);
     expect(stubs.requests.filter((request) => request.kind === "STORY_CHECKER")).toHaveLength(5);
+  }, 300_000);
+
+  it("the rule kept: nothing is sent for an AI whose company the Provider Register does not list, the report names it, and the other four do every job: FAIL (exit 20)", async () => {
+    register.kept = true;
+    try {
+      const { stubs, env, common, quiet } = await scenario();
+      const outcome = await runPractice(["formats", ...common, "--samples", "1", "--gap-ms", "0"], env, quiet);
+      const report = outcome.report as unknown as { verdict: string; reasons: string[];
+        byModelAndLane: { model: string; lane: string; statuses: Record<string, number> }[] };
+      const QWEN = "Qwen/Qwen3.8-Flash";
+      expect([report.verdict, outcome.exitCode]).toEqual(["FAIL", 20]);
+      expect(stubs.requests.filter((request) => request.model === QWEN)).toEqual([]);
+      for (const row of report.byModelAndLane) {
+        if (row.model === QWEN) expect(row.statuses, row.lane).not.toHaveProperty("PARSED");
+        else expect(row.statuses, `${row.model} ${row.lane}`).toEqual({ PARSED: 1 });
+      }
+      // One job tried and refused; the practice then counts the AI as busy and skips its other jobs.
+      expect(report.reasons).toEqual(["CALL_FAILED:1", `MODEL_BUSY:${QWEN}`]);
+    } finally {
+      register.kept = false;
+    }
   }, 300_000);
 
   type RepairReport = {

@@ -68,6 +68,8 @@ type RailProps = Readonly<{
   usageNotes?: readonly MoneyLine[];
   /** dig-f29: the report moment as the page works it out; absent: decision 8's first version (goodTimeForReport). */
   moment?: ReportMoment;
+  /** A phone: "Write my report" is in the bar at the foot of the screen, so the words that point below the answer are left out. */
+  reportAtFoot?: boolean;
   /**
    * V4 screen review (3 Nov 2026), report-d2: the report waits for digs, is being written ("Being written · Started 14:02",
    * with the working dot) or could not be written; its step says so. Absent: nothing waits.
@@ -186,7 +188,7 @@ function Usage(props: Readonly<{ rail: RailProps }>) {
   );
 }
 
-/** dig-f29 / map-f15: the report moment in words, pointing to the one "Write my report" button under the answer. */
+/** dig-f29 / map-f15: the report moment in words, pointing to the one "Write my report" button where it stands under the answer. */
 function ReportNote(props: Readonly<{ rail: RailProps }>) {
   const { rail } = props;
   const moment: ReportMoment = rail.moment !== undefined
@@ -203,8 +205,7 @@ function ReportNote(props: Readonly<{ rail: RailProps }>) {
         <p className="b m4DebRailGoodTitle">{t(rail.catalog, "v4.rail.goodTimeTitle")}</p>
         <p className="t2">
           {rail.openLeft === 0 ? t(rail.catalog, "v4.rail.goodTimeNoneOpen") : t(rail.catalog, "v4.rail.goodTimeStarDone")}
-          {" "}
-          {t(rail.catalog, "v4.rail.goodTimeHint")}
+          {rail.reportAtFoot === true ? null : ` ${t(rail.catalog, "v4.rail.goodTimeHint")}`}
         </p>
       </div>
     </div>
