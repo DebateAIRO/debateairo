@@ -4,6 +4,7 @@ import type { OneCompanyAsk } from "./oneCompany.js";
 import { carryOnSignInTrip } from "../signInTrip.js";
 import { pageStartsAfresh } from "./tabKept.js";
 import type { CardTaken } from "./severalDigs.js";
+import { pressMayGo, pressNow, type Press } from "../signInAgain.js";
 import type { DigTarget, PendingDig } from "./types.js";
 
 /*
@@ -153,6 +154,8 @@ type Slot = {
   entry: DigUndoEntry;
   send: AddDigInput["send"];
   before: AddDigInput["before"];
+  /** Whose the press was that sends it: the dig goes only as theirs. */
+  press: Press;
   failedLine: string;
   unconfirmedLine: string;
   alive: () => boolean;
@@ -306,6 +309,7 @@ export function sendHeldDig(id: number, choice: "START" | "WAIT"): void {
   slot.timer = undefined;
   slot.dropAfter = undefined;
   slot.out = false;
+  slot.press = pressNow();
   update(id, { phase: "SENDING", result: null, slow: false, dig: Object.freeze({ ...slot.entry.dig, oneCompany: result.oneCompany,
     ...(choice === "WAIT" ? { waitForOthers: true as const } : {}) }) });
   sendInLine(id, slot);
@@ -317,10 +321,12 @@ function sendInLine(id: number, slot: Slot): void {
     if (slotOf(id) === undefined || slot.entry.phase !== "SENDING") return;
     const goes = (): Promise<DigUndoResult> | null => {
       if (slotOf(id) === undefined || slot.entry.phase !== "SENDING") return null;
+      const may = pressMayGo(slot.press, "DIG");
+      if (may !== true) return may.then(() => slot.send(Object.freeze({ ...slot.entry.dig, notTheirs: true as const })));
       slot.out = true;
       return slot.send(slot.entry.dig);
     };
-    const sent = (slot.before === undefined ? Promise.resolve() : slot.before().catch(() => undefined))
+    const sent = (slot.before === undefined || pressMayGo(slot.press, "DIG") !== true ? Promise.resolve() : slot.before().catch(() => undefined))
       .then(goes)
       .catch((): DigUndoResult => ({ kind: "STOPPED" }));
     for (;;) {
@@ -436,6 +442,7 @@ function putDig(input: AddDigInput, batch?: DigUndoEntry["batch"]): number {
     entry,
     send: input.send,
     before: input.before,
+    press: pressNow(),
     failedLine: input.failedLine,
     unconfirmedLine: input.unconfirmedLine ?? input.failedLine,
     alive: input.alive ?? (() => false),

@@ -120,7 +120,7 @@ export function useFailedDigs(input: Readonly<{
         // Continuing pays only for what has not run yet: no share of a whole dig is said.
         sharePercent: null,
         showMode: planTier !== "free",
-        send: () => continueSend(childRunId),
+        send: async (dig) => (dig.notTheirs === true ? { kind: "REFUSED", message: t(catalog, "v4.undo.cancelled") } : continueSend(childRunId)),
         failedLine: t(catalog, "v4.dig.failed"),
         alive: () => mounted.current
       });

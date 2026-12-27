@@ -24,7 +24,7 @@ import { questionRefusalOf, useQuestionRefusal, type RefusalAlternative } from "
 import { useQuestionLanguageChoice } from "@/components/QuestionLanguageChoice";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
-import { signInWasDeclinedSince } from "@/lib/signInAgain";
+import { pressMayGo, pressNow, signInWasDeclinedSince } from "@/lib/signInAgain";
 import { signInHasEnded } from "@/lib/signInEnded";
 import { effectiveDigMode, v4AskConfig, v4RoomQuery, type V4AskSettings } from "./askConfig";
 import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDetailsLinesFor } from "./personalDetailsRefusal";
@@ -448,6 +448,7 @@ export function useV4Ask(input: Readonly<{
     parent: AskParent | PublicDigParent | null = null, purposeLines?: PurposeLines, about?: React.ReactNode,
     handOver?: V4StartHandOver, options?: Readonly<{ oneCompany?: OneCompanyAsk; noticeShown?: boolean; waitForOthers?: true }>): Promise<V4AskOutcome> => {
     if (submitFlight.current) return STOPPED;
+    const press = pressNow();
     const now = live.current;
     const question = questionLine.trim();
     const dig = origin === "dig";
@@ -543,6 +544,12 @@ export function useV4Ask(input: Readonly<{
               : sent(next.choice === undefined ? { siteLanguage } : { siteLanguage, choice: next.choice });
           replay = null;
           lastSent = args;
+          // The consent, or an answer about the question, may have waited for the person: it goes as whoever sent it, or not at all.
+          const may = pressMayGo(press, dig ? "DIG" : "START");
+          if (may !== true) {
+            await may;
+            throw new ContractHttpError("SESSION_REQUIRED", 401, "Pressed with another sign-in.");
+          }
           debate = await createDebate(...args);
         } catch (refusal) {
           // Today's one retry after the consent screen; it is not one of the four asks.

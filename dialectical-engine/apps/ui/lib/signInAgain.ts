@@ -85,7 +85,7 @@ export async function whoIsSignedIn(readSession: () => Promise<Pick<Session, "as
  * Whose a press was, as far as the page can tell when it is made. `theirs`: the page's own person's, also when nobody is signed in any more; not
  * theirs; or null: the browser holds a session (`cookie`) the server has not named yet, and only its answer about that very session tells.
  */
-export type Press = Readonly<{ cookie: string | null; theirs: boolean | null }>;
+export type Press = Readonly<{ atMs: number; cookie: string | null; theirs: boolean | null }>;
 
 /** Whether the session held now is the page's own account's, by the server's word. */
 const heldIsThePages = (): boolean => accountOfPage() !== null && !pageIsAnothers() && !pageIsInDoubt();
@@ -93,7 +93,7 @@ const heldIsThePages = (): boolean => accountOfPage() !== null && !pageIsAnother
 /** Whose the press made at this moment is. Taken before anything is sent or waited for: by the refusal somebody else may be signed in. */
 export function pressNow(): Press {
   const cookie = heldSessionCookie();
-  return { cookie, theirs: heldIsThePages() ? true : cookie === null || pageIsAnothers() ? false : null };
+  return { atMs: Date.now(), cookie, theirs: heldIsThePages() ? true : cookie === null || pageIsAnothers() ? false : null };
 }
 
 /** The same press, with what the server has said since of the session it was made with. */
@@ -428,6 +428,16 @@ export async function throughSignIn<T>(request: () => Promise<T>, ask: Omit<Sign
       release();
     }
   }
+}
+
+/**
+ * Whether what was pressed may be sent now, for a press that waits before its request goes (its Undo window, questions still on their way).
+ * Somebody else may have signed in meanwhile, and the request would go out as them: with another session than at the press, only what the
+ * page's own person pressed goes. Otherwise false, once the dialog has said that nothing was sent; asked again for the same press, it says no more.
+ */
+export function pressMayGo(press: Press, purpose: SignInPurpose): true | Promise<false> {
+  if (press.cookie === heldSessionCookie() || pressToldSince(press).theirs === true) return true;
+  return askSignInAgain({ pressedAtMs: press.atMs, press, purpose }).then(() => false as const);
 }
 
 /** Cancel, Escape, or "Close" once the person has to press again. With another account signed in the page is not this one's: see the dialog. */
