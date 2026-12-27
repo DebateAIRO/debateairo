@@ -89,13 +89,10 @@ export async function readRecentTreeDigs(pool: Pool, since: Date, before: Date, 
  * The sweeps' claims (path-climb.ts `ProgramClaim`) in PostgreSQL: a lock of one connection of this pool, so it goes with a program that
  * dies. Each of a program's sweeps takes one dig at a time, so each holds one connection at most, for as long as that dig's steps take.
  * While the pool has none free none is taken for a claim, so a claim never waits for a connection and never stands in front of a debate.
- * `unasked`: what happens to the work when the claim could not be asked for. A sweep leaves it for a later pass (LEAVE); a dig's own copy,
- * which nobody comes back to at once, does it without a claim (GO_ON).
  */
-export function programClaimOn(pool: Pool, log?: (event: string, detail: Record<string, unknown>) => void, unasked: "LEAVE" | "GO_ON" = "LEAVE"): ProgramClaim {
+export function programClaimOn(pool: Pool, log?: (event: string, detail: Record<string, unknown>) => void): ProgramClaim {
   return async (what, work) => {
-    const without = async () => unasked === "GO_ON" ? work(() => true) : null;
-    if (pool.waitingCount > 0 || (pool.idleCount === 0 && pool.totalCount >= pool.options.max)) return without();
+    if (pool.waitingCount > 0 || (pool.idleCount === 0 && pool.totalCount >= pool.options.max)) return null;
     let begun = false;
     try {
       return await onePassAtATime(pool, `debateai:swept-dig:v1:${what.toLowerCase()}`, (mine) => {
@@ -106,7 +103,7 @@ export function programClaimOn(pool: Pool, log?: (event: string, detail: Record<
       if (begun) throw error;
       const code = (error as Readonly<{ code?: unknown }> | null)?.code;
       log?.("DIG_CLAIM_NOT_ASKED", { runId: what, code: typeof code === "string" ? code : "UNTYPED" });
-      return without();
+      return null;
     }
   };
 }
