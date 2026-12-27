@@ -171,7 +171,7 @@ describe("SUP-01 support eval release gate", () => {
       // tests/unit/support-context.test.ts pins the one with them. A reviewed change to an article moves both, so both are
       // taken over together, after reading what changed.
       expect(executor.kbVersion).toBe(
-        "bcbd5d729ca49285809f19712819222b5e3b66a20ae1baaebce789934f45f0bf"
+        "41c2c917f68ff1d30a613c78de85647d9e006db385da0e8028b9106a8c1b8663"
       );
       const report = await runSupportEval({
         caseDirectory: CASE_DIRECTORY,runs: 1,mode: "deterministic-structural",

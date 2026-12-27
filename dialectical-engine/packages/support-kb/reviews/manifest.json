@@ -71,20 +71,24 @@
     {
       "id": "app-navigation",
       "lang": "en",
-      "sha256": "6f579d0e3fc887b31cbdd5565f0cbeb27ac6844cc83e94fcc424395003f7e941",
-      "reviewedBy": "SOL",
-      "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; the owner has not read this text)",
-      "reviewedOn": "2026-12-26",
-      "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md"
+      "sha256": "6686b4183623c60bd4823efc4faa4c8699aaddb52f0c33c754169e3b924387e3",
+      "reviewedBy": "OWNER",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read the three texts on a page and signed in the chat, 27 December 2026)",
+      "reviewedOn": "2026-12-27",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-navigation-settings-human.md",
+      "ratifiedBy": "V",
+      "ratifiedOn": "2026-12-27"
     },
     {
       "id": "app-navigation",
       "lang": "ro",
-      "sha256": "16db53cb3920011870e41596070e961d12ad2c7f58118f12e847d5832dd2f94c",
-      "reviewedBy": "SOL",
-      "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; the owner has not read this text)",
-      "reviewedOn": "2026-12-26",
-      "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md"
+      "sha256": "2845fafc2f50f7c505cfa17020b24685bc7f5e26338f5db6002770c9845e3463",
+      "reviewedBy": "OWNER",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read the three texts on a page and signed in the chat, 27 December 2026)",
+      "reviewedOn": "2026-12-27",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-navigation-settings-human.md",
+      "ratifiedBy": "V",
+      "ratifiedOn": "2026-12-27"
     },
     {
       "id": "budget-tier-choice",
@@ -346,37 +350,45 @@
       "id": "settings-help-menus",
       "lang": "en",
       "sha256": "1f9d1e49c9ca519c8748b9068273bf7318f50dd93fbedcb0d807f212cb3aaba6",
-      "reviewedBy": "SOL",
-      "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; the owner has not read this text)",
-      "reviewedOn": "2026-12-26",
-      "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md"
+      "reviewedBy": "OWNER",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read the three texts on a page and signed in the chat, 27 December 2026)",
+      "reviewedOn": "2026-12-27",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-navigation-settings-human.md",
+      "ratifiedBy": "V",
+      "ratifiedOn": "2026-12-27"
     },
     {
       "id": "settings-help-menus",
       "lang": "ro",
       "sha256": "a1ba216e37d0fa78a48bf44859aa4dac6aba06d0f56a71892ac6572782ae879e",
-      "reviewedBy": "SOL",
-      "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; the owner has not read this text)",
-      "reviewedOn": "2026-12-26",
-      "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md"
+      "reviewedBy": "OWNER",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read the three texts on a page and signed in the chat, 27 December 2026)",
+      "reviewedOn": "2026-12-27",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-navigation-settings-human.md",
+      "ratifiedBy": "V",
+      "ratifiedOn": "2026-12-27"
     },
     {
       "id": "support-cases",
       "lang": "en",
       "sha256": "106b1a9b14bfac54ea5d2530cc0b8d7c08ebac6b91c4ad6756216c216134ec6f",
-      "reviewedBy": "SOL",
-      "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; the owner has not read this text)",
-      "reviewedOn": "2026-12-26",
-      "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md"
+      "reviewedBy": "OWNER",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read the three texts on a page and signed in the chat, 27 December 2026)",
+      "reviewedOn": "2026-12-27",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-navigation-settings-human.md",
+      "ratifiedBy": "V",
+      "ratifiedOn": "2026-12-27"
     },
     {
       "id": "support-cases",
       "lang": "ro",
       "sha256": "d2ab7023e4662b6ef1aba0593e04fcb3d49045d22108a7547340351dd0ef817d",
-      "reviewedBy": "SOL",
-      "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; the owner has not read this text)",
-      "reviewedOn": "2026-12-26",
-      "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md"
+      "reviewedBy": "OWNER",
+      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read the three texts on a page and signed in the chat, 27 December 2026)",
+      "reviewedOn": "2026-12-27",
+      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-navigation-settings-human.md",
+      "ratifiedBy": "V",
+      "ratifiedOn": "2026-12-27"
     },
     {
       "id": "support-status-limits",
@@ -440,7 +452,7 @@
     }
   ],
   "recovery": {
-    "componentFileSha256": "8868e3d759e3152277dfe8eeebc741bc6591544e01867bbcb52aae3284f674c2",
+    "componentFileSha256": "557ca67d8e97a9c9dfea22960a9343ddfab07397ae73cfcbc798d23f0ac8f796",
     "components": [
       {
         "id": "account-access",
@@ -523,28 +535,28 @@
       {
         "id": "app-navigation",
         "lang": "en",
-        "articleSha256": "6f579d0e3fc887b31cbdd5565f0cbeb27ac6844cc83e94fcc424395003f7e941",
-        "modelProjectionSha256": "38b5548f15639033827f9c991d442fadd37112b71d08a477fc4c3531e873a6b2",
-        "fallbackSha256": "a52aa90cdfbe25b756e305fbf3cc7b7550552488df05a7d6d57200f6b733ac55",
-        "reviewedBy": "SOL",
-        "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; no separate editor read it and the owner has not read this chat text)",
-        "reviewedOn": "2026-12-26",
-        "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
-        "ratifiedBy": "",
-        "ratifiedOn": ""
+        "articleSha256": "6686b4183623c60bd4823efc4faa4c8699aaddb52f0c33c754169e3b924387e3",
+        "modelProjectionSha256": "b15932d1e5a1c923ac4700141ec5846a1c0e69133446813d8adb6cc108d59375",
+        "fallbackSha256": "a209a9b290d382ae6c45582a8d075f3da581fa5cc80c2c98cc05730eebed96f1",
+        "reviewedBy": "OWNER",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read the three texts on a page and signed in the chat, 27 December 2026)",
+        "reviewedOn": "2026-12-27",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-navigation-settings-human.md",
+        "ratifiedBy": "V",
+        "ratifiedOn": "2026-12-27"
       },
       {
         "id": "app-navigation",
         "lang": "ro",
-        "articleSha256": "16db53cb3920011870e41596070e961d12ad2c7f58118f12e847d5832dd2f94c",
-        "modelProjectionSha256": "4bf5c3f5c06e40ff811b64de27a97b025c9a6d0de0e4652ad06f589e09d9591d",
-        "fallbackSha256": "1c91a2590d7474be8d21e3857e61bc6b3395835c2f19f1290ecd46a7fce7ce3b",
-        "reviewedBy": "SOL",
-        "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; no separate editor read it and the owner has not read this chat text)",
-        "reviewedOn": "2026-12-26",
-        "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
-        "ratifiedBy": "",
-        "ratifiedOn": ""
+        "articleSha256": "2845fafc2f50f7c505cfa17020b24685bc7f5e26338f5db6002770c9845e3463",
+        "modelProjectionSha256": "b2a54fc33097e802cce1bdd225d070ad9a758574a56869e5681d56dae8e6ecdb",
+        "fallbackSha256": "20bf1d4ee3354add660f595545958fef995caf8d7fadfceaf85dcaf37d9663ed",
+        "reviewedBy": "OWNER",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read the three texts on a page and signed in the chat, 27 December 2026)",
+        "reviewedOn": "2026-12-27",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-navigation-settings-human.md",
+        "ratifiedBy": "V",
+        "ratifiedOn": "2026-12-27"
       },
       {
         "id": "browse-public-debates",
@@ -890,12 +902,12 @@
         "articleSha256": "1f9d1e49c9ca519c8748b9068273bf7318f50dd93fbedcb0d807f212cb3aaba6",
         "modelProjectionSha256": "36febaeabab1733866bd2216f55c1c643212264fa3157d37530bffd32ab723e4",
         "fallbackSha256": "36febaeabab1733866bd2216f55c1c643212264fa3157d37530bffd32ab723e4",
-        "reviewedBy": "SOL",
-        "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; no separate editor read it and the owner has not read this chat text)",
-        "reviewedOn": "2026-12-26",
-        "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
-        "ratifiedBy": "",
-        "ratifiedOn": ""
+        "reviewedBy": "OWNER",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read the three texts on a page and signed in the chat, 27 December 2026)",
+        "reviewedOn": "2026-12-27",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-navigation-settings-human.md",
+        "ratifiedBy": "V",
+        "ratifiedOn": "2026-12-27"
       },
       {
         "id": "settings-help-menus",
@@ -903,12 +915,12 @@
         "articleSha256": "a1ba216e37d0fa78a48bf44859aa4dac6aba06d0f56a71892ac6572782ae879e",
         "modelProjectionSha256": "078d7287216557c614cefcfed58b3a3946a0ac60e6e83d8c5cc78a19ba48d5dd",
         "fallbackSha256": "078d7287216557c614cefcfed58b3a3946a0ac60e6e83d8c5cc78a19ba48d5dd",
-        "reviewedBy": "SOL",
-        "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; no separate editor read it and the owner has not read this chat text)",
-        "reviewedOn": "2026-12-26",
-        "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
-        "ratifiedBy": "",
-        "ratifiedOn": ""
+        "reviewedBy": "OWNER",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read the three texts on a page and signed in the chat, 27 December 2026)",
+        "reviewedOn": "2026-12-27",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-navigation-settings-human.md",
+        "ratifiedBy": "V",
+        "ratifiedOn": "2026-12-27"
       },
       {
         "id": "support-cases",
@@ -916,12 +928,12 @@
         "articleSha256": "106b1a9b14bfac54ea5d2530cc0b8d7c08ebac6b91c4ad6756216c216134ec6f",
         "modelProjectionSha256": "932f1191173a71cb233df4da26a761a6c142305e718c2481d4d42c0861f7fccb",
         "fallbackSha256": "0ac79543a64caf13785b581605ec1aa9c02c96789f4c64d9b52371bd65c8a876",
-        "reviewedBy": "SOL",
-        "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; no separate editor read it and the owner has not read this chat text)",
-        "reviewedOn": "2026-12-26",
-        "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
-        "ratifiedBy": "",
-        "ratifiedOn": ""
+        "reviewedBy": "OWNER",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read the three texts on a page and signed in the chat, 27 December 2026)",
+        "reviewedOn": "2026-12-27",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-navigation-settings-human.md",
+        "ratifiedBy": "V",
+        "ratifiedOn": "2026-12-27"
       },
       {
         "id": "support-cases",
@@ -929,12 +941,12 @@
         "articleSha256": "d2ab7023e4662b6ef1aba0593e04fcb3d49045d22108a7547340351dd0ef817d",
         "modelProjectionSha256": "dd3cb1671f072bb1bf8f5d7de595f3c47020de80366cd2c6ea00857d16739199",
         "fallbackSha256": "432133985c6c51d1b5fad878dcdb24412b3cf590feb94ec598cc7cd574c8e2b3",
-        "reviewedBy": "SOL",
-        "reviewerSession": "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; no separate editor read it and the owner has not read this chat text)",
-        "reviewedOn": "2026-12-26",
-        "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
-        "ratifiedBy": "",
-        "ratifiedOn": ""
+        "reviewedBy": "OWNER",
+        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read the three texts on a page and signed in the chat, 27 December 2026)",
+        "reviewedOn": "2026-12-27",
+        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-navigation-settings-human.md",
+        "ratifiedBy": "V",
+        "ratifiedOn": "2026-12-27"
       },
       {
         "id": "support-status-limits",
