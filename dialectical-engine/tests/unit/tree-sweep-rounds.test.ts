@@ -4,7 +4,7 @@
 // promises (those that stood still between the two times, longest first, at most `limit`); no dig is really advanced. Made-up ids.
 import { describe, expect, it } from "vitest";
 import {
-  TREE_SWEEP_DEFAULTS, delayedDigs, newTreeSweepRound, startTreeSweep, sweepTreeUpdates, type TreeSweepSettings, type TreeUpdateSettings
+  TREE_SWEEP_DEFAULTS, delayedDigs, newTreeSweepRound, startTreeSweep, sweepTreeUpdates, writtenWhile, type TreeSweepSettings, type TreeUpdateSettings
 } from "../../apps/runner/src/path-climb.js";
 import { createPathRewriteInFlight } from "../../apps/runner/src/path-rewrite.js";
 
@@ -130,5 +130,17 @@ describe("the tree's sweep with more digs than one pass walks", () => {
     timer.stop();
     await timer.idle();
     expect(sweep.walked.slice(0, 7)).toEqual([...digs(0, 5), ...digs(0, 2)]);
+  });
+});
+
+describe("a store under a claim on a dig", () => {
+  it("takes every write while the claim is held; once it is lost its writes are refused, and it is still read", async () => {
+    const kept: string[] = [];
+    let held = true;
+    const store = writtenWhile({ record: async (text: string) => { kept.push(text); return "RECORDED"; }, readLine: async () => [...kept] }, () => held, ["record"]);
+    expect(await store.record("the first text")).toBe("RECORDED");
+    held = false;
+    expect(() => store.record("a text cut short by the loss")).toThrow(expect.objectContaining({ code: "RUNNER_CLAIM_LOST" }));
+    expect(await store.readLine()).toEqual(["the first text"]);
   });
 });

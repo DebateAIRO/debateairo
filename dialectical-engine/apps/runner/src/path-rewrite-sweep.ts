@@ -1,7 +1,8 @@
 import type { UnwrittenPathRewrite } from "@debateai/db";
+import { leaseWhile, writtenWhile, type ProgramClaim } from "./path-climb.js";
 import {
   rewriteThePath, type PathRewriteDig, type PathRewriteRoles, type PathRewriteRunnerSettings,
-  type PathRewriteStoredInput
+  type PathRewriteStoredInput, type StepLease
 } from "./path-rewrite.js";
 
 /**
@@ -40,6 +41,11 @@ export type PathRewriteSweepSettings = Readonly<{
    * given up (its FAILED row, no call) is mapped too, so its row notes a version (0169); a failure there is logged and the row written all the same.
    */
   mapRun?: (runId: string) => Promise<void>;
+  /**
+   * Which of two runner programs writes a dig (path-climb.ts `ProgramClaim`): each is taken only under this program's claim on it. One
+   * another program holds is left for a later pass. Absent (tests, one program alone): this one writes.
+   */
+  claim?: ProgramClaim;
   now?: () => Date;
 }>;
 
@@ -80,7 +86,8 @@ export async function sweepPathRewrites(settings: PathRewriteSweepSettings): Pro
     if (open.pathSeq !== null && rewrite.delays?.due(open.runId, now.getTime()) === false) { skipped += 1; continue; }
     const release = rewrite.inFlight === undefined ? () => undefined : rewrite.inFlight.begin(open.runId);
     if (release === null) { skipped += 1; continue; }
-    try {
+    /** The dig's whole turn; true once it had it. */
+    const turn = async (own: PathRewriteRunnerSettings, lease: StepLease): Promise<true> => {
       const givenUp = now.getTime() - Date.parse(open.since) >= giveUpMs;
       let dig: PathRewriteDig | null = null;
       let stored: PathRewriteStoredInput | null = null;
@@ -91,10 +98,10 @@ export async function sweepPathRewrites(settings: PathRewriteSweepSettings): Pro
         if (dig === null || stored === null) failureCode = "PATH_REWRITE_INPUT_UNREAD";
       } catch (error) {
         log("PATH_REWRITE_SWEEP_DIG_UNREAD", { runId: open.runId, code: codeOf(error), givenUp });
-        if (!givenUp) { skipped += 1; continue; }
+        if (!givenUp) { skipped += 1; return true; }
         failureCode = "PATH_REWRITE_INPUT_UNREAD";
       }
-      if (failureCode !== null && !givenUp) { skipped += 1; continue; }
+      if (failureCode !== null && !givenUp) { skipped += 1; return true; }
       // Task 57l: calls follow only from readable material; the dig's own version first (Task 57o: today's if its own is refused), or a
       // database failure leaves it for a later pass.
       // Task 57p: a dig given up (no call follows) is mapped too, so its FAILED row notes the settings version it would have run under
@@ -106,18 +113,25 @@ export async function sweepPathRewrites(settings: PathRewriteSweepSettings): Pro
           log("PATH_REWRITE_SWEEP_UNMAPPED", { runId: open.runId, code: codeOf(error) });
           if (failureCode === null) {
             skipped += 1;
-            continue;
+            return true;
           }
         }
       }
       log("PATH_REWRITE_SWEEP_RESUMED", { runId: open.runId, pathSeq: open.pathSeq,
         failureCode });
-      await rewriteThePath(rewrite, Object.freeze({
+      await rewriteThePath(own, Object.freeze({
         digRunId: open.runId, parentRunId: open.parentRunId, positionRef: open.positionRef,
         dig: failureCode === null ? dig : null, workItemId: stored?.workItemId ?? open.runId,
-        digPaths: failureCode === null ? stored!.digPaths : null, roles: settings.roles, lease: BARE_STEP, failureCode
+        digPaths: failureCode === null ? stored!.digPaths : null, roles: settings.roles, lease, failureCode
       }), log);
       rewritten += 1;
+      return true;
+    };
+    try {
+      const had = settings.claim === undefined ? await turn(rewrite, BARE_STEP) : await settings.claim(open.runId, (mine) => turn({ ...rewrite,
+        turns: writtenWhile(rewrite.turns, mine, ["recordRewrite"]),
+        ...(rewrite.line === undefined ? {} : { line: writtenWhile(rewrite.line, mine, ["recordRewriteInLine", "recordRewriteAttempt"]) }) }, leaseWhile(mine)));
+      if (had === null) skipped += 1;
     } catch (error) {
       log("PATH_REWRITE_SWEEP_NOT_RECORDED", { runId: open.runId, code: codeOf(error) });
       skipped += 1;

@@ -210,6 +210,8 @@ export type TreeUpdatePorts = Readonly<{
    * Absent (a private dig): attempt 1, the roles as configured.
    */
   attemptOf?: (digRunId: string) => Promise<DigStepAttempt>;
+  /** Which of two runner programs works on a dig the sweep takes (`ProgramClaim`). Absent (tests, one program alone): this one. */
+  claim?: ProgramClaim;
   /**
    * V4 start step, Task 55e: `runId` as a first-level path of its first debate (a private dig under that debate's main question, both
    * path debates, each of the dig's paths with its answer so far), `pathRef` the dig's own path that changed (null: the dig's first).
@@ -1196,6 +1198,36 @@ async function spentOf(ports: TreeUpdatePorts, runId: string): Promise<number> {
 /* ----------------------------------------------------------------- the sweep */
 
 /**
+ * ONE RUNNER PROGRAM AT A TIME WORKS ON A SWEPT DIG. During an update two run side by side, the old release and the new one, and each one's
+ * sweep finds the same stopped digs; the in-flight set is one program's own, so without this both would buy the same writer and the same
+ * checker, on the person's month. `work` runs while this program holds the claim on `what` (a dig's run id); null, with nothing done, when
+ * another program holds it, or when no connection was free to ask on: the dig waits for a later pass. A program that dies loses its claims
+ * at once. `mine` turns false when the claim was lost in the middle: another program may be at work on the dig from then on.
+ */
+export type ProgramClaim = <T>(what: string, work: (mine: () => boolean) => Promise<T>) => Promise<T | null>;
+
+const claimLost = (): TypedDomainError => new TypedDomainError("RUNNER_CLAIM_LOST", "Another runner program may be at work on this dig");
+/**
+ * The lease of a step under a claim: once the claim is lost nothing more is asked of an AI. What was answered until then is in the record, and
+ * the program that takes the dig over has it from there, free.
+ */
+export const leaseWhile = (mine: () => boolean): StepLease => async (use) => {
+  if (!mine()) throw claimLost();
+  return use();
+};
+/** `store`, whose `writes` are refused once the claim is lost: a text cut short by the loss is never kept as the dig's. */
+export function writtenWhile<S extends object>(store: S, mine: () => boolean, writes: ReadonlyArray<keyof S & string>): S {
+  return new Proxy(store, { get: (target, key) => {
+    const value: unknown = Reflect.get(target, key, target);
+    if (typeof value !== "function") return value;
+    return (...args: unknown[]): unknown => {
+      if (!mine() && (writes as readonly string[]).includes(String(key))) throw claimLost();
+      return (value as (...args: unknown[]) => unknown).apply(target, args);
+    };
+  } });
+}
+
+/**
  * THE TREE'S SWEEP. A runner that stops between a dig's row and the top of its climb leaves nothing saying a level is owed, so every few
  * minutes, and once at boot, it goes over the digs whose rewrite or climb called an AI lately and has stood still since (`list`), and runs
  * `advanceTree` for each: the rows already there are walked, free, and it goes on at the first one missing. A dig it finished in this process
@@ -1216,6 +1248,7 @@ async function spentOf(ports: TreeUpdatePorts, runId: string): Promise<number> {
  * round, `TreeSweepRound`): every dig that stood still when the round began has its turn before any has a second one, and a dig that
  * stopped since waits for the next round, so newer ones never push an older one back. A dig that needs no walk now (finished here, or its
  * wait not over) takes no place of the pass. While everything fits in one pass, each pass is a round of its own.
+ * Each dig is walked only under this program's claim on it (`ProgramClaim`), taken for that one dig and given back after it.
  */
 export type TreeSweepSettings = Readonly<{
   tree: TreeUpdateSettings;
@@ -1297,13 +1330,14 @@ export async function sweepTreeUpdates(settings: TreeSweepSettings, finished: Se
     const release = settings.tree.inFlight === undefined ? () => undefined : settings.tree.inFlight.begin(digRunId);
     if (release === null) { skipped += 1; continue; }
     walked += 1;
-    try {
+    /** The dig's whole turn; true once it had it. */
+    const turn = async (tree: TreeUpdateSettings, lease: StepLease): Promise<true> => {
       try {
         await settings.mapRun?.(digRunId);
       } catch (error) {
         log("TREE_SWEEP_UNMAPPED", { runId: digRunId, code: codeOf(error) });
         skipped += 1;
-        continue;
+        return true;
       }
       const askAgain = digsAskedAgain < asksPerPass;
       if (askAt !== undefined) {
@@ -1317,30 +1351,37 @@ export async function sweepTreeUpdates(settings: TreeSweepSettings, finished: Se
           // to a whole walk on the next pass, which writes it.
           waiting.delete(key);
           try {
-            await settings.tree.ports.tree.markDigSettled(digRunId);
+            await tree.ports.tree.markDigSettled(digRunId);
             finished.add(key);
           } catch (error) {
             log("PATH_CLIMB_NOT_RECORDED", { runId: digRunId, code: codeOf(error) });
           }
         }
         advanced += 1;
-        continue;
+        return true;
       }
       const owed = settings.owed === undefined ? undefined : settings.owed(digRunId, askAgain).catch(() => undefined);
       let outcome: TreeAdvance;
       let left: OwedSuggestions | null = null;
       try {
-        outcome = await advanceTree(settings.tree, digRunId, BARE_STEP, owed);
+        outcome = await advanceTree(tree, digRunId, lease, owed);
       } finally {
         left = owedSuggestionsOf(await owed);
       }
       if ((left?.askedAgain ?? 0) > 0) digsAskedAgain += 1;
-      if (outcome === "LEFT") { skipped += 1; continue; }
+      if (outcome === "LEFT") { skipped += 1; return true; }
       // A failed set of suggestions to ask again later: the dig waits for it (advanceTree left it unmarked). No finished rewrite yet
       // (NOTHING): its own sweep writes it, and this one looks again.
       if (outcome !== "NOTHING" && typeof left?.nextAskAt === "number") waiting.set(key, left.nextAskAt);
       else if (outcome !== "NOTHING") finished.add(key);
       advanced += 1;
+      return true;
+    };
+    try {
+      const { ports } = settings.tree;
+      const had = ports.claim === undefined ? await turn(settings.tree, BARE_STEP) : await ports.claim(digRunId, (mine) => turn(
+        { ...settings.tree, ports: { ...ports, tree: writtenWhile(ports.tree, mine, ["record", "recordMainAnswer"]) } }, leaseWhile(mine)));
+      if (had === null) skipped += 1;
     } finally {
       release();
     }

@@ -7,7 +7,7 @@ import type { ProviderGateway, TokenCounter } from "@debateai/providers";
 import { postgresPathSuggestionsStore, refreshPathSuggestionsOnPool, writeOwnPathSuggestionsOnPool } from "./dig-suggestions-step.js";
 import { firstDebateSuggestionFacts } from "./investigation-digest.js";
 import { advanceAfterStory, advanceTree, delayedDigs, type TreeSweepSettings, type TreeUpdateSettings } from "./path-climb.js";
-import { postgresTreeUpdatePorts, readRecentTreeDigs } from "./path-climb-sources.js";
+import { postgresTreeUpdatePorts, programClaimOn, readRecentTreeDigs } from "./path-climb-sources.js";
 import { createPathRewriteInFlight, owedDigSuggestions, type PathRewriteRunnerSettings } from "./path-rewrite.js";
 import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, endTurnsLeftOpen, publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
 import { postgresEmptyDigPorts, type EmptyDigPorts } from "./empty-dig.js";
@@ -164,7 +164,8 @@ export function composePathRewrite(input: Readonly<{
     sweep: Object.freeze({
       rewrite: settings,
       list: (before: Date, limit: number) => picks.readUnwritten(before, limit),
-      roles
+      roles,
+      claim: programClaimOn(pool, input.log)
     }),
     // Beside each climb it walks, the dig's own suggestions a stopped runner left unwritten, and a failed set asked again.
     treeSweep: Object.freeze({ tree, list: (since: Date, before: Date, limit: number) => readRecentTreeDigs(pool, since, before, limit),

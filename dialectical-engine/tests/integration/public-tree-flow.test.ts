@@ -247,7 +247,9 @@ type Script = Readonly<{ refuseWhen?: (packet: PromptPacket) => boolean; failChe
    */
   rewriteCheckOverLine?: () => boolean;
   /** While it says so, the rewrite's checker objects every round: the rewrite is kept with a checker's reservation. */
-  rewriteCheckObjects?: () => boolean }>;
+  rewriteCheckObjects?: () => boolean;
+  /** What a call waits for, once it is sent, before its answer comes. */
+  answersAfter?: (packet: PromptPacket) => Promise<void> | undefined }>;
 const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
 /** The plain line the one check proposes by default in place of a refused dig's line: shorter, no number, nothing new. */
 const PROPOSED_LINE = "Partly: what the pier does for the town.";
@@ -288,6 +290,7 @@ function vendors(script: Script = {}) {
     fetchImplementation: async (_url, init) => {
       const packet = { messages: (JSON.parse(String(init?.body)) as { messages: PromptPacket["messages"] }).messages };
       sent.push(packet);
+      await script.answersAfter?.(packet);
       const contract = contractOf(packet);
       if (contract === "public.dig-check.v1") checkedBy.push({ by: name, part: fieldsOf(packet).get("part") ?? "" });
       const content = contract === "public.dig-check.v1" ? (script.failCheck === true || script.failPart?.(fieldsOf(packet).get("part") ?? "") === true
@@ -7138,6 +7141,57 @@ describe("another attempt at a dig's last step (0196)", () => {
     // Every attempt used: nothing holds its passages.
     const { PostgresPassageRetentionRepository } = await import("@debateai/db");
     expect((await new PostgresPassageRetentionRepository(runner).wipe(run, "NOTHING_RUNS")).outcome).toBe("WIPED");
+  });
+});
+
+describe("two runner programs beside each other (the old release and the new one during an update) sweep one public dig", () => {
+  /** The other program: a second copy of the runner's modules on a pool of its own, so nothing one keeps in memory helps the other. */
+  async function otherProgram() {
+    vi.resetModules();
+    const db = await import("@debateai/db");
+    const { composePathRewrite: composeOther } = await import("../../apps/runner/src/path-rewrite-composition.js");
+    const { sweepPublicTree: sweepOther } = await import("../../apps/runner/src/public-contribution.js");
+    expect(sweepOther).not.toBe(sweepPublicTree);
+    const pool = db.createPool(logins!.url("RUNNER_DATABASE_URL"));
+    db.configureContentEncryption(pool, new ContentCipher(runKeys));
+    const world = vendors();
+    const targets = [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL }];
+    const { publicTree } = composeOther({ pool, members: world.members, log: debugLog, targets, settingsVersionOf: () => PIECE_VERSION })!;
+    return { sent: world.sent, sweep: () => sweepOther({ ...publicTree, staleMs: 0 }), close: () => pool.end() };
+  }
+
+  it("one of them writes its answer update, and the digger's run holds the calls once", async () => {
+    const [ana, dan, eve] = [await account(), await account(), await account()];
+    const answerCalls = async (run: string) => (await database.pool.query<{ call_site_key: string }>(
+      "SELECT call_site_key FROM ledger.ledger_entry WHERE run_id=$1 AND action_kind='MODEL_CALL' AND call_site_key LIKE 'ANSWER\\_UPDATE:%' ORDER BY sequence", [run])).rows.map((row) => row.call_site_key);
+    const alone = vendors();
+    const first = await dig(dan, await publishedDebate(ana), alone);
+    await settleAll(alone);
+    const calls = await answerCalls(first);
+    expect(calls.length).toBeGreaterThan(0);
+
+    const debate = await publishedDebate(ana);
+    let letGo!: () => void;
+    const answered = new Promise<void>((resolve) => { letGo = resolve; });
+    let asked!: () => void;
+    const inTheCall = new Promise<void>((resolve) => { asked = resolve; });
+    const run = await dig(eve, debate, vendors());
+    await pageSweep();
+    const old = vendors({ answersAfter: (packet) => {
+      if (!contractOf(packet).startsWith("answer-update.")) return undefined;
+      asked();
+      return answered;
+    } });
+    const fresh = await otherProgram();
+    const working = sweepPublicTree({ ...old.composed.publicTree, staleMs: 0 });
+    await inTheCall;
+    await fresh.sweep().finally(() => { letGo(); });
+    await working;
+    await fresh.close();
+    expect([fresh.sent.length, await answerCalls(run)]).toEqual([0, calls]);
+    expect(await spentOf(run, "ANSWER_UPDATE")).toBe(await spentOf(first, "ANSWER_UPDATE"));
+    await pageSweep();
+    expect((await page(debate.ref)).contributions).toHaveLength(1);
   });
 });
 

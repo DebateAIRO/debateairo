@@ -21,6 +21,7 @@ import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import {
   PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewrite
 } from "../../apps/runner/src/path-rewrite-composition.js";
+import { programClaimOn } from "../../apps/runner/src/path-climb-sources.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import {
   ownPathSuggestionsAnswerSetIdOf, ownPathSuggestionsSetIdOf, pathSuggestionsSetIdOf, postgresPathSuggestionsStore, writeOwnPathSuggestions,
@@ -43,6 +44,8 @@ let database: TestDatabase;
 let logins: RlsLogins | undefined;
 let api: Pool;
 let runner: Pool;
+/** The pool of a second runner program beside the first, as the old release and the new one stand during an update. */
+let runnerBeside: Pool;
 let erasure: Pool;
 /** The API's request login as main.ts builds its request pool, its system pool the target outside a request. */
 let requests: Pool;
@@ -62,12 +65,14 @@ beforeAll(async () => {
   configureContentEncryption(api, contentCipherFor(database.pool)!);
   runner = createPool(logins.url("RUNNER_DATABASE_URL"));
   configureContentEncryption(runner, contentCipherFor(database.pool)!);
+  runnerBeside = createPool(logins.url("RUNNER_DATABASE_URL"));
+  configureContentEncryption(runnerBeside, contentCipherFor(database.pool)!);
   erasure = createPool(logins.url("ERASURE_DATABASE_URL"));
   requests = createPool(logins.url("DATABASE_URL"), { crossAccount: api });
 }, 300_000);
 
 afterAll(async () => {
-  await Promise.all([api?.end(), runner?.end(), erasure?.end(), requests?.end()]);
+  await Promise.all([api?.end(), runner?.end(), runnerBeside?.end(), erasure?.end(), requests?.end()]);
   await logins?.end();
   await database?.stop();
   if (owner !== undefined) await releaseStoryEncryptedOwner(owner);
@@ -123,11 +128,13 @@ function sameRewrite(packet: PromptPacket): string {
 /** Haiku and GLM through the REAL gateway on the runner's login, each vendor a scripted fetch that reads what it was sent. */
 type Behaviour = Readonly<{ writeSame?: (packet: PromptPacket) => boolean; failWriterWhen?: (packet: PromptPacket) => boolean; metered?: boolean;
   /** The suggestion calls are refused while this says so. */
-  failSuggestWhen?: () => boolean }>;
+  failSuggestWhen?: () => boolean;
+  /** What a call waits for, once it is sent, before its answer comes. */
+  answersAfter?: (packet: PromptPacket) => Promise<void> | undefined }>;
 const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
 /** The money seams as main.ts builds them, on the ledger, with made-up ceilings. */
-function meteredSeams() {
-  const guard = () => new CostEnvelopeGuard({ store: new PostgresModelSpendStore(runner),
+function meteredSeams(pool: Pool) {
+  const guard = () => new CostEnvelopeGuard({ store: new PostgresModelSpendStore(pool),
     policy: { perRunCeilingMicros: 250_000, dailyCeilingMicros: 2_000_000, perStoryCeilingMicros: 100_000, closingCeilingMicros: 440_000 } });
   return {
     buildPathRewriteCostEnvelopeSeam: (runId: string) => guard().pathRewriteSeam({ runId, price: PRICE, requireReportedUsage: true }),
@@ -135,13 +142,14 @@ function meteredSeams() {
     buildAnswerUpdateCostEnvelopeSeam: (runId: string) => guard().answerUpdateSeam({ runId, price: PRICE, requireReportedUsage: true })
   };
 }
-function vendors(behaviour: Behaviour = {}) {
+function vendors(behaviour: Behaviour = {}, pool: Pool = runner) {
   const sent = { haiku: [] as PromptPacket[], glm: [] as PromptPacket[] };
-  const gateway = (name: "haiku" | "glm", model: string, maker: string) => createPostgresProviderGateway(runner, {
-    endpoint: "http://fixture/v1", model, maker, ...(behaviour.metered === true ? meteredSeams() : {}),
+  const gateway = (name: "haiku" | "glm", model: string, maker: string) => createPostgresProviderGateway(pool, {
+    endpoint: "http://fixture/v1", model, maker, ...(behaviour.metered === true ? meteredSeams(pool) : {}),
     fetchImplementation: async (_url, init) => {
       const packet = { messages: (JSON.parse(String(init?.body)) as { messages: PromptPacket["messages"] }).messages };
       sent[name].push(packet);
+      await behaviour.answersAfter?.(packet);
       if (behaviour.failWriterWhen?.(packet) === true) return new Response("{}", { status: 400 });
       if (contractOf(packet).startsWith("web.suggest") && behaviour.failSuggestWhen?.() === true) return new Response("{}", { status: 400 });
       const content = contractOf(packet).startsWith("web.suggest") ? JSON.stringify({ suggestions: [] })
@@ -161,8 +169,8 @@ function vendors(behaviour: Behaviour = {}) {
   return { sent, members };
 }
 
-function composed(members: ReturnType<typeof vendors>["members"], logged: string[] = []) {
-  const rewrite = composePathRewrite({ pool: runner, members, log: (event) => { logged.push(event); },
+function composed(members: ReturnType<typeof vendors>["members"], logged: string[] = [], pool: Pool = runner) {
+  const rewrite = composePathRewrite({ pool, members, log: (event) => { logged.push(event); },
     targets: [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL }] });
   expect(rewrite).toBeDefined();
   return rewrite!;
@@ -829,5 +837,186 @@ describe("the tree's sweep reaches every dig that stopped, however many digs the
     expect(await pass(5)).toEqual(waitingDigs.slice(200, 400));
     expect(await pass(10)).toEqual([...waitingDigs.slice(400), ...finishedDigs]);
     expect(await pass(15)).toEqual(waitingDigs.slice(0, 200));
+  }, 180_000);
+});
+
+describe("two runner programs beside each other (the old release and the new one during an update): one of them takes a dig, and its calls are bought once", () => {
+  const later = () => new Date(Date.now() + 60 * 60_000);
+  /** The tree's sweep an hour from now, over this test's own digs: the tests above left hundreds of theirs in the days before. */
+  const ofToday = { now: later, windowMs: 4 * 60 * 60_000 };
+  /** Two programs: each its own pool, its own set of digs at work and its own memory. The first one's calls named by `heldAt` wait for `letGo`. */
+  function twoPrograms(heldAt: (packet: PromptPacket) => boolean) {
+    let letGo!: () => void;
+    const answered = new Promise<void>((resolve) => { letGo = resolve; });
+    let asked!: () => void;
+    const inTheCall = new Promise<void>((resolve) => { asked = resolve; });
+    const team = vendors({ metered: true, answersAfter: (packet) => {
+      if (!heldAt(packet)) return undefined;
+      asked();
+      return answered;
+    } });
+    const besideTeam = vendors({ metered: true }, runnerBeside);
+    return { first: composed(team.members), beside: composed(besideTeam.members, [], runnerBeside), team, besideTeam, inTheCall, letGo };
+  }
+  /** A dig of a dig, on the owner's subscription, whose own rewrite is stored and whose climb never began. */
+  async function stoppedBeforeItsClimb() {
+    const { root, position } = await firstDebate();
+    const { digs: [one] } = await chain(root, position, 1);
+    const settled = await settledDig(one!, nodesOf(one!).no, 2);
+    await onTheMonth(settled.dig);
+    const first = vendors({ metered: true });
+    const { afterStored: _dropped, ...withoutClimb } = composed(first.members).settings;
+    await runDigPathRewrite(withoutClimb, snapshotOf(settled.dig, settled.workItemId, first.members));
+    expect(await rowOf(settled.dig)).toMatchObject([{ outcome: "READY" }]);
+    return { root, dig: settled.dig };
+  }
+  const onTheMonth = (dig: string) => database.pool.query(`INSERT INTO billing.run_charge_scope
+    (run_id, owner_ref, plan_id, entitlement_event_id, admitted_at, funding_kind) VALUES ($1,$2,'PLUS',$3,clock_timestamp(),'SUBSCRIPTION')`,
+    [dig, owner.ownerRef, randomUUID()]);
+  /** What the person's month holds, by the reader the month's wall asks. */
+  const monthOf = () => new PostgresModelSpendStore(database.pool).readOwnerSpentMicros(owner.ownerRef, new Date(Date.now() - 86_400_000), new Date(Date.now() + 86_400_000));
+  /** What `use` added to the person's month. */
+  async function addedToTheMonth(use: () => Promise<unknown>): Promise<number> {
+    const before = await monthOf();
+    await use();
+    return await monthOf() - before;
+  }
+  const climbCalls = async (dig: string) => (await callSitesOf(dig)).filter((key) => !key.startsWith("PATH_REWRITE:"));
+  const ONE_CLIMB = ["PATH_CLIMB:WRITER:1", "PATH_CLIMB:CHECKER:1", "ANSWER_UPDATE:ANSWER:1", "ANSWER_UPDATE:ANSWER_CHECK:1"];
+
+  it("a stopped climb: the second program leaves the dig to the one at work on it, and the person's month holds the climb once", async () => {
+    const alone = await stoppedBeforeItsClimb();
+    const once = await addedToTheMonth(() => sweepTreeUpdates({ ...composed(vendors({ metered: true }).members).treeSweep, ...ofToday }));
+    expect(await climbCalls(alone.dig)).toEqual(ONE_CLIMB);
+    expect(once).toBeGreaterThan(0);
+
+    const both = await stoppedBeforeItsClimb();
+    const { first, beside, inTheCall, letGo } = twoPrograms(isRewriteWriter);
+    const added = await addedToTheMonth(async () => {
+      const working = sweepTreeUpdates({ ...first.treeSweep, ...ofToday });
+      await inTheCall;
+      await sweepTreeUpdates({ ...beside.treeSweep, ...ofToday });
+      letGo();
+      await working;
+    });
+    expect(await updatesOf(both.dig)).toMatchObject([{ climb_step: 1, outcome: "READY", changed: true }]);
+    expect((await versionsOf(both.root)).map((row) => row.trigger_kind)).toEqual(["PATH_REWRITE", "PATH_UPDATE"]);
+    expect({ calls: await climbCalls(both.dig), added }).toEqual({ calls: ONE_CLIMB, added: once });
+  }, 180_000);
+
+  /** A dig on the owner's subscription whose material is stored and whose own rewrite never began. */
+  async function stoppedBeforeItsRewrite() {
+    const { root, position } = await firstDebate();
+    const settled = await settledDig(root, position, 1);
+    await onTheMonth(settled.dig);
+    const first = vendors({ metered: true });
+    const { settings } = composed(first.members);
+    const turns = new Proxy(settings.turns, { get: (target, key) => key === "takeRewriteTurn" ? async () => { throw new Error("test: the runner stops here"); }
+      : Reflect.get(target, key, target) as unknown });
+    await runDigPathRewrite({ ...settings, turns }, snapshotOf(settled.dig, settled.workItemId, first.members));
+    expect([await rowOf(settled.dig), await allCallSitesOf(settled.dig)]).toEqual([[], []]);
+    return { root, dig: settled.dig };
+  }
+
+  it("a rewrite that never began: the second program leaves the dig to the one at work on it, and the person's month holds the dig's calls once", async () => {
+    const alone = await stoppedBeforeItsRewrite();
+    const once = await addedToTheMonth(() => sweepPathRewrites({ ...composed(vendors({ metered: true }).members).sweep, now: later }));
+    const calls = await callSitesOf(alone.dig);
+    expect(calls).toEqual(["PATH_REWRITE:WRITER:1", "PATH_REWRITE:CHECKER:1", "ANSWER_UPDATE:ANSWER:1", "ANSWER_UPDATE:ANSWER_CHECK:1"]);
+
+    const both = await stoppedBeforeItsRewrite();
+    const { first, beside, inTheCall, letGo } = twoPrograms(isRewriteWriter);
+    const added = await addedToTheMonth(async () => {
+      const working = sweepPathRewrites({ ...first.sweep, now: later });
+      await inTheCall;
+      await sweepPathRewrites({ ...beside.sweep, now: later });
+      letGo();
+      await working;
+    });
+    expect(await rowOf(both.dig)).toMatchObject([{ outcome: "READY" }]);
+    expect({ calls: await callSitesOf(both.dig), added }).toEqual({ calls, added: once });
+  }, 180_000);
+
+  /** The connections that hold a claim on `dig` (the leases of a run's content are locks too, under keys of their own). */
+  const claimsOn = async (dig: string): Promise<readonly number[]> => (await database.pool.query<{ pid: number }>(`SELECT pid FROM pg_locks
+    WHERE locktype = 'advisory' AND granted AND objsubid = 1 AND (classid::bigint << 32 | objid::bigint) = hashtextextended($1,0)`,
+    [`debateai:swept-dig:v1:${dig.toLowerCase()}`])).rows.map((row) => row.pid);
+  /** Ends the connection that holds the claim, as the database does when a program is gone; how many there were. */
+  const breakTheClaim = async (dig: string): Promise<number> => {
+    const held = await claimsOn(dig);
+    for (const pid of held) await database.pool.query("SELECT pg_terminate_backend($1)", [pid]);
+    // The database lets go of the lock a moment after it is told to end the connection.
+    for (let tries = 0; tries < 200 && (await claimsOn(dig)).length > 0; tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    return held.length;
+  };
+
+  it("the claim breaks in the middle of a call: nothing more is asked after it, and the program that takes over has the answer from the record", async () => {
+    const alone = await stoppedBeforeItsClimb();
+    const once = await addedToTheMonth(() => sweepTreeUpdates({ ...composed(vendors({ metered: true }).members).treeSweep, ...ofToday }));
+    expect(await climbCalls(alone.dig)).toEqual(ONE_CLIMB);
+    const { root, dig } = await stoppedBeforeItsClimb();
+    const { first, beside, team, besideTeam, inTheCall, letGo } = twoPrograms(isRewriteWriter);
+    const added = await addedToTheMonth(async () => {
+      const working = sweepTreeUpdates({ ...first.treeSweep, ...ofToday });
+      await inTheCall;
+      expect(await breakTheClaim(dig)).toBe(1);
+      // The program hears of it before its call is answered.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      letGo();
+      await working;
+      // The writer it was in the middle of is in the record; no checker was asked and no row written.
+      expect(await climbCalls(dig)).toEqual(["PATH_CLIMB:WRITER:1"]);
+      expect(await updatesOf(dig)).toMatchObject([{ climb_step: 1, outcome: null }]);
+      expect(team.sent.glm).toEqual([]);
+      await sweepTreeUpdates({ ...beside.treeSweep, ...ofToday });
+    });
+    expect(await updatesOf(dig)).toMatchObject([{ climb_step: 1, outcome: "READY", changed: true }]);
+    expect((await versionsOf(root)).map((row) => row.trigger_kind)).toEqual(["PATH_REWRITE", "PATH_UPDATE"]);
+    expect(besideTeam.sent.haiku.filter(isRewriteWriter)).toEqual([]);
+    expect({ calls: await climbCalls(dig), added }).toEqual({ calls: ONE_CLIMB, added: once });
+  }, 180_000);
+
+  it("a sweep holds one connection for its claim, and takes none while others wait for one: the dig is left whole for a later pass", async () => {
+    const { dig } = await stoppedBeforeItsClimb();
+    const full = createPool(logins!.url("RUNNER_DATABASE_URL"), { max: 1 });
+    try {
+      const inUse = await full.connect();
+      const claim = programClaimOn(full);
+      expect(await claim(dig, async () => "worked")).toBeNull();
+      expect(full.waitingCount).toBe(0);
+      const waiting = full.query("SELECT 1");
+      expect(await claim(dig, async () => "worked")).toBeNull();
+      inUse.release();
+      await waiting;
+      expect(await claim(dig, async () => full.totalCount)).toBe(1);
+    } finally {
+      await full.end();
+    }
+    const { first, inTheCall, letGo } = twoPrograms(isRewriteWriter);
+    const working = sweepTreeUpdates({ ...first.treeSweep, ...ofToday });
+    await inTheCall;
+    expect(await claimsOn(dig)).toHaveLength(1);
+    letGo();
+    await working;
+    expect(await updatesOf(dig)).toMatchObject([{ outcome: "READY" }]);
+    // Given back with the dig: nothing holds a connection between passes.
+    expect(await claimsOn(dig)).toEqual([]);
+  }, 180_000);
+
+  it("the program at work on a dig dies in the middle of a call: the other one's next pass finishes the climb", async () => {
+    const { root, dig } = await stoppedBeforeItsClimb();
+    const { first, beside, inTheCall, letGo } = twoPrograms(isRewriteWriter);
+    const dying = sweepTreeUpdates({ ...first.treeSweep, ...ofToday });
+    await inTheCall;
+    const memory = [new Set<string>(), new Map<string, number>(), newTreeSweepRound()] as const;
+    await sweepTreeUpdates({ ...beside.treeSweep, ...ofToday }, ...memory);
+    expect(await updatesOf(dig)).toMatchObject([{ outcome: null }]);
+    expect(await breakTheClaim(dig)).toBe(1);
+    await sweepTreeUpdates({ ...beside.treeSweep, ...ofToday }, ...memory);
+    expect(await updatesOf(dig)).toMatchObject([{ climb_step: 1, outcome: "READY", changed: true }]);
+    expect((await versionsOf(root)).map((row) => row.trigger_kind)).toEqual(["PATH_REWRITE", "PATH_UPDATE"]);
+    expect(await climbCalls(dig)).toEqual(ONE_CLIMB);
+    letGo();
+    await dying;
   }, 180_000);
 });

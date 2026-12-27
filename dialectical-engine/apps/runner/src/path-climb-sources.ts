@@ -5,11 +5,12 @@ import {
   encryptAttestedContentForRun, endGamePartOf, notebookPartOf, withRunContentLease, type CryptoEnvelope, type PathLineEntry, type Pool, type WebSealed
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
+import { onePassAtATime } from "../../../packages/db/src/one-pass.js";
 import { pageLinkReaderOf } from "./end-game.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { postgresInvestigationCloseSources } from "./investigation-close-sources.js";
 import { ownPageLineOf, ownPageRowsOf } from "./own-page-rows.js";
-import type { AddedPath, MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
+import type { AddedPath, MainAnswerContent, ProgramClaim, TreeUpdatePorts } from "./path-climb.js";
 import { postgresPathRewriteSources, storedDigPathsOf } from "./path-rewrite-sources.js";
 import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
 import { readDebateWebPacks } from "./web-packs.js";
@@ -84,6 +85,29 @@ export async function readRecentTreeDigs(pool: Pool, since: Date, before: Date, 
   return Object.freeze(rows.map((row) => row.run_id));
 }
 
+/**
+ * The sweeps' claims (path-climb.ts `ProgramClaim`) in PostgreSQL: a lock of one connection of this pool, so it goes with a program that
+ * dies. Each of a program's sweeps takes one dig at a time, so each holds one connection at most, for as long as that dig's steps take.
+ * While the pool has none free none is taken for a claim, so a claim never waits for a connection and never stands in front of a debate.
+ */
+export function programClaimOn(pool: Pool, log?: (event: string, detail: Record<string, unknown>) => void): ProgramClaim {
+  return async (what, work) => {
+    if (pool.waitingCount > 0 || (pool.idleCount === 0 && pool.totalCount >= pool.options.max)) return null;
+    let begun = false;
+    try {
+      return await onePassAtATime(pool, `debateai:swept-dig:v1:${what.toLowerCase()}`, (mine) => {
+        begun = true;
+        return work(mine);
+      });
+    } catch (error) {
+      if (begun) throw error;
+      const code = (error as Readonly<{ code?: unknown }> | null)?.code;
+      log?.("DIG_CLAIM_NOT_ASKED", { runId: what, code: typeof code === "string" ? code : "UNTYPED" });
+      return null;
+    }
+  };
+}
+
 /** A dig whose paths were argued, with its last AI call of any kind (as the database writes it). */
 export type ArguedDig = Readonly<{ runId: string; lastAt: string }>;
 
@@ -144,6 +168,7 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
   };
   return Object.freeze({
     addedPathOf,
+    claim: programClaimOn(pool, log),
     tree,
     digOf: sources.digOf,
     parentPathOf: sources.parentPathOf,
