@@ -106,8 +106,8 @@ describe("a dig never becomes a result debate (review of Task 5): the run's own 
     expect(DIG_RUN_ASK_CONTRACT_MEMBER).toBe("dig_run");
     // Both ways submit writes a run (the direct path and the room) spread the mark beside the carry-on member.
     expect(API.split("...digAskContractMember(")).toHaveLength(3);
-    expect(API).toContain("...digAskContractMember(ask)\n          },");
-    expect(API).toContain("...digAskContractMember(runAsk)\n            },");
+    expect(API).toContain("...digAskContractMember(ask)\n            },");
+    expect(API).toContain("...digAskContractMember(runAsk)\n              },");
   });
 
   it("a re-admitted dig keeps its mark; a re-admitted first debate gets none", () => {

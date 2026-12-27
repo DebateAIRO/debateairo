@@ -2014,7 +2014,7 @@ export interface AskApplication {
    * `admitted`: what the route's admission read of a dig that the ask does not carry, its level (the expected figure's climb, as the room
    * read counts it); absent for a new question, and for a dig whose level could not be read (then counted as a dig of the first debate).
    * `ownDig`: the ask is a dig of the person's own private debate: its run is made and joined to that debate while no Delete of it can begin,
-   * or refused (DIG_PARENT_GONE) with nothing written.
+   * or refused (`DigParentGoneError`) with nothing written.
    */
   submit(ask: AskRequest, session: Session, principal: AskPrincipal, startHandOver?: AskStartHandOver,
     admitted?: AskAdmitted): Promise<AskAccepted>;
@@ -2694,9 +2694,6 @@ const START_PATHS_REFUSAL_STATUS: ReadonlyMap<string, 400 | 409> = new Map<strin
  * room again and shows one plain sentence (`newDebate.settingsChanged`); the code itself is never shown.
  */
 const ASK_SETTINGS_CHANGED = "ASK_SETTINGS_CHANGED";
-
-/** The debate a dig digs was deleted while the dig was being started; the route answers it as RUN_NOT_FOUND. */
-const DIG_PARENT_GONE = "DIG_PARENT_GONE";
 
 /** Question language (spec 2026-10-13): the refusals of the person's answer to an offer (reference.ts, decider.ts). */
 const QUESTION_LANGUAGE_CHOICE_REFUSALS: ReadonlySet<string> = new Set([
@@ -6006,7 +6003,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
       await startBill?.end(failedRun !== null || error instanceof QuestionLanguageChoiceNeeded);
       if (failedRun !== null && owner !== null) await options.beforeStart?.started({ ownerRef: owner.ownerRef, tryRefs: startTries, runId: failedRun });
       // The debate it digs was deleted since this Start came in: answered as it is when it was already gone at the door.
-      if (error instanceof AskRefusal && error.code === DIG_PARENT_GONE) return refusedWith({ status: 404, body: { error: "RUN_NOT_FOUND" } });
+      if (error instanceof DigParentGoneError) return refusedWith({ status: 404, body: { error: "RUN_NOT_FOUND" } });
       throw error;
     }
     // The run is made: the reservation is now the join's (below), never given back. A join that does not happen here (it fails, or the API
@@ -9920,48 +9917,51 @@ export class PostgresAskApplication implements AskApplication {
     try {
       const admissionPool=principal.kind === "server"
         ? this.#serverAskAdmissionPool : this.#legacyAskAdmissionPool;
-      runId=await withOwnerAskAdmissionLease(admissionPool,ownership,async (lease) => await this.#makeRun(principal, admitted?.ownDig, async () => {
-        await this.#liveness.recordQuery(
-          ask.question_line,ownership,new Date(ask.as_of)
-        );
-        createdRunId=await this.#runs.startRun({
-          questionLine: ask.question_line,
-          argumentLanguageTag: argumentLanguage.tag,
-          argumentLanguageName: argumentLanguage.nameEn,
-          principal,
-          sessionId: session.session_id,
-          callerScope: session.caller_scope,
-          asOf: new Date(ask.as_of),
-          askerRiskTier: ask.risk_tier,
-          effectiveRiskTier: risk.effectiveRiskTier,
-          tierSource: risk.tierSource,
-          tierProvenanceRef: risk.tierProvenanceRef,
-          compositionBudgetTier: ask.composition_budget_tier,
-          planTier: ask.plan_tier,
-          depthParams: ask.depth_params,
-          discoveredPanel,
-          strangerSampleRate: settings.strangerSampleRate,
-          envelopeBasis,
-          registerVersion: settings.registerVersion,
-          releaseKey: settings.releaseKey,
-          ...(digRun ? { digRun: true as const } : {}),
-          ...(digRun && admitted?.runId !== undefined ? { runId: admitted.runId } : {}),
-          batteryVersion: settings.batteryVersion,
-          askContract: {
-            decision_scope: ask.decision_scope,
-            steering_presets: ask.steering_presets,
-            steering_annotations: ask.steering_annotations,
-            critic_unavailable_cap: criticUnavailableCap,
-            ...questionLanguageAskContractMember(storedLanguageLock),
-            // V4 start step, Task 35: the carry-on box, on receipt v2 only, when asked (never on a dig).
-            ...startAskContractMember(start, envelopeBasis),
-            // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's).
-            ...digAskContractMember(ask)
-          },
-          batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
-        },lease.client);
-        return createdRunId;
-      }));
+      runId=await withOwnerAskAdmissionLease(admissionPool,ownership,async (lease) => {
+        const make = async (): Promise<string> => {
+          await this.#liveness.recordQuery(
+            ask.question_line,ownership,new Date(ask.as_of)
+          );
+          createdRunId=await this.#runs.startRun({
+            questionLine: ask.question_line,
+            argumentLanguageTag: argumentLanguage.tag,
+            argumentLanguageName: argumentLanguage.nameEn,
+            principal,
+            sessionId: session.session_id,
+            callerScope: session.caller_scope,
+            asOf: new Date(ask.as_of),
+            askerRiskTier: ask.risk_tier,
+            effectiveRiskTier: risk.effectiveRiskTier,
+            tierSource: risk.tierSource,
+            tierProvenanceRef: risk.tierProvenanceRef,
+            compositionBudgetTier: ask.composition_budget_tier,
+            planTier: ask.plan_tier,
+            depthParams: ask.depth_params,
+            discoveredPanel,
+            strangerSampleRate: settings.strangerSampleRate,
+            envelopeBasis,
+            registerVersion: settings.registerVersion,
+            releaseKey: settings.releaseKey,
+            ...(digRun ? { digRun: true as const } : {}),
+            ...(digRun && admitted?.runId !== undefined ? { runId: admitted.runId } : {}),
+            batteryVersion: settings.batteryVersion,
+            askContract: {
+              decision_scope: ask.decision_scope,
+              steering_presets: ask.steering_presets,
+              steering_annotations: ask.steering_annotations,
+              critic_unavailable_cap: criticUnavailableCap,
+              ...questionLanguageAskContractMember(storedLanguageLock),
+              // V4 start step, Task 35: the carry-on box, on receipt v2 only, when asked (never on a dig).
+              ...startAskContractMember(start, envelopeBasis),
+              // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's).
+              ...digAskContractMember(ask)
+            },
+            batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
+          },lease.client);
+          return createdRunId;
+        };
+        return await this.#makeRun(principal, admitted?.ownDig, make);
+      });
     } catch (error) {
       if (createdRunId !== undefined) await this.#recordRunSetupFailure(createdRunId, "ADMISSION_RELEASE");
       if (error instanceof TypedDomainError
@@ -10070,22 +10070,17 @@ export class PostgresAskApplication implements AskApplication {
   /**
    * Makes the run `make` makes. A dig of the person's own private debate (`ownDig`) is made while that debate is held against a Delete, and
    * is joined to it at once, so it is a part of that debate from its first moment, also when its setup fails afterwards. A debate that is
-   * being deleted, or is gone, refuses it (DIG_PARENT_GONE) before anything of it is written.
+   * being deleted, or is gone, refuses it (`DigParentGoneError`) before anything of it is written.
    */
   async #makeRun(principal: AskPrincipal, ownDig: AskParent | undefined, make: () => Promise<string>): Promise<string> {
     if (ownDig === undefined || principal.kind !== "server") return make();
     const { ownerRef } = principal;
-    try {
-      return await makeDigOfHeldDebate(this.pool, { ownerRef, parentRunId: ownDig.parent_run_id }, async (investigations) => {
-        const runId = await make();
-        const joined = await joinAtStart({ ownerRef, parent: ownDig, childRunId: runId }, investigations);
-        if (joined !== "JOINED" && joined !== "ALREADY") throw new Error(`DIG_JOIN_${joined}`);
-        return runId;
-      });
-    } catch (error) {
-      if (error instanceof DigParentGoneError) throw new AskRefusal(new TypedDomainError(DIG_PARENT_GONE, DIG_PARENT_GONE));
-      throw error;
-    }
+    return makeDigOfHeldDebate(this.pool, { ownerRef, parentRunId: ownDig.parent_run_id }, async (investigations) => {
+      const runId = await make();
+      const joined = await joinAtStart({ ownerRef, parent: ownDig, childRunId: runId }, investigations);
+      if (joined !== "JOINED" && joined !== "ALREADY") throw new Error(`DIG_JOIN_${joined}`);
+      return runId;
+    });
   }
 
   /**
