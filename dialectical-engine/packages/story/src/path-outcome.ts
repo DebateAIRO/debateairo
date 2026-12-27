@@ -25,7 +25,7 @@ import {
 } from "@debateai/providers";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
 import {
-  STORY_BACKUP_UNAVAILABLE, STORY_BACKUP_USED, correctedByWhoeverCan, otherWritersOf, pickBackupStoryteller, storyBackupCheckerOf,
+  STORY_BACKUP_UNAVAILABLE, STORY_BACKUP_USED, checkerOnRecordOf, correctedByWhoeverCan, otherWritersOf, pickBackupStoryteller, storyBackupCheckerOf,
   storyCheckerBackupSignalOf, type RevisionStandIns, type StoryCheckerBackups
 } from "./backup.js";
 import { runStoryLoop, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
@@ -578,14 +578,18 @@ export async function writePathOutcome(call: PathOutcomeRunCall): Promise<StoryL
       }
     }
   };
+  type CheckedDraft = Parameters<StoryLoopDependencies<PathOutcomeDraft>["checkStory"]>[0];
+  const checkRequest = (checkerRef: string, backup: boolean, { round, candidate }: CheckedDraft, classifyContent: NonNullable<ProviderCallRequest["classifyContent"]>) =>
+    outcomeRequest(call, { site: "CHECKER", round, providerRef: checkerRef, contract: call.material.contracts.checker,
+      material: call.material.checkerOf(candidate), classifyContent, revision: null, backup });
+  const checkContent = (content: string, reply?: ModelReplyFacts): ContentClassification =>
+    classifyPathOutcomeCheckerContent(content, reply, call.checkerLanguageCheck, call.material.index.result === true);
   /** The check, by the member `checkerRef` names; a backup checker's (`backup`) at the backup call site. */
   const checkWith = (checkerRef: string, backup: boolean): StoryLoopDependencies<PathOutcomeDraft>["checkStory"] => async ({ round, candidate }) => {
     checksNow = checkerRef;
     const resultDebate = call.material.index.result === true;
-    const reading = rememberingAcceptedReply((content, reply) =>
-      classifyPathOutcomeCheckerContent(content, reply, call.checkerLanguageCheck, resultDebate));
-    const request = outcomeRequest(call, { site: "CHECKER", round, providerRef: checkerRef, contract: call.material.contracts.checker,
-      material: call.material.checkerOf(candidate), classifyContent: reading.classifyContent, revision: null, backup });
+    const reading = rememberingAcceptedReply(checkContent);
+    const request = checkRequest(checkerRef, backup, { round, candidate }, reading.classifyContent);
     const result = await call.send(request);
     const accepted = reading.acceptedAs(result.content);
     return { artifactRef: result.rawArtifactRef, callSiteKey: request.callSiteKey, lineage: lineageOf(result, checkerRef),
@@ -599,7 +603,11 @@ export async function writePathOutcome(call: PathOutcomeRunCall): Promise<StoryL
       avoidRefs: otherWritersOf(draftWriter.values(), asked.writerRef, backups),
       ...(backups.sameCompany === true ? { sameCompany: true } : {}),
       checkWith: (backup) => checkWith(backup.providerRef, true), log: call.log
-    })(asked) })
+    })(asked) }),
+    ...(backups?.onRecord === undefined ? {} : { checkerOnRecord: (draft: CheckedDraft) => {
+      const held = checkerOnRecordOf(backups, (maker) => checkRequest(maker.providerRef, true, draft, checkContent));
+      return held === null ? null : { providerRef: held.providerRef, check: checkWith(held.providerRef, true) };
+    } })
   });
 }
 
