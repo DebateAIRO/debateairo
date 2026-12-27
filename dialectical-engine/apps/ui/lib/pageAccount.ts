@@ -196,14 +196,17 @@ export function sendAsThisPage(path: string, readSession: () => Promise<Response
   return (async () => {
     // Whether the server has named the page's own person for the session this was pressed with.
     let theirs = false;
-    if (nameFirst) await askWho(heldNow()!, readSession).catch(() => undefined);
+    const ask = async (cookie: string): Promise<void> => {
+      const named = await askWho(cookie, readSession);
+      if (cookie === pressedWith && named !== null && named === page.account) theirs = true;
+    };
+    if (nameFirst) await ask(heldNow()!).catch(() => undefined);
     // Asked again when the cookie changed while the answer was on its way.
     for (let tries = 0; tries < 3; tries += 1) {
       const cookie = heldNow();
       const may = mayGo(cookie);
       if (may !== null) return may ? send() : refusedHere();
-      const named = await askWho(cookie!, readSession);
-      if (cookie === pressedWith && named !== null && named === page.account) theirs = true;
+      await ask(cookie!);
       const held = heldNow();
       // Another session came while the server was asked about the one this was pressed with. It goes on only as the page's own person's: an
       // answer about that first session still tells whose it was. With no session left it goes as nobody's, as it would have.

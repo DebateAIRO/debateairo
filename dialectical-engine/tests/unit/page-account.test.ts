@@ -342,6 +342,51 @@ describe("the session changes again while the server is asked whose the press is
   });
 });
 
+describe("the browser's session changes between two looks at it", () => {
+  /** Reads the browser's session through `look`, which may answer for a moment that came in between. */
+  const openWith = (look: () => string | null): void => pageLoaded(look, "/debates/1");
+  /** Once the page has learned that it is Ana's, `change` happens at the next look, once. */
+  const openThenChanges = (change: () => void): void => {
+    let ready = false;
+    openWith(() => { if (ready && accountOfPage() === ANA) { ready = false; change(); } return cookie; });
+    expect(accountOfPage()).toBeNull();
+    ready = true;
+  };
+
+  it("the next person pressed, their session is gone at one look and hers is there at the next: it is not sent as hers", async () => {
+    sessionNamed(signIn(ANA), ANA);
+    let gone = 0;
+    openWith(() => { if (gone > 0) { gone -= 1; return null; } return cookie; });
+    sessionNamed(cookie, ANA);
+    signIn(MARIA);
+    who.mockImplementationOnce(async () => {
+      const said = Response.json({ asker_id: MARIA });
+      // From here on she is signed in; the two looks that follow the answer still find nobody.
+      signIn(ANA);
+      gone = 2;
+      return said;
+    });
+    expect(await ask()).toBe(403);
+    expect(gone).toBe(0);
+    expect(sent).toEqual([]);
+  });
+
+  it("her first security check, on a page that has just learned who she is, with her session renewed at that moment: it goes", async () => {
+    signIn(ANA);
+    openThenChanges(() => { signIn(ANA); });
+    expect(await ask("/v1/auth/step-up")).toBe(204);
+    expect(Object.keys(accounts)).toHaveLength(2);
+    expect(sent).toEqual([`/v1/auth/step-up as ${ANA}`]);
+  });
+
+  it("the same check, and the next person signs in at that moment: it is not sent as theirs", async () => {
+    signIn(ANA);
+    openThenChanges(() => { signIn(MARIA); });
+    expect(await ask("/v1/auth/step-up")).not.toBe(204);
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("a page whose person was never named", () => {
   it("goes on with its own session, and learns the person when the server says", async () => {
     signIn(ANA);
