@@ -917,5 +917,9 @@ export async function privateCopyDelete(ports: PrivateCopyPorts, input: Readonly
   if (outcome === "RUNNING") return answer("WAIT_RUNNING", 0);
   if (outcome === "UNDER_REVIEW") return answer("WAIT_REVIEW", 0);
   const left = await ports.copies.readOwnPage(input.ownerRef, input.publicationRef).catch(() => page);
-  return left === null ? answer("DELETING", runs) : answer("NOT_CONFIRMED", 0);
+  if (left === null) return answer("DELETING", runs);
+  // The copy went while this was asked, by its owner's Delete on another device, or had gone before it and what is left only waits for the
+  // background pass: it is being deleted, whatever this press came to. Digs kept apart, or one just starting, are still there.
+  const goes = left.copy === null && (page.copy !== null || (left.strays.length === 0 && !left.reserved));
+  return goes ? answer("DELETING", runs) : answer("NOT_CONFIRMED", 0);
 }

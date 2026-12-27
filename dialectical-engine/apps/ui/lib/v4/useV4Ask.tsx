@@ -32,6 +32,7 @@ import { ownMapPublicDigRefusalWords, publicDigRefusalWords } from "./publicPage
 import { cardTakenOf, digPageChangeOf, takenCardOf, type DigPageChange } from "./digPageChange";
 import type { CardTaken } from "./severalDigs";
 import { privateCopyRefusalKey } from "./privateCopy";
+import { deletedMeanwhileKey } from "./deleteRun";
 import { isAskWaitingLimit } from "./aisWait";
 import { isOneCompanyNoticeRequired, oneCompanyChoice, withOneCompanyChoice, type OneCompanyAsk } from "./oneCompany";
 import type { DigMode, ReadingLevel, V4StartHandOver } from "./types";
@@ -644,6 +645,12 @@ export function useV4Ask(input: Readonly<{
       const ownMapRefusal = parent !== null && !("public_ref" in parent) ? ownMapPublicDigRefusalWords(exc, now.catalog, now.room, now.pageLocale)
         : null;
       if (ownMapRefusal !== null) return refused(ownMapRefusal, changedOn("MAP"));
+      // The debate it digs was deleted meanwhile, from another tab or device: nothing of the dig was started, and the page says what became
+      // of the debate.
+      if (parent !== null && "parent_run_id" in parent && exc instanceof ContractHttpError && exc.status === 404 && exc.serverCode === "RUN_NOT_FOUND") {
+        const deleted = await deletedMeanwhileKey(contractClient, parent.parent_run_id);
+        if (deleted !== null) return refused(t(now.catalog, deleted));
+      }
       // Task 68 (ask-f2): the server held a Free question sent without the notice. The notice shows from now on, nothing is
       // resent, and the next press carries it; no extra line, the notice itself stands above Start. Never about a dig.
       if (!dig && isFreeNoticeRequired(exc)) {
