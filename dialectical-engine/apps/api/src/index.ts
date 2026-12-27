@@ -7971,6 +7971,10 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     if (!RunContinueRequestSchema.safeParse(request.body ?? {}).success) {
       return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
     }
+    // On the preview only who may ask may continue: anyone else's stopped debate stays as it is, with its work, until asks are open to them.
+    if (!previewAskAdmits(previewConfig, options.previewTeamUserIds, options.previewAsksOpen, request.authenticatedSession?.userId)) {
+      return reply.status(403).send({ error: PREVIEW_TEAM_ONLY, message: PREVIEW_TEAM_ONLY });
+    }
     // V4 start step, Task 57f (./run-continue.ts): the person's own FAILED debate continues where it stopped (re-opened once, then woken), and a
     // second press while it runs is CONTINUING. A debate neither failed nor re-opened goes on to the month wall's Continue below, unchanged.
     if (options.failedRunContinue !== undefined) {
