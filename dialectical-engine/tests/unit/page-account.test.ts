@@ -294,9 +294,44 @@ describe("the session changes again while the server is asked whose the press is
   });
 
   it.each([
-    ["at once", 0, 0], ["slowly or not at all", 40_000, 0.28]
-  ] as const)("in random lives of a browser, answers coming %s: nothing one person pressed leaves under the other's session", async (_name, slowestMs, failing) => {
-    const presses = await doorLives(door, { seed: 31_337, lives: 400, slowestMs, failing });
+    ["an answer that cannot be read", () => new Response("<html>", { status: 200 })],
+    ["a refusal that is not the API's own", () => Response.json({ error: "PROXY" }, { status: 401 })]
+  ])("%s first, and she signs in again before the second question is answered: his changed version of a dig is not taken as hers", async (_name, unclear) => {
+    const done: string[] = [];
+    const client = createContractClient("http://contract.invalid", createSameOriginFetch("/api", (async (address: string, init?: RequestInit) => {
+      if (address.endsWith("/v1/session")) return who();
+      if (new Headers(init?.headers).get("x-csrf-token") !== cookie) return Response.json({ error: "CSRF_VALIDATION_FAILED" }, { status: 403 });
+      done.push(`${address} as ${accounts[cookie!]}`);
+      return Response.json({ state: "CHECKING", round: 2 }, { status: 202 });
+    }) as unknown as typeof fetch), { mode: "cookie" });
+    signIn(MARIA, TOKEN("m"));
+    who.mockImplementationOnce(async () => unclear());
+    heldQuestion();
+    const pressed = client.sendDigCheckVersion("11111111-1111-4111-8111-111111111111", { round: 2, texts: [] }).then(() => "SENT", (failure: { status?: number }) => failure.status);
+    await rest();
+    signIn(ANA, TOKEN("b"));
+    answer();
+    const end = await pressed;
+    expect(done).toEqual([]);
+    expect(end).toBe(403);
+  });
+
+  it("named as hers by the second answer, and renewed under it: her press goes on", async () => {
+    signIn(ANA, TOKEN("b"));
+    who.mockImplementationOnce(async () => new Response("<html>", { status: 200 }));
+    heldQuestion();
+    const pressed = ask();
+    await rest();
+    signIn(ANA, TOKEN("c"));
+    answer();
+    expect(await pressed).toBe(204);
+    expect(sent).toEqual([`/v1/runs as ${ANA}`]);
+  });
+
+  it.each([
+    ["at once", 0, 0, 0], ["slowly or not at all", 40_000, 0.28, 0], ["within a second, some naming nobody", 1_000, 0.01, 0.2], ["slowly, some naming nobody", 40_000, 0.05, 0.2]
+  ] as const)("in random lives of a browser, answers coming %s: nothing one person pressed leaves under the other's session", async (_name, slowestMs, failing, unclear) => {
+    const presses = await doorLives(door, { seed: 31_337, lives: 400, slowestMs, failing, unclear });
     const wrong = presses.filter(({ by, sentAs }) => sentAs !== "NOT_SENT" && sentAs !== null && sentAs !== by);
     expect(wrong).toEqual([]);
     expect(presses.filter(({ sentAs }) => sentAs === "Ana").length).toBeGreaterThan(1_000);

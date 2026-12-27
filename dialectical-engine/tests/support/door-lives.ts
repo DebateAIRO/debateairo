@@ -5,7 +5,8 @@
  */
 export type Door = Pick<typeof import("../../apps/ui/lib/pageAccount.js"), "pageLoaded" | "sendAsThisPage" | "sessionNamed">;
 export type Person = "Ana" | "Bogdan";
-export type LivesOf = Readonly<{ seed: number; lives: number; slowestMs: number; failing: number }>;
+/** `failing`: the share of answers that are lost; `unclear`: of those that arrive but name nobody although the session stays. */
+export type LivesOf = Readonly<{ seed: number; lives: number; slowestMs: number; failing: number; unclear?: number }>;
 /** What became of one press. `sentAs`: whose session it left with, null when none was left; `ownSaid`: the server named her for the session of the press. */
 export type Pressed = Readonly<{ by: Person; sentAs: Person | null | "NOT_SENT"; status: number | "LOST"; hereAtTheEnd: Person | null; ownSaid: boolean; asked: boolean }>;
 
@@ -26,7 +27,7 @@ function answered(status: number, body: unknown = null): Response {
   return response as unknown as Response;
 }
 
-export async function doorLives(door: Door, { seed, lives, slowestMs, failing }: LivesOf): Promise<readonly Pressed[]> {
+export async function doorLives(door: Door, { seed, lives, slowestMs, failing, unclear = 0 }: LivesOf): Promise<readonly Pressed[]> {
   const next = numbers(seed);
   const presses: Pressed[] = [];
   let made = 0;
@@ -54,6 +55,7 @@ export async function doorLives(door: Door, { seed, lives, slowestMs, failing }:
       const takes = next() * slowestMs;
       const lost = next() < failing;
       const unwell = next() < 0.5;
+      const namesNobody = unclear > 0 && next() < unclear;
       return new Promise((resolve, reject) => {
         let answer = answered(401, { error: "SESSION_REQUIRED" });
         // The server looks at some moment before its answer arrives.
@@ -62,6 +64,8 @@ export async function doorLives(door: Door, { seed, lives, slowestMs, failing }:
         });
         later(takes, () => {
           if (lost) return unwell ? resolve(answered(503)) : reject(new TypeError("Failed to fetch"));
+          // A page that cannot be read, or a refusal that is not our API's own.
+          if (namesNobody) return resolve(unwell ? answered(200) : answered(401, { error: "PROXY" }));
           if (answer.ok && cookie !== null) said.add(cookie);
           resolve(answer);
         });
