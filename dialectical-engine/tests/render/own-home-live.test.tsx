@@ -29,6 +29,7 @@ import { HOME_INDEX_ROWS, homeIndexMark, homeSessionMark } from "../../apps/ui/l
 import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/sessionDoubt.js";
 import { resetTabKept } from "../../apps/ui/lib/v4/tabKept.js";
 import { SESSION_AGAIN_MS } from "../../apps/ui/lib/v4/usePageSession.js";
+import { throughTheDoor } from "../support/page-door.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const FERRY = "Should our town build a second ferry pier?";
@@ -256,6 +257,86 @@ describe("\"Your debates\" on the home page", () => {
     expect(homeIndexMark(indexOf([row(1, FERRY, { private_copy_of: "x" })]))).toBeNull();
     expect(homeIndexMark(indexOf([row(1, FERRY)]))).toBe(homeIndexMark(indexOf([row(1, FERRY)])));
     expect(homeIndexMark(indexOf([row(1, FERRY)]))).not.toBe(homeIndexMark(indexOf([row(1, TRAM)])));
+  });
+});
+
+describe("the next person, on a page the server never said whose it was", () => {
+  const down = async (): Promise<never> => { throw new ContractHttpError("SERVER_FAILURE", 503, "x", "BUSY"); };
+  /** Ana's page: the server drew it for her, and every look of the browser's at who she is fails. */
+  async function neverNamed(): Promise<void> {
+    resetTabKept();
+    signIn("a", "ana");
+    lane.session = down;
+    await loadedAnew();
+    lane.loads = 0;
+    await type(TYPED);
+  }
+  const nextOneComes = async (): Promise<void> => {
+    signIn("b", "bogdan");
+    serverIndex = indexOf([row(1, TRAM)]);
+    await anotherTabSays();
+    await pass(30_000);
+  };
+  const nothingOfHers = async (): Promise<void> => {
+    expect(lane.loads).toBe(1);
+    expect(box()).toBeNull();
+    expect(host.textContent).not.toContain(FERRY);
+    // Until the load is through, nothing of the page leaves under the next one's session.
+    expect(await throughTheDoor()).toBe("REFUSED");
+    await loadedAnew();
+    expect(box()?.value ?? "").toBe("");
+    expect(await throughTheDoor()).toBe("SENT");
+  };
+
+  it("she signed out in another tab before: her half-written question is gone, and the page is the next one's", async () => {
+    await neverNamed();
+    signOutElsewhere();
+    await anotherTabSays();
+    await nextOneComes();
+    await nothingOfHers();
+  });
+
+  it("he signs in straight over her session: the same", async () => {
+    await neverNamed();
+    await nextOneComes();
+    await nothingOfHers();
+  });
+
+  it("her session ended on the server only, and then he comes: the same", async () => {
+    await neverNamed();
+    lane.session = async () => { throw new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED"); };
+    await pass(60_000);
+    cookie = "";
+    await nextOneComes();
+    await nothingOfHers();
+  });
+
+  it("she signs in again herself: the page is loaded anew, so what she sends goes out", async () => {
+    await neverNamed();
+    signOutElsewhere();
+    await anotherTabSays();
+    signIn("c", "ana");
+    await anotherTabSays();
+    await pass(30_000);
+    expect(lane.loads).toBe(1);
+    await loadedAnew();
+    expect(listed()).toEqual([FERRY]);
+    expect(await throughTheDoor()).toBe("SENT");
+  });
+
+  it("the server had said before that nobody is signed in: whoever signs in then has the page as it stands, and what they send goes out", async () => {
+    resetTabKept();
+    lane.session = async () => { throw new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED"); };
+    serverConfirms = false;
+    await loadedAnew();
+    lane.loads = 0;
+    serverConfirms = true;
+    signIn("c", "ana");
+    await anotherTabSays();
+    await pass(30_000);
+    expect(lane.loads).toBe(0);
+    expect(listed()).toEqual([FERRY]);
+    expect(await throughTheDoor()).toBe("SENT");
   });
 });
 

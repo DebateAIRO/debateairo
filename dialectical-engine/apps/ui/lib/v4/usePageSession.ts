@@ -7,6 +7,7 @@ import { onConversationReset, onConversationWake } from "../../components/suppor
 import { heldSessionCookie } from "../contractClient.js";
 import { loadPageForAnotherPerson } from "../loadPageAnew.js";
 import { onceSignInDialogIsOver, signInDialogIsOpen } from "../signInMoment.js";
+import { accountOfPage, pageCannotBeTold } from "../pageAccount.js";
 import { dropAllDigs, type DigTypedWords } from "./digUndo.js";
 import { liveLine } from "./liveLine.js";
 import { resetPublicDigs } from "./publicDig.js";
@@ -74,6 +75,8 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
     let held: string | null | undefined;
     /** Whose it was last; undefined: nobody signed in yet. */
     let account: string | null | undefined;
+    /** The session the browser held as this look began to follow it; undefined: nothing was asked yet. */
+    let opened: string | null | undefined;
     /** The session the server last said is theirs who is on the page. */
     let known: string | null = null;
     let late: ReturnType<typeof setTimeout> | undefined;
@@ -152,7 +155,9 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
     };
     const signedInAs = (who: string | null): void => {
       const before = signedIn;
-      if (account !== undefined && account !== who) {
+      // Another session than at the start, and this look never learned whose that was: another part of the page may have.
+      const whose = account === undefined && known !== opened ? accountOfPage() ?? undefined : account;
+      if (whose !== undefined && whose !== who) {
         anotherPerson();
         return;
       }
@@ -170,6 +175,9 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
       else if (signedIn === true) answered();
       // Whose page this is, for what the tab keeps: the page's one read says that too.
       const tabIsOf = tabIsOfRead();
+      if (opened === undefined) opened = asked;
+      // Whose the page was is not known and never will be: whoever holds the session now is not taken for that person, and the answer is not needed.
+      if (account === undefined && pageCannotBeTold()) anotherPerson();
       try {
         const who = accountOf(await readSession());
         if (!here || turn !== reads || dialogHasPage()) return;
