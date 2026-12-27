@@ -1614,6 +1614,11 @@ export interface OpenAICompatibleGatewayOptions {
   readonly authorizationHeader?: string;
   readonly persistRawArtifact: (artifact: RawArtifactInput) => Promise<string>;
   readonly appendLedgerEntry: (entry: ProviderLedgerInput) => Promise<string>;
+  /**
+   * The record already written of this attempt's usable answer, or null. Asked before that record is written again: the database may have
+   * written it and only its word of it was lost, and a second record would count one answer as two calls. Absent: it is not asked.
+   */
+  readonly answerRecordOf?: (attempt: Readonly<{ runId: string | null; attemptId: string }>) => Promise<string | null>;
   readonly assertNoOpenWriteTransaction: () => void;
   readonly fetchImplementation?: typeof fetch;
   /** L4-F8: seam for the bounded backoff between HTTP attempts; real time by default. */
@@ -1961,15 +1966,18 @@ class AnswerRecordLost extends Error {
  * A usable answer is charged before its record is written. When our database refuses that record, the record is tried again, never the AI:
  * asked again, one answer would cost the person two calls. Refused for good, the call leaves no record at all, so its charge is one that no
  * record explains, which the next copy of the debate hands to the site; a FAILED record would say the AI had failed, and leave the charge
- * with the person. A refusal of our own (the debate is being erased) is the same a moment later, so it is not tried again.
+ * with the person. A refusal of our own (the debate is being erased) is the same a moment later, so it is not tried again. Before each new
+ * try the record is looked for (`answerRecordOf`): it may be written, with only the database's word of it lost.
  */
-function answerRecordTriedAgain(append: OpenAICompatibleGatewayOptions["appendLedgerEntry"], sleep: (milliseconds: number) => Promise<void>)
+function answerRecordTriedAgain({ appendLedgerEntry: append, answerRecordOf }: Pick<OpenAICompatibleGatewayOptions, "appendLedgerEntry" | "answerRecordOf">,
+  sleep: (milliseconds: number) => Promise<void>)
   : OpenAICompatibleGatewayOptions["appendLedgerEntry"] {
   return async (entry) => {
     if (entry.outcome !== "OK") return append(entry);
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await append(entry);
+        const written = attempt === 1 ? null : await answerRecordOf?.(entry);
+        return written ?? await append(entry);
       } catch (error) {
         if (attempt >= ANSWER_RECORD_TRIES || error instanceof TypedDomainError) throw new AnswerRecordLost(error);
         await sleep(providerBackoffMs(attempt + 1));
@@ -2371,7 +2379,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
     }
     assertJsonObjectResponseCapability(options);
     this.#anthropic = assertGatewayWire(options);
-    this.#options = { ...options, appendLedgerEntry: answerRecordTriedAgain(options.appendLedgerEntry, options.sleepImplementation ?? realSleep) };
+    this.#options = { ...options, appendLedgerEntry: answerRecordTriedAgain(options, options.sleepImplementation ?? realSleep) };
   }
 
   /**

@@ -2,13 +2,15 @@
 // guard make each charge; the process "ends" where the call's record would be written. Then: who pays, on the person's month, the site's day,
 // the team's allowance and the Owner's cost page. Amounts are made up.
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { insertCallPrompt } from "@debateai/db";
 import { buildAiCostDebate, CostEnvelopeGuard, PostgresModelSpendStore, type AiCostDebateAnswer } from "@debateai/budget";
 import { buildFramedPrompt, type ProviderCallRequest } from "@debateai/providers";
+import { TypedDomainError } from "@debateai/kernel";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { createPostgresProviderGateway } from "../../apps/runner/src/index.js";
-import { ORPHAN_CHARGES, takeOverOrphanCharges } from "../../apps/runner/src/orphan-charges.js";
+import { answerRecordReader, ORPHAN_CHARGES, takeOverOrphanCharges } from "../../apps/runner/src/orphan-charges.js";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { waiveRedoneCalls } from "../../apps/runner/src/run-replay.js";
 import { startContentRunFixture, type ContentRunFixture } from "../support/contentRunFixture.js";
@@ -70,13 +72,18 @@ const takeOver = (runId: string, pool: Parameters<typeof takeOverOrphanCharges>[
   takeOverOrphanCharges(pool, runId, { day: "", taken: 0, alarmed: false });
 
 describe("a call our own stop left with a charge and no record", () => {
-  /** One call through the recording gateway and the money guard; `lost`: the process ends where this try's record would be written. */
-  async function call(runId: string, replies: readonly string[], lost: number | null, refusedWrites = 0): Promise<{ sent: number; error: unknown; content: string | null }> {
+  type More = Readonly<{ refusal?: Error; unconfirmed?: number; looksFail?: number; maxAttempts?: number }>;
+  /**
+   * One call through the recording gateway and the money guard; `lost`: the process ends where this try's record would be written; `refusedWrites`:
+   * so many records are refused, with `refusal`; `unconfirmed`: so many are written and only the database's word of it is lost.
+   */
+  async function call(runId: string, replies: readonly string[], lost: number | null, refusedWrites = 0, more: More = {})
+    : Promise<{ sent: number; error: unknown; content: string | null; writes: number; waits: number }> {
     const guard = new CostEnvelopeGuard({ store: store(), policy: { perRunCeilingMicros: 1_000_000_000, dailyCeilingMicros: Number.MAX_SAFE_INTEGER,
       serveReserveBasisPoints: 8_000, serveOverrunBasisPoints: 0 }, inFlight: createRunInFlight() });
-    let sent = 0, records = 0, ended = false, refused = 0;
+    let sent = 0, records = 0, ended = false, refused = 0, unconfirmed = 0, looks = 0, writes = 0, waits = 0;
     const dead = new Error("the process ended");
-    const away = Object.assign(new Error("the database refused the record"), { code: "53300" });
+    const away = more.refusal ?? Object.assign(new Error("the database refused the record"), { code: "53300" });
     // The record is one INSERT of its own; everything before it is written as it is in a real run.
     const pool = new Proxy(database.pool, { get(target, name) {
       const value = Reflect.get(target, name) as unknown;
@@ -86,34 +93,47 @@ describe("a call our own stop left with a charge and no record", () => {
         if (/INSERT INTO ledger\.ledger_entry/u.test(typeof sql === "string" ? sql : (sql as { text?: string })?.text ?? "") && (records += 1) === lost) ended = true;
         return ended;
       };
-      const refuses = (sql: unknown): boolean => /INSERT INTO ledger\.ledger_entry/u.test(typeof sql === "string" ? sql : (sql as { text?: string })?.text ?? "")
-        && refused < refusedWrites && (refused += 1) > 0;
+      const textOf = (sql: unknown): string => typeof sql === "string" ? sql : (sql as { text?: string })?.text ?? "";
+      const refuses = (sql: unknown): boolean => {
+        if (/SELECT ledger_entry_id::text FROM ledger\.ledger_entry/u.test(textOf(sql))) return looks < (more.looksFail ?? 0) && (looks += 1) > 0;
+        if (!/INSERT INTO ledger\.ledger_entry/u.test(textOf(sql))) return false;
+        writes += 1;
+        return refused < refusedWrites && (refused += 1) > 0;
+      };
       if (name === "query") return (sql: unknown, ...rest: unknown[]) => refuses(sql) ? Promise.reject(away) : dies(sql) ? Promise.reject(dead) : (value as (...input: unknown[]) => unknown).call(target, sql, ...rest);
       if (name === "connect") return async () => {
         const client = await target.connect();
+        let recording = false;
         return new Proxy(client, { get(inner, key) {
           const own = Reflect.get(inner, key) as unknown;
-          if (key === "query") return (sql: unknown, ...rest: unknown[]) => refuses(sql) ? Promise.reject(away) : dies(sql) ? Promise.reject(dead) : (own as (...input: unknown[]) => unknown).call(inner, sql, ...rest);
+          if (key === "query") return async (sql: unknown, ...rest: unknown[]) => {
+            if (refuses(sql)) throw away;
+            if (dies(sql)) throw dead;
+            if (/INSERT INTO ledger\.ledger_entry/u.test(textOf(sql))) recording = true;
+            const done = await (own as (...input: unknown[]) => Promise<unknown>).call(inner, sql, ...rest);
+            if (recording && /^COMMIT/u.test(textOf(sql)) && unconfirmed < (more.unconfirmed ?? 0)) { unconfirmed += 1; throw away; }
+            return done;
+          };
           return typeof own === "function" ? (own as (...input: unknown[]) => unknown).bind(inner) : own;
         } });
       };
       return (value as (...input: unknown[]) => unknown).bind(target);
     } });
     const gateway = createPostgresProviderGateway(pool, {
-      endpoint: "http://127.0.0.1:9/v1", model: "vendor/model-1", maker: "vendor", sleepImplementation: async () => undefined,
+      endpoint: "http://127.0.0.1:9/v1", model: "vendor/model-1", maker: "vendor", sleepImplementation: async () => { waits += 1; }, answerRecordOf: answerRecordReader(pool),
       buildCostEnvelopeSeam: (id: string, phase: never, sharedWall: never) => guard.providerSeam({ runId: id, price: { inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 },
         requireReportedUsage: true, phase, sharedWall }),
       fetchImplementation: async () => new Response(JSON.stringify({ id: "c", model: "vendor/model-1", usage: { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 },
         choices: [{ message: { role: "assistant", content: replies[sent++] }, finish_reason: "stop" }] }), { status: 200, headers: { "content-type": "application/json" } })
     } as never);
     const request: ProviderCallRequest = { runId, subjectItemId: "work-item:orphan", callSiteKey: "JUDGE:seat:main", role: "JUDGE", lane: "served",
-      bound: { maxAttempts: 2, tokenCeiling: 400, deadlineMs: 5_000 }, contractHash: "contract:orphan", providerRef: "vendor:ref",
+      bound: { maxAttempts: more.maxAttempts ?? 2, tokenCeiling: 400, deadlineMs: 5_000 }, contractHash: "contract:orphan", providerRef: "vendor:ref",
       packet: buildFramedPrompt({ contract: { contractId: "test.orphan.v1", instruction: "Judge it.", answerForm: "Return JSON." }, material: [{ name: "question_line", content: "Q?" }] }).packet,
       classifyContent: (content) => content === "good" ? { parseStatus: "PARSED", parseError: null } : { parseStatus: "PARSE_FAILED", parseError: "not good" } };
     const outcome = await gateway.call(request).then(({ content }) => ({ error: null as unknown, content }), (error: unknown) => ({ error, content: null }));
     if (lost !== null) expect(outcome.error).toBeInstanceOf(Error);
     else if (refusedWrites === 0) expect(outcome.error).toBeNull();
-    return { sent, ...outcome };
+    return { sent, writes, waits, ...outcome };
   }
   const age = () => seeded([["UPDATE ledger.model_spend SET recorded_at = recorded_at - interval '31 seconds'", []]]);
   const outcomes = async (runId: string) => (await query("SELECT outcome FROM ledger.ledger_entry WHERE run_id=$1 AND action_kind='MODEL_CALL' ORDER BY sequence", [runId])).rows.map((row) => row.outcome as string);
@@ -158,6 +178,49 @@ describe("a call our own stop left with a charge and no record", () => {
     expect(await month()).toBe(20);
     expect((await costPage(runId)).site_paid).toEqual({ charge_micros: 20, charges: 1 });
   }, 120_000);
+
+  for (const looksFail of [0, 1]) it(`an answer whose record is written, with only the database's word of it lost${looksFail === 0 ? "" : ", and then the first look for it,"} has one record`, async () => {
+    const runId = await ownRun();
+    expect(await call(runId, ["good", "good"], null, 0, { unconfirmed: 1, looksFail })).toMatchObject({ sent: 1, writes: 1, waits: 1 + looksFail, content: "good" });
+    expect(await outcomes(runId)).toEqual(["OK"]);
+    expect(await written(runId)).toEqual({ charges: 1, records: 1 });
+    expect(await month()).toBe(20);
+    await age();
+    expect(await takeOver(runId)).toBe(0);
+  }, 120_000);
+
+  it("a refusal of our own (the debate is being erased) is not tried again, and leaves as it came", async () => {
+    const runId = await ownRun();
+    const refusal = new TypedDomainError("RUN_CONTENT_ERASED", "The debate is being erased");
+    const refused = await call(runId, ["good", "good"], null, 1_000, { refusal });
+    expect(refused).toMatchObject({ sent: 1, writes: 1, waits: 0, content: null });
+    expect(refused.error).toBe(refusal);
+  }, 120_000);
+
+  it("only a usable answer's record is tried again: an unusable one that is refused is recorded as the failed try it is", async () => {
+    const runId = await ownRun();
+    // The one try of this call: its own record is refused, and the next write is the failed try's.
+    const refused = await call(runId, ["bad"], null, 1, { maxAttempts: 1 });
+    expect(refused).toMatchObject({ sent: 1, writes: 2, waits: 0, content: null });
+    expect(await outcomes(runId)).toEqual(["FAILED"]);
+    expect(await month()).toBe(20);
+  }, 120_000);
+
+  it("the record looked for is this very attempt's, of an answer that could be used", async () => {
+    const runId = await ownRun(), recordOf = answerRecordReader(database.pool);
+    const [good, bad, none] = [await left(runId, { record: "OK" }), await left(runId, { record: "FAILED" }), await left(runId)];
+    const id = (await query("SELECT ledger_entry_id::text AS id FROM ledger.ledger_entry WHERE attempt_id=$1", [good])).rows[0]!.id as string;
+    expect(await recordOf({ runId, attemptId: good })).toBe(id);
+    expect(await recordOf({ runId, attemptId: bad })).toBeNull();
+    expect(await recordOf({ runId, attemptId: none })).toBeNull();
+    expect(await recordOf({ runId: await ownRun(), attemptId: good })).toBeNull();
+  }, 120_000);
+
+  it("the runner's gateways look for the record before they write it again", () => {
+    const main = readFileSync(new URL("../../apps/runner/src/main.ts", import.meta.url), "utf8");
+    expect(main.match(/createPostgresProviderGateway\(pool, \{/gu)).toHaveLength(1);
+    expect(main).toMatch(/createPostgresProviderGateway\(pool, \{[^}]*?\n    answerRecordOf: answerRecordReader\(pool\),\n/u);
+  });
 
   it("a refused try's own record that the database refuses for a moment is still written, and the next try goes on", async () => {
     const runId = await ownRun();

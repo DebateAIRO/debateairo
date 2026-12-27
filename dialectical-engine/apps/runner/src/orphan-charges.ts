@@ -33,6 +33,16 @@ export const ORPHAN_CHARGES = Object.freeze({
   alarmOver: 20
 });
 
+/** Reads the record of an attempt's usable answer, for a gateway about to write it again (`answerRecordOf`). */
+export function answerRecordReader(pool: Pick<Pool, "query">) {
+  return async ({ runId, attemptId }: Readonly<{ runId: string | null; attemptId: string }>): Promise<string | null> => {
+    const written = await pool.query<{ ledger_entry_id: string }>(
+      `SELECT ledger_entry_id::text FROM ledger.ledger_entry
+        WHERE run_id = $1 AND attempt_id = $2 AND action_kind = 'MODEL_CALL' AND outcome = 'OK' LIMIT 1`, [runId, attemptId]);
+    return written.rows[0]?.ledger_entry_id ?? null;
+  };
+}
+
 /** One hand-over takes at most this many attempts (`ledger.record_call_waiver`). */
 const ATTEMPTS_PER_HAND_OVER = 1_000;
 
