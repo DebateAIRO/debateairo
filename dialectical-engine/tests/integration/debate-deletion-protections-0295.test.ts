@@ -27,6 +27,15 @@ const own = <T>(who: Person, use: (repository: PostgresOwnDeletionsRepository) =
   inAccountRequest(who.identity.rawSessionToken, () => use(new PostgresOwnDeletionsRepository(world.pools.runtime)));
 const request = async (run: string) => (await world.database.pool.query<{ code: string | null; finished: boolean; closed: boolean }>(
   "SELECT last_code AS code, finished_at IS NOT NULL AS finished, closed_at IS NOT NULL AS closed FROM debate_deletion.request WHERE run_id=$1", [run])).rows[0];
+/** The one request of a debate: the confirmation it was made under, and the runs that go with it. */
+const requestOf = async (run: string) => (await world.database.pool.query<{ requests: number; under: string; members: readonly string[] }>(
+  `SELECT count(*)::int AS requests, min(step_grant.token_hash) AS under,
+     (SELECT array_agg(mine.run_id::text ORDER BY mine.run_id::text) FROM debate_deletion.member AS mine WHERE mine.request_run_id=$1) AS members
+   FROM debate_deletion.request AS request JOIN identity.step_up_grant AS step_grant ON step_grant.step_up_grant_id=request.grant_id WHERE request.run_id=$1`, [run])).rows[0];
+/** What could still be worked on or was paid for these runs. */
+const workOrCost = async (runs: readonly string[]) => (await world.database.pool.query<{ jobs: number; costs: number }>(
+  `SELECT (SELECT count(*)::int FROM core.work_item WHERE run_id=ANY($1::uuid[]) AND state IN ('READY','CLAIMED')) AS jobs,
+     (SELECT count(*)::int FROM ledger.model_spend WHERE run_id=ANY($1::uuid[])) AS costs`, [runs])).rows[0];
 const check = () => new SynthesisCheckErasureCoordinator(new PostgresSynthesisCheckErasureRepository(world.erasurePool), world.keyStore(), undefined, (line) => { world.journal.push(line); });
 const askRemoval = (run: string) => world.asSuperuser("INSERT INTO serve.synthesis_check_removal_request(request_id,result_id,run_id) VALUES($1,$2,$3)", [randomUUID(), randomUUID(), run]);
 async function visibility(run: string, state: "PUBLISHED" | "PRIVATE"): Promise<void> {
@@ -243,7 +252,9 @@ describe("somebody holds the debate at the press", () => {
         expect(await world.coordinator().pass(run, SOURCE)).toBe("WENT_PUBLIC");
         await visibility(run, "PRIVATE");
       }
+      for (const one of [run, dig]) await world.job(one, "READY");
       const first = await world.confirmation(ana, run), second = kind === "one press sent twice" ? first : await world.confirmation(ana, run);
+      let said: readonly unknown[] = [];
       const [start, digs] = [await world.database.pool.connect(), await world.database.pool.connect()];
       try {
         await start.query("BEGIN");
@@ -258,13 +269,19 @@ describe("somebody holds the debate at the press", () => {
         await start.query("COMMIT");
         await waitsFor(`identity:page-memory:${run}`);
         await digs.query("COMMIT");
-        expect([await one, await two], kind).toEqual(["KEPT", "LEAVING"]);
+        said = [await one, await two];
       } finally {
         for (const client of [start, digs]) { await client.query("ROLLBACK"); client.release(); }
       }
-      expect([await world.used(first.hash), await world.used(second.hash)], kind).toEqual([true, first === second]);
+      // One press is kept and uses its confirmation, the other is told that the debate is leaving and uses none. Which of the two is kept is
+      // the first, unless this test itself was held up for longer than a press waits: then the first gives up and asks again behind the second.
+      expect([...said].sort(), kind).toEqual(["KEPT", "LEAVING"]);
+      const kept = said[0] === "KEPT" ? first : second, told = said[0] === "KEPT" ? second : first;
+      expect([await world.used(kept.hash), await world.used(told.hash)], kind).toEqual([true, first === second]);
+      expect(await requestOf(run), kind).toEqual({ requests: 1, under: kept.hash, members: [run, dig].sort() });
       expect(await world.coordinator().pass(run, SOURCE)).toBe("DONE");
       expect(await states([run, dig])).toEqual(["ERASED", "ERASED"]);
+      expect(await workOrCost([run, dig]), kind).toEqual({ jobs: 0, costs: 0 });
     }
   }, 180_000);
 
