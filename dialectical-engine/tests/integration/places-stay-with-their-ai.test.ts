@@ -244,6 +244,19 @@ describe("a debate lost in the middle of its arguing", () => {
   }, 900_000);
 });
 
+/** The copy ended between the last check of this path's answer and its storing: the calls are on record, the path's answer is not. */
+async function neverStored(debate: AdmittedRun, pathId: string): Promise<void> {
+  const seed = await database.pool.connect();
+  try {
+    await seed.query("BEGIN");
+    await seed.query("SET LOCAL session_replication_role = 'replica'");
+    expect((await seed.query("DELETE FROM core.path_outcome WHERE run_id=$1 AND path_id=$2", [debate.runId, pathId])).rowCount).toBe(1);
+    await seed.query("COMMIT");
+  } finally {
+    seed.release();
+  }
+}
+
 /** The answer at `site` is on record for a prompt nobody asks now. Whose it was. */
 async function askedOtherwise(debate: AdmittedRun, site: string, laterRelease = false): Promise<string> {
   const seed = await database.pool.connect();
@@ -806,29 +819,27 @@ describe("a debate of one company whose AIs stopped answering one after another"
     expect(corrected.filter((call) => !others.includes(call.actor)).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
   }, 900_000);
 
-  it("a path's answer: one AI stood in for the first text and another for the corrected one: both checks are used, and nobody is asked for them again", async () => {
+  it("a path's answer, two AIs stood in, one for each text, and the copy ended before the path was stored: both checks are used, and nobody is asked for them again", async () => {
     // How far the paths are when the copy is lost follows their timing, so debates are begun until one path has both checks.
     for (let at = 1; ; at += 1) {
       expect(at, "no path was checked by two AIs in another's place").toBeLessThan(7);
       const opts = optionsOf(`places-one-company-two-stand-ins-${String(at)}`, { ...ONE_COMPANY, before: PATH_OBJECTS });
-      const checkedOnce = new Set<string>();
-      // The first of the others gives no check, and the second one only the first of each path.
-      const before = (request: GateRequest, chat: string): GateOverride | null => {
-        if (request.kind !== "PATH_OUTCOME_CHECKER") return null;
-        if (request.model === HAIKU) return { unbilled: true };
-        if (request.model !== MIMO) return PATH_OBJECTS(request);
-        const title = /"title":"([^"]*)"/u.exec(chat.replace(/\\+"/gu, '"'))?.[1];
-        expect(title).toBeDefined();
-        if (checkedOnce.has(title!)) return { unbilled: true };
-        checkedOnce.add(title!);
-        return PATH_OBJECTS(request);
-      };
       const { debate } = await admittedPathsRun(harness, database.pool, opts);
-      await lostAfterSomeCalls(world, debate, { ...opts, before }, { kind: "PATH_OUTCOME_CHECKER", nth: 7 });
-      const stoodIn = answeredAt(await callsOf(debate.runId), "PATH_OUTCOME:CHECKER:").filter((call) => /:BACKUP$/iu.test(call.site));
-      const pathOf = (site: string): string | undefined => /^PATH_OUTCOME:CHECKER:(\d+):/u.exec(site)?.[1];
-      const both = stoodIn.filter((first) => stoodIn.some((second) => pathOf(first.site) === pathOf(second.site) && first.actor !== second.actor));
-      if (both.length === 0) continue;
+      const checkedOnce = new Set<string>();
+      // The other company's AI that stands in is off the list once all the others are there, and checks the first text of each path alone.
+      await lostAfterSomeCalls(world, debate, { ...opts, otherCheckers: () => OTHERS.filter((other) => other.model !== MIMO), before: (request, chat) => {
+        if (request.kind === "PATH_OUTCOME_CHECKER" && request.model === QWEN) {
+          const title = /"title":"([^"]*)"/u.exec(chat.replace(/\\+"/gu, '"'))?.[1] ?? "";
+          if (checkedOnce.has(title)) return { unbilled: true };
+          checkedOnce.add(title);
+        }
+        return silentAt([HAIKU], ["PATH_OUTCOME_CHECKER"], PATH_OBJECTS)(request);
+      } }, { kind: "PATH_OUTCOME_CHECKER", nth: 7 });
+      const stoodIn = (await callsOf(debate.runId)).filter((call) => call.ok && /^PATH_OUTCOME:CHECKER:\d+:\d+:BACKUP$/iu.test(call.site));
+      const pathOf = (call: Call): string => call.site.split(":")[2]!;
+      const both = stoodIn.find((first) => first.actor === refOf(QWEN) && stoodIn.some((second) => pathOf(second) === pathOf(first) && second.actor !== first.actor));
+      if (both === undefined) continue;
+      await neverStored(debate, `b${pathOf(both)}`);
       await handedBack(debate, await pickedUp(debate, opts), ANSWER_STEPS);
       return;
     }
