@@ -54,7 +54,7 @@ describe("a stop someone asks the runner for", () => {
     expect(s.end).not.toHaveBeenCalled();
     await s.advance(T.checkMs * 2);
     expect(s.end).toHaveBeenCalledTimes(1);
-    expect(s.last()).toEqual({ kind: "DEBATEAI_RUNNER_STOP", event: "RUNNER_STOP_CALLS_RECORDED", calls: 0 });
+    expect(s.last()).toEqual({ kind: "DEBATEAI_RUNNER_STOP", event: "RUNNER_STOP_CALLS_RECORDED", calls: 0, recorded: 0, notWritten: 0, onCostPage: 0 });
   });
 
   it("starts its quiet time again when a call follows the last one", async () => {
@@ -88,21 +88,27 @@ describe("a stop someone asks the runner for", () => {
     s.stop.ask();
     await s.advance(T.limitMs - T.checkMs);
     expect(s.end).not.toHaveBeenCalled();
-    await s.advance(T.checkMs * 4);
+    expect(s.stop.cut.aborted).toBe(false);
+    await s.advance(T.checkMs * 4 + T.cutMs);
+    expect(s.stop.cut.aborted).toBe(true);
     expect(s.end).toHaveBeenCalledTimes(1);
-    expect(s.last()).toEqual({ kind: "DEBATEAI_RUNNER_STOP", event: "RUNNER_STOP_CALLS_CUT", calls: 2 });
+    expect(s.last()).toEqual({ kind: "DEBATEAI_RUNNER_STOP", event: "RUNNER_STOP_CALLS_CUT", calls: 2, recorded: 0, notWritten: 0, onCostPage: 0 });
   });
 
-  it("a second ask within a second is the same ask; a later one ends it at once", async () => {
+  it("a second ask within a second is the same ask; a later one cuts what is open and ends it", async () => {
     const s = stopped();
     s.calls.enter();
     s.stop.ask();
     await s.advance(T.secondSignalMs - 1);
     s.stop.ask();
     expect(s.end).not.toHaveBeenCalled();
+    expect(s.stop.cut.aborted).toBe(false);
     await s.advance(1);
     s.stop.ask();
     s.stop.ask();
+    // Cut in that moment; what is written of a cut call gets a few seconds, no more.
+    expect(s.stop.cut.aborted).toBe(true);
+    await s.advance(T.cutMs);
     expect(s.end).toHaveBeenCalledTimes(1);
     expect(s.last()).toMatchObject({ event: "RUNNER_STOP_CALLS_CUT", calls: 1 });
   });
@@ -136,6 +142,19 @@ describe("a stop someone asks the runner for", () => {
     await s.advance(T.quietMs + T.checkMs);
     expect(s.end).toHaveBeenCalledTimes(1);
   });
+
+  for (const [name, beforeEnd] of [["never ends", () => new Promise<never>(() => undefined)], ["fails", () => Promise.reject(new Error("closed"))]] as const) {
+    it(`a last write that ${name} does not keep the process up`, async () => {
+      let now = 0;
+      const end = vi.fn();
+      const stop = createRunnerAskedStop({ signal: createRunnerRetirementSignal(), calls: createModelCallCounter(), executions: createTaskExecutionCounter(), log: () => undefined,
+        beforeEnd, end, clock: { now: () => now, wait: async (ms) => { now += ms; await settle(); } } });
+      stop.ask();
+      for (let turn = 0; turn < 40 && end.mock.calls.length === 0; turn += 1) await settle();
+      expect(end).toHaveBeenCalledTimes(1);
+      expect(now).toBeLessThanOrEqual(T.quietMs + T.checkMs + T.cutMs);
+    });
+  }
 
   it("a line that cannot be written changes nothing", async () => {
     const end = vi.fn();
@@ -238,6 +257,24 @@ describe("nothing is sent once the stop was asked for", () => {
     expect(await pending(looking)).toBe(true);
     expect(sent).toHaveBeenCalledTimes(1);
     expect(s.calls.count()).toBe(0);
+  });
+
+  it("the write of a search's charge is waited for, and the last line says whether it was written", async () => {
+    for (const fails of [false, true]) {
+      const s = stopped();
+      let write: () => void = () => undefined;
+      const recordSearch = vi.fn(() => new Promise<void>((done, refuse) => { write = () => { if (fails) refuse(new Error("closed")); else done(); }; }));
+      const settings = withCountedSearches({ search: { search: vi.fn() } as never, searchSeamOf: () => ({ recordSearch }) as never }, s.stop);
+      const recording = settings.searchSeamOf("run").recordSearch({ outcome: "SUCCEEDED" } as never).then(() => "written", () => "refused");
+      s.stop.ask();
+      await s.advance(30_000);
+      expect([s.calls.count(), s.end.mock.calls.length]).toEqual([1, 0]);
+      write();
+      expect(await recording).toBe(fails ? "refused" : "written");
+      await s.advance(T.quietMs + T.checkMs);
+      expect(s.end).toHaveBeenCalledTimes(1);
+      expect(s.last()).toMatchObject(fails ? { event: "RUNNER_STOP_CALLS_NOT_WRITTEN", recorded: 0, notWritten: 1 } : { event: "RUNNER_STOP_CALLS_RECORDED", recorded: 1, notWritten: 0 });
+    }
   });
 
   it("a web search on its way is waited for, and none is sent after", async () => {

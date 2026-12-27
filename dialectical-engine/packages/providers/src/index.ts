@@ -280,6 +280,8 @@ export interface ProviderCallRequest {
    * Never sent.
    */
   readonly admitAttempt?: (attempt: AttemptProjection) => void | Promise<void>;
+  /** Set only by a process that may be asked to end (`ProviderSendWatch`). Absent: every send leaves, and none is cut. Never sent. */
+  readonly sendWatch?: ProviderSendWatch;
   /**
    * Preview retry fix, option B (spec 2026-10-11 §1.1): how many POSTs THIS gateway call may send, at
    * most `bound.maxAttempts`. `bound.maxAttempts` stays the step's lifetime allowance, which the
@@ -1518,6 +1520,25 @@ export interface CallPromptRecordInput {
  * so the attempt is in the ledger with its artifact first. Neither is retried:
  * see `PROVIDER_COST_ENVELOPE_REFUSAL_CODES`.
  */
+/**
+ * How one send of a call ended, for a process that is asked to end:
+ *   RECORDED     its call record is written, and its charge where it has one;
+ *   NOT_WRITTEN  it left, and its record or its charge could not be written;
+ *   CUT_CHARGED  it was cut, and its possible bill is written as that of a call never answered: the site's, no person's;
+ *   CUT          it was cut, and nothing was written of a bill (nothing is charged here, or it could not be written).
+ */
+export type ProviderSendEnd = "RECORDED" | "NOT_WRITTEN" | "CUT_CHARGED" | "CUT";
+
+/** What a process that may be asked to end needs of every send of a call, a later try inside the call included. */
+export type ProviderSendWatch = Readonly<{
+  /** Asked in the same moment as the send, with nothing awaited in between. It throws to keep it: no record, no charge, no retry. */
+  leaving(): void;
+  /** Aborted when the process waits no longer. A send still open then is charged as never answered and gets no call record, so a later copy asks again. */
+  cut: AbortSignal;
+  /** Once for every send that left. */
+  ended(how: ProviderSendEnd): void;
+}>;
+
 /** One attempt as a caller's own money check sees it before it is sent (`ProviderCallRequest.admitAttempt`). */
 export type AttemptProjection = Readonly<{
   /** The attempt's place in its call: 1 is the call's first send. */
@@ -2837,6 +2858,10 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
       // Pre-flight fix F13: set when the prompt could not be recorded, so the
       // catch below lets that failure leave unsent, unledgered and unretried.
       let promptRecordFailed = false;
+      // The caller's process was asked to end before this attempt left: it leaves as a prompt that could not be recorded does.
+      let kept = false;
+      let sendEnd: ProviderSendEnd = "NOT_WRITTEN";
+      let accepted = false;
       // NV-50: how far this attempt got, for the catch's unanswered charge: sent (the line before the fetch), a
       // reply returned, the charge reached and the charge written; and the body's usage block once it was read.
       let sent = false;
@@ -2892,11 +2917,13 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
             throw promptError;
           }
         }
+        try { request.sendWatch?.leaving(); } catch (error) { kept = true; throw error; }
         sent = true;
+        const deadline = AbortSignal.timeout(request.bound.deadlineMs);
         const init: RequestInit = {
           method: "POST",
           headers,
-          signal: AbortSignal.timeout(request.bound.deadlineMs),
+          signal: request.sendWatch === undefined ? deadline : AbortSignal.any([deadline, request.sendWatch.cut]),
           body
         };
         // A debate's call whose exact prompt is on record carries the mark (kept-answer-mark.ts): the preview gate may keep
@@ -3305,6 +3332,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
             finishedAt: new Date()
           });
           ledgerRecorded = true;
+          sendEnd = "RECORDED";
           // A refused reply is still the vendor's answer: the follow-up's resend, when this was it, was answered.
           settleFollowUpResend(resend, null);
           /**
@@ -3519,6 +3547,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
          * failure after its FAILED row, so the seat's backup AI is asked, and the team is alarmed (PROVIDER_MODEL_OTHER_ANSWERED).
          */
         if (!modelAnswered(responseJson.model, rawArtifactRef)) throw new ProviderOtherModelAnswered(null);
+        accepted = true;
         const ledgerEntryRef = await this.#options.appendLedgerEntry({
           attemptId,
           runId: request.runId,
@@ -3537,6 +3566,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
           finishedAt: new Date()
         });
         ledgerRecorded = true;
+        sendEnd = "RECORDED";
         settleFollowUpResend(resend, null);
         return {
           rawArtifactRef,
@@ -3567,10 +3597,12 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
          * failure: no ledger row, no retry, and the error leaves unwrapped, so
          * a seat never reads it as a reason to switch to its backup.
          */
-        if (promptRecordFailed) throw error;
+        if (promptRecordFailed || kept) throw error;
+        const cut = sent && !chargeReached && request.sendWatch?.cut.aborted === true;
         // NV-50: an attempt that left, may have been billed and was never charged is charged now (its usage, else its
         // projected maximum), before the ledger row and before the next attempt's admission, which then sees it.
         let unansweredUnrecorded = false;
+        let unansweredRecorded = false;
         if (sent && !chargeReached && request.costEnvelope?.recordUnanswered !== undefined
           && mayHaveBeenBilled(error, fetchReturned)) {
           try {
@@ -3581,9 +3613,15 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
               projection: { requestBytes: Buffer.byteLength(body, "utf8"), completionTokenCeiling: attemptTokenCeiling },
               attemptId
             });
+            unansweredRecorded = true;
           } catch {
             unansweredUnrecorded = true;
           }
+        }
+        // Cut by the end of its own process: no failure of the AI, so no record that says so. The next copy finds the step unanswered.
+        if (cut) {
+          sendEnd = unansweredRecorded ? "CUT_CHARGED" : "CUT";
+          throw error;
         }
         /**
          * The refusals below are OURS, not the transport's, and none of them is
@@ -3649,6 +3687,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
           startedAt,
           finishedAt: new Date()
           });
+          // A good answer whose own record failed is lost, whatever this row says of the attempt.
+          if (!accepted && !unansweredUnrecorded && (!chargeReached || chargeWritten)) sendEnd = "RECORDED";
         }
         // The attempt is RECORDED before the refusal leaves: a relabelled answer
         // is a FAILED attempt in the ledger, with its artifact, and only then a
@@ -3716,6 +3756,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         // All-steps format robustness (2026-10-12): a call whose later POSTs are for content repairs only ends here.
         if (request.retryOnlyAfterContentRejection === true) break;
         if (request.undeliveredOnce === true && error instanceof ProviderUnbilledRefusal) break;
+      } finally {
+        if (sent) request.sendWatch?.ended(sendEnd);
       }
       // L4-F2: an oversized packet is deterministic — resending it would burn the ceiling for
       // an identical refusal, so the loop stops on the attempt that refused it.

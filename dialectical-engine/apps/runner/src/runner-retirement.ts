@@ -1,7 +1,8 @@
 import type { Pool } from "pg";
 import { WorkItemRepository, type WorkItemFence } from "@debateai/battery";
 import { readReleaseState, type ReleaseLifecycleState } from "@debateai/db";
-import type { AttemptProjection, ProviderCallRequest, ProviderCallResult, ProviderGateway } from "@debateai/providers";
+import type { AttemptProjection, ProviderCallRequest, ProviderCallResult, ProviderGateway, ProviderSendEnd } from "@debateai/providers";
+import { SendHeldError, type RunnerAskedStop } from "./asked-stop.js";
 
 /**
  * Side-by-side spec §4 (D1): how a release retires inside its own process. A retiring release "stops claiming; it lets
@@ -93,11 +94,6 @@ export function createModelCallCounter(): ModelCallCounter {
   });
 }
 
-/** Leaves the gateway of a call whose next send is not made; it never leaves `countModelCalls`. */
-class SendHeldError extends Error {
-  constructor() { super("RUNNER_SEND_HELD"); this.name = "SendHeldError"; }
-}
-
 /**
  * R1: `gateway`, each of its calls counted in `calls` from the ask until it settles (main.ts wraps them all).
  * `stop` (asked-stop.ts): once this process was asked to end, no send of the call is made, a later try and a resend included. The call
@@ -105,10 +101,11 @@ class SendHeldError extends Error {
  * database connection and no turn of a lease that a call still on its way needs for its record.
  */
 export function countModelCalls(gateway: ProviderGateway, calls: Pick<ModelCallCounter, "enter">,
-  stop?: Readonly<{ asked(): boolean; beforeSend(leave?: () => void): Promise<void> }>): ProviderGateway {
+  stop?: Pick<RunnerAskedStop, "asked" | "beforeSend" | "cut" | "sendEnded">): ProviderGateway {
   return Object.freeze({
     async call(request: ProviderCallRequest): Promise<ProviderCallResult> {
       const leave = calls.enter();
+      let cut = false;
       try {
         if (stop === undefined) return await gateway.call(request);
         await stop.beforeSend(leave);
@@ -118,9 +115,14 @@ export function countModelCalls(gateway: ProviderGateway, calls: Pick<ModelCallC
             await request.admitAttempt?.(attempt);
             // The caller's own check may have taken a while.
             if (stop.asked()) throw new SendHeldError();
+          },
+          sendWatch: {
+            leaving(): void { if (stop.asked()) throw new SendHeldError(); },
+            cut: stop.cut,
+            ended(how: ProviderSendEnd): void { cut ||= how === "CUT" || how === "CUT_CHARGED"; stop.sendEnded(how); }
           } }));
       } catch (error) {
-        if (error instanceof SendHeldError) await stop!.beforeSend(leave);
+        if (cut || error instanceof SendHeldError) await stop!.beforeSend(leave);
         throw error;
       } finally {
         leave();

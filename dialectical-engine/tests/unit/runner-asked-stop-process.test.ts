@@ -105,7 +105,7 @@ describe("a runner that is asked to stop (a real process, real signals)", () => 
     await run.until(() => ai.requests() === 1, "the call");
     run.child.kill("SIGTERM");
     expect(await run.closed).toEqual({ code: 0, signal: null });
-    expect(run.err()).toContain('{"kind":"DEBATEAI_RUNNER_STOP","event":"RUNNER_STOP_CALLS_CUT","calls":1}');
+    expect(run.err()).toContain('{"kind":"DEBATEAI_RUNNER_STOP","event":"RUNNER_STOP_CALLS_CUT","calls":1,"recorded":0,"notWritten":0,"onCostPage":0}');
     expect(run.record()).toEqual(["prompt 1"]);
   }, 60_000);
 

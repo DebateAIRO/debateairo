@@ -221,6 +221,7 @@ let readyAnnounced = false;
 const askedStop = createRunnerAskedStop({
   signal: retirementSignal, calls: sentCalls, executions,
   log: (line) => { console.warn(JSON.stringify(line)); },
+  beforeEnd: () => closeTeamAlarmRows(),
   end: () => {
     if (!readyAnnounced) process.exit(0);
     setTimeout(() => process.exit(0), 1_000).unref();
@@ -244,8 +245,10 @@ const { site: runnerSite } = await readRunnerSiteContext({ pool, environment, mo
 const { declaredProviderTargets, envelopeBand } = runnerSite;
 const previewPorts = previewGate === undefined ? undefined : createPreviewBudgetRpcPorts(previewGate);
 // A hosted site without the gates sends to its addresses itself: that fetch holds the same rule on whom text may go to as the gates' does.
-const previewFetch = previewPorts !== undefined ? createPreviewGuardedFetch(previewPorts)
+const wireFetch = previewPorts !== undefined ? createPreviewGuardedFetch(previewPorts)
   : environment.DEPLOYMENT_MODE === "hosted" ? createRegisterOnlyFetch(fetch) : fetch;
+// Every request to an AI or a search company leaves this process here, whoever makes it, and none does once it was asked to end.
+const previewFetch = askedStop.heldFetch(wireFetch);
 const hatchet = new Hatchet({
   token: environment.HATCHET_CLIENT_TOKEN, host_port: environment.HATCHET_HOST_PORT,
   api_url: environment.HATCHET_API_URL, tenant_id: environment.HATCHET_TENANT_ID,
@@ -342,7 +345,7 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
     throw new TypeError(`PROVIDER_TARGET_PRICE_REQUIRED:${target.providerRef}`);
   }
   // R22 decision 28: Anthropic's free token count, near the 100K line. A count that fails is logged and the byte guard stands.
-  const tokenCount = targetTokenCounter(target, previewFetch, storyLog);
+  const tokenCount = askedStop.heldCount(targetTokenCounter(target, previewFetch, storyLog), "INSIDE_A_CALL");
   const gateway = createPostgresProviderGateway(pool, {
     fetchImplementation: previewFetch,
     endpoint: target.baseUrl,
@@ -478,7 +481,7 @@ const storyWriter = new StoryWriter({
  */
 const writerTokenCount = (() => {
   const haiku = providerTargets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL);
-  return haiku === undefined ? undefined : targetTokenCounter(haiku, previewFetch, storyLog);
+  return haiku === undefined ? undefined : askedStop.heldCount(targetTokenCounter(haiku, previewFetch, storyLog), "BY_ITSELF");
 })();
 /**
  * Whether a company that was missing at the Start of a one-company debate can be reached again (returning-companies.ts). The
@@ -487,7 +490,7 @@ const writerTokenCount = (() => {
  */
 const returningCompanies = previewGate === undefined ? undefined : composeReturningCompanies({
   pool, targets: providerTargets, previewGate, seatedModelsOf: runSeatedModels, scheduler: runnerCallScheduler, fetch: previewFetch,
-  modelCalls: Object.freeze({ enter: () => { const leave = modelCalls.enter(), leaveSent = sentCalls.enter(); return () => { leave(); leaveSent(); }; } }),
+  modelCalls, look: askedStop.look,
   mayAsk: () => !retirementSignal.claimsStopped()
 });
 /**
@@ -791,7 +794,7 @@ const started = askedStop.untilEnded(worker.start());
 await askedStop.untilEnded(worker.waitUntilReady(30_000));
 const startupReconciliation = retireRequestStanding
   ? Object.freeze({ dispatched: 0 })
-  : await reconcileRunnerStartupWork({
+  : await askedStop.untilEnded(reconcileRunnerStartupWork({
     work: new WorkItemRepository(pool, workFence),
     dispatcher: {
       dispatch: async ({ runId, workItemId }) => {
@@ -807,7 +810,7 @@ const startupReconciliation = retireRequestStanding
     },
     // NV-25: more open work than one start hands over is said in one content-free line; the start goes on.
     log: (line) => console.warn(JSON.stringify(line))
-  });
+  })) ?? Object.freeze({ dispatched: 0 });
 // Dig-model revision W3-7: a dig whose runner stopped mid-rewrite is rewritten again from the store (0135), at boot and
 // every five minutes, its answered calls replayed free; none while this release retires (claims stopped, §4).
 const pathRewriteSweep = pathRewrite === undefined || retireRequestStanding ? null
