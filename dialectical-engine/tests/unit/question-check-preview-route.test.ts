@@ -2,7 +2,7 @@
 // R22's first debate on the test site (2 Nov): the site has the Anthropic gate and no support target, so the question check
 // was never on and every ask was refused (503 QUESTION_CHECK_UNAVAILABLE, code QUESTION_CHECK_NOT_CONFIGURED). Ruling L-ROUTE:
 // a deployment with a preview configuration never takes the hosted route; the check goes through the Anthropic gate, with no
-// key, and the gate settles its money (the route table in question-language/boot.ts: no spend record on the preview).
+// key, and the gate settles its money; a call that is nobody's (no person's bill here) is recorded once as the site's.
 // Each test builds the check the way main.ts does, from the site's setup, and runs it. On the preview the fetch is the real
 // guarded fetch (the body the gate must accept), with a stand-in for the gate behind it. Data is made up.
 import { readFileSync } from "node:fs";
@@ -86,7 +86,7 @@ async function siteCheck(setup: Readonly<{
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("the question check on a site with the Anthropic gate (the test site)", () => {
-  it("is on with no support target: one call the real guard lets through to the gate, no key, the check's model; nothing recorded", async () => {
+  it("is on with no support target: one call the real guard lets through to the gate, no key, the check's model; its cost recorded once as the site's", async () => {
     const { fetch, executed } = gate({ subject: "NONE", healthy: true });
     const site = await siteCheck({ preview: { fetch, anthropicSocket: SOCKET } });
     expect(await site.check.check(QUESTION)).toEqual({ outcome: "PASS" });
@@ -95,8 +95,8 @@ describe("the question check on a site with the Anthropic gate (the test site)",
     expect(body).toMatchObject({ model: "claude-haiku-5-5", max_tokens: 16_000, output_config: { effort: "low" } });
     expect(executed[0]!.requestBody).not.toMatch(/sk-ant-|x-api-key/u);
     expect(Number(executed[0]!.reservedUsd)).toBeGreaterThan(0);
-    // The route table: the gate reserved and settles this call; a ledger row would count it twice.
-    expect(site.entries).toEqual([]);
+    // Nobody's quota takes it (no bill), so it is the site's, once, by the vendor's own counts. The gate's book is its own and is never added.
+    expect(site.entries).toMatchObject([{ providerRef: "question-check:anthropic:claude-haiku-5-5", inputTokens: 700, outputTokens: 20 }]);
     expect(site.potReads()).toBe(0);
     expect(site.keyReads).toEqual([]);
     expect(site.reports).toEqual([]);
@@ -137,7 +137,8 @@ describe("the question check on a site with the Anthropic gate (the test site)",
     expect(await site.check.check(QUESTION)).toEqual({ outcome: "PASS" });
     expect(executed).toHaveLength(2);
     expect(executed[1]!.requestBody).toBe(executed[0]!.requestBody);
-    expect(site.entries).toEqual([]);
+    // The line that failed says nothing of a charge, so only the answered send is recorded.
+    expect(site.entries).toHaveLength(1);
     expect(site.reports).toEqual([{ event: "api.question_check.second_try_answered", code: "QUESTION_CHECK_TRANSPORT_FAILED" }]);
   });
 
@@ -155,7 +156,7 @@ describe("the question check on a site with the Anthropic gate (the test site)",
     expect(site.entries).toEqual([]);
   });
 
-  it("does not depend on the site's spend writer, which records nothing here", async () => {
+  it("does not depend on the site's spend writer", async () => {
     const { fetch } = gate({ subject: "NONE", healthy: true });
     const site = await siteCheck({ preview: { fetch, anthropicSocket: SOCKET }, writerPresent: false });
     expect(await site.check.check(QUESTION)).toEqual({ outcome: "PASS" });
@@ -238,10 +239,10 @@ describe("the question check's backup AIs on a site with the other gates", () =>
     expect(backup).toMatchObject({ model: DEEPSEEK, max_tokens: 16_000, reasoning_effort: "low" });
     const text = (value: string | { text: string }[]) => typeof value === "string" ? value : value.map(block => block.text).join("");
     expect(backup.messages).toEqual([{ role: "system", content: text(first.system) }, { role: "user", content: text(first.messages[0]!.content) }]);
-    // Every send was reserved at its own model's price; the site records nothing on the gate route, and asks no day pot there.
+    // Every send was reserved at its own model's price; the site records the one that was answered, and asks no day pot there.
     for (const envelope of [...g.executed.anthropic!, ...g.executed.deepinfra!]) expect(envelope.reservedUsd).toBe(reservedFor(envelope.requestBody));
     expect(g.executed.deepinfra![0]!.requestBody).not.toMatch(/sk-|authorization/iu);
-    expect(site.entries).toEqual([]);
+    expect(site.entries).toMatchObject([{ providerRef: `question-check:deepinfra:${DEEPSEEK}`, inputTokens: 700, outputTokens: 20 }]);
     expect(site.potReads()).toBe(0);
     // The question check's fetch is never handed its time limit, for the backup as for the first AI.
     expect(g.signals.deepinfra).toEqual([undefined]);
@@ -261,7 +262,7 @@ describe("the question check's backup AIs on a site with the other gates", () =>
       expect(await site.check.check(QUESTION, { bill: { count: async (send) => { counted.push(send); } } })).toEqual({ outcome: "PASS" });
       expect(counted).toEqual([{ provider, model, inputTokens: 700, outputTokens: 20, chargeMicros: expect.any(Number) }]);
       expect(counted[0]!.chargeMicros).toBeGreaterThan(0);
-      // The gate settles the site's money, so nothing is recorded beside the person's.
+      // The person's call is recorded once, on the person: nothing beside it.
       expect(site.entries).toEqual([]);
     }
   });

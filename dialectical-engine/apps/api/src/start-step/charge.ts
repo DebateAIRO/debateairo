@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  settledChargeForUsage, chargeableUsage, costEnvelopeDay, preStartSpendRef, readUsageCounters, type LanguageCheckSpendEntry, type PreStartChargeEntry, type PreStartChargeKind,
+  settledChargeForUsage, chargeableUsage, costEnvelopeDay, preStartSpendRef, projectedCallCeilingMicros, projectedCallUsage, readUsageCounters, type LanguageCheckSpendEntry, type PreStartChargeEntry, type PreStartChargeKind,
   type ProviderTargetPrice, type ReportedUsage
 } from "@debateai/budget";
 import { TypedDomainError, type FundingBasis } from "@debateai/kernel";
@@ -18,7 +18,10 @@ import { previewModelRow, type ProviderCostEnvelopeSeam, type ProviderDiscoveryT
  *    target has no price or no reviewed provider (START_STEP_UNPRICED: a call that could not be charged is never sent);
  *  · after it: the vendor's REAL counts only. On the preview the gate settles the money, and a send it refused, or a
  *    reply whose counts cannot be read, settles there at its projection; charging the person that projection would book
- *    spend the vendor may never have billed. A usage-less call charges nothing.
+ *    spend the vendor may never have billed. A usage-less call charges the person nothing.
+ *  · an answer whose counts cannot be read, and a call that was sent, may have been billed and brought no answer (`recordUnanswered`), are
+ *    the site's, at the most the call can come to. Never the person's. A record of these that fails is one code line and no more: they
+ *    are counted so that the site's book is whole, and a count never stops anybody's call.
  *  · It never throws after a call: a record that fails is one code line (a report that throws is dropped), and the
  *    breaker latches until a restart on a refusal every later record would meet too (42501, 42883, 23514) or on the third
  *    failure in a row (a success resets that count). Nothing here logs the person, the question or the reply.
@@ -96,10 +99,13 @@ export function createStartCharges(deps: Readonly<{
   let down = false;
   /** In a row, each writer its own: one that still works never hides that the other does not. */
   const failuresInARow = { person: 0, site: 0 };
-  const unrecorded = (failure: unknown, whose: "person" | "site"): void => {
+  /** `whose` null: a cost that is only counted, which touches the breaker neither way. */
+  const unrecorded = (failure: unknown, whose: "person" | "site" | null): void => {
     const code = typeof failure === "object" && failure !== null && "code" in failure ? String(failure.code) : "";
-    failuresInARow[whose] += 1;
-    if (RECORD_LATCHING_CODES.has(code) || failuresInARow[whose] >= RECORD_FAILURES_IN_A_ROW) down = true;
+    if (whose !== null) {
+      failuresInARow[whose] += 1;
+      if (RECORD_LATCHING_CODES.has(code) || failuresInARow[whose] >= RECORD_FAILURES_IN_A_ROW) down = true;
+    }
     // Wave 2 review fix (Task 27): the report is this seam's one log line, so a report that throws has nowhere else to go;
     // it is dropped, after the count and the latch above, and recordCall still never throws.
     try {
@@ -123,6 +129,20 @@ export function createStartCharges(deps: Readonly<{
           : { provider, spendId: newId(), chargedOn: costEnvelopeDay(deps.clock()), chargeMicros: settledChargeForUsage(price, usage, observed.usage).chargeMicros,
             inputTokens: usage.promptTokens, outputTokens: usage.completionTokens };
       };
+      const bySite = ({ provider: vendor, ...counted }: NonNullable<ReturnType<typeof costOf>>): Promise<void> =>
+        deps.recordSite(Object.freeze({ ...counted, providerRef: siteSpendRef(vendor, input.target.model) }));
+      /** The site's row of a call that gave nothing to charge by: by the vendor's counts, if there were any, else at the most it can come to. */
+      const countOnly = async (observed: Parameters<ProviderCostEnvelopeSeam["recordCall"]>[0]): Promise<void> => {
+        try {
+          const price = deps.priceOf(input.target.providerRef);
+          if (price === null || provider === null) return;
+          const most = projectedCallUsage(observed.projection);
+          await bySite(costOf(observed) ?? { provider, spendId: newId(), chargedOn: costEnvelopeDay(deps.clock()),
+            chargeMicros: projectedCallCeilingMicros(price, observed.projection), inputTokens: most.promptTokens, outputTokens: most.completionTokens });
+        } catch (failure) {
+          unrecorded(failure, null);
+        }
+      };
       const seam: StartChargeSeam = {
         assertCallAllowed: () => {
           if (down) throw new TypedDomainError("START_STEP_RECORD_DOWN", "START_STEP_RECORD_DOWN");
@@ -133,7 +153,10 @@ export function createStartCharges(deps: Readonly<{
         recordCall: async (observed) => {
           try {
             const cost = costOf(observed);
-            if (cost === null) return;
+            if (cost === null) {
+              await countOnly(observed);
+              return;
+            }
             const { provider: vendor, ...counted } = cost;
             await deps.record(Object.freeze({ ...counted, ownerRef: input.ownerRef, kind: input.kind, providerRef: preStartSpendRef(input.kind, vendor, input.target.model),
               grant, tryRef: input.tryRef }));
@@ -147,14 +170,17 @@ export function createStartCharges(deps: Readonly<{
         recordForSite: async (observed) => {
           try {
             const cost = costOf(observed);
-            if (cost === null) return;
-            const { provider: vendor, ...counted } = cost;
-            await deps.recordSite(Object.freeze({ ...counted, providerRef: siteSpendRef(vendor, input.target.model) }));
+            if (cost === null) {
+              await countOnly(observed);
+              return;
+            }
+            await bySite(cost);
             failuresInARow.site = 0;
           } catch (failure) {
             unrecorded(failure, "site");
           }
         },
+        recordUnanswered: countOnly,
         assertUsageReported: () => undefined
       };
       return Object.freeze(seam);

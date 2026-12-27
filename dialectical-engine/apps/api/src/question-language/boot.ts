@@ -20,7 +20,7 @@ import { anthropicFastCheckTransport, type FastCheckUsage } from "./transport.js
  * guarded fetch from the global fetch, and the preview and hosted URLs are the same string, so THIS table is the guard:
  *
  *   deployment                         route    transport                                         who pays
- *   preview + Anthropic gate socket    PREVIEW  the guarded fetch, no key, no spend record        the gate's daily pot
+ *   preview + Anthropic gate socket    PREVIEW  the guarded fetch, no key, the run-less record    the gate's daily pot
  *   preview, no Anthropic gate socket  NONE     none (reason NO_GATE)                             nothing is called
  *   hosted, 0118's writer absent       NONE     none (reason HOSTED_BEFORE_SPEND_RECORD)          nothing is called
  *   hosted, no Anthropic support key   NONE     none (reason NO_HOSTED_KEY)                       nothing is called
@@ -32,7 +32,8 @@ import { anthropicFastCheckTransport, type FastCheckUsage } from "./transport.js
  * here, or anywhere it is called from, charges the person (submit runs it before any allowance or billing step).
  */
 export type QuestionLanguagePaidRoute =
-  | Readonly<{ kind: "PREVIEW"; fetch: typeof fetch }>
+  /** `recordSpend`: where the site's own calls are recorded, each once, as on HOSTED; absent (the practice), nowhere. */
+  | Readonly<{ kind: "PREVIEW"; fetch: typeof fetch; recordSpend?: (usage: FastCheckUsage) => Promise<void> }>
   | Readonly<{ kind: "HOSTED"; credential: string; recordSpend: (usage: FastCheckUsage) => Promise<void>;
     /** Asked before each send: null = send; a skip code (breaker down, site pot full) = do not send (fix round 2). */
     beforeSend: () => Promise<string | null>;
@@ -153,6 +154,29 @@ function spendFailureCode(error: unknown): string {
 }
 
 /**
+ * The record of a check's call as ONE run-less site cost, priced at `hostedLanguageCheckPrice`. It never throws: a failed record is one line with
+ * its code, and `failed` hears of it (null: of one that was written).
+ */
+function spendRecorder(input: Readonly<{ fastCheck: QuestionLanguageFastCheck; record: (entry: LanguageCheckSpendEntry) => Promise<void>; clock: () => Date;
+  report: (line: QuestionLanguageSpendReport) => void; newSpendId?: (() => string) | undefined; failed?: (code: string | null) => void }>): (usage: FastCheckUsage) => Promise<void> {
+  const { fastCheck } = input;
+  const providerRef = `language-check:${fastCheck.provider}:${fastCheck.model}`;
+  const newSpendId = input.newSpendId ?? randomUUID;
+  return async (usage) => {
+    try {
+      const price = hostedLanguageCheckPrice(fastCheck.priceMicrosUsdPerMillionTokens, fastCheck.model, usage.inputTokens);
+      await input.record(Object.freeze({ spendId: newSpendId(), providerRef, chargedOn: costEnvelopeDay(input.clock()),
+        chargeMicros: languageCheckChargeMicros(usage, price), inputTokens: usage.inputTokens, outputTokens: usage.outputTokens }));
+      input.failed?.(null);
+    } catch (error) {
+      const code = spendFailureCode(error);
+      input.report(Object.freeze({ event: "api.question_language.spend_unrecorded", code }));
+      input.failed?.(code);
+    }
+  };
+}
+
+/**
  * The route with no preview configuration (P2L Task 19). Local mode has no paid AI. Hosted turns the fast check on only
  * when BOTH hold, else NONE with the reason:
  *  · `ledger.record_language_check_spend` exists AND the login the record runs on may EXECUTE it (`spend.writerPresent`,
@@ -204,26 +228,20 @@ export async function hostedQuestionLanguageRoute(input: Readonly<{
   if (!(await input.spend.writerPresent())) return Object.freeze({ kind: "NONE", reason: "HOSTED_BEFORE_SPEND_RECORD" });
   const credential = input.readCredential();
   if (credential === undefined) return Object.freeze({ kind: "NONE", reason: "NO_HOSTED_KEY" });
-  const providerRef = `language-check:${fastCheck.provider}:${fastCheck.model}`;
-  const newSpendId = input.newSpendId ?? randomUUID;
   let recordDown = false;
   let failuresInARow = 0;
-  const recordSpend = async (usage: FastCheckUsage): Promise<void> => {
-    try {
-      const price = hostedLanguageCheckPrice(fastCheck.priceMicrosUsdPerMillionTokens, fastCheck.model, usage.inputTokens);
-      await input.spend.record(Object.freeze({ spendId: newSpendId(), providerRef, chargedOn: costEnvelopeDay(input.clock()),
-        chargeMicros: languageCheckChargeMicros(usage, price), inputTokens: usage.inputTokens, outputTokens: usage.outputTokens }));
-      failuresInARow = 0;
-    } catch (error) {
-      const code = spendFailureCode(error);
-      input.report(Object.freeze({ event: "api.question_language.spend_unrecorded", code }));
+  const recordSpend = spendRecorder({ fastCheck, record: input.spend.record, clock: input.clock, report: input.report, newSpendId: input.newSpendId,
+    failed: (code) => {
+      if (code === null) {
+        failuresInARow = 0;
+        return;
+      }
       failuresInARow += 1;
       if (!recordDown && (SPEND_RECORD_LATCHING_CODES.has(code) || failuresInARow >= SPEND_RECORD_FAILURES_IN_A_ROW)) {
         recordDown = true;
         input.report(Object.freeze({ event: "api.question_language.spend_record_down", code }));
       }
-    }
-  };
+    } });
   // NV-47: when each skip code was last reported (input.clock()), so each kind is at most one line per interval.
   const skipReportedAt = new Map<FastCheckSkipLogCode, number>();
   const skipped = (code: FastCheckSkipLogCode): void => {
@@ -271,7 +289,8 @@ export async function hostedQuestionLanguageRoute(input: Readonly<{
  * decides (`hostedQuestionLanguageRoute`: the price-table and day-pot boot refusals, then 0118's writer, then the support
  * target's key, read only through `readCredential`); a configured preview is PREVIEW (the guarded fetch with the
  * Anthropic gate socket) or NONE, never HOSTED. Asked per settings version with its policy and the day ceiling its
- * admission uses (ruling L-POT).
+ * admission uses (ruling L-POT). PREVIEW records the site's own calls through the same writer; there a record that fails is
+ * said and closes nothing, for the gate has the money and its own limits.
  */
 export async function questionLanguageSiteRoute(input: Readonly<{
   mode: DeploymentMode;
@@ -289,9 +308,10 @@ export async function questionLanguageSiteRoute(input: Readonly<{
   report: (line: QuestionLanguageSpendReport) => void;
 }>): Promise<QuestionLanguagePaidRoute> {
   const { previewGate, previewFetch, policy, dayCeilingMicros } = input;
+  const fastCheck = (policy ?? questionLanguagePolicyStartValues()).fastCheck;
   const hostedRoute = previewGate !== undefined ? undefined : await hostedQuestionLanguageRoute({
     mode: input.mode,
-    fastCheck: (policy ?? questionLanguagePolicyStartValues()).fastCheck,
+    fastCheck,
     readCredential: input.readCredential,
     spend: input.spend,
     // Ruling L-POT: the day ceiling the ask admission uses (costEnvelopeGuardPolicy), against the day's whole site pot
@@ -302,7 +322,7 @@ export async function questionLanguageSiteRoute(input: Readonly<{
     clock: () => new Date(),
     report: input.report
   });
-  return questionLanguageRouteFor({
+  const route = questionLanguageRouteFor({
     previewConfigured: previewGate !== undefined,
     previewFetch,
     anthropicSocket: previewGate === undefined ? undefined : previewProviderSocket(previewGate, "anthropic"),
@@ -311,6 +331,8 @@ export async function questionLanguageSiteRoute(input: Readonly<{
       return hostedRoute;
     }
   });
+  return route.kind !== "PREVIEW" || fastCheck === null ? route
+    : Object.freeze({ ...route, recordSpend: spendRecorder({ fastCheck, record: input.spend.record, clock: () => new Date(), report: input.report }) });
 }
 
 /**
@@ -331,16 +353,17 @@ export async function composeQuestionLanguage(input: Readonly<{ policy: Question
   } else if (route.kind === "NONE") {
     fastCheckOffReason = route.reason;
   } else {
-    // The preview: the guarded fetch, no credential and no recorder of the site's (the gate settles preview money; a
-    // guarded-fetch refusal would otherwise be recorded as phantom spend). Hosted: the global fetch to the exact Anthropic URL.
+    // The preview: the guarded fetch and no credential; its transport tells only what the gate was paid for. Hosted: the global fetch to the
+    // exact Anthropic URL. On both, a call that is not the person's is recorded once, as the site's.
     const { provider, model, priceMicrosUsdPerMillionTokens } = policy.fastCheck;
     const money: FastCheckMoney = Object.freeze({
       sendOf: (usage: FastCheckUsage) => Object.freeze({ provider, model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
         chargeMicros: languageCheckChargeMicros(usage, hostedLanguageCheckPrice(priceMicrosUsdPerMillionTokens, model, usage.inputTokens)) }),
-      ...(route.kind === "HOSTED" ? { site: route.recordSpend } : {})
+      ...(route.recordSpend === undefined ? {} : { site: route.recordSpend })
     });
     const transport = route.kind === "PREVIEW"
-      ? anthropicFastCheckTransport({ fetch: route.fetch, url: PREVIEW_ANTHROPIC_MESSAGES_URL, credential: undefined, settings: policy.fastCheck })
+      ? anthropicFastCheckTransport({ fetch: route.fetch, url: PREVIEW_ANTHROPIC_MESSAGES_URL, credential: undefined, settings: policy.fastCheck,
+        ...(route.recordSpend === undefined ? {} : { onUsage: route.recordSpend }) })
       : anthropicFastCheckTransport({ fetch, url: `${ANTHROPIC_MESSAGES_BASE_URL}${ANTHROPIC_MESSAGES_PATH}`,
         credential: route.credential, settings: policy.fastCheck, onUsage: route.recordSpend, beforeSend: route.beforeSend });
     fastCheck = createFastCheck({ transport, instruction: policy.instruction, timeoutMs: policy.fastCheck.timeoutMs, money });
