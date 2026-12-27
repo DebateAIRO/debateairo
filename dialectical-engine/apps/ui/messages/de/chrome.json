@@ -110,6 +110,8 @@
   "chrome.askShort": "Frage stellen",
   "chrome.yourAccount": "Ihr Konto",
   "v4.common.loading": "Wird geladen…",
+  "v4.debate.reconnecting": "Die Verbindung ist kurz abgebrochen. Wir versuchen es erneut…",
+  "v4.signInAgain.text": "Sie wurden abgemeldet. Alles auf dieser Seite bleibt, wie es ist.",
   "v4.header.used.PERSON_DAY": "Heute: {percent} % Ihres Kontingents verbraucht",
   "v4.header.used.PERSON_WEEK": "Diese Woche: {percent} % Ihres Kontingents verbraucht",
   "v4.header.used.PERSON_MONTH": "Diesen Monat: {percent} % Ihres Kontingents verbraucht",

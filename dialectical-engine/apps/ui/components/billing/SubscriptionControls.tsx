@@ -10,7 +10,7 @@ import { catalogLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { COMPANY } from "@/lib/legal/pages";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { focusIsLost } from "@/lib/focusGuard";
-import { useQuietReread } from "@/lib/useQuietReread";
+import { readingInTime, useQuietReread, type QuietRereadState } from "@/lib/useQuietReread";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import billingEnglish from "@/messages/en/billing.json";
 import { ChargeStatusPoller } from "./ChargeStatusPoller";
@@ -205,10 +205,20 @@ function splitQuestion(text: string, locale: string): readonly [string, string] 
   return found === null ? [text, ""] : [found[1]!, found[2]!];
 }
 
-/** Where the plan's line stands, while the plan is read again after a change: the spinner turns until the reading comes. */
-function PlanOnItsWay() {
+/**
+ * Where the plan's line stands, while the plan is read again after a change: loading; lost touch, once a reading has
+ * failed; or signed out, with the way to log in, when no reading can come before that.
+ */
+function PlanOnItsWay({ state }: Readonly<{ state: QuietRereadState }>) {
   const { catalog } = useChromeI18n();
-  return <p className="row g8 t2" role="status" data-plan-on-its-way=""><Spinner /><span>{t(catalog, "v4.common.loading")}</span></p>;
+  return (
+    <p className="row g8 t2" role="status" data-plan-on-its-way={state}>
+      {state === "SIGNED_OUT" ? <>
+        <span>{t(catalog, "v4.signInAgain.text")}</span>
+        <a className="link" href={`/login?next=${encodeURIComponent("/settings")}`}>{t(catalog, "chrome.logIn")}</a>
+      </> : <><Spinner /><span>{t(catalog, state === "TRYING" ? "v4.debate.reconnecting" : "v4.common.loading")}</span></>}
+    </p>
+  );
 }
 
 /**
@@ -307,18 +317,27 @@ export function SubscriptionControls({
     setMessageState(text === null ? null : { text, linksHome, success, split });
   }, []);
 
+  // Readings are numbered as they leave. One is believed unless a later one has answered, or it left before a change.
+  const lastReading = useRef(0);
+  const believedAfter = useRef(0);
   /** The subscription as the server has it now; "ABSENT" where there is no billing. Throws when it cannot be read. */
   const readPlan = useCallback(async (): Promise<Subscription | null | "ABSENT"> => {
-    let current: Subscription | null;
+    const reading = ++lastReading.current;
+    let current: Subscription | null | "ABSENT";
     try {
       current = (await client.getBillingSubscription()).subscription;
     } catch (failure) {
       if (!(failure instanceof ContractHttpError && failure.status === 404)) throw failure;
+      current = "ABSENT";
+    }
+    if (reading <= believedAfter.current) return current;
+    believedAfter.current = reading;
+    setPlanChanged(false);
+    if (current === "ABSENT") {
       setLoaded("ABSENT");
-      return "ABSENT";
+      return current;
     }
     setSubscription(current);
-    setPlanChanged(false);
     setLoaded("READY");
     return current;
   }, [client]);
@@ -357,18 +376,22 @@ export function SubscriptionControls({
   useEffect(() => { void reload(); }, [reload]);
 
   /**
-   * The reading after a cancel, or its undo, that the server has accepted. That one is done, so a reading that fails is
+   * The reading after a change of the plan that the server has accepted. The change is done, so a reading that fails is
    * never told as its failure: the reading is repeated by itself until it comes (`useQuietReread`), and the change is not
-   * sent again. The invoices are read beside it, and the last list stays where they cannot be.
+   * sent again. The invoices are read beside it, and the last list stays where they cannot be. Answers the plan as the
+   * server has it now, or null when the first reading did not come.
    */
-  const readChangedPlan = useCallback(async (): Promise<void> => {
-    if (await readPlan() === "ABSENT") return;
-    try { await readInvoices(); } catch { /* The last list stays. */ }
+  const readChangedPlan = useCallback(async (): Promise<Subscription | null> => {
+    const current = await readPlan();
+    if (current === "ABSENT") return null;
+    void readInvoices().catch(() => { /* The last list stays. */ });
+    return current;
   }, [readPlan, readInvoices]);
-  const { again: readPlanQuietly } = useQuietReread(readChangedPlan);
-  async function planWasChanged(): Promise<void> {
+  const { again: readPlanQuietly, state: rereading } = useQuietReread(useCallback(async () => { await readChangedPlan(); }, [readChangedPlan]));
+  async function planWasChanged(): Promise<Subscription | null> {
+    believedAfter.current = lastReading.current;
     setPlanChanged(true);
-    try { await readChangedPlan(); } catch { readPlanQuietly(); }
+    try { return await readingInTime(readChangedPlan()); } catch { readPlanQuietly(); return null; }
   }
   // Pass a stable callback: it is told again only when the read changes.
   useEffect(() => {
@@ -442,9 +465,9 @@ export function SubscriptionControls({
     void run(async () => {
       const withdrawn = await client.withdrawSubscription();
       setPanel("NONE");
-      await reload();
       const done = withdrawDoneText(catalog, locale, withdrawn.refund, withdrawn.currency);
       setMessage(done.text, false, true, done.split);
+      await planWasChanged();
     }, withdrawFailureWords);
   }
 
@@ -475,7 +498,7 @@ export function SubscriptionControls({
       await client.downgradeSubscription(planId, { netPrice: shown.netPrice, currency: shown.currency });
       setPanel("NONE");
       // A7: the lower plan's total is now the announced one (renewal_total), so the sentence names it.
-      const fresh = await reload();
+      const fresh = await planWasChanged();
       const total = fresh?.renewal_total ?? null;
       setMessage(fresh === null || total === null
         ? t(catalog, "billing.subscription.downgradedNoTotal", { plan: planName(catalog, planId), date: nextRenewalText })
@@ -525,7 +548,7 @@ export function SubscriptionControls({
       </div>
     </>
   ) : null;
-  const statusLine = live === null ? null : planChanged ? <PlanOnItsWay /> : live.cancel_requested && paused
+  const statusLine = live === null ? null : planChanged ? <PlanOnItsWay state={rereading} /> : live.cancel_requested && paused
     // P2-W10: the paid features are paused, so no "ends on {date}" promise; only that it won't renew.
     ? <p className="say tell b">{t(catalog, "billing.subscription.wontRenew")}</p>
     : live.cancel_requested && live.current_period_end !== null

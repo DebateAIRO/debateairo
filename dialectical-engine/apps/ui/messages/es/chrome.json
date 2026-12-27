@@ -110,6 +110,8 @@
   "chrome.askShort": "Preguntar",
   "chrome.yourAccount": "Su cuenta",
   "v4.common.loading": "Cargando…",
+  "v4.debate.reconnecting": "Perdimos la conexión un momento. Intentándolo de nuevo…",
+  "v4.signInAgain.text": "Se cerró su sesión. Todo lo que hay en esta página se queda como está.",
   "v4.header.used.PERSON_DAY": "Hoy: ha usado el {percent} % de su cuota",
   "v4.header.used.PERSON_WEEK": "Esta semana: ha usado el {percent} % de su cuota",
   "v4.header.used.PERSON_MONTH": "Este mes: ha usado el {percent} % de su cuota",

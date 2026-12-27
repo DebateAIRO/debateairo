@@ -59,3 +59,28 @@ it('reads rarely while the tab is hidden, and at once when it is shown again', a
   visibility = 'visible'; await act(async () => document.dispatchEvent(new Event('visibilitychange')));
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+it('says that it is trying, then that nobody is signed in, and goes on by itself after a sign-in', async () => {
+  const read = failing(); await mount(read);
+  expect(quiet.state).toBe('IDLE');
+  await act(async () => quiet.again()); expect(quiet.state).toBe('TRYING');
+  cookies!.drop(); cookies = null; await later(600_000);
+  expect(quiet.state).toBe('SIGNED_OUT');
+  // Not one more reading than the one that was already due: each would only be refused.
+  const calls = read.mock.calls.length; expect(calls).toBe(1);
+  read.mockResolvedValue(undefined); cookies = holdSessionCookies(); await later(2_000);
+  expect(read).toHaveBeenCalledTimes(calls + 1); expect(quiet.state).toBe('IDLE');
+});
+
+it('gives up a reading that never answers, and reads again', async () => {
+  const read = vi.fn<() => Promise<void>>().mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValue(undefined);
+  await mount(read); await act(async () => quiet.again());
+  await later(19_999); expect(read).toHaveBeenCalledTimes(1);
+  await later(1 + QUIET_REREAD_PAUSES_MS[0]!); expect(read).toHaveBeenCalledTimes(2); expect(quiet.state).toBe('IDLE');
+});
+
+it('asks nothing when nobody is signed in as it begins', async () => {
+  const read = failing(); await mount(read); cookies!.drop(); cookies = null;
+  await act(async () => quiet.again()); await later(600_000);
+  expect(read).not.toHaveBeenCalled(); expect(quiet.state).toBe('SIGNED_OUT');
+});

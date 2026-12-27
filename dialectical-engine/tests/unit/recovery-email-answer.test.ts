@@ -36,10 +36,21 @@ describe("the answer to a request for a new recovery address", () => {
     expect(one.steps).toEqual(["saved", "mailed"]);
   });
 
-  it("saves and sends nothing when the account cannot be read at all", async () => {
-    const one = setUp(vi.fn().mockRejectedValue(lost()));
-    await expect(one.ask()).rejects.toThrow("READ_FAILED");
-    expect(one.steps).toEqual([]);
+  it("still saves the new address and sends its link when the one in use cannot be read, so that it can be replaced", async () => {
+    // Sealed with a key the site no longer has: it can never be opened again.
+    const unreadable = encrypt(randomBytes(32), Buffer.from("old@example.test"), recoveryEmailAad(userId));
+    for (const read of [vi.fn().mockResolvedValue({ ciphertext: unreadable, pending: null }), vi.fn().mockRejectedValue(lost())]) {
+      const one = setUp(read);
+      // The address in use is not known, so the answer does not say there is none.
+      await expect(one.ask()).rejects.toThrow();
+      expect(one.steps).toEqual(["saved", "mailed"]);
+    }
+  });
+
+  it("answers as the site then reads it when only the first reading failed", async () => {
+    const one = setUp(vi.fn().mockRejectedValueOnce(lost()).mockResolvedValue({ ciphertext: inUse, pending: null }));
+    await expect(one.ask()).resolves.toMatchObject({ email: "old@example.test" });
+    expect(one.steps).toEqual(["saved", "mailed"]);
   });
 
   it("lets the database refuse, and record, a request whose session has ended", async () => {

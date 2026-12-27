@@ -10,6 +10,7 @@ import auth from '../../apps/ui/messages/en/auth.json';
 import publicCatalog from '../../apps/ui/messages/en/public.json';
 import billing from '../../apps/ui/messages/en/billing.json';
 import chrome from '../../apps/ui/messages/en/chrome.json';
+import v4 from '../../apps/ui/messages/en/v4.json';
 import { ContractHttpError } from '../../packages/contract/src/http-error.js';
 import { holdSessionCookies } from '../support/sessionCookie.js';
 const webAuthn = vi.hoisted(() => ({ register: vi.fn().mockResolvedValue({}), authenticate: vi.fn().mockResolvedValue({}), cancel: vi.fn() }));
@@ -214,7 +215,7 @@ describe('a change that worked, then a reading of the account that fails', () =>
     expect(c.switchOffEmailCodes).toHaveBeenCalledTimes(1);
   });
 
-  it('stops asking once nobody is signed in, and once the page is left', async () => {
+  it('asks nothing while nobody is signed in, nor once the page is left', async () => {
     const c = securityClient();
     await mount(c);
     drop(c);
@@ -244,6 +245,30 @@ describe('a change that worked, then a reading of the account that fails', () =>
 
 describe('a change that did not work still says so', () => {
   const refusals = [['the site refused it', () => new ContractHttpError('FORBIDDEN', 403, 'refused', 'STEP_UP_REQUIRED')], ['its answer was lost', lostConnection]] as const;
+  it.each(CHANGES.flatMap(change => refusals.map(([why, failure]) => ({ ...change, why, failure }))))('$name: $why, and the page shows nothing as done', async change => {
+    const c = securityClient();
+    await mount(c, change.authorization);
+    const before = { ways: document.querySelector('#ways')!.textContent, emailCodes: document.querySelector('[data-email-codes]')!.getAttribute('data-email-codes'), waiting: document.querySelectorAll('[data-new-passkey]').length };
+    const stands = () => {
+      expect({ ways: document.querySelector('#ways')!.textContent, emailCodes: document.querySelector('[data-email-codes]')!.getAttribute('data-email-codes'), waiting: document.querySelectorAll('[data-new-passkey]').length }).toEqual(before);
+      for (const still of ['Old key', 'New key', 'Recovery codes: 2', 'old@example.com']) expect(body()).toContain(still);
+      for (const done of ['code-0', 'next@example.com', settings['settings.security.newPasskeyRemoved'], settings['settings.security.newPasskeyTrusted'], settings['settings.security.emailCodes.switchedOff']]) expect(body()).not.toContain(done);
+    };
+    stands();
+    let fail!: (failure: Error) => void;
+    change.sent(c).mockReset().mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    await change.make();
+    expect(change.sent(c)).toHaveBeenCalledTimes(1);
+    // Sent, and not answered yet: nothing is done so far as the page knows.
+    if (!document.querySelector('[role=dialog]')) stands();
+    await act(async () => fail(change.failure()));
+    expect(alerts()).toBe(FAILED);
+    stands();
+    await later(600_000);
+    expect(change.sent(c)).toHaveBeenCalledTimes(1);
+    expect(alerts()).toBe(FAILED);
+    stands();
+  });
   it.each(refusals)('at once: %s', async (_why, failure) => {
     const c = securityClient();
     c.removeNewPasskey.mockRejectedValue(failure());
@@ -380,7 +405,7 @@ describe('a change of the email address that was sent', () => {
 });
 
 describe('the paid plan', () => {
-  const NOW = new Date('2026-10-03T12:00:00.000Z'), PLAN_FAILED = billing['billing.subscription.actionFailed'], LOADING = chrome['v4.common.loading'];
+  const NOW = new Date('2026-10-03T12:00:00.000Z'), PLAN_FAILED = billing['billing.subscription.actionFailed'], LOADING = chrome['v4.common.loading'], LOST_TOUCH = v4['v4.debate.reconnecting'];
   const plan = (over: object = {}) => ({
     plan_id: 'PLUS', status: 'ACTIVE', cancel_requested: false, current_period_end: '2026-10-29T10:00:00.000Z', renews_on: '2026-10-29T10:00:00.000Z', renewal_total: '24.20', currency: 'USD',
     scheduled_downgrade_plan_id: null, withdrawal_open_until: '2026-10-13T21:00:00.000Z', withdrawal_last_day: '2026-10-13', started_on: '2026-09-29',
@@ -418,7 +443,7 @@ describe('the paid plan', () => {
       expect(on()).toEqual([]);
       // The line that was true before the change is not left standing, and something says that the page is still at it.
       expect(said()).not.toContain(old);
-      expect([...document.querySelectorAll('[role=status]')].map(node => node.textContent)).toContain(LOADING);
+      expect([...document.querySelectorAll('[role=status]')].map(node => node.textContent)).toContain(LOST_TOUCH);
     };
     waits();
     await later(600_000);
@@ -426,7 +451,7 @@ describe('the paid plan', () => {
     c.getBillingSubscription.mockResolvedValue({ subscription: now });
     await later(60_000);
     expect(said()).toContain(then);
-    expect(body()).not.toContain(LOADING);
+    expect(body()).not.toContain(LOST_TOUCH);
     expect([...document.querySelectorAll<HTMLButtonElement>('button')].every(b => !b.disabled)).toBe(true);
     const read = c.getBillingSubscription.mock.calls.length;
     await later(600_000);
@@ -504,7 +529,7 @@ describe('the paid plan', () => {
       nothingFailed();
       expect(on()).toEqual([]);
       expect(said()).not.toContain(RENEWS);
-      expect(body()).toContain(LOADING);
+      expect(body()).toContain(LOST_TOUCH);
     };
     waits();
     await later(600_000);
@@ -513,7 +538,7 @@ describe('the paid plan', () => {
     await later(60_000);
     expect(said()).toContain('Plan: Pro');
     expect(said()).toContain(RENEWS);
-    expect(body()).not.toContain(LOADING);
+    expect(body()).not.toContain(LOST_TOUCH);
     expect(on()).toContain(billing['billing.subscription.changePlan']);
     const read = c.getBillingSubscription.mock.calls.length, asked = c.getBillingCharge.mock.calls.length;
     await later(600_000);
@@ -524,7 +549,7 @@ describe('the paid plan', () => {
   it.each([
     { name: 'a withdrawal', before: {}, make: async () => { await press(billing['billing.subscription.withdraw']); await press(billing['billing.subscription.withdrawConfirm']); }, sent: 'withdrawSubscription', says: "We've received your withdrawal." },
     { name: 'a move to a lower plan', before: { plan_id: 'PRO' }, make: async () => { await press(billing['billing.subscription.changePlan']); await press('Move to Plus at renewal'); await press('Yes, move to Plus'); }, sent: 'downgradeSubscription', says: "Done. You'll move to Plus on 29 October 2026." }
-  ] as const)('$name that went through says so, and nothing else, when the plan cannot be read', async ({ before, make, sent, says }) => {
+  ] as const)('$name that went through says so when the plan cannot be read, and the old plan line and its buttons are gone', async ({ before, make, sent, says }) => {
     const c = {
       ...billingClient(before), withdrawSubscription: vi.fn().mockResolvedValue({ refund: '18.00', currency: 'USD' }), downgradeSubscription: vi.fn().mockResolvedValue(undefined),
       getBillingPlans: vi.fn().mockResolvedValue({ currency: 'USD', plans: [{ plan_id: 'PLUS', net_prices: { USD: '20.00', EUR: '20.00', RON: '100.00' }, allowance_vs_plus: '1' }] }),
@@ -533,8 +558,14 @@ describe('the paid plan', () => {
     await card(c);
     c.getBillingSubscription.mockRejectedValue(lostConnection());
     await make();
-    expect(said()).toContain(says);
-    expect(body()).not.toContain(PLAN_FAILED);
+    for (const wait of [0, 600_000]) {
+      await later(wait);
+      expect(said()).toContain(says);
+      expect(body()).not.toContain(PLAN_FAILED);
+      expect(said()).not.toContain(RENEWS);
+      expect(said()).toContain(LOST_TOUCH);
+      expect(on()).toEqual([]);
+    }
     expect(c[sent]).toHaveBeenCalledTimes(1);
   });
 });

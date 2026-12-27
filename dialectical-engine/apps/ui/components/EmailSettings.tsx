@@ -10,7 +10,7 @@ import {
 import { contractClient } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { focusIsLost } from "@/lib/focusGuard";
-import { useQuietReread } from "@/lib/useQuietReread";
+import { readingInTime, useQuietReread } from "@/lib/useQuietReread";
 import {SecurityConfirmation,type SecurityConfirmationClient} from '@/components/auth/SecurityConfirmation';
 import {useSelectedAuthCatalog} from '@/components/AuthShell';
 import { isMailAddress } from "@debateai/kernel";
@@ -93,7 +93,7 @@ export function EmailSettingsCard({
   const changeSent = useRef(notice !== null);
   useEffect(() => {
     let active = true;
-    client.readAccountEmail().then(
+    (changeSent.current ? readingInTime(client.readAccountEmail()) : client.readAccountEmail()).then(
       (current) => { if (active) setAccount(current); },
       () => { if (!active) return; if (changeSent.current) readQuietly(); else setFailed(true); }
     );

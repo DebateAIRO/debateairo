@@ -20,7 +20,7 @@ import { EphemeralCodes } from './auth/EphemeralCodes';
 import { useFormAnnouncer } from './auth/InlineFieldMessage';
 import { useDeadlineWarning } from './auth/timedStep';
 import { focusIsLost } from '@/lib/focusGuard';
-import { useQuietReread } from '@/lib/useQuietReread';
+import { readingInTime, useQuietReread } from '@/lib/useQuietReread';
 import { hasNoRecoveryCodes, lockoutNeed } from '@/lib/lockoutRisk';
 import { useMfaRecoveryCatalog } from './MfaRecoveryCatalog';
 import { OkTag, Sec, SettingsNav, SettingsPage, StDialog, StTile, bareWords, type SettingsNavLabels } from './settings/SettingsFrame';
@@ -52,6 +52,8 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, deleteEn
     const [held, setHeld] = useState<ConfirmedSecurityAction | null>(null);
     const [enrollment, setEnrollment] = useState<{ token: string; expiresAt: string } | null>(null);
     const [codes, setCodes] = useState<string[] | null>(null);
+    // New codes are numbered as they are asked for: codes older than those shown, or asked for before a sign-out, stay away.
+    const codesAsked = useRef(0), codesDoneWith = useRef(0);
     const [email, setEmail] = useState('');
     const [removeRecovery, setRemoveRecovery] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -105,7 +107,7 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, deleteEn
      */
     async function refreshAfterChange() {
         stopReading();
-        try { await refresh(); }
+        try { await readingInTime(refresh()); }
         catch { if (active.current) readQuietly(); }
     }
     // What a change that worked makes true, shown at once: the reading after it may be late, and until then a passkey that
@@ -118,7 +120,7 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, deleteEn
         active.current = true;
         const epoch = ++generation.current;
         void refresh().catch(() => { if (active.current && epoch === generation.current) setError(t(catalog, 'settings.email.unavailable')); });
-        const ended = (event: Event) => { if (event instanceof CustomEvent && event.detail?.ended === true) { stopReading(); metadataSequence.current++; generation.current++; setHeld(null); setSelected(null); setEnrollment(null); setCodes(null); setEmail(''); } };
+        const ended = (event: Event) => { if (event instanceof CustomEvent && event.detail?.ended === true) { codesDoneWith.current = codesAsked.current; stopReading(); metadataSequence.current++; generation.current++; setHeld(null); setSelected(null); setEnrollment(null); setCodes(null); setEmail(''); } };
         window.addEventListener('debateai:staff-session-ended', ended);
         return () => { active.current = false; metadataSequence.current++; generation.current++; window.removeEventListener('debateai:staff-session-ended', ended); };
     }, [client, catalog]);
@@ -319,8 +321,10 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, deleteEn
             else if (authorization.action === 'TRUST_PASSKEY') { await client.trustNewPasskey(authorization.target_factor_id, token); passkeyTrusted(authorization.target_factor_id); done = t(catalog, 'settings.security.newPasskeyTrusted'); }
             else if (authorization.action === 'ENABLE_EMAIL_CODES') { emailCodesAre((await client.switchOnEmailCodes(token)).email_codes); done = t(catalog, 'settings.security.emailCodes.switchedOn'); }
             else if (authorization.action === 'REGENERATE_RECOVERY_CODES') {
+                const asked = ++codesAsked.current;
                 const value = await client.regenerateRecoveryCodes(token);
-                if (active.current && epoch === generation.current) setCodes(value.codes);
+                // The old codes are void once these are made, so they are shown even when the dialog was closed meanwhile.
+                if (active.current && asked > codesDoneWith.current) { codesDoneWith.current = asked; setCodes(value.codes); }
                 changeMethods(account => ({ ...account, recovery_codes_remaining: value.codes.length }));
             } else if (authorization.action === 'CHANGE_RECOVERY_EMAIL') {
                 let now: RecoveryEmailSettings = { state: 'absent', email: null, pending: null };

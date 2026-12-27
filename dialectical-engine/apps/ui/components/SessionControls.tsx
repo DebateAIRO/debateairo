@@ -8,7 +8,7 @@ import { formatDate, t, type MessageCatalog } from "../lib/i18n/translate.js";
 import settingsEnglish from "../messages/en/settings.json";
 import { endSession, finishSessionCleanup } from "../lib/endSession";
 import { focusIsLost } from "../lib/focusGuard";
-import { useQuietReread } from "../lib/useQuietReread";
+import { readingInTime, useQuietReread } from "../lib/useQuietReread";
 import { Note } from "@/components/ui/kit";
 import { Sec } from "@/components/settings/SettingsFrame";
 
@@ -142,7 +142,7 @@ export function SessionControls({
         revokedAt.current = sessions.indexOf(session);
         setSessions((shown) => shown.filter((one) => one.session_id !== session.session_id));
         stopReading();
-        try { await refresh(); } catch { readQuietly(); }
+        try { await readingInTime(refresh()); } catch { readQuietly(); }
       }
     } catch {
       setError(operationFailed(catalog));

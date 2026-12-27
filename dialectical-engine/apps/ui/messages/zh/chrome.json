@@ -110,6 +110,8 @@
   "chrome.askShort": "提问",
   "chrome.yourAccount": "您的账户",
   "v4.common.loading": "正在加载…",
+  "v4.debate.reconnecting": "连接短暂中断。正在重试…",
+  "v4.signInAgain.text": "您已退出登录。此页面上的一切都会保持原样。",
   "v4.header.used.PERSON_DAY": "今天：已使用 {percent}% 的额度",
   "v4.header.used.PERSON_WEEK": "本周：已使用 {percent}% 的额度",
   "v4.header.used.PERSON_MONTH": "本月：已使用 {percent}% 的额度",

@@ -65,7 +65,8 @@ export class RecoveryEmailService {
       dek.fill(0);
       plain.fill(0);
     }
-    const before = await this.recoveryEmail(session);
+    // Only for the answer below: an address in use that cannot be read must not keep the person from replacing it.
+    const before = await this.recoveryEmail(session).catch(() => undefined);
     const result = await this.dependencies.repository.request(session, {
       grantTokenHash, emailBlindIndex: createEmailBlindIndex(this.dependencies.blindIndexKey, email), ciphertext, confirmTokenHash: hashToken("recovery-email-confirm", token), expiresAt
     }, source);
@@ -78,8 +79,10 @@ export class RecoveryEmailService {
     });
     // The address waits and its link has been sent. A last reading that fails says nothing about either, so the answer is
     // then what is known: the address in use, as it was read before, and the one that waits.
-    const known: RecoveryEmailSettings = { state: "pending", email: before?.email ?? null, pending: { email, expires_at: expiresAt.toISOString() } };
-    const settings = await this.recoveryEmail(session).catch(() => known);
+    const settings = await this.recoveryEmail(session).catch((failure: unknown): RecoveryEmailSettings => {
+      if (before === undefined) throw failure;
+      return { state: "pending", email: before?.email ?? null, pending: { email, expires_at: expiresAt.toISOString() } };
+    });
     if (settings === null)
       throw new RecoveryEmailError("STEP_UP_REQUIRED");
     return settings;
