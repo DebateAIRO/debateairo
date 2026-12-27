@@ -194,8 +194,8 @@ export function sendAsThisPage(path: string, readSession: () => Promise<Response
   const nameFirst = now === true && RENEWS_THE_SESSION.test(path) && pageOwnerIsOpen();
   if (now !== null && !nameFirst) return now ? send() : Promise.resolve(refusedHere());
   return (async () => {
-    // Pressed with the page's own session, or with one the server has named as theirs since.
-    let theirs = now === true;
+    // Whether the server has named the page's own person for the session this was pressed with.
+    let theirs = false;
     if (nameFirst) await askWho(heldNow()!, readSession).catch(() => undefined);
     // Asked again when the cookie changed while the answer was on its way.
     for (let tries = 0; tries < 3; tries += 1) {
