@@ -63,6 +63,7 @@ import {
 } from "@debateai/story";
 import { buildProviderPriceMap, createPostgresProviderGateway, declareHatchetWalkingSkeletonTask, logBodyCostFallback, logServeDisclosure, WalkingSkeletonRunner } from "./index.js";
 import { createCallScheduler, type CallSubject } from "./call-scheduler.js";
+import { answerRecordReader } from "./orphan-charges.js";
 import { applyPreviewGateCapacities, previewCallSubjects, previewGateNames, previewGateRemainingReaders, previewGateStateReader, structureRepairThroughLane, targetCallSubjects } from "./call-lane-gateway.js";
 import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "./structure-repair-choice.js";
 import { createPickupChecks } from "./pickup-checks.js";
@@ -317,6 +318,7 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
   // R22 decision 28: Anthropic's free token count, near the 100K line. A count that fails is logged and the byte guard stands.
   const tokenCount = targetTokenCounter(target, previewFetch, storyLog);
   const gateway = createPostgresProviderGateway(pool, {
+    answerRecordOf: answerRecordReader(pool),
     fetchImplementation: previewFetch,
     endpoint: target.baseUrl,
     model: target.model,
