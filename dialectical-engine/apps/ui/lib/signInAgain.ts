@@ -118,6 +118,8 @@ let asked: Asked | null = null;
 let view: SignInAgainView | null = null;
 /** When the person last closed the dialog, or was told to press again: presses made before that are over too. */
 let endedAtMs = Number.NEGATIVE_INFINITY;
+/** When what was pressed last went on by itself after a sign-in in the dialog. */
+let wentOnAtMs = Number.NEGATIVE_INFINITY;
 /** A sign-in was made in the dialog, so the reminder that follows a sign-in is owed (lib/codesCardLater.ts). */
 let signedInHere = false;
 let stopReading: () => void = () => undefined;
@@ -220,6 +222,7 @@ export function hostSignInAgain(using: SignInAgainHosting): () => void {
     hosting = null;
     ways = null;
     endedAtMs = Number.NEGATIVE_INFINITY;
+    wentOnAtMs = Number.NEGATIVE_INFINITY;
   };
 }
 
@@ -247,6 +250,7 @@ function finish(how: SignInAnswer): void {
   signInTripIsOff();
   if (how === "CLOSED") closed.add(waiting);
   if (how === "CLOSED" || how === "PRESS_AGAIN") endedAtMs = Date.now();
+  if (how === "GO_ON") wentOnAtMs = Date.now();
   if (signedInHere && (how === "GO_ON" || how === "PRESS_AGAIN")) oweCodesCard();
   signedInHere = false;
   waiting.answer(how);
@@ -430,14 +434,22 @@ export async function throughSignIn<T>(request: () => Promise<T>, ask: Omit<Sign
   }
 }
 
+/** Whether words put on the page may be kept in the account of whoever is signed in now: their session is still there, or they are the page's own person's. */
+export const wordsAreTheirs = (press: Press): boolean => press.cookie === heldSessionCookie() || pressToldSince(press).theirs === true;
+
 /**
- * Whether what was pressed may be sent now, for a press that waits before its request goes (its Undo window, questions still on their way).
- * Somebody else may have signed in meanwhile, and the request would go out as them: with another session than at the press, only what the
- * page's own person pressed goes. Otherwise false, once the dialog has said that nothing was sent; asked again for the same press, it says no more.
+ * Whether what waits since this press may still go. With another session than at the press, only what the page's own person pressed does: it
+ * would go out as whoever is here now. Who pressed with nobody signed in cannot be told, so that goes on only after the dialog said it would.
  */
-export function pressMayGo(press: Press, purpose: SignInPurpose): true | Promise<false> {
-  if (press.cookie === heldSessionCookie() || pressToldSince(press).theirs === true) return true;
-  return askSignInAgain({ pressedAtMs: press.atMs, press, purpose }).then(() => false as const);
+export const pressStillGoes = (press: Press): boolean => wordsAreTheirs(press) && (press.cookie !== null || heldSessionCookie() === null || press.atMs <= wentOnAtMs);
+
+/**
+ * The same, asked right before a request that waited (for its Undo, for questions still on their way). Otherwise false, once the dialog has said
+ * that nothing was sent; asked again for the same press, it says no more.
+ */
+export function pressMayGo(press: Press, purpose: SignInPurpose, returnFocus?: SignInAgainView["returnFocus"]): true | Promise<false> {
+  if (pressStillGoes(press)) return true;
+  return askSignInAgain({ pressedAtMs: press.atMs, press: { ...press, theirs: press.cookie === null ? false : press.theirs }, purpose, returnFocus }).then(() => false as const);
 }
 
 /** Cancel, Escape, or "Close" once the person has to press again. With another account signed in the page is not this one's: see the dialog. */

@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { ContractHttpError, type ContractClient, type RunVisibility } from "@debateai/contract";
 import { useHoldCodesCard } from "@/components/auth/useHoldCodesCard";
 import { contractClient } from "@/lib/contractClient";
-import { askSignInAgain } from "@/lib/signInAgain";
+import { askSignInAgain, pressMayGo, pressNow, type Press } from "@/lib/signInAgain";
 import { useSignInTrip } from "@/lib/useSignInTrip";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -258,9 +258,9 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
    * The sign-in ended before the site said that it keeps the request: the sign-in dialog, then the security check once more (a confirmation belongs to the
    * sign-in it was given in). Where that dialog cannot be shown, the check says the ended sign-in itself. A closed dialog asks for nothing.
    */
-  const signInThenConfirm = async (pressedAtMs: number): Promise<void> => {
+  const signInThenConfirm = async (press: Press): Promise<void> => {
     setSaid("");
-    const how = behind.current ? "CANNOT_ASK" : await askSignInAgain({ pressedAtMs, purpose: "CONFIRM", returnFocus: returnTo });
+    const how = behind.current ? "CANNOT_ASK" : await askSignInAgain({ pressedAtMs: press.atMs, press, purpose: "CONFIRM", returnFocus: returnTo });
     if (!live.current) return;
     if (how !== "GO_ON" && how !== "CANNOT_ASK") {
       leaveIt();
@@ -273,7 +273,7 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
 
   /** The warning opens on a fresh read: a debate that is public now is said so instead. A read that fails keeps nobody from deleting. */
   const open = async (): Promise<void> => {
-    const pressedAtMs = Date.now();
+    const press = pressNow();
     setAcknowledged(false);
     setSaid("");
     setAfter(null);
@@ -283,7 +283,7 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
     let answer = await offerNow();
     if (!live.current) return;
     if (answer === "SIGNED_OUT") {
-      const how = await askSignInAgain({ pressedAtMs, purpose: "CONFIRM", returnFocus: returnTo });
+      const how = await askSignInAgain({ pressedAtMs: press.atMs, press, purpose: "CONFIRM", returnFocus: returnTo });
       if (!live.current) return;
       if (how === "GO_ON") answer = await offerNow();
       else if (how !== "CANNOT_ASK") {
@@ -291,6 +291,10 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
         return;
       }
       if (!live.current) return;
+    } else if (await pressMayGo(press, "CONFIRM", returnTo) !== true) {
+      // Somebody else pressed: whoever is here now is not asked to confirm it.
+      if (live.current) leaveIt();
+      return;
     }
     if (answer === "MUST_BE_PRIVATE" || answer === "NOT_OFFERED") refuse(answer);
     else setPhase({ kind: "WARN" });
@@ -303,7 +307,8 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
   });
 
   const confirmed = async (result: ConfirmedSecurityAction): Promise<void> => {
-    const confirmedAt = Date.now();
+    const press = pressNow();
+    const confirmedAt = press.atMs;
     setPhase({ kind: "WORKING", trouble: null, behind: false });
     setSaid(workingLine(null, catalog));
     const end = await deleteRun({
@@ -322,7 +327,7 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
       case "STOPPED": return;
       case "DELETED": onDeleted("DONE"); return;
       case "KEPT": onDeleted("PENDING"); return;
-      case "SIGNED_OUT": case "NOT_KNOWN": await signInThenConfirm(confirmedAt); return;
+      case "SIGNED_OUT": case "NOT_KNOWN": await signInThenConfirm(press); return;
       case "RAN_OUT": confirmAgain(true); return;
       case "CONFIRM_AGAIN":
         // Once more, never round and round: what is refused twice is not this person's to delete here.

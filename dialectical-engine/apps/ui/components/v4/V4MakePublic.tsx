@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefOb
 import type { CleanedVersionShown, ContractClient, PublicationPartKind, PublicationRefusalStatement, PublicationReviewState, PublishRequestState, PublishWait, RunVisibility } from "@debateai/contract";
 import { useHoldCodesCard } from "@/components/auth/useHoldCodesCard";
 import { contractClient } from "@/lib/contractClient";
-import { askSignInAgain, throughSignIn } from "@/lib/signInAgain";
+import { askSignInAgain, pressMayGo, pressNow, throughSignIn } from "@/lib/signInAgain";
 import { useSignInTrip } from "@/lib/useSignInTrip";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -452,6 +452,7 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     setPhase({ kind: "OPENING" });
     backToOpener.current = true;
     setSaid("");
+    const press = pressNow();
     const again = { purpose: "CONFIRM", returnFocus: returnTo } as const;
     const [read, account, request] = await Promise.all([
       throughSignIn(() => client.readRunVisibility(runId), again).catch((failure: unknown) => (signInHasEnded(failure) ? "SIGNED_OUT" as const : null)),
@@ -461,6 +462,11 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     if (!live.current) return;
     if (read === "SIGNED_OUT") {
       notSent();
+      return;
+    }
+    // Somebody else pressed: whoever is here now is not asked to confirm it.
+    if (await pressMayGo(press, "CONFIRM", returnTo) !== true) {
+      if (live.current) notSent();
       return;
     }
     if (isPublic(read)) {
@@ -572,7 +578,8 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     setLost(false);
     setOutOfDate(false);
     setSaid(t(catalog, "v4.publicMark.BEING_CHECKED"));
-    const confirmedAt = Date.now();
+    const press = pressNow();
+    const confirmedAt = press.atMs;
     const outcome = await pressMakePublic({ client, runId, grantToken: result.step_up_grant.token, before: asked,
       cleanedVersion: cleaned === null ? undefined : version?.proposal_id ?? null, onSilence: () => { if (live.current) setLost(true); },
       current: () => live.current });
@@ -581,7 +588,7 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     if (outcome.kind === "SIGNED_OUT") {
       setSaid("");
       setWaitHidden(false);
-      const how = await askSignInAgain({ pressedAtMs: confirmedAt, purpose: "CONFIRM", returnFocus: returnTo });
+      const how = await askSignInAgain({ pressedAtMs: confirmedAt, press, purpose: "CONFIRM", returnFocus: returnTo });
       if (!live.current) return;
       backToOpener.current = true;
       if (how === "GO_ON") setPhase({ kind: "CONFIRM" });

@@ -503,16 +503,38 @@ describe("the parts of the page that ask for the sign-in themselves", () => {
   });
 });
 
+describe("pressed with nobody signed in", () => {
+  it("on a page whose person was never named: the window makes no promise, and nothing goes by itself whoever signs in", async () => {
+    signedIn("ana");
+    whoIsLost = true;
+    await open();
+    signedIn(null);
+    const over = cancelWaiting(RUN).catch(() => null);
+    await settle();
+    expect(step()).toBe("SIGNED_OUT");
+    expect(words()).not.toContain("send");
+    whoIsLost = false;
+    await signsIn("bogdan");
+    expect(step()).toBe("PRESS_AGAIN");
+    await press("[data-sign-in-again-close]");
+    await over;
+    expect(took).toEqual([]);
+  });
+});
+
 describe("in random lives of one open page", () => {
   /** The same numbers for the same seed. */
   const numbers = (seed: number) => () => { seed = (seed * 48_271) % 2_147_483_647; return seed / 2_147_483_647; };
-  const tick = (ms = 0) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+  /** On a clock of its own, so that the same lives are lived however slow the machine is. */
+  const tick = async (ms = 0): Promise<void> => { await vi.advanceTimersByTimeAsync(ms); };
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
 
   it("nothing goes out as anybody but the one who was signed in when it was pressed; what Ana pressed signed out still goes by itself", async () => {
     const faults: string[] = [];
     let byThemselves = 0;
     let again = 0;
-    for (let seed = 1; seed <= 250; seed += 1) {
+    for (let seed = 1; seed <= 400; seed += 1) {
       const random = numbers(seed * 7_919);
       took.length = 0;
       signedIn("ana");
@@ -546,7 +568,9 @@ describe("in random lives of one open page", () => {
       closeSignInAgain();
       await tick(4);
       unhost();
-      await Promise.all(over);
+      const lifeEnds = Promise.all(over);
+      await tick(1_000);
+      await lifeEnds;
       for (const { route, as } of took) {
         const presser = by.get(route.split("/")[3]!)!;
         if (presser === null && as === "ana") byThemselves += 1;

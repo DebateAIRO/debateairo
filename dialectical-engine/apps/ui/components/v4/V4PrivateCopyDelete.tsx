@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "rea
 import type { ContractClient } from "@debateai/contract";
 import { useHoldCodesCard } from "@/components/auth/useHoldCodesCard";
 import { contractClient } from "@/lib/contractClient";
-import { askSignInAgain } from "@/lib/signInAgain";
+import { askSignInAgain, pressNow } from "@/lib/signInAgain";
 import { useSignInTrip } from "@/lib/useSignInTrip";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -88,6 +88,7 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
   if (deleteTarget === null) return null;
 
   const confirmed = async (result: ConfirmedSecurityAction): Promise<void> => {
+    const press = pressNow();
     setPhase({ kind: "WORKING" });
     const confirmedAt = Date.now();
     const answer = await deletePrivateCopy(publicRef, result.step_up_grant.token, client);
@@ -97,7 +98,7 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
       return;
     }
     if (answer === "SIGNED_OUT") {
-      const how = await askSignInAgain({ pressedAtMs: confirmedAt, purpose: "CONFIRM", returnFocus: returnTo });
+      const how = await askSignInAgain({ pressedAtMs: confirmedAt, press, purpose: "CONFIRM", returnFocus: returnTo });
       if (!live.current) return;
       if (how === "CANNOT_ASK") {
         setPhase({ kind: "REFUSED", answer: "NOT_ACCEPTED" });

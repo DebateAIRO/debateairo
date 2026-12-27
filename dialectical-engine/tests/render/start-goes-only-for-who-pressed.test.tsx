@@ -21,6 +21,8 @@ const server = vi.hoisted(() => ({
   /** How long "Just answer it" waits for the questions. */
   goOnMs: 1,
   room: (room: unknown): unknown => room,
+  /** The page's door: nothing of Ana's page leaves while somebody else is signed in. */
+  door: false,
   plan: "PLUS",
   /** How many paths the card opens with; Free takes at most three. */
   width: 5,
@@ -31,7 +33,7 @@ const server = vi.hoisted(() => ({
 /** One call as the API takes it: refused before any work without a session; otherwise answered at once, or when the test says. */
 const take = vi.hoisted(() => (route: Route, input: unknown, signal?: AbortSignal, onEvent: (event: never) => void = () => undefined): Promise<never> =>
   new Promise((answer, reject) => {
-    const refused = server.account === null;
+    const refused = server.account === null || (server.door && server.account !== "ana");
     server.calls.push({ route, input, refused, as: server.account, signal, onEvent: onEvent as Call["onEvent"], answer: answer as Call["answer"] });
     signal?.addEventListener("abort", () => { reject(new DOMException("The operation was aborted.", "AbortError")); });
     if (refused) reject(server.refuse());
@@ -148,6 +150,7 @@ beforeEach(async () => {
   server.plan = "PLUS";
   server.goOnMs = 1;
   server.room = (room) => room;
+  server.door = false;
   consent.read = async () => true;
   script.late = null;
   server.width = 5;
@@ -452,5 +455,119 @@ describe("what a press waits for besides its Undo", () => {
     await undoRunsOut();
     expect(wentAs("ask")).toEqual(["ana"]);
     expect(readSignInAgain()).toBeNull();
+  });
+});
+
+describe("the question that saves itself", () => {
+  const PICKED = "Up to 2050.";
+  /** The person's own half of each save that the account took. */
+  const kept = (): string[] => calls("keptSave").filter((call) => !call.refused).map((call) => JSON.stringify((call.input as { page: unknown }).page));
+  /** Ana's question on step 2, kept in her account; from here on the page's door is there. */
+  async function toKept(): Promise<void> {
+    await toChecked();
+    await time(3_000);
+    expect(kept().length).toBeGreaterThan(0);
+    expect(kept().at(-1)).not.toContain(PICKED);
+    server.door = true;
+  }
+  const waits = (): Promise<void> => time(20_000);
+
+  it("Bogdan picks an answer and asks for the paths; Ana signs in, in the window: his answer is not saved in her question, as the window says", async () => {
+    await toKept();
+    const before = kept().length;
+    await signsIn("bogdan");
+    await click(buttonNamed(PICKED)!);
+    await waits();
+    await click(buttonNamed(SHOW)!);
+    expect(readSignInAgain()).toMatchObject({ step: "OTHER_ACCOUNT" });
+    await signsIn("ana");
+    expect(readSignInAgain()).toMatchObject({ step: "PRESS_AGAIN" });
+    await waits();
+    await act(async () => { closeSignInAgain(); });
+    await waits();
+    expect(kept()).toHaveLength(before);
+    // Her own next change is kept, with the page as she then sees it.
+    await click(buttonNamed("Up to 2030.")!);
+    await waits();
+    expect(kept().length).toBeGreaterThan(before);
+  });
+
+  it("Bogdan picks an answer and Ana signs in elsewhere before it was saved: it is not saved in her question", async () => {
+    await toKept();
+    const before = kept().length;
+    await signsIn("bogdan");
+    await click(buttonNamed(PICKED)!);
+    await signsIn("ana");
+    await waits();
+    expect(kept()).toHaveLength(before);
+    expect(readSignInAgain()).toBeNull();
+  });
+
+  it("the paths Ana asked for arrive after Bogdan's pick: what the AIs bring does not carry his answer along", async () => {
+    await toKept();
+    await click(buttonNamed(SHOW)!);
+    await time(3_000);
+    const before = kept().length;
+    await signsIn("bogdan");
+    await click(buttonNamed(PICKED)!);
+    await signsIn("ana");
+    await emit("lists", ...LISTS, CUT);
+    await answer("merge", { source: "AI", menu: signedMenu(NUCLEAR_MENU) });
+    await waits();
+    expect(kept().slice(before).filter((doc) => doc.includes(PICKED))).toEqual([]);
+  });
+
+  it("only Ana's sign-in had ended: what she picked is saved once she is back in the window", async () => {
+    await toKept();
+    await signsIn(null);
+    await click(buttonNamed(PICKED)!);
+    await waits();
+    await click(buttonNamed(SHOW)!);
+    await signsIn("ana");
+    await waits();
+    expect(kept().at(-1)).toContain(PICKED);
+  });
+
+  it("Ana's session was renewed before it was saved: it is saved", async () => {
+    await toKept();
+    await click(buttonNamed(PICKED)!);
+    await signsIn("ana");
+    await waits();
+    expect(kept().at(-1)).toContain(PICKED);
+  });
+});
+
+describe("pressed with nobody signed in", () => {
+  it("asked for in the window, which says that it goes on: Ana signs in there, and it does, once", async () => {
+    await toPaths();
+    await signsIn(null);
+    await click(startButton());
+    await undoRunsOut();
+    expect(readSignInAgain()).toMatchObject({ step: "SIGNED_OUT", goesOn: true });
+    await signsIn("ana");
+    await undoRunsOut();
+    expect(wentAs("ask")).toEqual(["ana"]);
+  });
+
+  it("Ana signs in without the window, within the Undo: it does not go, and the page says so", async () => {
+    await toPaths();
+    await signsIn(null);
+    await click(startButton());
+    await signsIn("ana");
+    await undoRunsOut();
+    expect(calls("ask")).toEqual([]);
+    expect(readSignInAgain()).toMatchObject({ step: "PRESS_AGAIN" });
+  });
+
+  it("Bogdan signs in: it does not go, not when Ana comes after him either", async () => {
+    await toPaths();
+    await signsIn(null);
+    await click(startButton());
+    await signsIn("bogdan");
+    await undoRunsOut();
+    expect(readSignInAgain()).toMatchObject({ step: "OTHER_ACCOUNT", goesOn: false });
+    await signsIn("ana");
+    expect(readSignInAgain()).toMatchObject({ step: "PRESS_AGAIN" });
+    expect(calls("ask")).toEqual([]);
   });
 });
