@@ -32,6 +32,7 @@ import { replyFailureClassOf, type ReplyFailureClass } from "./reply-fixer.js";
 import { contentFollowUpReasonOf } from "./content-follow-up.js";
 import { refusalIssuesOfRefusal, refusalNamesOf } from "./refusal-record.js";
 import { withKeepUntakenMark } from "./kept-answer-mark.js";
+import { withAskBeforeSendingAgain } from "./send-again-mark.js";
 
 // T9 (goal 232-235): SYNTHESIZER and EVALUATOR are NAMED PROVIDER ROLES,
 // not organ aliases. A debater's model may hold either role; the CALL is
@@ -1531,11 +1532,14 @@ export type ProviderSendEnd = "RECORDED" | "NOT_WRITTEN" | "CUT_CHARGED" | "CUT"
 
 /** What a process that may be asked to end needs of every send of a call, a later try inside the call included. */
 export type ProviderSendWatch = Readonly<{
-  /** Asked in the same moment as the send, with nothing awaited in between. It throws to keep it: no record, no charge, no retry. */
+  /**
+   * Asked in the same moment as the send, with nothing awaited in between, and again before a gate's client sends that request a second time
+   * (send-again-mark.ts). It throws to keep it: no record, no charge, no retry.
+   */
   leaving(): void;
   /** Aborted when the process waits no longer. A send still open then is charged as never answered and gets no call record, so a later copy asks again. */
   cut: AbortSignal;
-  /** Once for every send that left. */
+  /** Once for every send that left, but one a gate refused and whose second send was kept: nothing of it reached an AI. */
   ended(how: ProviderSendEnd): void;
 }>;
 
@@ -1742,6 +1746,15 @@ function mayHaveBeenBilled(error: unknown, fetchReturned: boolean): boolean {
   if (error instanceof TypedDomainError) return false;
   if (error instanceof TypeError) return error.message === "fetch failed" && !neverConnected(error);
   return true;
+}
+
+/**
+ * The call was on its way behind a spending gate, whose reply was given up. A gate books such a call in its own ledger, so rule 4 above leaves it
+ * there. When this process itself cut the call, it is written as never answered all the same: the owner's cost page, which reads no gate's
+ * ledger, is where a cut call is looked for.
+ */
+function gateReplyLost(error: unknown): boolean {
+  return error instanceof TypedDomainError && error.code === "PROVIDER_USAGE_UNREPORTED";
 }
 
 /** L4-F3: a provider body is streamed and abandoned past this many bytes; nothing of it is persisted. */
@@ -2917,7 +2930,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
             throw promptError;
           }
         }
-        try { request.sendWatch?.leaving(); } catch (error) { kept = true; throw error; }
+        const leaving = (): void => { try { request.sendWatch?.leaving(); } catch (error) { kept = true; throw error; } };
+        leaving();
         sent = true;
         const deadline = AbortSignal.timeout(request.bound.deadlineMs);
         const init: RequestInit = {
@@ -2926,6 +2940,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
           signal: request.sendWatch === undefined ? deadline : AbortSignal.any([deadline, request.sendWatch.cut]),
           body
         };
+        if (request.sendWatch !== undefined) withAskBeforeSendingAgain(init, leaving);
         // A debate's call whose exact prompt is on record carries the mark (kept-answer-mark.ts): the preview gate may keep
         // its answer if it cannot hand it over, for a later send of these same bytes.
         const response = await fetcher(`${this.#options.endpoint}${this.#anthropic ? ANTHROPIC_MESSAGES_PATH : "/chat/completions"}`,
@@ -3604,7 +3619,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         let unansweredUnrecorded = false;
         let unansweredRecorded = false;
         if (sent && !chargeReached && request.costEnvelope?.recordUnanswered !== undefined
-          && mayHaveBeenBilled(error, fetchReturned)) {
+          && (mayHaveBeenBilled(error, fetchReturned) || (cut && gateReplyLost(error)))) {
           try {
             await request.costEnvelope.recordUnanswered({
               providerRef: request.providerRef,
@@ -3757,7 +3772,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
         if (request.retryOnlyAfterContentRejection === true) break;
         if (request.undeliveredOnce === true && error instanceof ProviderUnbilledRefusal) break;
       } finally {
-        if (sent) request.sendWatch?.ended(sendEnd);
+        if (sent && !kept) request.sendWatch?.ended(sendEnd);
       }
       // L4-F2: an oversized packet is deterministic — resending it would burn the ceiling for
       // an identical refusal, so the loop stops on the attempt that refused it.
@@ -4010,6 +4025,7 @@ export * from "./preview-models.js";
 export * from "./prompt-cache.js";
 export * from "./preview-remaining.js";
 export * from "./kept-answer-mark.js";
+export * from "./send-again-mark.js";
 // The gate's /state and /reopen, for the Owner's Gates tab on the Team page.
 export * from "./preview-gate-state.js";
 // The numbers of a gate's count, shared by every road that reads it before a call.
