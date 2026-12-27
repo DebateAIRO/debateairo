@@ -3903,7 +3903,7 @@ export {
   type ProviderProbeRecorder
 } from "./provider-probe.js";
 
-export { ProviderUnbilledRefusal } from "./unbilled-refusal.js";
+export { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-refusal.js";
 
 export {
   PROMPT_CHECK_REFUSALS, PROVIDER_PAGE_TEXT_UNPLACED, PROVIDER_SENT_FORM_INVALID, PROVIDER_SENT_INPUT_OVER_LIMIT, assertSentForm,

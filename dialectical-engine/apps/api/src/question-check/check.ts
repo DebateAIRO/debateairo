@@ -7,6 +7,7 @@ import type { QuestionCheckAsk } from "./ask-gate.js";
 import { subjectsForAsk, type QuestionSubjects } from "./subjects.js";
 import { parseQuestionCheckAnswer, questionCheckFirstPart } from "./verdict.js";
 import { buildQuestionCheckPacket, QuestionCheckFailure, type QuestionCheckPort } from "./transport.js";
+import type { FastCheckUsage } from "../question-language/transport.js";
 
 export type QuestionCheckSpendEntry = Readonly<{
   spendId: string;
@@ -48,6 +49,11 @@ export function createQuestionCheck(deps: {
   deadlineMs: number;
   price: Readonly<{ input: number; output: number }> | null;
   spend: { record(entry: QuestionCheckSpendEntry): Promise<void> };
+  /**
+   * The gates pay the calls, so the site's record holds only what a gate was paid for: a call refused before it was sent has none. And a record
+   * that fails is said and closes nothing: the gate has the money and its own limits, and a person's question does not wait for our book.
+   */
+  gatesPay?: boolean;
   dayPot: Readonly<{ ceilingMicros: number; spentMicros(day: string): Promise<number> }> | null;
   clock: () => Date;
   report: (line: Readonly<{ event: string; code: string }>) => void;
@@ -133,7 +139,7 @@ export function createQuestionCheck(deps: {
           spendFailures++;
           const sqlstate = typeof error === "object" && error !== null && "code" in error
             ? String(error.code) : "";
-          if (retryingSpend || LATCH_SQLSTATES.has(sqlstate) || spendFailures >= 3)
+          if (deps.gatesPay !== true && (retryingSpend || LATCH_SQLSTATES.has(sqlstate) || spendFailures >= 3))
             spendRetryAt = startedAt.getTime() + SPEND_RETRY_MS;
           deps.report({ event: "api.question_check.spend_unrecorded", code: "QUESTION_CHECK_SPEND_RECORD_DOWN" });
         }
@@ -181,9 +187,20 @@ export function createQuestionCheck(deps: {
         let refused = false;
         let noBackup = false;
         let slotsFull = false;
+        const costOf = (usage: Readonly<{ inputTokens: number; outputTokens: number }>) => {
+          const counts = { chargeMicros: languageCheckChargeMicros(usage, to.price), inputTokens: usage.inputTokens, outputTokens: usage.outputTokens };
+          const entry: QuestionCheckSpendEntry = { spendId: randomUUID(), providerRef: `question-check:${to.port.providerRef}:${to.port.modelId}`, chargedOn, ...counts };
+          return { counts, entry };
+        };
+        // What the gate was paid for this send; null once the send has ended, and what is told then (an answer after the check gave up) is the site's.
+        let told: FastCheckUsage[] | null = [];
+        const paid = async (usage: FastCheckUsage): Promise<void> => {
+          if (told === null) await siteRecord(costOf(usage).entry);
+          else told.push(usage);
+        };
         sends += 1;
         try {
-          completion = await to.port.complete({ packet, signal: abort.signal });
+          completion = await to.port.complete({ packet, signal: abort.signal, ...(deps.gatesPay === true ? { paid } : {}) });
           if (abort.signal.aborted) throw new QuestionCheckFailure("QUESTION_CHECK_DEADLINE");
           const answer = parseQuestionCheckAnswer(completion.text, expectedCall, subjectIds, alternativeRule, typedRule);
           if (answer.ok) outcome = outcomeOf(answer.subject, answer.healthy, answer.alternative, answer.found);
@@ -203,14 +220,17 @@ export function createQuestionCheck(deps: {
           outcome = deferredUnavailable(failure);
         }
 
-        const usage = completion?.usage ?? {
+        // A person pays only for a reply whose text the site had, by its vendor's counts.
+        const paidFor = deps.gatesPay === true ? told : [completion?.usage ?? {
           inputTokens: packet.messages.reduce((total, message) => total + Buffer.byteLength(message.content, "utf8"), 0),
           outputTokens: MAX_OUTPUT_TOKENS
-        };
-        const counts = { chargeMicros: languageCheckChargeMicros(usage, to.price), inputTokens: usage.inputTokens, outputTokens: usage.outputTokens };
-        const entry: QuestionCheckSpendEntry = { spendId: randomUUID(), providerRef: `question-check:${to.port.providerRef}:${to.port.modelId}`, chargedOn, ...counts };
-        if (waiting === null) await siteRecord(entry);
-        else waiting.push({ send: completion?.usage === undefined ? null : { provider: to.port.providerRef, model: to.port.modelId, ...counts }, entry });
+        }];
+        told = null;
+        for (const usage of paidFor) {
+          const { counts, entry } = costOf(usage);
+          if (waiting === null) await siteRecord(entry);
+          else waiting.push({ send: completion?.usage === undefined ? null : { provider: to.port.providerRef, model: to.port.modelId, ...counts }, entry });
+        }
         const cures = failure !== null && QUESTION_CHECK_FAILURES_SENT_AGAIN.has(failure);
         return { outcome, failure, again: cures && !refused, backup: cures && !noBackup, slotsFull };
       };
