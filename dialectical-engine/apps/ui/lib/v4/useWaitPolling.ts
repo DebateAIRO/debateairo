@@ -29,8 +29,11 @@ export type WaitPollingOptions = Readonly<{
   everyMs: number;
   /** How often while the tab is hidden; never more often than `everyMs`. */
   hiddenEveryMs?: number;
-  /** How long to wait after a failed check. */
-  afterFailureMs?: number;
+  /**
+   * How long to wait after a failed check. A list gives growing waits: its first after one failure, the next after two in a
+   * row, and its last from then on. The list is written outside the component: a new one starts the checks afresh.
+   */
+  afterFailureMs?: number | readonly number[];
   /** False: no checks at all (nothing to wait for). Turning it on checks at once. */
   enabled?: boolean;
   /** A change starts the checks afresh, at once (another question, or a retry the page asks for). */
@@ -82,6 +85,7 @@ export function useWaitPolling(check: WaitCheck, options: WaitPollingOptions): W
     let done = false;
     let inFlight = false;
     let failed = false;
+    let failures = 0;
     let timer: number | undefined;
     // Only on a page that needs a session (see `needsSession`): a public page's failed check is a lost connection or a
     // server failure, never a refusal, so it is tried again whatever the browser holds.
@@ -91,7 +95,9 @@ export function useWaitPolling(check: WaitCheck, options: WaitPollingOptions): W
       window.clearTimeout(timer);
       timer = undefined;
       if (!active || done || inFlight || sessionGone()) return;
-      const base = failed ? afterFailureMs : everyMs;
+      const pause = typeof afterFailureMs === "number" ? afterFailureMs
+        : afterFailureMs[Math.min(failures, afterFailureMs.length) - 1] ?? WAIT_AFTER_FAILURE_MS;
+      const base = failed ? pause : everyMs;
       timer = window.setTimeout(() => void run(), tabHidden() ? Math.max(base, hiddenEveryMs) : base);
     };
 
@@ -109,6 +115,7 @@ export function useWaitPolling(check: WaitCheck, options: WaitPollingOptions): W
       inFlight = false;
       if (!active) return;
       failed = outcome === null;
+      failures = failed ? failures + 1 : 0;
       setReconnecting(failed);
       if (!failed) setCheckedAt(Date.now());
       if (outcome === "DONE") {

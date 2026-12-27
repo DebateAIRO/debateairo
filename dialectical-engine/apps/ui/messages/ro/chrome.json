@@ -110,6 +110,8 @@
   "chrome.askShort": "Întrebați",
   "chrome.yourAccount": "Contul dvs.",
   "v4.common.loading": "Se încarcă…",
+  "v4.debate.reconnecting": "Am pierdut legătura pentru o clipă. Încercăm din nou…",
+  "v4.signInAgain.text": "Ați fost deconectat. Tot ce este pe această pagină rămâne așa cum este.",
   "v4.header.used.PERSON_DAY": "Azi: ați folosit {percent}% din cotă",
   "v4.header.used.PERSON_WEEK": "Săptămâna aceasta: ați folosit {percent}% din cotă",
   "v4.header.used.PERSON_MONTH": "Luna aceasta: ați folosit {percent}% din cotă",

@@ -9,6 +9,8 @@ import type { PaidPlanId } from "@/lib/billing/plans";
 import { catalogLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { COMPANY } from "@/lib/legal/pages";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { focusIsLost } from "@/lib/focusGuard";
+import { readingInTime, useQuietReread, type QuietRereadState } from "@/lib/useQuietReread";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import billingEnglish from "@/messages/en/billing.json";
 import { ChargeStatusPoller } from "./ChargeStatusPoller";
@@ -204,6 +206,22 @@ function splitQuestion(text: string, locale: string): readonly [string, string] 
 }
 
 /**
+ * Where the plan's line stands, while the plan is read again after a change: loading; lost touch, once a reading has
+ * failed; or signed out, with the way to log in, when no reading can come before that.
+ */
+function PlanOnItsWay({ state }: Readonly<{ state: QuietRereadState }>) {
+  const { catalog } = useChromeI18n();
+  return (
+    <p className="row g8 t2" role="status" data-plan-on-its-way={state}>
+      {state === "SIGNED_OUT" ? <>
+        <span>{t(catalog, "v4.signInAgain.text")}</span>
+        <a className="link" href={`/login?next=${encodeURIComponent("/settings")}`}>{t(catalog, "chrome.logIn")}</a>
+      </> : <><Spinner /><span>{state === "TRYING" ? t(catalog, "v4.debate.reconnecting") : t(catalog, "v4.common.loading")}</span></>}
+    </p>
+  );
+}
+
+/**
  * The plan card's outline while it is read: grey bars where its head, the plan's name, what it includes and its button
  * will be (the design's `.sk`, standing still), and one "Loading…" a screen reader hears.
  */
@@ -276,13 +294,18 @@ export function SubscriptionControls({
     planId: DowngradeTarget; netPrice: string; currency: BillingCurrency;
   }> | null>(null);
   const [busy, setBusy] = useState(false);
+  // The plan was changed and has not been read since: what the card knew of it no longer holds, so its old line is not
+  // shown and nothing can be pressed until the reading comes.
+  const [planChanged, setPlanChanged] = useState(false);
+  const wait = busy || planChanged;
   const cancelButton = useRef<HTMLButtonElement>(null);
   const [focusCancel, setFocusCancel] = useState(false);
   useEffect(() => {
-    if (!focusCancel || busy) return;
-    cancelButton.current?.focus();
+    if (!focusCancel || wait) return;
+    // The reading may have come late: focus is given only where the pressed button took it away.
+    if (focusIsLost()) cancelButton.current?.focus();
     setFocusCancel(false);
-  }, [focusCancel, busy, subscription]);
+  }, [focusCancel, wait, subscription]);
   const [statementFacts, setStatementFacts] = useState<StatementFacts>(NO_FACTS);
   // `linksHome`: W10 (P2-M20) the updated-Terms sentence is a plain link to the signed-in home page, whose accept
   // screen L4 shows (a full page load, never a client-side move). Every other sentence is plain text.
@@ -293,6 +316,34 @@ export function SubscriptionControls({
   const setMessage = useCallback((text: string | null, linksHome = false, success = false, split = false): void => {
     setMessageState(text === null ? null : { text, linksHome, success, split });
   }, []);
+
+  // Readings are numbered as they leave. One is believed unless a later one has answered, or it left before a change.
+  const lastReading = useRef(0);
+  const believedAfter = useRef(0);
+  /** The subscription as the server has it now; "ABSENT" where there is no billing. Throws when it cannot be read. */
+  const readPlan = useCallback(async (): Promise<Subscription | null | "ABSENT"> => {
+    const reading = ++lastReading.current;
+    let current: Subscription | null | "ABSENT";
+    try {
+      current = (await client.getBillingSubscription()).subscription;
+    } catch (failure) {
+      if (!(failure instanceof ContractHttpError && failure.status === 404)) throw failure;
+      current = "ABSENT";
+    }
+    if (reading <= believedAfter.current) return current;
+    believedAfter.current = reading;
+    setPlanChanged(false);
+    if (current === "ABSENT") {
+      setLoaded("ABSENT");
+      return current;
+    }
+    setSubscription(current);
+    setLoaded("READY");
+    return current;
+  }, [client]);
+  const readInvoices = useCallback(async (): Promise<void> => {
+    setInvoices((await client.getBillingInvoices()).invoices);
+  }, [client]);
 
   /**
    * Reads the subscription, then the invoices. One after the other on purpose: with billing off (local mode, or
@@ -305,30 +356,43 @@ export function SubscriptionControls({
    * later it is the last plan the server named. A failed invoices read keeps the plan just read and the last list.
    */
   const reload = useCallback(async (): Promise<Subscription | null> => {
-    let current: Awaited<ReturnType<SubscriptionClient["getBillingSubscription"]>>;
+    let current: Subscription | null | "ABSENT";
     try {
-      current = await client.getBillingSubscription();
-    } catch (failure) {
-      if (failure instanceof ContractHttpError && failure.status === 404) {
-        setLoaded("ABSENT");
-        return null;
-      }
+      current = await readPlan();
+    } catch {
       setReadFailed(true);
       setMessage(t(catalog, "billing.subscription.actionFailed"));
       return null;
     }
-    setSubscription(current.subscription);
-    setLoaded("READY");
+    if (current === "ABSENT") return null;
     try {
-      const listed = await client.getBillingInvoices();
-      setInvoices(listed.invoices);
+      await readInvoices();
     } catch {
       setMessage(t(catalog, "billing.subscription.actionFailed"));
     }
-    return current.subscription;
-  }, [catalog, client, setMessage]);
+    return current;
+  }, [catalog, readPlan, readInvoices, setMessage]);
 
   useEffect(() => { void reload(); }, [reload]);
+
+  /**
+   * The reading after a change of the plan that the server has accepted. The change is done, so a reading that fails is
+   * never told as its failure: the reading is repeated by itself until it comes (`useQuietReread`), and the change is not
+   * sent again. The invoices are read beside it, and the last list stays where they cannot be. Answers the plan as the
+   * server has it now, or null when the first reading did not come.
+   */
+  const readChangedPlan = useCallback(async (): Promise<Subscription | null> => {
+    const current = await readPlan();
+    if (current === "ABSENT") return null;
+    void readInvoices().catch(() => { /* The last list stays. */ });
+    return current;
+  }, [readPlan, readInvoices]);
+  const { again: readPlanQuietly, state: rereading } = useQuietReread(useCallback(async () => { await readChangedPlan(); }, [readChangedPlan]));
+  async function planWasChanged(): Promise<Subscription | null> {
+    believedAfter.current = lastReading.current;
+    setPlanChanged(true);
+    try { return await readingInTime(readChangedPlan()); } catch { readPlanQuietly(); return null; }
+  }
   // Pass a stable callback: it is told again only when the read changes.
   useEffect(() => {
     if (loaded === "LOADING") return;
@@ -341,7 +405,7 @@ export function SubscriptionControls({
     action: () => Promise<void>,
     words: (failure: unknown) => FailureWords = () => ACTION_FAILED
   ): Promise<void> {
-    if (busy) return;
+    if (wait) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -401,9 +465,9 @@ export function SubscriptionControls({
     void run(async () => {
       const withdrawn = await client.withdrawSubscription();
       setPanel("NONE");
-      await reload();
       const done = withdrawDoneText(catalog, locale, withdrawn.refund, withdrawn.currency);
       setMessage(done.text, false, true, done.split);
+      await planWasChanged();
     }, withdrawFailureWords);
   }
 
@@ -434,7 +498,7 @@ export function SubscriptionControls({
       await client.downgradeSubscription(planId, { netPrice: shown.netPrice, currency: shown.currency });
       setPanel("NONE");
       // A7: the lower plan's total is now the announced one (renewal_total), so the sentence names it.
-      const fresh = await reload();
+      const fresh = await planWasChanged();
       const total = fresh?.renewal_total ?? null;
       setMessage(fresh === null || total === null
         ? t(catalog, "billing.subscription.downgradedNoTotal", { plan: planName(catalog, planId), date: nextRenewalText })
@@ -476,7 +540,7 @@ export function SubscriptionControls({
       <hr className="hr" />
       <div className="stack g4" data-subscription-withdraw>
         {withdrawOpen ? (
-          <button type="button" className="link st-lb" disabled={busy} onClick={openWithdrawal}>
+          <button type="button" className="link st-lb" disabled={wait} onClick={openWithdrawal}>
             {t(catalog, "billing.subscription.withdraw")}
           </button>
         ) : null}
@@ -484,7 +548,7 @@ export function SubscriptionControls({
       </div>
     </>
   ) : null;
-  const statusLine = live === null ? null : live.cancel_requested && paused
+  const statusLine = live === null ? null : planChanged ? <PlanOnItsWay state={rereading} /> : live.cancel_requested && paused
     // P2-W10: the paid features are paused, so no "ends on {date}" promise; only that it won't renew.
     ? <p className="say tell b">{t(catalog, "billing.subscription.wontRenew")}</p>
     : live.cancel_requested && live.current_period_end !== null
@@ -548,7 +612,7 @@ export function SubscriptionControls({
             </div>
             {usage}
             <div className="stack g12">
-              {live.status === "PAST_DUE" ? <Note kind="bad">{t(catalog, "billing.subscription.pastDue")}</Note> : null}
+              {live.status === "PAST_DUE" && !planChanged ? <Note kind="bad">{t(catalog, "billing.subscription.pastDue")}</Note> : null}
               {live.status === "SUSPENDED" ? <Note kind="tell">{t(catalog, "billing.subscription.suspended")}</Note> : null}
               {statusLine}
               {replaceable ? (
@@ -557,7 +621,7 @@ export function SubscriptionControls({
                   <a className="link" href="/pricing">{t(catalog, "billing.subscription.choosePlan")}</a>
                 </p>
               ) : null}
-              {!replaceable && live.scheduled_downgrade_plan_id !== null && nextRenewal !== null ? (
+              {!planChanged && !replaceable && live.scheduled_downgrade_plan_id !== null && nextRenewal !== null ? (
                 <p className="b">{t(catalog, "billing.subscription.downgradeScheduled", {
                   plan: planName(catalog, live.scheduled_downgrade_plan_id), date: nextRenewalText
                 })}</p>
@@ -569,7 +633,7 @@ export function SubscriptionControls({
                   client={client}
                   successText={t(catalog, "billing.subscription.upgraded", { plan: planName(catalog, upgradeCharge.planId) })}
                   failureText={t(catalog, "billing.subscription.upgradeFailed")}
-                  onSettled={(state) => { if (state === "SUCCEEDED") void reload(); }}
+                  onSettled={(state) => { if (state === "SUCCEEDED") void planWasChanged(); }}
                   render={(status) => (
                     <p className={status.state === "PENDING" ? "row g8 t2" : "b"} role="status" data-charge-state={status.state}>
                       {status.state === "PENDING" ? <Spinner /> : null}<span>{status.text}</span>
@@ -585,22 +649,22 @@ export function SubscriptionControls({
                     resumes the plan, and the undo comes back until the period end. A plan paused by a dispute can be
                     cancelled; nothing ends at once. Undo comes first, before Change plan: it is the plain way back. */}
                 {live.cancel_requested ? (!live.can_revoke_cancel || periodOver ? null : (
-                  <button type="button" className="btn" disabled={busy}
+                  <button type="button" className="btn" disabled={wait}
                     onClick={(event) => {
                       // The design keeps Undo first and Cancel last: once undone, focus that was on Undo goes on to
                       // Cancel, the button that now stands for the same choice.
                       const fromHere = document.activeElement === event.currentTarget;
                       void run(async () => {
                         await client.revokeSubscriptionCancel();
-                        await reload();
                         if (fromHere) setFocusCancel(true);
+                        await planWasChanged();
                       }, revokeFailureWords);
                     }}>
                     {t(catalog, "billing.subscription.revoke")}
                   </button>
                 )) : null}
                 {canChangePlan ? (
-                  <button type="button" className="btn" disabled={busy} aria-expanded={panel === "CHANGE"}
+                  <button type="button" className="btn" disabled={wait} aria-expanded={panel === "CHANGE"}
                     onClick={() => setPanel(panel === "CHANGE" ? "NONE" : "CHANGE")}>
                     {t(catalog, "billing.subscription.changePlan")}
                   </button>
@@ -609,7 +673,7 @@ export function SubscriptionControls({
                   ? <a className="btn out" href="/settings/card">{t(catalog, "billing.subscription.updateCard")}</a>
                   : null}
                 {live.cancel_requested ? null : (
-                  <button ref={cancelButton} type="button" className="btn out" disabled={busy} onClick={() => setPanel("CANCEL")}>
+                  <button ref={cancelButton} type="button" className="btn out" disabled={wait} onClick={() => setPanel("CANCEL")}>
                     {t(catalog, "billing.subscription.cancel")}
                   </button>
                 )}
@@ -620,7 +684,7 @@ export function SubscriptionControls({
                 <hr className="hr" />
                 <div className="row g12">
                   {live.can_upgrade ? UPGRADE_TARGETS.filter((planId) => rankOf(planId) > currentRank).map((planId) => (
-                    <button key={planId} type="button" className="btn cta sm" disabled={busy} aria-pressed={upgrade?.planId === planId}
+                    <button key={planId} type="button" className="btn cta sm" disabled={wait} aria-pressed={upgrade?.planId === planId}
                       onClick={() => { void run(async () => {
                         setDowngrade(null);
                         const quote = await client.quoteSubscriptionUpgrade(planId);
@@ -631,7 +695,7 @@ export function SubscriptionControls({
                     </button>
                   )) : null}
                   {live.cancel_requested ? null : DOWNGRADE_TARGETS.filter((planId) => rankOf(planId) < currentRank).map((planId) => (
-                    <button key={planId} type="button" className="btn out sm" disabled={busy} aria-pressed={downgrade?.planId === planId}
+                    <button key={planId} type="button" className="btn out sm" disabled={wait} aria-pressed={downgrade?.planId === planId}
                       onClick={() => askDowngrade(planId, live.currency)}>
                       {t(catalog, "billing.subscription.downgradeTo", { plan: planName(catalog, planId) })}
                     </button>
@@ -647,7 +711,7 @@ export function SubscriptionControls({
              only for the visitor's connection, not for the subscription's billing address, so the sentence calls this
              figure the price before tax; the total with tax (renewal_total) shows once it is scheduled. */
           <div className="row g12">
-            <button type="button" className="btn" disabled={busy} onClick={() => confirmDowngrade(downgrade)}>
+            <button type="button" className="btn" disabled={wait} onClick={() => confirmDowngrade(downgrade)}>
               {t(catalog, "billing.subscription.downgradeYes", { plan: planName(catalog, downgrade.planId) })}
             </button>
             <button type="button" className="btn out" onClick={() => { setDowngrade(null); setPanel("NONE"); }}>
@@ -679,7 +743,7 @@ export function SubscriptionControls({
               </label>
             </div>
             {testMode ? <Note kind="tell" role="note">{t(catalog, "billing.testMode.notice")}</Note> : null}
-            <button type="button" className="btn cta" disabled={busy || !upgradeAgreed || renewalConsent === null}
+            <button type="button" className="btn cta" disabled={wait || !upgradeAgreed || renewalConsent === null}
               onClick={() => { void run(async () => {
                 if (renewalConsent === null) return;
                 let started: Awaited<ReturnType<SubscriptionClient["upgradeSubscription"]>>;
@@ -711,8 +775,8 @@ export function SubscriptionControls({
             says; before that, it runs to the next renewal. */}
         {live !== null && panel === "CANCEL" && cancelWords !== null ? askPanel("help", cancelWords[0], cancelWords[1], (
           <div className="row g12">
-            <button type="button" className="btn" disabled={busy}
-              onClick={() => { void run(async () => { await client.cancelSubscription(); setPanel("NONE"); await reload(); }); }}>
+            <button type="button" className="btn" disabled={wait}
+              onClick={() => { void run(async () => { await client.cancelSubscription(); setPanel("NONE"); await planWasChanged(); }); }}>
               {t(catalog, "billing.subscription.cancelYes")}
             </button>
             <button type="button" className="btn out" onClick={() => setPanel("NONE")}>
@@ -747,7 +811,7 @@ export function SubscriptionControls({
             </div>
             <p className="sm t2">{t(catalog, "billing.subscription.withdrawStatementChangeEmail")}</p>
             <form onSubmit={withdraw}>
-              <button type="submit" className="btn" disabled={busy}>{t(catalog, "billing.subscription.withdrawConfirm")}</button>
+              <button type="submit" className="btn" disabled={wait}>{t(catalog, "billing.subscription.withdrawConfirm")}</button>
             </form>
           </>
         ), { "data-withdraw-statement": "" }) : null}

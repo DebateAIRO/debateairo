@@ -74,6 +74,8 @@ export function PhoneProfileCard({ client = contractClient, catalog, authCatalog
     function choose(value: 'READ_PHONE_PROFILE' | 'CHANGE_PHONE_PROFILE') { sequence.current++; setFull(null); setError(null); setPhoneError(undefined); setHeld(null); setAction({ action: value }); }
     let normalized: string | null = null;
     if (action?.action === 'CHANGE_PHONE_PROFILE') { try { normalized = normalizeManualPhone(phone); } catch {} }
+    // The number is changed and shown by then: a step after it that fails is no failure of the change.
+    async function afterUpdate() { try { await onUpdated?.(); } catch { /* The page keeps its own way back to the question. */ } }
     async function execute(result: ConfirmedSecurityAction) {
         if (!action || flight.current || !active.current || !matchingSecurityGrant(result, action)) return;
         if (action.action === 'CHANGE_PHONE_PROFILE' && !normalized) { setPhoneError(t(authCatalog, 'auth.phone.invalid')); document.getElementById(`${id}-phone`)?.focus(); return; }
@@ -87,7 +89,7 @@ export function PhoneProfileCard({ client = contractClient, catalog, authCatalog
                 if (active.current && generation === sequence.current && revealOwner === revealSequence.current && matchingSecurityGrant(result, authorization)) { setRevealUntil(Date.parse(result.step_up_grant.expires_at)); setFull(value.phone); }
             } else if (authorization.action === 'CHANGE_PHONE_PROFILE') {
                 const value = await client.updatePhoneProfile({ phone: normalized!, grantToken: result.step_up_grant.token });
-                if (active.current && generation === sequence.current) { metadataSequence.current++; setProfile(value); setPhone(''); setAction(null); await onUpdated?.(); }
+                if (active.current && generation === sequence.current) { metadataSequence.current++; setProfile(value); setPhone(''); setAction(null); await afterUpdate(); }
             }
             if (active.current && generation === sequence.current) setAction(null);
         } catch { if (active.current && generation === sequence.current) { setError(t(catalog, 'settings.email.actionFailed')); setAction(null); } }
