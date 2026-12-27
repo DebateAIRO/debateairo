@@ -71,11 +71,12 @@ const takeOver = (runId: string, pool: Parameters<typeof takeOverOrphanCharges>[
 
 describe("a call our own stop left with a charge and no record", () => {
   /** One call through the recording gateway and the money guard; `lost`: the process ends where this try's record would be written. */
-  async function call(runId: string, replies: readonly string[], lost: number | null): Promise<void> {
+  async function call(runId: string, replies: readonly string[], lost: number | null, refusedWrites = 0): Promise<{ sent: number; error: unknown; content: string | null }> {
     const guard = new CostEnvelopeGuard({ store: store(), policy: { perRunCeilingMicros: 1_000_000_000, dailyCeilingMicros: Number.MAX_SAFE_INTEGER,
       serveReserveBasisPoints: 8_000, serveOverrunBasisPoints: 0 }, inFlight: createRunInFlight() });
-    let sent = 0, records = 0, ended = false;
+    let sent = 0, records = 0, ended = false, refused = 0;
     const dead = new Error("the process ended");
+    const away = Object.assign(new Error("the database refused the record"), { code: "53300" });
     // The record is one INSERT of its own; everything before it is written as it is in a real run.
     const pool = new Proxy(database.pool, { get(target, name) {
       const value = Reflect.get(target, name) as unknown;
@@ -85,19 +86,21 @@ describe("a call our own stop left with a charge and no record", () => {
         if (/INSERT INTO ledger\.ledger_entry/u.test(typeof sql === "string" ? sql : (sql as { text?: string })?.text ?? "") && (records += 1) === lost) ended = true;
         return ended;
       };
-      if (name === "query") return (sql: unknown, ...rest: unknown[]) => dies(sql) ? Promise.reject(dead) : (value as (...input: unknown[]) => unknown).call(target, sql, ...rest);
+      const refuses = (sql: unknown): boolean => /INSERT INTO ledger\.ledger_entry/u.test(typeof sql === "string" ? sql : (sql as { text?: string })?.text ?? "")
+        && refused < refusedWrites && (refused += 1) > 0;
+      if (name === "query") return (sql: unknown, ...rest: unknown[]) => refuses(sql) ? Promise.reject(away) : dies(sql) ? Promise.reject(dead) : (value as (...input: unknown[]) => unknown).call(target, sql, ...rest);
       if (name === "connect") return async () => {
         const client = await target.connect();
         return new Proxy(client, { get(inner, key) {
           const own = Reflect.get(inner, key) as unknown;
-          if (key === "query") return (sql: unknown, ...rest: unknown[]) => dies(sql) ? Promise.reject(dead) : (own as (...input: unknown[]) => unknown).call(inner, sql, ...rest);
+          if (key === "query") return (sql: unknown, ...rest: unknown[]) => refuses(sql) ? Promise.reject(away) : dies(sql) ? Promise.reject(dead) : (own as (...input: unknown[]) => unknown).call(inner, sql, ...rest);
           return typeof own === "function" ? (own as (...input: unknown[]) => unknown).bind(inner) : own;
         } });
       };
       return (value as (...input: unknown[]) => unknown).bind(target);
     } });
     const gateway = createPostgresProviderGateway(pool, {
-      endpoint: "http://127.0.0.1:9/v1", model: "vendor/model-1", maker: "vendor",
+      endpoint: "http://127.0.0.1:9/v1", model: "vendor/model-1", maker: "vendor", sleepImplementation: async () => undefined,
       buildCostEnvelopeSeam: (id: string, phase: never, sharedWall: never) => guard.providerSeam({ runId: id, price: { inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 },
         requireReportedUsage: true, phase, sharedWall }),
       fetchImplementation: async () => new Response(JSON.stringify({ id: "c", model: "vendor/model-1", usage: { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 },
@@ -107,10 +110,13 @@ describe("a call our own stop left with a charge and no record", () => {
       bound: { maxAttempts: 2, tokenCeiling: 400, deadlineMs: 5_000 }, contractHash: "contract:orphan", providerRef: "vendor:ref",
       packet: buildFramedPrompt({ contract: { contractId: "test.orphan.v1", instruction: "Judge it.", answerForm: "Return JSON." }, material: [{ name: "question_line", content: "Q?" }] }).packet,
       classifyContent: (content) => content === "good" ? { parseStatus: "PARSED", parseError: null } : { parseStatus: "PARSE_FAILED", parseError: "not good" } };
-    if (lost === null) await gateway.call(request);
-    else await expect(gateway.call(request)).rejects.toThrow();
+    const outcome = await gateway.call(request).then(({ content }) => ({ error: null as unknown, content }), (error: unknown) => ({ error, content: null }));
+    if (lost !== null) expect(outcome.error).toBeInstanceOf(Error);
+    else if (refusedWrites === 0) expect(outcome.error).toBeNull();
+    return { sent, ...outcome };
   }
   const age = () => seeded([["UPDATE ledger.model_spend SET recorded_at = recorded_at - interval '31 seconds'", []]]);
+  const outcomes = async (runId: string) => (await query("SELECT outcome FROM ledger.ledger_entry WHERE run_id=$1 AND action_kind='MODEL_CALL' ORDER BY sequence", [runId])).rows.map((row) => row.outcome as string);
   const written = async (runId: string) => (await query(`SELECT (SELECT count(*)::int FROM ledger.model_spend WHERE run_id=$1) AS charges,
     (SELECT count(*)::int FROM ledger.ledger_entry WHERE run_id=$1 AND action_kind='MODEL_CALL') AS records`, [runId])).rows[0];
 
@@ -127,6 +133,36 @@ describe("a call our own stop left with a charge and no record", () => {
     expect(await costPage(runId)).toMatchObject({ total: { charge_micros: 40, charges: 2 }, site_paid: { charge_micros: 20, charges: 1 } });
     // The debate's own ceiling counts one call too.
     expect(await store().readRunSpentMicros(runId)).toBe(20);
+  }, 120_000);
+
+  it("an answer whose record the database refuses for a moment is written again, not asked for again: one call, one charge", async () => {
+    const runId = await ownRun();
+    expect(await call(runId, ["good", "good"], null, 1)).toMatchObject({ sent: 1, error: null, content: "good" });
+    expect(await outcomes(runId)).toEqual(["OK"]);
+    expect(await month()).toBe(20);
+    await age();
+    expect(await takeOver(runId)).toBe(0);
+  }, 120_000);
+
+  it("an answer whose record is refused for good is not called failed, nor asked for again in that copy: the site takes it, and the next copy's call is the person's one", async () => {
+    const runId = await ownRun();
+    const first = await call(runId, ["good", "good"], null, 1_000);
+    expect(first).toMatchObject({ sent: 1, content: null });
+    // As it came: a caller reads a wrapped one as the AI's failure and asks the backup AI.
+    expect(first.error).toMatchObject({ code: "53300" });
+    expect(await outcomes(runId)).toEqual([]);
+    await age();
+    expect(await takeOver(runId)).toBe(1);
+    await call(runId, ["good"], null);
+    expect(await month()).toBe(20);
+    expect((await costPage(runId)).site_paid).toEqual({ charge_micros: 20, charges: 1 });
+  }, 120_000);
+
+  it("a refused try's own record that the database refuses for a moment is still written, and the next try goes on", async () => {
+    const runId = await ownRun();
+    expect(await call(runId, ["bad", "good"], null, 1)).toMatchObject({ sent: 2, content: "good" });
+    expect(await outcomes(runId)).toEqual(["FAILED", "OK"]);
+    expect(await month()).toBe(40);
   }, 120_000);
 
   it("a refused try that was recorded stays the person's; the try that was not is the site's", async () => {
@@ -148,14 +184,67 @@ describe("a call our own stop left with a charge and no record", () => {
 });
 
 describe("which charges are taken", () => {
-  it("one five seconds old is left alone, one of 31 seconds is taken", async () => {
+  /** A wait that passes at once: the charges of `runId` grow older by it instead. */
+  const older = (runId: string, meanwhile: (waits: number) => Promise<void> = async () => undefined) => {
+    const waits: number[] = [];
+    return { waits, wait: async (ms: number) => {
+      waits.push(ms);
+      await seeded([["UPDATE ledger.model_spend SET recorded_at = recorded_at - make_interval(secs => $2) WHERE run_id=$1", [runId, ms / 1_000]]]);
+      await meanwhile(waits.length);
+    } };
+  };
+  const soon = (runId: string, wait: (ms: number) => Promise<void>) =>
+    takeOverOrphanCharges(database.pool, runId, { day: "", taken: 0, alarmed: false }, undefined, wait);
+
+  it("one five seconds old is waited for until it is thirty, then taken: a copy that starts at once does not leave it to the person", async () => {
     const runId = await ownRun();
     await left(runId, { age: 5, micros: 7 });
-    expect(await takeOver(runId)).toBe(0);
-    await left(runId, { age: 31, micros: 40 });
-    expect(await takeOver(runId)).toBe(1);
+    const pretend = older(runId);
+    expect(await soon(runId, pretend.wait)).toBe(1);
+    expect(await month()).toBe(0);
+    const waited = pretend.waits.reduce((sum, ms) => sum + ms, 0);
+    expect(waited).toBeGreaterThanOrEqual(24_000);
+    expect(waited).toBeLessThanOrEqual(ORPHAN_CHARGES.ageSeconds * 1_000 + ORPHAN_CHARGES.lookMs);
+  });
+
+  it("one whose record comes meanwhile stays the person's, and the wait ends with it", async () => {
+    const runId = await ownRun();
+    const attemptId = await left(runId, { age: 5, micros: 7 });
+    const pretend = older(runId, async (waits) => {
+      if (waits === 3) await seeded([[`INSERT INTO ledger.ledger_entry (sequence, run_id, attempt_id, action_kind, call_site_key, subject_item_id, stance_at_action, outcome, actor_ref,
+          input_hash, contract_hash, started_at, finished_at)
+        VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL','JUDGE','item','UNASSIGNED','OK','provider:alpha','input','contract',now(),now())`, [runId, attemptId]]]);
+    });
+    expect(await soon(runId, pretend.wait)).toBe(0);
+    expect(pretend.waits).toHaveLength(3);
     expect(await month()).toBe(7);
   });
+
+  it("calls that another part of the debate goes on making do not keep the copy waiting", async () => {
+    const runId = await ownRun();
+    await left(runId, { age: 5, micros: 7 });
+    const pretend = older(runId, async () => { await left(runId, { age: 0, micros: 1 }); });
+    await soon(runId, pretend.wait);
+    expect(pretend.waits.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(ORPHAN_CHARGES.ageSeconds * 1_000 + ORPHAN_CHARGES.lookMs);
+  });
+
+  it("waits for nothing when there is no such charge", async () => {
+    const runId = await ownRun();
+    await left(runId, { age: 1, record: "OK" });
+    await left(runId, { age: 1, prompt: false });
+    await left(runId, { age: 31 });
+    const pretend = older(runId);
+    expect(await soon(runId, pretend.wait)).toBe(1);
+    expect(pretend.waits).toEqual([]);
+  });
+
+  it("really waits, by the clock", async () => {
+    const runId = await ownRun();
+    await left(runId, { age: 27 });
+    const started = performance.now();
+    expect(await takeOver(runId)).toBe(1);
+    expect(performance.now() - started).toBeGreaterThan(1_500);
+  }, 60_000);
 
   it("a web search's charge, which has no prompt, is never taken, and neither is another debate's", async () => {
     const runId = await ownRun(), other = await ownRun();
