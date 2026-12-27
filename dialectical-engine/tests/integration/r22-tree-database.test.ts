@@ -27,7 +27,7 @@ import {
   type DigSuggestionsJob
 } from "../../apps/runner/src/dig-suggestions-step.js";
 import { PATH_REWRITE_POLICY } from "@debateai/register";
-import { advanceTree, pathUpdateIdOf, sweepTreeUpdates } from "../../apps/runner/src/path-climb.js";
+import { TREE_SWEEP_DEFAULTS, advanceTree, newTreeSweepRound, pathUpdateIdOf, sweepTreeUpdates } from "../../apps/runner/src/path-climb.js";
 import { owedDigSuggestions, runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
 import { PREVIEW_UNFINISHED_RUNS_SQL } from "../../apps/api/src/preview-budget-estimate.js";
 import { sweepPathRewrites } from "../../apps/runner/src/path-rewrite-sweep.js";
@@ -741,5 +741,93 @@ describe("decision 23: erasing a dig leaves the answer version it made as writte
     expect(byStranger).toMatchObject({ paid_by_owner_ref: null, outcome: "READY" });
     expect((await projection(answerId)).main_answer!.current!.segments[0]!.text).toBe("A text a stranger's dig made.");
     expect(JSON.stringify((await projection(answerId)).main_answer)).not.toContain(digger.owner_ref);
+  }, 180_000);
+});
+
+describe("the tree's sweep reaches every dig that stopped, however many digs there are", () => {
+  /** Rows written with their triggers off: `count` digs whose rewrite's one call ended a second apart from `from` on, marked settled or not. */
+  async function seededDigs(count: number, from: Date, settled: boolean): Promise<readonly string[]> {
+    const digs = Array.from({ length: count }, () => randomUUID());
+    const seed = await database.pool.connect();
+    try {
+      await seed.query("BEGIN");
+      await seed.query("SET LOCAL session_replication_role = 'replica'");
+      await seed.query(`INSERT INTO ledger.ledger_entry (sequence, run_id, attempt_id, action_kind, call_site_key, subject_item_id, stance_at_action, outcome,
+          actor_ref, input_hash, contract_hash, started_at, finished_at)
+        SELECT ledger.allocate_sequence(), dig.run_id, gen_random_uuid(), 'MODEL_CALL', 'PATH_REWRITE:WRITER:1', 'item-1', 'UNASSIGNED', 'OK',
+          'ref-haiku', 'input', 'contract', $2::timestamptz + make_interval(secs => dig.at), $2::timestamptz + make_interval(secs => dig.at)
+        FROM unnest($1::uuid[]) WITH ORDINALITY AS dig(run_id, at)`, [digs, from]);
+      if (settled) await seed.query("INSERT INTO identity.dig_tree_settled (run_id, owner_ref) SELECT dig, $2 FROM unnest($1::uuid[]) AS dig", [digs, owner.ownerRef]);
+      await seed.query("COMMIT");
+    } catch (error) {
+      await seed.query("ROLLBACK");
+      throw error;
+    } finally {
+      seed.release();
+    }
+    return digs;
+  }
+  const later = () => new Date(Date.now() + 60 * 60_000);
+
+  it("a dig that stopped after its row is picked up on the first pass, though more than a pass's share of finished digs stood still before it", async () => {
+    const { root, position } = await firstDebate();
+    const { digs: [one] } = await chain(root, position, 1);
+    await seededDigs(TREE_SWEEP_DEFAULTS.limit + 30, new Date(Date.now() - 2 * 60 * 60_000), true);
+    const settled = await settledDig(one!, nodesOf(one!).no, 2);
+    const first = vendors();
+    const { afterStored: _dropped, ...withoutClimb } = composed(first.members).settings;
+    await runDigPathRewrite(withoutClimb, snapshotOf(settled.dig, settled.workItemId, first.members));
+    expect(await rowOf(settled.dig)).toMatchObject([{ outcome: "READY" }]);
+    expect(await updatesOf(settled.dig)).toEqual([]);
+    const again = vendors();
+    const fresh = composed(again.members);
+    await sweepTreeUpdates({ ...fresh.treeSweep, now: later });
+    expect(await updatesOf(settled.dig)).toMatchObject([{ climb_step: 1, parent_run_id: root, outcome: "READY", changed: true }]);
+    expect((await versionsOf(root)).map((row) => row.trigger_kind)).toEqual(["PATH_REWRITE", "PATH_UPDATE"]);
+    // Another process's pass over the same digs: every row is there, so nothing is bought.
+    const calls = (await allCallSitesOf(settled.dig)).length;
+    const sent = again.sent.haiku.length + again.sent.glm.length;
+    await sweepTreeUpdates({ ...composed(again.members).treeSweep, now: later });
+    expect([(await allCallSitesOf(settled.dig)).length, again.sent.haiku.length + again.sent.glm.length]).toEqual([calls, sent]);
+  }, 180_000);
+
+  it("a dig marked settled though its suggestions could not be asked (their store was not read) is still listed, and gets them once", async () => {
+    const { root, position } = await firstDebate();
+    const { digs: [one] } = await chain(root, position, 1);
+    const settled = await settledDig(one!, nodesOf(one!).no, 2);
+    const first = vendors();
+    // What the suggestions answer when their store cannot be read: nothing asked, no time to come back.
+    await runDigPathRewrite({ ...composed(first.members).settings, suggest: async () => ({ askedAgain: 0, nextAskAt: null }) },
+      snapshotOf(settled.dig, settled.workItemId, first.members));
+    expect((await database.pool.query<{ settled: boolean }>("SELECT identity.dig_is_settled($1) AS settled", [settled.dig])).rows[0]!.settled).toBe(true);
+    for (const ref of [nodesOf(settled.dig).no, nodesOf(settled.dig).yes]) expect(await setsOn(settled.dig, ref)).toEqual([]);
+    // A process that knows none of the digs yet walks its share on each pass.
+    const sweep = { ...composed(vendors().members).treeSweep, now: later };
+    const memory = [new Set<string>(), new Map<string, number>(), newTreeSweepRound()] as const;
+    for (let pass = 0; pass < 3; pass += 1) await sweepTreeUpdates(sweep, ...memory);
+    for (const ref of [nodesOf(settled.dig).no, nodesOf(settled.dig).yes]) {
+      expect(await setsOn(settled.dig, ref)).toEqual([{ set_id: ownPathSuggestionsSetIdOf(settled.dig, ref), run_id: settled.dig }]);
+    }
+  }, 180_000);
+
+  it("more digs waiting than one pass walks: the passes after it reach the others, oldest first, the finished ones last", async () => {
+    // A stretch of time of its own, a day back, that no other dig of this file stood still in.
+    const at = Date.now() - 24 * 60 * 60_000;
+    const finishedDigs = await seededDigs(100, new Date(at - 3 * 60 * 60_000), true);
+    const waitingDigs = await seededDigs(450, new Date(at - 2 * 60 * 60_000), false);
+    const composition = composed(vendors().members);
+    const walked: string[] = [];
+    const tree = { ...composition.treeSweep.tree, ports: { ...composition.treeSweep.tree.ports,
+      ownRewriteOf: async (dig: string) => { walked.push(dig); throw new Error("test: the store is away"); } } };
+    const memory = [new Set<string>(), new Map<string, number>(), newTreeSweepRound()] as const;
+    const pass = async (minutes: number) => {
+      walked.length = 0;
+      await sweepTreeUpdates({ tree, list: composition.treeSweep.list, windowMs: 6 * 60 * 60_000, now: () => new Date(at + minutes * 60_000) }, ...memory);
+      return [...walked];
+    };
+    expect(await pass(0)).toEqual(waitingDigs.slice(0, 200));
+    expect(await pass(5)).toEqual(waitingDigs.slice(200, 400));
+    expect(await pass(10)).toEqual([...waitingDigs.slice(400), ...finishedDigs]);
+    expect(await pass(15)).toEqual(waitingDigs.slice(0, 200));
   }, 180_000);
 });
