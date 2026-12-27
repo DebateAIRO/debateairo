@@ -794,7 +794,7 @@ const started = askedStop.untilEnded(worker.start());
 await askedStop.untilEnded(worker.waitUntilReady(30_000));
 const startupReconciliation = retireRequestStanding
   ? Object.freeze({ dispatched: 0 })
-  : await askedStop.untilEnded(reconcileRunnerStartupWork({
+  : await reconcileRunnerStartupWork({
     work: new WorkItemRepository(pool, workFence),
     dispatcher: {
       dispatch: async ({ runId, workItemId }) => {
@@ -810,7 +810,8 @@ const startupReconciliation = retireRequestStanding
     },
     // NV-25: more open work than one start hands over is said in one content-free line; the start goes on.
     log: (line) => console.warn(JSON.stringify(line))
-  })) ?? Object.freeze({ dispatched: 0 });
+    // It failed after this process was asked to end: the calls on their way are still waited for, and no failure is reported.
+  }).catch(async (error: unknown) => await askedStop.untilEnded(Promise.reject(error)) ?? Object.freeze({ dispatched: 0 }));
 // Dig-model revision W3-7: a dig whose runner stopped mid-rewrite is rewritten again from the store (0135), at boot and
 // every five minutes, its answered calls replayed free; none while this release retires (claims stopped, §4).
 const pathRewriteSweep = pathRewrite === undefined || retireRequestStanding ? null

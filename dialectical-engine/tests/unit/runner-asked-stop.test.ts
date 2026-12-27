@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import type { ProviderCallRequest, ProviderCallResult } from "@debateai/providers";
+import type { WebSearchCostSeam } from "@debateai/budget";
+import type { PerplexitySearchPort, ProviderCallRequest, ProviderCallResult } from "@debateai/providers";
 import { createRunnerAskedStop, RUNNER_ASKED_STOP_TIMING, withCountedSearches } from "../../apps/runner/src/asked-stop.js";
 import { countModelCalls, createModelCallCounter, createRunnerRetirementSignal, createTaskExecutionCounter } from "../../apps/runner/src/runner-retirement.js";
 
@@ -264,7 +265,8 @@ describe("nothing is sent once the stop was asked for", () => {
       const s = stopped();
       let write: () => void = () => undefined;
       const recordSearch = vi.fn(() => new Promise<void>((done, refuse) => { write = () => { if (fails) refuse(new Error("closed")); else done(); }; }));
-      const settings = withCountedSearches({ search: { search: vi.fn() } as never, searchSeamOf: () => ({ recordSearch }) as never }, s.stop);
+      const settings = withCountedSearches({ search: { search: vi.fn() } as unknown as PerplexitySearchPort,
+        searchSeamOf: (_runId: string) => ({ recordSearch }) as unknown as WebSearchCostSeam }, s.stop);
       const recording = settings.searchSeamOf("run").recordSearch({ outcome: "SUCCEEDED" } as never).then(() => "written", () => "refused");
       s.stop.ask();
       await s.advance(30_000);
@@ -274,6 +276,24 @@ describe("nothing is sent once the stop was asked for", () => {
       await s.advance(T.quietMs + T.checkMs);
       expect(s.end).toHaveBeenCalledTimes(1);
       expect(s.last()).toMatchObject(fails ? { event: "RUNNER_STOP_CALLS_NOT_WRITTEN", recorded: 0, notWritten: 1 } : { event: "RUNNER_STOP_CALLS_RECORDED", recorded: 1, notWritten: 0 });
+    }
+  });
+
+  it("a free count on its way is waited for, inside a call or by itself; its caller then goes on to no send", async () => {
+    for (const asked of ["INSIDE_A_CALL", "BY_ITSELF"] as const) {
+      const s = stopped();
+      let reply: () => void = () => undefined;
+      const count = s.stop.heldCount(() => new Promise<number>((done) => { reply = () => { done(7); }; }), asked)!;
+      const counting = count({} as never);
+      await settle();
+      s.stop.ask();
+      await s.advance(5_000);
+      expect([s.calls.count(), s.end.mock.calls.length]).toEqual([1, 0]);
+      reply();
+      if (asked === "INSIDE_A_CALL") await expect(counting).rejects.toMatchObject({ name: "SendHeldError" });
+      else expect(await pending(counting)).toBe(true);
+      await s.advance(T.quietMs + T.checkMs);
+      expect(s.end).toHaveBeenCalledTimes(1);
     }
   });
 

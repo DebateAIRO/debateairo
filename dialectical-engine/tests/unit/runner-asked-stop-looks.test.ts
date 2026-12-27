@@ -102,8 +102,8 @@ type Parts = Readonly<{ stop: RunnerAskedStop; calls: ReturnType<typeof createMo
 const callOf = ({ stop, calls, send }: Parts, sentInputTokensBelow?: number) => {
   const count = stop.heldCount(createAnthropicTokenCounter({ endpoint: ANTHROPIC_MESSAGES_BASE_URL, model: "claude-haiku-5-5", fetchImplementation: send }), "INSIDE_A_CALL");
   const gateway = countModelCalls(new OpenAICompatibleProviderGateway({ endpoint: "http://127.0.0.1:9/v1", model: TARGET.model, maker: "vendor", fetchImplementation: send,
-    persistRawArtifact: async () => "artifact", appendLedgerEntry: async () => "entry", sleepImplementation: async () => undefined, countInputTokens: count } as never), calls, stop);
-  return gateway.call({ runId: null, subjectItemId: "item", callSiteKey: "JUDGE:seat:main", role: "JUDGE", lane: "served", bound: { maxAttempts: 2, tokenCeiling: 400, deadlineMs: 5_000 },
+    assertNoOpenWriteTransaction: async () => undefined, persistRawArtifact: async () => "artifact", appendLedgerEntry: async () => "entry", sleepImplementation: async () => undefined, countInputTokens: count } as never), calls, stop);
+  return gateway.call({ runId: null, subjectItemId: "item", callSiteKey: "JUDGE:seat:main", role: "JUDGE", lane: "served", bound: { maxAttempts: sentInputTokensBelow === undefined ? 2 : 1, tokenCeiling: 400, deadlineMs: 5_000 },
     contractHash: "contract:stop", providerRef: "vendor:ref", packet, ...(sentInputTokensBelow === undefined ? {} : { sentInputTokensBelow }),
     classifyContent: () => ({ parseStatus: "PARSE_FAILED", parseError: "not good" }) } as unknown as ProviderCallRequest);
 };

@@ -121,8 +121,8 @@ export function createRunnerAskedStop(input: Readonly<{
   const say = (event: string, detail: Readonly<Record<string, number>>): void => {
     try { input.log(Object.freeze({ kind: KIND, event, ...detail })); } catch { /* best effort */ }
   };
+  /** Reached once: by the wait, which ends with it, or by the cut, which ends the wait. */
   const finish = async (): Promise<void> => {
-    if (over) return;
     over = true;
     const calls = ends.CUT + ends.CUT_CHARGED + input.calls.count();
     say(calls > 0 ? "RUNNER_STOP_CALLS_CUT" : ends.NOT_WRITTEN > 0 ? "RUNNER_STOP_CALLS_NOT_WRITTEN" : "RUNNER_STOP_CALLS_RECORDED",

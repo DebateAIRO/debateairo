@@ -73,7 +73,8 @@ function world(pool: Pool, wire: typeof fetch, timing: Partial<RunnerAskedStopTi
     buildCostEnvelopeSeam: (id: string, phase: never, sharedWall: never) => guard.providerSeam({ runId: id, price: { inputMicrosPerMillionTokens: 1_000_000,
       outputMicrosPerMillionTokens: 1_000_000 }, requireReportedUsage: true, phase, sharedWall }) } as never), calls, stop);
   const ask = (runId: string) => gateway.call({ runId, subjectItemId: "work-item:stop", callSiteKey: "JUDGE:seat:main", role: "JUDGE", lane: "served",
-    bound: { maxAttempts: 2, tokenCeiling: 400, deadlineMs: 5_000 }, contractHash: "contract:stop", providerRef: "vendor:ref",
+    // Longer than any wait here: what ends an open call is the cut, never its own time limit.
+    bound: { maxAttempts: 2, tokenCeiling: 400, deadlineMs: 60_000 }, contractHash: "contract:stop", providerRef: "vendor:ref",
     packet: buildFramedPrompt({ contract: { contractId: "test.stop.v1", instruction: "Judge it.", answerForm: "Return JSON." }, material: [{ name: "question_line", content: "Q?" }] }).packet,
     classifyContent: (content) => content === "good" ? { parseStatus: "PARSED", parseError: null } : { parseStatus: "PARSE_FAILED", parseError: "not good" } });
   return { stop, calls, ended, ask, last: () => lines.at(-1) };
