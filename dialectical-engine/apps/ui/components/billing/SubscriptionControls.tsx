@@ -216,7 +216,7 @@ function PlanOnItsWay({ state }: Readonly<{ state: QuietRereadState }>) {
       {state === "SIGNED_OUT" ? <>
         <span>{t(catalog, "v4.signInAgain.text")}</span>
         <a className="link" href={`/login?next=${encodeURIComponent("/settings")}`}>{t(catalog, "chrome.logIn")}</a>
-      </> : <><Spinner /><span>{t(catalog, state === "TRYING" ? "v4.debate.reconnecting" : "v4.common.loading")}</span></>}
+      </> : <><Spinner /><span>{state === "TRYING" ? t(catalog, "v4.debate.reconnecting") : t(catalog, "v4.common.loading")}</span></>}
     </p>
   );
 }
