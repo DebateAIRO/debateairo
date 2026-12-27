@@ -146,6 +146,19 @@ describe.each(WAYS)("Start, %s", (way) => {
     expect(it.dispatched).toEqual([]);
   }, 120_000);
 
+  it("a debate still being worked on is asked to go while the question check is in the air: it cannot be taken away yet, and the dig does not start", async () => {
+    const { root, dug } = await dugAt(at, way), before = await digsMade();
+    const free = await world.holdContent(dug);
+    try {
+      const it = site(way, { atCheck: async () => { expect((await elsewhere(() => it.remove(root))).statusCode).toBeLessThan(300); } });
+      const started = await it.startDig(dug);
+      expect(await world.stateOf(dug)).toBe("LEAVING");
+      expect([started.statusCode, started.json(), await newSince(before)]).toEqual([404, { error: "RUN_NOT_FOUND" }, []]);
+    } finally { await free(); }
+    await passes(root);
+    expect(await nothingStays(root, before)).toEqual([]);
+  }, 120_000);
+
   it("the debate is deleted right after the door let the dig in: the same, and never an error of ours", async () => {
     const { root, dug } = await dugAt(at, way), before = await digsMade();
     const it = site(way);
