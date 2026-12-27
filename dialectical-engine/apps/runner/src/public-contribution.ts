@@ -26,7 +26,7 @@ import { closeInvestigation, investigationReportSubjectOf, type InvestigationClo
 import { settleLateSiteShare } from "./late-work-sources.js";
 import { investigationReportAttemptMicros, investigationReportProjectedMicros, lateReportPortsOf } from "./investigation-close-sources.js";
 import {
-  DIG_RESULT_RETRY, DIG_STEP_ATTEMPTS, OWED_LIST_MOST, climbFrom, failedLevel, leaseWhile, passOfRound, retriableOnOurSide, trySubjectOf, writePublicDigLevel, writePublicDigRound, type DelayedDigs, type JudgedRow, type RoundOverride,
+  DIG_RESULT_RETRY, DIG_STEP_ATTEMPTS, climbFrom, failedLevel, leaseWhile, passOfRound, retriableOnOurSide, trySubjectOf, writePublicDigLevel, writePublicDigRound, type DelayedDigs, type JudgedRow, type RoundOverride,
   type TreeAdvance, type TreeUpdateSettings, resultOfRewrite
 } from "./path-climb.js";
 import { digPathsOf, holdDigPassages, type PathRewriteContent, type PathRewriteDig, type PathRewriteRoles, type PathRewriteRunnerSettings, type StepLease } from "./path-rewrite.js";
@@ -1098,7 +1098,8 @@ async function climbEndedFailed(settings: PublicTreeRunnerSettings, digRunId: st
 
 /* ----------------------------------------------------------------- the sweep */
 
-export const PUBLIC_TREE_SWEEP_DEFAULTS = Object.freeze({ staleMs: 20 * 60_000, everyMs: 60_000, limit: 50 });
+/** `listMost`: the most digs the database lists in one read. */
+export const PUBLIC_TREE_SWEEP_DEFAULTS = Object.freeze({ staleMs: 20 * 60_000, everyMs: 60_000, limit: 50, listMost: 500 });
 
 /** The digs that had their turn in the round of passes under way: those not settled yet, and those whose climb is owed. */
 export type PublicSweepRounds = Readonly<{ unsettled: Set<string>; climbs: Set<string> }>;
@@ -1142,7 +1143,7 @@ export async function sweepPublicTree(settings: PublicTreeRunnerSettings & Reado
     return true;
   }) ?? false;
   try {
-    const unsettled = await publicTree.readDigsUnsettled(new Date(now.getTime() - (settings.staleMs ?? PUBLIC_TREE_SWEEP_DEFAULTS.staleMs)), OWED_LIST_MOST);
+    const unsettled = await publicTree.readDigsUnsettled(new Date(now.getTime() - (settings.staleMs ?? PUBLIC_TREE_SWEEP_DEFAULTS.staleMs)), PUBLIC_TREE_SWEEP_DEFAULTS.listMost);
     await passOfRound(unsettled, (open) => open.dig_run_id, reached.unsettled, limit, async (open) => {
       if (!open.finished) {
         // A dig of a private copy is never settled here; a copy read that fails leaves it for a later pass.
@@ -1156,7 +1157,7 @@ export async function sweepPublicTree(settings: PublicTreeRunnerSettings & Reado
       if (await digMapped(open.dig_run_id) && await advanceClaimed(open.dig_run_id)) advanced += 1;
       return true;
     });
-    await passOfRound(await publicTree.readClimbsOwed(OWED_LIST_MOST), (digRunId) => digRunId, reached.climbs, limit, async (digRunId) => {
+    await passOfRound(await publicTree.readClimbsOwed(PUBLIC_TREE_SWEEP_DEFAULTS.listMost), (digRunId) => digRunId, reached.climbs, limit, async (digRunId) => {
       if (settings.delays?.due(digRunId, now.getTime()) === false) return false;
       if (await digMapped(digRunId) && await advanceClaimed(digRunId)) climbed += 1;
       return true;

@@ -1227,8 +1227,6 @@ export function writtenWhile<S extends object>(store: S, mine: () => boolean, wr
   } });
 }
 
-/** The most digs the database lists in one read for the sweeps whose list holds only what is still owed. */
-export const OWED_LIST_MOST = 500;
 /**
  * One pass of such a sweep (path-rewrite-sweep.ts, public-contribution.ts) over its list, read anew on each pass, oldest first: it goes on
  * behind the digs that had their turn in this round (`reached`, the process's memory between passes), so the ones no try gets past never

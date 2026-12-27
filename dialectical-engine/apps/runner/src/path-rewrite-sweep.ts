@@ -1,5 +1,5 @@
 import type { UnwrittenPathRewrite } from "@debateai/db";
-import { OWED_LIST_MOST, leaseWhile, passOfRound, writtenWhile, type ProgramClaim } from "./path-climb.js";
+import { leaseWhile, passOfRound, writtenWhile, type ProgramClaim } from "./path-climb.js";
 import {
   rewriteThePath, type PathRewriteDig, type PathRewriteRoles, type PathRewriteRunnerSettings,
   type PathRewriteStoredInput, type StepLease
@@ -52,8 +52,9 @@ export type PathRewriteSweepSettings = Readonly<{
   now?: () => Date;
 }>;
 
+/** `listMost`: the most digs the database lists in one read. */
 export const PATH_REWRITE_SWEEP_DEFAULTS = Object.freeze({ staleMs: 20 * 60_000, giveUpMs: 6 * 60 * 60_000, limit: 20,
-  everyMs: 5 * 60_000 });
+  everyMs: 5 * 60_000, listMost: 500 });
 
 const BARE_STEP = <T>(use: () => Promise<T>): Promise<T> => use();
 const CODE = /^[0-9A-Z_]{1,64}$/u;
@@ -76,7 +77,7 @@ export async function sweepPathRewrites(settings: PathRewriteSweepSettings, reac
   const giveUpMs = settings.giveUpMs ?? PATH_REWRITE_SWEEP_DEFAULTS.giveUpMs;
   let listed: readonly UnwrittenPathRewrite[];
   try {
-    listed = await settings.list(new Date(now.getTime() - staleMs), OWED_LIST_MOST);
+    listed = await settings.list(new Date(now.getTime() - staleMs), PATH_REWRITE_SWEEP_DEFAULTS.listMost);
   } catch (error) {
     log("PATH_REWRITE_SWEEP_UNREAD", { code: codeOf(error) });
     return Object.freeze({ listed: 0, rewritten: 0, skipped: 0 });
