@@ -7144,6 +7144,39 @@ describe("another attempt at a dig's last step (0196)", () => {
   });
 });
 
+describe("the public sweep reaches every dig, however many wait for their next try", () => {
+  it("climbs that wait take no place of the pass: the one behind them is written on this pass", async () => {
+    const debate = await publishedDebate(await account());
+    for (let digger = 0; digger < 3; digger += 1) await dig(await account(), debate, vendors());
+    await pageSweep();
+    const owed = await new PostgresPublicTreeRunnerRepository(runner).readClimbsOwed(500);
+    expect(owed.length).toBeGreaterThan(2);
+    const last = owed.at(-1)!;
+    const { composed } = vendors();
+    for (const waits of owed.slice(0, -1)) composed.publicTree.delays!.failed(waits, Date.now());
+    await sweepPublicTree({ ...composed.publicTree, staleMs: 0, limit: owed.length - 1 });
+    expect(await spentOf(last, "ANSWER_UPDATE")).toBeGreaterThan(0);
+    await settleAll(vendors());
+  });
+
+  it("digs whose check waits take no place of the pass: the one behind them is checked on this pass", async () => {
+    const runs: string[] = [];
+    // Each on a debate of its own: two on one path would wait for each other.
+    for (let digger = 0; digger < 3; digger += 1) runs.push(await dig(await account(), await publishedDebate(await account()), vendors({ failCheck: true })));
+    const read = () => new PostgresPublicTreeRunnerRepository(runner).readDigsUnsettled(new Date(), 500);
+    const waiting = await read();
+    expect(waiting.length).toBeGreaterThan(2);
+    // As many as the pass has places wait before the last of them.
+    const last = waiting.at(-1)!.dig_run_id;
+    expect(runs).toContain(last);
+    const { composed } = vendors();
+    for (const open of waiting.slice(0, -1)) composed.publicTree.delays!.failed(open.dig_run_id, Date.now());
+    await sweepPublicTree({ ...composed.publicTree, staleMs: 0, limit: waiting.length - 1 });
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(last)).toMatchObject({ outcome: "ALLOWED" });
+    for (let pass = 0; pass < 3; pass += 1) await settleAll(vendors());
+  });
+});
+
 describe("two runner programs beside each other (the old release and the new one during an update) sweep one public dig", () => {
   /** The other program: a second copy of the runner's modules on a pool of its own, so nothing one keeps in memory helps the other. */
   async function otherProgram() {

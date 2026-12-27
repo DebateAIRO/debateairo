@@ -1,5 +1,5 @@
 import type { UnwrittenPathRewrite } from "@debateai/db";
-import { leaseWhile, writtenWhile, type ProgramClaim } from "./path-climb.js";
+import { OWED_LIST_MOST, leaseWhile, passOfRound, writtenWhile, type ProgramClaim } from "./path-climb.js";
 import {
   rewriteThePath, type PathRewriteDig, type PathRewriteRoles, type PathRewriteRunnerSettings,
   type PathRewriteStoredInput, type StepLease
@@ -19,6 +19,9 @@ import {
  * path keeps its text), so no path waits for ever on one dig whose material cannot be read. The members it may call are
  * the runner's configured ones (the story writer's boot resolver), never another run's; every call names the dig's own
  * run, so its money is the dig's (PATH_REWRITE, never walled). Never rejects; logs codes and ids only.
+ *
+ * A pass writes at most `limit` digs, and the passes after it go on behind them (path-climb.ts `passOfRound`): a dig that waits for its
+ * next try, or whose material cannot be read, never keeps the ones behind it from their turn.
  */
 
 export type PathRewriteSweepSettings = Readonly<{
@@ -31,7 +34,7 @@ export type PathRewriteSweepSettings = Readonly<{
   staleMs?: number;
   /** How long a dig whose material cannot be read is tried again before its turn ends FAILED (default 6 hours). */
   giveUpMs?: number;
-  /** At most this many digs per pass (default 20). */
+  /** At most this many digs worked on per pass (default 20); one that waits for its next try is not counted. */
   limit?: number;
   /**
    * V4 start step, Task 57l: before a dig's calls, the dig is mapped to the settings version it owns now (run-settings.ts `runVersionMapper`):
@@ -62,8 +65,8 @@ function codeOf(error: unknown): string {
 
 export type PathRewriteSweepPass = Readonly<{ listed: number; rewritten: number; skipped: number }>;
 
-/** One pass. */
-export async function sweepPathRewrites(settings: PathRewriteSweepSettings): Promise<PathRewriteSweepPass> {
+/** One pass. `reached`: the digs that had their turn in the round of passes under way, the process's memory (`startPathRewriteSweep`). */
+export async function sweepPathRewrites(settings: PathRewriteSweepSettings, reached: Set<string> = new Set()): Promise<PathRewriteSweepPass> {
   const rewrite = settings.rewrite;
   const log = (event: string, detail: Record<string, unknown>): void => {
     try { void Promise.resolve(rewrite.log?.(event, detail)).catch(() => undefined); } catch { /* a failing sink costs nothing */ }
@@ -73,19 +76,20 @@ export async function sweepPathRewrites(settings: PathRewriteSweepSettings): Pro
   const giveUpMs = settings.giveUpMs ?? PATH_REWRITE_SWEEP_DEFAULTS.giveUpMs;
   let listed: readonly UnwrittenPathRewrite[];
   try {
-    listed = await settings.list(new Date(now.getTime() - staleMs), settings.limit ?? PATH_REWRITE_SWEEP_DEFAULTS.limit);
+    listed = await settings.list(new Date(now.getTime() - staleMs), OWED_LIST_MOST);
   } catch (error) {
     log("PATH_REWRITE_SWEEP_UNREAD", { code: codeOf(error) });
     return Object.freeze({ listed: 0, rewritten: 0, skipped: 0 });
   }
   let rewritten = 0;
   let skipped = 0;
-  for (const open of listed) {
+  /** One dig's turn: false when it needs none now. */
+  const take = async (open: UnwrittenPathRewrite): Promise<boolean> => {
     // A dig whose rewrite was kept for a later try waits its turn: each try after a failed one comes after a growing wait. An attempt
     // just opened (0197: no turn yet) starts at once, whoever opened it.
-    if (open.pathSeq !== null && rewrite.delays?.due(open.runId, now.getTime()) === false) { skipped += 1; continue; }
+    if (open.pathSeq !== null && rewrite.delays?.due(open.runId, now.getTime()) === false) { skipped += 1; return false; }
     const release = rewrite.inFlight === undefined ? () => undefined : rewrite.inFlight.begin(open.runId);
-    if (release === null) { skipped += 1; continue; }
+    if (release === null) { skipped += 1; return false; }
     /** The dig's whole turn; true once it had it. */
     const turn = async (own: PathRewriteRunnerSettings, lease: StepLease): Promise<true> => {
       const givenUp = now.getTime() - Date.parse(open.since) >= giveUpMs;
@@ -138,7 +142,9 @@ export async function sweepPathRewrites(settings: PathRewriteSweepSettings): Pro
     } finally {
       release();
     }
-  }
+    return true;
+  };
+  await passOfRound(listed, (open) => open.runId, reached, settings.limit ?? PATH_REWRITE_SWEEP_DEFAULTS.limit, take);
   return Object.freeze({ listed: listed.length, rewritten, skipped });
 }
 
@@ -150,10 +156,11 @@ export function startPathRewriteSweep(settings: PathRewriteSweepSettings & Reado
   : Readonly<{ stop: () => void; idle: () => Promise<void> }> {
   let running: Promise<unknown> = Promise.resolve();
   let busy = false;
+  const reached = new Set<string>();
   const pass = (): void => {
     if (busy || settings.paused?.() === true) return;
     busy = true;
-    running = sweepPathRewrites(settings).catch(() => undefined).finally(() => { busy = false; });
+    running = sweepPathRewrites(settings, reached).catch(() => undefined).finally(() => { busy = false; });
   };
   pass();
   const timer = setInterval(pass, settings.everyMs ?? PATH_REWRITE_SWEEP_DEFAULTS.everyMs);

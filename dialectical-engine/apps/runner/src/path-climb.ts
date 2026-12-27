@@ -1227,6 +1227,27 @@ export function writtenWhile<S extends object>(store: S, mine: () => boolean, wr
   } });
 }
 
+/** The most digs the database lists in one read for the sweeps whose list holds only what is still owed. */
+export const OWED_LIST_MOST = 500;
+/**
+ * One pass of such a sweep (path-rewrite-sweep.ts, public-contribution.ts) over its list, read anew on each pass, oldest first: it goes on
+ * behind the digs that had their turn in this round (`reached`, the process's memory between passes), so the ones no try gets past never
+ * keep the digs behind them from theirs. `take` answers whether the dig took one of the pass's `share` of places: one that only waits
+ * for its next try takes none. The round ends with the pass that finds nobody left.
+ */
+export async function passOfRound<T>(listed: readonly T[], idOf: (item: T) => string, reached: Set<string>, share: number,
+  take: (item: T) => Promise<boolean>): Promise<void> {
+  let places = 0;
+  for (const item of listed) {
+    const key = idOf(item).toLowerCase();
+    if (reached.has(key)) continue;
+    if (places >= share) return;
+    reached.add(key);
+    if (await take(item)) places += 1;
+  }
+  reached.clear();
+}
+
 /**
  * THE TREE'S SWEEP. A runner that stops between a dig's row and the top of its climb leaves nothing saying a level is owed, so every few
  * minutes, and once at boot, it goes over the digs whose rewrite or climb called an AI lately and has stood still since (`list`), and runs
