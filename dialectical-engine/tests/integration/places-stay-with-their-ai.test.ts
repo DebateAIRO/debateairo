@@ -806,6 +806,34 @@ describe("a debate of one company whose AIs stopped answering one after another"
     expect(corrected.filter((call) => !others.includes(call.actor)).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
   }, 900_000);
 
+  it("a path's answer: one AI stood in for the first text and another for the corrected one: both checks are used, and nobody is asked for them again", async () => {
+    // How far the paths are when the copy is lost follows their timing, so debates are begun until one path has both checks.
+    for (let at = 1; ; at += 1) {
+      expect(at, "no path was checked by two AIs in another's place").toBeLessThan(7);
+      const opts = optionsOf(`places-one-company-two-stand-ins-${String(at)}`, { ...ONE_COMPANY, before: PATH_OBJECTS });
+      const checkedOnce = new Set<string>();
+      // The first of the others gives no check, and the second one only the first of each path.
+      const before = (request: GateRequest, chat: string): GateOverride | null => {
+        if (request.kind !== "PATH_OUTCOME_CHECKER") return null;
+        if (request.model === HAIKU) return { unbilled: true };
+        if (request.model !== MIMO) return PATH_OBJECTS(request);
+        const title = /"title":"([^"]*)"/u.exec(chat.replace(/\\+"/gu, '"'))?.[1];
+        expect(title).toBeDefined();
+        if (checkedOnce.has(title!)) return { unbilled: true };
+        checkedOnce.add(title!);
+        return PATH_OBJECTS(request);
+      };
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await lostAfterSomeCalls(world, debate, { ...opts, before }, { kind: "PATH_OUTCOME_CHECKER", nth: 7 });
+      const stoodIn = answeredAt(await callsOf(debate.runId), "PATH_OUTCOME:CHECKER:").filter((call) => /:BACKUP$/iu.test(call.site));
+      const pathOf = (site: string): string | undefined => /^PATH_OUTCOME:CHECKER:(\d+):/u.exec(site)?.[1];
+      const both = stoodIn.filter((first) => stoodIn.some((second) => pathOf(first.site) === pathOf(second.site) && first.actor !== second.actor));
+      if (both.length === 0) continue;
+      await handedBack(debate, await pickedUp(debate, opts), ANSWER_STEPS);
+      return;
+    }
+  }, 1_800_000);
+
   it("another company's AI stops answering in a later copy: the reviews it gave before are used, and nobody reviews those points again", async () => {
     const opts = optionsOf("places-one-company-review", ONE_COMPANY);
     const { debate } = await admittedPathsRun(harness, database.pool, opts);
