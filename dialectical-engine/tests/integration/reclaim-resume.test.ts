@@ -11,6 +11,8 @@
 // another loses the first copy partway (the keep-alive's time limit: `task.signal` aborted, the same abandon as a lost
 // claim), lapses the claim and lets a second copy finish it. CI runs this file on every change
 // (tests/ci-integration-auth.txt); it needs nothing outside the repository.
+import { createRunnerAskedStop } from "../../apps/runner/src/asked-stop.js";
+import { createModelCallCounter, createRunnerRetirementSignal, createTaskExecutionCounter } from "../../apps/runner/src/runner-retirement.js";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
 import { PostgresPathResultsRepository, createPool, migrate, type PathResultsStore, type Pool } from "@debateai/db";
@@ -137,6 +139,8 @@ interface Variant {
   readonly shape?: Readonly<{ shape: DebateShapeCeilingInput; settings: DebateShapeSettings }>;
   readonly answers: (question: string) => Answers;
   readonly loseAt: LoseAt;
+  /** The first copy's process is asked to end (asked-stop.ts) at `loseAt`, instead of losing its claim there. */
+  readonly stopAsked?: boolean;
   /** Run resilience (the preview's sit-out book) on both copies. */
   readonly resilience?: boolean;
   /** Asked first for every request the SECOND copy sends (the world changed while the run was lost); null: scripted. */
@@ -170,6 +174,14 @@ async function argueInCopy(seedName: string, copy: string, seed: AdmittedRun, va
     const harness = previewDebateHarness({ pool: () => pool, stubClosers });
     const scripted = variant.answers(seed.question);
     const abort = new AbortController();
+    const retirement = createRunnerRetirementSignal();
+    const stopCalls = createModelCallCounter();
+    const stopExecutions = createTaskExecutionCounter();
+    let processEnded: () => void = () => undefined;
+    const ended = new Promise<void>((resolve) => { processEnded = resolve; });
+    const stopLines: Readonly<Record<string, string | number>>[] = [];
+    const askedStop = createRunnerAskedStop({ signal: retirement, calls: stopCalls, executions: stopExecutions,
+      log: (line) => { stopLines.push(line); }, end: () => { processEnded(); } });
     const seen = new Map<string, number>();
     let inFlightWhenLost = 0;
     let gatesRef: Awaited<ReturnType<typeof harness.startGates>> | null = null;
@@ -185,6 +197,7 @@ async function argueInCopy(seedName: string, copy: string, seed: AdmittedRun, va
           // This call is answered (the vendor already has it); the keep-alive refuses the copy's NEXT call.
           inFlightWhenLost = (gatesRef?.arrivals ?? []).filter((arrival) => arrival.kind !== "PROBE" && arrival.answeredAt === null).length;
           abort.abort();
+          if (variant.stopAsked === true) askedStop.ask();
         }
       }
       return scripted(request, chat);
@@ -198,9 +211,30 @@ async function argueInCopy(seedName: string, copy: string, seed: AdmittedRun, va
     let nodesWhenLost = 0;
     let lostAtSequence = 0;
     if (lose) {
-      const first = await harness.previewRunner(gates, "resend", runnerOptions);
-      await expect(first.runner.executeWorkItem(seed.workItemId, { executionLimitMs: 3_600_000, signal: abort.signal }))
-        .rejects.toMatchObject({ code: "RUNNER_TIME_LIMIT_REACHED" });
+      if (variant.stopAsked === true) {
+        // A pool of its own, as the process that ends has.
+        const firstPool = createPool(`${databaseUrl(copy)}?application_name=asked_to_stop`);
+        firstPool.on("error", () => undefined);
+        firstPool.on("connect", (client) => { client.on("error", () => undefined); });
+        const first = await previewDebateHarness({ pool: () => firstPool, stubClosers }).previewRunner(gates, "resend", { ...runnerOptions, retirement, askedStop: { stop: askedStop, calls: stopCalls } });
+        const leave = stopExecutions.enter();
+        const task = first.runner.executeWorkItem(seed.workItemId, { executionLimitMs: 3_600_000 }).then(() => "FINISHED", (error: unknown) =>
+          (error as { code?: string }).code ?? "UNKNOWN").finally(leave);
+        await ended;
+        // The process may end: every request a gate got was answered, and the last line says none was cut.
+        expect(gates.arrivals.every((arrival) => arrival.answeredAt !== null)).toBe(true);
+        if (variant.callConcurrency !== undefined) expect(stopLines[0]!.calls).toBeGreaterThan(1);
+        expect(stopLines.at(-1)).toMatchObject({ event: "RUNNER_STOP_CALLS_RECORDED", calls: 0 });
+        // The task either left by itself, its item still claimed, or waits before a send it will never make.
+        expect(await Promise.race([task, Promise.resolve("WAITING")])).toMatch(/^(RUNNER_RETIRING|WAITING)$/u);
+        expect((await pool.query<{ state: string }>("SELECT state FROM core.work_item WHERE work_item_id=$1", [seed.workItemId])).rows).toEqual([{ state: "CLAIMED" }]);
+        // The process is gone, and with it every connection it had.
+        await pool.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'asked_to_stop'");
+      } else {
+        const first = await harness.previewRunner(gates, "resend", runnerOptions);
+        await expect(first.runner.executeWorkItem(seed.workItemId, { executionLimitMs: 3_600_000, signal: abort.signal }))
+          .rejects.toMatchObject({ code: "RUNNER_TIME_LIMIT_REACHED" });
+      }
       // Calls running together: the lost copy's calls already sent still land, and their chains save what they were
       // answered, after the copy itself has given up. Wait until they have (every request answered, the node count
       // still for a second), as a crashed copy writes nothing more; a copy still writing is the fence's case.
@@ -320,6 +354,24 @@ it("calls together: a run lost mid-arguing resumes and argues to the same answer
     loseAt: (request, seen) => request.kind === "REVIEW" && seen === 6
   });
   expectResumed(reference, resumed, false);
+}, 900_000);
+
+it("one call at a time: a run whose runner was asked to stop is finished by the next copy, and no answered call is bought twice", async () => {
+  const { reference, resumed } = await referenceAndResumed({
+    label: "asked_stop_serial", depth: 2, stopAsked: true, answers: (question) => scriptedAnswers(question),
+    loseAt: (request, seen) => request.kind === "REVIEW" && seen === 6
+  });
+  expectResumed(reference, resumed, true);
+}, 900_000);
+
+it("calls together: a run whose runner was asked to stop keeps every answer that was on its way, and no call is bought twice", async () => {
+  const { reference, resumed } = await referenceAndResumed({
+    label: "asked_stop_together", depth: 2, stopAsked: true, callConcurrency: OWNER_CALL_CONCURRENCY,
+    answers: (question) => scriptedAnswers(question),
+    loseAt: (request, seen) => request.kind === "REVIEW" && seen === 6
+  });
+  // Stricter than a lost copy: the calls in flight at the stop were waited for and recorded, so none is asked again.
+  expectResumed(reference, resumed, true);
 }, 900_000);
 
 it("a shaped run lost after its positions were saved resumes on its stored map and argues to the same answer", async () => {

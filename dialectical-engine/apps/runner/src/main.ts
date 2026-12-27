@@ -61,7 +61,7 @@ import {
   resolveStoryPackDir,
   type StoryPack
 } from "@debateai/story";
-import { buildProviderPriceMap, createPostgresProviderGateway, declareHatchetWalkingSkeletonTask, logBodyCostFallback, logServeDisclosure, WalkingSkeletonRunner } from "./index.js";
+import { buildProviderPriceMap, createPostgresProviderGateway as composeProviderGateway, declareHatchetWalkingSkeletonTask, logBodyCostFallback, logServeDisclosure, WalkingSkeletonRunner } from "./index.js";
 import { createCallScheduler, type CallSubject } from "./call-scheduler.js";
 import { answerRecordReader } from "./orphan-charges.js";
 import { applyPreviewGateCapacities, previewCallSubjects, previewGateNames, previewGateRemainingReaders, previewGateStateReader, structureRepairThroughLane, targetCallSubjects } from "./call-lane-gateway.js";
@@ -70,7 +70,7 @@ import { createPickupChecks } from "./pickup-checks.js";
 import { createBackInLine } from "./back-in-line.js";
 import { createLateWorkRoom } from "./late-work-room.js";
 import { createRunInFlight } from "./run-in-flight.js";
-import { createRunFinalWriterTerms, createRunnerSettingsCache, createRunSettingsVersions, finalWriterTermsResolver, loadRunnerVersionSettings, preloadRunnerSettings, readRunnerSiteContext, readRunSettingsVersionNow, createSwitchedOnSettingsReader, runCostEnvelopeGuardOf, runnerSettingsLine, runnerWebSearchSettings, runnerSettingsOfVersion, runPreviewThinkingLevelsOf, runVersionMapper, staleReadyDayAdmission } from "./run-settings.js";
+import { createRunFinalWriterTerms, createRunnerSettingsCache, createRunSettingsVersions, finalWriterTermsResolver, loadRunnerVersionSettings, preloadRunnerSettings, readRunnerSiteContext, readRunSettingsVersionNow, createSwitchedOnSettingsReader, runCostEnvelopeGuardOf, runnerSettingsLine, runnerWebSearchSettings as composeWebSearchSettings, runnerSettingsOfVersion, runPreviewThinkingLevelsOf, runVersionMapper, staleReadyDayAdmission } from "./run-settings.js";
 import {
   assertRunnerPrimaryProviderConfiguration,
   createRunnerProviderTopology
@@ -79,6 +79,7 @@ import { reconcileRunnerStartupWork } from "./runner-startup-reconciliation.js";
 import { startLapsedClaimResend, startStaleReadyResend } from "./runner-lapsed-resend.js";
 import { postgresRunnerPreviewTeamGateStore, refusePreviewOutsiderWork } from "./runner-preview-team-gate.js";
 import { announceRunnerReady } from "./runner-ready.js";
+import { createRunnerAskedStop, withCountedSearches } from "./asked-stop.js";
 import {
   countModelCalls,
   createModelCallCounter,
@@ -205,6 +206,33 @@ const moneyInFlight = createRunInFlight();
  * their check binds (the story's calls are under neither), so the backstop reads this one before this release ends.
  */
 const modelCalls = createModelCallCounter();
+// The calls on their way to an AI, each from just before its send until it is recorded, and the web searches: what a stop waits for. Not
+// `modelCalls`, which also counts a call that only waits (for a slot, for a busy AI, for its repair).
+const sentCalls = createModelCallCounter();
+// Side-by-side spec §4 (D1): this process's running tasks (each whole task, the verdict story included) and its two
+// retirement stops (claims, then new model calls), both off until this release retires or this process is asked to end.
+const executions = createTaskExecutionCounter();
+const retirementSignal = createRunnerRetirementSignal();
+/** Whether the ready line went out: from then on the launcher hears how this process ends; before it, the process ends itself. */
+let readyAnnounced = false;
+/**
+ * A stop someone asks for (asked-stop.ts): nothing more is sent, and this process ends once every call already sent is recorded. The launcher
+ * ends it as soon as main returns; on a server without one, the connections still open would keep it up, so it ends itself a second later.
+ */
+const askedStop = createRunnerAskedStop({
+  signal: retirementSignal, calls: sentCalls, executions,
+  log: (line) => { console.warn(JSON.stringify(line)); },
+  beforeEnd: () => closeTeamAlarmRows(),
+  end: () => {
+    if (!readyAnnounced) process.exit(0);
+    setTimeout(() => process.exit(0), 1_000).unref();
+  }
+});
+for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => { askedStop.ask(); });
+/** Every recording gateway of this process, counted and held by the stop. Around the gateway itself: every wait above it is a call that is not on its way. */
+const createPostgresProviderGateway = (...input: Parameters<typeof composeProviderGateway>) => countModelCalls(composeProviderGateway(...input), sentCalls, askedStop);
+/** Every web search of this process, counted and held by the stop, whoever asks for one. */
+const runnerWebSearchSettings = (...input: Parameters<typeof composeWebSearchSettings>) => withCountedSearches(composeWebSearchSettings(...input), askedStop);
 /**
  * Side-by-side spec §13 (S14) — THE SITE READS, read once by `readRunnerSiteContext` (run-settings.ts), the one
  * function this boot, the preview practice and `check-version`'s runner half share: the declared provider targets with
@@ -218,8 +246,10 @@ const { site: runnerSite } = await readRunnerSiteContext({ pool, environment, mo
 const { declaredProviderTargets, envelopeBand } = runnerSite;
 const previewPorts = previewGate === undefined ? undefined : createPreviewBudgetRpcPorts(previewGate);
 // A hosted site without the gates sends to its addresses itself: that fetch holds the same rule on whom text may go to as the gates' does.
-const previewFetch = previewPorts !== undefined ? createPreviewGuardedFetch(previewPorts)
+const wireFetch = previewPorts !== undefined ? createPreviewGuardedFetch(previewPorts)
   : environment.DEPLOYMENT_MODE === "hosted" ? createRegisterOnlyFetch(fetch) : fetch;
+// Every request to an AI or a search company leaves this process here, whoever makes it, and none does once it was asked to end.
+const previewFetch = askedStop.heldFetch(wireFetch);
 const hatchet = new Hatchet({
   token: environment.HATCHET_CLIENT_TOKEN, host_port: environment.HATCHET_HOST_PORT,
   api_url: environment.HATCHET_API_URL, tenant_id: environment.HATCHET_TENANT_ID,
@@ -316,7 +346,7 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
     throw new TypeError(`PROVIDER_TARGET_PRICE_REQUIRED:${target.providerRef}`);
   }
   // R22 decision 28: Anthropic's free token count, near the 100K line. A count that fails is logged and the byte guard stands.
-  const tokenCount = targetTokenCounter(target, previewFetch, storyLog);
+  const tokenCount = askedStop.heldCount(targetTokenCounter(target, previewFetch, storyLog), "INSIDE_A_CALL");
   const gateway = createPostgresProviderGateway(pool, {
     answerRecordOf: answerRecordReader(pool),
     fetchImplementation: previewFetch,
@@ -453,7 +483,7 @@ const storyWriter = new StoryWriter({
  */
 const writerTokenCount = (() => {
   const haiku = providerTargets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL);
-  return haiku === undefined ? undefined : targetTokenCounter(haiku, previewFetch, storyLog);
+  return haiku === undefined ? undefined : askedStop.heldCount(targetTokenCounter(haiku, previewFetch, storyLog), "BY_ITSELF");
 })();
 /**
  * Whether a company that was missing at the Start of a one-company debate can be reached again (returning-companies.ts). The
@@ -462,7 +492,8 @@ const writerTokenCount = (() => {
  */
 const returningCompanies = previewGate === undefined ? undefined : composeReturningCompanies({
   pool, targets: providerTargets, previewGate, seatedModelsOf: runSeatedModels, scheduler: runnerCallScheduler, fetch: previewFetch,
-  modelCalls, mayAsk: () => !retirementSignal.claimsStopped()
+  modelCalls, look: askedStop.look,
+  mayAsk: () => !retirementSignal.claimsStopped()
 });
 /**
  * How the AIs of a returned company are asked, by every debate and every later step: one book, so no step piles calls on their gate. The
@@ -526,14 +557,17 @@ const investigationClose = investigationCloseComposed === undefined ? undefined 
 function observeClaimTarget(target: (typeof providerTargets)[number], through?: typeof fetch) {
   // R1: a probe is a model call through the gate too (its 60-second resend included): counted until it settles.
   const leave = modelCalls.enter();
-  return observeClaimTimeTarget({
+  const leaveSent = sentCalls.enter();
+  const looking = observeClaimTimeTarget({
     preview: previewGate !== undefined && through === undefined,
     target,
     timeoutMs: previewGate === undefined ? environment.PROVIDER_PROBE_TIMEOUT_MS : PREVIEW_GLM_DEADLINE_MS,
     ...(previewGate === undefined ? {} : previewProbeControls(target)),
-    fetchImplementation: through ?? previewFetch,
+    // Neither the probe nor its resend leaves once this process was asked to end: one cut on its way counts against the company's gate.
+    ...askedStop.holdingFetch({ fetchImplementation: through ?? previewFetch }, leaveSent),
     clock: () => new Date()
   }).finally(leave);
+  return looking.finally(leaveSent);
 }
 // Preview only: a picked-up debate's checks read each gate's count before they leave, from the same book as every other check.
 const pickupChecks = previewGate === undefined || gateBook === null ? null : createPickupChecks({
@@ -557,10 +591,6 @@ const runnerSettingsPreload = await preloadRunnerSettings({
   cache: runnerSettings, pool, work: new WorkItemRepository(pool, workFence),
   releaseKey: environment.RELEASE_KEY, siteVersion: environment.REGISTER_VERSION
 });
-// Side-by-side spec §4 (D1): this process's running tasks (each whole task, the verdict story included) and its two
-// retirement stops (claims, then new model calls), both off until this release retires.
-const executions = createTaskExecutionCounter();
-const retirementSignal = createRunnerRetirementSignal();
 // V4 start step, Tasks 53 and 56: the one chosen paths store on the runner's pool, read by a path debate and marking a ticked first
 // debate DUE for the API's carry-on tick.
 const startPaths = new PostgresStartPathsStore(pool);
@@ -748,7 +778,9 @@ await refusePreviewOutsiderWork({
 // Connection budget: at most RUNNER_CAPACITY.concurrentRuns debates at once, each
 // holding its share of the pool's connections; the rest wait in Hatchet's queue
 // (packages/db/src/pool-budget.ts). Unset, Hatchet hands one worker 100.
-const worker = await hatchet.worker(environment.HATCHET_WORKER_NAME, { slots: RUNNER_CAPACITY.concurrentRuns });
+// `handleKill: false`: on a signal the worker takes no further task and lets its own listener go, but it never ends the process:
+// it knows its tasks only, not the calls of the work after a debate. This process ends through `askedStop`.
+const worker = await hatchet.worker(environment.HATCHET_WORKER_NAME, { slots: RUNNER_CAPACITY.concurrentRuns, handleKill: false });
 await worker.registerWorkflows([task]);
 const retirementStore = releaseDrains.reading(postgresRunnerRetirementStore(pool, workFence));
 // X2 (final review): one read of this release's facts BEFORE the worker starts. Under a standing retire request on a
@@ -760,8 +792,8 @@ const retireRequestStanding = await honourStandingRetireRequest({
   signal: retirementSignal,
   log: (line) => console.warn(JSON.stringify(line))
 });
-const started = worker.start();
-await worker.waitUntilReady(30_000);
+const started = askedStop.untilEnded(worker.start());
+await askedStop.untilEnded(worker.waitUntilReady(30_000));
 const startupReconciliation = retireRequestStanding
   ? Object.freeze({ dispatched: 0 })
   : await reconcileRunnerStartupWork({
@@ -780,7 +812,8 @@ const startupReconciliation = retireRequestStanding
     },
     // NV-25: more open work than one start hands over is said in one content-free line; the start goes on.
     log: (line) => console.warn(JSON.stringify(line))
-  });
+    // It failed after this process was asked to end: the calls on their way are still waited for, and no failure is reported.
+  }).catch(async (error: unknown) => await askedStop.untilEnded(Promise.reject(error)) ?? Object.freeze({ dispatched: 0 }));
 // Dig-model revision W3-7: a dig whose runner stopped mid-rewrite is rewritten again from the store (0135), at boot and
 // every five minutes, its answered calls replayed free; none while this release retires (claims stopped, §4).
 const pathRewriteSweep = pathRewrite === undefined || retireRequestStanding ? null
@@ -832,6 +865,7 @@ const webResearched = composeWebResearched({ pool, targets: providerTargets,
   search: webResearchedSearch.search, searchSeamOf: webResearchedSearch.searchSeamOf, settingsVersionOf: pieceSettingsVersionOf });
 const webResearchedSweep = webResearched === undefined || retireRequestStanding ? null
   : startWebResearchedSweep({ ...webResearched, ...mapRunOf, paused: () => retirementSignal.claimsStopped() });
+readyAnnounced = true;
 announceRunnerReady({
   kind: "DEBATEAI_RUNNER_READY",
   worker: environment.HATCHET_WORKER_NAME,
@@ -921,7 +955,7 @@ const retirement = startRunnerRetirement({
   emit: (payload) => (process as NodeJS.EventEmitter).emit(RUNNER_RETIRED_PROCESS_EVENT, payload)
 });
 await started;
-// The worker ended (retired, or stopped by a signal): no further re-send pass, rewrite sweep or retirement read.
+// This process ends (retired, or stopped by a signal, with no call left on its way): no further re-send pass, rewrite sweep or retirement read.
 lapsedResend.stop();
 pathRewriteSweep?.stop();
 treeSweep?.stop();

@@ -459,8 +459,8 @@ export interface ModelSpendStore {
    */
   readRunStorySpentMicros(runId: string): Promise<number>;
   /**
-   * The worst cases booked on this run for story-lane tries that were sent and never answered (NV-50's STORY_UNANSWERED): the
-   * story's runaway guard counts them, its real spend does not. Optional: a store without it keeps no such rows apart.
+   * The worst cases booked on this run for story-lane tries that were sent and never answered (NV-50's STORY_UNANSWERED), less those
+   * handed to the site (`waiveCall`): the story's runaway guard counts them, its real spend does not. Optional: a store without it keeps no such rows apart.
    */
   readRunStoryUnansweredMicros?(runId: string): Promise<number>;
   /**
@@ -539,7 +539,8 @@ export interface ProviderCostSeam {
    * `recordCall` (a deadline, a dropped connection, a reply that could not be stored), as `RUN_UNANSWERED` or
    * `STORY_UNANSWERED`: at the body's usage when one was read (`usage`), else at `projection`'s maximum. It settles
    * nothing (an INTERNAL admission stays unsettled) and refuses a missing `attemptId`. A throw means the charge could not
-   * be written, and the gateway then stops the call.
+   * be written, and the gateway then stops the call. `sitePays` (the runner's own stop cut the call): once charged, the
+   * attempt is handed to the site (`ModelSpendStore.waiveCall`), so a highest possible bill never refuses later work.
    */
   recordUnanswered?(observed: Readonly<{
     providerRef: string;
@@ -547,6 +548,7 @@ export interface ProviderCostSeam {
     admission?: ProviderCallAdmission;
     projection: Readonly<{ requestBytes: number; completionTokenCeiling: number }>;
     attemptId: string;
+    sitePays?: true;
   }>): Promise<void>;
   /**
    * Parallel AI calls (spec 2026-10-12 §3.5): releases the projection this seam
@@ -1397,6 +1399,7 @@ export class CostEnvelopeGuard {
           await this.#store.recordSpend(entry);
           this.#noteListFallback(entry, settled);
           await this.#recordSpendBasis(entry, settled);
+          if (observed.sitePays === true) await this.#handToSite(entry);
         } finally {
           // Written (or not): from here the run's spent total carries it.
           releaseInFlight();
@@ -1964,7 +1967,8 @@ export class PostgresModelSpendStore implements ModelSpendStore {
   async readRunStoryUnansweredMicros(runId: string): Promise<number> {
     const result = await this.pool.query<{ total: string }>(
       `SELECT coalesce(sum(charge_micros),0)::text AS total FROM ledger.model_spend
-       WHERE run_id = $1 AND spend_source = 'STORY_UNANSWERED'`,
+       WHERE run_id = $1 AND spend_source = 'STORY_UNANSWERED'
+         AND (attempt_id IS NULL OR NOT (attempt_id = ANY ((SELECT ledger.call_waived_attempts_of_run($1))::uuid[])))`,
       [runId]
     );
     return this.#total(result.rows[0]?.total);
