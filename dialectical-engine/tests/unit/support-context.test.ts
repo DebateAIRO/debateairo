@@ -130,9 +130,9 @@ describe("Support knowledge context", () => {
     // box); its bytes, recovery rows and OWNER records moved the version.
     // 2026-12-25: the owner signed six articles, English and Romanian (who runs the assistant, today's debate page, the data
     // export); their bytes, recovery rows and OWNER records moved the version.
-    // app-navigation, settings-help-menus and support-cases, English and Romanian, carry the wordings the owner chose, and their
-    // records are his. Their bytes, chat texts and records moved the version.
-    expect(corpus.kbVersion).toBe("a2bc5afe7a00676ebc0cb32b3dcfeff5fd8315fa9883c2a8d725bee76f09e764");
+    // app-navigation, settings-help-menus and support-cases, English and Romanian, carry the wordings the owner chose; the articles'
+    // records are his, the chat texts' records are not. Their bytes, chat texts and records moved the version.
+    expect(corpus.kbVersion).toBe("66ad5986c3c2fca518657d8048daffb20d01055410ab4fbd6c64752e5891bdbe");
     expect(Object.isFrozen(corpus)).toBe(true);
     expect(Object.isFrozen(corpus.entries)).toBe(true);
 

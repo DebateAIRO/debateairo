@@ -142,16 +142,18 @@ const R22_UNPUBLISH_CHAT_REVIEW = Object.freeze({
   ratifiedOn: "",
 });
 const R22_CHAT_IDS = new Set(["publish-a-debate", "delete-a-private-debate", "public-answer-disclosure"]);
-// The owner read the articles app-navigation, settings-help-menus and support-cases, English and Romanian, with their chat texts, and
-// chose three wordings for app-navigation; the sign-off file holds his answer and the texts.
+// The owner read the articles app-navigation, settings-help-menus and support-cases, English and Romanian, and chose three wordings
+// for app-navigation. Their chat texts stood behind a line to open, and it is not known whether he opened it, so the chat texts'
+// records are SOL and say so. The sign-off file holds his answer and the texts.
 const NAVIGATION_SETTINGS_HUMAN_IDS = new Set(["app-navigation", "settings-help-menus", "support-cases"]);
-const NAVIGATION_SETTINGS_HUMAN_OWNER_REVIEW = Object.freeze({
-  reviewedBy: "OWNER",
-  reviewerSession: "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read the three texts on a page and signed in the chat, 27 December 2026)",
+const NAVIGATION_SETTINGS_HUMAN_EVIDENCE = "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-navigation-settings-human.md";
+const NAVIGATION_SETTINGS_HUMAN_CHAT_REVIEW = Object.freeze({
+  reviewedBy: "SOL",
+  reviewerSession: "three-help-articles-2026-12-27 (a builder joined the owner's approved wordings into this chat text and a second AI compared it with them; on 27 December 2026 the owner answered yes on the article's card, where this text stood behind a line to open; it is not known whether he opened it)",
   reviewedOn: "2026-12-27",
-  evidence: "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-navigation-settings-human.md",
-  ratifiedBy: "V",
-  ratifiedOn: "2026-12-27",
+  evidence: NAVIGATION_SETTINGS_HUMAN_EVIDENCE,
+  ratifiedBy: "",
+  ratifiedOn: "",
 });
 
 const GUIDE_IDS = new Set([
@@ -236,7 +238,7 @@ describe("production Support recovery attestation", () => {
         articleSha256,
         modelProjectionSha256,
         fallbackSha256,
-        ...(PROVIDER_NAMES_IDS.has(id) ? PROVIDER_NAMES_OWNER_REVIEW : NAVIGATION_SETTINGS_HUMAN_IDS.has(id) ? NAVIGATION_SETTINGS_HUMAN_OWNER_REVIEW : id === "unpublish-a-debate" ? R22_UNPUBLISH_CHAT_REVIEW : R22_CHAT_IDS.has(id) ? R22_CHAT_REVIEW : ["support-cases","settings-help-menus"].includes(id) ? S05_R2_OWNER_REVIEW : ["account-access","account-settings"].includes(id) ? ACCOUNT_FLOW_REVIEW : S05_KEYS.has(`${id}.${lang}`)
+        ...(PROVIDER_NAMES_IDS.has(id) ? PROVIDER_NAMES_OWNER_REVIEW : NAVIGATION_SETTINGS_HUMAN_IDS.has(id) ? NAVIGATION_SETTINGS_HUMAN_CHAT_REVIEW : id === "unpublish-a-debate" ? R22_UNPUBLISH_CHAT_REVIEW : R22_CHAT_IDS.has(id) ? R22_CHAT_REVIEW : ["support-cases","settings-help-menus"].includes(id) ? S05_R2_OWNER_REVIEW : ["account-access","account-settings"].includes(id) ? ACCOUNT_FLOW_REVIEW : S05_KEYS.has(`${id}.${lang}`)
           ? S05_OWNER_REVIEW
           : id === "privacy-consent"
           ? COOKIE_COPY_OWNER_REVIEW
@@ -276,14 +278,22 @@ describe("production Support recovery attestation", () => {
         evidence: R22_SIGNOFF,
       });
     }
-    // The owner read these three articles and answered yes to each; the records name his answer.
+    // The owner read these three articles and answered yes to each. app-navigation's record also says that he did not see it once
+    // more with the three wordings he chose.
     for (const id of NAVIGATION_SETTINGS_HUMAN_IDS) for (const lang of ["en", "ro"] as const) {
       const record = corpus.reviewManifest.articles.find((article) => article.id === id && article.lang === lang);
       expect(record).toEqual({
         id,
         lang,
         sha256: sha256(readFileSync(join(corpusDirectory, `${id}.${lang}.md`))),
-        ...NAVIGATION_SETTINGS_HUMAN_OWNER_REVIEW,
+        reviewedBy: "OWNER",
+        reviewerSession: id === "app-navigation"
+          ? "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read the article on a page and chose there three wordings that now stand in it; he did not see it once more with them; he answered in the chat, 27 December 2026)"
+          : "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read this article on a page and answered yes in the chat, 27 December 2026)",
+        reviewedOn: "2026-12-27",
+        evidence: NAVIGATION_SETTINGS_HUMAN_EVIDENCE,
+        ratifiedBy: "V",
+        ratifiedOn: "2026-12-27",
       });
     }
     for (const id of R22_CHAT_IDS) {
@@ -313,8 +323,8 @@ describe("production Support recovery attestation", () => {
       previewReviewedCount: 21,
       ownerRatifiedCount: 2,
       recoveryReviewedCount: 23,
-      // The chat texts of app-navigation, settings-help-menus and support-cases are among them: the owner read them with their articles.
-      recoveryOwnerRatifiedCount: 11,
+      // The chat texts of app-navigation, settings-help-menus and support-cases are not among them: it is not known whether the owner read them.
+      recoveryOwnerRatifiedCount: 8,
     });
 
     for (const [index, expected] of EXPECTED.entries()) {
