@@ -273,7 +273,7 @@ function digCheckReply(packet: PromptPacket, script: Script): unknown {
 }
 
 const debugLog = (event: string, detail: Record<string, unknown>): void => { if (process.env.PUBLIC_TREE_DEBUG === "1") console.error(event, JSON.stringify(detail)); };
-function vendors(script: Script = {}) {
+function vendors(script: Script = {}, pool: typeof runner = runner) {
   const sent: PromptPacket[] = [];
   /** Each dig check call in the order sent: the member asked (by its name here) and the kind of text the call read. */
   const checkedBy: Array<Readonly<{ by: string; part: string }>> = [];
@@ -327,7 +327,7 @@ function vendors(script: Script = {}) {
   const targets = [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL },
     ...(script.offerReader === true ? [{ providerRef: "ref-luna", model: DIG_CHECK_OFFER_READER_MODEL }] : [])];
   // Task 57p (0169): every piece notes the settings version of the run its calls were charged to; here one made-up version for every run.
-  const composed = composePathRewrite({ pool: runner, members, log: debugLog, targets,
+  const composed = composePathRewrite({ pool, members, log: debugLog, targets,
     settingsVersionOf: () => PIECE_VERSION })!;
   // Task 56h: each report's carrier is handed to the runner's version map before its calls (main.ts: the run's own stamped version).
   const mapped: string[] = [];
@@ -533,8 +533,8 @@ async function searchesSent(owner: StoryEncryptedOwner, runId: string, count: nu
 
 /** A dig as the asks route starts it, joined with its copy and its picks, then settled, and its after-settle branch run. */
 async function dig(digger: StoryEncryptedOwner, target: Readonly<{ ref: string; position: string; parentRunId?: string }>, world: ReturnType<typeof vendors>, picks: readonly string[] = ["My own view: tourists keep it full."],
-  startDecision?: PublicDigStartDecision): Promise<string> {
-  const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
+  startDecision?: PublicDigStartDecision, made?: string): Promise<string> {
+  const run = made ?? await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
   const parent = target.parentRunId ?? (await new PostgresPublicTreeRepository(api).readDigParent(target.ref, null))!.parent_run_id;
   const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: target.position, parentRunId: parent, publicationRef: target.ref, places: [`path:${target.position}`], mode: "quick",
     picks: picks.map((text) => ({ kind: "OWN_VIEW" as const, suggestion_id: null, place: `path:${target.position}`, text })) };
@@ -7225,6 +7225,91 @@ describe("two runner programs beside each other (the old release and the new one
     expect(await spentOf(run, "ANSWER_UPDATE")).toBe(await spentOf(first, "ANSWER_UPDATE"));
     await pageSweep();
     expect((await page(debate.ref)).contributions).toHaveLength(1);
+  });
+
+  /** The dig's calls by call site, in the order of their names. */
+  const callsOf = async (run: string) => (await database.pool.query<{ call_site_key: string }>(
+    "SELECT call_site_key FROM ledger.ledger_entry WHERE run_id=$1 AND action_kind='MODEL_CALL' ORDER BY call_site_key", [run])).rows.map((row) => row.call_site_key);
+  /** What a person's month holds, by the reader the month's wall asks. */
+  const monthOf = (who: StoryEncryptedOwner) => new PostgresModelSpendStore(runner).readOwnerSpentMicros(who.ownerRef, new Date(Date.now() - 3_600_000), new Date(Date.now() + 3_600_000));
+  const onTheMonth = (who: StoryEncryptedOwner, run: string) => database.pool.query(`INSERT INTO billing.run_charge_scope
+    (run_id,owner_ref,plan_id,entitlement_event_id,admitted_at,funding_kind) VALUES ($1,$2,'PLUS',$3,now(),'SUBSCRIPTION')`, [run, who.ownerRef, randomUUID()]);
+  const outcomeOf = async (run: string) => (await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))?.outcome;
+  /** A world whose first call to the rewrite's writer waits for `letGo`. */
+  function heldAtItsWriter() {
+    let letGo!: () => void;
+    const answered = new Promise<void>((resolve) => { letGo = resolve; });
+    let asked!: () => void;
+    const inTheCall = new Promise<void>((resolve) => { asked = resolve; });
+    return { letGo, inTheCall, world: vendors({ answersAfter: (packet) => {
+      if (!isRewriteWriter(packet)) return undefined;
+      asked();
+      return answered;
+    } }) };
+  }
+  /** What one dig buys from its debate's end to its check, and what the digger's month holds for it. */
+  async function oneDigAlone() {
+    const digger = await account();
+    const run = await dig(digger, await publishedDebate(await account()), vendors());
+    await onTheMonth(digger, run);
+    expect(await outcomeOf(run)).toBe("ALLOWED");
+    return { calls: await callsOf(run), month: await monthOf(digger) };
+  }
+
+  it("the dig's own copy, at work since its debate ended, is left alone by the other program's sweep: the digger's month holds the calls once", async () => {
+    const alone = await oneDigAlone();
+    expect(alone.month).toBeGreaterThan(0);
+    const { letGo, inTheCall, world: old } = heldAtItsWriter();
+    const [ana, digger] = [await account(), await account()];
+    const working = dig(digger, await publishedDebate(ana), old);
+    await inTheCall;
+    // The list counts from the dig's Start, so a dig whose debate ran longer than that is on it the moment the debate ends.
+    const fresh = await otherProgram();
+    await fresh.sweep().finally(() => { letGo(); });
+    const run = await working;
+    await fresh.close();
+    await onTheMonth(digger, run);
+    expect({ calls: await callsOf(run), month: await monthOf(digger) }).toEqual(alone);
+    expect(await monthOf(ana)).toBe(0);
+    expect(await outcomeOf(run)).toBe("ALLOWED");
+    await settleAll(vendors());
+  });
+
+  it("the other program holds the dig when its debate ends: its own copy stores what the rewrite reads and buys nothing, and the sweep's next pass finishes it", async () => {
+    const alone = await oneDigAlone();
+    const claims = await runner.connect();
+    let run: string;
+    const old = vendors();
+    try {
+      const digger = await account();
+      const debate = await publishedDebate(await account());
+      run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
+      await claims.query("SELECT pg_advisory_lock(hashtextextended($1,0))", [`debateai:swept-dig:v1:${run.toLowerCase()}`]);
+      await dig(digger, debate, old, undefined, undefined, run);
+      expect([old.sent.length, await callsOf(run), await outcomeOf(run)]).toEqual([0, [], null]);
+    } finally {
+      await claims.query("SELECT pg_advisory_unlock_all()");
+      claims.release(true);
+    }
+    const fresh = await otherProgram();
+    await fresh.sweep();
+    await fresh.close();
+    // The same pass goes on to the main answer, as it does for any dig whose check passed.
+    expect({ outcome: await outcomeOf(run), calls: (await callsOf(run)).filter((key) => !key.startsWith("ANSWER_UPDATE:")) }).toEqual({ outcome: "ALLOWED", calls: alone.calls });
+    await settleAll(vendors());
+  });
+
+  it("no connection is free for the claim: the dig's own copy goes on without one", async () => {
+    const alone = await oneDigAlone();
+    const busy = createPool(logins!.url("RUNNER_DATABASE_URL"));
+    configureContentEncryption(busy, new ContentCipher(runKeys));
+    Object.defineProperty(busy, "waitingCount", { get: () => 1 });
+    const { programClaimOn } = await import("../../apps/runner/src/path-climb-sources.js");
+    expect([await programClaimOn(busy)("a dig", async () => "worked"), await programClaimOn(busy, undefined, "GO_ON")("a dig", async () => "worked")]).toEqual([null, "worked"]);
+    const run = await dig(await account(), await publishedDebate(await account()), vendors({}, busy));
+    expect({ outcome: await outcomeOf(run), calls: await callsOf(run) }).toEqual({ outcome: "ALLOWED", calls: alone.calls });
+    await busy.end();
+    await settleAll(vendors());
   });
 });
 
