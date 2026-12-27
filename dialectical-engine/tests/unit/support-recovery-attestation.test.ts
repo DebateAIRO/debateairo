@@ -142,16 +142,16 @@ const R22_UNPUBLISH_CHAT_REVIEW = Object.freeze({
   ratifiedOn: "",
 });
 const R22_CHAT_IDS = new Set(["publish-a-debate", "delete-a-private-debate", "public-answer-disclosure"]);
-// The owner read the articles app-navigation, settings-help-menus and support-cases, English and Romanian, and approved wordings
-// for them. The texts those wordings were joined into, the articles' and the chat's, he has not read, so their records are SOL
-// and say so.
-const JOINED_WORDINGS_IDS = new Set(["app-navigation", "settings-help-menus", "support-cases"]);
-const JOINED_WORDINGS_EVIDENCE = "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md";
-const JOINED_WORDINGS_CHAT_REVIEW = Object.freeze({
+// The owner read the articles app-navigation, settings-help-menus and support-cases, English and Romanian, and chose three wordings
+// for app-navigation. Their chat texts stood behind a line to open, and it is not known whether he opened it, so the chat texts'
+// records are SOL and say so. The sign-off file holds his answer and the texts.
+const NAVIGATION_SETTINGS_HUMAN_IDS = new Set(["app-navigation", "settings-help-menus", "support-cases"]);
+const NAVIGATION_SETTINGS_HUMAN_EVIDENCE = "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-navigation-settings-human.md";
+const NAVIGATION_SETTINGS_HUMAN_CHAT_REVIEW = Object.freeze({
   reviewedBy: "SOL",
-  reviewerSession: "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; no separate editor read it and the owner has not read this chat text)",
-  reviewedOn: "2026-12-26",
-  evidence: JOINED_WORDINGS_EVIDENCE,
+  reviewerSession: "three-help-articles-2026-12-27 (a builder joined the owner's approved wordings into this chat text and a second AI compared it with them; on 27 December 2026 the owner answered yes on the article's card, where this text stood behind a line to open; it is not known whether he opened it)",
+  reviewedOn: "2026-12-27",
+  evidence: NAVIGATION_SETTINGS_HUMAN_EVIDENCE,
   ratifiedBy: "",
   ratifiedOn: "",
 });
@@ -169,8 +169,8 @@ const EXPECTED = [
   ["account-settings", "ro", "f887ccbfcc05fb99a095a451e6b2b872cdc3d85135a3e3eadd0496d80d10b21c", "5b8a424ec1749c7578a92aa44165d41f4d100a743375395dd201ad4a82ba8958", "5b8a424ec1749c7578a92aa44165d41f4d100a743375395dd201ad4a82ba8958"],
   ["ai-transparency", "en", "7ab54b1b9ba7c6216c04f1aae7e3837176018ba45246fd0f6087015581110763", "cf0d62be4be209e0f613b5ed866f6e4e8b3bcd8d90dae440000023f5790be5fa", "a116a35102a2208d4713e6df95e77148543f90cc5128e7374c869c4a2d2e32bd"],
   ["ai-transparency", "ro", "6a6f3f0cd43682e4a3f2e2c175ec5d69f11987df2f922e13255e54d2d669436d", "9a5714a2cc093dfcc7c6d0f7b12d7a34b8353fa01201502c3b6b2dc23a06518a", "1ed5b299185d47f438cc1eddf41b3f3838a2abc9ac9bb907d1460844d3520b0f"],
-  ["app-navigation", "en", "6f579d0e3fc887b31cbdd5565f0cbeb27ac6844cc83e94fcc424395003f7e941", "38b5548f15639033827f9c991d442fadd37112b71d08a477fc4c3531e873a6b2", "a52aa90cdfbe25b756e305fbf3cc7b7550552488df05a7d6d57200f6b733ac55"],
-  ["app-navigation", "ro", "16db53cb3920011870e41596070e961d12ad2c7f58118f12e847d5832dd2f94c", "4bf5c3f5c06e40ff811b64de27a97b025c9a6d0de0e4652ad06f589e09d9591d", "1c91a2590d7474be8d21e3857e61bc6b3395835c2f19f1290ecd46a7fce7ce3b"],
+  ["app-navigation", "en", "6686b4183623c60bd4823efc4faa4c8699aaddb52f0c33c754169e3b924387e3", "b15932d1e5a1c923ac4700141ec5846a1c0e69133446813d8adb6cc108d59375", "a209a9b290d382ae6c45582a8d075f3da581fa5cc80c2c98cc05730eebed96f1"],
+  ["app-navigation", "ro", "2845fafc2f50f7c505cfa17020b24685bc7f5e26338f5db6002770c9845e3463", "b2a54fc33097e802cce1bdd225d070ad9a758574a56869e5681d56dae8e6ecdb", "20bf1d4ee3354add660f595545958fef995caf8d7fadfceaf85dcaf37d9663ed"],
   ["browse-public-debates", "en", "8059a2e46af231765a80f61854752aa5a9ec49e60c95dc715eb3e82a39618fad", "c5c6d262a33abda6c4cf76024cfaa5f42c2b51f2e3242ae3ed3d3bf157ba1034", "c5294a4cae6fc88b300ec64634fbbb2531e7eef783bed814f387834804f21bb6"],
   ["browse-public-debates", "ro", "0fb2aa501c0980af4afb52520c10e51ca0814266bd2258b1f727fa52d16e0241", "87cb63222b2a74f1c75e4d25c28e69e35de0673049d4be055f7de201459e0897", "37bd679ea02946cbdcf7948c7d1345376592335f4e8bde3b2e78adf339e0f40d"],
   ["budget-tier-choice", "en", "a49d563ef7bfec75ed179a70adb54c25947aa9cbe4db557698eacc84d1d3c683", "e6d5adf85f44c3fd1aaa2c70d095f6f2474723a5b72393d4a006f0206fa64104", "cb920483c56311f42b1adf89c581320a4a5344dcc90028fa458ad6028867d601"],
@@ -238,7 +238,7 @@ describe("production Support recovery attestation", () => {
         articleSha256,
         modelProjectionSha256,
         fallbackSha256,
-        ...(PROVIDER_NAMES_IDS.has(id) ? PROVIDER_NAMES_OWNER_REVIEW : JOINED_WORDINGS_IDS.has(id) ? JOINED_WORDINGS_CHAT_REVIEW : id === "unpublish-a-debate" ? R22_UNPUBLISH_CHAT_REVIEW : R22_CHAT_IDS.has(id) ? R22_CHAT_REVIEW : ["support-cases","settings-help-menus"].includes(id) ? S05_R2_OWNER_REVIEW : ["account-access","account-settings"].includes(id) ? ACCOUNT_FLOW_REVIEW : S05_KEYS.has(`${id}.${lang}`)
+        ...(PROVIDER_NAMES_IDS.has(id) ? PROVIDER_NAMES_OWNER_REVIEW : NAVIGATION_SETTINGS_HUMAN_IDS.has(id) ? NAVIGATION_SETTINGS_HUMAN_CHAT_REVIEW : id === "unpublish-a-debate" ? R22_UNPUBLISH_CHAT_REVIEW : R22_CHAT_IDS.has(id) ? R22_CHAT_REVIEW : ["support-cases","settings-help-menus"].includes(id) ? S05_R2_OWNER_REVIEW : ["account-access","account-settings"].includes(id) ? ACCOUNT_FLOW_REVIEW : S05_KEYS.has(`${id}.${lang}`)
           ? S05_OWNER_REVIEW
           : id === "privacy-consent"
           ? COOKIE_COPY_OWNER_REVIEW
@@ -260,7 +260,7 @@ describe("production Support recovery attestation", () => {
       },
       recovery: {
         componentFileSha256:
-          "8868e3d759e3152277dfe8eeebc741bc6591544e01867bbcb52aae3284f674c2",
+          "557ca67d8e97a9c9dfea22960a9343ddfab07397ae73cfcbc798d23f0ac8f796",
         components: expectedRows,
       },
     });
@@ -278,17 +278,22 @@ describe("production Support recovery attestation", () => {
         evidence: R22_SIGNOFF,
       });
     }
-    // The owner approved wordings for these three articles and has not read the joined texts. Their records must not claim that he has.
-    for (const id of JOINED_WORDINGS_IDS) for (const lang of ["en", "ro"] as const) {
+    // The owner read these three articles and answered yes to each. app-navigation's record also says that he did not see it once
+    // more with the three wordings he chose.
+    for (const id of NAVIGATION_SETTINGS_HUMAN_IDS) for (const lang of ["en", "ro"] as const) {
       const record = corpus.reviewManifest.articles.find((article) => article.id === id && article.lang === lang);
       expect(record).toEqual({
         id,
         lang,
         sha256: sha256(readFileSync(join(corpusDirectory, `${id}.${lang}.md`))),
-        reviewedBy: "SOL",
-        reviewerSession: "three-help-articles-2026-12-26 (the owner read the article as it was before and approved the proposed wordings on 26 December 2026; a builder joined them into this text; the owner has not read this text)",
-        reviewedOn: "2026-12-26",
-        evidence: JOINED_WORDINGS_EVIDENCE,
+        reviewedBy: "OWNER",
+        reviewerSession: id === "app-navigation"
+          ? "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read the article on a page and chose there three wordings that now stand in it; he did not see it once more with them; he answered in the chat, 27 December 2026)"
+          : "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner read this article on a page and answered yes in the chat, 27 December 2026)",
+        reviewedOn: "2026-12-27",
+        evidence: NAVIGATION_SETTINGS_HUMAN_EVIDENCE,
+        ratifiedBy: "V",
+        ratifiedOn: "2026-12-27",
       });
     }
     for (const id of R22_CHAT_IDS) {
@@ -318,8 +323,7 @@ describe("production Support recovery attestation", () => {
       previewReviewedCount: 21,
       ownerRatifiedCount: 2,
       recoveryReviewedCount: 23,
-      // app-navigation's chat texts are SOL until the owner reads them, so one owner-ratified pair fewer; the English
-      // support-cases and settings-help-menus chat texts changed after the owner signed them, so two fewer again.
+      // The chat texts of app-navigation, settings-help-menus and support-cases are not among them: it is not known whether the owner read them.
       recoveryOwnerRatifiedCount: 8,
     });
 
