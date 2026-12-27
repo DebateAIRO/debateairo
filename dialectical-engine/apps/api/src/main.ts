@@ -851,8 +851,8 @@ const admissionSite: AdmissionSiteContext = boot.runSync("admission-site", () =>
      * 0118's one writer (absent = the fast check stays off, HOSTED_BEFORE_SPEND_RECORD: never spend unrecorded) and reads
      * the support target's Anthropic key once, through the same custody loader the support chat uses. Each check is then
      * one run-less cost in the day's pot: the person's when it counts on their quota (./check-charge.ts), else the site's; a failed record is one code-only line. Ruling L-ROUTE:
-     * a configured preview is PREVIEW (the guarded fetch with the Anthropic gate socket) or NONE, never HOSTED (no
-     * onUsage there: the gate settles preview money).
+     * a configured preview is PREVIEW (the guarded fetch with the Anthropic gate socket) or NONE, never HOSTED. There the
+     * gate reserves and settles the money, and each call it was paid for is recorded here once, as on HOSTED.
      */
     // Side-by-side spec §13 (S14, ruling R57): the one route decision (question-language/boot.ts), check-version's too.
     routeFor: async ({ policy, dayCeilingMicros }: Readonly<{ policy: QuestionLanguagePolicy | null; dayCeilingMicros: number | null }>) => questionLanguageSiteRoute({

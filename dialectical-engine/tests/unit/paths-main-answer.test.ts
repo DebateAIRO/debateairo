@@ -46,6 +46,7 @@ import { fitDossierToTokenLine } from "../../apps/runner/src/token-line.js";
 import { passageRecordedPacket } from "../../apps/runner/src/passage-record.js";
 import { createReplayBook, recordedCalls, replayingGateway, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
 import { askedFirstThenCheapest } from "../../apps/runner/src/cheapest-first.js";
+import { awayGateway, refusedUnsent } from "../../apps/runner/src/recorded-places.js";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import {
   DIG_FAILED, DIG_NESTED, DIG_READY, PATH_NO, PATH_YES, closingOf, investigationInput, memoryReports, settingsOver, team as closingTeam
@@ -767,6 +768,31 @@ describe("a path run's main answer whose checker cannot be reached", () => {
     expect(runner).toContain("const mainAnswerBackupsOf = (answered: readonly string[], askedFirst = answered): StoryCheckerBackups => Object.freeze({ ...answerBackups,");
     const base = runner.indexOf("const pathOutcomesBase");
     expect(runner.slice(base, runner.indexOf("});", base))).toContain("checkerBackups: pathsCheckerBackups");
+  });
+});
+
+describe("a path run's main answer whose writer used up its tries at the correction, then went away", () => {
+  const DEEPSEEK = Object.freeze({ providerRef: "ref-deepseek", model: "deepseek-ai/DeepSeek-V4.1-Flash-1017", maker: "DeepSeek" });
+  const CORRECTION = "COMPOSER:SYNTHESIZER:RETRY:2";
+
+  it("whoever corrects it has tries of its own: the writer's, counted at the same call site, do not stop it", async () => {
+    const { gateway: answers, requests } = team(() => JSON.stringify(ANSWER), (request) => (request.callSiteKey.endsWith(":1") ? OBJECTION : SATISFIED));
+    // As the runner's own count: a request's tries are those of the whole call site, or, in the scope "actor", its AI's alone.
+    const spentThere = [HAIKU.providerRef, HAIKU.providerRef, HAIKU.providerRef];
+    const gateway: ProviderGateway = { async call(request) {
+      if (request.callSiteKey !== CORRECTION) return answers.call(request);
+      if (request.providerRef === HAIKU.providerRef) return awayGateway(HAIKU.providerRef, "ledger:last").call(request);
+      const spent = spentThere.filter((ref) => request.attemptScope !== "actor" || ref === request.providerRef).length;
+      if (spent >= request.bound.maxAttempts) throw new TypedDomainError("CALL_BUDGET_EXHAUSTED", request.subjectItemId);
+      return answers.call(request);
+    } };
+    const candidates = [HAIKU, GLM, DEEPSEEK].map((member) => Object.freeze({ provider: gateway, providerRef: member.providerRef, maker: member.maker }));
+    const { written } = await runPathsMainAnswer(inputOf({ gateway, revisionStandIns: { candidates, neverAsked: refusedUnsent, correctedBy: () => null } }));
+    expect(requests.map((request) => [request.callSiteKey, request.providerRef])).toEqual([
+      ["COMPOSER:SYNTHESIZER:INITIAL:1", HAIKU.providerRef], ["POST_COMPOSE_R9:EVALUATOR:1", GLM.providerRef],
+      [CORRECTION, DEEPSEEK.providerRef], ["POST_COMPOSE_R9:EVALUATOR:2", GLM.providerRef]]);
+    expect(requests[2]!.bound.maxAttempts).toBeLessThanOrEqual(spentThere.length);
+    expect(written.outcome.outcome).toBe("READY");
   });
 });
 

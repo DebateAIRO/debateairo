@@ -372,7 +372,7 @@ import { resultDebateOfRun, resultLegMark } from "./result-debate.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
-  callWaiverAlarm, EMPTY_REPLAY_BOOK, endGameOfAnotherSeal, lastAnswerRowsOf, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveOpenAt, waiveRedoneCalls,
+  callWaiverAlarm, EMPTY_REPLAY_BOOK, endGameOfAnotherSeal, lastAnswerRowsOf, readReplayBook, replayHolds, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveOpenAt, waiveRedoneCalls,
   waiveTurnCalls,
   type ReplayBook
 } from "./run-replay.js";
@@ -12073,11 +12073,19 @@ export class WalkingSkeletonRunner {
     const pathsSeatsWith = <T extends PathOutcomesJob["seats"] | null>([checker]: ReturnType<typeof pathsCheckersNow>, seats: T): T | PathOutcomesJob["seats"] =>
       checker === undefined || seats === null ? seats : Object.freeze({ writer: seats.writer,
         checker: Object.freeze({ providerRef: checker.providerRef, model: checker.model, maker: checker.maker }) });
-    /** Who takes over when the first cannot complete its check: the rest of the list, asked through `provider`. None when it is alone on it. */
-    const pathsCheckersAfter = (checkers: ReturnType<typeof pathsCheckersNow>, provider: ProviderGateway): StoryCheckerBackups => Object.freeze({
-      sameCompany: true as const,
-      candidates: Object.freeze(checkers.slice(1).map((checker) => Object.freeze({ provider, providerRef: checker.providerRef, maker: checker.maker })))
-    });
+    /**
+     * Who takes over when the first cannot complete its check, asked through `provider`: the rest of the list, none when the first is alone
+     * on it. Whoever already checked in another's place there (`stoodIn`) hands back the checks on record in `book`, whatever the list says
+     * now, and has its own place on the list for every other text: a corrected one goes to another company's AI first.
+     */
+    const pathsCheckersAfter = (checkers: ReturnType<typeof pathsCheckersNow>, stoodIn: readonly string[], provider: ProviderGateway,
+      book: Pick<ReplayBook, "holds">): StoryCheckerBackups => {
+      const asked = (listed: ReturnType<typeof pathsCheckersNow>) =>
+        Object.freeze(listed.map((checker) => Object.freeze({ provider, providerRef: checker.providerRef, maker: checker.maker })));
+      return Object.freeze({ sameCompany: true as const, candidates: asked(checkers.slice(1)),
+        ...(stoodIn.length === 0 ? {} : { onRecord: Object.freeze({ checkers: asked(checkersOfRefs(stoodIn)),
+          holds: (request: ProviderCallRequest) => replayHolds(book, request) }) }) });
+    };
     /**
      * The question the paths' answers so far and the main answer read (Task 53 (a)): the run's line as the person asked it, the step-2
      * place, time and purpose in their own fields, the reading level and the question's language lock.
@@ -12246,6 +12254,7 @@ export class WalkingSkeletonRunner {
             oneCompany ? Object.freeze({ ...backupsOf(answered), sameCompany: true as const }) : backupsOf(answered);
           const checkerSite = pathOutcomeCallSiteKey("CHECKER", jobPath.pathNo, 1).slice(0, -1);
           const checkedBy = book.answeredBy((key) => key.startsWith(checkerSite) && firstCheckerKeyOfBackup(key) === null);
+          const checkedInPlace = book.answeredBy((key) => key.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX) && firstCheckerKeyOfBackup(key) !== null);
           const writtenBy = (round: 1 | 2): readonly string[] => {
             const writerSite = pathOutcomeCallSiteKey("WRITER", jobPath.pathNo, round);
             return book.answeredBy((key) => key === writerSite);
@@ -12266,8 +12275,7 @@ export class WalkingSkeletonRunner {
             // A one-company debate: its own list's next checkers.
             writerBackups: writersOf(firstWrittenBy),
             revisionStandIns: revisionStandInsOf({ first: writtenBy(2) }, writersOf),
-            checkerBackups: oneCompany ? pathsCheckersAfter(ownCheckers, gateway) : backupsOf(book.answeredBy((key) =>
-              key.startsWith(PATH_OUTCOME_CALL_SITE_PREFIX) && firstCheckerKeyOfBackup(key) !== null)) }), path: jobPath }), pathId);
+            checkerBackups: oneCompany ? pathsCheckersAfter(ownCheckers, checkedInPlace, gateway, book) : backupsOf(checkedInPlace) }), path: jobPath }), pathId);
         },
         found: (foundPath: PathId, nodeId: string, trust: TrustWord) => { pathMarks.found(foundPath, nodeId, trust); },
         failed: async () => {
@@ -13727,10 +13735,7 @@ export class WalkingSkeletonRunner {
             key === pathsMainAnswerCallSiteOf("ANSWER", 1) && !endGameOfAnotherSeal(contractId, recordedHash, engineSeal)) });
           const mainAnswerCheckers = pathsCheckersNow(checkedBefore, members, seatsOnRecord);
           const backupsAnswered = mainAnswerBook.answeredBy((key) => firstCheckerKeyOfBackup(key) !== null);
-          // Of a one-company debate too, one who already checked in another's place stays among them, whatever the list says now.
-          const mainAnswerCheckerBackups = oneCompany ? pathsCheckersAfter([...mainAnswerCheckers,
-            ...checkersOfRefs(backupsAnswered.filter((ref) => !mainAnswerCheckers.some((checker) => checker.providerRef === ref)))], mainAnswerGateway)
-            : mainAnswerBackupsOf(backupsAnswered);
+          const mainAnswerCheckerBackups = oneCompany ? pathsCheckersAfter(mainAnswerCheckers, backupsAnswered, mainAnswerGateway, mainAnswerBook) : mainAnswerBackupsOf(backupsAnswered);
           // Its attackers keep their own seats by the record (`endGameAttackersFor`), so their list stays in its usual order.
           const mainAnswerAttackers = (attackedBy: readonly string[]): StoryCheckerBackups => mainAnswerBackupsOf(attackedBy, []);
           return Object.freeze({ mainAnswerBook, mainAnswerGateway, mainAnswerAttackers, mainAnswerWritersOf, mainAnswerWriterBackups, mainAnswerCheckerBackups,

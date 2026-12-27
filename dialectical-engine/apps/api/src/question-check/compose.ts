@@ -32,10 +32,10 @@ export async function composeQuestionCheck(input: Readonly<{
   /**
    * Ruling L-ROUTE (question-language/boot.ts): with a preview configured (null = none) the check goes through the
    * Anthropic gate when both the guarded fetch and the gate's socket exist, and is off otherwise. It never takes the
-   * support target there: the API holds no vendor key on the preview. Money there is the route table's: the gate
-   * reserves, settles and caps each call in its own daily pot, so nothing is recorded here and the site's day pot is
-   * not asked (a record would count each check twice, and a send the gate refused as a cost never paid). What counts on a
-   * person's quota is recorded apart, by the vendor's own counts (../check-charge.ts). Time there is
+   * support target there: the API holds no vendor key on the preview. The gate reserves, settles and caps each call in its
+   * own daily pot, so the site's day pot is not asked; its book is the gate's own and is never added to the site's. Each
+   * call a gate was paid for is recorded once: on the person's quota by the vendor's own counts (../check-charge.ts), or
+   * as the site's own cost; one the gate refused was never paid and is not recorded. Time there is
    * the gate's too: a Start must not be refused because running debates hold the gate's slots, so the check also waits
    * out the gate's slot queue (PREVIEW_GATE_SLOT_WAIT_MS) on top of the policy's time limit.
    */
@@ -101,7 +101,8 @@ export async function composeQuestionCheck(input: Readonly<{
     port: switcher.current,
     deadlineMs,
     price: writerPresent ? price : null,
-    spend: { record: onGate ? async () => undefined : input.spend.record },
+    spend: { record: input.spend.record },
+    ...(onGate ? { gatesPay: true } : {}),
     dayPot: onGate ? null : input.dayPot,
     clock: input.clock,
     report: input.report,

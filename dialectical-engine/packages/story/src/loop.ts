@@ -38,6 +38,10 @@ import type { StoryCheckerVerdict } from "./validate.js";
  * A checker that answered (an objection included), a money stop, a stopped run or anything unknown asks for no backup. When no
  * company is left, the loop stops exactly as it does today, with the last failure. Without the dependency, nothing changes.
  *
+ * A CHECK ON RECORD (`checkerOnRecord`, optional). An earlier copy of the run may have had this very draft checked by a backup. That
+ * backup is asked for this draft alone, before anybody else, so its check is read back. It says nothing of who can check now: the next
+ * draft goes to whoever would have checked this one without the record.
+ *
  * A DRAFT SERVED NOT CHECKED (`notCheckedWhen`, optional; the owner's rule: a check of ours must not end work a person paid for).
  * "Never asked" holds for a draft, not for one call: only when, in this round, every checker call that failed was one the caller names
  * (the size line on the checker's packet, which holds the draft, before any reply), so no checker replied about the draft and none
@@ -118,6 +122,8 @@ export interface StoryLoopDependencies<B = StoryBody> {
     /** Only a checker whose vendor counts the packet itself (signal OVER_LINE: the 100K line kept the draft from the checker). */
     counted?: true;
   }>) => StoryLoopBackupChecker<B> | null;
+  /** The backup checker whose check of this very draft is on record from an earlier copy of the run, or null. */
+  readonly checkerOnRecord?: (input: { readonly round: number; readonly candidate: B }) => StoryLoopBackupChecker<B> | null;
 }
 
 /** A backup checker as the loop calls it: its provider ref, and its check, the same as the planned checker's. */
@@ -334,6 +340,16 @@ export async function runStoryLoop<B = StoryBody>(
       || failedRefs.includes(checker.providerRef) ? null : Object.freeze({ checker, signal });
   };
 
+  /** Whose check of this draft is on record, or null; a defect in reading the record costs no more than having none. */
+  const onRecord = (round: number, candidate: B): TakenBackup | null => {
+    try {
+      const checker = deps.checkerOnRecord?.({ round, candidate }) ?? null;
+      return checker === null ? null : Object.freeze({ checker, signal: "SPENT_EARLIER" as const });
+    } catch {
+      return null;
+    }
+  };
+
   for (let round = firstRound; round <= lastRound; round += 1) {
     // Every read of a dependency's result stays inside its guarded region, so a
     // malformed result becomes a named failure instead of a thrown TypeError.
@@ -354,11 +370,21 @@ export async function runStoryLoop<B = StoryBody>(
      * replied, perhaps in a broken form, or a try was refused for money, sat out, timed out...). Then the draft is never served unchecked.
      */
     let checkerReached = false;
+    // Who checks without the record, kept for the next draft.
+    const checksNext: TakenBackup | null = backup;
+    let readBack = onRecord(round, body);
+    if (readBack !== null) backup = readBack;
     // The checker of this round, then each backup in turn while a call cannot be completed and another company is left.
     while (checked === null) {
       try {
         checked = await checkOnce(backup === null ? deps.checkStory : backup.checker.check, round, body);
       } catch (error) {
+        if (readBack !== null && storyCheckerBackupSignalOf(error) !== null) {
+          // The check on record could not be read back: the draft is checked as if there were none.
+          readBack = null;
+          backup = checksNext;
+          continue;
+        }
         if (backup !== null) failedRefs.push(backup.checker.providerRef);
         if (!notCheckedWhen(error)) checkerReached = true;
         const taken: TakenBackup | null = backupAfter(error, round, writer);
@@ -377,6 +403,7 @@ export async function runStoryLoop<B = StoryBody>(
       round, writer, checker, satisfied, objection, ...(v4 ? { misleading } : {}),
       ...(backup === null ? {} : { checkerBackup: Object.freeze({ signal: backup.signal }) })
     }));
+    if (readBack !== null) backup = checksNext;
     if (satisfied) return ready(round, body);
     // The parser refuses an unsatisfied verdict without an objection; a checker
     // double that returns one anyway has broken its contract.

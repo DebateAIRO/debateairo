@@ -11,7 +11,7 @@ import {
 } from "@debateai/providers";
 import { ANSWER_BACKUP_POLICY } from "@debateai/register";
 import {
-  correctedByWhoeverCan, otherWritersOf, pickBackupStoryteller, runWithBackupWriters, storyBackupCheckerOf, storyCheckerBackupSignalOf,
+  checkerOnRecordOf, correctedByWhoeverCan, otherWritersOf, pickBackupStoryteller, runWithBackupWriters, storyBackupCheckerOf, storyCheckerBackupSignalOf,
   type RevisionStandIns, type StoryBackupCandidate, type StoryCheckerBackups, type StoryFirstWrite
 } from "./backup.js";
 import { marksIn, withoutEndMarks } from "./end-game-prompts.js";
@@ -609,7 +609,10 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
       return { ...record, gaps, verdict: { satisfied: gaps.length === 0, objection: null } };
     };
   /** Who checks now: the planned checker, or the backup that took over, which then reads the repaired answer too. */
-  let checking: Readonly<{ maker: StoryRoleMaker; backup: boolean }> = { maker: call.checker, backup: false };
+  const planned = { maker: call.checker, backup: false } as const;
+  let checking: Readonly<{ maker: StoryRoleMaker; backup: boolean }> = planned;
+  /** The last check was read back from one that gave it in another's place in an earlier copy: the next text starts from the planned checker. */
+  let readBack = false;
   const failedCheckers: string[] = [];
   /** Every AI that failed so far: the writers before the one that wrote, and the checkers. */
   const failed = new Set(first.failedRefs);
@@ -623,7 +626,10 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
   };
   /** What a checker found, or null when nobody could check. */
   const check = async (step: "CHECK" | "CHECK_AGAIN", round: number, candidate: Draft, backups = true): Promise<readonly EndGameFinding[] | null> => {
-    checking = onRecord(step, candidate) ?? checking;
+    if (readBack) checking = planned;
+    const inPlace = checkerOnRecordOf(call.checkerBackups, (maker) => requestOf(call, reading(step, maker, true, candidate)).request);
+    readBack = inPlace !== null;
+    checking = inPlace === null ? onRecord(step, candidate) ?? checking : { maker: inPlace, backup: true };
     for (;;) {
       try {
         const checked = await checkWith(step, checking.maker, checking.backup)({ candidate });
@@ -632,6 +638,12 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
       } catch (error) {
         if (call.endsCopy(error)) throw error;
         log("END_GAME_CHECK_FAILED", { step, reason: storyFailureCause(error), ...refusedFor(error) });
+        if (readBack && backups && storyCheckerBackupSignalOf(error) !== null) {
+          // The check on record could not be read back: the text is checked as if there were none.
+          readBack = false;
+          checking = planned;
+          continue;
+        }
         failed.add(checking.maker.providerRef);
         if (checking.backup) failedCheckers.push(checking.maker.providerRef);
         const signal = storyCheckerBackupSignalOf(error);
@@ -644,7 +656,7 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
         })({ round, writerRef: candidate.maker.providerRef, signal, failedRefs: failedCheckers });
         const maker = call.checkerBackups.candidates.find((member) => member.providerRef === next?.providerRef);
         // Nobody left for this reading: a second one starts from the planned checker again, never from a backup that failed.
-        checking = maker === undefined ? { maker: call.checker, backup: false } : { maker, backup: true };
+        checking = maker === undefined ? planned : { maker, backup: true };
         if (maker === undefined) return null;
       }
     }
@@ -654,7 +666,8 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
   const firstCheck = (): Promise<readonly EndGameFinding[] | null> => {
     const { checkOnRecord } = call;
     if (checkOnRecord === undefined || checkOnRecord.checkerRef === call.checker.providerRef) return check("CHECK", 1, first, checkOnRecord === undefined);
-    const backup = call.checkerBackups.candidates.find((member) => member.providerRef === checkOnRecord.checkerRef);
+    const backup = [...call.checkerBackups.candidates, ...call.checkerBackups.onRecord?.checkers ?? []]
+      .find((member) => member.providerRef === checkOnRecord.checkerRef);
     log("END_GAME_CHECK_NOT_ASKED", { step: "CHECK", readBack: backup !== undefined });
     if (backup === undefined) return Promise.resolve(null);
     checking = { maker: backup, backup: true };
