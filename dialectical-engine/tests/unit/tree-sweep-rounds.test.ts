@@ -86,6 +86,14 @@ describe("the tree's sweep with more digs than one pass walks", () => {
     expect(walked).toEqual(digs(3 * LIMIT, 3 * LIMIT + 5));
   });
 
+  it("digs this process finished that the list no longer holds (too old by now): a pass that stops at its share still leaves the rest to the next", async () => {
+    const sweep = world();
+    digs(90_000, 90_000 + 3 * LIMIT).forEach((dig) => sweep.finished.add(dig));
+    sweep.stop(digs(0, LIMIT + 50), START - 120 * MINUTE);
+    expect((await sweep.pass()).walked).toEqual(digs(0, LIMIT));
+    expect((await sweep.pass()).walked).toEqual(digs(LIMIT, LIMIT + 50));
+  });
+
   it("as many digs as one pass walks, or fewer: every pass walks them all, oldest first, with what stopped since", async () => {
     const sweep = world();
     sweep.stop(digs(0, LIMIT - 1), START - 120 * MINUTE);
