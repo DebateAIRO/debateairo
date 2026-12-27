@@ -144,9 +144,10 @@ describe("a call our own stop left with a charge and no record", () => {
     expect(await takeOver(runId)).toBe(0);
   }, 120_000);
 
-  it("an answer whose record is refused for good is not called failed, nor asked for again in that copy: the site takes it, and the next copy's call is the person's one", async () => {
+  // Four is every try the gateway makes: the database works again one write later, where a record of a failure would go in.
+  for (const refusals of [4, 1_000]) it(`an answer whose record is refused ${refusals} times is not called failed, nor asked for again in that copy: the site takes it, and the next copy's call is the person's one`, async () => {
     const runId = await ownRun();
-    const first = await call(runId, ["good", "good"], null, 1_000);
+    const first = await call(runId, ["good", "good"], null, refusals);
     expect(first).toMatchObject({ sent: 1, content: null });
     // As it came: a caller reads a wrapped one as the AI's failure and asks the backup AI.
     expect(first.error).toMatchObject({ code: "53300" });
@@ -225,7 +226,16 @@ describe("which charges are taken", () => {
     await left(runId, { age: 5, micros: 7 });
     const pretend = older(runId, async () => { await left(runId, { age: 0, micros: 1 }); });
     await soon(runId, pretend.wait);
-    expect(pretend.waits.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(ORPHAN_CHARGES.ageSeconds * 1_000 + ORPHAN_CHARGES.lookMs);
+    // The five-second-old one is thirty after twenty-five.
+    expect(pretend.waits.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(26_000);
+  });
+
+  it("a charge that never gets older (the database's clock was set back) does not keep the copy waiting for ever", async () => {
+    const runId = await ownRun();
+    await left(runId, { age: 1 });
+    let waited = 0;
+    expect(await soon(runId, async (ms) => { waited += ms; if (waited > 60_000) throw new Error("it waits for ever"); })).toBe(0);
+    expect(waited).toBe(ORPHAN_CHARGES.ageSeconds * 1_000);
   });
 
   it("waits for nothing when there is no such charge", async () => {

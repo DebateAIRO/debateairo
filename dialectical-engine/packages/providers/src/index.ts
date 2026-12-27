@@ -1949,6 +1949,35 @@ function realSleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, milliseconds); });
 }
 
+/** The record of a usable, charged answer is tried this many times, a backoff apart. */
+const ANSWER_RECORD_TRIES = 4;
+
+/** The record of a usable answer could not be written: `cause` is why. It never leaves the gateway. */
+class AnswerRecordLost extends Error {
+  constructor(cause: unknown) { super("PROVIDER_ANSWER_RECORD_LOST", { cause }); this.name = "AnswerRecordLost"; }
+}
+
+/**
+ * A usable answer is charged before its record is written. When our database refuses that record, the record is tried again, never the AI:
+ * asked again, one answer would cost the person two calls. Refused for good, the call leaves no record at all, so its charge is one that no
+ * record explains, which the next copy of the debate hands to the site; a FAILED record would say the AI had failed, and leave the charge
+ * with the person. A refusal of our own (the debate is being erased) is the same a moment later, so it is not tried again.
+ */
+function answerRecordTriedAgain(append: OpenAICompatibleGatewayOptions["appendLedgerEntry"], sleep: (milliseconds: number) => Promise<void>)
+  : OpenAICompatibleGatewayOptions["appendLedgerEntry"] {
+  return async (entry) => {
+    if (entry.outcome !== "OK") return append(entry);
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await append(entry);
+      } catch (error) {
+        if (attempt >= ANSWER_RECORD_TRIES || error instanceof TypedDomainError) throw new AnswerRecordLost(error);
+        await sleep(providerBackoffMs(attempt + 1));
+      }
+    }
+  };
+}
+
 const usageCounter = z.number().int().min(0).max(MAX_USAGE_COUNTER);
 /**
  * L4-F3 / C-I1 — THE FOUR MEMBERS ARE BOUNDED; THE REST ARE DROPPED, NOT REFUSED.
@@ -2342,7 +2371,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
     }
     assertJsonObjectResponseCapability(options);
     this.#anthropic = assertGatewayWire(options);
-    this.#options = options;
+    this.#options = { ...options, appendLedgerEntry: answerRecordTriedAgain(options.appendLedgerEntry, options.sleepImplementation ?? realSleep) };
   }
 
   /**
@@ -3620,6 +3649,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
             // LG-A (L32): the routed call ends for the structure-repair call; its attempt's FAILED row is already written.
             || error.code === PROVIDER_STRUCTURE_UNREPAIRED
             || (PROVIDER_COST_ENVELOPE_REFUSAL_CODES as readonly string[]).includes(error.code));
+        // Unwrapped, as our database gave it: a caller reads a wrapped one as the AI's failure and asks the backup AI.
+        if (error instanceof AnswerRecordLost) throw error.cause;
         lastContentRejection = null;
         lastError = error;
         // The send itself failed, before any reply of it was refused and recorded.
