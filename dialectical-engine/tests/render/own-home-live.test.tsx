@@ -311,6 +311,13 @@ describe("the next person, on a page the server never said whose it was", () => 
     await nothingOfHers();
   });
 
+  it("another part of the page learned that it was hers, and this one did not: the same", async () => {
+    await neverNamed();
+    await namesWho(async () => ({ asker_id: "ana" }));
+    await nextOneComes();
+    await nothingOfHers();
+  });
+
   it("she signs in again herself: the page is loaded anew, so what she sends goes out", async () => {
     await neverNamed();
     signOutElsewhere();
