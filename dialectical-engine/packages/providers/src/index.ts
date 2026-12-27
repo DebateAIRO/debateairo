@@ -1608,6 +1608,8 @@ export interface ProviderCostEnvelopeSeam {
     usage: unknown;
     projection: Readonly<{ requestBytes: number; completionTokenCeiling: number }>;
     attemptId: string;
+    /** This process cut the call itself: its possible bill is the site's, and no debate's or story's own limit counts it. */
+    sitePays?: true;
   }>) => void | Promise<void>;
   /**
    * The HOSTED requirement, asked only of a SUCCESSFUL completion: a vendor that
@@ -3626,7 +3628,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
               usage: bodyUsage,
               ...(costAdmission === undefined ? {} : { admission: costAdmission }),
               projection: { requestBytes: Buffer.byteLength(body, "utf8"), completionTokenCeiling: attemptTokenCeiling },
-              attemptId
+              attemptId,
+              ...(cut ? { sitePays: true as const } : {})
             });
             unansweredRecorded = true;
           } catch {

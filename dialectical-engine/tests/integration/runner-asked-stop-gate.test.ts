@@ -64,8 +64,13 @@ async function gate(steps: Step[], keeps: boolean, arrived: (requests: number) =
   return { socket, sent, kept, bought: () => bought };
 }
 
-/** One runner, put together as main.ts does, its AI behind the gate at `socket`; `book`: what an earlier copy of the debate left. */
-async function runner(socket: string, timing: Partial<RunnerAskedStopTiming> = {}) {
+/**
+ * One runner, put together as main.ts does, its AI behind the gate at `socket`. `STORY`: its calls are a story's, under a story's ceiling, at a
+ * price that makes one call's highest possible bill nearly half of what the story's guard against runaways lets through.
+ */
+type Lane = "DEBATE" | "STORY";
+const STORY_CEILING = 50_000, STORY_GUARD = 2 * 60_000;
+async function runner(socket: string, timing: Partial<RunnerAskedStopTiming> = {}, lane: Lane = "DEBATE") {
   const calls = createModelCallCounter(), lines: Readonly<Record<string, string | number>>[] = [];
   let over: () => void = () => undefined;
   const ended = new Promise<void>((done) => { over = done; });
@@ -73,15 +78,17 @@ async function runner(socket: string, timing: Partial<RunnerAskedStopTiming> = {
     timing: { ...RUNNER_ASKED_STOP_TIMING, checkMs: 10, quietMs: 200, ...timing }, log: (line) => { lines.push(line); }, end: () => { over(); } });
   const ports = createPreviewBudgetRpcPorts({ ...CONFIG, budget_socket: socket } as PreviewGateSettings);
   await learnPreviewKeepsUntaken(ports);
-  const guard = new CostEnvelopeGuard({ store: new PostgresModelSpendStore(fixture.database.pool), policy: { perRunCeilingMicros: 1_000_000_000, dailyCeilingMicros: Number.MAX_SAFE_INTEGER,
+  const guard = new CostEnvelopeGuard({ store: new PostgresModelSpendStore(fixture.database.pool), policy: { perRunCeilingMicros: 1_000_000_000, perStoryCeilingMicros: STORY_CEILING, perStoryOverrunBasisPoints: 2_000, dailyCeilingMicros: Number.MAX_SAFE_INTEGER,
     serveReserveBasisPoints: 8_000, serveOverrunBasisPoints: 0 }, inFlight: createRunInFlight() });
   const gateway = countModelCalls(createPostgresProviderGateway(fixture.database.pool, { endpoint: ROW.baseUrl, model: MODEL, maker: ROW.maker, ...previewTargetGatewayControls(CONFIG, { model: MODEL }),
     fetchImplementation: stop.heldFetch(createPreviewGuardedFetch(ports, { refusedBy: new Set(), notice: () => undefined })),
-    buildCostEnvelopeSeam: (id: string, phase: never, sharedWall: never) => guard.providerSeam({ runId: id, price: { inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 },
-      requireReportedUsage: true, phase, sharedWall }) } as never), calls, stop);
-  const ask = (runId: string, through: ProviderGateway = gateway) => through.call({ runId, subjectItemId: ITEM, callSiteKey: "JUDGE:seat:main", role: "JUDGE", lane: "served",
-    // Longer than any wait here: what ends an open call is the cut, never its own time limit.
-    bound: { maxAttempts: 1, tokenCeiling: 512, deadlineMs: 60_000 }, contractHash: "contract:stop", providerRef: "preview:fixture-a", thinkingLevel: ROW.defaultEffort,
+    buildCostEnvelopeSeam: (id: string, phase: never, sharedWall: never) => {
+      const micros = lane === "STORY" ? 16_950_000 : 1_000_000, common = { runId: id, price: { inputMicrosPerMillionTokens: micros, outputMicrosPerMillionTokens: micros }, requireReportedUsage: true };
+      return lane === "STORY" ? guard.storySeam(common) : guard.providerSeam({ ...common, phase, sharedWall });
+    } } as never), calls, stop);
+  const ask = (runId: string, through: ProviderGateway = gateway, deadlineMs = 60_000) => through.call({ runId, subjectItemId: ITEM, callSiteKey: "JUDGE:seat:main", role: "JUDGE", lane: "served",
+    // Unless a test names one, longer than any wait here: what ends an open call is the cut, never its own time limit.
+    bound: { maxAttempts: 1, tokenCeiling: 512, deadlineMs }, contractHash: "contract:stop", providerRef: "preview:fixture-a", thinkingLevel: ROW.defaultEffort,
     packet: buildFramedPrompt({ contract: { contractId: "test.stop.v1", instruction: "Judge it.", answerForm: "Return JSON." }, material: [{ name: "question_line", content: "Q?" }] }).packet,
     classifyContent: (content: string) => content === "good" ? { parseStatus: "PARSED", parseError: null } : { parseStatus: "PARSE_FAILED", parseError: "not good" } } as ProviderCallRequest);
   return { stop, calls, ended, gateway, ask, last: () => lines.at(-1) };
@@ -111,8 +118,8 @@ async function anasDebate(question: string) {
 }
 
 /** The first copy's call hangs at the gate and is cut. */
-async function cutBehindTheGate(pretend: Awaited<ReturnType<typeof gate>>, runId: string, how: "at the limit" | "by a second ask") {
-  const first = await runner(pretend.socket, how === "at the limit" ? { limitMs: 300 } : { secondSignalMs: 0 });
+async function cutBehindTheGate(pretend: Awaited<ReturnType<typeof gate>>, runId: string, how: "at the limit" | "by a second ask", lane: Lane = "DEBATE") {
+  const first = await runner(pretend.socket, how === "at the limit" ? { limitMs: 300 } : { secondSignalMs: 0 }, lane);
   let heard = false;
   void first.ask(runId).then(() => { heard = true; }, () => { heard = true; });
   while (pretend.sent.length === 0) await wait(10);
@@ -131,10 +138,52 @@ describe("a call that is cut behind a spending gate", () => {
       const first = await cutBehindTheGate(pretend, runId, how);
       expect(first.last()).toEqual({ kind: "DEBATEAI_RUNNER_STOP", event: "RUNNER_STOP_CALLS_CUT", calls: 1, recorded: 0, notWritten: 0, onCostPage: 1 });
       expect(await books(runId)).toEqual({ records: 0, prompts: 1, charges: 0, unanswered: 1 });
-      expect((await costPage(runId)).unanswered.charges).toBe(1);
+      const { unanswered } = await costPage(runId);
+      expect(unanswered.charges).toBe(1);
+      expect(unanswered.charge_micros).toBeGreaterThan(0);
       expect(await month()).toBe(0);
+      // Handed to the site: not a debate's own spending either.
+      expect(await new PostgresModelSpendStore(fixture.database.pool).readRunSpentMicros(runId)).toBe(0);
     }, 60_000);
   }
+
+  for (const [spent, cuts] of [[0, 1], [20_000, 1], [0, 2]] as const) {
+    it(`a story with ${spent} really spent and ${cuts} call(s) cut: its next call goes, and what was cut stays on the owner's cost page and in the site's day`, async () => {
+      const { runId, month } = await anasDebate(`Story ${spent} ${cuts}`);
+      const store = new PostgresModelSpendStore(fixture.database.pool), today = new Date().toISOString().slice(0, 10);
+      // Two days, for a test that runs over midnight.
+      const siteDays = async () => await store.readDaySpentMicros(today) + await store.readDaySpentMicros(new Date(Date.parse(today) + 86_400_000).toISOString().slice(0, 10));
+      if (spent > 0) await store.recordSpend({ spendId: randomUUID(), spendSource: "STORY", runId, providerRef: "preview:fixture-a", chargedOn: today, chargeMicros: spent, inputTokens: 1, outputTokens: 1, attemptId: randomUUID() });
+      const before = await siteDays();
+      for (let cut = 0; cut < cuts; cut += 1) {
+        const first = await cutBehindTheGate(await gate(["HANG"], false), runId, "at the limit", "STORY");
+        expect(first.last()).toMatchObject({ event: "RUNNER_STOP_CALLS_CUT", calls: 1, onCostPage: 1 });
+      }
+      const { unanswered } = await costPage(runId);
+      expect(unanswered.charges).toBe(cuts);
+      // The figures of a refusal: with the cut calls counted, the next one's highest bill does not fit under the guard.
+      if (spent > 0 || cuts > 1) expect(spent + unanswered.charge_micros * (cuts + 1) / cuts).toBeGreaterThan(STORY_GUARD);
+      expect(await siteDays() - before).toBe(unanswered.charge_micros);
+      const pretend = await gate(["ANSWER"], false);
+      const next = await runner(pretend.socket, {}, "STORY");
+      await expect(next.ask(runId)).resolves.toMatchObject({ content: "good" });
+      expect(pretend.sent).toHaveLength(1);
+      // 20 tokens at the story's price, and nothing of what was cut.
+      expect(await month()).toBe(spent + 340);
+      expect((await costPage(runId)).unanswered).toEqual(unanswered);
+    }, 60_000);
+  }
+
+  it("a call the gate never answers, with no stop, ends at its own time limit and is written as no bill: the gate's own book has it", async () => {
+    const { runId, month } = await anasDebate("Late, not cut");
+    const pretend = await gate(["HANG"], false);
+    const it = await runner(pretend.socket);
+    await expect(it.ask(runId, it.gateway, 500)).rejects.toThrow();
+    expect([pretend.sent.length, it.calls.count()]).toEqual([1, 0]);
+    expect(await books(runId)).toEqual({ records: 1, prompts: 1, charges: 0, unanswered: 0 });
+    expect((await costPage(runId)).total.charges).toBe(0);
+    expect(await month()).toBe(0);
+  }, 60_000);
 
   it("a call the gate had refused when it was cut is written as no bill", async () => {
     const { runId } = await anasDebate("Refused, then cut");
