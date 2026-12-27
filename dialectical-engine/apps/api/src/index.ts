@@ -10075,12 +10075,8 @@ export class PostgresAskApplication implements AskApplication {
   async #makeRun(principal: AskPrincipal, ownDig: AskParent | undefined, make: () => Promise<string>): Promise<string> {
     if (ownDig === undefined || principal.kind !== "server") return make();
     const { ownerRef } = principal;
-    return makeDigOfHeldDebate(this.pool, { ownerRef, parentRunId: ownDig.parent_run_id }, async (investigations) => {
-      const runId = await make();
-      const joined = await joinAtStart({ ownerRef, parent: ownDig, childRunId: runId }, investigations);
-      if (joined !== "JOINED" && joined !== "ALREADY") throw new Error(`DIG_JOIN_${joined}`);
-      return runId;
-    });
+    return makeDigOfHeldDebate(this.pool, { ownerRef, parentRunId: ownDig.parent_run_id }, make,
+      (investigations, runId) => joinAtStart({ ownerRef, parent: ownDig, childRunId: runId }, investigations));
   }
 
   /**

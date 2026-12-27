@@ -132,6 +132,36 @@ async function dugAt(at: typeof DUG_AT[number], way: Way): Promise<Readonly<{ ro
   return { root, dug: first.json<{ run_ref: string }>().run_ref };
 }
 
+/** The debate's page-memory lock, as the Delete takes it. */
+const THE_DEBATE = "SELECT pg_advisory_xact_lock(hashtextextended('identity:page-memory:' || $1, 0))";
+/** Its investigation's row, which goes with the debate. */
+const ITS_INVESTIGATION = "SELECT 1 FROM identity.investigation WHERE root_run_id=$1::uuid FOR UPDATE";
+
+/**
+ * The locks of a Delete of `root` in its own order, the account and then `asks`, and as long as it waits for the second. It asks for the
+ * second when somebody already waits for the account, so the database, which ends such a crossing by cutting one of the two, cuts the other one.
+ */
+async function deleteThatCrosses(root: string, asks: string = THE_DEBATE) {
+  const deleting = await world.database.pool.connect();
+  const holder = (await deleting.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
+  const takesTheAccount = async (): Promise<void> => {
+    await deleting.query("BEGIN");
+    await deleting.query("SET LOCAL lock_timeout='2s'");
+    await deleting.query(`SELECT 1 FROM identity."user" WHERE user_id=$1 FOR UPDATE`, [laptop.userId]);
+  };
+  const asksForTheDebate = async (): Promise<string> => {
+    try {
+      await vi.waitFor(async () => {
+        expect(await one<boolean>("SELECT EXISTS (SELECT 1 FROM pg_locks AS wanted WHERE NOT wanted.granted AND $1::int = ANY(pg_blocking_pids(wanted.pid))) AS value", [holder])).toBe(true);
+      }, { timeout: 900, interval: 20 });
+      await deleting.query(asks, [root]);
+      return "TOOK_IT";
+    } catch (error) { return String((error as { code?: string }).code); }
+    finally { await deleting.query("ROLLBACK"); }
+  };
+  return { takesTheAccount, asksForTheDebate, ends: () => { deleting.release(); } };
+}
+
 describe.each(WAYS)("Start, %s", (way) => {
  describe.each(DUG_AT)("a dig of %s", (at) => {
   it("the debate is deleted while the question check is in the air: the dig does not start, and the page is told the debate is not there", async () => {
@@ -212,25 +242,7 @@ describe.each(WAYS)("Start, %s", (way) => {
   it("the Delete has the account in hand when the dig is given its place, and each waits for the other: the dig still gets its place", async () => {
     const root = await debate(), it = site(way);
     const join = PostgresInvestigationRepository.prototype.join;
-    // The locks of a Delete's press in its own order, the account and then the debate, and as long as it waits for the second. It asks for the
-    // debate when the dig already waits for the account, so the database, which ends such a crossing by cutting one of the two, cuts the dig.
-    const deleting = await world.database.pool.connect();
-    const holder = (await deleting.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
-    const takesTheAccount = async () => {
-      await deleting.query("BEGIN");
-      await deleting.query("SET LOCAL lock_timeout='2s'");
-      await deleting.query(`SELECT 1 FROM identity."user" WHERE user_id=$1 FOR UPDATE`, [laptop.userId]);
-    };
-    const asksForTheDebate = async (): Promise<string> => {
-      try {
-        await vi.waitFor(async () => {
-          expect(await one<boolean>("SELECT EXISTS (SELECT 1 FROM pg_locks AS wanted WHERE NOT wanted.granted AND $1::int = ANY(pg_blocking_pids(wanted.pid))) AS value", [holder])).toBe(true);
-        }, { timeout: 900, interval: 20 });
-        await deleting.query("SELECT pg_advisory_xact_lock(hashtextextended('identity:page-memory:' || $1, 0))", [root]);
-        return "TOOK_IT";
-      } catch (error) { return String((error as { code?: string }).code); }
-      finally { await deleting.query("ROLLBACK"); }
-    };
+    const { takesTheAccount, asksForTheDebate, ends } = await deleteThatCrosses(root);
     let gaveUp: Promise<string> | undefined;
     vi.spyOn(PostgresInvestigationRepository.prototype, "join").mockImplementationOnce(async function (this: PostgresInvestigationRepository, input) {
       await elsewhere(takesTheAccount);
@@ -246,8 +258,71 @@ describe.each(WAYS)("Start, %s", (way) => {
       expect((await it.remove(root)).statusCode).toBeLessThan(300);
       await passes(root);
       expect(await world.stateOf(dig)).toBe("ERASED");
-    } finally { await gaveUp; deleting.release(); }
+    } finally { await gaveUp; ends(); }
   }, 120_000);
+
+  describe("the connection that holds the debate breaks when the dig is written and has no place yet", () => {
+    const join = PostgresInvestigationRepository.prototype.join;
+    const holds = (root: string) => `locktype='advisory' AND ((classid::bigint << 32) | objid::bigint) = hashtextextended('identity:page-memory:${root}', 0)`;
+    /** Breaks the connection that holds `root` at the next `times` tries to give a dig its place. */
+    const breaksAtItsPlace = (root: string, times: number, before: () => Promise<void> = async () => undefined) => {
+      const tries = vi.spyOn(PostgresInvestigationRepository.prototype, "join");
+      for (let time = 0; time < times; time += 1) tries.mockImplementationOnce(async function (this: PostgresInvestigationRepository, input) {
+        if (time > 0) throw new Error("CONNECTION_GONE_AGAIN");
+        await elsewhere(async () => {
+          await before();
+          expect((await world.database.pool.query(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE granted AND ${holds(root)}`)).rowCount).toBe(1);
+          await new Promise((resolve) => { setTimeout(resolve, 50); });
+        });
+        return join.call(this, input);
+      });
+      return tries;
+    };
+
+    it("its place is asked for once more: the dig starts, and goes with its debate", async () => {
+      const root = await debate(), before = await digsMade(), it = site(way);
+      breaksAtItsPlace(root, 1);
+      const started = await it.startDig(root);
+      expect(started.statusCode, `${started.body} ${it.failures.join()}`).toBe(202);
+      const dig = started.json<{ run_ref: string }>().run_ref;
+      expect(await newSince(before)).toEqual([dig]);
+      expect(await one<string>("SELECT parent_run_id::text AS value FROM identity.dig_link WHERE child_run_id=$1", [dig])).toBe(root);
+      expect(await world.jobs(dig)).toEqual(["READY"]);
+      expect((await it.remove(root)).statusCode).toBeLessThan(300);
+      await passes(root);
+      expect(await nothingStays(root, before)).toEqual([dig]);
+    }, 120_000);
+
+    it("a Delete that waited for the debate comes first and is still under way: the dig goes with it", async () => {
+      for (let round = 0; round < 5; round += 1) {
+        const root = await debate(), before = await digsMade(), it = site(way);
+        world.stuckKeys.add(root);
+        let removal: ReturnType<typeof it.remove> | undefined;
+        breaksAtItsPlace(root, 1, async () => {
+          removal = it.remove(root);
+          if (way === "with the room") return;
+          await vi.waitFor(async () => {
+            expect(await one<boolean>(`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND ${holds(root)}) AS value`)).toBe(true);
+          }, { timeout: 1_500, interval: 10 });
+        });
+        const started = await it.startDig(root);
+        expect([202, 404], `${started.body} ${it.failures.join()}`).toContain(started.statusCode);
+        expect((await removal!).statusCode).toBeLessThan(300);
+        world.stuckKeys.delete(root);
+        await passes(root);
+        expect(await nothingStays(root, before)).toHaveLength(1);
+      }
+    }, 120_000);
+
+    it("the second try fails too: it is not asked a third time, and the start is told as failed", async () => {
+      const root = await debate(), it = site(way);
+      const tries = breaksAtItsPlace(root, 2);
+      const started = await it.startDig(root);
+      expect([started.statusCode, tries.mock.calls.length]).toEqual([500, 2]);
+      expect((await it.remove(root)).statusCode).toBeLessThan(300);
+      await passes(root);
+    }, 120_000);
+  });
 
   it("a dig whose start failed on our side goes with its debate too", async () => {
     const root = await debate(), before = await digsMade();
@@ -290,6 +365,27 @@ describe("what else can be pressed in the moment of a Delete", () => {
       expect([await world.stateOf(root), await one<number>(reports, [root])], `${String(apart)} ms`).toEqual(["ERASED", 0]);
     }
   }, 180_000);
+
+  it.each([["opens", "open", THE_DEBATE], ["closes", "close", ITS_INVESTIGATION]] as const)(
+    "Write my report, when the Delete has the account in hand as the report %s its investigation and each waits for the other: the report is begun, never an error of ours", async (_what, step, asks) => {
+      const root = await debate(), it = site("with the room");
+      const { takesTheAccount, asksForTheDebate, ends } = await deleteThatCrosses(root, asks);
+      const asked = PostgresInvestigationRepository.prototype[step] as (this: PostgresInvestigationRepository, ownerRef: string, id: string) => Promise<never>;
+      let gaveUp: Promise<string> | undefined;
+      vi.spyOn(PostgresInvestigationRepository.prototype, step).mockImplementationOnce(async function (this: PostgresInvestigationRepository, ownerRef: string, id: string) {
+        await elsewhere(takesTheAccount);
+        gaveUp = elsewhere(asksForTheDebate);
+        return asked.call(this, ownerRef, id);
+      });
+      try {
+        const begun = await it.press(`/v1/runs/${root}/report`);
+        expect(begun.statusCode, `${begun.body} ${it.failures.join()}`).toBe(202);
+        expect(["TOOK_IT", "40P01"], "the Delete's wait").toContain(await gaveUp);
+        expect((await it.remove(root)).statusCode).toBeLessThan(300);
+        await passes(root);
+        expect(await world.stateOf(root)).toBe("ERASED");
+      } finally { await gaveUp; ends(); }
+    }, 60_000);
 
   it("Continue: nothing of the debate is taken up again", async () => {
     for (const apart of APART) {
