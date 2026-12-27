@@ -1641,6 +1641,11 @@ export interface OpenAICompatibleGatewayOptions {
   readonly authorizationHeader?: string;
   readonly persistRawArtifact: (artifact: RawArtifactInput) => Promise<string>;
   readonly appendLedgerEntry: (entry: ProviderLedgerInput) => Promise<string>;
+  /**
+   * The record already written of this attempt's usable answer, or null. Asked before that record is written again: the database may have
+   * written it and only its word of it was lost, and a second record would count one answer as two calls. Absent: it is not asked.
+   */
+  readonly answerRecordOf?: (attempt: Readonly<{ runId: string | null; attemptId: string }>) => Promise<string | null>;
   readonly assertNoOpenWriteTransaction: () => void;
   readonly fetchImplementation?: typeof fetch;
   /** L4-F8: seam for the bounded backoff between HTTP attempts; real time by default. */
@@ -1983,6 +1988,38 @@ function providerBackoffMs(attempt: number): number {
 
 function realSleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, milliseconds); });
+}
+
+/** The record of a usable, charged answer is tried this many times, a backoff apart. */
+const ANSWER_RECORD_TRIES = 4;
+
+/** The record of a usable answer could not be written: `cause` is why. It never leaves the gateway. */
+class AnswerRecordLost extends Error {
+  constructor(cause: unknown) { super("PROVIDER_ANSWER_RECORD_LOST", { cause }); this.name = "AnswerRecordLost"; }
+}
+
+/**
+ * A usable answer is charged before its record is written. When our database refuses that record, the record is tried again, never the AI:
+ * asked again, one answer would cost the person two calls. Refused for good, the call leaves no record at all, so its charge is one that no
+ * record explains, which the next copy of the debate hands to the site; a FAILED record would say the AI had failed, and leave the charge
+ * with the person. A refusal of our own (the debate is being erased) is the same a moment later, so it is not tried again. Before each new
+ * try the record is looked for (`answerRecordOf`): it may be written, with only the database's word of it lost.
+ */
+function answerRecordTriedAgain({ appendLedgerEntry: append, answerRecordOf }: Pick<OpenAICompatibleGatewayOptions, "appendLedgerEntry" | "answerRecordOf">,
+  sleep: (milliseconds: number) => Promise<void>)
+  : OpenAICompatibleGatewayOptions["appendLedgerEntry"] {
+  return async (entry) => {
+    if (entry.outcome !== "OK") return append(entry);
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const written = attempt === 1 ? null : await answerRecordOf?.(entry);
+        return written ?? await append(entry);
+      } catch (error) {
+        if (attempt >= ANSWER_RECORD_TRIES || error instanceof TypedDomainError) throw new AnswerRecordLost(error);
+        await sleep(providerBackoffMs(attempt + 1));
+      }
+    }
+  };
 }
 
 const usageCounter = z.number().int().min(0).max(MAX_USAGE_COUNTER);
@@ -2378,7 +2415,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
     }
     assertJsonObjectResponseCapability(options);
     this.#anthropic = assertGatewayWire(options);
-    this.#options = options;
+    this.#options = { ...options, appendLedgerEntry: answerRecordTriedAgain(options, options.sleepImplementation ?? realSleep) };
   }
 
   /**
@@ -3676,6 +3713,8 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
             // LG-A (L32): the routed call ends for the structure-repair call; its attempt's FAILED row is already written.
             || error.code === PROVIDER_STRUCTURE_UNREPAIRED
             || (PROVIDER_COST_ENVELOPE_REFUSAL_CODES as readonly string[]).includes(error.code));
+        // Unwrapped, as our database gave it: a caller reads a wrapped one as the AI's failure and asks the backup AI.
+        if (error instanceof AnswerRecordLost) throw error.cause;
         lastContentRejection = null;
         lastError = error;
         // The send itself failed, before any reply of it was refused and recorded.

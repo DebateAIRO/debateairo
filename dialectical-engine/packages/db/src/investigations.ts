@@ -36,12 +36,30 @@ export type InvestigationRead = Readonly<{
     report_ref: string | null; report_written_at: string | null }>[];
 }>;
 
+/** Times a statement cut by the database in a crossing is asked again: a Delete waits two seconds at most, so far fewer are needed. */
+const CROSSINGS_AT_MOST = 10;
+
+/**
+ * Asks again what the database cut because it and another transaction waited for each other: nothing of the cut statement stands. It happens
+ * with a Delete, which holds the account's row while it waits for the debate, when a statement holds the debate and needs that row.
+ */
+async function askedAgainWhenCrossed<T>(ask: () => Promise<T>, beforeTheNext: () => Promise<unknown> = async () => undefined): Promise<T> {
+  for (let time = 1; ; time += 1) {
+    try {
+      return await ask();
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== "40P01" || time >= CROSSINGS_AT_MOST) throw error;
+      await beforeTheNext();
+    }
+  }
+}
+
 export class PostgresInvestigationRepository {
   constructor(private readonly pool: Executor) {}
 
   /** The investigation the debate is in, opening one with it as the root; null when it is not this account's. */
   async open(ownerRef: string, runId: string): Promise<string | null> {
-    return (await this.pool.query<{ id: string | null }>("SELECT identity.open_investigation($1,$2) AS id", [ownerRef, runId]))
+    return (await askedAgainWhenCrossed(() => this.pool.query<{ id: string | null }>("SELECT identity.open_investigation($1,$2) AS id", [ownerRef, runId])))
       .rows[0]?.id ?? null;
   }
 
@@ -69,14 +87,115 @@ export class PostgresInvestigationRepository {
   /** R22 decision 7: 0139's closing, without 0133's wipe of every text ("other pages" keep their 30 days); `wipedTexts` is always 0. */
   async close(ownerRef: string, investigationId: string): Promise<Readonly<{
     outcome: "CLOSED" | "ALREADY_CLOSED" | "NOT_OWNED"; reportVersion: number | null; wipedTexts: number }>> {
-    const row = (await this.pool.query<{ outcome: "CLOSED" | "ALREADY_CLOSED" | "NOT_OWNED"; report_version: number | null; wiped_texts: number }>(
-      "SELECT outcome,report_version,wiped_texts FROM identity.close_investigation_keeping_texts($1,$2)", [ownerRef, investigationId])).rows[0]!;
+    const row = (await askedAgainWhenCrossed(() => this.pool.query<{ outcome: "CLOSED" | "ALREADY_CLOSED" | "NOT_OWNED"; report_version: number | null; wiped_texts: number }>(
+      "SELECT outcome,report_version,wiped_texts FROM identity.close_investigation_keeping_texts($1,$2)", [ownerRef, investigationId]))).rows[0]!;
     return Object.freeze({ outcome: row.outcome, reportVersion: row.report_version, wipedTexts: row.wiped_texts });
   }
 
   async reopen(ownerRef: string, investigationId: string): Promise<"REOPENED" | "ALREADY_OPEN" | "NOT_OWNED"> {
     return (await this.pool.query<{ outcome: "REOPENED" | "ALREADY_OPEN" | "NOT_OWNED" }>(
       "SELECT identity.reopen_investigation($1,$2) AS outcome", [ownerRef, investigationId])).rows[0]!.outcome;
+  }
+}
+
+/** A dig's own debate is being deleted, was deleted, or is no longer this account's: the dig is not made. */
+export class DigParentGoneError extends Error {
+  constructor() {
+    super("DIG_PARENT_GONE");
+    this.name = "DigParentGoneError";
+  }
+}
+
+/**
+ * The transaction of `client`, where a statement cut in a crossing is asked again with every lock taken before it still held: the run of a dig
+ * is written by the time it is joined, so its place under the debate must not be the one given up.
+ */
+function askedAgainAfterACrossing(client: PoolClient): Executor {
+  const query = async (text: string, values?: unknown[]): Promise<unknown> => {
+    await client.query("SAVEPOINT before_a_crossing");
+    return askedAgainWhenCrossed(() => client.query(text, values), () => client.query("ROLLBACK TO SAVEPOINT before_a_crossing"));
+  };
+  return { query: query as PoolClient["query"] };
+}
+
+/** The run of a dig is written and its debate took no such dig (`outcome`). */
+class DigNotJoinedError extends Error {
+  constructor(outcome: JoinOutcome) {
+    super(`DIG_JOIN_${outcome}`);
+    this.name = "DigNotJoinedError";
+  }
+}
+
+/** Longest the second try for a dig's place waits for a lock: the broken connection may hold the debate until the database has noticed. */
+const SECOND_TRY_LOCK_MS = 5_000;
+
+/**
+ * `act` in a transaction on a connection of its own. A connection that breaks while nothing is asked on it (`act` may work elsewhere
+ * meanwhile) is an event that ends the whole process unless somebody listens: here it is what the next statement fails with.
+ */
+async function onItsOwnConnection<T>(pool: Pool, act: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  let broken: Error | undefined;
+  const breaks = (error: Error): void => { broken ??= error; };
+  client.on("error", breaks);
+  try {
+    await client.query("BEGIN");
+    const result = await act(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch((failure: unknown) => { broken ??= failure instanceof Error ? failure : new Error("ROLLBACK_FAILED"); });
+    throw error;
+  } finally {
+    client.removeListener("error", breaks);
+    client.release(broken);
+  }
+}
+
+/**
+ * MAKES A DIG OF A PERSON'S OWN DEBATE WHILE NO DELETE OF THAT DEBATE CAN BEGIN. A Delete takes each debate's page-memory lock before it looks
+ * for the debate's digs, so this takes the same lock, on the dug debate and on every debate above it, asks whether one of them is being
+ * deleted, and holds it until the dig is made and joined. So either the Delete finds the dig and takes it too, or the dig finds the Delete and
+ * nothing of it is written (`DigParentGoneError`). `make` commits the dig's run on its own connection; `join` gives it its place through the
+ * repository it is given, which runs on this transaction. The locks are taken in one order, as the join does.
+ *
+ * A dig with no place belongs to nothing and could not be deleted. So when the run is written and this connection breaks, its place is asked
+ * for once more on a new one. A Delete may have begun in between: it then finds the dig at its next look. Only when that Delete is already over
+ * is there no debate left to take the dig, and the start is told as failed.
+ */
+export async function makeDigOfHeldDebate(pool: Pool, of: Readonly<{ ownerRef: string; parentRunId: string }>, make: () => Promise<string>,
+  join: (investigations: PostgresInvestigationRepository, runId: string) => Promise<JoinOutcome>): Promise<string> {
+  let made: string | undefined;
+  const joined = async (client: PoolClient, runId: string): Promise<string> => {
+    const outcome = await join(new PostgresInvestigationRepository(askedAgainAfterACrossing(client)), runId);
+    if (outcome !== "JOINED" && outcome !== "ALREADY") throw new DigNotJoinedError(outcome);
+    return runId;
+  };
+  try {
+    return await onItsOwnConnection(pool, async (client) => {
+      const members = (await client.query<{ members: readonly Readonly<{ run_id: string; parent_run_id: string | null }>[] | null }>(
+        "SELECT identity.read_investigation_of_run($1)->'members' AS members", [of.parentRunId])).rows[0]?.members ?? [];
+      const above = new Map(members.map((member) => [member.run_id, member.parent_run_id]));
+      const held = new Set<string>();
+      for (let at: string | null | undefined = of.parentRunId; at !== null && at !== undefined && !held.has(at); at = above.get(at)) held.add(at);
+      for (const runId of [...held].sort()) {
+        await client.query("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:page-memory:' || $1, 0))", [runId]);
+      }
+      const stands = (await client.query<{ stands: boolean }>(
+        `SELECT identity.read_dig_level($1,$2) IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM pg_catalog.unnest($3::uuid[]) AS one(run_id) WHERE debate_deletion.is_leaving(one.run_id)) AS stands`,
+        [of.ownerRef, of.parentRunId, [...held]])).rows[0]?.stands === true;
+      if (!stands) throw new DigParentGoneError();
+      made = await make();
+      return joined(client, made);
+    });
+  } catch (error) {
+    const runId = made;
+    if (runId === undefined || error instanceof DigNotJoinedError) throw error;
+    return onItsOwnConnection(pool, async (client) => {
+      await client.query("SELECT pg_catalog.set_config('lock_timeout',$1,true)", [`${String(SECOND_TRY_LOCK_MS)}ms`]);
+      return joined(client, runId);
+    }).catch(() => { throw error; });
   }
 }
 

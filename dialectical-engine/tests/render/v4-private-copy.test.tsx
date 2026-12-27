@@ -958,12 +958,12 @@ describe("the copy's page", () => {
     expect(document.activeElement).toBe(note.querySelector("h1"));
   });
 
-  it("Delete that finds nothing to delete (deleted elsewhere): the page reads again, says there is none, with focus on that sentence", async () => {
+  it("Delete that finds nothing to delete (deleted elsewhere): the page says the copy was deleted, with focus on that sentence", async () => {
     const client = copyClient("ONE_DIG");
     client.deletePrivateCopy.mockImplementation(async () => { client.mock.setScene("OFFERED"); return { state: "NOT_FOUND", dig_count: 0 } as never; });
     await deleteThroughPage(client);
-    const note = host!.querySelector("[data-private-copy-note='none']")!;
-    expect(note.textContent).toContain(V4["v4.privateCopy.none"]);
+    const note = host!.querySelector("[data-private-copy-note='deleted']")!;
+    expect(note.textContent).toContain(V4["v4.privateCopy.delete.DELETED"]);
     expect(document.activeElement).toBe(note.querySelector("h1"));
   });
 

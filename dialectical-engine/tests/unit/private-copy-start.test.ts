@@ -929,6 +929,37 @@ describe("the copy's Delete while its public debate is hidden for a review (0265
   });
 });
 
+describe("the copy's Delete pressed on two devices", () => {
+  const input = { ownerRef: OWNER, userId: "4a3f6c2e-8b1d-4e7a-9c5f-2d8e6b4a1c3f", sessionId: "5b4e7d3f-9c2e-4f8b-8d6a-3e9f7c5b2d4a", publicationRef: PUBLIC_REF,
+    grantToken: "g".repeat(43), source: { ip: "192.0.2.1", userAgent: "test", requestId: "request-1" } };
+  const [HERE, GONE] = [copyOf({ state: "OPEN" }), null];
+  const STRAY = { run_id: RUN_ID, reason: "COPY_GONE", recorded_at: "2026-12-01T10:00:00.000Z" };
+  /** What the page read says before this press and after it, with the press itself refused. */
+  const pressed = (before: object, after: object | null) => {
+    const reads = [before, after];
+    const page = (of: object | null) => of === null ? null : { page_state: "OPEN", ends: [], strays: [], reserved: false, delete_target: RUN_ID, ...of };
+    return privateCopyDelete({ copies: { readOwnPage: async () => page(reads.length > 1 ? reads.shift()! : reads[0]!) },
+      erase: async () => "NOT_FOUND" } as unknown as PrivateCopyPorts, input);
+  };
+
+  it.each([
+    ["the other device's Delete took it during this press", { copy: HERE }, { copy: GONE }],
+    ["it took the digs kept apart too", { copy: HERE, strays: [STRAY] }, { copy: GONE, strays: [STRAY] }],
+    ["it had already taken it, and the keys still go", { copy: GONE }, { copy: GONE }],
+    ["nothing is left after it", { copy: HERE }, null]
+  ])("%s: it is being deleted, never 'nothing was deleted'", async (_name, before, after) => {
+    expect((await pressed(before, after)).state).toBe("DELETING");
+  });
+
+  it.each([
+    ["the copy is still there", { copy: HERE }, { copy: HERE }],
+    ["only digs kept apart, and they are still there", { copy: GONE, strays: [STRAY] }, { copy: GONE, strays: [STRAY] }],
+    ["a dig that is just starting", { copy: GONE, reserved: true }, { copy: GONE, reserved: true }]
+  ])("%s: nothing was deleted, and it says so", async (_name, before, after) => {
+    expect(await pressed(before, after)).toEqual({ state: "NOT_CONFIRMED", dig_count: 0 });
+  });
+});
+
 describe("the owner's read of a page taken down", () => {
   it("still answers the copy's state, its digs' states and the Delete's target, and no text of it", async () => {
     const ports = { copies: { readOwnPage: async () => ({ page_state: "TAKEN_DOWN", copy: copyOf({ state: "TAKEN_DOWN" }),
