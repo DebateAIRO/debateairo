@@ -200,7 +200,9 @@ export function SignInAgainWays({ view, catalog, client: given, browser, passkey
     else if (document.activeElement === null || document.activeElement === document.body) place()?.focus();
   }, [run.busy, run.refusal]);
 
-  const after = t(catalog, `v4.signInAgain.after.${view.purpose}`);
+  // What does not go on by itself is not promised: the person is told once they are signed in that they press again.
+  const signedOut = t(catalog, "v4.signInAgain.text");
+  const after = view.goesOn ? t(catalog, `v4.signInAgain.after.${view.purpose}`) : null;
   const page = (className: string) => (
     <a className={className} href={signInHrefHere()} target="_blank" rel="noopener" data-sign-in-again-page="">{t(catalog, "v4.digCheck.signIn")}</a>
   );
@@ -264,10 +266,10 @@ export function SignInAgainWays({ view, catalog, client: given, browser, passkey
   };
   const [icon, kind, heading, text]: readonly [IconName, TileKind, string, string] = stage === "email"
     ? ["mail", "tell", t(catalog, "auth.emailCode.title"), t(catalog, "auth.emailCode.sentTo", { email: address })]
-    : stage === "ended" ? ["clock", "ask", t(catalog, "auth.login.twoStepVerification"), after]
-      : second.continuation !== null ? ["lock", "tell", t(catalog, "auth.login.twoStepVerification"), after]
+    : stage === "ended" ? ["clock", "ask", t(catalog, "auth.login.twoStepVerification"), after ?? signedOut]
+      : second.continuation !== null ? ["lock", "tell", t(catalog, "auth.login.twoStepVerification"), after ?? signedOut]
         : ["user", "ask", t(catalog, "v4.signInAgain.title"), stage === "ways" && byGoogle && view.trip?.words === true ? t(catalog, "v4.signInAgain.wordsSafe")
-          : `${t(catalog, "v4.signInAgain.text")} ${after}`];
+          : after === null ? signedOut : `${signedOut} ${after}`];
 
   return (
     <>

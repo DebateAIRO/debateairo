@@ -3,7 +3,7 @@ import type { ConsumerWebAuthnBrowser } from "./consumerWebAuthn.js";
 import { heldSessionCookie } from "./contractClient.js";
 import { accountOfPage } from "./pageAccount.js";
 import { personChanged, signInWithPasskey, type PasskeySignInClient } from "./passkeySignIn.js";
-import { askSignInAgain } from "./signInAgain.js";
+import { askSignInAgain, pressNow } from "./signInAgain.js";
 import { knownSignIn, readSignInEnd, REMINDS_FROM_MS } from "./signInEnd.js";
 
 export type KeepSignedInClient = PasskeySignInClient & Pick<ContractClient, "readSession" | "revokeSession">;
@@ -20,6 +20,7 @@ export type KeepSignedInClient = PasskeySignInClient & Pick<ContractClient, "rea
  */
 export async function keepSignedIn({ client, browser }: Readonly<{ client: KeepSignedInClient; browser: ConsumerWebAuthnBrowser }>): Promise<boolean> {
   const pressedAtMs = Date.now();
+  const press = pressNow();
   // Renewed in another tab meanwhile: there is nothing to ask the device.
   if (knownSignIn() === null) await readSignInEnd();
   const old = knownSignIn();
@@ -37,7 +38,7 @@ export async function keepSignedIn({ client, browser }: Readonly<{ client: KeepS
     signedIn = (await whoNow())?.asker_id;
     if (signedIn !== account) personChanged();
   }
-  if (signedIn !== account && await askSignInAgain({ pressedAtMs }) !== "GO_ON") return false;
+  if (signedIn !== account && await askSignInAgain({ pressedAtMs, press }) !== "GO_ON") return false;
   const now = await whoNow();
   const goesOn = old !== null && now?.session_id === old.sessionId;
   // Refused or not reached: the old sign-in then ends by itself, within the days it had left.
