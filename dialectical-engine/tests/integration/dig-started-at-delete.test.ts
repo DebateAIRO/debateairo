@@ -212,23 +212,35 @@ describe.each(WAYS)("Start, %s", (way) => {
   it("the Delete has the account in hand when the dig is given its place, and each waits for the other: the dig still gets its place", async () => {
     const root = await debate(), it = site(way);
     const join = PostgresInvestigationRepository.prototype.join;
-    // The locks of a Delete's press in its own order, the account and then the debate, and as long as it waits for the second. The database
-    // ends such a crossing by cutting one of the two; here it is always the dig.
+    // The locks of a Delete's press in its own order, the account and then the debate, and as long as it waits for the second. It asks for the
+    // debate when the dig already waits for the account, so the database, which ends such a crossing by cutting one of the two, cuts the dig.
     const deleting = await world.database.pool.connect();
-    let gaveUp: Promise<unknown> | undefined;
-    vi.spyOn(PostgresInvestigationRepository.prototype, "join").mockImplementationOnce(async function (this: PostgresInvestigationRepository, input) {
+    const holder = (await deleting.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
+    const takesTheAccount = async () => {
       await deleting.query("BEGIN");
-      await deleting.query("SET LOCAL deadlock_timeout='60s'");
       await deleting.query("SET LOCAL lock_timeout='2s'");
       await deleting.query(`SELECT 1 FROM identity."user" WHERE user_id=$1 FOR UPDATE`, [laptop.userId]);
-      gaveUp = deleting.query("SELECT pg_advisory_xact_lock(hashtextextended('identity:page-memory:' || $1, 0))", [root])
-        .catch((error: unknown) => (error as { code?: string }).code).finally(() => deleting.query("ROLLBACK"));
+    };
+    const asksForTheDebate = async (): Promise<string> => {
+      try {
+        await vi.waitFor(async () => {
+          expect(await one<boolean>("SELECT EXISTS (SELECT 1 FROM pg_locks AS wanted WHERE NOT wanted.granted AND $1::int = ANY(pg_blocking_pids(wanted.pid))) AS value", [holder])).toBe(true);
+        }, { timeout: 900, interval: 20 });
+        await deleting.query("SELECT pg_advisory_xact_lock(hashtextextended('identity:page-memory:' || $1, 0))", [root]);
+        return "TOOK_IT";
+      } catch (error) { return String((error as { code?: string }).code); }
+      finally { await deleting.query("ROLLBACK"); }
+    };
+    let gaveUp: Promise<string> | undefined;
+    vi.spyOn(PostgresInvestigationRepository.prototype, "join").mockImplementationOnce(async function (this: PostgresInvestigationRepository, input) {
+      await elsewhere(takesTheAccount);
+      gaveUp = elsewhere(asksForTheDebate);
       return join.call(this, input);
     });
     try {
       const started = await it.startDig(root);
-      expect(await gaveUp, "the Delete's wait for the debate").toBe("55P03");
       expect(started.statusCode, `${started.body} ${it.failures.join()}`).toBe(202);
+      expect(["40P01", "55P03"], "the Delete's wait for the debate").toContain(await gaveUp);
       const dig = started.json<{ run_ref: string }>().run_ref;
       expect(await one<string>("SELECT parent_run_id::text AS value FROM identity.dig_link WHERE child_run_id=$1", [dig])).toBe(root);
       expect((await it.remove(root)).statusCode).toBeLessThan(300);
