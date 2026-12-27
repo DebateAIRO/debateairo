@@ -110,6 +110,8 @@
   "chrome.askShort": "Zapytaj",
   "chrome.yourAccount": "Twoje konto",
   "v4.common.loading": "Ładowanie…",
+  "v4.debate.reconnecting": "Na chwilę straciliśmy połączenie. Próbujemy ponownie…",
+  "v4.signInAgain.text": "Wylogowano Cię. Wszystko na tej stronie pozostaje bez zmian.",
   "v4.header.used.PERSON_DAY": "Dziś: wykorzystano {percent}% Twojej puli",
   "v4.header.used.PERSON_WEEK": "W tym tygodniu: wykorzystano {percent}% Twojej puli",
   "v4.header.used.PERSON_MONTH": "W tym miesiącu: wykorzystano {percent}% Twojej puli",

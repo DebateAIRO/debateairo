@@ -110,6 +110,8 @@
   "chrome.askShort": "Stil spørgsmål",
   "chrome.yourAccount": "Din konto",
   "v4.common.loading": "Indlæser…",
+  "v4.debate.reconnecting": "Vi mistede forbindelsen et øjeblik. Prøver igen…",
+  "v4.signInAgain.text": "Du blev logget ud. Alt på denne side bliver, som det er.",
   "v4.header.used.PERSON_DAY": "I dag: {percent} % af din kvote brugt",
   "v4.header.used.PERSON_WEEK": "I denne uge: {percent} % af din kvote brugt",
   "v4.header.used.PERSON_MONTH": "I denne måned: {percent} % af din kvote brugt",

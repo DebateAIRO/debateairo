@@ -196,7 +196,6 @@
   "settings.security.lockoutReminderPasskey": "復旧コードがまだありません。パスキーを失った場合、アカウントに戻る唯一の方法は、保存しておいた復旧コードです。",
   "settings.security.lockoutReminderBoth": "復旧コードがありません。パスキーと認証アプリが入ったスマートフォンをなくしても、復旧コードがあればすぐにログインし直せます。",
   "settings.security.lockoutReminderPasskeyEmail": "復旧コードはまだありません。パスキーを失っても、パスワードとメールでお送りするコードでログインできます。保存した復旧コードがあれば、メールが使えなくてもアカウントに戻れます。",
-  "settings.security.refreshFailed": "セキュリティ情報を更新できませんでした。ページを再読み込みしてください。",
   "settings.security.pendingRecovery.title": "誰かがあなたの認証アプリの置き換えを開始しました",
   "settings.security.pendingRecovery.body": "誰かがパスワードとメールのリンクを使い、このアカウントの認証アプリの置き換えを開始しました。{time} 以降に完了できます。",
   "settings.security.pendingRecovery.bodyReady": "誰かがパスワードとメールのリンクを使い、このアカウントの認証アプリの置き換えを開始しました。今すぐ完了できます。メールのリンクを使ってください。",

@@ -199,7 +199,6 @@
   "settings.security.lockoutReminderPasskey": "Nie masz jeszcze kodów odzyskiwania. Jeśli stracisz klucz dostępu, zapisany kod odzyskiwania będzie jedynym sposobem, by wrócić do konta.",
   "settings.security.lockoutReminderBoth": "Nie masz kodów odzyskiwania. Jeśli zgubisz telefon, na którym masz klucz dostępu i aplikację uwierzytelniającą, kod odzyskiwania pozwoli Ci od razu wrócić do konta.",
   "settings.security.lockoutReminderPasskeyEmail": "Nie masz jeszcze kodów odzyskiwania. Jeśli stracisz klucz dostępu, nadal zalogujesz się hasłem i kodem, który wyślemy Ci e-mailem; zapisane kody odzyskiwania pozwolą wrócić do konta nawet bez dostępu do poczty.",
-  "settings.security.refreshFailed": "Nie udało się odświeżyć danych bezpieczeństwa. Załaduj stronę ponownie.",
   "settings.security.pendingRecovery.title": "Ktoś rozpoczął wymianę Twojej aplikacji uwierzytelniającej",
   "settings.security.pendingRecovery.body": "Ktoś użył Twojego hasła i linku z e-maila, aby rozpocząć wymianę aplikacji uwierzytelniającej na tym koncie. Możesz ją zakończyć od {time}.",
   "settings.security.pendingRecovery.bodyReady": "Ktoś użył Twojego hasła i linku z e-maila, aby rozpocząć wymianę aplikacji uwierzytelniającej na tym koncie. Możesz ją zakończyć teraz – użyj linku w swoim e-mailu.",

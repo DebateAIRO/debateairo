@@ -197,7 +197,6 @@
   "settings.security.lockoutReminderPasskey": "Du har endnu ingen gendannelseskoder. Hvis du mister din adgangsnøgle, er en gemt gendannelseskode den eneste vej tilbage ind på din konto.",
   "settings.security.lockoutReminderBoth": "Du har ingen gendannelseskoder. Hvis du mister den telefon, der har din adgangsnøgle og din godkendelsesapp, kommer du ind igen med det samme med en gendannelseskode.",
   "settings.security.lockoutReminderPasskeyEmail": "Du har endnu ingen gendannelseskoder. Hvis du mister din adgangsnøgle, kan du stadig komme ind med din adgangskode og en kode, vi sender dig på e-mail. Gemte gendannelseskoder er en vej tilbage, også uden din e-mail.",
-  "settings.security.refreshFailed": "Sikkerhedsoplysningerne kunne ikke opdateres. Genindlæs siden.",
   "settings.security.pendingRecovery.title": "Nogen er begyndt at erstatte din godkendelsesapp",
   "settings.security.pendingRecovery.body": "Nogen har brugt din adgangskode og et e-maillink til at begynde at erstatte godkendelsesappen på denne konto. Du kan afslutte erstatningen fra {time}.",
   "settings.security.pendingRecovery.bodyReady": "Nogen har brugt din adgangskode og et e-maillink til at begynde at erstatte godkendelsesappen på denne konto. Du kan afslutte erstatningen nu. Brug linket i din e-mail.",

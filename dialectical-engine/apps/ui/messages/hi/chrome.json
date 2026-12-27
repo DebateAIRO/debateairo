@@ -110,6 +110,8 @@
   "chrome.askShort": "पूछें",
   "chrome.yourAccount": "आपका खाता",
   "v4.common.loading": "लोड हो रहा है…",
+  "v4.debate.reconnecting": "एक पल के लिए संपर्क टूट गया। फिर से कोशिश की जा रही है…",
+  "v4.signInAgain.text": "आप साइन आउट हो गए हैं। इस पेज पर सब कुछ जैसा है वैसा ही रहेगा।",
   "v4.header.used.PERSON_DAY": "आज: आपके कोटे का {percent}% इस्तेमाल हुआ",
   "v4.header.used.PERSON_WEEK": "इस सप्ताह: आपके कोटे का {percent}% इस्तेमाल हुआ",
   "v4.header.used.PERSON_MONTH": "इस महीने: आपके कोटे का {percent}% इस्तेमाल हुआ",
