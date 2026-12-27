@@ -795,6 +795,10 @@ async function advanceHeld(settings: PublicTreeRunnerSettings, digRunId: string,
 /**
  * The after-settle branch (`PathRewriteRunnerSettings.publicDig`): true when the settled run is a contribution, whose pipeline then ran in the story's place. The dig's own paths are
  * stored first, so a runner that stops is built again from the store alone. Never rejects: a contribution it could not start is the sweep's.
+ * It works under the same claim on the dig as the sweeps (path-climb.ts `ProgramClaim`): the sweep of another runner program lists the dig
+ * from the moment its debate ends, and would buy the same calls beside it. The claim holds one connection until the dig's check has ended:
+ * the dig asks one AI at a time here, so with that call's lease and a write it stays within the three the pool counts for each debate
+ * (packages/db pool-budget.ts). With none free the dig is worked on without a claim, never kept waiting.
  */
 export function publicDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: () => PathRewriteRunnerSettings): (input: StoryWriteInput, lease: StepLease) => Promise<boolean> {
   return async (input, lease) => {
@@ -817,17 +821,17 @@ export function publicDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: (
         const sealed = await encryptAttestedContentForRun(settings.pool, input.runId, PUBLIC_DIG_INPUT_CARRIER, input.runId.toLowerCase(), digPathsForStore(digPaths));
         if (sealed !== null) await new PostgresPublicTreeRunnerRepository(settings.pool).recordDigInput(input.runId, input.workItemId, sealed);
       }));
-      if (release === null) {
-        // A sweep got there first: the input is stored now, and a later pass writes the rewrite from it.
-        settings.log("PUBLIC_DIG_ALREADY_RUNNING", { runId: input.runId });
+      const worked = release === null ? null : await programClaimOn(settings.pool, settings.log, "GO_ON")(input.runId, async () => {
+        holdDigPassages(input.runId, digPaths);
+        try {
+          await advanceHeld(settings, input.runId, lease);
+        } finally {
+          releaseRunPassages(input.runId);
+        }
         return true;
-      }
-      holdDigPassages(input.runId, digPaths);
-      try {
-        await advanceHeld(settings, input.runId, lease);
-      } finally {
-        releaseRunPassages(input.runId);
-      }
+      });
+      // A sweep got there first, of this program or of another: the input is stored now, and a later pass writes the rewrite from it.
+      if (worked === null) settings.log("PUBLIC_DIG_ALREADY_RUNNING", { runId: input.runId });
       return true;
     } catch (error) {
       settings.log("PUBLIC_DIG_NOT_STARTED", { runId: input.runId, code: codeOf(error) });
