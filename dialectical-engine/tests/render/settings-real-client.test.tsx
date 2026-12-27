@@ -135,6 +135,27 @@ describe('an answer from before a change is on its way while the change is made'
   });
 });
 
+describe('the reading after a change never ends', () => {
+  it('the buttons of the security page come back, and the change stays told', async () => {
+    const s = site(); await security(s);
+    s.reads('hold'); await press(auth['auth.newPasskey.removeIt']);
+    expect(button(settings['settings.security.emailCodes.switchOff']).disabled).toBe(true);
+    await later(20_000);
+    expect(button(settings['settings.security.emailCodes.switchOff']).disabled).toBe(false);
+    expect(body()).toContain(settings['settings.security.newPasskeyRemoved']);
+    expect(body()).not.toContain('New key');
+  });
+  it('the buttons of the list of devices come back too', async () => {
+    const s = site(); await show(<SessionControls client={s.client} catalog={settings}/>);
+    const signOut = (id: string) => document.querySelector<HTMLButtonElement>(`button[aria-label$="${id}"]`);
+    s.reads('hold'); await act(async () => signOut(NEW)!.click()); await later(1);
+    expect(signOut(THIRD)!.disabled).toBe(true);
+    await later(20_000);
+    expect(signOut(THIRD)!.disabled).toBe(false);
+    expect(signOut(NEW)).toBeNull();
+  });
+});
+
 describe('the plan after a change, when it cannot be read', () => {
   const RENEWS = 'Renews on 29 October 2026', ENDS = 'Your plan ends on 29 October 2026.', LOST = v4['v4.debate.reconnecting'], SIGNED_OUT = v4['v4.signInAgain.text'];
   it('a reading that never answers is given up, and the plan comes once the connection is good again', async () => {
@@ -208,7 +229,7 @@ describe('the plan after a change, when it cannot be read', () => {
 });
 
 describe('new recovery codes', () => {
-  const make = async (s: Site) => { await security(s, { action: 'REGENERATE_RECOVERY_CODES' }); s.changes('hold'); await act(async () => document.querySelector<HTMLButtonElement>('[data-resumed-confirm]')!.click()); await later(1); };
+  const make = async (s: Site) => { await security(s, { action: 'REGENERATE_RECOVERY_CODES' }); s.changes('hold'); await act(async () => document.querySelector<HTMLButtonElement>('[data-resumed-confirm]')!.click()); await later(1); expect(s.state.codes).toBe(10); };
   it('are shown when they arrive, although the dialog was closed while they were made', async () => {
     const s = site(); await make(s);
     expect(s.state.codes).toBe(10);
@@ -222,6 +243,19 @@ describe('new recovery codes', () => {
   it('are not shown to whoever is there after a log-out', async () => {
     const s = site(); await make(s);
     await act(async () => { window.dispatchEvent(new CustomEvent('debateai:staff-session-ended', { detail: { ended: true } })); });
+    await s.release(); await later(1_000);
+    expect(body()).not.toContain('AAAA-EFGH');
+  });
+  it.each([['the dialog open', false], ['the dialog closed', true]] as const)('are not shown when another person signed in, in another tab, while they were made: %s', async (_name, closed) => {
+    const s = site(); await make(s);
+    if (closed) await press(auth['auth.security.cancel']);
+    cookies!.drop(); cookies = holdSessionCookies(2);
+    await s.release(); await later(1_000);
+    expect(body()).not.toContain('AAAA-EFGH');
+  });
+  it('are not shown when nobody is signed in any more', async () => {
+    const s = site(); await make(s);
+    cookies!.drop(); cookies = null;
     await s.release(); await later(1_000);
     expect(body()).not.toContain('AAAA-EFGH');
   });

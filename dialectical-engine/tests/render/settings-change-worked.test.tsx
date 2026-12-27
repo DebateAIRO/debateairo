@@ -546,6 +546,27 @@ describe('the paid plan', () => {
     expect(c.getBillingCharge.mock.calls.length).toBe(asked);
     expect(c.upgradeSubscription).toHaveBeenCalledTimes(1);
   });
+  it('an upgrade whose payment failed is not told as paid: the plan stands as it was, with its buttons', async () => {
+    const c = {
+      ...billingClient({}), getBillingCharge: vi.fn().mockResolvedValue({ state: 'FAILED', kind: 'UPGRADE', reason_code: null }),
+      quoteSubscriptionUpgrade: vi.fn().mockResolvedValue({ quote_ref: 'quote', total: '30.00', recurring_total: '60.50', currency: 'USD', renews_on: '2026-10-29T10:00:00.000Z', undoes_cancel: false }),
+      upgradeSubscription: vi.fn().mockResolvedValue({ state: 'PENDING', charge_ref: '0123456789abcdef0123456789abcdef' })
+    };
+    await show(<SubscriptionControls client={c as any} catalog={billing} now={() => NOW} renewalConsent={{ version: 'consent-renewal-1', sha256: 'a'.repeat(64) }}/>);
+    await press(billing['billing.subscription.changePlan']); await press('Upgrade to Pro');
+    await act(async () => document.querySelector<HTMLInputElement>('#upgrade-agreement')!.click());
+    const read = c.getBillingSubscription.mock.calls.length;
+    c.getBillingSubscription.mockRejectedValue(lostConnection());
+    await press('Upgrade and pay $30.00');
+    await later(600_000);
+    expect(c.getBillingCharge).toHaveBeenCalled();
+    expect(said()).not.toContain("You're on Pro now.");
+    expect(said()).toContain('Plan: Plus');
+    expect(said()).toContain(RENEWS);
+    expect(on().length).toBeGreaterThan(0);
+    expect(c.getBillingSubscription.mock.calls.length).toBe(read);
+    expect(c.upgradeSubscription).toHaveBeenCalledTimes(1);
+  });
   it.each([
     { name: 'a withdrawal', before: {}, make: async () => { await press(billing['billing.subscription.withdraw']); await press(billing['billing.subscription.withdrawConfirm']); }, sent: 'withdrawSubscription', says: "We've received your withdrawal." },
     { name: 'a move to a lower plan', before: { plan_id: 'PRO' }, make: async () => { await press(billing['billing.subscription.changePlan']); await press('Move to Plus at renewal'); await press('Yes, move to Plus'); }, sent: 'downgradeSubscription', says: "Done. You'll move to Plus on 29 October 2026." }

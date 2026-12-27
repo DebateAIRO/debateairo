@@ -274,20 +274,36 @@ function sharedReadKey(input: RequestInfo | URL, init: RequestInit | undefined):
  */
 const JOINED_FOR_MS = 15_000;
 
-type SentRead = { readonly sent: Promise<Response>; readonly at: number; readonly changes: number; state: "ON_ITS_WAY" | "CAME" | "FAILED" };
-/** The requests on their way for one and the same read: the one that left last, and how many have had no answer yet. */
-type SameRead = { last: SentRead; unanswered: number };
+/** `answer`: the server's to this request, or to a later one of the same read when that came first (`answerWith`). */
+type SentRead = {
+  readonly answer: Promise<Response>; readonly answerWith: (answer: Response | Promise<Response>) => void;
+  readonly at: number; readonly changes: number; state: "ON_ITS_WAY" | "CAME" | "FAILED";
+};
+/** The requests for one and the same read: the one that left last, and those whose readers have no answer yet, in the order they left. */
+type SameRead = { last: SentRead; waiting: SentRead[] };
+
+/** Whether a later read had its answer, or its failure, while others could still join it: a silent one counts as lost after that. */
+function heardInTime(read: SentRead): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), Math.max(0, read.at + JOINED_FOR_MS - Date.now()));
+    const heard = (): void => { clearTimeout(timer); resolve(true); };
+    read.answer.then(heard, heard);
+  });
+}
 
 /**
  * The answer a caller of `mine` gets. When the same read has left again since, the later one wins: always when this page
- * changed something in between, else once it has come. So no page is set back to what it read before its own change.
+ * changed something in between, else once it has come. So no page is set back to what it read before its own change. A
+ * later one that stays silent fails the caller, as a lost connection does, and never leaves them waiting without end.
  */
 function newestAnswer(same: SameRead, mine: SentRead): Promise<Response> {
-  const decide = (): Promise<Response> => {
+  const decide = async (): Promise<Response> => {
     const last = same.last;
-    return last !== mine && (last.changes !== mine.changes || last.state === "CAME") ? newestAnswer(same, last) : mine.sent;
+    if (last === mine || (last.changes === mine.changes && last.state !== "CAME")) return mine.answer;
+    if (await heardInTime(last)) return newestAnswer(same, last);
+    throw new TypeError("LATER_READ_HAD_NO_ANSWER");
   };
-  return mine.sent.then(decide, decide);
+  return mine.answer.then(decide, decide);
 }
 
 /**
@@ -303,17 +319,24 @@ export function shareInFlightGets(fetchImplementation: typeof fetch): typeof fet
     if (key === null) return fetchImplementation(input, init);
     let same = reads.get(key);
     if (same === undefined || same.last.state !== "ON_ITS_WAY" || same.last.changes !== changesHere || Date.now() - same.last.at >= JOINED_FOR_MS) {
-      const read: SentRead = { sent: Promise.resolve().then(() => fetchImplementation(input, init)), at: Date.now(), changes: changesHere, state: "ON_ITS_WAY" };
-      if (same === undefined) reads.set(key, same = { last: read, unanswered: 0 });
+      let answerWith!: SentRead["answerWith"];
+      const answer = new Promise<Response>((resolve) => { answerWith = resolve; });
+      const read: SentRead = { answer, answerWith, at: Date.now(), changes: changesHere, state: "ON_ITS_WAY" };
+      if (same === undefined) reads.set(key, same = { last: read, waiting: [] });
       else same.last = read;
       const all = same;
-      all.unanswered += 1;
+      all.waiting.push(read);
+      const sent = Promise.resolve().then(() => fetchImplementation(input, init));
       const settled = (state: "CAME" | "FAILED") => (): void => {
         read.state = state;
-        all.unanswered -= 1;
-        if (all.unanswered === 0) reads.delete(key);
+        const at = all.waiting.indexOf(read);
+        // Its readers have a later answer already.
+        if (at < 0) return;
+        // An answer that came is also newer than any the reads before it could still bring: a connection may have swallowed those.
+        for (const heard of state === "CAME" ? all.waiting.splice(0, at + 1) : all.waiting.splice(at, 1)) heard.answerWith(sent);
+        if (all.waiting.length === 0) reads.delete(key);
       };
-      read.sent.then(settled("CAME"), settled("FAILED"));
+      sent.then(settled("CAME"), settled("FAILED"));
     }
     // The shared answer itself is never read: each caller reads a copy of it, so no caller can use up another's body.
     return newestAnswer(same, same.last).then((response) => response.clone());

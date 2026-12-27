@@ -169,14 +169,87 @@ describe("a read never brings back what a change took away", () => {
     }
   });
 
-  it("after two changes everyone gets the read made after the second", async () => {
+  it("after two changes nobody gets an answer from before the first, and who reads after the second gets that one", async () => {
     const one = door();
     const first = settled(one.read()); await arrived();
     void one.change(); const second = settled(one.read()); await arrived();
     await one.answer(2, { n: "second" });
     void one.change(); const third = settled(one.read()); await arrived();
     await one.answer(4, { n: "third" }); await one.answer(0, { n: "first" });
-    expect([first.now(), second.now(), third.now()]).toEqual([{ n: "third" }, { n: "second" }, { n: "third" }]);
+    // The first reader heard with the second's answer, the newest there was then.
+    expect([first.now(), second.now(), third.now()]).toEqual([{ n: "second" }, { n: "second" }, { n: "third" }]);
+  });
+
+  it("a later read that is never answered keeps nobody waiting without end: a third one that came answers all before it", async () => {
+    const one = door();
+    const first = settled(one.read()); await arrived();
+    void one.change(); const second = settled(one.read()); await arrived();
+    await one.answer(0, { n: "before" }); await one.answer(1, {});
+    expect([first.now(), second.now()]).toEqual(["WAITING", "WAITING"]);
+    const third = settled(one.read()); await arrived();
+    await one.answer(3, { n: "third" });
+    expect([first.now(), second.now(), third.now()]).toEqual([{ n: "third" }, { n: "third" }, { n: "third" }]);
+    // The silent one speaks at last: nobody hears it, and the next read goes out as ever.
+    await one.answer(2, { n: "second" });
+    expect([first.now(), second.now(), third.now()]).toEqual([{ n: "third" }, { n: "third" }, { n: "third" }]);
+    void one.read(); await arrived();
+    expect(one.waiting).toHaveLength(5);
+  });
+
+  it("nor when nothing reads after it: whoever has an answer from before the change hears after 15 seconds that the later one was lost", async () => {
+    vi.useFakeTimers();
+    try {
+      const one = door(), pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+      const first = settled(one.read()); await pass(1);
+      void one.change(); const second = settled(one.read()); await pass(1);
+      one.waiting[0]!.done(new Response(JSON.stringify({ n: "before" })));
+      await pass(14_990);
+      expect(first.now()).toBe("WAITING");
+      await pass(20);
+      expect([first.now(), second.now()]).toEqual(["FAILED", "WAITING"]);
+      // The reader whose own request it was waits for it, as it would for any.
+      one.waiting[2]!.done(new Response(JSON.stringify({ n: "after" }))); await pass(1);
+      expect([first.now(), second.now()]).toEqual(["FAILED", { n: "after" }]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("an older read that fails after its readers were answered by a later one takes nothing from the newest", async () => {
+    const one = door();
+    void one.read(); await arrived();
+    void one.change(); void one.read(); await arrived();
+    void one.change(); const newest = settled(one.read()); await arrived();
+    await one.answer(2, { n: "second" }); await one.lose(0);
+    expect(newest.now()).toBe("WAITING");
+    await one.answer(4, { n: "newest" });
+    expect(newest.now()).toEqual({ n: "newest" });
+  });
+
+  it("a read made after the last one has failed goes out, although an older one is still on its way", async () => {
+    const one = door();
+    void one.read().catch(() => undefined); await arrived();
+    void one.change(); void one.read().catch(() => undefined); await arrived();
+    await one.lose(2);
+    const again = settled(one.read()); await arrived();
+    expect(one.waiting).toHaveLength(4);
+    await one.answer(3, { n: "again" });
+    expect(again.now()).toEqual({ n: "again" });
+  });
+
+  it("a read made with one session is never joined by, nor answered to, a reader with another", async () => {
+    vi.stubGlobal("document", { cookie: "" });
+    try {
+      const hold = (letter: string): void => { vi.stubGlobal("document", { cookie: `__Host-debateai-csrf=${letter.repeat(43)}` }); };
+      const waiting: Array<(response: Response) => void> = [];
+      const shared = shareInFlightGets((() => new Promise<Response>((done) => { waiting.push(done); })) as unknown as typeof fetch);
+      const read = () => settled(shared("/api/v1/account").then((response) => response.json()));
+      hold("a"); const ana = read(); await arrived();
+      hold("b"); const bogdan = read(); await arrived();
+      expect(waiting).toHaveLength(2);
+      waiting[1]!(new Response(JSON.stringify({ of: "Bogdan" }))); await arrived();
+      expect([ana.now(), bogdan.now()]).toEqual(["WAITING", { of: "Bogdan" }]);
+      waiting[0]!(new Response(JSON.stringify({ of: "Ana" }))); await arrived();
+      expect(ana.now()).toEqual({ of: "Ana" });
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("a read made after the last one has been answered goes out, although an older one is still on its way", async () => {

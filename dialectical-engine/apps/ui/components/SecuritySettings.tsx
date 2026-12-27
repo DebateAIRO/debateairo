@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from 'react';
 import { ContractHttpError, PASSKEY_AFTER_SIGN_IN_WINDOW_SECONDS, type AuthMethodsResponse, type AuthProvidersResponse, type ContractClient, type MfaRecoveryPendingResponse, type RecoveryEmailSettings, type SocialLinksResponse, type StepUpAuthorizationRequest } from '@debateai/contract';
-import { contractClient } from '@/lib/contractClient';
+import { contractClient, heldSessionCookie } from '@/lib/contractClient';
 import { useRouter } from 'next/navigation';
 import { ownedPhoneCompletionDraft, acknowledgePhoneDraftUpdate } from '@/lib/phoneCompletionDraft';
 import { emailShape } from '@/lib/emailShape';
@@ -321,10 +321,11 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, deleteEn
             else if (authorization.action === 'TRUST_PASSKEY') { await client.trustNewPasskey(authorization.target_factor_id, token); passkeyTrusted(authorization.target_factor_id); done = t(catalog, 'settings.security.newPasskeyTrusted'); }
             else if (authorization.action === 'ENABLE_EMAIL_CODES') { emailCodesAre((await client.switchOnEmailCodes(token)).email_codes); done = t(catalog, 'settings.security.emailCodes.switchedOn'); }
             else if (authorization.action === 'REGENERATE_RECOVERY_CODES') {
-                const asked = ++codesAsked.current;
+                const asked = ++codesAsked.current, askedBy = heldSessionCookie();
                 const value = await client.regenerateRecoveryCodes(token);
-                // The old codes are void once these are made, so they are shown even when the dialog was closed meanwhile.
-                if (active.current && asked > codesDoneWith.current) { codesDoneWith.current = asked; setCodes(value.codes); }
+                // The old codes are void once these are made, so they are shown even when the dialog was closed meanwhile; but only
+                // to the session that asked for them: another person may have signed in, in another tab.
+                if (active.current && asked > codesDoneWith.current && heldSessionCookie() === askedBy) { codesDoneWith.current = asked; setCodes(value.codes); }
                 changeMethods(account => ({ ...account, recovery_codes_remaining: value.codes.length }));
             } else if (authorization.action === 'CHANGE_RECOVERY_EMAIL') {
                 let now: RecoveryEmailSettings = { state: 'absent', email: null, pending: null };

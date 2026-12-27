@@ -41,8 +41,8 @@ describe("the answer to a request for a new recovery address", () => {
     const unreadable = encrypt(randomBytes(32), Buffer.from("old@example.test"), recoveryEmailAad(userId));
     for (const read of [vi.fn().mockResolvedValue({ ciphertext: unreadable, pending: null }), vi.fn().mockRejectedValue(lost())]) {
       const one = setUp(read);
-      // The address in use is not known, so the answer does not say there is none.
-      await expect(one.ask()).rejects.toThrow();
+      // The new address waits, and that is all the answer can say: the one in use cannot be read.
+      await expect(one.ask()).resolves.toEqual({ state: "pending", email: null, pending: waiting });
       expect(one.steps).toEqual(["saved", "mailed"]);
     }
   });
