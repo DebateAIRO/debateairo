@@ -209,6 +209,34 @@ describe.each(WAYS)("Start, %s", (way) => {
     expect(new Set(seen)).toEqual(new Set([202, 404]));
   }, 180_000);
 
+  it("the Delete has the account in hand when the dig is given its place, and each waits for the other: the dig still gets its place", async () => {
+    const root = await debate(), it = site(way);
+    const join = PostgresInvestigationRepository.prototype.join;
+    // The locks of a Delete's press in its own order, the account and then the debate, and as long as it waits for the second. The database
+    // ends such a crossing by cutting one of the two; here it is always the dig.
+    const deleting = await world.database.pool.connect();
+    let gaveUp: Promise<unknown> | undefined;
+    vi.spyOn(PostgresInvestigationRepository.prototype, "join").mockImplementationOnce(async function (this: PostgresInvestigationRepository, input) {
+      await deleting.query("BEGIN");
+      await deleting.query("SET LOCAL deadlock_timeout='60s'");
+      await deleting.query("SET LOCAL lock_timeout='2s'");
+      await deleting.query(`SELECT 1 FROM identity."user" WHERE user_id=$1 FOR UPDATE`, [laptop.userId]);
+      gaveUp = deleting.query("SELECT pg_advisory_xact_lock(hashtextextended('identity:page-memory:' || $1, 0))", [root])
+        .catch((error: unknown) => (error as { code?: string }).code).finally(() => deleting.query("ROLLBACK"));
+      return join.call(this, input);
+    });
+    try {
+      const started = await it.startDig(root);
+      expect(await gaveUp, "the Delete's wait for the debate").toBe("55P03");
+      expect(started.statusCode, `${started.body} ${it.failures.join()}`).toBe(202);
+      const dig = started.json<{ run_ref: string }>().run_ref;
+      expect(await one<string>("SELECT parent_run_id::text AS value FROM identity.dig_link WHERE child_run_id=$1", [dig])).toBe(root);
+      expect((await it.remove(root)).statusCode).toBeLessThan(300);
+      await passes(root);
+      expect(await world.stateOf(dig)).toBe("ERASED");
+    } finally { await gaveUp; deleting.release(); }
+  }, 120_000);
+
   it("a dig whose start failed on our side goes with its debate too", async () => {
     const root = await debate(), before = await digsMade();
     const it = site(way);

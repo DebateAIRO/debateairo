@@ -88,6 +88,29 @@ export class DigParentGoneError extends Error {
   }
 }
 
+/** Times a statement cut by the database in a crossing is asked again: a Delete waits two seconds at most, so far fewer are needed. */
+const CROSSINGS_AT_MOST = 10;
+
+/**
+ * The transaction of `client`, where a statement the database cut because it and another transaction waited for each other is asked again, with
+ * every lock taken before it still held. A Delete holds the account's row while it waits for the debate, and the join of a dig needs that
+ * row while the debate is held against the Delete: the dig's run is written by then, so its place under the debate must not be the one given up.
+ */
+function askedAgainAfterACrossing(client: PoolClient): Executor {
+  const query = async (text: string, values?: unknown[]): Promise<unknown> => {
+    for (let time = 1; ; time += 1) {
+      await client.query("SAVEPOINT before_a_crossing");
+      try {
+        return await client.query(text, values);
+      } catch (error) {
+        if ((error as { code?: unknown }).code !== "40P01" || time >= CROSSINGS_AT_MOST) throw error;
+        await client.query("ROLLBACK TO SAVEPOINT before_a_crossing");
+      }
+    }
+  };
+  return { query: query as PoolClient["query"] };
+}
+
 /**
  * MAKES A DIG OF A PERSON'S OWN DEBATE WHILE NO DELETE OF THAT DEBATE CAN BEGIN. A Delete takes each debate's page-memory lock before it looks
  * for the debate's digs, so this takes the same lock, on the dug debate and on every debate above it, asks whether one of them is being
@@ -114,7 +137,7 @@ export async function makeDigOfHeldDebate<T>(pool: Pool, of: Readonly<{ ownerRef
          AND NOT EXISTS (SELECT 1 FROM pg_catalog.unnest($3::uuid[]) AS one(run_id) WHERE debate_deletion.is_leaving(one.run_id)) AS stands`,
       [of.ownerRef, of.parentRunId, [...held]])).rows[0]?.stands === true;
     if (!stands) throw new DigParentGoneError();
-    const made = await make(new PostgresInvestigationRepository(client));
+    const made = await make(new PostgresInvestigationRepository(askedAgainAfterACrossing(client)));
     await client.query("COMMIT");
     return made;
   } catch (error) {
