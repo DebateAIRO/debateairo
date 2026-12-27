@@ -13,12 +13,14 @@ import v4 from '../../apps/ui/messages/en/v4.json';
 import { holdSessionCookies } from '../support/sessionCookie.js';
 vi.mock('@/lib/consumerWebAuthn', () => ({ createConsumerWebAuthnBrowser: () => ({ register: vi.fn(), authenticate: vi.fn(), cancel: vi.fn() }) }));
 vi.mock('@/components/BackupEmailVerification', () => ({ BackupEmailVerification: () => null }));
-import { createBrowserContractClient } from '../../apps/ui/lib/contractClient.js';
+import { createBrowserContractClient, heldSessionCookie } from '../../apps/ui/lib/contractClient.js';
+import { accountOfPage, pageLoaded } from '../../apps/ui/lib/pageAccount.js';
 import { SecuritySettings } from '../../apps/ui/components/SecuritySettings.js';
 import { SessionControls } from '../../apps/ui/components/SessionControls.js';
 import { SubscriptionControls } from '../../apps/ui/components/billing/SubscriptionControls.js';
 
 const OLD = '11111111-1111-4111-8111-111111111111', NEW = '22222222-2222-4222-8222-222222222222', THIRD = '33333333-3333-4333-8333-333333333333';
+const ANA = 'owner:44444444-4444-4444-8444-444444444444', BOGDAN = 'owner:55555555-5555-4555-8555-555555555555';
 const NOW = new Date('2026-10-03T12:00:00.000Z');
 const inAWeek = () => new Date(Date.now() + 6 * 86_400_000).toISOString();
 const proof = (authorization: object) => ({ status: 'step_up_complete', csrf_token: 'c'.repeat(43), step_up_grant: { token: 'g'.repeat(43), ...authorization, expires_at: new Date(Date.now() + 300_000).toISOString() } });
@@ -26,7 +28,7 @@ const proof = (authorization: object) => ({ status: 'step_up_complete', csrf_tok
 function site() {
   const state = {
     keys: [[OLD, 'Old key', null], [NEW, 'New key', inAWeek()]] as Array<[string, string, string | null]>, codes: 2, codesMade: 0, emailCodes: 'on',
-    devices: [OLD, NEW, THIRD], cancelled: false, plan: 'PRO' as string | null, next: null as string | null
+    devices: [OLD, NEW, THIRD], cancelled: false, plan: 'PRO' as string | null, next: null as string | null, signedIn: ANA
   };
   let reads: 'ok' | 'lost' | 'hold' = 'ok', changes: 'ok' | 'hold' = 'ok';
   const held: Array<() => void> = [], sent: string[] = [];
@@ -39,6 +41,7 @@ function site() {
     if (path === '/v1/auth/sessions') return { sessions: state.devices.map((session_id, n) => ({ session_id, created_at: '2026-11-30T10:00:00.000Z', last_seen_at: '2026-11-30T10:00:00.000Z', idle_expires_at: inAWeek(), absolute_expires_at: inAWeek(), last_mfa_at: '2026-11-30T10:00:00.000Z', current: n === 0 })) };
     if (path === '/v1/billing/subscription') return { subscription: state.plan === null ? null : { plan_id: state.plan, status: 'ACTIVE', cancel_requested: state.cancelled, current_period_end: '2026-10-29T10:00:00.000Z', renews_on: state.cancelled ? null : '2026-10-29T10:00:00.000Z', renewal_total: state.cancelled ? null : state.next === null ? '60.50' : '24.20', currency: 'USD',
       scheduled_downgrade_plan_id: state.next, withdrawal_open_until: '2026-10-13T21:00:00.000Z', withdrawal_last_day: '2026-10-13', started_on: '2026-09-29', can_upgrade: true, can_change_card: true, can_revoke_cancel: state.cancelled, can_buy_new: false } };
+    if (path === '/v1/session') return { asker_id: state.signedIn, session_id: OLD, caller_scope: 'ASKER', ownership_provenance: 'server_session', provisional_identity_model: false };
     if (path === '/v1/billing/invoices') return { invoices: [] };
     if (path === '/v1/billing/plans') return { currency: 'USD', place: { country: null, status: 'COUNTRY_NEEDED' }, tax: null, plans: [{ plan_id: 'PLUS', net_prices: { USD: '20.00', EUR: '20.00', RON: '100.00' }, total_price: null, allowance_vs_plus: '1' }] };
     return null;
@@ -246,17 +249,101 @@ describe('new recovery codes', () => {
     await s.release(); await later(1_000);
     expect(body()).not.toContain('AAAA-EFGH');
   });
-  it.each([['the dialog open', false], ['the dialog closed', true]] as const)('are not shown when another person signed in, in another tab, while they were made: %s', async (_name, closed) => {
-    const s = site(); await make(s);
+  /** Ana's page, as the site opens it: the server has named her, and her new codes are being made. */
+  const anasPage = async (closed: boolean) => {
+    pageLoaded(heldSessionCookie, '/settings/security');
+    const s = site();
+    await act(async () => { await s.client.readSession(); });
+    expect(accountOfPage()).toBe(ANA);
+    await make(s);
     if (closed) await press(auth['auth.security.cancel']);
-    cookies!.drop(); cookies = holdSessionCookies(2);
-    await s.release(); await later(1_000);
+    return s;
+  };
+  /** The browser holds another session now; `who` it belongs to is the server's to say. */
+  const sessionIs = (s: Site, session: number, who: string) => { cookies!.drop(); cookies = holdSessionCookies(session); s.state.signedIn = who; };
+  const askedWho = (s: Site) => s.sent.filter((line) => line === 'GET /v1/session').length;
+  const arrive = async (s: Site) => { await s.release(); await later(1_000); };
+
+  it.each([['open', false], ['closed', true]] as const)('are shown to the same person after her session was renewed, the dialog %s', async (_name, closed) => {
+    const s = await anasPage(closed);
+    sessionIs(s, 2, ANA); await arrive(s);
+    expect(body()).toContain('AAAA-EFGH');
+    expect(body()).toContain('Recovery codes: 10');
+  });
+  it('are shown without a question when her session is the one that asked', async () => {
+    const s = await anasPage(false), asked = askedWho(s);
+    await arrive(s);
+    expect(body()).toContain('AAAA-EFGH');
+    expect(askedWho(s)).toBe(asked);
+  });
+  it.each([['open', false], ['closed', true]] as const)('are not shown when another person signed in, in another tab, while they were made: the dialog %s', async (_name, closed) => {
+    const s = await anasPage(closed);
+    sessionIs(s, 2, BOGDAN); await arrive(s); await later(600_000);
     expect(body()).not.toContain('AAAA-EFGH');
   });
-  it('are not shown when nobody is signed in any more', async () => {
+  it('are not shown when another person signs in while the page asks who is there', async () => {
+    const s = await anasPage(false), asked = askedWho(s);
+    sessionIs(s, 2, ANA); s.changes('ok'); s.reads('hold'); await s.release(); await later(1);
+    expect(askedWho(s)).toBe(asked + 1);
+    expect(body()).not.toContain('AAAA-EFGH');
+    // The answer that says Ana is on its way; by the time it comes, the browser holds Bogdan's session.
+    sessionIs(s, 3, BOGDAN); s.reads('ok'); await arrive(s); await later(600_000);
+    expect(body()).not.toContain('AAAA-EFGH');
+  });
+  it('are not shown when another person holds the browser as the last of the three questions is answered with her name', async () => {
+    const s = await anasPage(false), asked = askedWho(s);
+    sessionIs(s, 2, ANA); s.changes('ok'); s.reads('hold'); await s.release(); await later(1);
+    for (const session of [3, 4]) { sessionIs(s, session, ANA); await s.release(); await later(1); }
+    expect(askedWho(s)).toBe(asked + 3);
+    // Each question was answered "Ana" after the session it was asked with had changed; the last change is Bogdan's sign-in.
+    sessionIs(s, 5, BOGDAN); s.reads('ok'); await arrive(s); await later(600_000);
+    expect(body()).not.toContain('AAAA-EFGH');
+  });
+  it.each([
+    ['another person signed in, the dialog open', BOGDAN, false], ['another person signed in, the dialog closed', BOGDAN, true],
+    ['her own session was renewed, which the page cannot know', ANA, false], ['nobody is signed in any more', null, false]
+  ] as const)('are not shown on a page that never learned whose it is: %s', async (_name, who, closed) => {
+    pageLoaded(heldSessionCookie, '/settings/security');
     const s = site(); await make(s);
+    expect(accountOfPage()).toBeNull();
+    if (closed) await press(auth['auth.security.cancel']);
+    if (who === null) { cookies!.drop(); cookies = null; } else sessionIs(s, 2, who);
+    await arrive(s); await later(600_000);
+    expect(body()).not.toContain('AAAA-EFGH');
+    expect(accountOfPage()).toBeNull();
+  });
+  it('are shown when her session is renewed once more while the page asks who is there', async () => {
+    const s = await anasPage(false);
+    sessionIs(s, 2, ANA); s.changes('ok'); s.reads('hold'); await s.release(); await later(1);
+    sessionIs(s, 3, ANA); s.reads('ok'); await arrive(s);
+    expect(body()).toContain('AAAA-EFGH');
+  });
+  it('are not shown when nobody is signed in any more, and nobody is asked for', async () => {
+    const s = await anasPage(false), asked = askedWho(s);
     cookies!.drop(); cookies = null;
-    await s.release(); await later(1_000);
+    await arrive(s);
+    expect(body()).not.toContain('AAAA-EFGH');
+    expect(askedWho(s)).toBe(asked);
+  });
+  it('are not shown while the server has not said who is signed in: they come with a late answer, and never when it is lost', async () => {
+    for (const how of ['hold', 'lost'] as const) {
+      await act(async () => root.unmount()); root = createRoot(document.getElementById('root')!);
+      cookies?.drop(); cookies = holdSessionCookies();
+      const s = await anasPage(false);
+      sessionIs(s, 2, ANA); s.changes('ok'); s.reads(how); await s.release(); await later(60_000);
+      expect(body(), how).not.toContain('AAAA-EFGH');
+      // Nothing else waits for it: the count is told and the buttons are there.
+      expect(body(), how).toContain('Recovery codes: 10');
+      expect(button(settings['settings.security.regenerate']).disabled, how).toBe(false);
+      s.reads('ok'); await arrive(s);
+      if (how === 'hold') expect(body()).toContain('AAAA-EFGH'); else expect(body()).not.toContain('AAAA-EFGH');
+    }
+  });
+  it('are not shown after a log-out on this page, although the same person is signed in again when the server answers', async () => {
+    const s = await anasPage(false);
+    sessionIs(s, 2, ANA); s.changes('ok'); s.reads('hold'); await s.release(); await later(1);
+    await act(async () => { window.dispatchEvent(new CustomEvent('debateai:staff-session-ended', { detail: { ended: true } })); });
+    await arrive(s);
     expect(body()).not.toContain('AAAA-EFGH');
   });
   it('made twice: the first ones, arriving last, do not take the place of the second', async () => {
