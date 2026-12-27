@@ -5053,6 +5053,10 @@ export function buildApi(given: ApiOptions): FastifyInstance {
       credentialRoutePolicy("POST /v1/account/private-copies/{id}/digs/{run_id}/retry"), async (request, reply) => {
         const authenticated = request.authenticatedSession;
         if (authenticated === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+        // As a new question and Continue: on the preview only who may ask may set a dig going again; anyone else's stays as it is, uncounted.
+        if (!previewAskAdmits(previewConfig, options.previewTeamUserIds, options.previewAsksOpen, authenticated.userId)) {
+          return reply.status(403).send({ error: PREVIEW_TEAM_ONLY, message: PREVIEW_TEAM_ONLY });
+        }
         if (!admitOrRefuse(reply, "asks", "POST /v1/account/private-copies/{id}/digs/{run_id}/retry", authenticated.ownerRef)) return reply;
         reply.header("Cache-Control", "no-store");
         const publicationRef = ResourceIdSchema.safeParse(request.params.id);
