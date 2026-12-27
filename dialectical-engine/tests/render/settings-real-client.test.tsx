@@ -290,6 +290,28 @@ describe('new recovery codes', () => {
     sessionIs(s, 3, BOGDAN); s.reads('ok'); await arrive(s); await later(600_000);
     expect(body()).not.toContain('AAAA-EFGH');
   });
+  it('are not shown when another person holds the browser as the last of the three questions is answered with her name', async () => {
+    const s = await anasPage(false), asked = askedWho(s);
+    sessionIs(s, 2, ANA); s.changes('ok'); s.reads('hold'); await s.release(); await later(1);
+    for (const session of [3, 4]) { sessionIs(s, session, ANA); await s.release(); await later(1); }
+    expect(askedWho(s)).toBe(asked + 3);
+    // Each question was answered "Ana" after the session it was asked with had changed; the last change is Bogdan's sign-in.
+    sessionIs(s, 5, BOGDAN); s.reads('ok'); await arrive(s); await later(600_000);
+    expect(body()).not.toContain('AAAA-EFGH');
+  });
+  it.each([
+    ['another person signed in, the dialog open', BOGDAN, false], ['another person signed in, the dialog closed', BOGDAN, true],
+    ['her own session was renewed, which the page cannot know', ANA, false], ['nobody is signed in any more', null, false]
+  ] as const)('are not shown on a page that never learned whose it is: %s', async (_name, who, closed) => {
+    pageLoaded(heldSessionCookie, '/settings/security');
+    const s = site(); await make(s);
+    expect(accountOfPage()).toBeNull();
+    if (closed) await press(auth['auth.security.cancel']);
+    if (who === null) { cookies!.drop(); cookies = null; } else sessionIs(s, 2, who);
+    await arrive(s); await later(600_000);
+    expect(body()).not.toContain('AAAA-EFGH');
+    expect(accountOfPage()).toBeNull();
+  });
   it('are shown when her session is renewed once more while the page asks who is there', async () => {
     const s = await anasPage(false);
     sessionIs(s, 2, ANA); s.changes('ok'); s.reads('hold'); await s.release(); await later(1);
