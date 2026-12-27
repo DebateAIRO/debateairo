@@ -638,6 +638,62 @@ describe("an AI stopped answering in the middle of an answer, and it is back", (
   }
 });
 
+describe("a debate of one company, checked by the AIs of others, and they stopped answering one after another", () => {
+  const COMPANYS_OWN = ["preview:deepseek-v4-1-flash-1017", "preview:deepseek-v4-1-flash"] as const;
+  const OTHERS = [HAIKU, MIMO, QWEN].map((name) => { const { providerRef, maker, model } = TARGETS.find((target) => target.model === name)!; return { providerRef, maker, model }; });
+  const ONE_COMPANY: Partial<PathsDebateOptions> = { panelRefs: COMPANYS_OWN, oneCompany: true, otherCheckers: () => OTHERS,
+    enabledModels: { deepinfra: [GLM, DEEPSEEK, "deepseek-ai/DeepSeek-V4.1-Flash", MIMO, QWEN], anthropic: [HAIKU] } };
+  for (const [name, kind, objects, lost, step] of [
+    ["a path's answer", "PATH_OUTCOME_CHECKER", PATH_OBJECTS, { kind: "PATH_OUTCOME_WRITER", nth: 4 }, "PATH_OUTCOME:CHECKER:"],
+    ["the main answer", "REPORT_ANSWER_CHECK", ANSWER_OBJECTS, { kind: "REPORT_ANSWER", nth: 2 }, "POST_COMPOSE_R9:EVALUATOR:"]
+  ] as const) for (const [who, silent, gone] of [["one gave none and is back", [HAIKU], []], ["two gave none and are back", [HAIKU, MIMO], []],
+    ["one gave none and is back, and who checked is away", [HAIKU], [MIMO]]] as const) {
+    it(`${name}, ${who}: whoever checked it in their place keeps it, and nobody else is asked`, async () => {
+      const opts = optionsOf(`places-one-company-${shortOf(name)}-${String(silent.length)}-${String(gone.length)}`, ONE_COMPANY);
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await lostAfterSomeCalls(world, debate, { ...opts, before: (request) =>
+        request.kind === kind && silent.some((model) => model === request.model) ? { unbilled: true } : objects(request) }, lost);
+      const checked = answeredAt(await callsOf(debate.runId), step);
+      expect(checked.length).toBeGreaterThan(0);
+      expect(checked.filter((call) => silent.some((model) => call.actor === refOf(model)))).toEqual([]);
+      const picked = await pickedUp(debate, { ...opts, otherCheckers: () => OTHERS.filter((other) => !gone.some((model) => model === other.model)) }, gone);
+      expect(picked.boughtAgain).toEqual([]);
+      const places = new Set(checked.map((call) => roundOf(call)));
+      expect(answeredAt(picked.after, step).filter((call) => places.has(roundOf(call))).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
+    }, 900_000);
+  }
+
+  const OTHER_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash";
+  for (const [name, kind, objects, lost, checks, second] of [
+    ["a path's answer", "PATH_OUTCOME_CHECKER", PATH_OBJECTS, { kind: "PATH_OUTCOME_WRITER", nth: 4 }, "PATH_OUTCOME:CHECKER:", /^PATH_OUTCOME:CHECKER:\d+:2(?::BACKUP)?$/iu],
+    ["the main answer", "REPORT_ANSWER_CHECK", ANSWER_OBJECTS, { kind: "REPORT_ANSWER", nth: 2 }, "POST_COMPOSE_R9:EVALUATOR:", /^POST_COMPOSE_R9:EVALUATOR:2(?::BACKUP)?$/iu],
+    ["a thing asked for", "END_GAME_CHECK", FAULT_FOUND, "END_GAME_REPAIR", "POST_COMPOSE_R9:EVALUATOR:", /^POST_COMPOSE_R9:EVALUATOR:2(?::BACKUP)?$/iu]
+  ] as const) for (const [whose, silent] of [["the company's other model", [HAIKU, MIMO, QWEN]], ["the writer's own model", [HAIKU, MIMO, QWEN, OTHER_MODEL]]] as const)
+    for (const [now, still] of [["the others are back", []], ["the others are back and the first of them gives none again", [HAIKU]]] as const)
+      it(`${name}, checked by ${whose} while the others gave none, and ${now}: its check is used, and another company checks the corrected text`, async () => {
+        const opts = optionsOf(`places-one-company-own-${shortOf(name)}-${String(silent.length)}-${String(still.length)}`,
+          { ...ONE_COMPANY, ...(kind === "END_GAME_CHECK" ? { purposeLines: THING, endGameAttackers: 2 } : {}) });
+        const answering = (models: readonly string[]) => (request: GateRequest): GateOverride | null =>
+          request.kind === kind && models.includes(request.model) ? { unbilled: true } : objects(request);
+        const { debate } = await admittedPathsRun(harness, database.pool, opts);
+        await lostAfterSomeCalls(world, debate, { ...opts, before: answering(silent) }, lost);
+        const checked = answeredAt(await callsOf(debate.runId), checks);
+        expect(checked.length).toBeGreaterThan(0);
+        const others = OTHERS.map((other) => other.providerRef);
+        expect(checked.filter((call) => others.includes(call.actor))).toEqual([]);
+        const picked = await pickedUp(debate, { ...opts, before: answering(still) });
+        // A path written anew has a new text, whose first check is a new question too.
+        const anew = new Set(picked.after.flatMap((call) => call.ok ? /^PATH_OUTCOME:WRITER:(\d+):1$/u.exec(call.site)?.[1] ?? [] : []));
+        const kept = checked.filter((call) => !anew.has(/^PATH_OUTCOME:CHECKER:(\d+):/u.exec(call.site)?.[1] ?? ""));
+        expect(kept.length).toBeGreaterThan(0);
+        const places = new Set(kept.map((call) => roundOf(call)));
+        expect(answeredAt(picked.after, checks).filter((call) => places.has(roundOf(call))).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
+        const corrected = picked.after.filter((call) => call.ok && second.test(call.site));
+        expect(corrected.length).toBeGreaterThan(0);
+        expect(corrected.filter((call) => !others.includes(call.actor)).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
+      }, 900_000);
+});
+
 describe("the usual checker's company wrote an answer, and the usual writer is back", () => {
   for (const [name, lost, written] of [["a path's answer", "PATH_OUTCOME_CHECKER", /^PATH_OUTCOME:WRITER:\d+:1$/u], ["the main answer", "REPORT_ANSWER", /^COMPOSER:SYNTHESIZER:INITIAL:1$/u]] as const) {
     it(`${name}: what was written stands, and another company checks it`, async () => {

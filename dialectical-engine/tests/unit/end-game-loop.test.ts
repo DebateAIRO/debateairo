@@ -479,6 +479,30 @@ describe("when an AI cannot be had", () => {
     expect(asked.map(({ request }) => request.callSiteKey)).toEqual(["WRITE", "CHECK", "CHECK BACKUP", "REPAIR", "CHECK_AGAIN BACKUP"]);
   });
 
+  it("a one-company debate's check on record, given in the planned checker's place: it is read back first, and the repaired answer starts at the head of the list", async () => {
+    const down1 = () => { throw down(); };
+    const asks = (ref: string, reply: Script = NO_GAPS): StoryBackupCandidate => ({ provider: gatewayOf(() => reply), providerRef: ref, maker: "one company" });
+    const own = asks("writer", { gaps: [GAP] });
+    const checksAsked = () => asked.map(({ request }) => request).filter((request) => request.callSiteKey.startsWith("CHECK"))
+      .map((request) => `${request.callSiteKey}|${request.providerRef}`);
+    const holding = (key: string) => ({ checkers: [own], holds: (request: ProviderCallRequest) => request.callSiteKey === key && request.providerRef === "writer" });
+    const list = { candidates: [asks("second"), own], sameCompany: true as const };
+    expect(await run({ secondReading: true, over: { checkerBackups: { ...list, onRecord: holding("CHECK BACKUP") } } }))
+      .toMatchObject({ checked: true, repaired: true, secondReading: "RAN", checkerLineage: { provider_ref: "checker" } });
+    expect(checksAsked()).toEqual(["CHECK BACKUP|writer", "CHECK_AGAIN|checker"]);
+    // The planned checker gives none for the repaired answer: the next on the list does, the writer's own model last.
+    await run({ checker: "down", secondReading: true, over: { checkerBackups: { ...list, onRecord: holding("CHECK BACKUP") } } });
+    expect(checksAsked()).toEqual(["CHECK BACKUP|writer", "CHECK_AGAIN|checker", "CHECK_AGAIN BACKUP|second"]);
+    // The repair is on record too: the first check is only read back, also from one that is on the list no more.
+    await run({ secondReading: true, over: { checkOnRecord: { checkerRef: "writer" },
+      checkerBackups: { ...list, candidates: [asks("second")], onRecord: holding("CHECK BACKUP") } } });
+    expect(checksAsked()).toEqual(["CHECK BACKUP|writer", "CHECK_AGAIN|checker"]);
+    // A check on record that cannot be read back is asked for as if there were none.
+    const lost = asks("writer", down1);
+    await run({ over: { checkerBackups: { candidates: [asks("second"), lost], sameCompany: true, onRecord: { ...holding("CHECK BACKUP"), checkers: [lost] } } } });
+    expect(checksAsked()).toEqual(["CHECK BACKUP|writer", "CHECK|checker"]);
+  });
+
   it("a second reading that was due and cannot be had: the repaired answer, on which what led to the repair still stands", async () => {
     const fail = () => { throw down(); };
     const kept = written(await run({ gaps: [gap], gapsAfterRepair: [{ ...gap, entry: "N2" }], check: "gap", attack: "finds", secondReading: true, replies: { CHECK_AGAIN: fail } }));
@@ -527,6 +551,15 @@ describe("when an AI cannot be had", () => {
     expect(asked.map(({ request }) => request.callSiteKey)).toEqual(["WRITE", "CHECK", "REPAIR"]);
     expect(logged.find(({ event }) => event === "END_GAME_REPAIR_FAILED")?.detail).toEqual({ runId: "run-1", reason: "Error" });
     expect(JSON.stringify(logged)).not.toContain("Butter");
+  });
+
+  // Both ask at the same call site, where the writer's own tries may be used up already.
+  it("the writer cannot be asked for the repair: whoever repairs in its place has tries of its own", async () => {
+    const other = { provider: gatewayOf(() => REPAIRED), providerRef: "other", maker: "other company" };
+    expect(await run({ check: "gap", repair: "down", over: { revisionStandIns: { candidates: [other], neverAsked: () => true, correctedBy: () => null } } }))
+      .toMatchObject({ repaired: true });
+    expect(asked.filter(({ request }) => request.callSiteKey === "REPAIR").map(({ request }) => [request.providerRef, request.attemptScope]))
+      .toEqual([["writer", undefined], ["other", "actor"]]);
   });
 
   it("no checker for the first answer: the second reading asks the planned checker again, never a backup that failed", async () => {

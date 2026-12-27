@@ -2,6 +2,7 @@ import {
   PROVIDER_CONTENT_LENGTH_EXCEEDED,
   ProviderCallFailedError,
   ProviderContentUnacceptedError,
+  type ProviderCallRequest,
   type ProviderGateway
 } from "@debateai/providers";
 import { TypedDomainError } from "@debateai/kernel";
@@ -190,12 +191,21 @@ export function pickBackupChecker(input: Readonly<{
  * `sameCompany`: a one-company debate. Handed over as backup WRITERS, any member but the writer and the checker may write
  * (`pickBackupStoryteller`'s rule). Handed over as backup CHECKERS, the candidates are who follows the planned checker on the debate's
  * own ordered list, asked in that order (`pickBackupChecker`'s rule) to its end, where the draft writer's own model stands.
+ * `onRecord`: the AIs that already checked here in another's place, and whether the check a request asks for is on record. Each is asked for
+ * that one check, wherever it stands on the list or off it; every other check starts at the head of the list.
  */
 export type StoryCheckerBackups = Readonly<{
   candidates: readonly StoryBackupCandidate[];
   makers?: readonly StoryBackupMaker[] | undefined;
   sameCompany?: true;
+  onRecord?: Readonly<{ checkers: readonly StoryBackupCandidate[]; holds: (request: ProviderCallRequest) => boolean }>;
 }>;
+
+/** The first of `backups.onRecord` whose check, the request `requestOf` builds, is on record; null when none is. */
+export function checkerOnRecordOf(backups: StoryCheckerBackups | undefined, requestOf: (maker: StoryRoleMaker) => ProviderCallRequest): StoryRoleMaker | null {
+  const record = backups?.onRecord;
+  return record?.checkers.find((checker) => record.holds(requestOf(checker))) ?? null;
+}
 
 /**
  * The write-and-check loop's backup-checker dependency for one wrapper. `checkWith` is the wrapper's own check, built for a given
