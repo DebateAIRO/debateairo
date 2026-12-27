@@ -838,6 +838,26 @@ describe("the tree's sweep reaches every dig that stopped, however many digs the
     expect(await pass(10)).toEqual([...waitingDigs.slice(400), ...finishedDigs]);
     expect(await pass(15)).toEqual(waitingDigs.slice(0, 200));
   }, 180_000);
+
+  it("a dig that stops during a long round is walked by the first pass after it stood still long enough, before the round goes on", async () => {
+    // Another stretch of time of its own, two days back.
+    const at = Date.now() - 48 * 60 * 60_000;
+    const finishedDigs = await seededDigs(650, new Date(at - 3 * 60 * 60_000), true);
+    const [stopped] = await seededDigs(1, new Date(at - 17 * 60_000), false);
+    const composition = composed(vendors().members);
+    const walked: string[] = [];
+    const tree = { ...composition.treeSweep.tree, ports: { ...composition.treeSweep.tree.ports,
+      ownRewriteOf: async (dig: string) => { walked.push(dig); throw new Error("test: the store is away"); } } };
+    const memory = [new Set<string>(), new Map<string, number>(), newTreeSweepRound()] as const;
+    const pass = async (minutes: number) => {
+      walked.length = 0;
+      await sweepTreeUpdates({ tree, list: composition.treeSweep.list, windowMs: 6 * 60 * 60_000, now: () => new Date(at + minutes * 60_000) }, ...memory);
+      return [...walked];
+    };
+    expect(await pass(0)).toEqual(finishedDigs.slice(0, 200));
+    expect(await pass(5)).toEqual([stopped, ...finishedDigs.slice(200, 399)]);
+    expect(await pass(10)).toEqual(finishedDigs.slice(399, 599));
+  }, 180_000);
 });
 
 describe("two runner programs beside each other (the old release and the new one during an update): one of them takes a dig, and its calls are bought once", () => {

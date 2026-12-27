@@ -1,6 +1,6 @@
 // tests/unit/tree-sweep-rounds.test.ts
 // The tree's sweep (apps/runner path-climb.ts) when more digs stand still than one pass walks: every one of them has its turn, a dig that
-// needs no walk takes no place, and newer ones never push an older one back. The list is one in memory that keeps the database reader's
+// needs no walk takes no place, newer ones never push an older one back, and one with something to do now never waits for a round. The list is one in memory that keeps the database reader's
 // promises (those that stood still between the two times, longest first, at most `limit`); no dig is really advanced. Made-up ids.
 import { describe, expect, it } from "vitest";
 import {
@@ -14,13 +14,20 @@ const MINUTE = 60_000;
 const digNo = (no: number): string => `00000000-0000-4000-8000-${String(no).padStart(12, "0")}`;
 const digs = (from: number, to: number): string[] => Array.from({ length: to - from }, (_, at) => digNo(from + at));
 
-/** Digs standing still since a time each, and a tree that notes each one it is asked to advance and leaves it as it was (its store away). */
-function world(more: Partial<TreeUpdateSettings> = {}) {
+/**
+ * Digs standing still since a time each, and a tree that notes each one it is asked to advance and leaves it as it was (its store away).
+ * `nothingOwed`: the digs that answer as one whose rewrite failed does: nothing is owed them, and they are never remembered as finished.
+ */
+function world(more: Partial<TreeUpdateSettings> = {}, nothingOwed: ReadonlySet<string> = new Set()) {
   const stoodStill = new Map<string, number>();
   const walked: string[] = [];
   let clock = START;
   const tree = { writerRoleRef: "w", checkerRoleRef: "c", roles: {}, ...more,
-    ports: { ownRewriteOf: async (dig: string) => { walked.push(dig); throw new Error("test: the store is away"); } } } as unknown as TreeUpdateSettings;
+    ports: { tree: { markDigSettled: async () => undefined }, ownRewriteOf: async (dig: string) => {
+      walked.push(dig);
+      if (nothingOwed.has(dig)) return { entry: { state: "FAILED" }, text: null };
+      throw new Error("test: the store is away");
+    } } } as unknown as TreeUpdateSettings;
   const settings: TreeSweepSettings = { tree, now: () => new Date(clock),
     list: async (since, before, limit) => [...stoodStill].filter(([, at]) => at >= since.getTime() && at < before.getTime())
       .sort((one, other) => one[1] - other[1] || one[0].localeCompare(other[0])).slice(0, limit).map(([dig]) => dig) };
@@ -30,6 +37,7 @@ function world(more: Partial<TreeUpdateSettings> = {}) {
   return { stoodStill, settings, finished, waiting, round, walked,
     stop: (ids: readonly string[], at: number) => { ids.forEach((dig, no) => stoodStill.set(dig, at + no)); },
     clock: () => clock,
+    tick: (minutes: number) => { clock += minutes * MINUTE; },
     pass: async (minutesOn = 5) => {
       walked.length = 0;
       const outcome = await sweepTreeUpdates(settings, finished, waiting, round);
@@ -57,8 +65,8 @@ describe("the tree's sweep with more digs than one pass walks", () => {
       const { walked } = await sweep.pass();
       walked.forEach((dig) => reached.add(dig));
       if (walked.includes(digNo(0))) turnsOfOldest.push(pass);
-      // The first round is the digs that stood still when it began, whatever stopped since.
-      if (pass === 1) expect([...reached].sort()).toEqual(digs(0, LIMIT + 50));
+      // The first round is the digs that stood still when it began: two passes reach them all, whatever stopped since.
+      if (pass === 1) expect(digs(0, LIMIT + 50).filter((dig) => !reached.has(dig))).toEqual([]);
       const from = 10_000 * (pass + 1);
       sweep.stop(digs(from, from + LIMIT + 50), sweep.clock() - 21 * MINUTE);
     }
@@ -120,6 +128,63 @@ describe("the tree's sweep with more digs than one pass walks", () => {
     expect(await sweep.pass()).toMatchObject({ skipped: 3, walked: [digNo(0), digNo(2)] });
     release();
     expect((await sweep.pass()).walked).toEqual(digs(0, 3));
+  });
+
+  it("a dig that stops behind two thousand digs nothing is owed is walked by the first pass after it stood still long enough, and the round still reaches them all", async () => {
+    const many = digs(0, 10 * LIMIT);
+    const sweep = world({}, new Set(many));
+    sweep.stop(many, START - 10 * 60 * MINUTE);
+    const late = digNo(50_000);
+    sweep.stop([late], START + 7 * MINUTE);
+    const reached = new Set<string>();
+    const walkedLateAt: number[] = [];
+    for (let minutes = 0; minutes <= 55; minutes += 5) {
+      const { walked } = await sweep.pass();
+      walked.forEach((dig) => reached.add(dig));
+      if (walked.includes(late)) walkedLateAt.push(minutes);
+      expect(walked.length).toBeLessThanOrEqual(LIMIT);
+    }
+    // It stopped at minute 7 and has to stand still for 20.
+    expect(walkedLateAt[0]).toBe(30);
+    expect(many.filter((dig) => !reached.has(dig))).toEqual([]);
+  });
+
+  it("a dig left in the middle during a long round is tried again once it has stood still again, not a round later", async () => {
+    const many = digs(0, 10 * LIMIT);
+    const sweep = world({}, new Set(many));
+    sweep.stop(many, START - 10 * 60 * MINUTE);
+    const left = digNo(50_000);
+    sweep.stop([left], START - 30 * MINUTE);
+    const walkedAt: number[] = [];
+    for (let minutes = 0; minutes <= 45; minutes += 5) if ((await sweep.pass()).walked.includes(left)) walkedAt.push(minutes);
+    // The first pass of a process takes what stopped lately first.
+    expect(walkedAt).toEqual([0, 20, 40]);
+  });
+
+  it("more digs that go first than half a pass: they take their half, the round has the other, so the oldest is reached all the same", async () => {
+    const sweep = world({}, new Set(digs(0, 3 * LIMIT)));
+    sweep.stop(digs(0, 3 * LIMIT), START - 10 * 60 * MINUTE);
+    await sweep.pass();
+    sweep.stop(digs(20_000, 20_000 + LIMIT), START - 18 * MINUTE);
+    const { walked } = await sweep.pass();
+    expect(walked).toEqual([...digs(20_000, 20_000 + LIMIT / 2), ...digs(LIMIT, LIMIT + LIMIT / 2)]);
+    expect((await sweep.pass()).walked).toEqual([...digs(20_000 + LIMIT / 2, 20_000 + LIMIT), ...digs(LIMIT + LIMIT / 2, 2 * LIMIT)]);
+  });
+
+  it("a failed set of suggestions is asked again when it is due, though the round is long", async () => {
+    const many = digs(0, 10 * LIMIT);
+    const sweep = world({}, new Set(many));
+    sweep.stop(many, START - 10 * 60 * MINUTE);
+    const failed = many.at(-1)!;
+    sweep.waiting.set(failed, START + 12 * MINUTE);
+    const asked: number[] = [];
+    const settings = { ...sweep.settings, owed: async (dig: string) => { if (dig === failed) asked.push((sweep.clock() - START) / MINUTE); return null; } };
+    for (let pass = 0; pass < 4; pass += 1) {
+      await sweepTreeUpdates(settings, sweep.finished, sweep.waiting, sweep.round);
+      sweep.tick(5);
+    }
+    expect(asked).toEqual([15]);
+    expect([sweep.waiting.size, [...sweep.finished]]).toEqual([0, [failed]]);
   });
 
   it("the runner's own timer keeps the round between its passes", async () => {
