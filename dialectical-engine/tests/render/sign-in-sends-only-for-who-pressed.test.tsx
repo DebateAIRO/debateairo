@@ -78,7 +78,7 @@ let whoIsLost = false;
 let takesMs = (): number => 0;
 const pause = () => { const ms = takesMs(); return ms === 0 ? Promise.resolve() : new Promise<void>((resolve) => { setTimeout(resolve, ms); }); };
 const READS: Readonly<Record<string, () => unknown>> = {
-  [`GET /v1/runs/${RUN}/visibility`]: () => ({ state: "PRIVATE", public_ref: null, may_publish: true, publish_wait: { state: "WAITING" } }),
+  [`GET /v1/runs/${RUN}/visibility`]: () => ({ state: "PRIVATE", public_ref: null, may_publish: true, ...(version.state === "NONE" ? { publish_wait: { state: "WAITING" } } : {}) }),
   [`GET /v1/runs/${RUN}/publish-request`]: () => ({ state: "NONE" }),
   [`GET /v1/runs/${RUN}/cleaned-version`]: () => version,
   [`GET /v1/runs/${RUN}/dig-check`]: () => digCheckReadOf("REFUSED")
