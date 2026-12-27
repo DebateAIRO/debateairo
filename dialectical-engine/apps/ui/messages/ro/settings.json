@@ -198,7 +198,6 @@
   "settings.security.lockoutReminderPasskey": "Încă nu aveți coduri de recuperare. Dacă vă pierdeți cheia de acces, un cod de recuperare salvat este singura cale de a reveni în contul dumneavoastră.",
   "settings.security.lockoutReminderBoth": "Nu aveți coduri de recuperare. Dacă pierdeți telefonul pe care aveți cheia de acces și aplicația de autentificare, un cod de recuperare vă permite să reveniți imediat în cont.",
   "settings.security.lockoutReminderPasskeyEmail": "Încă nu aveți coduri de recuperare. Dacă vă pierdeți cheia de acces, parola și un cod pe care vi-l trimitem prin e-mail vă permit în continuare să intrați; codurile de recuperare salvate sunt o cale de întoarcere chiar și fără e-mail.",
-  "settings.security.refreshFailed": "Detaliile de securitate nu au putut fi reîmprospătate. Reîncărcați pagina.",
   "settings.security.pendingRecovery.title": "Cineva a început înlocuirea aplicației dumneavoastră de autentificare",
   "settings.security.pendingRecovery.body": "Cineva a folosit parola dumneavoastră și un link primit prin e-mail pentru a începe înlocuirea aplicației de autentificare a acestui cont. Puteți încheia înlocuirea începând cu {time}.",
   "settings.security.pendingRecovery.bodyReady": "Cineva a folosit parola dumneavoastră și un link primit prin e-mail pentru a începe înlocuirea aplicației de autentificare a acestui cont. Puteți încheia înlocuirea acum: folosiți linkul din e-mail.",

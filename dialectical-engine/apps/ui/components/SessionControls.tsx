@@ -8,6 +8,7 @@ import { formatDate, t, type MessageCatalog } from "../lib/i18n/translate.js";
 import settingsEnglish from "../messages/en/settings.json";
 import { endSession, finishSessionCleanup } from "../lib/endSession";
 import { focusIsLost } from "../lib/focusGuard";
+import { readingInTime, useQuietReread } from "../lib/useQuietReread";
 import { Note } from "@/components/ui/kit";
 import { Sec } from "@/components/settings/SettingsFrame";
 
@@ -62,8 +63,9 @@ function currentDeviceLabel(): string | null {
   return parts.length === 0 ? null : parts.join(", ");
 }
 
-function describeFailure(failure: unknown, catalog: MessageCatalog): string {
-  return failure instanceof Error ? failure.message : t(catalog, "settings.sessions.operationFailed");
+/** The section's own sentence: an error's text is written for programs, in English only. */
+function operationFailed(catalog: MessageCatalog): string {
+  return t(catalog, "settings.sessions.operationFailed");
 }
 
 export function SessionControls({
@@ -110,16 +112,20 @@ export function SessionControls({
     onSessionEnded?.();
   };
 
+  // Only the newest reading may set the list: one that left before a device was signed out would bring it back.
+  const newestRead = useRef(0);
   async function refresh(): Promise<void> {
+    const read = ++newestRead.current;
     const result = await client.listSessions();
-    setSessions(result.sessions);
+    if (read === newestRead.current) setSessions(result.sessions);
   }
+  const { again: readQuietly, stop: stopReading } = useQuietReread(refresh);
 
   useEffect(() => {
     let active = true;
     void client.listSessions().then(
       (result) => { if (active) { setSessions(result.sessions); setError(null); } },
-      (failure) => { if (active) setError(describeFailure(failure, catalog)); }
+      () => { if (active) setError(operationFailed(catalog)); }
     ).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [catalog, client]);
@@ -130,9 +136,16 @@ export function SessionControls({
     try {
       await client.revokeSession(session.session_id);
       if (session.current) finishSession();
-      else { revokedAt.current = sessions.indexOf(session); await refresh(); }
-    } catch (failure) {
-      setError(describeFailure(failure, catalog));
+      else {
+        // It is signed out: it leaves the list now, and a reading of the list that fails is repeated quietly, not told as a
+        // failure of the sign-out.
+        revokedAt.current = sessions.indexOf(session);
+        setSessions((shown) => shown.filter((one) => one.session_id !== session.session_id));
+        stopReading();
+        try { await readingInTime(refresh()); } catch { readQuietly(); }
+      }
+    } catch {
+      setError(operationFailed(catalog));
     } finally {
       setBusy(null);
     }
@@ -145,8 +158,8 @@ export function SessionControls({
       await endSession(client, { all: true, redirectTo: onSessionEnded ? null : "/settings" });
       setSessions([]);
       onSessionEnded?.();
-    } catch (failure) {
-      setError(describeFailure(failure, catalog));
+    } catch {
+      setError(operationFailed(catalog));
     } finally {
       setBusy(null);
     }
@@ -160,8 +173,8 @@ export function SessionControls({
       await client.forgetRememberedDevices();
       setRemembered(0);
       setForgotten(true);
-    } catch (failure) {
-      setError(describeFailure(failure, catalog));
+    } catch {
+      setError(operationFailed(catalog));
     } finally {
       setBusy(null);
     }
@@ -174,8 +187,8 @@ export function SessionControls({
       await endSession(client, { redirectTo: onSessionEnded ? null : "/settings" });
       setSessions([]);
       onSessionEnded?.();
-    } catch (failure) {
-      setError(describeFailure(failure, catalog));
+    } catch {
+      setError(operationFailed(catalog));
     } finally {
       setBusy(null);
     }

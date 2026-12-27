@@ -226,6 +226,51 @@ describe("0097 restricted profile and recovery capabilities", () => {
       state: "absent", email: null, pending: null
     });
   });
+  it("answers with the waiting address when the reading after the mail fails, and the link that went out works", async () => {
+    const a = await profileAccount(db.pool, null, "old@example.test"), repository = new PostgresRecoveryEmailRepository(auth, profileAudit), mail = new MemoryRecoveryEmailMailSender();
+    const service = new RecoveryEmailService({
+      repository: {
+        // Once the mail has gone, the account can no longer be read.
+        read: (session) => mail.messages.length === 0 ? repository.read(session) : Promise.reject(new Error("TEST_READ_FAILED")),
+        request: (...given) => repository.request(...given), confirm: (...given) => repository.confirm(...given), remove: (...given) => repository.remove(...given)
+      }, users: profileUsers, blindIndexKey: profileBlindKey, mail
+    });
+    const answer = await service.requestRecoveryEmail(a, {
+      email: "next@example.test", grantToken: await profileGrant(db.pool, a, "CHANGE_RECOVERY_EMAIL")
+    }, profileSource);
+    // The very answer a reading gives: the address in use, and the one that waits.
+    expect(answer).toEqual(await recovery().service.recoveryEmail(a));
+    expect(answer).toMatchObject({ state: "pending", email: "old@example.test", pending: { email: "next@example.test" } });
+    expect(mail.messages).toHaveLength(1);
+    await service.confirmRecoveryEmail({ token: mail.messages[0]!.token }, profileSource);
+    expect(await recovery().service.recoveryEmail(a)).toEqual({ state: "verified", email: "next@example.test", pending: null });
+  });
+  it("a confirmation mail that did not go leaves the address waiting only: the verified one stays the way back, and asking again sends a new link", async () => {
+    const a = await profileAccount(db.pool, null, "old@example.test"), sent: string[] = [];
+    let mailWorks = false;
+    const service = new RecoveryEmailService({
+      repository: new PostgresRecoveryEmailRepository(auth, profileAudit), users: profileUsers, blindIndexKey: profileBlindKey,
+      mail: { sendRecoveryEmail: async ({ token }) => { if (!mailWorks) throw new Error("TEST_MAIL_FAILED"); sent.push(token); } }
+    });
+    const ask = async () => service.requestRecoveryEmail(a, {
+      email: "stranger@example.test", grantToken: await profileGrant(db.pool, a, "CHANGE_RECOVERY_EMAIL")
+    }, profileSource);
+    await expect(ask()).rejects.toThrow("TEST_MAIL_FAILED");
+    expect(await service.recoveryEmail(a)).toMatchObject({ state: "pending", email: "old@example.test", pending: { email: "stranger@example.test" } });
+    const channels = async () => (await db.pool.query("SELECT state,address_ciphertext FROM identity.channel_binding WHERE user_id=$1 AND channel_type='recovery_email'", [a.userId])).rows;
+    const address = async () => {
+      const rows = await channels();
+      expect(rows).toHaveLength(1);
+      expect(rows[0].state).toBe("verified");
+      return decrypt(profileKeys.get(a.userId)!, rows[0].address_ciphertext, profileAad(a.userId, "user.recovery_email_ciphertext")).toString();
+    };
+    expect(await address()).toBe("old@example.test");
+    mailWorks = true;
+    await ask();
+    expect(await address()).toBe("old@example.test");
+    await service.confirmRecoveryEmail({ token: sent[0]! }, profileSource);
+    expect(await address()).toBe("stranger@example.test");
+  });
   it("removes optional recovery with its own grant and excludes unverified legacy channels from recovery", async () => {
     const a = await profileAccount(db.pool, null, "old@example.test"), { service } = recovery();
     await db.pool.query("UPDATE identity.channel_binding SET state='pending_verification',verified_at=NULL WHERE user_id=$1 AND channel_type='recovery_email'", [a.userId]);

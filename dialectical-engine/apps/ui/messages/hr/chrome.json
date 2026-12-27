@@ -110,6 +110,8 @@
   "chrome.askShort": "Postavite pitanje",
   "chrome.yourAccount": "Vaš račun",
   "v4.common.loading": "Učitavanje…",
+  "v4.debate.reconnecting": "Na trenutak smo izgubili vezu. Pokušavamo ponovno…",
+  "v4.signInAgain.text": "Odjavljeni ste. Sve na ovoj stranici ostaje kako jest.",
   "v4.header.used.PERSON_DAY": "Danas: iskorišteno {percent}% vaše kvote",
   "v4.header.used.PERSON_WEEK": "Ovaj tjedan: iskorišteno {percent}% vaše kvote",
   "v4.header.used.PERSON_MONTH": "Ovaj mjesec: iskorišteno {percent}% vaše kvote",

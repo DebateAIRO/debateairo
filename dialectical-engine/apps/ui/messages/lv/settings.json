@@ -198,7 +198,6 @@
   "settings.security.lockoutReminderPasskey": "Jums vēl nav atkopšanas kodu. Ja pazaudēsiet piekļuves atslēgu, saglabāts atkopšanas kods ir vienīgais veids, kā atgūt piekļuvi kontam.",
   "settings.security.lockoutReminderBoth": "Jums nav atkopšanas kodu. Ja pazaudēsiet tālruni, kurā ir jūsu piekļuves atslēga un autentifikācijas lietotne, ar atkopšanas kodu uzreiz atgūsiet piekļuvi.",
   "settings.security.lockoutReminderPasskeyEmail": "Jums vēl nav atkopšanas kodu. Ja pazaudēsiet piekļuves atslēgu, joprojām varēsiet pierakstīties ar paroli un kodu, ko nosūtīsim uz e-pastu; saglabāti atkopšanas kodi ir ceļš atpakaļ pat bez jūsu e-pasta.",
-  "settings.security.refreshFailed": "Drošības datus nevarēja atsvaidzināt. Pārlādējiet lapu.",
   "settings.security.pendingRecovery.title": "Kāds ir sācis aizstāt jūsu autentifikācijas lietotni",
   "settings.security.pendingRecovery.body": "Kāds izmantoja jūsu paroli un e-pasta saiti, lai sāktu šī konta autentifikācijas lietotnes aizstāšanu. Pabeigt var no {time}.",
   "settings.security.pendingRecovery.bodyReady": "Kāds izmantoja jūsu paroli un e-pasta saiti, lai sāktu šī konta autentifikācijas lietotnes aizstāšanu. Pabeigt var jau tagad — izmantojiet saiti savā e-pastā.",
