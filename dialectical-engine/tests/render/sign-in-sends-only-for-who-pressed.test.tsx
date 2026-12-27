@@ -4,10 +4,13 @@ import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AskParent } from "@debateai/contract";
 import auth from "../../apps/ui/messages/en/auth.json" with { type: "json" };
+import home from "../../apps/ui/messages/en/home.json" with { type: "json" };
 import publicCatalog from "../../apps/ui/messages/en/public.json" with { type: "json" };
 import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { AuthCatalogProvider } from "../../apps/ui/components/AuthCatalogProvider.js";
 import { SignInAgainDialog } from "../../apps/ui/components/SignInAgainDialog.js";
+import { SignedInSecurityConfirmation } from "../../apps/ui/components/auth/SignedInSecurityConfirmation.js";
+import { useSensitiveDataConsent } from "../../apps/ui/components/SensitiveDataConsent.js";
 import { SignInAgainHost } from "../../apps/ui/components/SignInAgainHost.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
 import { V4DeletePrivate } from "../../apps/ui/components/v4/V4DeletePrivate.js";
@@ -66,6 +69,9 @@ const signedIn = (account: Person | null): void => {
 };
 /** What the server did, and as whom. */
 const took: Took[] = [];
+/** The version of the debate that can go public, and whether the account confirms with an emailed code. */
+let version: Record<string, unknown> = { state: "NONE" };
+let emailCode = false;
 /** The answer to "who is signed in" is lost. */
 let whoIsLost = false;
 /** How long the server takes over a request, before it looks at it and before the answer arrives. */
@@ -74,7 +80,7 @@ const pause = () => { const ms = takesMs(); return ms === 0 ? Promise.resolve() 
 const READS: Readonly<Record<string, () => unknown>> = {
   [`GET /v1/runs/${RUN}/visibility`]: () => ({ state: "PRIVATE", public_ref: null, may_publish: true, publish_wait: { state: "WAITING" } }),
   [`GET /v1/runs/${RUN}/publish-request`]: () => ({ state: "NONE" }),
-  [`GET /v1/runs/${RUN}/cleaned-version`]: () => ({ state: "NONE" }),
+  [`GET /v1/runs/${RUN}/cleaned-version`]: () => version,
   [`GET /v1/runs/${RUN}/dig-check`]: () => digCheckReadOf("REFUSED")
 };
 net.answer = async (route, code) => {
@@ -91,6 +97,7 @@ const serve = async (route: string, code: string | null, held: string | null, on
   if (route === "POST /v1/auth/logout") { signedIn(null); return new Response(null, { status: 204 }); }
   if (one === null) return Response.json({ error: "SESSION_REQUIRED" }, { status: 401 });
   if (route === "GET /v1/session") return Response.json({ asker_id: ID[one.account], session_id: REF, caller_scope: "ASKER", ownership_provenance: "server_session", provisional_identity_model: false });
+  if (route === "GET /v1/account/auth-methods" && emailCode) return Response.json({ methods: [], recovery_codes_remaining: 7, available_step_up_methods: ["password_totp", "email_code"], step_up_providers: [], email_codes: "on" });
   if (route === "GET /v1/account/auth-methods") return Response.json({ methods: [], recovery_codes_remaining: 7, available_step_up_methods: ["provider"], step_up_providers: ["google"], email_codes: "not_offered" });
   if (route.startsWith("GET ")) return READS[route] === undefined ? Response.json({ error: "NOT_FOUND" }, { status: 404 }) : Response.json(READS[route]!());
   if (code !== held) return Response.json({ error: "CSRF_VALIDATION_FAILED" }, { status: 403 });
@@ -127,6 +134,8 @@ beforeEach(() => {
   took.length = 0;
   went.length = 0;
   sessions.clear();
+  version = { state: "NONE" };
+  emailCode = false;
   whoIsLost = false;
   takesMs = () => 0;
   window.sessionStorage.clear();
@@ -411,6 +420,67 @@ describe("the parts of the page that ask for the sign-in themselves", () => {
     signedIn("bogdan");
     await contractClient.readSession();
     await press("[data-dig-check-send]");
+    expect(took).toEqual([]);
+    expect(step()).toBe("PRESS_AGAIN");
+  });
+
+  /** Bogdan presses, then Ana signs in: nothing is sent and she is told to press again. */
+  const othersPressWaitsForHers = async (pressIt: () => Promise<void>) => {
+    signedIn("bogdan");
+    await pressIt();
+    expect(step()).toBe("OTHER_ACCOUNT");
+    await signsIn("ana");
+    expect(took).toEqual([]);
+    expect(step()).toBe("PRESS_AGAIN");
+    await press("[data-sign-in-again-close]");
+    expect(took).toEqual([]);
+  };
+  const pressNamed = async (name: string) => {
+    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent!.trim() === name)!.click(); });
+    await settle();
+  };
+
+  it("the answer to a version that can go public", async () => {
+    version = { state: "OFFERED", proposal_id: REF, dropped_sources: [], changes: [{ reason: "PRIVATE_PERSON", before: "Ilinca bakes at home.", after: "The tenant bakes at home." }] };
+    await open(<V4MakePublic runId={RUN} catalog={catalog} publicCatalog={publicCatalog as Record<string, string>} onPublished={() => undefined} />);
+    await press("[data-cleaned-open]");
+    await othersPressWaitsForHers(() => pressNamed(catalog["v4.cleaned.publish"]!));
+  });
+
+  it("the consent to sensitive data", async () => {
+    function Page() {
+      const consent = useSensitiveDataConsent({ catalog: home as unknown as Record<string, string>, locale: "en" });
+      return <main><button data-go="" onClick={() => { void consent.ensureConsent({ known: "required" }); }}>Go</button>{consent.dialog}</main>;
+    }
+    await open(<Page />);
+    await press("[data-go]");
+    await othersPressWaitsForHers(() => press("[data-part=agree]"));
+    // Ana's own: only her sign-in had ended.
+    signedIn(null);
+    await press("[data-part=agree]");
+    await signsIn("ana");
+    expect(took.map(({ as }) => as)).toEqual(["ana"]);
+  });
+
+  const showCheck = async (client?: object) => {
+    emailCode = true;
+    await open(<SignedInSecurityConfirmation purpose="CONFIRM" v4Catalog={catalog} catalog={auth as unknown as Record<string, string>} authorization={{ action: "PUBLISH", target_run_id: RUN }}
+      onConfirmed={() => undefined} onCancel={() => undefined} {...(client === undefined ? {} : { client: client as never })} />);
+  };
+
+  it("a confirmation code by email", async () => {
+    await showCheck();
+    await othersPressWaitsForHers(() => pressNamed(auth["auth.emailCode.choice"]));
+  });
+
+  it("a confirmation code by email, and Ana is back before the window has looked: it is still not her press", async () => {
+    await showCheck({ authMethods: () => contractClient.authMethods(),
+      sendEmailConfirmCode: (...given: Parameters<typeof contractClient.sendEmailConfirmCode>) =>
+        contractClient.sendEmailConfirmCode(...given).catch((failure: unknown) => { if (heldSessionCookie() === bogdans) signedIn("ana"); throw failure; }) });
+    signedIn("bogdan");
+    const bogdans = heldSessionCookie();
+    await contractClient.readSession();
+    await pressNamed(auth["auth.emailCode.choice"]);
     expect(took).toEqual([]);
     expect(step()).toBe("PRESS_AGAIN");
   });

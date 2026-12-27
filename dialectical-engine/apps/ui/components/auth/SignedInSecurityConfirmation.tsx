@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { Note } from "@/components/ui/kit";
 import { contractClient } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { askSignInAgain, type SignInPurpose } from "@/lib/signInAgain";
+import { askSignInAgain, pressNow, type SignInPurpose } from "@/lib/signInAgain";
 import { signInHasEnded } from "@/lib/signInEnded";
 import { SecurityConfirmation, type SecurityConfirmationClient, type SecurityConfirmationProps } from "./SecurityConfirmation";
 
@@ -36,11 +36,12 @@ export function SignedInSecurityConfirmation({ purpose, ranOut = false, v4Catalo
       if (request === undefined) continue;
       wrapped[name] = async (...input) => {
         const pressedAtMs = Date.now();
+        const press = pressNow();
         try {
           return await request(...input);
         } catch (failure) {
           if (!signInHasEnded(failure)) throw failure;
-          const how = await askSignInAgain({ pressedAtMs, purpose: now.current.purpose });
+          const how = await askSignInAgain({ pressedAtMs, press, purpose: now.current.purpose });
           if (how !== "GO_ON") {
             // Where the dialog cannot be shown, the check says the ended sign-in itself.
             if (how !== "CANNOT_ASK") now.current.onCancel();
