@@ -3,7 +3,11 @@
 import { createContractClient } from "@debateai/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRecoveryFetch, createSameOriginFetch } from "../../apps/ui/lib/contractClient.js";
-import { accountOfPage, noteSessionAnswer, pageLoaded, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sendAsThisPage, sessionNamed, throughPageDoor } from "../../apps/ui/lib/pageAccount.js";
+import * as door from "../../apps/ui/lib/pageAccount.js";
+import { hostSignInAgain, throughSignIn } from "../../apps/ui/lib/signInAgain.js";
+import { doorLives, type Pressed } from "../support/door-lives.js";
+
+const { accountOfPage, noteSessionAnswer, pageLoaded, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sendAsThisPage, sessionNamed, throughPageDoor } = door;
 
 /*
  * Whose an open page is, and the one door every request of it goes through (apps/ui/lib/pageAccount.ts). The browser below holds one session
@@ -178,6 +182,128 @@ describe("a page opened by somebody signed in", () => {
     for (const path of ["/v1/sessions", "/v1/auth/logout-all", "/v1/auth/step-up", "/v1/auth/passkeys/register/options", "/v1/auth/account-email", "/v1/auth/loginx"]) {
       expect(await ask(path), path).toBe(401);
     }
+  });
+});
+
+describe("the session changes again while the server is asked whose the press is", () => {
+  const TOKEN = (letter: string): string => letter.repeat(43);
+  let answer: () => void;
+  /** The next question is held until `answer`; what it says was true when it was asked, or is `said`. */
+  const heldQuestion = (said?: () => Response): void => {
+    const go = new Promise<void>((done) => { answer = done; });
+    who.mockImplementationOnce(async () => {
+      const asker = accounts[cookie!];
+      await go;
+      return said?.() ?? Response.json({ asker_id: asker });
+    });
+  };
+  const rest = (): Promise<void> => new Promise((done) => { setTimeout(done, 5); });
+  beforeEach(() => {
+    vi.spyOn(document, "cookie", "get").mockImplementation(() => cookie === null ? "" : `__Host-debateai-csrf=${cookie}`);
+    sessionNamed(signIn(ANA, TOKEN("a")), ANA);
+    open();
+    sessionNamed(cookie, ANA);
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("the next person pressed on the page she left open, and she signs in again before the answer: it is not sent as hers", async () => {
+    signIn(MARIA, TOKEN("m"));
+    heldQuestion();
+    const pressed = ask();
+    await rest();
+    signIn(ANA, TOKEN("b"));
+    answer();
+    expect(await pressed).toBe(403);
+    expect(sent).toEqual([]);
+    // What she presses herself goes out.
+    expect(await ask()).toBe(204);
+    expect(sent).toEqual([`/v1/runs as ${ANA}`]);
+  });
+
+  it("nor when the server could name nobody for the session it was pressed with", async () => {
+    signIn(MARIA, TOKEN("m"));
+    heldQuestion(() => Response.json({ error: "SESSION_REQUIRED" }, { status: 401 }));
+    const pressed = ask();
+    await rest();
+    signIn(ANA, TOKEN("b"));
+    answer();
+    expect(await pressed).toBe(403);
+    expect(sent).toEqual([]);
+  });
+
+  it("what she pressed is not sent as the next person's", async () => {
+    signIn(ANA, TOKEN("b"));
+    heldQuestion();
+    const pressed = ask();
+    await rest();
+    signIn(MARIA, TOKEN("m"));
+    answer();
+    expect(await pressed).toBe(401);
+    expect(sent).toEqual([]);
+  });
+
+  it("nobody is signed in by the time of the answer: it goes as nobody's, for the server to refuse", async () => {
+    signIn(MARIA, TOKEN("m"));
+    heldQuestion();
+    const pressed = ask();
+    await rest();
+    cookie = null;
+    answer();
+    expect(await pressed).toBe(204);
+    expect(sent).toEqual(["/v1/runs as nobody"]);
+  });
+
+  it("the page's way of asking for the sign-in does not send it once more by itself", async () => {
+    const stop = hostSignInAgain({
+      client: { readSession: async () => ({ asker_id: accounts[cookie!] }) as never }, onSignInChange: () => () => undefined, later: () => () => undefined, loadAnew: () => undefined
+    });
+    const client = createContractClient("http://contract.invalid", createSameOriginFetch("/api", (async (address: string) => {
+      if (address.endsWith("/v1/session")) return who();
+      sent.push(`${address} as ${accounts[cookie!]}`);
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch));
+    signIn(MARIA, TOKEN("m"));
+    heldQuestion();
+    const pressed = throughSignIn(() => client.cancelRun("11111111-1111-4111-8111-111111111111")).then(() => "SENT", (failure: { status?: number }) => failure.status);
+    await rest();
+    signIn(ANA, TOKEN("b"));
+    answer();
+    const end = await pressed;
+    stop();
+    expect(sent).toEqual([]);
+    expect(end).toBe(403);
+  });
+
+  it("a request the client sends once more with the browser's newer security code: not sent as hers either", async () => {
+    // As the API does: a security code that is not the session's own is refused, and nothing is done.
+    const done: string[] = [];
+    const client = createContractClient("http://contract.invalid", createSameOriginFetch("/api", (async (address: string, init?: RequestInit) => {
+      if (address.endsWith("/v1/session")) return who();
+      if (new Headers(init?.headers).get("x-csrf-token") !== cookie) return Response.json({ error: "CSRF_VALIDATION_FAILED" }, { status: 403 });
+      done.push(`${address} as ${accounts[cookie!]}`);
+      return Response.json({ state: "CHECKING", round: 2 }, { status: 202 });
+    }) as unknown as typeof fetch), { mode: "cookie" });
+    signIn(MARIA, TOKEN("m"));
+    heldQuestion();
+    const pressed = client.sendDigCheckVersion("11111111-1111-4111-8111-111111111111", { round: 2, texts: [] }).then(() => "SENT", (failure: { status?: number }) => failure.status);
+    await rest();
+    signIn(ANA, TOKEN("b"));
+    answer();
+    expect(await pressed).toBe(403);
+    expect(done).toEqual([]);
+  });
+
+  it.each([
+    ["at once", 0, 0], ["slowly or not at all", 40_000, 0.28]
+  ] as const)("in random lives of a browser, answers coming %s: nothing one person pressed leaves under the other's session", async (_name, slowestMs, failing) => {
+    const presses = await doorLives(door, { seed: 31_337, lives: 400, slowestMs, failing });
+    const wrong = presses.filter(({ by, sentAs }) => sentAs !== "NOT_SENT" && sentAs !== null && sentAs !== by);
+    expect(wrong).toEqual([]);
+    expect(presses.filter(({ sentAs }) => sentAs === "Ana").length).toBeGreaterThan(1_000);
+    expect(presses.filter(({ by, sentAs }) => by === "Bogdan" && sentAs === "NOT_SENT").length).toBeGreaterThan(1_000);
+    // Refused for good only where the server never named her for the session she pressed with.
+    const refusedForGood = (one: Pressed): boolean => one.status === 403 && one.by === "Ana";
+    expect(presses.filter((one) => refusedForGood(one) && one.ownSaid)).toEqual([]);
   });
 });
 
