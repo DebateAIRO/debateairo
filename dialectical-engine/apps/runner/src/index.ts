@@ -6937,7 +6937,8 @@ export class WalkingSkeletonRunner {
       : replayedMaker(Object.freeze({ ...maker, provider: passingOn(places, maker.providerRef, () => cannotAsk(maker.providerRef), provider) })).provider;
     const sitOutMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {
       const satOut = sitOut === null ? maker.provider : sitOut.gateway(maker.providerRef, maker.provider);
-      const laned = throughCallLane(maker.providerRef, overItsRecord(maker, satOut));
+      const sittingOut = overItsRecord(maker, satOut);
+      const laned = throughCallLane(maker.providerRef, sittingOut);
       const inTurn = ownChecks !== null && ownPanelRefs.has(maker.providerRef) ? ownChecks.inTurn(maker.providerRef, laned) : laned;
       const provider = sitOut === null ? inTurn : observedFailures(inTurn);
       if (provider === maker.provider) return maker;

@@ -644,7 +644,7 @@ describe("the runner's wiring (source pins)", () => {
     expect(code).toContain("const throughCallLane = (providerRef: string, provider: ProviderGateway): ProviderGateway =>");
     // R9: the sit-out book's gateway first, then the lane around it. Where places stay with the AI that filled them, the record lies between
     // the two, so an AI that sits out still hands back what it answered.
-    expect(code).toContain("const satOut = sitOut === null ? maker.provider : sitOut.gateway(maker.providerRef, maker.provider);\n      const sittingOut = underRecord ? overItsRecord(maker, satOut) : satOut;\n      const laned = throughCallLane(maker.providerRef, sittingOut);");
+    expect(code).toContain("const satOut = sitOut === null ? maker.provider : sitOut.gateway(maker.providerRef, maker.provider);\n      const sittingOut = overItsRecord(maker, satOut);\n      const laned = throughCallLane(maker.providerRef, sittingOut);");
     // The assigned book reads the configured makers (never the sit-out copies, which are already laned).
     const assigned = code.slice(code.indexOf("const assignedConfigured: ReadonlyMap<string, ConfiguredSeatMaker>"), code.indexOf("assignedSeats = buildAssignedRunSeatBook({"));
     expect(assigned).toContain("new Map([...configuredByProviderRef].map(([ref, maker]) => {\n          const provider = throughCallLane(ref, maker.provider);");
@@ -657,8 +657,11 @@ describe("the runner's wiring (source pins)", () => {
     // panel is wrapped from its UNWRAPPED maker once, and kept (`checkersHeld`): the record of earlier copies is read first; only a call
     // it does not hold is asked of the shared guard, last, once the call has its place, and leaves only while the debate still runs; its refusals read as that AI's failure.
     expect(code.match(/\bsitOutMaker\(/gu) ?? []).toHaveLength(7);
-    expect(code).toContain("const recordFirst = replayedMaker(Object.freeze({ ...configured!,\n          provider: others?.guarded(run.runId, providerRef, leavesWhileTheDebateRuns(configured!.provider, () => keepAlive.assertMayCall())) ?? neverAsked(providerRef) }));");
-    expect(code).toContain("const laned = sitOutMaker(Object.freeze({ ...recordFirst, provider: outsideCallAsFailed(recordFirst.provider) }), false);");
+    expect(code).toContain("const outside = Object.freeze({ ...configured!,\n          provider: others?.guarded(run.runId, providerRef, leavesWhileTheDebateRuns(configured!.provider, () => keepAlive.assertMayCall())) ?? neverAsked(providerRef) });");
+    // One record, never two: here, or by `sitOutMaker` where places stay, so that one that stops answering still hands back what it gave.
+    expect(code).toContain("const recordFirst = places === null ? replayedMaker(outside) : outside;");
+    expect(code).toContain("const overItsRecord = (maker: ConfiguredSeatMaker, provider: ProviderGateway): ProviderGateway => places === null ? provider\n");
+    expect(code).toContain("const laned = sitOutMaker(Object.freeze({ ...recordFirst, provider: outsideCallAsFailed(recordFirst.provider) }));");
     expect(code).toContain("const provider = others?.inTurn(run.runId, providerRef, laned.provider) ?? laned.provider;");
     expect(code).toContain("checkersHeld.set(providerRef, made);");
     expect(code.split("members: [...configuredByProviderRef.values()].map((maker) => ({ provider: sitOutMaker(maker).provider,")).toHaveLength(2);
@@ -687,7 +690,7 @@ describe("the runner's wiring (source pins)", () => {
     // Refused-repair salvage (Task 6 review): the replay reads A1 and B calls only on a run whose structure-repair route is
     // wired (the runner composition's `structureRepairCeiling`); hosted and local replay as today.
     expect(code).toContain("const structureReplay = (settings.structureRepairCeiling ?? null) !== null;");
-    expect(code).toContain("const sitOutMaker = <T extends ConfiguredSeatMaker>(maker: T, underRecord = places !== null): T => {");
+    expect(code).toContain("const sitOutMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {");
   });
 
   it("the lane's beforeSlot is the runner setting, and the panel asks together only when the debate's calls run together", () => {
