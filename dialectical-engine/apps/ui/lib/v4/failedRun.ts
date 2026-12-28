@@ -1,3 +1,4 @@
+import { pressNow, pressStillGoes, type Press } from "../signInAgain.js";
 import type { RunProjection } from "@debateai/contract";
 import { t, type MessageCatalog } from "../i18n/translate.js";
 import { RUN_FAILURE_KINDS, runFailureKind } from "../v3/runFailure.js";
@@ -222,17 +223,18 @@ export function sameStoppedWords(typed: string, stopped: string | null): boolean
 /** How long the map may take the hand-off after the ask page made it. */
 export const CONTINUE_HAND_OFF_MS = 60_000;
 
-let continueHeld: Readonly<{ runId: string; at: number }> | null = null;
+let continueHeld: Readonly<{ runId: string; at: number; by: Press }> | null = null;
 
-/** The ask page: the map of `runId` starts its Continue on arrival (replacing any earlier hand-off). */
-export function handOffContinue(runId: string, now: number): void {
-  continueHeld = Object.freeze({ runId, at: now });
+/** The ask page: the map of `runId` starts its Continue on arrival (replacing any earlier hand-off). `by`: whose the press was. */
+export function handOffContinue(runId: string, now: number, by: Press = pressNow()): void {
+  continueHeld = Object.freeze({ runId, at: now, by });
 }
 
 /** The map page, once its first read answered: true once for a fresh hand-off of this run (it is used up either way); never another run's. */
 export function takeContinueHandOff(runId: string, now: number): boolean {
   if (continueHeld === null || continueHeld.runId !== runId) return false;
-  const fresh = now - continueHeld.at < CONTINUE_HAND_OFF_MS;
+  // Another person is signed in than the one who pressed: it does not start as them, and the map keeps its button.
+  const fresh = now - continueHeld.at < CONTINUE_HAND_OFF_MS && pressStillGoes(continueHeld.by);
   continueHeld = null;
   return fresh;
 }

@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { ContractHttpError, type ContractClient, type RunVisibility } from "@debateai/contract";
 import { useHoldCodesCard } from "@/components/auth/useHoldCodesCard";
 import { contractClient } from "@/lib/contractClient";
-import { askSignInAgain, pressMayGo, pressNow, type Press } from "@/lib/signInAgain";
+import { askSignInAgain, pressNow, pressStillGoes, type Press } from "@/lib/signInAgain";
 import { useSignInTrip } from "@/lib/useSignInTrip";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -20,6 +20,7 @@ import { useHideOutside } from "@/components/dialogSurface";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { AgreeBox } from "@/components/PublicationReviewPanel";
 import { Note, State, Tile } from "@/components/ui/kit";
+import { useOffTheButton } from "@/components/v4/useOffTheButton";
 import publicEnglish from "@/messages/en/public.json";
 
 /*
@@ -135,6 +136,7 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
   const [after, setAfter] = useState<string | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const place = useRef<HTMLDivElement | null>(null);
+  const offTheButton = useOffTheButton(opener);
   const returnTo = useMemo<RefObject<HTMLElement | null>>(() => ({
     get current(): HTMLElement | null { return opener.current?.isConnected === true ? opener.current : place.current; }
   }), []);
@@ -255,6 +257,20 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
   };
 
   /**
+   * Somebody else pressed, and the page's own person is here: nothing is said to them, and the keyboard is not left on the button. Only a
+   * deletion that the site did take is theirs to know.
+   */
+  const notTheirs = (): void => {
+    offTheButton();
+    setAcknowledged(false);
+    setPhase({ kind: "IDLE" });
+    setSaid("");
+    if (notKnown.current) void readDeletionState(client, runId).then((state) => {
+      if (live.current && (state === "DONE" || state === "MARKING" || state === "MARKED")) onDeleted(state === "DONE" ? "DONE" : "PENDING");
+    });
+  };
+
+  /**
    * The sign-in ended before the site said that it keeps the request: the sign-in dialog, then the security check once more (a confirmation belongs to the
    * sign-in it was given in). Where that dialog cannot be shown, the check says the ended sign-in itself. A closed dialog asks for nothing.
    */
@@ -262,6 +278,10 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
     setSaid("");
     const how = behind.current ? "CANNOT_ASK" : await askSignInAgain({ pressedAtMs: press.atMs, press, purpose: "CONFIRM", returnFocus: returnTo });
     if (!live.current) return;
+    if (how === "NOT_THEIRS") {
+      notTheirs();
+      return;
+    }
     if (how !== "GO_ON" && how !== "CANNOT_ASK") {
       leaveIt();
       return;
@@ -286,14 +306,17 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
       const how = await askSignInAgain({ pressedAtMs: press.atMs, press, purpose: "CONFIRM", returnFocus: returnTo });
       if (!live.current) return;
       if (how === "GO_ON") answer = await offerNow();
-      else if (how !== "CANNOT_ASK") {
+      else if (how === "NOT_THEIRS") {
+        notTheirs();
+        return;
+      } else if (how !== "CANNOT_ASK") {
         leaveIt();
         return;
       }
       if (!live.current) return;
-    } else if (await pressMayGo(press, "CONFIRM", returnTo) !== true) {
+    } else if (!pressStillGoes(press)) {
       // Somebody else pressed: whoever is here now is not asked to confirm it.
-      if (live.current) leaveIt();
+      notTheirs();
       return;
     }
     if (answer === "MUST_BE_PRIVATE" || answer === "NOT_OFFERED") refuse(answer);
@@ -377,7 +400,7 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
       {phase.kind === "IDLE" || phase.kind === "OPENING" || isBehind ? null : createPortal(
         <DeleteDialog runId={runId} phase={phase} acknowledged={acknowledged} onAcknowledge={setAcknowledged}
           working={isDig ? false : working} publishWaits={isDig ? false : publishWaits} withDigs={isDig ? false : withDigs} isDig={isDig} client={client}
-          catalog={catalog} publicCatalog={publicCatalog} returnFocusRef={returnTo} onClose={close}
+          catalog={catalog} publicCatalog={publicCatalog} returnFocusRef={returnTo} onClose={close} onNotTheirs={notTheirs}
           onPress={() => setPhase({ kind: "CONFIRM" })} onConfirmed={(result) => void confirmed(result)} />,
         document.body
       )}
@@ -387,11 +410,11 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
 
 /** The one dialog of the Delete: the warning with its acknowledgement, the security check, the wait, and a refusal with Close. */
 function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, working, publishWaits, withDigs, isDig, client, catalog, publicCatalog,
-  returnFocusRef, onClose, onPress, onConfirmed }: Readonly<{
+  returnFocusRef, onClose, onNotTheirs, onPress, onConfirmed }: Readonly<{
   runId: string; phase: Exclude<Phase, { kind: "IDLE" | "OPENING" }>; acknowledged: boolean; onAcknowledge: (value: boolean) => void;
   working: boolean; publishWaits: boolean; withDigs: boolean; isDig: boolean; client: Client; catalog: MessageCatalog; publicCatalog: MessageCatalog;
   returnFocusRef: RefObject<HTMLElement | null>;
-  onClose: () => void; onPress: () => void; onConfirmed: (result: ConfirmedSecurityAction) => void;
+  onClose: () => void; onNotTheirs: () => void; onPress: () => void; onConfirmed: (result: ConfirmedSecurityAction) => void;
 }>) {
   const { locale } = useChromeI18n();
   const authCatalog = useSelectedAuthCatalog(locale);
@@ -453,7 +476,7 @@ function DeleteDialog({ runId, phase, acknowledged, onAcknowledge, working, publ
                 asked for over it; only Cancel or a confirmation ends this step. */}
             <SignedInSecurityConfirmation purpose="CONFIRM" ranOut={phase.ranOut === true} v4Catalog={catalog} destructive catalog={authCatalog} client={client}
               authorization={{ action: "DELETE_PRIVATE_DEBATE", target_run_id: runId }} disabled={!acknowledged}
-              onConfirmed={onConfirmed} onCancel={onClose} />
+              onConfirmed={onConfirmed} onCancel={onClose} onNotTheirs={onNotTheirs} />
           </div>
         ) : null}
         {phase.kind === "WORKING" ? (

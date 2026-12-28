@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ContractHttpError, warmCrisisCheck } from "@debateai/contract";
+import { ContractHttpError, warmCrisisCheck, type RunProjection } from "@debateai/contract";
 
 /*
  * What waits before it is sent goes only as whoever pressed it. Start waits five seconds for its Undo, and "Just answer it" on step 2 waits
@@ -13,7 +13,7 @@ import { ContractHttpError, warmCrisisCheck } from "@debateai/contract";
  * dialog says so, and the step stays with its button. What she pressed herself goes on, also after her session was renewed meanwhile. The page,
  * its hooks and the dialog's engine are the real ones; the server is stood in, and every one of its answers is made up.
  */
-type Route = "clarify" | "check" | "lists" | "merge" | "combine" | "fit" | "ask" | "keptList" | "keptRead" | "keptSave" | "consent";
+type Route = "clarify" | "check" | "lists" | "merge" | "combine" | "fit" | "ask" | "keptList" | "keptRead" | "keptSave" | "consent" | "continue";
 type Call = Readonly<{ route: Route; input: unknown; refused: boolean; as: string | null; signal: AbortSignal | undefined; onEvent: (event: unknown) => void;
   answer: (value: unknown) => void }>;
 const server = vi.hoisted(() => ({
@@ -83,10 +83,19 @@ vi.mock("@/lib/api", async (original) => {
   };
 });
 
+/** What "Change the question" read of the stopped debate: its words, and that it can continue. */
+const again = vi.hoisted(() => ({ read: null as unknown }));
+vi.mock("@/lib/v4/useAskAgain", () => ({ useAskAgain: (id: string | null) => (id === null ? null : again.read) }));
+vi.mock("@/lib/v4/money", async (original) => {
+  const real = await original<typeof import("../../apps/ui/lib/v4/money.js")>();
+  return { ...real, continueStopped: (id: string) => real.continueStopped(id, { continueRun: () => take("continue", id) } as never) };
+});
+
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
 import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
 import { closeSignInAgain, hostSignInAgain, readSignInAgain, signInAgainPageOpened } from "../../apps/ui/lib/signInAgain.js";
+import { useStoppedContinue } from "../../apps/ui/components/v4/useStoppedContinue.js";
 import { START_UNDO_MS } from "../../apps/ui/lib/v4/startUndo.js";
 import { resetSignInTrip } from "../../apps/ui/lib/signInTrip.js";
 import { resetTabKept, tabIsOf } from "../../apps/ui/lib/v4/tabKept.js";
@@ -197,14 +206,14 @@ async function answer(route: Route, value: unknown): Promise<void> {
   await act(async () => { last(route).answer(value); });
   await settle();
 }
-async function mount(initialQuestion = Q): Promise<void> {
+async function mount(initialQuestion = Q, againRunId?: string): Promise<void> {
   // The page's gate, stood in here, says whose the tab is before it draws the page.
   if (server.account !== null) tabIsOf({ asker_id: server.account });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => root!.render(<V4AskClient catalog={CATALOG} homeCatalog={messages("home")} newDebateCatalog={NEW_DEBATE}
-    billingCatalog={messages("billing")} locale="en" crisisCountryHint={null} initialQuestion={initialQuestion} initialLevel="plain" />));
+    billingCatalog={messages("billing")} locale="en" crisisCountryHint={null} initialQuestion={initialQuestion} initialLevel="plain" {...(againRunId === undefined ? {} : { againRunId })} />));
   await settle();
 }
 async function toChecked(): Promise<void> {
@@ -549,6 +558,21 @@ describe("pressed with nobody signed in", () => {
     expect(wentAs("ask")).toEqual(["ana"]);
   });
 
+  it("\"Just answer it\" before the paths, asked for in the window: Ana signs in there, and her debate starts by itself, once", async () => {
+    await toChecked();
+    await signsIn(null);
+    await click(justButton());
+    await later();
+    expect(readSignInAgain()).toMatchObject({ step: "SIGNED_OUT", goesOn: true });
+    await signsIn("ana");
+    await later();
+    await emit("lists", ...LISTS, CUT);
+    await answer("merge", { source: "AI", menu: signedMenu(NUCLEAR_MENU) });
+    await undoRunsOut();
+    expect(wentAs("ask")).toEqual(["ana"]);
+    expect(readSignInAgain()).toBeNull();
+  });
+
   it("Ana signs in without the window, within the Undo: it does not go, and the page says so", async () => {
     await toPaths();
     await signsIn(null);
@@ -571,3 +595,67 @@ describe("pressed with nobody signed in", () => {
     expect(calls("ask")).toEqual([]);
   });
 });
+
+/*
+ * "Change the question" of a stopped debate, with its words left as they were: the ask page hands the press to the debate's own page, which
+ * starts the same Continue there once it has read the debate. That read can wait for as long as nobody it answers is signed in.
+ */
+describe("Next or \"Just answer it\" that continues a stopped debate", () => {
+  const STOPPED = { run_ref: RUN, question_line: Q, state: "FAILED", terminal_reason: "RUNNER_EXECUTION_FAILED:PROVIDER_CALL_FAILED", hold_until: null,
+    quota_used: "SOME", continuable: true, reading_level: "plain" } as RunProjection;
+  /** The debate's page, drawn with what it has read. */
+  function DebatePage({ loaded }: { loaded: boolean }) {
+    const kept = useStoppedContinue({ runId: RUN, run: loaded ? STOPPED : null, loaded, dig: false, room: null, reread: () => undefined, catalog: CATALOG, locale: "en" });
+    return <main>{kept.offered ? <button type="button" onClick={kept.press}>Continue here</button> : null}{kept.note}</main>;
+  }
+  const debatePage = async (loaded: boolean): Promise<void> => { await act(async () => root!.render(<DebatePage loaded={loaded} />)); await settle(); };
+  async function askPage(): Promise<void> {
+    again.read = { question: Q, level: "plain", continuable: true };
+    server.answers.continue = () => ({ state: "CONTINUING" });
+    await mount("", RUN);
+  }
+  const BUTTONS = [["Next", nextButton], ["\"Just answer it\"", justButton]] as const;
+
+  it.each(BUTTONS)("%s: Bogdan pressed and Ana is there when the debate is read: it does not continue as her, and her own press does", async (_name, button) => {
+    await askPage();
+    await signsIn("bogdan");
+    await click(button());
+    expect(router.push).toHaveBeenCalledWith(`/debates/${RUN}`);
+    await debatePage(false);
+    await time(3_000);
+    await signsIn("ana");
+    await debatePage(true);
+    await undoRunsOut();
+    expect(calls("continue")).toEqual([]);
+    expect(readSignInAgain()).toBeNull();
+    await click(buttonNamed("Continue here")!);
+    await undoRunsOut();
+    expect(wentAs("continue")).toEqual(["ana"]);
+  });
+
+  it.each(BUTTONS)("%s: Ana comes while the words are still read for help, before the press is handed over: the same", async (_name, button) => {
+    await askPage();
+    let read: () => void = () => undefined;
+    script.late = new Promise<void>((resolve) => { read = resolve; });
+    await signsIn("bogdan");
+    await click(button());
+    await signsIn("ana");
+    await act(async () => { read(); });
+    await settle();
+    expect(router.push).toHaveBeenCalledTimes(1);
+    await debatePage(true);
+    await undoRunsOut();
+    expect(calls("continue")).toEqual([]);
+  });
+
+  it.each(BUTTONS)("%s: Ana pressed it herself and her session was renewed: it continues by itself, once", async (_name, button) => {
+    await askPage();
+    await click(button());
+    await debatePage(false);
+    await signsIn("ana");
+    await debatePage(true);
+    await undoRunsOut();
+    expect(wentAs("continue")).toEqual(["ana"]);
+  });
+});
+

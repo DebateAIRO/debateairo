@@ -18,15 +18,15 @@ type AnyRequest = (...input: unknown[]) => Promise<unknown>;
 /**
  * The security check of an action on a page that is never left: a sign-in that ended during it is asked for over the page (lib/signInAgain.ts),
  * and the check goes on after it. `ranOut`: the confirmation given before was over its five minutes, said above the check. A sign-in not made
- * is `onCancel`.
+ * is `onCancel`; `onNotTheirs`: somebody else had pressed, and the page's own person is here and was told nothing.
  */
-export function SignedInSecurityConfirmation({ purpose, ranOut = false, v4Catalog, client = contractClient, onCancel, ...check }:
+export function SignedInSecurityConfirmation({ purpose, ranOut = false, v4Catalog, client = contractClient, onCancel, onNotTheirs = onCancel, ...check }:
   Omit<SecurityConfirmationProps, "onError" | "onCancel"> & Readonly<{
-    purpose: SignInPurpose; ranOut?: boolean; v4Catalog: MessageCatalog; onCancel: () => void;
+    purpose: SignInPurpose; ranOut?: boolean; v4Catalog: MessageCatalog; onCancel: () => void; onNotTheirs?: () => void;
   }>) {
   const [round, setRound] = useState(0);
-  const now = useRef({ purpose, onCancel });
-  now.current = { purpose, onCancel };
+  const now = useRef({ purpose, onCancel, onNotTheirs });
+  now.current = { purpose, onCancel, onNotTheirs };
   const asking = useMemo<SecurityConfirmationClient>(() => {
     const held = client as Readonly<Record<string, AnyRequest | undefined>>;
     const wrapped: Record<string, AnyRequest> = {};
@@ -44,7 +44,8 @@ export function SignedInSecurityConfirmation({ purpose, ranOut = false, v4Catalo
           const how = await askSignInAgain({ pressedAtMs, press, purpose: now.current.purpose });
           if (how !== "GO_ON") {
             // Where the dialog cannot be shown, the check says the ended sign-in itself.
-            if (how !== "CANNOT_ASK") now.current.onCancel();
+            if (how === "NOT_THEIRS") now.current.onNotTheirs();
+            else if (how !== "CANNOT_ASK") now.current.onCancel();
             throw failure;
           }
           if ((BEGINNINGS as readonly string[]).includes(name)) return request(...input);

@@ -10,6 +10,8 @@ export type OpenPage = Readonly<{
   account(): string | null;
   /** Signs this account in with a session of its own, or everybody out, and tells the page. */
   signsIn(account: string | null): Promise<void>;
+  /** Who is signed in cannot be read (true), or can again. */
+  cannotSay(lost: boolean): void;
   close(): void;
 }>;
 
@@ -19,6 +21,7 @@ const turns = async (): Promise<void> => { for (let at = 0; at < 60; at += 1) aw
 export async function openPageOf(account: string, path: string, drawn: (work: () => Promise<void>) => Promise<void>): Promise<OpenPage> {
   let now: string | null = null;
   let sessions = 0;
+  let lost = false;
   let cookies: Readonly<{ drop(): void }> | null = null;
   let change: () => void = () => undefined;
   const holds = (one: string | null): void => {
@@ -30,6 +33,7 @@ export async function openPageOf(account: string, path: string, drawn: (work: ()
   pageLoaded(heldSessionCookie, path);
   const unhost = hostSignInAgain({
     client: { readSession: async () => {
+      if (lost) throw new TypeError("Failed to fetch");
       if (now === null) throw new ContractHttpError("SESSION_REQUIRED", 401, "SESSION_REQUIRED", "SESSION_REQUIRED");
       return { asker_id: now } as never;
     } },
@@ -42,6 +46,7 @@ export async function openPageOf(account: string, path: string, drawn: (work: ()
   return {
     account: () => now,
     signsIn: async (one) => { await drawn(async () => { holds(one); change(); await turns(); }); },
+    cannotSay: (is) => { lost = is; },
     close: () => { unhost(); cookies?.drop(); }
   };
 }

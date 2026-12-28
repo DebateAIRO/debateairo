@@ -13,12 +13,14 @@ import { mount, unmount } from "./task11-harness.js";
 
 /*
  * Delete, Make public and the Delete of a private copy ask the person to confirm. Bogdan presses on Ana's open page and she is signed in
- * again before the page asks: she is not asked to confirm what he pressed. Her own press, when only her sign-in had ended, goes on to its
- * confirmation. The parts are the page's own; the security check is one button and the site is made up.
+ * again before the page asks: she is not asked to confirm what he pressed, and nothing tells her of it: no window opens, no line says a word,
+ * and the keyboard is not left on the button. Her own press, when only her sign-in had ended, goes on to its confirmation. The parts are the page's own; the security check is one button and the site is made up.
  */
 vi.mock("@/components/auth/SignedInSecurityConfirmation", () => ({
-  SignedInSecurityConfirmation: ({ onConfirmed }: { onConfirmed: (result: unknown) => void }) =>
+  SignedInSecurityConfirmation: ({ onConfirmed, onNotTheirs }: { onConfirmed: (result: unknown) => void; onNotTheirs: () => void }) => <>
     <button type="button" data-proof="" onClick={() => onConfirmed({ step_up_grant: { token: "g".repeat(43) } })}>proof</button>
+    <button type="button" data-not-theirs="" onClick={onNotTheirs}>refused</button>
+  </>
 }));
 
 const RUN = "11111111-1111-4111-8111-111111111111";
@@ -60,13 +62,20 @@ const settle = () => act(async () => { for (let i = 0; i < 20; i += 1) await new
 const named = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === name);
 const press = async (button: HTMLElement | null | undefined): Promise<void> => {
   expect(button).toBeTruthy();
-  await act(async () => { button!.click(); });
+  // A press puts the keyboard on the button, and a dialog gives it back as it closes.
+  await act(async () => { button!.focus(); button!.click(); });
   await settle();
 };
 const shown = async (part: () => ReactNode): Promise<void> => {
   const { host, root } = await mount(part());
   close = () => unmount(root, host);
   await settle();
+};
+/** No window, no dialog, and nothing said to a screen reader. */
+const silent = (dialog: string): void => {
+  expect(readSignInAgain()).toBeNull();
+  expect(document.querySelector(dialog)).toBeNull();
+  expect([...document.querySelectorAll("[role=status]")].map((line) => line.textContent).join("")).toBe("");
 };
 /** From the warning to the security check. */
 const agrees = async (): Promise<void> => {
@@ -88,32 +97,39 @@ afterEach(async () => {
 });
 
 describe.each(PARTS.slice(0, 2))("%s", (_name, part, open, dialog) => {
-  it("Bogdan presses and Ana is signed in before the page has looked: no warning opens for her, and the window says to press again", async () => {
+  it("Bogdan presses and Ana is signed in before the page has looked: nothing opens for her and nothing is said", async () => {
     await shown(part);
     await signsIn("bogdan");
     meanwhile = () => here.signsIn("ana");
+    const before = document.body.textContent;
     await press(named(open));
-    expect(readSignInAgain()).toMatchObject({ step: "PRESS_AGAIN" });
-    await act(async () => { closeSignInAgain(); });
-    await settle();
-    expect(document.querySelector(dialog)).toBeNull();
+    silent(dialog);
+    expect(document.body.textContent).toBe(before);
+    expect(document.activeElement).toBe(document.body);
     // Her own press opens it.
     await press(named(open));
     expect(document.querySelector(dialog)).not.toBeNull();
     expect(took).toEqual([]);
   });
 
-  it("the page's look went well all the same: no warning opens for her either", async () => {
+  it("the page's look went well all the same: nothing opens and nothing is said either", async () => {
     await shown(part);
     await signsIn("bogdan");
     const account = vi.spyOn(here, "account").mockReturnValue("ana");
     meanwhile = () => here.signsIn("ana");
     await press(named(open));
     account.mockRestore();
-    expect(readSignInAgain()).toMatchObject({ step: "PRESS_AGAIN" });
-    await act(async () => { closeSignInAgain(); });
-    await settle();
-    expect(document.querySelector(dialog)).toBeNull();
+    silent(dialog);
+  });
+
+  it("the same, while it cannot be read who is signed in: nothing opens and nothing is said", async () => {
+    await shown(part);
+    await signsIn("bogdan");
+    here.cannotSay(true);
+    meanwhile = () => here.signsIn("ana");
+    await press(named(open));
+    silent(dialog);
+    here.cannotSay(false);
   });
 
   it("only Ana's sign-in had ended and she signs in, in the window: the warning opens", async () => {
@@ -130,17 +146,64 @@ describe.each(PARTS.slice(0, 2))("%s", (_name, part, open, dialog) => {
 });
 
 describe.each(PARTS)("%s, confirmed", (_name, part, open, dialog) => {
-  it("by Bogdan, and Ana is signed in before the answer came: it is not hers to confirm, and nothing is done", async () => {
+  it("by Bogdan, and Ana is signed in before the answer came: the dialog closes without a word, off the button, and nothing is done", async () => {
     await shown(part);
     await press(named(open));
     await agrees();
     await signsIn("bogdan");
     meanwhile = () => here.signsIn("ana");
     await press(document.querySelector<HTMLElement>("[data-proof]"));
-    expect(readSignInAgain()).toMatchObject({ step: "PRESS_AGAIN" });
-    await act(async () => { closeSignInAgain(); });
+    silent(dialog);
+    expect(document.activeElement).toBe(document.body);
+    expect(took).toEqual([]);
+    // Her own press puts the keyboard back on the button, as always.
+    await press(named(open));
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await settle();
     expect(document.querySelector(dialog)).toBeNull();
+    expect(document.activeElement).toBe(named(open));
+  });
+
+  it("the check itself refused for Bogdan, and Ana is there: the dialog closes without a word, off the button", async () => {
+    await shown(part);
+    await press(named(open));
+    await agrees();
+    await press(document.querySelector<HTMLElement>("[data-not-theirs]"));
+    silent(dialog);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("by Bogdan, who is still there: the window opens for him, and says to press again once Ana signs in there", async () => {
+    await shown(part);
+    await press(named(open));
+    await agrees();
+    await signsIn("bogdan");
+    await press(document.querySelector<HTMLElement>("[data-proof]"));
+    expect(readSignInAgain()).toMatchObject({ step: "OTHER_ACCOUNT" });
+    await signsIn("ana");
+    expect(readSignInAgain()).toMatchObject({ step: "PRESS_AGAIN" });
     expect(took).toEqual([]);
   });
+});
+
+it.each([["the site took the deletion all the same: the page goes on as for any deleted debate", "MARKED", ["PENDING"]],
+  ["the site holds none: not a word", "NONE", []]] as const)("Delete, confirmed by Bogdan, the answer lost and Ana back: %s", async (_name, state, ends) => {
+  const deleted: string[] = [];
+  let asked = 0;
+  const odd = { ...client as object, deletePrivateDebate: async () => { throw new ContractHttpError("NETWORK_FAILURE", 0, "lost"); },
+    readDebateDeletion: async () => {
+      asked += 1;
+      if (asked === 1) { await here.signsIn("ana"); throw refusal(); }
+      if (state === "NONE") throw new ContractHttpError("HTTP_ERROR", 404, "x", "NOT_FOUND");
+      return { state };
+    } } as never;
+  await shown(() => <V4DeletePrivate runId={RUN} catalog={C} client={odd} working={false} withDigs={false} onDeleted={(how) => { deleted.push(how); }} onBusy={none} waits={[0]} />);
+  await press(named(C["v4.deletePrivate.open"]!));
+  await agrees();
+  await signsIn("bogdan");
+  await press(document.querySelector<HTMLElement>("[data-proof]"));
+  await settle();
+  silent("[data-delete-private-dialog]");
+  expect(asked).toBe(2);
+  expect(deleted).toEqual(ends);
 });

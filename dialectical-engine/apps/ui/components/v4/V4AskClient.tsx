@@ -1751,7 +1751,7 @@ function V4AskForm({
     const inCrisis = helpFirstAt(trimmed);
     if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
     if (!longEnough || busy || quickTooLong || sessionUnknown || stepOneHeld) return;
-    if (continuesStopped()) return;
+    if (continuesStopped(by)) return;
     void pressQuick(noticeStood, by);
   }
 
@@ -1761,9 +1761,9 @@ function V4AskForm({
    * the server can: no consent, no reading, no charge here; its map starts the same Continue, with its Undo window. Next and step 1's
    * "Just answer it" alike (either would otherwise charge the same question twice). True: the page is on its way to the map.
    */
-  function continuesStopped(): boolean {
+  function continuesStopped(by: Press): boolean {
     if (againRunId === null || again?.continuable !== true || !sameStoppedWords(trimmed, againQuestion)) return false;
-    handOffContinue(againRunId, Date.now());
+    handOffContinue(againRunId, Date.now(), by);
     go.push(`/debates/${encodeURIComponent(againRunId)}`);
     return true;
   }
@@ -1797,10 +1797,11 @@ function V4AskForm({
    */
   async function goOn(): Promise<void> {
     if (nextPressRef.current !== "IDLE" || startFlight.current) return;
+    const by = pressNow();
     const inCrisis = helpFirstAt(trimmed);
     if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
     if (!longEnough || busy || sessionUnknown || stepOneHeld) return;
-    if (continuesStopped()) return;
+    if (continuesStopped(by)) return;
     setRefusal(null);
     setRefusalStart(null);
     setChangedAtCheck(null);

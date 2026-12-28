@@ -462,10 +462,13 @@ describe("the parts of the page that ask for the sign-in themselves", () => {
     expect(took.map(({ as }) => as)).toEqual(["ana"]);
   });
 
+  let notTheirs = 0;
+  let cancelled = 0;
   const showCheck = async (client?: object) => {
+    notTheirs = cancelled = 0;
     emailCode = true;
     await open(<SignedInSecurityConfirmation purpose="CONFIRM" v4Catalog={catalog} catalog={auth as unknown as Record<string, string>} authorization={{ action: "PUBLISH", target_run_id: RUN }}
-      onConfirmed={() => undefined} onCancel={() => undefined} {...(client === undefined ? {} : { client: client as never })} />);
+      onConfirmed={() => undefined} onCancel={() => { cancelled += 1; }} onNotTheirs={() => { notTheirs += 1; }} {...(client === undefined ? {} : { client: client as never })} />);
   };
 
   it("a confirmation code by email", async () => {
@@ -473,7 +476,7 @@ describe("the parts of the page that ask for the sign-in themselves", () => {
     await othersPressWaitsForHers(() => pressNamed(auth["auth.emailCode.choice"]));
   });
 
-  it("a confirmation code by email, and Ana is back before the window has looked: it is still not her press", async () => {
+  it("a confirmation code by email, and Ana is back before the window has looked: it is not her press, and she is told nothing of it", async () => {
     await showCheck({ authMethods: () => contractClient.authMethods(),
       sendEmailConfirmCode: (...given: Parameters<typeof contractClient.sendEmailConfirmCode>) =>
         contractClient.sendEmailConfirmCode(...given).catch((failure: unknown) => { if (heldSessionCookie() === bogdans) signedIn("ana"); throw failure; }) });
@@ -482,7 +485,8 @@ describe("the parts of the page that ask for the sign-in themselves", () => {
     await contractClient.readSession();
     await pressNamed(auth["auth.emailCode.choice"]);
     expect(took).toEqual([]);
-    expect(step()).toBe("PRESS_AGAIN");
+    expect(readSignInAgain()).toBeNull();
+    expect([notTheirs, cancelled]).toEqual([1, 0]);
   });
 
   it("Delete says only that the person confirms once more; somebody else's press opens nothing for Ana", async () => {

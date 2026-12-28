@@ -26,10 +26,11 @@ export { GOES_BY_ITSELF_MS, goesByItself } from "./signInTrip.js";
 
 /**
  * How the asking ended: signed in with the page's own account, and the request may go; signed in, but the person presses again (too long
- * after the press, it was not theirs, or the page's account is not known); not signed in (the person closed the dialog, or left the page); or
- * the dialog could not be shown, so whoever asked says the refusal in its own words.
+ * after the press, it was not theirs, or the page's account is not known); not signed in (the person closed the dialog, or left the page);
+ * the dialog could not be shown, so whoever asked says the refusal in its own words; or somebody else had pressed what is only confirmed next,
+ * and the page's own person is here already: they pressed nothing, so no dialog opened, and whoever asked ends without a word.
  */
-export type SignInAnswer = "GO_ON" | "PRESS_AGAIN" | "CLOSED" | "CANNOT_ASK";
+export type SignInAnswer = "GO_ON" | "PRESS_AGAIN" | "CLOSED" | "CANNOT_ASK" | "NOT_THEIRS";
 
 /** What goes on after the sign-in, for the dialog's last sentence (`v4.signInAgain.after.*`); CONFIRM: what the person confirms once more. */
 export type SignInPurpose = "VERSION" | "START" | "DIG" | "CONFIRM" | "REQUEST";
@@ -249,7 +250,7 @@ function finish(how: SignInAnswer): void {
   // Cancelled, or signed in meanwhile in another tab: nothing stays put aside.
   signInTripIsOff();
   if (how === "CLOSED") closed.add(waiting);
-  if (how === "CLOSED" || how === "PRESS_AGAIN") endedAtMs = Date.now();
+  if (how === "CLOSED" || how === "PRESS_AGAIN" || how === "NOT_THEIRS") endedAtMs = Date.now();
   if (how === "GO_ON") wentOnAtMs = Date.now();
   if (signedInHere && (how === "GO_ON" || how === "PRESS_AGAIN")) oweCodesCard();
   signedInHere = false;
@@ -278,9 +279,24 @@ function joins(waiting: Asked, press: Press): void {
   if (view !== null && !waiting.goesOn) show({ ...view, goesOn: false, trip: null });
 }
 
+/**
+ * Whether a dialog that is not open yet would only speak to the page's own person of a wish that is not theirs, a Delete for example: they are
+ * here, or, when that could not be read, another session came since every press.
+ */
+function speaksOfAnothersWish({ purpose, goesOn, presses }: Asked, who: WhoIsSignedIn): boolean {
+  if (view !== null || purpose !== "CONFIRM" || goesOn !== false) return false;
+  const held = heldSessionCookie();
+  return who === "SAME" || (who === "UNKNOWN" && held !== null && presses.every((press) => press.cookie !== held));
+}
+
 /** Acts on who is signed in; false when that could not be read. */
 function decide(who: WhoIsSignedIn): boolean {
   if (asked === null) return true;
+  if (speaksOfAnothersWish(asked, who)) {
+    if (who === "SAME") window.dispatchEvent(new Event("debateai:session-changed"));
+    finish("NOT_THEIRS");
+    return true;
+  }
   if (who === "UNKNOWN") return false;
   // The top bar heard a sign-out made in the dialog, and hears of the way back only from here.
   if (who === "SAME" || who === "SOMEBODY") window.dispatchEvent(new Event("debateai:session-changed"));
