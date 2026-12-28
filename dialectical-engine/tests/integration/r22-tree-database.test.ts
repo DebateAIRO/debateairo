@@ -21,7 +21,7 @@ import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import {
   PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewrite
 } from "../../apps/runner/src/path-rewrite-composition.js";
-import { programClaimOn } from "../../apps/runner/src/path-climb-sources.js";
+import { programClaimOn } from "../../apps/runner/src/program-claim.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import {
   ownPathSuggestionsAnswerSetIdOf, ownPathSuggestionsSetIdOf, pathSuggestionsSetIdOf, postgresPathSuggestionsStore, writeOwnPathSuggestions,

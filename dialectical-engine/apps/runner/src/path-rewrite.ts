@@ -25,6 +25,7 @@ import { resultOfRewrite } from "./path-change.js";
 import { holdRunPassages, releaseRunPassages } from "./passage-record.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
+import { requestUnder } from "./program-claim.js";
 import { webStepRowId } from "./web-step.js";
 import { checkedStepSeatsOf, finalStepSeatsOf, type OneCompanyStepSeats, type ReturnedCheckers } from "./final-step-backups.js";
 
@@ -466,7 +467,7 @@ function safeLog(settings: PathRewriteRunnerSettings): (event: string, detail: R
 }
 
 type Log = (event: string, detail: Record<string, unknown>) => void;
-export type StepLease = <T>(use: () => Promise<T>) => Promise<T>;
+export type StepLease = { <T>(use: () => Promise<T>): Promise<T>; /** Set under a claim: whether it is still held. */ readonly mine?: () => boolean };
 
 /**
  * One rewrite to write: the dig's turn on its parent's path, with what its material is built from. `dig` and `digPaths`
@@ -783,7 +784,7 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
   const lease = job.lease;
   const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
     const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, settings.waiveCalls, undefined, true);
-    return lease(() => gateway.call(request));
+    return lease(() => gateway.call(requestUnder(lease, request)));
   };
   const questionLine = dig.question.line;
   const written = await writePathRewrite({

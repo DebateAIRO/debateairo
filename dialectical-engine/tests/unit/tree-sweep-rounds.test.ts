@@ -208,4 +208,15 @@ describe("a store under a claim on a dig", () => {
     expect(() => store.record("a text cut short by the loss")).toThrow(expect.objectContaining({ code: "RUNNER_CLAIM_LOST" }));
     expect(await store.readLine()).toEqual(["the first text"]);
   });
+
+  it("does the same over a frozen store, and over one whose methods read their own fields", async () => {
+    let held = true;
+    const frozen = writtenWhile(Object.freeze({ record: async () => "RECORDED" }), () => held, ["record"]);
+    class Counter { #count = 0; async record() { this.#count += 1; return this.#count; } }
+    const counter = writtenWhile(new Counter(), () => held, ["record"]);
+    expect([await frozen.record(), await counter.record(), await counter.record()]).toEqual(["RECORDED", 1, 2]);
+    held = false;
+    expect(() => frozen.record()).toThrow(expect.objectContaining({ code: "RUNNER_CLAIM_LOST" }));
+    expect(() => counter.record()).toThrow(expect.objectContaining({ code: "RUNNER_CLAIM_LOST" }));
+  });
 });

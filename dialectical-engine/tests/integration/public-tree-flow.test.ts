@@ -7997,8 +7997,9 @@ describe("two runner programs beside each other (the old release and the new one
     const alone = await oneDigAlone();
     const busy = createPool(logins!.url("RUNNER_DATABASE_URL"));
     configureContentEncryption(busy, new ContentCipher(runKeys));
-    Object.defineProperty(busy, "waitingCount", { get: () => 1 });
-    const { programClaimOn } = await import("../../apps/runner/src/path-climb-sources.js");
+    // More callers waiting than the pool has connections.
+    Object.defineProperty(busy, "waitingCount", { get: () => 1_000 });
+    const { programClaimOn } = await import("../../apps/runner/src/program-claim.js");
     expect([await programClaimOn(busy)("a dig", async () => "worked"), await programClaimOn(busy, undefined, "GO_ON")("a dig", async () => "worked")]).toEqual([null, "worked"]);
     const run = await dig(await account(), await publishedDebate(await account()), vendors({}, busy));
     expect({ outcome: await outcomeOf(run), calls: await callsOf(run) }).toEqual({ outcome: "ALLOWED", calls: alone.calls });

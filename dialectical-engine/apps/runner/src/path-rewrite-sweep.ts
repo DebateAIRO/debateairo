@@ -45,7 +45,7 @@ export type PathRewriteSweepSettings = Readonly<{
    */
   mapRun?: (runId: string) => Promise<void>;
   /**
-   * Which of two runner programs writes a dig (path-climb.ts `ProgramClaim`): each is taken only under this program's claim on it. One
+   * Which of two runner programs writes a dig (program-claim.ts `ProgramClaim`): each is taken only under this program's claim on it. One
    * another program holds is left for a later pass. Absent (tests, one program alone): this one writes.
    */
   claim?: ProgramClaim;

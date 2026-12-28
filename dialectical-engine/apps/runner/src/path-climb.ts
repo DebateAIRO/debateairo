@@ -75,6 +75,8 @@ import type { DebateWebPacks } from "./web-packs.js";
 
 export type PathClimbText = Readonly<{ line: string; summary: string | null; fate: StoryFate }>;
 
+export { leaseWhile, writtenWhile, type ProgramClaim } from "./program-claim.js";
+import { leaseWhile, requestUnder, writtenWhile, type ProgramClaim } from "./program-claim.js";
 export { DIG_RESULT_RETRY, delayedDigs, failureIsDelayed, retriableOnOurSide, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 
 export { levelReallyChanged, pathReallyChanged, resultOfRewrite } from "./path-change.js";
@@ -353,6 +355,11 @@ export async function advanceTree(settings: TreeUpdateSettings, digRunId: string
     log("PATH_CLIMB_NOT_RECORDED", { runId: digRunId, code: codeOf(error) });
     return "LEFT";
   }
+}
+
+/** The tree under a claim: once it is lost no level and no main answer is stored from what was cut short. */
+export function treeWhile(tree: TreeUpdateSettings, mine: () => boolean): TreeUpdateSettings {
+  return Object.freeze({ ...tree, ports: { ...tree.ports, tree: writtenWhile(tree.ports.tree, mine, ["record", "recordMainAnswer"]) } });
 }
 
 /**
@@ -841,7 +848,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     const checker = resumed.checker ?? seats.checker;
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls, undefined, ports.failedLevelTriesStay);
-      return level.lease(() => gateway.call(request));
+      return level.lease(() => gateway.call(requestUnder(level.lease, request)));
     };
     const question = level.dig.question;
     const written = await writePathRewrite({
@@ -1104,7 +1111,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     const checker = resumed.checker ?? seats.checker;
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls);
-      return update.lease(() => gateway.call(request));
+      return update.lease(() => gateway.call(requestUnder(update.lease, request)));
     };
     // The added path as the material holds it now (its answer so far), measured against the card's words for the result word.
     const addedPath = told ?? read.input.first.paths.find((path) => path.ref === update.positionRef);
@@ -1196,36 +1203,6 @@ async function spentOf(ports: TreeUpdatePorts, runId: string): Promise<number> {
 }
 
 /* ----------------------------------------------------------------- the sweep */
-
-/**
- * ONE RUNNER PROGRAM AT A TIME WORKS ON A SWEPT DIG. During an update two run side by side, the old release and the new one, and each one's
- * sweep finds the same stopped digs; the in-flight set is one program's own, so without this both would buy the same writer and the same
- * checker, on the person's month. `work` runs while this program holds the claim on `what` (a dig's run id); null, with nothing done, when
- * another program holds it, or when no connection was free to ask on: the dig waits for a later pass. A program that dies loses its claims
- * at once. `mine` turns false when the claim was lost in the middle: another program may be at work on the dig from then on.
- */
-export type ProgramClaim = <T>(what: string, work: (mine: () => boolean) => Promise<T>) => Promise<T | null>;
-
-const claimLost = (): TypedDomainError => new TypedDomainError("RUNNER_CLAIM_LOST", "Another runner program may be at work on this dig");
-/**
- * The lease of a step under a claim: once the claim is lost nothing more is asked of an AI. What was answered until then is in the record, and
- * the program that takes the dig over has it from there, free.
- */
-export const leaseWhile = (mine: () => boolean): StepLease => async (use) => {
-  if (!mine()) throw claimLost();
-  return use();
-};
-/** `store`, whose `writes` are refused once the claim is lost: a text cut short by the loss is never kept as the dig's. */
-export function writtenWhile<S extends object>(store: S, mine: () => boolean, writes: ReadonlyArray<keyof S & string>): S {
-  return new Proxy(store, { get: (target, key) => {
-    const value: unknown = Reflect.get(target, key, target);
-    if (typeof value !== "function") return value;
-    return (...args: unknown[]): unknown => {
-      if (!mine() && (writes as readonly string[]).includes(String(key))) throw claimLost();
-      return (value as (...args: unknown[]) => unknown).apply(target, args);
-    };
-  } });
-}
 
 /**
  * One pass of such a sweep (path-rewrite-sweep.ts, public-contribution.ts) over its list, read anew on each pass, oldest first: it goes on
@@ -1430,8 +1407,8 @@ export async function sweepTreeUpdates(settings: TreeSweepSettings, finished: Se
     };
     try {
       const { ports } = settings.tree;
-      const had = ports.claim === undefined ? await turn(settings.tree, BARE_STEP) : await ports.claim(digRunId, (mine) => turn(
-        { ...settings.tree, ports: { ...ports, tree: writtenWhile(ports.tree, mine, ["record", "recordMainAnswer"]) } }, leaseWhile(mine)));
+      const had = ports.claim === undefined ? await turn(settings.tree, BARE_STEP)
+        : await ports.claim(digRunId, (mine) => turn(treeWhile(settings.tree, mine), leaseWhile(mine)));
       if (had === null) {
         goesFirstAgain(now + 1);
         skipped += 1;

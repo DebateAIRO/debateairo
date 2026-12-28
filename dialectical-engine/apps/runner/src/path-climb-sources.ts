@@ -5,13 +5,13 @@ import {
   encryptAttestedContentForRun, endGamePartOf, notebookPartOf, withRunContentLease, type CryptoEnvelope, type PathLineEntry, type Pool, type WebSealed
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
-import { onePassAtATime } from "../../../packages/db/src/one-pass.js";
 import { pageLinkReaderOf } from "./end-game.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { postgresInvestigationCloseSources } from "./investigation-close-sources.js";
 import { ownPageLineOf, ownPageRowsOf } from "./own-page-rows.js";
-import type { AddedPath, MainAnswerContent, ProgramClaim, TreeUpdatePorts } from "./path-climb.js";
+import type { AddedPath, MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
 import { postgresPathRewriteSources, storedDigPathsOf } from "./path-rewrite-sources.js";
+import { programClaimOn } from "./program-claim.js";
 import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
 import { readDebateWebPacks } from "./web-packs.js";
 
@@ -83,32 +83,6 @@ export async function readRecentTreeDigs(pool: Pool, since: Date, before: Date, 
       ORDER BY identity.dig_is_settled(listed.run_id), max(listed.last_at), listed.run_id
       LIMIT $3`, [since, before, limit])).rows;
   return Object.freeze(rows.map((row) => row.run_id));
-}
-
-/**
- * The sweeps' claims (path-climb.ts `ProgramClaim`) in PostgreSQL: a lock of one connection of this pool, so it goes with a program that
- * dies. Each of a program's sweeps takes one dig at a time, so each holds one connection at most, for as long as that dig's steps take.
- * While the pool has none free none is taken for a claim, so a claim never waits for a connection and never stands in front of a debate.
- * `unasked`: what happens to the work when the claim could not be asked for. A sweep leaves it for a later pass (LEAVE); a dig's own copy,
- * which nobody comes back to at once, does it without a claim (GO_ON).
- */
-export function programClaimOn(pool: Pool, log?: (event: string, detail: Record<string, unknown>) => void, unasked: "LEAVE" | "GO_ON" = "LEAVE"): ProgramClaim {
-  return async (what, work) => {
-    const without = async () => unasked === "GO_ON" ? work(() => true) : null;
-    if (pool.waitingCount > 0 || (pool.idleCount === 0 && pool.totalCount >= pool.options.max)) return without();
-    let begun = false;
-    try {
-      return await onePassAtATime(pool, `debateai:swept-dig:v1:${what.toLowerCase()}`, (mine) => {
-        begun = true;
-        return work(mine);
-      });
-    } catch (error) {
-      if (begun) throw error;
-      const code = (error as Readonly<{ code?: unknown }> | null)?.code;
-      log?.("DIG_CLAIM_NOT_ASKED", { runId: what, code: typeof code === "string" ? code : "UNTYPED" });
-      return without();
-    }
-  };
 }
 
 /** A dig whose paths were argued, with its last AI call of any kind (as the database writes it). */

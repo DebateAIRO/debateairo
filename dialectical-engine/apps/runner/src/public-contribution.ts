@@ -34,7 +34,7 @@ import type { PathRewriteDigPath } from "./path-rewrite-material.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { backupCandidatesOfRun, configuredStepRoles, type ReturnedForSteps, type RunSeatedModels } from "./final-step-backups.js";
 import { digPathsForStore } from "./path-rewrite-sources.js";
-import { programClaimOn } from "./path-climb-sources.js";
+import { programClaimOn, requestUnder } from "./program-claim.js";
 import { restsOnUnshown } from "./own-page-rows.js";
 import { releaseRunPassages } from "./passage-record.js";
 import { openPublicMaterial, publicPathBeforeOf, publicReportDossierOf, publicTreePortsOf } from "./public-tree-sources.js";
@@ -314,7 +314,7 @@ async function askCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, 
         buildRepairPacket: (rejected: RejectedProviderContent) => sent === framed.packet ? buildFramedRepairPrompt(framed, schemaFailureLocator(rejected))
           : appendFramedRejection(sent, schemaFailureLocator(rejected))
       });
-      const result: ProviderCallResult = await lease(() => gateway.call(request));
+      const result: ProviderCallResult = await lease(() => gateway.call(requestUnder(lease, request)));
       const parsed = parseStructuredArtifact(result.content, PublicDigCheckReplySchema, reading.acceptedAs(result.content).reply);
       if (parsed.kind !== "PARSED") continue;
       const reply: PublicDigCheckReply = parsed.value;
@@ -795,10 +795,9 @@ async function advanceHeld(settings: PublicTreeRunnerSettings, digRunId: string,
 /**
  * The after-settle branch (`PathRewriteRunnerSettings.publicDig`): true when the settled run is a contribution, whose pipeline then ran in the story's place. The dig's own paths are
  * stored first, so a runner that stops is built again from the store alone. Never rejects: a contribution it could not start is the sweep's.
- * It works under the same claim on the dig as the sweeps (path-climb.ts `ProgramClaim`): the sweep of another runner program lists the dig
- * from the moment its debate ends, and would buy the same calls beside it. The claim holds one connection until the dig's check has ended:
- * the dig asks one AI at a time here, so with that call's lease and a write it stays within the three the pool counts for each debate
- * (packages/db pool-budget.ts). With none free the dig is worked on without a claim, never kept waiting.
+ * It works under the same claim on the dig as the sweeps (program-claim.ts `ProgramClaim`): the sweep of another runner program lists the dig
+ * from the moment its debate ends, and would buy the same calls beside it. When no claim
+ * could be asked for, the dig is worked on without one, never kept waiting.
  */
 export function publicDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: () => PathRewriteRunnerSettings): (input: StoryWriteInput, lease: StepLease) => Promise<boolean> {
   return async (input, lease) => {
@@ -1047,7 +1046,7 @@ const OPEN_CLIMBS_READ = 500;
  * gets a turn of this attempt at the end of its line; the main answer a version of its own), then the attempt's end is marked: FAILED
  * when a newest level or this attempt's main-answer version ended FAILED, FINISHED otherwise. Left: the next pass goes on. Never rejects.
  * `limit`: how many a pass works on. One that waits for its hidden page takes no place, so those never hold up the others. Each is worked on
- * only under this program's claim on the dig (path-climb.ts `ProgramClaim`).
+ * only under this program's claim on the dig (program-claim.ts `ProgramClaim`).
  */
 export async function advanceClimbAttempts(settings: PublicTreeRunnerSettings, limit = 20): Promise<number> {
   const attempts = new PostgresDigAttemptRunnerRepository(settings.pool);
@@ -1112,7 +1111,7 @@ export const newPublicSweepRounds = (): PublicSweepRounds => Object.freeze({ uns
 /**
  * THE PUBLIC TREE'S SWEEP. Whatever stopped goes on: a dig whose debate failed settles UNAVAILABLE (the page is left alone, and nothing else waits on it); a finished dig with no settled
  * check (a runner that stopped) is rewritten and checked from the store; an allowed contribution climbs; a report waiting for its writer is written. Its passages, if any are still held, are
- * read by name as in the after-settle branch. A dig is worked on only under this program's claim on it (path-climb.ts `ProgramClaim`), taken
+ * read by name as in the after-settle branch. A dig is worked on only under this program's claim on it (program-claim.ts `ProgramClaim`), taken
  * for that one dig: one another runner program holds is left for a later pass. A pass works on at most `limit` digs of each kind, and the
  * passes after it go on behind them (path-climb.ts `passOfRound`; `reached` is the process's memory between passes), so a dig that waits
  * for its next try never keeps the ones behind it from their turn.
