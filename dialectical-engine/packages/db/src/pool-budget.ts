@@ -164,6 +164,11 @@ export const LEASE_LOCK_WAITS = Object.freeze({ sharedMs: 4_000, exclusiveMs: 2_
  * bursts. Claim renewal has its own pool of 2 (`keepAlive`), so a burst of a
  * debate's writes never costs a debate its claim. Further debates wait in
  * Hatchet's queue.
+ *
+ * The claims that keep two runner programs from one dig or report during an
+ * update (apps/runner program-claim.ts) are no fourth connection of a debate:
+ * all of a program's stand on one connection, one of the 8 more, however many
+ * digs and reports it works on, and it is held only while one of them runs.
  */
 export const RUNNER_CAPACITY = Object.freeze({ concurrentRuns: 16 });
 
