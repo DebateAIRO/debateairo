@@ -471,14 +471,14 @@ async function withExtraRounds(opts: PathsDebateOptions): Promise<AdmittedRun> {
 }
 
 describe("graders that disagree", () => {
-  /** Who wrote the points that were a close call, those that more AIs graded than others, each AI once, by model. */
-  const closeCallWriters = async (runId: string): Promise<readonly string[]> => {
+  /** Who wrote the points that were a close call, those that more AIs graded than a point's own panel (`panel`) holds, each AI once, by model. */
+  const closeCallWriters = async (runId: string, panel: number): Promise<readonly string[]> => {
     const calls = (await callsOf(runId)).filter((call) => call.ok);
     const graders = new Map<string, number>();
     for (const call of calls) if (call.site.startsWith("PANEL:")) graders.set(placeOf(call.site, call.actor), (graders.get(placeOf(call.site, call.actor)) ?? 0) + 1);
-    const most = Math.max(...graders.values());
-    expect(Math.min(...graders.values())).toBeLessThan(most);
-    const writers = calls.filter((call) => call.site.startsWith("JUDGE:") && graders.get(`PANEL:${placeOf(call.site, call.actor)}`) === most).map((call) => call.actor);
+    // How many of a debate's points are a close call follows its own number: some, or every one.
+    expect(Math.max(...graders.values())).toBeGreaterThan(panel);
+    const writers = calls.filter((call) => call.site.startsWith("JUDGE:") && (graders.get(`PANEL:${placeOf(call.site, call.actor)}`) ?? 0) > panel).map((call) => call.actor);
     return TARGETS.filter((target) => writers.includes(target.providerRef)).map((target) => target.model);
   };
   for (const [name, count] of [["nobody away", 0], ["who wrote one of them away", 1], ["who wrote two of them away", 2], ["who wrote three of them away", 3]] as const) {
@@ -486,9 +486,9 @@ describe("graders that disagree", () => {
       // The turns of the graders follow the debate's own number, so three debates.
       for (const at of [1, 2, 3]) {
         const opts = optionsOf(`places-disagree-${String(count)}-${String(at)}`, { before: DISAGREEING });
-        const { debate } = await admittedPathsRun(harness, database.pool, opts);
+        const { debate, shape } = await admittedPathsRun(harness, database.pool, opts);
         await lostAfterSomeCalls(world, debate, opts, LATE);
-        allKept(await pickedUp(debate, opts, (await closeCallWriters(debate.runId)).slice(0, count)));
+        allKept(await pickedUp(debate, opts, (await closeCallWriters(debate.runId, shape.graders)).slice(0, count)));
       }
     }, 900_000);
   }
