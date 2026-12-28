@@ -132,6 +132,16 @@ describe.each(PARTS.slice(0, 2))("%s", (_name, part, open, dialog) => {
     here.cannotSay(false);
   });
 
+  it("Ana's own press, refused as her session ended, and she is signed in again before the page has looked: the warning opens", async () => {
+    await shown(part);
+    vi.spyOn(here, "account").mockReturnValueOnce(null);
+    meanwhile = () => here.signsIn("ana");
+    await press(named(open));
+    expect(readSignInAgain()).toBeNull();
+    expect(document.querySelector(dialog)).not.toBeNull();
+    expect(took).toEqual([]);
+  });
+
   it("only Ana's sign-in had ended and she signs in, in the window: the warning opens", async () => {
     await shown(part);
     await signsIn(null);
