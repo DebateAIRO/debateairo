@@ -2,7 +2,7 @@ import { TypedDomainError, backupCheckerCallSiteKey, firstCheckerKeyOfBackup } f
 import { ProviderCallFailedError, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway } from "@debateai/providers";
 import { seatBaseCallSiteKey } from "@debateai/serve";
 import { PATH_OUTCOME_CALL_SITE_PREFIX, type RevisionStandIns, type StoryCheckerBackups } from "@debateai/story";
-import { placeOf, replayHolds, type PointAsked, type ReplayBook } from "./run-replay.js";
+import { checkedSitesOf, placeOf, replayHolds, type PointAsked, type ReplayBook } from "./run-replay.js";
 import type { ConfiguredSeatMaker } from "./run-seats.js";
 import { MAKER_SAT_OUT } from "./run-sit-out.js";
 
@@ -35,16 +35,16 @@ export interface RecordedPlaces {
   passOver(callSiteKey: string, providerRef: string): void;
   /**
    * The AI of `providerRef` without a new call at a place that another AI has an answer on record for: that one keeps it (`keepers`). Its own
-   * answer to these very words comes back from the step's other seat (`askedInItsSeat`).
+   * answer comes back from the step's other seat (`askedInItsSeat`).
    */
   leavingPlaces(providerRef: string, provider: ProviderGateway): ProviderGateway;
   /**
-   * An answer's calls (`book`: its own record), without a new one at a step that a stand-in answered, under its own key, for these very
-   * words: the usual AI of the step, away or silent then, is refused unsent, and the stand-in, asked next, hands its answer back. Where the
-   * stand-in is itself in the usual seat now, its answer comes back there (`askedInItsSeat`). So too, for the very same words, a correction and
-   * a check that a stand-in gave in the backup writer's rounds (`standInKeysElsewhere`).
+   * An answer's calls (`book`: its own record), without a new one at a step that a stand-in answered, under its own key, for what is asked
+   * now: the usual AI of the step, away or silent then, is refused unsent, and the stand-in, asked next, hands its answer back. Where the
+   * stand-in is itself in the usual seat now, its answer comes back there (`askedInItsSeat`). So too a correction and a check that a stand-in
+   * gave in the backup writer's rounds (`standInKeysElsewhere`).
    */
-  leavingAnswers(book: Pick<ReplayBook, "answeredBy" | "holds">, provider: ProviderGateway): ProviderGateway;
+  leavingAnswers(book: SeatBook, provider: ProviderGateway): ProviderGateway;
   /** The members that are away, by ref: each hands its recorded answers back and refuses every other call. */
   readonly awayMembers: ReadonlyMap<string, ConfiguredSeatMaker>;
 }
@@ -92,8 +92,8 @@ export function otherSeatKeysOf(callSiteKey: string): readonly string[] {
 }
 
 /**
- * Where else a stand-in may have answered this step of an answer, counted only for the very same words: a correction's in the backup writer's
- * rounds, and a check's by a backup checker there or here. Who answered at one of these keys is asked next when the AI of this one is not.
+ * Where else a stand-in may have answered this step of an answer: a correction's in the backup writer's rounds, and a check's by a backup
+ * checker there or here. Who answered at one of these keys is asked next when the AI of this one is not.
  */
 function standInKeysElsewhere(callSiteKey: string): readonly string[] {
   if (Number(ANSWER_WRITER_KEY.exec(callSiteKey)?.[1] ?? 0) % 4 === 2) return otherSeatKeysOf(callSiteKey);
@@ -101,19 +101,43 @@ function standInKeysElsewhere(callSiteKey: string): readonly string[] {
   return ANSWER_CHECK_KEY.test(callSiteKey) ? otherSeatKeysOf(callSiteKey).filter((key) => key !== usual && firstCheckerKeyOfBackup(key) !== null) : [];
 }
 
+/** The sites of the draft that a step of an answer judges or corrects; none for a first draft and for a step that has none. */
+function draftSitesOf(callSiteKey: string): readonly string[] {
+  const round = Number(ANSWER_WRITER_KEY.exec(callSiteKey)?.[1] ?? 0);
+  return round > 0 && round % 2 === 0 ? [`COMPOSER:SYNTHESIZER:INITIAL:${String(round - 1)}`, `COMPOSER:SYNTHESIZER:RETRY:${String(round - 1)}`]
+    : checkedSitesOf(callSiteKey);
+}
+
+/** What a step's seats are read from: the answers on record, and what became of them in this copy. */
+type SeatBook = Pick<ReplayBook, "answeredBy" | "holds" | "gone">;
+
+/**
+ * Whether the answer that the AI of `asked` gave at `key`, another seat's of the same step, answers `asked`: one to these very words always;
+ * one that stands under another release's wording, as it would at the call's own key, unless it was about another draft. A check or a
+ * correction of the backup writer's rounds (or the reverse) is about the draft asked about now only where this copy was handed that draft
+ * from those rounds.
+ */
+function answersFrom(book: Pick<ReplayBook, "holds" | "gone">, asked: ProviderCallRequest, key: string): boolean {
+  const there = { ...asked, callSiteKey: key };
+  if (replayHolds(book, there, true)) return true;
+  const [here, judged] = [draftSitesOf(asked.callSiteKey), draftSitesOf(key)];
+  return (judged.every((site) => here.includes(site)) || (book.gone(judged) && !book.gone(here))) && replayHolds(book, there);
+}
+
 /**
  * The request as it is on record: an AI that answered a step in another's place, and now sits in the usual seat there (or the reverse), is
- * asked under the key it answered at, so that its answer is handed back and not asked for again. Only its own answer, and only to these very
- * words; an answer at the request's own key comes first.
+ * asked under the key it answered at, so that its answer is handed back and not asked for again. Only its own answer (`answersFrom`), one to
+ * these very words first; an answer at the request's own key comes before both.
  */
-function askedInItsSeat(book: Pick<ReplayBook, "holds">, request: ProviderCallRequest): ProviderCallRequest {
+function askedInItsSeat(book: Pick<ReplayBook, "holds" | "gone">, request: ProviderCallRequest): ProviderCallRequest {
   if (replayHolds(book, request)) return request;
-  const key = otherSeatKeysOf(request.callSiteKey).find((other) => replayHolds(book, { ...request, callSiteKey: other }, true));
+  const others = otherSeatKeysOf(request.callSiteKey);
+  const key = others.find((other) => replayHolds(book, { ...request, callSiteKey: other }, true)) ?? others.find((other) => answersFrom(book, request, other));
   return key === undefined ? request : Object.freeze({ ...request, callSiteKey: key });
 }
 
-/** Whether the AI's own answer to this request is on record, in this seat or, for the very same words, in another one it had there. */
-export const heldInAnySeat = (book: Pick<ReplayBook, "holds">, request: ProviderCallRequest): boolean => replayHolds(book, askedInItsSeat(book, request));
+/** Whether the AI's own answer to this request is on record, in this seat or in another one it had there. */
+export const heldInAnySeat = (book: Pick<ReplayBook, "holds" | "gone">, request: ProviderCallRequest): boolean => replayHolds(book, askedInItsSeat(book, request));
 
 /** A member of the debate's panel that is away. */
 export type AwayMember = Readonly<{ providerRef: string; maker: string }>;
@@ -156,7 +180,7 @@ export async function passingOver<T>(places: RecordedPlaces | null, callSiteKey:
 }
 
 export function createRecordedPlaces(input: Readonly<{
-  book: Pick<ReplayBook, "answeredAt" | "answeredBy" | "holds">;
+  book: Pick<ReplayBook, "answeredAt" | "answeredBy" | "holds" | "gone">;
   /** The panel's members that are away now, in the panel's order. */
   away: readonly AwayMember[];
   /** The ledger row of the newest answer of each AI that ever answered in this debate. */
@@ -193,15 +217,15 @@ export function createRecordedPlaces(input: Readonly<{
           : awayGateway(providerRef, input.lastAnswerRows.get(keeper) ?? "").call(request);
       }
     }),
-    leavingAnswers: (book: Pick<ReplayBook, "answeredBy" | "holds">, provider: ProviderGateway) => Object.freeze({
+    leavingAnswers: (book: SeatBook, provider: ProviderGateway) => Object.freeze({
       call: async (asked: ProviderCallRequest): Promise<ProviderCallResult> => {
         const request = askedInItsSeat(book, asked);
         if (request !== asked) return provider.call(request);
         const usual = standInKeyOf(request.callSiteKey);
-        const answeredThere = (key: string, wordForWord: boolean): string | undefined => book.answeredBy((recorded) => recorded === key)
-          .find((providerRef) => providerRef !== request.providerRef && replayHolds(book, { ...request, callSiteKey: key, providerRef }, wordForWord));
-        const standIn = replayHolds(book, request) ? undefined : (usual === null ? undefined : answeredThere(usual, false))
-          ?? standInKeysElsewhere(request.callSiteKey).flatMap((key) => answeredThere(key, true) ?? [])[0];
+        const answeredThere = (key: string): string | undefined => book.answeredBy((recorded) => recorded === key)
+          .find((providerRef) => providerRef !== request.providerRef && answersFrom(book, { ...request, providerRef }, key));
+        const standIn = replayHolds(book, request) ? undefined
+          : [...usual === null ? [] : [usual], ...standInKeysElsewhere(request.callSiteKey)].flatMap((key) => answeredThere(key) ?? [])[0];
         return standIn === undefined ? provider.call(request)
           : awayGateway(request.providerRef, input.lastAnswerRows.get(request.providerRef) ?? input.lastAnswerRows.get(standIn) ?? "").call(request);
       }

@@ -320,11 +320,49 @@ describe("a stand-in that now sits in the usual seat", () => {
       expect(await told([given], request(now, "a"), "web")).toBe(`said by a (${given.ledgerEntryRef})`);
     }
   });
-  it("is asked for other words, also where its answer would stand under another release's wording at its own key", async () => {
-    expect(await told([answer(backup, "a")], request(own, "a", "other words"))).toBe(GATE);
-    expect(await told([answer(backup, "a", { contractHash: "release-0" })], request(own, "a", "other words"))).toBe(GATE);
-    expect(await told([answer(own, "a", { contractHash: "release-0" })], request(own, "a", "other words"))).toContain("said by a");
-    expect(await told([answer("WEB:plan:seat:runnerUp", "a", { contractHash: "release-0" })], request("WEB:plan", "a", "other words"), "web")).toBe(GATE);
+  const older = { contractHash: "release-0" } as const;
+  const [draft1, draft3, corrected2, corrected4] = ["COMPOSER:SYNTHESIZER:INITIAL:1", "COMPOSER:SYNTHESIZER:RETRY:3", "COMPOSER:SYNTHESIZER:RETRY:2", "COMPOSER:SYNTHESIZER:RETRY:4"] as const;
+  it("is asked for other words of its own release; an answer under another release's wording stands in the other seat as it does at its own key", async () => {
+    for (const [was, now, seat] of [[backup, own, "answer"], [own, backup, "answer"], [draft3, draft1, "answer"], [draft1, draft3, "answer"],
+      ["WEB:plan:seat:runnerUp", "WEB:plan", "web"], ["WEB:read-top:0:3", "WEB:read-top:0:3:seat:runnerUp", "web"]] as const) {
+      expect(await told([answer(was, "a")], request(now, "a", "other words"), seat)).toBe(GATE);
+      expect(await told([answer(now, "a", older)], request(now, "a", "other words"), seat)).toContain("said by a");
+      expect(await told([answer(was, "a", older)], request(now, "a", "other words"), seat)).toContain("said by a");
+    }
+    // One to the very same words comes first.
+    const [first, second] = [answer(backup, "a", { ...older, prompt: "older words" }), answer("POST_COMPOSE_R9:EVALUATOR:3", "a")];
+    expect(await told([first, second], request(own, "a"))).toContain(second.ledgerEntryRef);
+    // A path's check is named by its place alone, and an end game's answers name each other's lines: neither ever stands for other words.
+    expect(await told([answer("PATH_OUTCOME:CHECKER:1:1:BACKUP", "a", older)], request("PATH_OUTCOME:CHECKER:1:1", "a", "other words"))).toBe(GATE);
+    expect(await told([answer(draft3, "a", { ...older, contractId: "end-game.write.v1" })], request(draft1, "a", "other words"))).toBe(GATE);
+  });
+  /** One answer's calls after each other: what each was told, `asked` where a gate was reached, `left` where its AI was refused unsent. */
+  const inTurn = async (recorded: readonly RecordedAttempt[], asked: readonly (readonly [key: string, providerRef: string])[]): Promise<readonly string[]> => {
+    const { book, places } = placesOf(recorded, []);
+    const provider = places.leavingAnswers(book, replayingGateway(book, nobody));
+    const said: string[] = [];
+    for (const [key, providerRef] of asked) said.push(await provider.call(request(key, providerRef, "other words"))
+      .then((given) => given.ledgerEntryRef, (error: unknown) => refusedUnsent(error) ? "left" : (error as Error).message === GATE ? "asked" : (error as Error).message));
+    return said;
+  };
+  it("an older release's check and correction of the backup writer's rounds stand where its draft came from there, whoever gave them", async () => {
+    const [draft, check, correction, second] = [answer(draft3, "w", older), answer("POST_COMPOSE_R9:EVALUATOR:3", "c", older), answer(corrected4, "w", older), answer("POST_COMPOSE_R9:EVALUATOR:4", "c", older)];
+    expect(await inTurn([draft, check, correction, second], [[draft1, "w"], [own, "c"], [corrected2, "w"], ["POST_COMPOSE_R9:EVALUATOR:2", "c"]]))
+      .toEqual([draft, check, correction, second].map((given) => given.ledgerEntryRef));
+    // A stand-in's: who sits there now leaves the step to it, and it hands its answer back.
+    const [checked, others] = [answer("POST_COMPOSE_R9:EVALUATOR:3:BACKUP", "d", older), answer(corrected4, "e", older)];
+    expect(await inTurn([draft, checked, others], [[draft1, "w"], [own, "c"], [backup, "d"], [corrected2, "w"], [corrected2, "e"]]))
+      .toEqual([draft.ledgerEntryRef, "left", checked.ledgerEntryRef, "left", others.ledgerEntryRef]);
+  });
+  it("an older release's check and correction of the backup writer's rounds never stand for another draft", async () => {
+    const [draft, check, correction] = [answer(draft3, "b", older), answer("POST_COMPOSE_R9:EVALUATOR:3", "c", older), answer(corrected4, "b", older)];
+    // The usual writer's own draft is on record: what was said of the backup writer's is not about it.
+    const usual = answer(draft1, "w", older);
+    expect(await inTurn([usual, draft, check, correction], [[draft1, "w"], [own, "c"], [corrected2, "b"]])).toEqual([usual.ledgerEntryRef, "asked", "asked"]);
+    // The draft is written anew: the same.
+    expect(await inTurn([check, correction], [[draft1, "b"], [own, "c"], [corrected2, "b"]])).toEqual(["asked", "asked", "asked"]);
+    // Nothing is known of the draft yet: the same.
+    expect(await inTurn([draft, check], [[own, "c"]])).toEqual(["asked"]);
   });
   it("its answer at the key it is asked under comes first; each answer is handed back once", async () => {
     const [first, second] = [answer(backup, "a"), answer(own, "a")];

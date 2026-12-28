@@ -12084,7 +12084,7 @@ export class WalkingSkeletonRunner {
      * to another company's AI first.
      */
     const pathsCheckersAfter = (checkers: ReturnType<typeof pathsCheckersNow>, stoodIn: readonly string[], checkedBy: readonly string[],
-      provider: ProviderGateway, book: Pick<ReplayBook, "holds">): StoryCheckerBackups => {
+      provider: ProviderGateway, book: Pick<ReplayBook, "holds" | "gone">): StoryCheckerBackups => {
       const onRecord = checkersOfRefs([...new Set([...stoodIn, ...places === null ? [] : checkedBy.filter((ref) => ref !== checkers[0]?.providerRef)])]);
       const asked = (listed: ReturnType<typeof pathsCheckersNow>) =>
         Object.freeze(listed.map((checker) => Object.freeze({ provider, providerRef: checker.providerRef, maker: checker.maker })));
@@ -12267,10 +12267,12 @@ export class WalkingSkeletonRunner {
           };
           const firstWrittenBy = writtenBy(1);
           const wroteLast = firstWrittenBy.at(-1);
-          // A backup that wrote stays a backup, asked first, unless it is of the company that would check it: then it has the writer's seat.
+          // A backup that wrote stays a backup, asked first, unless it is of the company that would check it, or the AI that would write now
+          // checked its text: then it has the writer's seat, and whoever checked the text stays its checker.
           const usualSeats = pathsSeatsKept(members, { wrote: [], checked: checkedBy }) ?? pathOutcomesBase.seats;
           const seatsOnRecord = oneCompany || wroteLast === undefined
-            || members.find((member) => member.providerRef === wroteLast)?.maker !== usualSeats.checker.maker ? usualSeats
+            || members.find((member) => member.providerRef === wroteLast)?.maker !== usualSeats.checker.maker
+              && ![...checkedBy, ...checkedInPlace].includes(usualSeats.writer.providerRef) ? usualSeats
             : pathsSeatsKept(members, { wrote: [wroteLast], checked: checkedBy }) ?? usualSeats;
           // An earlier copy's first write answered by a backup: this copy goes to it first, and its answer comes back from the record.
           const backupWroteEarlier = wroteLast === seatsOnRecord.writer.providerRef ? undefined : wroteLast;

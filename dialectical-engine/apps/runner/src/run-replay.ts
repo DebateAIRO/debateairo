@@ -398,6 +398,8 @@ export interface ReplayBook {
    * answer given to these very words, never one that stands under another release's wording.
    */
   holds(request: ReplayRequest, wordForWord?: boolean): boolean;
+  /** Whether this copy was handed back, or asked anew, an answer at one of these sites (a seat's ending aside). */
+  gone(callSiteKeys: readonly string[]): boolean;
   /**
    * This copy is asking the call at `callSiteKey` anew, of the AI `providerRef` (no recorded answer was taken for it). A checker's recorded
    * answer of the same round may then no longer stand under another release's wording: it judged a draft this copy did not keep
@@ -668,6 +670,8 @@ export function createReplayBook(input: Readonly<{
   const steps: Array<Readonly<{ sites: readonly string[]; stood: Set<string> }>> = [];
   /** The sites this copy asked anew, without their seat: a checker's older answer of the same round no longer stands for the new draft. */
   const askedAnew = new Set<string>();
+  /** The sites, without their seat, whose recorded answer this copy was handed. */
+  const handedBack = new Set<string>();
   let stood = 0;
   const hashOf = (call: RecordedCall): string | undefined => call.attempts[call.attempts.length - 1]?.contractHash;
   const stepOf = (callSiteKey: string) => steps.find((step) => step.sites.some((site) => onSite(callSiteKey, site)));
@@ -820,6 +824,7 @@ export function createReplayBook(input: Readonly<{
         return null;
       }
       pending.splice(found.index, 1);
+      handedBack.add(seatBaseCallSiteKey(request.callSiteKey));
       if (!found.stood) return Object.freeze({ ...found.replay, stood: false, step: null });
       stood += 1;
       stepOf(request.callSiteKey)?.stood.add(request.callSiteKey);
@@ -829,6 +834,7 @@ export function createReplayBook(input: Readonly<{
       const found = answerTo(request);
       return found !== null && !(wordForWord && found.stood);
     },
+    gone: (sites) => seatlessAskedAnew(sites) || sites.some((site) => handedBack.has(seatBaseCallSiteKey(site))),
     askedAnew(callSiteKey, providerRef) {
       if (providerRef !== undefined) askedAnewAt.add(askedOf(placeOf(callSiteKey, providerRef), providerRef));
       askedAnew.add(seatBaseCallSiteKey(callSiteKey));

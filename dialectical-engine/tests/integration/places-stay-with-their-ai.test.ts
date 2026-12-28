@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
 import type { DebateShapeSettings, PurposeLines } from "@debateai/contract";
 import { migrate, PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresPathResultsRepository, PostgresStartPathsStore, type Pool } from "@debateai/db";
+import type { RotatedRoles } from "@debateai/scorecard";
 import { ServeRepository } from "@debateai/serve";
 import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { debateShapePolicyStartValues, resolveDebateShapeV2 } from "@debateai/register";
@@ -18,7 +19,7 @@ import { OBJECTION } from "../support/investigation-close-world.js";
 import { PATHS_SETTINGS, admittedPathsRun, composedPathsRunner, storedPathsOf, type PathsDebateOptions } from "../support/paths-run-harness.js";
 import { newGradingReceipt } from "../support/newGradingSettings.js";
 import {
-  DEEPSEEK, FIVE_MAKER_REFS, GLM, HAIKU, MIMO, QWEN, TARGETS, olderReleaseWording, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney
+  DEEPSEEK, FIVE_MAKER_REFS, GLM, HAIKU, INCIDENT_PIN, MIMO, QWEN, TARGETS, olderReleaseWording, rotationPick, previewDebateHarness, type AdmittedRun, type PreviewRunnerMoney
 } from "../support/preview-debate-harness.js";
 import { GONE, lostAfterSomeCalls } from "../support/stopped-debate-harness.js";
 import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js";
@@ -255,6 +256,13 @@ async function neverStored(debate: AdmittedRun, pathId: string): Promise<void> {
   } finally {
     seed.release();
   }
+}
+
+/** The copy ended after the checks of its paths' answers and before any of those answers was stored. */
+async function noPathStored(debate: AdmittedRun): Promise<void> {
+  const { rows } = await database.pool.query<{ path_id: string }>("SELECT path_id FROM core.path_outcome WHERE run_id=$1", [debate.runId]);
+  expect(rows).toHaveLength(3);
+  for (const row of rows) await neverStored(debate, row.path_id);
 }
 
 /** The answer at `site` is on record for a prompt nobody asks now. Whose it was. */
@@ -724,19 +732,73 @@ describe("an AI stopped answering in the middle of an answer", () => {
   }, 900_000);
 
   for (const [name, silent, kind, lost] of [["the planner of the web's reading", HAIKU, "WEB_DIG_PLAN", { kind: "WEB_READ_TOP", nth: 1 }], ["a reader of the best pages", DEEPSEEK, "WEB_READ_TOP", { kind: "WEB_READ_TOP", nth: 6 }]] as const)
-    for (const gone of [[], [silent]]) it(`${name}, ${namesOf(gone)}: what was planned and read in its place is used`, async () => {
+    for (const release of [{}, { reword: olderReleaseWording }] as const) for (const gone of [[], [silent]])
+      it(`${name}, ${namesOf(gone)}${"reword" in release ? ", and a later release asks in other words" : ""}: what was planned and read in its place is used`, async () => {
       // An AI that is away takes part only where it answered something before, so debates are begun until the silent one had.
       for (let at = 1; ; at += 1) {
         expect(at, "the silent AI never answered anything").toBeLessThan(12);
-        const opts = optionsOf(`places-silent-web-${shortOf(kind)}-${gone.map(shortOf).join("-")}-${String(at)}`, { web: { webPlan: "PLUS", planSearch: true } });
+        const opts = optionsOf(`places-silent-web-${shortOf(kind)}-${gone.map(shortOf).join("-")}-${String(at)}${"reword" in release ? "-release" : ""}`, { web: { webPlan: "PLUS", planSearch: true } });
         const { debate } = await admittedPathsRun(harness, database.pool, opts);
-        await lostAfterSomeCalls(world, debate, { ...opts, before: silentAt([silent], [kind]) }, lost);
+        await lostAfterSomeCalls(world, debate, { ...opts, ...release, before: silentAt([silent], [kind]) }, lost);
         const calls = (await callsOf(debate.runId)).filter((call) => call.ok);
         expect(calls.some((call) => call.site.endsWith(":seat:runnerUp"))).toBe(true);
         if (!calls.some((call) => call.actor === refOf(silent))) continue;
         await handedBack(debate, await pickedUp(debate, opts, gone), /^WEB:/u);
         return;
       }
+    }, 900_000);
+});
+
+/** Who writes and who checks an answer whose usual writer is away: drawn when a debate is admitted, so each order is tried by name. */
+const drawn = (writer: string, checker: string): RotatedRoles => Object.freeze({ ...INCIDENT_PIN, answerWriter: rotationPick(refOf(writer)), answerChecker: rotationPick(refOf(checker)) });
+const ORDERS = [[GLM, QWEN], [DEEPSEEK, GLM], [MIMO, DEEPSEEK], [QWEN, MIMO], [HAIKU, DEEPSEEK]] as const;
+
+describe("a path's answer was written by one AI and checked by another, and the usual writer and the one that wrote are away", () => {
+  for (const [who, silent] of [["the usual checker", [HAIKU]], ["another AI in the checker's place", [HAIKU, GLM]]] as const) for (const [writer, checker] of ORDERS)
+    it(`checked by ${who}, and ${shortOf(writer)} is drawn to write now and ${shortOf(checker)} to check: the check stands, and nobody is asked for it again`, async () => {
+      const opts = optionsOf(`places-path-checked-${String(silent.length)}-${shortOf(writer)}`, { pin: drawn(writer, checker) });
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await lostAfterSomeCalls(world, debate, { ...opts, before: silentAt(silent, ["PATH_OUTCOME_WRITER", "PATH_OUTCOME_CHECKER"]) }, "REPORT_ANSWER");
+      const wrote = new Set(answeredAt(await callsOf(debate.runId), "PATH_OUTCOME:WRITER:").map((call) => call.actor));
+      expect(wrote.size).toBe(1);
+      expect(answeredAt(await callsOf(debate.runId), "PATH_OUTCOME:CHECKER:")).toHaveLength(3);
+      await noPathStored(debate);
+      const picked = await pickedUp(debate, opts, [HAIKU, ...EVERYBODY.filter((model) => wrote.has(refOf(model)))]);
+      await handedBack(debate, picked, ANSWER_STEPS);
+      await nobodyCheckedItself(debate);
+      expect(await pathStates(debate.runId)).toEqual(["READY", "READY", "READY"]);
+    }, 900_000);
+});
+
+describe("another AI stood in for an answer, and a later release asks for it in other words", () => {
+  for (const [name, silent] of [["writer", [HAIKU]], ["checker", [GLM]], ["writer and checker", [HAIKU, GLM]]] as const) for (const [writer, checker] of ORDERS)
+    it(`the main answer's ${name}, away now, and ${shortOf(writer)} is drawn to write and ${shortOf(checker)} to check: every text and every check stands, paid once`, async () => {
+      const opts = optionsOf(`places-release-main-${shortOf(name)}-${shortOf(writer)}`, { pin: drawn(writer, checker) });
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      // Lost while its correction is written: by then the draft and its check are on record.
+      await lostAfterSomeCalls(world, debate, { ...opts, reword: olderReleaseWording,
+        before: silentAt(silent, ["REPORT_ANSWER", "REPORT_ANSWER_CHECK"], ANSWER_OBJECTS) }, { kind: "REPORT_ANSWER", nth: name === "checker" ? 2 : 4 });
+      for (const step of ["COMPOSER:", "POST_COMPOSE_R9:"]) expect(answeredAt(await callsOf(debate.runId), step).length).toBeGreaterThan(0);
+      const picked = await pickedUp(debate, opts, silent);
+      await handedBack(debate, picked, /^(?:COMPOSER:|POST_COMPOSE_R9:)/u);
+      await nobodyCheckedItself(debate);
+    }, 900_000);
+
+  // Its lines name each other, so an older release's thing is made anew as a whole: the site pays what was made before.
+  for (const [name, silent, kind] of [["writer", HAIKU, "END_GAME_WRITE"], ["checker", GLM, "END_GAME_CHECK"]] as const) for (const [writer, checker] of ORDERS.slice(0, 4))
+    it(`the ${name} of a thing asked for, away now, and ${shortOf(writer)} is drawn to write and ${shortOf(checker)} to check: it is made anew, and the person pays each step once`, async () => {
+      const opts = optionsOf(`places-release-thing-${name}-${shortOf(writer)}`, { pin: drawn(writer, checker), purposeLines: THING, endGameAttackers: 2 });
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await lostAfterSomeCalls(world, debate, { ...opts, reword: olderReleaseWording, before: silentAt([silent], [kind], FAULT_FOUND) }, "END_GAME_REPAIR");
+      const picked = await pickedUp(debate, { ...opts, before: FAULT_FOUND }, [silent]);
+      const made = (calls: readonly Call[]) => calls.filter((call) => call.ok && /^(?:COMPOSER:|POST_COMPOSE_R9:|ENDGAME:)/u.test(call.site));
+      expect(made(picked.before).length).toBeGreaterThan(0);
+      const calls = made(await callsOf(debate.runId));
+      const older = new Set(made(picked.before).map((call) => call.sequence));
+      expect(calls.filter((call) => call.charged !== 1 || (call.waived > 0) !== older.has(call.sequence)).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
+      const paid = calls.filter((call) => call.waived === 0).map(roundOf);
+      expect(paid).toHaveLength(new Set(paid).size);
+      expect(await new PostgresPathResultsRepository(database.pool).readEndGame(debate.runId, "first")).not.toBeNull();
     }, 900_000);
 });
 
