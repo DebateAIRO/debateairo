@@ -115,11 +115,56 @@ export function getLocale(value: unknown): LocaleDefinition {
     ?? LOCALES.find((candidate) => candidate.code === code) ?? LOCALES[5];
 }
 
-export function filterLocales(query: string, choices: readonly LocaleDefinition[] = LOCALE_PREFERENCES): readonly LocaleDefinition[] {
-  const normalized = query.trim().toLowerCase();
-  if (normalized.length === 0) return choices;
+/** Letters that carry their mark inside them, so taking accents off leaves them as they are. */
+const PLAIN_LETTERS: Readonly<Record<string, string>> = { ł: "l", đ: "d", ø: "o", ı: "i", ß: "ss", æ: "ae" };
+
+/** Text as the language search compares it: case and accents aside (`Română` and `romana` are the same). */
+function foldForSearch(text: string): string {
+  return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[łđøıßæ]/gu, (letter) => PLAIN_LETTERS[letter] ?? letter);
+}
+
+const searchNames = new Map<string, ReadonlyMap<string, readonly string[]>>();
+
+/** What each language is called in the page's language and in English, folded; none where the browser cannot name it. */
+function searchNamesIn(pageLocale: LocaleCode): ReadonlyMap<string, readonly string[]> {
+  const known = searchNames.get(pageLocale);
+  if (known !== undefined) return known;
+  const namers = [...new Set<string>([pageLocale, DEFAULT_LOCALE])].flatMap((locale) => {
+    try {
+      return [new Intl.DisplayNames([locale], { type: "language", fallback: "none" })];
+    } catch {
+      return [];
+    }
+  });
+  const names = new Map(LOCALE_PREFERENCES.map(({ code }) => [
+    code,
+    // A regional English is found by the plain name of English too ("engleză"), however the page's language words the region.
+    [...new Set([code, catalogLocale(code as LocaleCode)])]
+      .flatMap((named) => namers.map((namer) => foldForSearch(namer.of(named) ?? "")))
+      .filter((name) => name !== "")
+  ] as const));
+  searchNames.set(pageLocale, names);
+  return names;
+}
+
+/**
+ * The languages a search finds, in the order of `choices`: by the language's own name, its name in the page's language, its
+ * English name or its code, case and accents aside. The list still shows each language by its own name only (owner's word,
+ * 28 December 2026): "German" and, on a Romanian page, "germana" find the row that says Deutsch. One or two letters find a
+ * page-language or English name only from the start of a word, so "ro" is Română and not Croatian.
+ */
+export function filterLocales(
+  query: string, choices: readonly LocaleDefinition[] = LOCALE_PREFERENCES, pageLocale: LocaleCode = DEFAULT_LOCALE
+): readonly LocaleDefinition[] {
+  const asked = foldForSearch(query.trim());
+  if (asked.length === 0) return choices;
+  const names = searchNamesIn(pageLocale);
+  const anywhere = asked.length > 2;
   return choices.filter(({ code, nativeName }) =>
-    code.toLowerCase().includes(normalized) ||
-    nativeName.toLowerCase().includes(normalized)
+    code.toLowerCase().includes(asked) ||
+    foldForSearch(nativeName).includes(asked) ||
+    (names.get(code) ?? []).some((name) => anywhere
+      ? name.includes(asked)
+      : name.split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(asked)))
   );
 }

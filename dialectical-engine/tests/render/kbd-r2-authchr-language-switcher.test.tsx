@@ -86,3 +86,12 @@ it("opened from the keyboard: the row Enter would choose is marked and in view a
   expect(panel().getAttribute("data-keys")).toBe("true");
   expect(scrolled.at(-1)!.id).toBe(search().getAttribute("aria-activedescendant"));
 });
+
+it("a search by the English name leaves one row, shown and marked in the language's own name", async () => {
+  await act(async () => root.render(<LanguageSwitcher />));
+  await act(async () => { document.querySelector<HTMLButtonElement>(".languageSwitcherButton")!.click(); });
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => { setter.call(search(), "german"); search().dispatchEvent(new Event("input", { bubbles: true })); });
+  const names = [...document.querySelectorAll<HTMLElement>(".languageSwitcherName")];
+  expect(names.map((name) => [name.textContent, name.lang])).toEqual([["Deutsch", "de"]]);
+});
