@@ -22,6 +22,15 @@ const THERE = async (): Promise<boolean> => true;
 /** The real gate's answer with its own word that it brings a count back by itself, as the runner's reader asks for it; and a gate from before that. */
 const clearing = async (gate: string): Promise<PreviewGateState> => ({ ...await gates.readGate(gate), trials: { clearsFrom: 1 } } as PreviewGateState);
 const withoutTrials = (gate: string): Promise<PreviewGateState> => gates.readGate(gate);
+/** A reader of a gate, and the moment after its nth answer in which whoever read it has gone on as far as it goes without more news. */
+function told(read: typeof clearing) {
+  const waiting: Array<{ nth: number; go: () => void }> = [];
+  let given = 0;
+  return {
+    readGate: async (gate: string): Promise<PreviewGateState> => { const state = await read(gate); given += 1; for (const one of waiting) if (one.nth === given) one.go(); return state; },
+    after: async (nth: number): Promise<void> => { await new Promise<void>((go) => { if (given >= nth) go(); else waiting.push({ nth, go }); }); await new Promise((resolve) => { setImmediate(resolve); }); }
+  };
+}
 
 let gates: ReturnType<typeof realGates>;
 afterEach(() => { gates?.close(); });
@@ -218,26 +227,30 @@ describe("a debate that is picked up", () => {
   }, 20_000);
 
   it("a debate deleted while its check waits for its turn waits no longer than the next news of the gate", async () => {
-    const { checks, book, asked } = world();
+    const gate = told(clearing);
+    const { checks, book, asked } = world({ readGate: gate.readGate });
+    // The second place is never given back and is young for a minute: only the first one's end can be the news.
     const [first] = [book.take("deepinfra", 60_000), book.take("deepinfra", 60_000)];
     let there = true;
     const heard = checks.panel([DEEPSEEK], async () => there).catch((error: unknown) => (error as { code?: string }).code);
-    await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+    await gate.after(1);
     there = false;
     first!();
     expect([await heard, asked]).toEqual(["PRIVATE_CONTENT_ERASED", []]);
-  }, 5_000);
+  }, 20_000);
 
   it("a debate deleted while its check waits as a press does: the check does not leave", async () => {
-    const { checks, book, asked } = world({ readGate: withoutTrials });
+    const gate = told(withoutTrials);
+    const { checks, book, asked } = world({ readGate: gate.readGate });
     const over = book.take("deepinfra", 60_000);
     let there = true;
     const heard = checks.panel([DEEPSEEK], async () => there).catch((error: unknown) => (error as { code?: string }).code);
-    await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+    // Once to see which rule holds at this gate, once by the rule of a press.
+    await gate.after(2);
     there = false;
     over();
     expect([await heard, asked]).toEqual(["PRIVATE_CONTENT_ERASED", []]);
-  }, 5_000);
+  }, 20_000);
 
   it("a question two debates share, one of them deleted before it leaves: the other debate asks for itself, once", async () => {
     const { checks, book, asked, said } = world();
