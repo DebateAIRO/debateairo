@@ -837,6 +837,16 @@ describe("a debate of one company whose AIs stopped answering one after another"
     }, 900_000);
   }
 
+  for (const gone of [[], [HAIKU], [HAIKU, QWEN], [MIMO]])
+    it(`the main answer, one gave no check, ${namesOf(gone)}, and a later release asks in other words: the check and the text stand, paid once`, async () => {
+      const opts = optionsOf(`places-one-company-release-${gone.map(shortOf).join("-")}`, ONE_COMPANY);
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await lostAfterSomeCalls(world, debate, { ...opts, reword: olderReleaseWording, before: silentAt([HAIKU], ["REPORT_ANSWER_CHECK"], ANSWER_OBJECTS) }, { kind: "REPORT_ANSWER", nth: 2 });
+      expect(answeredAt(await callsOf(debate.runId), "POST_COMPOSE_R9:EVALUATOR:").map((call) => call.actor)).toEqual([refOf(MIMO)]);
+      const picked = await pickedUp(debate, { ...opts, otherCheckers: () => OTHERS.filter((other) => !gone.some((model) => model === other.model)) }, gone);
+      await handedBack(debate, picked, /^(?:COMPOSER:|POST_COMPOSE_R9:)/u);
+    }, 900_000);
+
   const OTHER_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash";
   for (const [name, kind, objects, lost, checks, second] of [
     ["a path's answer", "PATH_OUTCOME_CHECKER", PATH_OBJECTS, { kind: "PATH_OUTCOME_WRITER", nth: 4 }, "PATH_OUTCOME:CHECKER:", /^PATH_OUTCOME:CHECKER:\d+:2(?::BACKUP)?$/iu],
