@@ -7,7 +7,7 @@ import { setPathname } from "next/navigation";
 import { I18nProvider } from "../../apps/ui/lib/i18n/I18nProvider.js";
 import chrome from "../../apps/ui/messages/en/chrome.json" with { type: "json" };
 import { resetTabKept } from "../../apps/ui/lib/v4/tabKept.js";
-import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
+import { announceSessionChange, installSessionChangeReceiver } from "../../apps/ui/components/support/sessionChange.js";
 import { sessionForgotten } from "../../apps/ui/lib/sessionForgotten.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
 import { namesWho } from "../support/page-door.js";
@@ -140,6 +140,44 @@ describe("whose name the bar shows", () => {
     holds(3);
     Object.assign(server, { session: isIn("ana"), account: isNamed("Ana") });
     await act(async () => { answer({ asker_id: "bogdan" }); await vi.advanceTimersByTimeAsync(0); });
+    expect(bar()).toBe("IN Ana");
+  });
+
+  it("a late answer to an older question does not give his name and figure another second", async () => {
+    server.usage = uses(31);
+    await show("IN");
+    const answers: ((who: unknown) => void)[] = [];
+    server.session = () => new Promise((resolve) => { answers.push(resolve); });
+    holds(2);
+    await tell(new Event("focus"));
+    await pass(300);
+    holds(3);
+    await tell(new Event("focus"));
+    await pass(SESSION_ANSWER_LATE_MS - 400);
+    await act(async () => { answers[0]!({ asker_id: "ana" }); await vi.advanceTimersByTimeAsync(0); });
+    expect([bar(), quota()]).toEqual(["IN Bogdan", "31%"]);
+    // A second after the newer question was asked.
+    await pass(400);
+    expect([bar(), quota(), answers.length]).toEqual(["IN no name", "EMPTY", 2]);
+  });
+
+  it("an older question that fails after a newer one was answered says nothing", async () => {
+    let fail = (_: unknown): void => undefined;
+    server.session = () => new Promise((_answer, no) => { fail = no; });
+    await show("IN");
+    server.session = isIn("bogdan");
+    await tell(new Event("debateai:session-changed"));
+    await act(async () => { fail(failure(0)); await vi.advanceTimersByTimeAsync(0); });
+    expect(bar()).toBe("IN Bogdan");
+  });
+
+  it("the page comes back by the Back button, and Ana has signed in meanwhile: his name goes, without another sign", async () => {
+    const stopHearing = installSessionChangeReceiver();
+    await show("IN");
+    holds(2);
+    Object.assign(server, { session: isIn("ana"), account: isNamed("Ana") });
+    await tell(Object.assign(new Event("pageshow"), { persisted: true }));
+    stopHearing();
     expect(bar()).toBe("IN Ana");
   });
 
