@@ -361,6 +361,10 @@ describe("a stand-in that now sits in the usual seat", () => {
     expect(await inTurn([usual, draft, check, correction], [[draft1, "w"], [own, "c"], [corrected2, "b"]])).toEqual([usual.ledgerEntryRef, "asked", "asked"]);
     // The draft is written anew: the same.
     expect(await inTurn([check, correction], [[draft1, "b"], [own, "c"], [corrected2, "b"]])).toEqual(["asked", "asked", "asked"]);
+    // Both drafts are there, the second handed back or written now: what was said of the first is not about it.
+    const first = answer(own, "c", older);
+    expect(await inTurn([usual, draft, first], [[draft1, "w"], [draft3, "b"], ["POST_COMPOSE_R9:EVALUATOR:3", "c"]])).toEqual([usual.ledgerEntryRef, draft.ledgerEntryRef, "asked"]);
+    expect(await inTurn([usual, first], [[draft1, "w"], [draft3, "b"], ["POST_COMPOSE_R9:EVALUATOR:3", "c"]])).toEqual([usual.ledgerEntryRef, "asked", "asked"]);
     // Nothing is known of the draft yet: the same.
     expect(await inTurn([draft, check], [[own, "c"]])).toEqual(["asked"]);
   });
