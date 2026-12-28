@@ -173,8 +173,9 @@ function ReportMenu({ id, buttonLabel, buttonText, onOpen, children }: Readonly<
     const onDown = (event: MouseEvent) => {
       if (root.current !== null && event.target instanceof Node && !root.current.contains(event.target)) setOpen(false);
     };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    // The press, not its mousedown: an iPhone sends no mousedown for a tap on plain text or empty page.
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
   }, [open]);
 
   // Opening puts focus on the first choice there is; Share's words come first, and its choice may come after a read.
@@ -191,10 +192,12 @@ function ReportMenu({ id, buttonLabel, buttonText, onOpen, children }: Readonly<
     event.preventDefault();
     close();
   }
-  // UI-11: focus moving outside closes it; a blur with no new target is left to the click handler.
+  // UI-11: focus moving outside closes it; a blur with no new target is left to the click handler. So is one onto a part of
+  // the page around the menu: every iPhone browser (WebKit) focuses no button or link tapped, but the nearest focusable part
+  // around it (the report's article), and closing then would take the choice away before its click comes.
   function onBlur(event: FocusEvent<HTMLDivElement>) {
     const next = event.relatedTarget;
-    if (open && next instanceof Node && root.current !== null && !root.current.contains(next)) setOpen(false);
+    if (open && next instanceof Node && root.current !== null && !root.current.contains(next) && !next.contains(root.current)) setOpen(false);
   }
 
   return (
