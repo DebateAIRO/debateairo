@@ -58,6 +58,32 @@ describe("the pages drawn on the server", () => {
     expect(namesOnlyTypes(`{${"type\t".repeat(50_000)}`)).toBe(false);
   });
 
+  /*
+   * What a "use client" file exports reaches the server as a stand-in, not as its value. A component drawn from it is fine, and a
+   * function called there says so with an error; a constant (NAMED_LIKE_THIS) is wrong without a word: the name of the password-reset link on /recover was put under such a stand-in, and showed in English in
+   * every language. The render tests see nothing wrong, since they have no such stand-ins.
+   */
+  it("take no constant from a file for the browser", () => {
+    const seen = new Set<string>(roots);
+    const wrong: string[] = [];
+    for (const path of seen) {
+      const text = readFileSync(path, "utf8");
+      if (forTheBrowser(text)) continue;
+      for (const { what, from } of importsOf(text)) {
+        const next = fileOf(path, from);
+        if (next === null) continue;
+        seen.add(next);
+        if (!forTheBrowser(readFileSync(next, "utf8"))) continue;
+        const named = /\{([^}]*)\}/u.exec(what)?.[1] ?? "";
+        for (const name of named.split(",").map((part) => part.trim()).filter((part) => part !== "" && !/^type\s/u.test(part))) {
+          const taken = name.split(/\s/u)[0]!;
+          if (/^[A-Z][A-Z0-9_]+$/u.test(taken)) wrong.push(`${relative(UI, path)} takes ${taken} from ${relative(UI, next)}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
   it("read no file that takes a hook of the browser", () => {
     expect(roots.length).toBeGreaterThan(30);
     const cameFrom = new Map<string, string | null>(roots.map((root) => [root, null]));
