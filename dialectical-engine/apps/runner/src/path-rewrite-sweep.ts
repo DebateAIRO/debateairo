@@ -1,7 +1,7 @@
 import type { UnwrittenPathRewrite } from "@debateai/db";
-import { leaseWhile, passOfRound, writtenWhile, type ProgramClaim } from "./path-climb.js";
+import { leaseWhile, passOfRound, type ProgramClaim } from "./path-climb.js";
 import {
-  rewriteThePath, type PathRewriteDig, type PathRewriteRoles, type PathRewriteRunnerSettings,
+  rewriteThePath, rewriteWhile, type PathRewriteDig, type PathRewriteRoles, type PathRewriteRunnerSettings,
   type PathRewriteStoredInput, type StepLease
 } from "./path-rewrite.js";
 
@@ -133,9 +133,7 @@ export async function sweepPathRewrites(settings: PathRewriteSweepSettings, reac
       return true;
     };
     try {
-      const had = settings.claim === undefined ? await turn(rewrite, BARE_STEP) : await settings.claim(open.runId, (mine) => turn({ ...rewrite,
-        turns: writtenWhile(rewrite.turns, mine, ["recordRewrite"]),
-        ...(rewrite.line === undefined ? {} : { line: writtenWhile(rewrite.line, mine, ["recordRewriteInLine", "recordRewriteAttempt"]) }) }, leaseWhile(mine)));
+      const had = settings.claim === undefined ? await turn(rewrite, BARE_STEP) : await settings.claim(open.runId, (mine) => turn(rewriteWhile(rewrite, mine), leaseWhile(mine)));
       if (had === null) skipped += 1;
     } catch (error) {
       log("PATH_REWRITE_SWEEP_NOT_RECORDED", { runId: open.runId, code: codeOf(error) });

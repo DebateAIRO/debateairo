@@ -132,6 +132,8 @@ function sameRewrite(packet: PromptPacket): string {
 type Behaviour = Readonly<{ writeSame?: (packet: PromptPacket) => boolean; failWriterWhen?: (packet: PromptPacket) => boolean; metered?: boolean;
   /** The suggestion calls are refused while this says so. */
   failSuggestWhen?: () => boolean;
+  /** The replies that cannot be read. */
+  unreadableWhen?: (packet: PromptPacket) => boolean;
   /** What a call waits for, once it is sent, before its answer comes. */
   answersAfter?: (packet: PromptPacket) => Promise<void> | undefined }>;
 const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
@@ -156,7 +158,8 @@ function vendors(behaviour: Behaviour = {}, pool: Pool = runner) {
       await behaviour.answersAfter?.(packet);
       if (behaviour.failWriterWhen?.(packet) === true) return new Response("{}", { status: 400 });
       if (contractOf(packet).startsWith("web.suggest") && behaviour.failSuggestWhen?.() === true) return new Response("{}", { status: 400 });
-      const content = contractOf(packet).startsWith("web.suggest") ? JSON.stringify({ suggestions: [] })
+      const content = behaviour.unreadableWhen?.(packet) === true ? "not json"
+        : contractOf(packet).startsWith("web.suggest") ? JSON.stringify({ suggestions: [] })
         : contractOf(packet).startsWith("report.story-check.") ? SATISFIED_STORY
         : contractOf(packet).startsWith("report.story.") ? fittingStory(packet)
         : contractOf(packet).startsWith("report.graphic.") ? JSON.stringify({ graphics: [] })
@@ -421,8 +424,9 @@ describe("decision 2: a rewrite that really changed a path rewrites the path abo
     const first = vendors();
     const writers = () => first.sent.haiku.filter((packet) => isRewriteWriter(packet)).length;
     let climbWriterAnswered = false;
-    // The first runner dies once the climb's writer has answered: nothing it does after that returns.
-    void runDigPathRewrite(composed(first.members).settings, { ...snapshotOf(settled.dig, settled.workItemId, first.members),
+    // The first runner dies once the climb's writer has answered: nothing it does after that returns, and a dead program holds no claim.
+    const { claim: _gone, ...dying } = composed(first.members).settings;
+    void runDigPathRewrite(dying, { ...snapshotOf(settled.dig, settled.workItemId, first.members),
       stepLease: <T>(use: () => Promise<T>) => (climbWriterAnswered ? new Promise<T>(() => undefined) : use().then((value) => {
         if (writers() >= 2) climbWriterAnswered = true;
         return value;
@@ -567,7 +571,9 @@ describe("decision 2: a rewrite that really changed a path rewrites the path abo
     const climbing = await settledDig(one!, nodesOf(one!).no, 2);
     const first = vendors();
     let held = false;
-    void runDigPathRewrite(composed(first.members).settings, { ...snapshotOf(climbing.dig, climbing.workItemId, first.members),
+    // A dead program holds no claim.
+    const { claim: _gone, ...dying } = composed(first.members).settings;
+    void runDigPathRewrite(dying, { ...snapshotOf(climbing.dig, climbing.workItemId, first.members),
       stepLease: <T>(use: () => Promise<T>) => (held ? new Promise<T>(() => undefined) : use().then((value) => {
         if (first.sent.haiku.filter((packet) => isRewriteWriter(packet)).length >= 2) held = true;
         return value;
@@ -872,12 +878,12 @@ describe("two runner programs beside each other (the old release and the new one
   /** The tree's sweep an hour from now, over this test's own digs: the tests above left hundreds of theirs in the days before. */
   const ofToday = { now: later, windowMs: 4 * 60 * 60_000 };
   /** Two programs: each its own pool, its own set of digs at work and its own memory. The first one's calls named by `heldAt` wait for `letGo`. */
-  function twoPrograms(heldAt: (packet: PromptPacket) => boolean) {
+  function twoPrograms(heldAt: (packet: PromptPacket) => boolean, more: Behaviour = {}) {
     let letGo!: () => void;
     const answered = new Promise<void>((resolve) => { letGo = resolve; });
     let asked!: () => void;
     const inTheCall = new Promise<void>((resolve) => { asked = resolve; });
-    const team = vendors({ metered: true, answersAfter: (packet) => {
+    const team = vendors({ metered: true, ...more, answersAfter: (packet) => {
       if (!heldAt(packet)) return undefined;
       asked();
       return answered;
@@ -1046,6 +1052,143 @@ describe("two runner programs beside each other (the old release and the new one
     letGo();
     await dying;
   }, 180_000);
+
+  it("a dig's own copy at its writer for longer than the sweep's wait: the second program leaves the dig to it, and the person's month holds the dig's calls once", async () => {
+    const workedOn = async (sweptMeanwhile: boolean) => {
+      const { root, position } = await firstDebate();
+      const settled = await settledDig(root, position, 1);
+      await onTheMonth(settled.dig);
+      const { first, beside, team, inTheCall, letGo } = twoPrograms(isRewriteWriter);
+      const added = await addedToTheMonth(async () => {
+        const working = runDigPathRewrite(first.settings, snapshotOf(settled.dig, settled.workItemId, team.members));
+        await inTheCall;
+        if (sweptMeanwhile) await sweepPathRewrites({ ...beside.sweep, now: later });
+        letGo();
+        expect(await working).toBe(true);
+      });
+      expect(await rowOf(settled.dig)).toMatchObject([{ outcome: "READY" }]);
+      return { calls: await callSitesOf(settled.dig), added };
+    };
+    const alone = await workedOn(false);
+    expect(alone.added).toBeGreaterThan(0);
+    expect(await workedOn(true)).toEqual(alone);
+  }, 180_000);
+
+  it("the one connection breaks under a climb, a rewrite and a dig's own copy: none of them asks anything more, and the second program finishes each from the record", async () => {
+    const worked = async (breaks: boolean) => {
+      const [climb, rewrite] = [await stoppedBeforeItsClimb(), await stoppedBeforeItsRewrite()];
+      const { root, position } = await firstDebate();
+      const { digs: [parent] } = await chain(root, position, 1);
+      const live = await settledDig(parent!, nodesOf(parent!).no, 2);
+      await onTheMonth(live.dig);
+      let letGo!: () => void;
+      const answered = new Promise<void>((resolve) => { letGo = resolve; });
+      let waiting = 0;
+      // The own copy is held at its climb's writer, once its rewrite is stored; the two sweeps at the first writer each asks.
+      const isHeld = (packet: PromptPacket) => /climb/u.test(contractOf(packet)) || (waiting > 0 && isRewriteWriter(packet));
+      const team = vendors({ metered: true, answersAfter: (packet) => {
+        if (!isRewriteWriter(packet) || !isHeld(packet)) return undefined;
+        waiting += 1;
+        return answered;
+      } });
+      const held = async (count: number) => {
+        for (let tries = 0; tries < 400 && waiting < count; tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+        expect(waiting).toBe(count);
+      };
+      const first = composed(team.members);
+      const beside = composed(vendors({ metered: true }, runnerBeside).members, [], runnerBeside);
+      const digs = [climb.dig, rewrite.dig, live.dig];
+      const added = await addedToTheMonth(async () => {
+        const working: Promise<unknown>[] = [runDigPathRewrite(first.settings, snapshotOf(live.dig, live.workItemId, team.members))];
+        await held(1);
+        // This one dig: the pass would else come to the own copy's afterwards, and rightly finish it under a claim of its own.
+        working.push(sweepTreeUpdates({ ...first.treeSweep, ...ofToday, list: async () => [climb.dig] }));
+        await held(2);
+        working.push(sweepPathRewrites({ ...first.sweep, now: later }));
+        await held(3);
+        const claims = (await Promise.all(digs.map(claimsOn))).flat();
+        expect([claims.length, new Set(claims).size]).toEqual([3, 1]);
+        if (breaks) {
+          expect(await breakTheClaim(climb.dig)).toBe(1);
+          expect((await Promise.all(digs.map(claimsOn))).flat()).toEqual([]);
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        const sent = () => [...team.sent.haiku, ...team.sent.glm].map(contractOf).sort();
+        const sentBefore = sent();
+        letGo();
+        await Promise.all(working);
+        if (breaks) {
+          expect(sent()).toEqual(sentBefore);
+          expect([await updatesOf(climb.dig), await rowOf(rewrite.dig), await updatesOf(live.dig)]).toMatchObject([[{ outcome: null }], [], [{ outcome: null }]]);
+          await sweepPathRewrites({ ...beside.sweep, now: later });
+          await sweepTreeUpdates({ ...beside.treeSweep, ...ofToday });
+        }
+      });
+      expect([await updatesOf(climb.dig), await rowOf(rewrite.dig), await rowOf(live.dig), await updatesOf(live.dig)])
+        .toMatchObject([[{ outcome: "READY" }], [{ outcome: "READY" }], [{ outcome: "READY" }], [{ outcome: "READY" }]]);
+      if (breaks) {
+        // The program whose connection broke claims again, on a new one.
+        const next = await stoppedBeforeItsClimb();
+        await sweepTreeUpdates({ ...first.treeSweep, ...ofToday });
+        expect(await climbCalls(next.dig)).toEqual(ONE_CLIMB);
+      }
+      return { calls: await Promise.all(digs.map(async (dig) => (await allCallSitesOf(dig)).sort())), added };
+    };
+    const whole = await worked(false);
+    expect(await worked(true)).toEqual(whole);
+  }, 300_000);
+
+  it("the claim breaks while a reply is out that cannot be read: its repair is not asked by a program that no longer holds the dig", async () => {
+    const { root, position } = await firstDebate();
+    const { digs: [parent] } = await chain(root, position, 1);
+    const live = await settledDig(parent!, nodesOf(parent!).no, 2);
+    const { team, inTheCall, letGo } = twoPrograms(isRewriteWriter, { unreadableWhen: isRewriteWriter });
+    const { settings } = composed(team.members);
+    const working = runDigPathRewrite(settings, snapshotOf(live.dig, live.workItemId, team.members));
+    await inTheCall;
+    expect(await breakTheClaim(live.dig)).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    letGo();
+    await working;
+    expect([team.sent.haiku.length + team.sent.glm.length, await rowOf(live.dig)]).toEqual([1, []]);
+  }, 60_000);
+
+  it("the claim breaks while the climb's checker is asked: the level is not stored by the program that lost the dig, and the other one stores it from the record", async () => {
+    const { root, position } = await firstDebate();
+    const { digs: [parent] } = await chain(root, position, 1);
+    const live = await settledDig(parent!, nodesOf(parent!).no, 2);
+    const { beside, team, besideTeam, inTheCall, letGo } = twoPrograms((packet) => contractOf(packet) === "path-rewrite.checker.v3");
+    const { settings } = composed(team.members);
+    const working = runDigPathRewrite(settings, snapshotOf(live.dig, live.workItemId, team.members));
+    await inTheCall;
+    expect(await breakTheClaim(live.dig)).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    letGo();
+    await working;
+    expect(await updatesOf(live.dig)).toMatchObject([{ outcome: null }]);
+    await sweepTreeUpdates({ ...beside.treeSweep, ...ofToday, list: async () => [live.dig] });
+    expect(await updatesOf(live.dig)).toMatchObject([{ outcome: "READY" }]);
+    expect([...besideTeam.sent.haiku, ...besideTeam.sent.glm].map(contractOf).filter((contract) => contract.startsWith("path-rewrite."))).toEqual([]);
+  }, 60_000);
+
+  it("a dig under the main question, its story written: its own copy leaves the main answer to the program that holds the dig", async () => {
+    const { root } = await firstDebate();
+    const { settings } = composed(vendors().members);
+    const looks = vi.spyOn(runner, "query");
+    const looked = () => looks.mock.calls.filter(([text]) => String(text).includes("read_dig_picks_of_run")).length;
+    try {
+      const holder = await runnerBeside.connect();
+      await holder.query("SELECT pg_advisory_lock(hashtextextended($1,0))", [`debateai:swept-dig:v1:${root.toLowerCase()}`]);
+      await settings.afterStory!(root, (use) => use());
+      expect(looked()).toBe(0);
+      await holder.query("SELECT pg_advisory_unlock_all()");
+      holder.release();
+      await settings.afterStory!(root, (use) => use());
+      expect(looked()).toBeGreaterThan(0);
+    } finally {
+      looks.mockRestore();
+    }
+  }, 60_000);
 
   /** A debate whose person, on a subscription, asked for its report. */
   async function reportAsked(): Promise<Readonly<{ root: string; reportId: string }>> {

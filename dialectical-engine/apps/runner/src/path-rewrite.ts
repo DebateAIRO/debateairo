@@ -25,7 +25,7 @@ import { resultOfRewrite } from "./path-change.js";
 import { holdRunPassages, releaseRunPassages } from "./passage-record.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
-import { requestUnder } from "./program-claim.js";
+import { leaseWhile, requestUnder, writtenWhile, type ProgramClaim } from "./program-claim.js";
 import { webStepRowId } from "./web-step.js";
 import { checkedStepSeatsOf, finalStepSeatsOf, type OneCompanyStepSeats, type ReturnedCheckers } from "./final-step-backups.js";
 
@@ -285,6 +285,11 @@ export type PathRewriteRunnerSettings = Readonly<{
   wait?: Readonly<{ pollMs: number; maxWaitMs: number; sleep?: (ms: number) => Promise<void> }>;
   /** W3-7: shared with the sweep; absent: none kept (a test, or a runner without the sweep). */
   inFlight?: PathRewriteInFlight;
+  /**
+   * Which of two runner programs writes a dig just settled (program-claim.ts `ProgramClaim`): another program's sweep lists it once its last
+   * AI call is 20 minutes old. It never waits for a claim, and works without one when none could be asked for. Absent: as without another.
+   */
+  claim?: ProgramClaim;
   /** engineContractHash(): absent, the code's own. */
   contractHash?: string;
   log?: (event: string, detail: Record<string, unknown>) => void;
@@ -302,9 +307,10 @@ export type PathRewriteRunnerSettings = Readonly<{
   /**
    * Once the dig's row is stored, the climb and the main answer (path-climb.ts). Never rejects. `alongside` is the suggestions' work,
    * running beside it (never rejects); the mark that nothing more is bought for the dig waits for it, and is not written while it
-   * resolves to a failed set that may be asked again (`OwedSuggestions` with a time).
+   * resolves to a failed set that may be asked again (`OwedSuggestions` with a time). `mine`: whether the dig is still this program's, when
+   * it works under a claim (`rewriteWhile`).
    */
-  afterStored?: (digRunId: string, lease: StepLease, alongside?: Promise<unknown>) => Promise<unknown>;
+  afterStored?: (digRunId: string, lease: StepLease, alongside?: Promise<unknown>, mine?: () => boolean) => Promise<unknown>;
   /**
    * V4 start step, Task 55e (spec §4.4): once a run that got its story is settled (index.ts), a dig under the main question of a path
    * debate updates the main answer (path-climb.ts `advanceAfterStory`); a first debate and an R22 dig do nothing. Never rejects.
@@ -417,16 +423,31 @@ export async function runDigPathRewrite(settings: PathRewriteRunnerSettings | un
         log("PATH_REWRITE_INPUT_NOT_STORED", { runId: input.runId, code: codeOf(error) });
       }
     }
-    await rewriteThePath(settings, Object.freeze({
-      digRunId: input.runId, parentRunId: dig.parentRunId, positionRef: dig.positionRef, dig, workItemId: input.workItemId, digPaths,
-      roles: rolesOfSettledRun(input), lease, failureCode: digPaths === null ? "PATH_REWRITE_DIG_PATHS_UNREAD" : null
-    }), log);
+    const write = async (own: PathRewriteRunnerSettings, under: StepLease): Promise<true> => {
+      await rewriteThePath(own, Object.freeze({
+        digRunId: input.runId, parentRunId: dig.parentRunId, positionRef: dig.positionRef, dig, workItemId: input.workItemId, digPaths,
+        roles: rolesOfSettledRun(input), lease: under, failureCode: digPaths === null ? "PATH_REWRITE_DIG_PATHS_UNREAD" : null
+      }), log);
+      return true;
+    };
+    const had = settings.claim === undefined ? await write(settings, lease)
+      : await settings.claim(input.runId, (mine) => write(rewriteWhile(settings, mine), leaseWhile(mine, lease)));
+    // Another program's sweep got there first: the input is stored now, and that sweep or a later one writes the rewrite from it.
+    if (had === null) log("PATH_REWRITE_ALREADY_RUNNING", { runId: input.runId });
   } catch (error) {
     log("PATH_REWRITE_NOT_RECORDED", { runId: input.runId, code: codeOf(error) });
   } finally {
     release();
   }
   return true;
+}
+
+/** The settings of a rewrite under a claim: once it is lost neither the rewrite nor the climb after it is stored from what was cut short. */
+export function rewriteWhile(settings: PathRewriteRunnerSettings, mine: () => boolean): PathRewriteRunnerSettings {
+  const { afterStored, line } = settings;
+  return Object.freeze({ ...settings, turns: writtenWhile(settings.turns, mine, ["recordRewrite"]),
+    ...(line === undefined ? {} : { line: writtenWhile(line, mine, ["recordRewriteInLine", "recordRewriteAttempt"]) }),
+    ...(afterStored === undefined ? {} : { afterStored: (digRunId: string, lease: StepLease, alongside?: Promise<unknown>) => afterStored(digRunId, lease, alongside, mine) }) });
 }
 
 /** R22: this rewrite's prompts record each of the dig's cited passages by name (passage-record.ts). */

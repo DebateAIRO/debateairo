@@ -6,9 +6,9 @@ import { TypedDomainError } from "@debateai/kernel";
 import type { ProviderGateway, TokenCounter } from "@debateai/providers";
 import { postgresPathSuggestionsStore, refreshPathSuggestionsOnPool, writeOwnPathSuggestionsOnPool } from "./dig-suggestions-step.js";
 import { firstDebateSuggestionFacts } from "./investigation-digest.js";
-import { advanceAfterStory, advanceTree, delayedDigs, type TreeSweepSettings, type TreeUpdateSettings } from "./path-climb.js";
+import { advanceAfterStory, advanceTree, delayedDigs, treeWhile, type TreeSweepSettings, type TreeUpdateSettings } from "./path-climb.js";
 import { postgresTreeUpdatePorts, readRecentTreeDigs } from "./path-climb-sources.js";
-import { programClaimOn } from "./program-claim.js";
+import { leaseWhile, programClaimOn } from "./program-claim.js";
 import { createPathRewriteInFlight, owedDigSuggestions, type PathRewriteRunnerSettings } from "./path-rewrite.js";
 import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, endTurnsLeftOpen, publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
 import { postgresEmptyDigPorts, type EmptyDigPorts } from "./empty-dig.js";
@@ -116,6 +116,8 @@ export function composePathRewrite(input: Readonly<{
     ...(input.releaseKey === undefined ? {} : { releaseKey: input.releaseKey }), ...(privateCopy === undefined ? {} : { privateCopy }) });
   const publicDig = publicDigOnSettle(publicTree, () => settings);
   const heldDig = copies === undefined ? undefined : heldDigOnSettle(publicTree, () => settings, copies);
+  // A settled run's own copy: worked on without a claim when none could be asked for, as nobody comes back to it for 20 minutes.
+  const ownClaim = programClaimOn(pool, input.log, "GO_ON");
   const settings: PathRewriteRunnerSettings = Object.freeze({
     ...tokenCount,
     ...versionOf,
@@ -153,9 +155,11 @@ export function composePathRewrite(input: Readonly<{
     ownPageLineOf: (runId, entries) => ownPageLineOf(pool, runId, entries, input.log),
     closedRowsOf: (entries) => closedRowsOf(pool, entries),
     endTurnsLeftOpen: endLeftOpen,
-    afterStored: (digRunId, lease, alongside) => advanceTree(tree, digRunId, lease, alongside),
+    claim: ownClaim,
+    afterStored: (digRunId, lease, alongside, mine) => advanceTree(mine === undefined ? tree : treeWhile(tree, mine), digRunId, lease, alongside),
     // V4 start step, Task 55e: a dig under the main question of a path debate updates the main answer once its story is written.
-    afterStory: (runId, lease, alongside) => advanceAfterStory(tree, runId, lease, alongside)
+    // Another program's sweep lists such a dig too: whichever holds it writes the update.
+    afterStory: (runId, lease, alongside) => ownClaim(runId, (mine) => advanceAfterStory(treeWhile(tree, mine), runId, leaseWhile(mine, lease), alongside))
   });
   const picks = new PostgresDigPicksRunnerRepository(pool);
   return Object.freeze({
