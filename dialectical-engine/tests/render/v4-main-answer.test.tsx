@@ -176,9 +176,10 @@ describe("an ordinary debate's page", () => {
     const markup = markupOf(NO_RESULT_RUN);
     expect(markup).not.toContain("m4Result");
     // The digest of this page without a result. Two lines differ from the page as it was before both: "Delete this debate", and that each ticked card is its own path.
+    // 2026-12-28: and the answer card, whose short answer is a teaser and whose whole answer is an index and a page (V4AnswerSections).
     // A page change made on purpose for debates with no result moves it: then read the change, and set the new digest.
     expect(createHash("sha256").update(markup).digest("hex")).toBe(TODAY_NO_RESULT_DIGEST);
   });
 });
 
-const TODAY_NO_RESULT_DIGEST = "e1e7f9097aa787d5c98cf28f1bd5e3a0a7c0958bcc779d56f7c6dd7df1b2cab8";
+const TODAY_NO_RESULT_DIGEST = "eff09b57837a56e032b99235186f30bd2ee256e2379245041c39ccf850ab3369";
