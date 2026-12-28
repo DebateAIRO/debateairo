@@ -115,56 +115,34 @@ export function getLocale(value: unknown): LocaleDefinition {
     ?? LOCALES.find((candidate) => candidate.code === code) ?? LOCALES[5];
 }
 
-/** Letters that carry their mark inside them, so taking accents off leaves them as they are. */
-const PLAIN_LETTERS: Readonly<Record<string, string>> = { ł: "l", đ: "d", ø: "o", ı: "i", ß: "ss", æ: "ae" };
-
 /** Text as the language search compares it: case and accents aside (`Română` and `romana` are the same). */
 function foldForSearch(text: string): string {
-  return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[łđøıßæ]/gu, (letter) => PLAIN_LETTERS[letter] ?? letter);
+  return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 }
 
-const searchNames = new Map<string, ReadonlyMap<string, readonly string[]>>();
-
-/** What each language is called in the page's language and in English, folded; none where the browser cannot name it. */
-function searchNamesIn(pageLocale: LocaleCode): ReadonlyMap<string, readonly string[]> {
-  const known = searchNames.get(pageLocale);
-  if (known !== undefined) return known;
-  const namers = [...new Set<string>([pageLocale, DEFAULT_LOCALE])].flatMap((locale) => {
-    try {
-      return [new Intl.DisplayNames([locale], { type: "language", fallback: "none" })];
-    } catch {
-      return [];
-    }
-  });
-  const names = new Map(LOCALE_PREFERENCES.map(({ code }) => [
-    code,
-    // A regional English is found by the plain name of English too ("engleză"), however the page's language words the region.
-    [...new Set([code, catalogLocale(code as LocaleCode)])]
-      .flatMap((named) => namers.map((namer) => foldForSearch(namer.of(named) ?? "")))
-      .filter((name) => name !== "")
-  ] as const));
-  searchNames.set(pageLocale, names);
-  return names;
-}
+/** Each language's English name, folded; none where the browser has no names for languages. */
+const ENGLISH_NAMES: ReadonlyMap<string, string> = (() => {
+  try {
+    const english = new Intl.DisplayNames(["en"], { type: "language" });
+    return new Map(LOCALE_PREFERENCES.map(({ code }) => [code, foldForSearch(english.of(code) ?? "")]));
+  } catch {
+    return new Map();
+  }
+})();
 
 /**
- * The languages a search finds, in the order of `choices`: by the language's own name, its name in the page's language, its
- * English name or its code, case and accents aside. The list still shows each language by its own name only (owner's word,
- * 28 December 2026): "German" and, on a Romanian page, "germana" find the row that says Deutsch. One or two letters find a
- * page-language or English name only from the start of a word, so "ro" is Română and not Croatian.
+ * The languages a search finds, in the order of `choices`: by the language's own name, its English name or its code, case and
+ * accents aside, and by no other language's word for it, whatever language the page is in (owner's word, 28 December 2026).
+ * The list still shows each language by its own name only: "German" finds the row that says Deutsch. One or two letters find
+ * an English name only from the start of a word, so "ro" is Română and not Croatian.
  */
-export function filterLocales(
-  query: string, choices: readonly LocaleDefinition[] = LOCALE_PREFERENCES, pageLocale: LocaleCode = DEFAULT_LOCALE
-): readonly LocaleDefinition[] {
+export function filterLocales(query: string, choices: readonly LocaleDefinition[] = LOCALE_PREFERENCES): readonly LocaleDefinition[] {
   const asked = foldForSearch(query.trim());
   if (asked.length === 0) return choices;
-  const names = searchNamesIn(pageLocale);
-  const anywhere = asked.length > 2;
-  return choices.filter(({ code, nativeName }) =>
-    code.toLowerCase().includes(asked) ||
-    foldForSearch(nativeName).includes(asked) ||
-    (names.get(code) ?? []).some((name) => anywhere
-      ? name.includes(asked)
-      : name.split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(asked)))
-  );
+  return choices.filter(({ code, nativeName }) => {
+    const english = ENGLISH_NAMES.get(code) ?? "";
+    return code.toLowerCase().includes(asked) ||
+      foldForSearch(nativeName).includes(asked) ||
+      (asked.length > 2 ? english.includes(asked) : english.split(" ").some((word) => word.startsWith(asked)));
+  });
 }
