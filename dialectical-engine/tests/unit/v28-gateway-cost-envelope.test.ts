@@ -564,6 +564,24 @@ describe("NV-50 a sent attempt that never answered is charged", () => {
     expect(state.charges).toEqual([]);
   });
 
+  it("(a') the bill of a call that nobody cut stays the debate's: it is never said to be the site's", async () => {
+    const quiet = new AbortController().signal;
+    for (const [name, error] of [["timed out", () => new DOMException("timeout", "TimeoutError")], ["dropped", () => new TypeError("fetch failed")]] as const) {
+      for (const watched of [{}, { sendWatch: { leaving: () => undefined, cut: quiet, ended: () => undefined } }]) {
+        const { seam, state } = meteredSeam(1_000_000_000);
+        const said: object[] = [];
+        const { gateway } = gatewayWith(throwing({ count: 0 }, error), {
+          ...seam, recordUnanswered: async (observed) => { said.push(observed); await seam.recordUnanswered!(observed); }
+        });
+
+        await expect(gateway.call(watched), name).rejects.toThrowError(expect.objectContaining({ code: "PROVIDER_CALL_FAILED" }));
+
+        expect(state.unanswered, name).toHaveLength(3);
+        expect(said.filter((observed) => "sitePays" in observed), name).toEqual([]);
+      }
+    }
+  });
+
   it("(b) charges a dropped connection (fetch failed, no cause)", async () => {
     const sends = { count: 0 };
     const { seam, state } = meteredSeam(1_000_000_000);
