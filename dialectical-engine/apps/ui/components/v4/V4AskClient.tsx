@@ -19,6 +19,7 @@ import { V4MoneyLines } from "@/components/v4/V4MoneyLines";
 import { V4Header } from "@/components/v4/V4Header";
 import { V4LeaveQuestion } from "@/components/v4/V4LeaveQuestion";
 import { V4LevelTabs } from "@/components/v4/V4LevelTabs";
+import { V4LevelText } from "@/components/v4/V4LevelText";
 import { unDot } from "./V4MapUndoNote";
 import { V4PendingMap } from "@/components/v4/V4PendingMapLazy";
 import { V4ReadSentence } from "@/components/v4/V4ReadSentence";
@@ -1314,7 +1315,10 @@ function V4AskForm({
   }, [wantedTop, freePlan, meterTop]);
   const stepOneImpact = (
     <div className="stack g8 a4AskImpact">
-      <V4MoneyLines lines={startShare === null ? [] : [startShare]} catalog={catalog} />
+      {/* keyed on what it says, so a new share fades in instead of being swapped */}
+      {startShare === null ? null : (
+        <div key={JSON.stringify(startShare)} className="ap-reveal"><V4MoneyLines lines={[startShare]} catalog={catalog} /></div>
+      )}
       <V4StartImpact
         catalog={catalog}
         quotaCatalog={billingCatalog}
@@ -2987,11 +2991,11 @@ function V4AskForm({
                     labelOf={(option) => t(catalog, `v4.readingLevel.${option}`)}
                     onPick={pickLevel}
                   />
-                  {/* Task 75b (ask-d2): one changing sentence. */}
-                  <p className="sm t2 a4AskSample" aria-live="polite">{t(catalog, SHOWS_KEYS[level])}</p>
+                  {/* Task 75b (ask-d2): one changing sentence; since 28 Dec 2026 (owner) on a plate, its words settling in as it changes. */}
+                  <V4LevelText options={READING_LEVELS} value={level} textOf={(option) => t(catalog, SHOWS_KEYS[option])} />
                   {/* Task 75b (owner answer Q15, 5 Nov): the level belongs to this question; "What does it change?" opens the honest
                       note in place, and closes it again. */}
-                  <p className="sm mut a4AskLevelKept">
+                  <p className="sm t2 a4AskLevelKept">
                     {t(catalog, "v4.ask.levelKept")}{" "}
                     <button
                       type="button"
