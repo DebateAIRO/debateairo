@@ -8011,6 +8011,85 @@ describe("two runner programs beside each other (the old release and the new one
     await settleAll(vendors());
   });
 
+  /** Ends the connection that holds the claim on `run`, as the database does when a program is gone; how many there were. */
+  async function breakTheClaim(run: string): Promise<number> {
+    const held = async () => (await database.pool.query<{ pid: number }>(`SELECT pid FROM pg_locks WHERE locktype='advisory' AND granted AND objsubid=1
+      AND (classid::bigint << 32 | objid::bigint)=hashtextextended($1,0)`, [`debateai:swept-dig:v1:${run.toLowerCase()}`])).rows.map((row) => row.pid);
+    const pids = await held();
+    for (const pid of pids) await database.pool.query("SELECT pg_terminate_backend($1)", [pid]);
+    // The database lets go of the lock a moment after it is told to end the connection, and the program hears of it a moment after that.
+    for (let tries = 0; tries < 200 && (await held()).length > 0; tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    return pids.length;
+  }
+
+  it("the claim of the dig's own copy breaks while its writer is asked: nothing more is asked by it, and the other program's sweep finishes from the record", async () => {
+    const alone = await oneDigAlone();
+    const { letGo, inTheCall, world: old } = heldAtItsWriter();
+    const digger = await account();
+    const debate = await publishedDebate(await account());
+    const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
+    const working = dig(digger, debate, old, undefined, undefined, run);
+    await inTheCall;
+    expect(await breakTheClaim(run)).toBe(1);
+    letGo();
+    await working;
+    // The writer it was in the middle of is in the record; nothing was asked after it and nothing is decided.
+    const byItself = { sent: old.sent.length, calls: await callsOf(run), outcome: await outcomeOf(run) };
+    const fresh = await otherProgram();
+    await fresh.sweep();
+    await fresh.close();
+    await onTheMonth(digger, run);
+    expect({ byItself, calls: (await callsOf(run)).filter((key) => !key.startsWith("ANSWER_UPDATE:")), outcome: await outcomeOf(run) }).toEqual({
+      byItself: { sent: 1, calls: ["PATH_CLIMB:WRITER:1"], outcome: null }, calls: alone.calls, outcome: "ALLOWED" });
+    await settleAll(vendors());
+  });
+
+  it("the claim breaks while the rewrite's checker is asked: the rewrite is not stored by the program that lost the dig, and the other one stores it from the record", async () => {
+    const { letGo, inTheCall, world: old } = heldAtItsWriter((packet) => contractOf(packet) === "path-rewrite.checker.v4");
+    const digger = await account();
+    const debate = await publishedDebate(await account());
+    const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
+    const working = dig(digger, debate, old, undefined, undefined, run);
+    await inTheCall;
+    expect(await breakTheClaim(run)).toBe(1);
+    letGo();
+    await working;
+    const stored = async () => (await database.pool.query<{ outcome: string }>("SELECT outcome FROM identity.path_update WHERE run_id=$1", [run])).rows.map((row) => row.outcome);
+    expect(await stored()).toEqual([]);
+    const fresh = await otherProgram();
+    await fresh.sweep();
+    await fresh.close();
+    expect([await stored(), await outcomeOf(run)]).toEqual([["READY"], "ALLOWED"]);
+    await settleAll(vendors());
+  });
+
+  it("the claim breaks while a sweep has the check asked: the check is not ended for it, though its time to give up has come, and the other program's sweep ends it", async () => {
+    const run = await dig(await account(), await publishedDebate(await account()), vendors({ failCheck: true }));
+    expect(await outcomeOf(run)).toBeNull();
+    let letGo!: () => void;
+    const answered = new Promise<void>((resolve) => { letGo = resolve; });
+    let asked!: () => void;
+    const inTheCall = new Promise<void>((resolve) => { asked = resolve; });
+    const old = vendors({ answersAfter: (packet) => {
+      if (contractOf(packet) !== "public.dig-check.v1") return undefined;
+      asked();
+      return answered;
+    } });
+    const working = sweepPublicTree({ ...old.composed.publicTree, staleMs: 0, giveUpMs: 0 });
+    await inTheCall;
+    expect(await breakTheClaim(run)).toBe(1);
+    const sent = old.sent.length;
+    letGo();
+    await working;
+    expect([old.sent.length, await outcomeOf(run)]).toEqual([sent, null]);
+    const fresh = await otherProgram();
+    await fresh.sweep();
+    await fresh.close();
+    expect(await outcomeOf(run)).toBe("ALLOWED");
+    await settleAll(vendors());
+  });
+
   it("a report being written: the other program leaves it to the one at work on it; its writer is charged for its calls once, and the author for nothing", async () => {
     const pressed = async () => {
       const [ana, fay] = [await account(), await account()];

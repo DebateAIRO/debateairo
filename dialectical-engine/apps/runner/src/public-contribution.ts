@@ -26,7 +26,7 @@ import { closeInvestigation, investigationReportSubjectOf, type InvestigationClo
 import { settleLateSiteShare } from "./late-work-sources.js";
 import { investigationReportAttemptMicros, investigationReportProjectedMicros, lateReportPortsOf } from "./investigation-close-sources.js";
 import {
-  DIG_RESULT_RETRY, DIG_STEP_ATTEMPTS, climbFrom, failedLevel, leaseWhile, passOfRound, retriableOnOurSide, trySubjectOf, writePublicDigLevel, writePublicDigRound, type DelayedDigs, type JudgedRow, type RoundOverride,
+  DIG_RESULT_RETRY, DIG_STEP_ATTEMPTS, climbFrom, failedLevel, leaseWhile, passOfRound, retriableOnOurSide, trySubjectOf, writePublicDigLevel, writePublicDigRound, writtenWhile, type DelayedDigs, type JudgedRow, type RoundOverride,
   type TreeAdvance, type TreeUpdateSettings, resultOfRewrite
 } from "./path-climb.js";
 import { digPathsOf, holdDigPassages, type PathRewriteContent, type PathRewriteDig, type PathRewriteRoles, type PathRewriteRunnerSettings, type StepLease } from "./path-rewrite.js";
@@ -200,10 +200,16 @@ export type PublicTreeRunnerSettings = Readonly<{
     isDig: (runId: string) => Promise<boolean>;
     sweep?: (settings: PublicTreeRunnerSettings & Readonly<{ mapRun?: RunVersionMapper }>, closed: Set<string>) => Promise<unknown>;
   }>;
+  /**
+   * Set for the one dig worked on under a claim (program-claim.ts): once it is false no level, no main answer and no end of the check is
+   * stored from what the loss cut short. Absent: the dig is this program's.
+   */
+  mine?: () => boolean;
 }>;
 
 function treeSettingsOf(settings: PublicTreeRunnerSettings, digRunId: string): TreeUpdateSettings {
-  return Object.freeze({ ports: publicTreePortsOf(settings.pool, digRunId, settings.log), roles: settings.roles, writerRoleRef: settings.writerRoleRef, checkerRoleRef: settings.checkerRoleRef,
+  const ports = publicTreePortsOf(settings.pool, digRunId, settings.log);
+  return Object.freeze({ ports: settings.mine === undefined ? ports : { ...ports, tree: writtenWhile(ports.tree, settings.mine, ["record", "recordMainAnswer"]) }, roles: settings.roles, writerRoleRef: settings.writerRoleRef, checkerRoleRef: settings.checkerRoleRef,
     log: settings.log, ...(settings.inFlight === undefined ? {} : { inFlight: settings.inFlight }), ...(settings.tokenCount === undefined ? {} : { tokenCount: settings.tokenCount }),
     ...(settings.wait === undefined ? {} : { wait: settings.wait }), ...(settings.contractHash === undefined ? {} : { contractHash: settings.contractHash }),
     ...(settings.settingsVersionOf === undefined ? {} : { settingsVersionOf: settings.settingsVersionOf }),
@@ -650,6 +656,8 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
   if (small) settings.log("PUBLIC_CONTRIBUTION_OFFER_CHECKED", { runId: digRunId, round, outcome: outcome.kind });
   const checkRef = digCheckIdOf(digRunId, round);
   if (outcome.kind === "UNAVAILABLE") {
+    // The claim was lost in the middle, so no AI was asked: nothing is said about the check, and the sweep that takes the dig over asks it.
+    if (settings.mine?.() === false) return;
     // No AI could check every part: ours. Kept unsettled for a later try, until its give-up since the rewrite was written; the rewrite itself
     // is never written again. Settled UNAVAILABLE, a round is tried again as any dig's check is: the sweep's attempt after a release, or the
     // team's (0196), each judging the same row again.
@@ -796,8 +804,8 @@ async function advanceHeld(settings: PublicTreeRunnerSettings, digRunId: string,
  * The after-settle branch (`PathRewriteRunnerSettings.publicDig`): true when the settled run is a contribution, whose pipeline then ran in the story's place. The dig's own paths are
  * stored first, so a runner that stops is built again from the store alone. Never rejects: a contribution it could not start is the sweep's.
  * It works under the same claim on the dig as the sweeps (program-claim.ts `ProgramClaim`): the sweep of another runner program lists the dig
- * from the moment its debate ends, and would buy the same calls beside it. When no claim
- * could be asked for, the dig is worked on without one, never kept waiting.
+ * from the moment its debate ends, and would buy the same calls beside it. Once the claim is lost nothing more is asked here, and a sweep
+ * finishes the dig from the record. When no claim could be asked for, the dig is worked on without one, never kept waiting.
  */
 export function publicDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: () => PathRewriteRunnerSettings): (input: StoryWriteInput, lease: StepLease) => Promise<boolean> {
   return async (input, lease) => {
@@ -820,10 +828,10 @@ export function publicDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: (
         const sealed = await encryptAttestedContentForRun(settings.pool, input.runId, PUBLIC_DIG_INPUT_CARRIER, input.runId.toLowerCase(), digPathsForStore(digPaths));
         if (sealed !== null) await new PostgresPublicTreeRunnerRepository(settings.pool).recordDigInput(input.runId, input.workItemId, sealed);
       }));
-      const worked = release === null ? null : await programClaimOn(settings.pool, settings.log, "GO_ON")(input.runId, async () => {
+      const worked = release === null ? null : await programClaimOn(settings.pool, settings.log, "GO_ON")(input.runId, async (mine) => {
         holdDigPassages(input.runId, digPaths);
         try {
-          await advanceHeld(settings, input.runId, lease);
+          await advanceHeld({ ...settings, mine }, input.runId, leaseWhile(mine, lease));
         } finally {
           releaseRunPassages(input.runId);
         }
@@ -1068,7 +1076,7 @@ export async function advanceClimbAttempts(settings: PublicTreeRunnerSettings, l
         // While staff hold the page its lines cannot be read, so the attempt waits: ended now, a level it took its turn on would hold that path for good.
         if (await new PostgresPublicReviewRepository(settings.pool).isHeld(contribution.publication_ref)) continue;
         worked += 1;
-        const outcome = await claim(open.dig_run_id, (mine) => climbFromOwn(settings, open.dig_run_id, contribution, leaseWhile(mine)));
+        const outcome = await claim(open.dig_run_id, (mine) => climbFromOwn({ ...settings, mine }, open.dig_run_id, contribution, leaseWhile(mine)));
         if (outcome === null || outcome === "LEFT") continue;
         const failed = await climbEndedFailed(settings, open.dig_run_id, contribution);
         await attempts.recordEnd(open.dig_run_id, open.attempt, failed ? "FAILED" : "FINISHED");
@@ -1146,7 +1154,7 @@ export async function sweepPublicTree(settings: PublicTreeRunnerSettings & Reado
   const claim = programClaimOn(settings.pool, settings.log);
   /** The dig's turn under this program's claim; false when another program holds it. */
   const advanceClaimed = async (digRunId: string): Promise<boolean> => await claim(digRunId, async (mine) => {
-    await advancePublicDig(settings, digRunId, leaseWhile(mine));
+    await advancePublicDig({ ...settings, mine }, digRunId, leaseWhile(mine));
     return true;
   }) ?? false;
   try {
