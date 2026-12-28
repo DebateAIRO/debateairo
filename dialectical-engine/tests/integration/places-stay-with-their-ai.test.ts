@@ -888,16 +888,17 @@ describe("a debate of one company whose AIs stopped answering one after another"
     ["a path's answer", {}, PATH_OBJECTS, { kind: "PATH_OUTCOME_WRITER", nth: 4 }, "PATH_OUTCOME:CHECKER:", /^PATH_OUTCOME:CHECKER:\d+:2(?::BACKUP)?$/iu],
     ["the main answer", {}, ANSWER_OBJECTS, { kind: "REPORT_ANSWER", nth: 2 }, "POST_COMPOSE_R9:EVALUATOR:", /^POST_COMPOSE_R9:EVALUATOR:2(?::BACKUP)?$/iu],
     ["a thing asked for", { purposeLines: THING, endGameAttackers: 2 }, FAULT_FOUND, "END_GAME_REPAIR", "POST_COMPOSE_R9:EVALUATOR:", /^POST_COMPOSE_R9:EVALUATOR:2(?::BACKUP)?$/iu]
-  ] as const) it(`${name}, checked within the company while nobody else was there, and the others are there now: its check is used, and another company checks the corrected text`, async () => {
-    const opts = optionsOf(`places-one-company-alone-${shortOf(name)}`, { ...ONE_COMPANY, ...more, before: objects });
+  ] as const) for (const release of name === "the main answer" ? [{}, { reword: olderReleaseWording }] : [{}])
+    it(`${name}, checked within the company while nobody else was there, and the others are there now${"reword" in release ? " and a later release asks in other words" : ""}: its check is used, and another company checks the corrected text`, async () => {
+    const opts = optionsOf(`places-one-company-alone-${shortOf(name)}${"reword" in release ? "-release" : ""}`, { ...ONE_COMPANY, ...more, before: objects });
     const { debate } = await admittedPathsRun(harness, database.pool, opts);
-    await lostAfterSomeCalls(world, debate, { ...opts, otherCheckers: () => [] }, lost);
+    await lostAfterSomeCalls(world, debate, { ...opts, ...release, otherCheckers: () => [] }, lost);
     const others = OTHERS.map((other) => other.providerRef);
     const checked = answeredAt(await callsOf(debate.runId), checks);
     expect(checked.length).toBeGreaterThan(0);
     expect(checked.filter((call) => others.includes(call.actor))).toEqual([]);
     const picked = await pickedUp(debate, opts);
-    await handedBack(debate, picked, ANSWER_STEPS);
+    await handedBack(debate, picked, "reword" in release ? /^(?:COMPOSER:|POST_COMPOSE_R9:)/u : ANSWER_STEPS);
     const corrected = picked.after.filter((call) => call.ok && second.test(call.site));
     expect(corrected.length).toBeGreaterThan(0);
     expect(corrected.filter((call) => !others.includes(call.actor)).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
