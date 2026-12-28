@@ -12,7 +12,7 @@
   /* the gold level (Expert) on the ask page: the pricing Max golds; words keep 4.5:1 on the tab row */
   --gold-word-1:#8F5F0C; --gold-word-2:#6B4307;
   --gold-pill-1:#F8DF95; --gold-pill-2:#E2B544; --gold-pill-3:#B98522; --gold-ink:#121826;
-  --gold-glint:rgba(255,255,255,.6); --pill-shadow:rgba(18,24,38,.16);
+  --gold-glint:rgba(255,255,255,.6);
   --thread-alpha:.42; --thread-fade:.012; --thread-blend:source-over; --thread-glow:10; --thread-corner:.5;
   --map-bg:var(--raised); --map-card:var(--surface); --hatch:rgba(94,103,121,.16);
   --f-display:var(--f-head);
