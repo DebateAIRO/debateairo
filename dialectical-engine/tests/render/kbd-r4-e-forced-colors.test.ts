@@ -51,7 +51,7 @@ describe("a focus mark that survives forced colours", () => {
       ".cl-head:focus", ".cl-delDlg:focus", ".cl-step .authSecurityConfirmation:focus",
       // a public path's heading button: its ring is drawn round the whole card (.pd-pathH:focus-visible::after)
       ".pd-pathH:focus-visible",
-      // an answer teaser's button: its ring is drawn round the whole paragraph (.m4Tz:has(> .m4TzHead:focus-visible))
+      // an answer teaser's button: its ring is drawn round the whole paragraph (.m4Tz:has(button.m4TzHead:focus-visible))
       "button.m4TzHead:focus-visible",
       // a point teaser's ring (V 2026-12-13): its ring is drawn round the whole point (.m4Tz:has(> .m4TzHead > .m4TzGo:focus-visible))
       ".m4TzGo:focus-visible",
@@ -77,7 +77,7 @@ describe("a focus mark that survives forced colours", () => {
     const all = DESIGN.map((file) => stylesheet(file)).join("\n");
     expect(all).toMatch(/\.sf-askLine:focus-visible\{outline:2px solid var\(--pro\)/);
     expect(all).toMatch(/\.pd-pathH:focus-visible::after\{outline:2px solid var\(--pro\)/);
-    expect(all).toMatch(/\.m4Tz:has\(> \.m4TzHead:focus-visible\)\{outline:2px solid var\(--pro\)/);
+    expect(all).toMatch(/\.m4Tz:has\(button\.m4TzHead:focus-visible\)\{outline:2px solid var\(--pro\)/);
     expect(all).toMatch(/\.m4Tz:has\(> \.m4TzHead > \.m4TzGo:focus-visible\)\{outline:2px solid var\(--pro\)/);
     expect(all).toMatch(/\.m4LineToggle:focus-visible \.m4LineTab\{outline:2px solid var\(--pro\)/);
     expect(all).toMatch(/:is\(\.m4MapCanvas,\.m4OutTree\) \.m4LineToggle:focus-visible \.m4LineTab\{outline:3px solid var\(--ink\)/);

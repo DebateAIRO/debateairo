@@ -2,6 +2,7 @@
 
 import { useId, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { followShift, headingCutOf, teaserOf, TEASER_MARKS_MAX, type Edges, type Teaser } from "@/lib/v4/answerTeasers";
+import type { V4Section } from "@/lib/v4/types";
 import { I } from "@/components/ui/kit";
 import { CitedText } from "./V4CitedText";
 
@@ -131,79 +132,102 @@ function Ring(props: Readonly<{ parts: number }>) {
   );
 }
 
-/** The paragraphs as an index and a page on a wide window, and as the list of teasers on a narrow one (see the note at the top). */
-function AnswerIndex(props: Readonly<{ paragraphs: readonly string[]; cuts: readonly (Teaser | null)[]; className: (index: number) => string }>) {
+/** One entry of the index: a paragraph (its first sentence is its row) or a section of the whole answer (its title is). */
+type Piece = Readonly<{
+  /** All its words: what is pressed is kept with them, so a new answer starts afresh. */
+  text: string;
+  first: string;
+  /** What `first` leaves out of the text's own spacing, so a paragraph's pieces stay the paragraph to the letter. */
+  after: string;
+  parts: readonly string[];
+  /** Whether it has more than its row shows. */
+  cut: boolean;
+  /** A section: its row is a heading, and each of its parts a paragraph. */
+  section: boolean;
+}>;
+
+function pieceOf(paragraph: string, cut: Teaser | null): Piece {
+  if (cut === null) return { text: paragraph, first: paragraph, after: "", parts: [], cut: false, section: false };
+  const first = cut.first.trimEnd();
+  return { text: paragraph, first, after: cut.first.slice(first.length), parts: cut.rest, cut: true, section: false };
+}
+
+/** The pieces of an answer as an index and a page on a wide window, and as the list of teasers on a narrow one (see the note at the top). */
+function AnswerIndex(props: Readonly<{ pieces: readonly Piece[]; className: (index: number) => string }>) {
   const id = useId();
   const wide = useSyncExternalStore(followWide, isWide, notWide);
-  // As in the list: the paragraph pressed is kept with its words, so a new answer starts afresh.
+  // As in the list: the piece pressed is kept with its words, so a new answer starts afresh.
   const [opened, setOpened] = useState<Readonly<{ at: number; text: string }> | null>(null);
-  const { paragraphs, cuts } = props;
-  const pressed = opened !== null && paragraphs[opened.at] === opened.text ? opened.at : null;
-  // The list's open paragraph (a paragraph with nothing to hide has nothing to open), and the page the index shows.
-  const openAt = pressed !== null && cuts[pressed] !== null ? pressed : null;
+  const { pieces } = props;
+  const pressed = opened !== null && pieces[opened.at]?.text === opened.text ? opened.at : null;
+  // The list's open piece (a paragraph with nothing to hide has nothing to open), and the page the index shows.
+  const openAt = pressed !== null && pieces[pressed]!.cut ? pressed : null;
   const onAt = pressed ?? 0;
-  const nextAt = (onAt + 1) % paragraphs.length;
-  const firstOf = (at: number): string => cuts[at]?.first.trimEnd() ?? paragraphs[at] ?? "";
+  const nextAt = (onAt + 1) % pieces.length;
   const press = (at: number, item: HTMLElement | null): void => {
     if (wide) {
-      if (at !== onAt) setOpened({ at, text: paragraphs[at]! });
+      if (at !== onAt) setOpened({ at, text: pieces[at]!.text });
       return;
     }
     if (openAt === at) {
       setOpened(null);
       return;
     }
-    setOpened({ at, text: paragraphs[at]! });
+    setOpened({ at, text: pieces[at]!.text });
     if (item !== null) followOpening(item);
   };
   return (
     <div
       className={`m4TzList m4Ix${openAt === null ? "" : " m4TzHasOpen"}${pressed === null ? "" : " m4IxPressed"}`}
-      data-n={paragraphs.length}
+      data-n={pieces.length}
       data-at={onAt}
-      {...(onAt === paragraphs.length - 1 ? { "data-last": "" } : {})}
+      {...(onAt === pieces.length - 1 ? { "data-last": "" } : {})}
     >
-      {paragraphs.map((paragraph, at) => {
-        const cut = cuts[at] ?? null;
-        const first = firstOf(at);
+      {pieces.map((piece, at) => {
+        const { first, parts } = piece;
         const on = onAt === at;
         const open = openAt === at;
         const firstId = `${id}-${String(at)}-first`;
         const bodyId = `${id}-${String(at)}`;
-        const item = `${props.className(at)} m4Tz${cut === null ? " m4TzPlain" : ""}${open ? " m4TzOpen" : ""}${on ? " m4IxOn" : ""}`;
+        const item = `${props.className(at)} m4Tz${piece.section ? " m4TzSection" : ""}${piece.cut ? "" : " m4TzPlain"}${open ? " m4TzOpen" : ""}${on ? " m4IxOn" : ""}`;
+        // A section holds a heading and paragraphs, which a paragraph cannot.
+        const Item = piece.section ? "div" : "p";
+        const Box = piece.section ? "div" : "span";
+        const Part = piece.section ? "p" : "span";
+        const head = piece.cut ? (
+          <button
+            type="button"
+            className="m4TzHead"
+            aria-expanded={wide ? on : open}
+            aria-controls={bodyId}
+            onClick={(event) => press(at, event.currentTarget.closest<HTMLElement>(".m4Tz"))}
+          >
+            <span className="m4TzNum" aria-hidden="true"><span className="m4TzKnots">{parts.slice(0, TEASER_MARKS_MAX).map((_, part) => <i key={part} />)}</span></span>
+            <span className="m4TzFirst" id={firstId}>{first}</span>
+            <Ring parts={Math.min(parts.length, TEASER_MARKS_MAX)} />
+          </button>
+        ) : (
+          <span className="m4TzHead">
+            <span className="m4TzNum" aria-hidden="true" />
+            <span className="m4TzFirst" id={firstId}>{first}</span>
+            {/* Only the index draws it: there the row is cut to two lines, and this shows the paragraph's page. */}
+            <button type="button" className="m4IxPick" aria-labelledby={firstId} aria-expanded={on} aria-controls={bodyId} onClick={() => press(at, null)} />
+          </span>
+        );
         return (
-          <p key={at} className={item} dir="auto">
-            {cut === null ? (
-              <span className="m4TzHead">
-                <span className="m4TzNum" aria-hidden="true" />
-                <span className="m4TzFirst" id={firstId}>{paragraph}</span>
-                {/* Only the index draws it: there the row is cut to two lines, and this shows the paragraph's page. */}
-                <button type="button" className="m4IxPick" aria-labelledby={firstId} aria-expanded={on} aria-controls={bodyId} onClick={() => press(at, null)} />
-              </span>
-            ) : (
-              <button
-                type="button"
-                className="m4TzHead"
-                aria-expanded={wide ? on : open}
-                aria-controls={bodyId}
-                onClick={(event) => press(at, event.currentTarget.closest<HTMLElement>(".m4Tz"))}
-              >
-                <span className="m4TzNum" aria-hidden="true"><span className="m4TzKnots">{cut.rest.map((_, part) => <i key={part} />)}</span></span>
-                <span className="m4TzFirst" id={firstId}>{first}</span>
-                <Ring parts={cut.rest.length} />
-              </button>
-            )}
-            {cut === null ? null : cut.first.slice(first.length)}
-            <span className={`m4TzBody${paragraph.length < PAGE_SHORT ? " m4IxShort" : ""}`} id={bodyId}>
-              <span className="m4TzClip">
+          <Item key={at} className={item} dir="auto">
+            {piece.section ? <h3 className="m4TzTitle">{head}</h3> : head}
+            {piece.after}
+            <Box className={`m4TzBody${piece.text.length < PAGE_SHORT ? " m4IxShort" : ""}`} id={bodyId}>
+              <Box className="m4TzClip">
                 <span className="m4IxFirst" aria-hidden="true">{first}</span>
-                {cut === null ? null : <span className="m4TzRest">{cut.rest.map((part, index) => <span key={index} className="m4TzS">{part}</span>)}</span>}
-              </span>
-            </span>
-          </p>
+                {piece.cut ? <Box className="m4TzRest">{parts.map((part, index) => <Part key={index} className="m4TzS">{part}</Part>)}</Box> : null}
+              </Box>
+            </Box>
+          </Item>
         );
       })}
-      {/* The foot of the page: the next paragraph, and from the last one the first. It is named by that paragraph's own first sentence. */}
+      {/* The foot of the page: the next piece, and from the last one the first. It is named by that piece's own first sentence, or its title. */}
       <button
         type="button"
         className={`m4IxNext${nextAt < onAt ? " m4IxNextBack" : ""}`}
@@ -211,10 +235,44 @@ function AnswerIndex(props: Readonly<{ paragraphs: readonly string[]; cuts: read
         onClick={() => press(nextAt, null)}
       >
         <span className="m4IxNextNum" aria-hidden="true">{String(nextAt + 1).padStart(2, "0")}</span>
-        <span className="m4IxNextWords" aria-hidden="true" dir="auto">{firstOf(nextAt)}</span>
+        <span className="m4IxNextWords" aria-hidden="true" dir="auto">{pieces[nextAt]!.first}</span>
         <I.chev />
       </button>
     </div>
+  );
+}
+
+const fitsIndex = (count: number): boolean => count >= INDEX_MIN && count <= INDEX_MAX;
+
+/**
+ * V 2026-12-28: the whole first answer, opened under its short one ("Read the whole answer"). It printed every section in full; now its
+ * sections are the index and the page: a section's title is its row, its paragraphs its page. An answer that came with no titles (a
+ * public page's) is an index of its paragraphs. Sections that make no index (one alone, more than eight, some with no title) keep
+ * their headings, with their long paragraphs as teasers.
+ */
+export function V4AnswerSections(props: Readonly<{ sections: readonly V4Section[]; className: string }>) {
+  const sections = props.sections
+    .map((section) => ({ title: section.title.trim(), paragraphs: section.paragraphs.map((one) => one.trim()).filter((one) => one.length > 0) }))
+    .filter((section) => section.title.length > 0 || section.paragraphs.length > 0);
+  const className = (): string => props.className;
+  if (sections.every((section) => section.title.length === 0)) {
+    return <V4AnswerTeasers paragraphs={sections.flatMap((section) => section.paragraphs)} className={className} index />;
+  }
+  if (fitsIndex(sections.length) && sections.every((section) => section.title.length > 0 && section.paragraphs.length > 0)) {
+    const pieces = sections.map(({ title, paragraphs }): Piece => (
+      { text: [title, ...paragraphs].join("\n\n"), first: title, after: "", parts: paragraphs, cut: true, section: true }
+    ));
+    return <AnswerIndex pieces={pieces} className={className} />;
+  }
+  return (
+    <>
+      {sections.map((section, at) => (
+        <section key={at} className="stack g8">
+          {section.title.length > 0 ? <h3 className="h-sec m4AnswerSectionTitle">{section.title}</h3> : null}
+          <V4AnswerTeasers paragraphs={section.paragraphs} className={className} index={sections.length === 1} />
+        </section>
+      ))}
+    </>
   );
 }
 
@@ -227,9 +285,17 @@ export function V4AnswerTeasers(props: Readonly<{ paragraphs: readonly string[];
   if (cuts.every((cut) => cut === null)) {
     return <>{props.paragraphs.map((paragraph, at) => <p key={at} className={props.className(at)} dir="auto">{paragraph}</p>)}</>;
   }
-  return props.index === true && props.paragraphs.length >= INDEX_MIN && props.paragraphs.length <= INDEX_MAX
-    ? <AnswerIndex paragraphs={props.paragraphs} cuts={cuts} className={props.className} />
+  return props.index === true && fitsIndex(props.paragraphs.length)
+    ? <AnswerIndex pieces={props.paragraphs.map((paragraph, at) => pieceOf(paragraph, cuts[at] ?? null))} className={props.className} />
     : <AnswerList paragraphs={props.paragraphs} cuts={cuts} className={props.className} />;
+}
+
+/**
+ * V 2026-12-28: the story's short answer, one paragraph under the headline: its first sentence, and the rest a press away. It is alone, so
+ * it carries no number (.m4ShortAnswer in 12-map.css); too short to hide anything, it is the plain paragraph it was.
+ */
+export function V4ShortAnswer(props: Readonly<{ text: string; className: string }>) {
+  return <div className="m4ShortAnswer"><V4AnswerTeasers paragraphs={[props.text]} className={() => props.className} /></div>;
 }
 
 /** The list of teasers: one open at a time, none to begin with. */

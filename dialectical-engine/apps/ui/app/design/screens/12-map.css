@@ -306,7 +306,7 @@ li.mp-reason{padding:2px}
 .m4Tz:dir(rtl)::before{background:linear-gradient(270deg,transparent,var(--pro) 70%);transform-origin:right center}
 .m4Tz:dir(rtl)::after{background:linear-gradient(90deg,transparent,var(--con) 70%);transform-origin:left center}
 .m4Tz:not(.m4TzPlain,.m4TzOpen):hover{background-color:var(--slab-tile);border-color:var(--slab-line)}
-.m4Tz:has(> button.m4TzHead:active){transform:scale(.99)}
+.m4Tz:has(button.m4TzHead:active){transform:scale(.99)}
 .m4TzOpen{border-color:rgba(255,255,255,.2);background-color:rgba(255,255,255,.06);background-image:radial-gradient(110% 80% at 0% 0%,color-mix(in srgb,var(--pro) var(--glow-a),transparent),transparent 58%),radial-gradient(110% 80% at 100% 100%,color-mix(in srgb,var(--con) var(--glow-b),transparent),transparent 58%);box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 18px 36px -18px rgba(0,0,0,.8)}
 .m4TzOpen::before,.m4TzOpen::after{transform:scaleX(1)}
 /* the paragraphs set aside while one is open: still readable (4.5:1 on the slab), back in full under the hand or the keyboard */
@@ -317,9 +317,9 @@ button.m4TzHead{cursor:pointer}
 /* closed, the whole item is the button (laid over the faded line too, which its fade lifts into a layer of its own); open, only
    its first sentence closes it, so the text can be selected */
 button.m4TzHead::after{content:"";position:absolute;inset:0;z-index:1;border-radius:13px}
-.m4TzOpen > button.m4TzHead::after{content:none}
+.m4TzOpen button.m4TzHead::after{content:none}
 button.m4TzHead:focus-visible{outline:0}
-.m4Tz:has(> .m4TzHead:focus-visible){outline:2px solid var(--pro);outline-offset:3px}
+.m4Tz:has(button.m4TzHead:focus-visible){outline:2px solid var(--pro);outline-offset:3px}
 /* the number is the list's counter (in no text a person copies); the knots hang under it without making the row taller */
 .m4TzNum{position:relative;display:block;height:32px}
 .m4TzNum::before{content:counter(m4tz,decimal-leading-zero);display:block;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:.9;letter-spacing:-.01em;font-variant-numeric:lining-nums tabular-nums;color:var(--slab-3);opacity:.7;transition:color .3s var(--ease),opacity .3s var(--ease),transform .5s var(--spring)}
@@ -395,6 +395,30 @@ button.m4TzHead:focus-visible{outline:0}
 .m4TzWords{margin:0}
 .m4TzMore{display:flex;flex-direction:column;gap:6px;min-width:0}
 .m4TzWords + .m4TzMore{margin-top:10px}
+/* V 2026-12-28 (V4ShortAnswer): the short answer under the headline is one teaser, alone: no number, and its words stand on the
+   headline's own edge at every width (the item's padding hangs outside the column). */
+.m4ShortAnswer{min-width:0}
+.m4ShortAnswer .m4Tz{margin-inline:-20px}
+.m4ShortAnswer .m4TzNum{display:none}
+.m4ShortAnswer .m4TzHead{grid-template-columns:minmax(0,1fr) 32px;gap:16px;align-items:start;padding:12px 20px 2px}
+.m4ShortAnswer .m4TzFirst{grid-column:1;grid-row:1;padding-top:0}
+.m4ShortAnswer .m4TzRest{padding-inline:20px 68px}
+@media (max-width:759px){
+  .m4ShortAnswer .m4Tz{margin-inline:-14px}
+  .m4ShortAnswer .m4TzHead{gap:12px;padding-inline:14px}
+  .m4ShortAnswer .m4TzRest{padding-inline:14px}
+}
+/* V 2026-12-28 (V4AnswerSections): a section of the whole answer as a teaser: its title is a heading around the button, and its
+   paragraphs are paragraphs. The heading has no box, so the item (or the index) lays the button out as it does a paragraph's. */
+.m4TzTitle{display:contents;font:inherit}
+.m4TzSection .m4TzFirst{font-weight:600}
+.m4TzSection .m4TzS{margin:0}
+.m4TzSection .m4TzS + .m4TzS{margin-top:12px}
+/* "Read the whole answer" has a row of its own under the card's two columns; the fold cuts what hangs over its edges, so the
+   list keeps room for its keyboard ring */
+.mp-ansWhole{grid-column:1 / -1;min-width:0}
+@media (min-width:1180px){.mp-ansWhole{grid-row:2}.mp-ansWhole + .mp-ansR{grid-column:2;grid-row:1}}
+.m4AnswerMoreBody{padding-inline:6px;margin-inline:-6px;padding-bottom:8px}
 @media (prefers-reduced-motion: reduce){.m4TzList :is(.m4Tz,.m4Tz *),.m4TzList :is(.m4Tz,.m4Tz *)::before,.m4TzList :is(.m4Tz,.m4Tz *)::after{transition:none!important}}
 /* on paper every paragraph is whole */
 @media print{.m4TzList .m4TzBody{grid-template-rows:1fr}.m4TzList .m4TzRest{-webkit-mask-image:none;mask-image:none}.m4TzList .m4TzS{opacity:1;filter:none}.m4TzList.m4TzHasOpen > .m4Tz:not(.m4TzOpen){opacity:1}}
@@ -412,27 +436,27 @@ button.m4TzHead:focus-visible{outline:0}
 /* The card gives the index its whole width. The left column lends its parts to the card's grid: the label and the headline, the
    index across the card, then what stands after the answer on one line. What the right column held follows the index in one strip
    across the card, where it stood beside a list twice as tall. */
-.mp-ans:has(.m4Ix){row-gap:0}
-.mp-ans:has(.m4Ix) > .mp-ansL{display:contents}
-.mp-ans:has(.m4Ix) .m4AnswerHead{grid-column:1;grid-row:1}
-.mp-ans:has(.m4Ix) .mp-ansH{grid-column:1;grid-row:2;margin-top:16px}
+.mp-ans:has(> .mp-ansL .m4Ix){row-gap:0}
+.mp-ans:has(> .mp-ansL .m4Ix) > .mp-ansL{display:contents}
+.mp-ans:has(> .mp-ansL .m4Ix) .m4AnswerHead{grid-column:1;grid-row:1}
+.mp-ans:has(> .mp-ansL .m4Ix) .mp-ansH{grid-column:1;grid-row:2;margin-top:16px}
 /* a note the answer's words bring with them (a long first answer's "the short answer is late") keeps its place under them. Every
    part is named: a rule that follows :has() with "any child" makes the browser work the whole page out again (animation-cost-css). */
-.mp-ans:has(.m4Ix) > .mp-ansL > .m4AnswerNote{grid-column:1 / -1;grid-row:4;margin-top:16px}
-.mp-ans:has(.m4Ix) .m4Ix{grid-column:1 / -1;grid-row:3;margin-top:28px}
+.mp-ans:has(> .mp-ansL .m4Ix) > .mp-ansL > .m4AnswerNote{grid-column:1 / -1;grid-row:4;margin-top:16px}
+.mp-ans:has(> .mp-ansL .m4Ix) .m4Ix{grid-column:1 / -1;grid-row:3;margin-top:28px}
 /* (rows far down, so the note above always comes before these) */
-.mp-ans:has(.m4Ix) .mp-ansAfter{grid-column:1 / -1;grid-row:9;display:flex;flex-direction:column;gap:16px;min-width:0;margin-top:28px}
-.mp-ans:has(.m4Ix) :is(.mp-ansSure,.mp-ansChange,.mp-ansNotes){display:flex;flex-direction:column;gap:18px;min-width:0}
-.mp-ans:has(.m4Ix) :is(.mp-ansAfter,.mp-ansSure,.mp-ansChange,.mp-ansNotes):empty{display:none}
+.mp-ans:has(> .mp-ansL .m4Ix) .mp-ansAfter{grid-column:1 / -1;grid-row:9;display:flex;flex-direction:column;gap:16px;min-width:0;margin-top:28px}
+.mp-ans:has(> .mp-ansL .m4Ix) :is(.mp-ansSure,.mp-ansChange,.mp-ansNotes){display:flex;flex-direction:column;gap:18px;min-width:0}
+.mp-ans:has(> .mp-ansL .m4Ix) :is(.mp-ansAfter,.mp-ansSure,.mp-ansChange,.mp-ansNotes):empty{display:none}
 /* With a headline, how sure stands beside it, and the strip is what would change the answer and the notes. */
-.mp-ans:has(.m4Ix):has(.mp-ansH) > .mp-ansR{display:contents}
-.mp-ans:has(.m4Ix):has(.mp-ansH) .mp-ansSure{grid-column:2;grid-row:1 / span 2;align-self:end}
-.mp-ans:has(.m4Ix):has(.mp-ansH) .mp-ansChange{grid-column:1;grid-row:10;margin-top:28px}
-.mp-ans:has(.m4Ix):has(.mp-ansH) .mp-ansNotes{grid-column:2;grid-row:10;margin-top:28px}
-.mp-ans:has(.m4Ix):has(.mp-ansH) .mp-ansChange ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 32px}
+.mp-ans:has(> .mp-ansL .m4Ix):has(.mp-ansH) > .mp-ansR{display:contents}
+.mp-ans:has(> .mp-ansL .m4Ix):has(.mp-ansH) .mp-ansSure{grid-column:2;grid-row:1 / span 2;align-self:end}
+.mp-ans:has(> .mp-ansL .m4Ix):has(.mp-ansH) .mp-ansChange{grid-column:1;grid-row:10;margin-top:28px}
+.mp-ans:has(> .mp-ansL .m4Ix):has(.mp-ansH) .mp-ansNotes{grid-column:2;grid-row:10;margin-top:28px}
+.mp-ans:has(> .mp-ansL .m4Ix):has(.mp-ansH) .mp-ansChange ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 32px}
 /* An answer with no headline has nothing for how sure to stand beside (it would leave the top of the card empty but for its
    label): there the index comes first and how sure leads the strip, as it led the right column. */
-.mp-ans:has(.m4Ix):not(:has(.mp-ansH)) > .mp-ansR{grid-column:1 / -1;grid-row:10;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:18px 48px;align-items:start;margin-top:28px;padding-top:0}
+.mp-ans:has(> .mp-ansL .m4Ix):not(:has(.mp-ansH)) > .mp-ansR{grid-column:1 / -1;grid-row:10;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:18px 48px;align-items:start;margin-top:28px;padding-top:0}
 /* The index: one row for each paragraph, all of one height, and the page beside them as tall as they are together. Every page lies
    in that one place, so the card is as tall as its longest page whichever is shown. How many rows, and which is shown, the
    markup says (no style attribute: the page's content rules allow none). */
@@ -451,16 +475,16 @@ button.m4TzHead:focus-visible{outline:0}
 .m4Ix > .m4Tz{display:contents;counter-increment:none}
 .m4Ix > .m4Tz::before,.m4Ix > .m4Tz::after{content:none}
 /* a row: the number and the first sentence, held to two lines (the page shows it whole) */
-.m4Ix > .m4Tz > .m4TzHead{counter-increment:m4tz;position:relative;z-index:1;grid-column:1;grid-template-columns:40px minmax(0,1fr);gap:14px;align-items:center;min-height:76px;padding-block:12px;padding-inline:20px 22px;border-start-start-radius:16px;border-end-start-radius:16px;font-size:1rem;line-height:1.45;transition:transform .35s var(--spring),background-color .2s var(--ease)}
+.m4Ix > .m4Tz .m4TzHead{counter-increment:m4tz;position:relative;z-index:1;grid-column:1;grid-template-columns:40px minmax(0,1fr);gap:14px;align-items:center;min-height:76px;padding-block:12px;padding-inline:20px 22px;border-start-start-radius:16px;border-end-start-radius:16px;font-size:1rem;line-height:1.45;transition:transform .35s var(--spring),background-color .2s var(--ease)}
 .m4Ix .m4TzNum{height:auto}
 .m4Ix .m4TzNum::before{font-size:1.75rem;line-height:1;opacity:1}
 .m4Ix :is(.m4TzKnots,.m4TzRing){display:none}
 .m4Ix .m4TzFirst{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding-top:0;color:var(--slab-2);transition:color .25s var(--ease)}
 .m4Ix > .m4IxOn .m4TzFirst,.m4Ix > .m4IxOn .m4TzNum::before{color:var(--slab-ink)}
-.m4Ix > .m4Tz > .m4TzHead:active{transform:scale(.97);transition-duration:.07s}
-@media (hover:hover){.m4Ix > .m4Tz:not(.m4IxOn) > .m4TzHead:hover{background-color:var(--slab-tile)}.m4Ix > .m4Tz > .m4TzHead:hover .m4TzFirst{color:var(--slab-ink)}}
+.m4Ix > .m4Tz .m4TzHead:active{transform:scale(.97);transition-duration:.07s}
+@media (hover:hover){.m4Ix > .m4Tz:not(.m4IxOn) .m4TzHead:hover{background-color:var(--slab-tile)}.m4Ix > .m4Tz .m4TzHead:hover .m4TzFirst{color:var(--slab-ink)}}
 /* the keyboard's ring is drawn on the row itself, which has a box here (the paragraph has none) */
-.m4Ix > .m4Tz > button.m4TzHead:focus-visible{outline:2px solid var(--pro);outline-offset:-2px}
+.m4Ix > .m4Tz button.m4TzHead:focus-visible{outline:2px solid var(--pro);outline-offset:-2px}
 .m4Ix .m4IxPick{display:block;position:absolute;inset:0;z-index:1;padding:0;border:0;border-radius:inherit;background:none;cursor:pointer;appearance:none}
 .m4Ix .m4IxPick:focus-visible{outline:2px solid var(--pro);outline-offset:-2px}
 /* a page: every one in the same place; the ones not shown are only out of sight (a screen reader still reads the answer through) */
@@ -486,7 +510,7 @@ button.m4TzHead:focus-visible{outline:0}
 .m4Ix > .m4IxNext:active{transform:translateY(3px);transition-duration:.07s}
 @media (hover:hover){.m4Ix > .m4IxNext:hover,.m4Ix > .m4IxNext:hover .m4IxNextNum{color:var(--slab-ink)}}
 }
-@media (prefers-reduced-motion: reduce){.m4Ix::before,.m4Ix > .m4Tz > .m4TzHead,.m4IxNext,.m4IxNext *{transition:none!important}.m4Ix :is(.m4IxFirst,.m4TzRest){animation:none!important}}
+@media (prefers-reduced-motion: reduce){.m4Ix::before,.m4Ix > .m4Tz .m4TzHead,.m4IxNext,.m4IxNext *{transition:none!important}.m4Ix :is(.m4IxFirst,.m4TzRest){animation:none!important}}
 /* A card's top line with nothing in it (no label, no news) takes no row. */
 .mp-cTop:empty{display:none}
 /* V4B-V2: the keyboard's ring on the map's and the outline's rows: 3 px of ink with a surface gap, unlike the selected
