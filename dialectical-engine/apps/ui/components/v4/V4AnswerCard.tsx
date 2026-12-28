@@ -9,7 +9,7 @@ import { OPEN_NOW_SHOWN } from "@/lib/v4/digResult";
 import { cardLabel } from "@/lib/v4/mapLooks";
 import { answerStateOf, companyLineKey, type AnswerCompanies, SAME_COMPANY_MARK_KEY } from "@/lib/v4/oneCompany";
 import type { V4Map } from "@/lib/v4/types";
-import { scrollerOf, V4AnswerTeasers } from "./V4AnswerTeasers";
+import { scrollerOf, V4AnswerSections, V4AnswerTeasers, V4ShortAnswer } from "./V4AnswerTeasers";
 import { shortText } from "./V4MapTree";
 import { V4TrustBar } from "./V4TrustBar";
 import { wordsOfMap } from "@/lib/v4/trust";
@@ -28,8 +28,9 @@ import { Fold } from "@/components/ui/live";
  *   - map-f8: the "How sure" line, built from the findings' trust words, beside the four-shade bar.
  * The fold is one of the six approved moves (under half a second; instant under reduced motion, app/design/screens/12-map.css).
  * V 2026-12-09: the current answer's long paragraphs are teasers (V4AnswerTeasers): the first sentence shows, a press opens the
- * rest. That holds for the answer rewritten after a dig and for the long first answer when no short one was written; the story's
- * short answer, and the earlier versions in their fold, are read whole.
+ * rest. That holds for the answer rewritten after a dig and for the long first answer when no short one was written; the earlier
+ * versions in their fold are read whole. V 2026-12-28: the story's short answer is a teaser too, and "Read the whole answer" opens the
+ * index and the page (V4AnswerSections) across the card's whole width.
  * Nothing here fetches or stores anything; no score, price or model reaches it.
  */
 
@@ -178,7 +179,9 @@ function FirstAnswer(props: Readonly<{ map: V4Map; catalog: MessageCatalog; lead
       <>
         <div data-ai-generated="true">
           {headline.length > 0 ? (props.lead ? <h2 className="mp-ansH m4AnswerHeadline">{headline}</h2> : <p className="b m4AnswerText">{headline}</p>) : null}
-          {summary.length > 0 ? <p className={props.lead ? "lead t2 m4AnswerText" : "t2 m4AnswerText"}>{summary}</p> : null}
+          {summary.length === 0 ? null : props.lead
+            ? <V4ShortAnswer text={summary} className="lead t2 m4AnswerText" />
+            : <p className="t2 m4AnswerText">{summary}</p>}
         </div>
         {map.reservation ? <p className="sm mut m4AnswerNote">{map.notChecked === true ? t(catalog, "v4.story.notChecked") : t(catalog, "v4.story.reservation")}</p> : null}
       </>
@@ -572,18 +575,16 @@ export function V4AnswerCard(props: Readonly<{
             <div className="mp-ansAfter">
             <VersionMoved version={current} current catalog={catalog} lang={props.lang} />
             {props.mainAnswer?.writing === true ? <p className="sm mut m4AnswerNote" role="status">{t(catalog, "v4.mainAnswer.writing")}</p> : null}
-            {showWhole ? fold(t(catalog, "v4.answerCard.readWhole"), (
-              <div className="mp-inB m4AnswerMoreBody" {...aiMarks(props.lang)}>
-                {map.sections.map((section, index) => (
-                  <section key={index} className="stack g8">
-                    {section.title.trim().length > 0 ? <h3 className="h-sec m4AnswerSectionTitle">{section.title}</h3> : null}
-                    {section.paragraphs.map((paragraph, at) => <p key={at} className="t2 m4AnswerText">{paragraph}</p>)}
-                  </section>
-                ))}
-              </div>
-            ), "m4AnswerMore") : null}
             </div>
           </div>
+          {/* V 2026-12-28: between the two columns in the page's order, and under both on a wide window, so opening it moves nothing above it. */}
+          {showWhole ? (
+            <div className="mp-ansWhole">
+              {fold(t(catalog, "v4.answerCard.readWhole"), (
+                <div className="mp-inB m4AnswerMoreBody" {...aiMarks(props.lang)}><V4AnswerSections sections={map.sections} className="t2 m4AnswerText" /></div>
+              ), "m4AnswerMore")}
+            </div>
+          ) : null}
           <div className="mp-ansR">
             <div className="mp-ansSure">
             {props.sure !== undefined ? props.sure : (
