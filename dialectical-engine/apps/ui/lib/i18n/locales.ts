@@ -96,9 +96,16 @@ export function isLocale(value: unknown): value is LocaleCode {
   return isCatalogLocale(value) && OFFERED_LOCALE_CODES.includes(catalogLocale(value));
 }
 
-/** The rows of the language list: the offered languages, with English as its two regional choices. */
+const MENU_ORDER = new Intl.Collator("en");
+
+/**
+ * The rows of the language list: the offered languages, with English as its two regional choices, in alphabetical order of
+ * the names shown (accents aside, so Čeština is under C). The Latin names come first, then each other alphabet in turn. The
+ * order is the same whatever language the page is in, so a language keeps its place in the list.
+ */
 export const OFFERED_LOCALE_PREFERENCES: readonly LocaleDefinition[] = Object.freeze(
   LOCALE_PREFERENCES.filter(({ code }) => isLocale(code))
+    .sort((a, b) => MENU_ORDER.compare(a.nativeName, b.nativeName))
 );
 
 /** A language's definition (name, direction); any catalogue language is known here, so Arabic and Hebrew text stays right to left. */
