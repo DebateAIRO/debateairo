@@ -65,8 +65,10 @@ describe("the tree's sweep with more digs than one pass walks", () => {
       const { walked } = await sweep.pass();
       walked.forEach((dig) => reached.add(dig));
       if (walked.includes(digNo(0))) turnsOfOldest.push(pass);
-      // The first round is the digs that stood still when it began: two passes reach them all, whatever stopped since.
-      if (pass === 1) expect(digs(0, LIMIT + 50).filter((dig) => !reached.has(dig))).toEqual([]);
+      // The first round is the digs that stood still when it began: two passes reach them all, whatever stopped since. Beside them the second
+      // pass walks only digs that stopped after the first one and have stood still long enough: half of it, and the places the round left.
+      if (pass === 0) expect(walked).toEqual(digs(0, LIMIT));
+      if (pass === 1) expect(walked).toEqual([...digs(10_000, 10_000 + LIMIT / 2), ...digs(LIMIT, LIMIT + 50), ...digs(10_000 + LIMIT / 2, 10_000 + LIMIT - 50)]);
       const from = 10_000 * (pass + 1);
       sweep.stop(digs(from, from + LIMIT + 50), sweep.clock() - 21 * MINUTE);
     }
