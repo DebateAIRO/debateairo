@@ -648,6 +648,11 @@ async function handedBack(debate: AdmittedRun, picked: Picked, step: RegExp): Pr
   expect(picked.boughtAgain).toEqual([]);
   expect((await callsOf(debate.runId)).filter((call) => call.ok && (call.charged !== 1 || call.waived > 0) && !call.site.startsWith("STORY:")).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
 }
+/** No step among these calls is paid by the person twice, whoever answered it and in whichever seat. */
+function paidOnce(calls: readonly Call[]): void {
+  const paid = calls.filter((call) => call.ok && call.charged > 0 && call.waived === 0).map(roundOf);
+  expect(paid.filter((step, at) => paid.indexOf(step) !== at)).toEqual([]);
+}
 /** Nobody checked a text of an answer that its own AI wrote. */
 async function nobodyCheckedItself(debate: AdmittedRun): Promise<void> {
   const calls = (await callsOf(debate.runId)).filter((call) => call.ok);
@@ -733,7 +738,7 @@ describe("an AI stopped answering in the middle of an answer", () => {
 
   for (const [name, silent, kind, lost] of [["the planner of the web's reading", HAIKU, "WEB_DIG_PLAN", { kind: "WEB_READ_TOP", nth: 1 }], ["a reader of the best pages", DEEPSEEK, "WEB_READ_TOP", { kind: "WEB_READ_TOP", nth: 6 }]] as const)
     for (const release of [{}, { reword: olderReleaseWording }] as const) for (const gone of [[], [silent]])
-      it(`${name}, ${namesOf(gone)}${"reword" in release ? ", and a later release asks in other words" : ""}: what was planned and read in its place is used`, async () => {
+      it(`${name}, ${namesOf(gone)}${"reword" in release ? ", and a later release asks in other words" : ""}: what was planned and read in its place is used, and paid once`, async () => {
       // An AI that is away takes part only where it answered something before, so debates are begun until the silent one had.
       for (let at = 1; ; at += 1) {
         expect(at, "the silent AI never answered anything").toBeLessThan(12);
@@ -743,7 +748,15 @@ describe("an AI stopped answering in the middle of an answer", () => {
         const calls = (await callsOf(debate.runId)).filter((call) => call.ok);
         expect(calls.some((call) => call.site.endsWith(":seat:runnerUp"))).toBe(true);
         if (!calls.some((call) => call.actor === refOf(silent))) continue;
-        await handedBack(debate, await pickedUp(debate, opts, gone), /^WEB:/u);
+        const picked = await pickedUp(debate, opts, gone);
+        if (!("reword" in release)) await handedBack(debate, picked, /^WEB:/u);
+        else {
+          // The plans stand. The second and third reader of a path are one step, whose readings stand only when both were read before; else both
+          // read again, and the site pays what was read.
+          expect(answeredAt(picked.before, "WEB:plan").length).toBeGreaterThan(0);
+          expect(answeredAt(picked.after, "WEB:plan")).toEqual([]);
+          paidOnce((await callsOf(debate.runId)).filter((call) => call.site.startsWith("WEB:")));
+        }
         return;
       }
     }, 900_000);
@@ -754,19 +767,19 @@ const drawn = (writer: string, checker: string): RotatedRoles => Object.freeze({
 const ORDERS = [[GLM, QWEN], [DEEPSEEK, GLM], [MIMO, DEEPSEEK], [QWEN, MIMO], [HAIKU, DEEPSEEK]] as const;
 
 describe("a path's answer was written by one AI and checked by another, and the usual writer and the one that wrote are away", () => {
-  for (const [who, silent] of [["the usual checker", [HAIKU]], ["another AI in the checker's place", [HAIKU, GLM]]] as const) for (const [writer, checker] of ORDERS)
-    it(`checked by ${who}, and ${shortOf(writer)} is drawn to write now and ${shortOf(checker)} to check: the check stands, and nobody is asked for it again`, async () => {
-      const opts = optionsOf(`places-path-checked-${String(silent.length)}-${shortOf(writer)}`, { pin: drawn(writer, checker) });
+  for (const [who, silent] of [["the usual checker", [HAIKU]], ["another AI in the checker's place", [HAIKU, GLM]]] as const) for (const objects of [false, true]) for (const [writer, checker] of ORDERS)
+    it(`checked by ${who}${objects ? ", which objected, and corrected" : ""}, and ${shortOf(writer)} is drawn to write now and ${shortOf(checker)} to check: every text and check stands, and nobody is asked for one again`, async () => {
+      const opts = optionsOf(`places-path-checked-${String(silent.length)}-${objects ? "objected-" : ""}${shortOf(writer)}`, { pin: drawn(writer, checker) });
       const { debate } = await admittedPathsRun(harness, database.pool, opts);
-      await lostAfterSomeCalls(world, debate, { ...opts, before: silentAt(silent, ["PATH_OUTCOME_WRITER", "PATH_OUTCOME_CHECKER"]) }, "REPORT_ANSWER");
+      await lostAfterSomeCalls(world, debate, { ...opts, before: silentAt(silent, ["PATH_OUTCOME_WRITER", "PATH_OUTCOME_CHECKER"], objects ? PATH_OBJECTS : undefined) }, "REPORT_ANSWER");
       const wrote = new Set(answeredAt(await callsOf(debate.runId), "PATH_OUTCOME:WRITER:").map((call) => call.actor));
       expect(wrote.size).toBe(1);
-      expect(answeredAt(await callsOf(debate.runId), "PATH_OUTCOME:CHECKER:")).toHaveLength(3);
+      expect(answeredAt(await callsOf(debate.runId), "PATH_OUTCOME:CHECKER:")).toHaveLength(objects ? 6 : 3);
       await noPathStored(debate);
       const picked = await pickedUp(debate, opts, [HAIKU, ...EVERYBODY.filter((model) => wrote.has(refOf(model)))]);
       await handedBack(debate, picked, ANSWER_STEPS);
       await nobodyCheckedItself(debate);
-      expect(await pathStates(debate.runId)).toEqual(["READY", "READY", "READY"]);
+      expect(await pathStates(debate.runId)).toEqual(Array(3).fill(objects ? "READY_WITH_RESERVATION" : "READY"));
     }, 900_000);
 });
 
@@ -796,8 +809,7 @@ describe("another AI stood in for an answer, and a later release asks for it in 
       const calls = made(await callsOf(debate.runId));
       const older = new Set(made(picked.before).map((call) => call.sequence));
       expect(calls.filter((call) => call.charged !== 1 || (call.waived > 0) !== older.has(call.sequence)).map((call) => `${call.site}|${call.actor}`)).toEqual([]);
-      const paid = calls.filter((call) => call.waived === 0).map(roundOf);
-      expect(paid).toHaveLength(new Set(paid).size);
+      paidOnce(calls);
       expect(await new PostgresPathResultsRepository(database.pool).readEndGame(debate.runId, "first")).not.toBeNull();
     }, 900_000);
 });
