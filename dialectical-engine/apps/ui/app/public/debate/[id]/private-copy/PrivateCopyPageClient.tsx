@@ -78,8 +78,6 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
   // failure note, and the next read (the timed one while a dig runs, the tab's return, a press) may show the copy again. A read that finds
   // the session ended always hides the copy behind the sign-in note: it is private, and a shared computer must not keep it on screen.
   const shownRunning = useRef<boolean | null>(null);
-  // The Delete found nothing to delete: once the page reads "none", focus goes to that sentence.
-  const [focusNone, setFocusNone] = useState(false);
   useEffect(() => {
     if (signedIn !== true || deleted !== null) return undefined;
     let active = true;
@@ -165,7 +163,7 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
       acts={<Link className="btn cta" href={hrefs.signIn}>{t(v4Catalog, "v4.public.signedOut.logIn")}</Link>} />;
   }
   if (page.kind === "NONE" || read === null || debate?.kind === "NONE") {
-    return <Note kind="none" line={t(v4Catalog, "v4.privateCopy.none")} acts={toPublic} focus={focusNone} />;
+    return <Note kind="none" line={t(v4Catalog, "v4.privateCopy.none")} acts={toPublic} />;
   }
   // Closed for a review, or the public debate taken down: one plain sentence, nothing of the copy, and its Delete. No copy but digs kept
   // apart with it (strays): only their line and Delete, with no sentence about the copy, since the page cannot tell a copy that went from
@@ -181,7 +179,7 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
   const mark = (
     <CopyMark page={read} underAnswer={open} publicRef={publicRef} catalog={v4Catalog} locale={locale} client={client} onDeleted={setDeleted}
       deletable={closed !== "v4.privateCopy.underReview"} retriedHidden={retriedHidden}
-      onRefused={(answer) => { if (answer === "NOT_FOUND") setFocusNone(true); again(); }} />
+      onRefused={again} />
   );
   if (closed !== null || debate?.kind !== "READ") {
     return (

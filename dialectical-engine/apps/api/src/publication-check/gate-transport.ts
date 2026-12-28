@@ -2,12 +2,12 @@ import { TypedDomainError } from "@debateai/kernel";
 import {
   PersonGateHeld, anthropicMessagesRequestBody, anthropicMessagesRequestHeaders, assertFramedPrompt, PREVIEW_ANTHROPIC_MESSAGES_URL, PREVIEW_GATE_SLOT_WAIT_MS,
   PREVIEW_PROVIDER_NAMES, PREVIEW_REQUEST_BODY_MAX_BYTES, PreviewGateUnsent, PreviewModelCooling, PreviewModelNotServed, previewModelRow,
-  openAiRequiredMembers, previewModelSeatable, previewProviderOutputTokensMember, previewProviderSocket, previewSamplingMembers, PreviewUnbilledRefusal,
-  PreviewVendorRefusedUnbilled, PROVIDER_CONTENT_REFUSED, PROVIDER_GATE_UNAVAILABLE, PROVIDER_REPLY_UNSUPPORTED, ProviderUnbilledRefusal,
+  openAiRequiredMembers, previewChargedInputTokens, previewModelSeatable, previewProviderOutputTokensMember, previewProviderSocket, previewSamplingMembers, PreviewUnbilledRefusal,
+  PreviewVendorRefusedUnbilled, PROVIDER_CONTENT_REFUSED, PROVIDER_GATE_UNAVAILABLE, PROVIDER_REPLY_UNSUPPORTED, ProviderSentBilledFailure, ProviderUnbilledRefusal,
   readAnthropicMessagesReply, scanPromptTripwires, type PreviewEffort, type PreviewGateSettings, type PreviewProviderName,
   type PromptFramePresence, type PromptPacket
 } from "@debateai/providers";
-import { letGoOnAbort } from "../question-language/transport.js";
+import { letGoOnAbort, type FastCheckUsage } from "../question-language/transport.js";
 import { isJudgeIdentifier, PublicationJudgeFailure, type JudgeFailureCause, type PublicationJudgePort } from "./check.js";
 
 /**
@@ -232,7 +232,12 @@ export function replyRefusedAgain(error: unknown): boolean {
 }
 
 export type ContentCheckGateAnswer = Readonly<{ text: string; usage?: Readonly<{ input_tokens: number; output_tokens: number }> }>;
-export type ContentCheckGateCall = (input: Readonly<{ packet: PromptPacket; signal: AbortSignal }>) => Promise<ContentCheckGateAnswer>;
+export type ContentCheckGateCall = (input: Readonly<{ packet: PromptPacket; signal: AbortSignal;
+  /**
+   * Heard once for a call the gate was paid for, whatever its answer was good for, and also when it ends after the time limit; never for a
+   * call refused before it was sent. Heard by the calls of the chat-completions wire (createChatCompletionsCheckGateCall).
+   */
+  paid?: (usage: FastCheckUsage) => Promise<void> }>) => Promise<ContentCheckGateAnswer>;
 
 const counted = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
@@ -387,7 +392,7 @@ const recordOf = (value: unknown): Readonly<Record<string, unknown>> | undefined
  * here, the reply bound, the tripwire scan, the failure kinds and what each says about a charge. A reply the vendor's filter
  * stopped, or one that carries a refusal instead of an answer, is the vendor declining. `handSignalToFetch: false` is for a fetch
  * whose gate ports tear the line down on an abort (the question check's): the time limit is then only raced here, and a call
- * the gate already took is delivered and dropped, never cut off, as the question check's first AI is.
+ * the gate already took is delivered and dropped, never cut off, as the question check's first AI is; `paid` hears what it cost.
  */
 export function createChatCompletionsCheckGateCall(options: Readonly<{
   fetch: typeof fetch; ai: CheckBackupAi; reportDiagnostic?: (code: string) => void; handSignalToFetch?: boolean;
@@ -399,7 +404,7 @@ export function createChatCompletionsCheckGateCall(options: Readonly<{
   const report = (code: string): void => {
     try { options.reportDiagnostic?.(code); } catch { /* A failing log sink never fails a check. */ }
   };
-  return async ({ packet, signal }) => {
+  return async ({ packet, signal, paid }) => {
     let frame: PromptFramePresence;
     try { frame = assertFramedPrompt(packet); } catch { throw new ContentCheckGateFailure("DOOR_REFUSED", false, true); }
     let body: string;
@@ -414,11 +419,25 @@ export function createChatCompletionsCheckGateCall(options: Readonly<{
     }
     if (Buffer.byteLength(body, "utf8") > PREVIEW_REQUEST_BODY_MAX_BYTES) throw new ContentCheckGateFailure("NOT_SENT", false, true);
     if (signal.aborted) throw new ContentCheckGateFailure("DEADLINE", false);
+    /** Tells what the reply cost, by its counts, or the most the call can come to when it names none (`decoded` null: it was not read). */
+    const tellPaid = async (decoded: unknown): Promise<void> => {
+      const usage = recordOf(recordOf(decoded)?.usage);
+      const input = usage?.prompt_tokens;
+      const output = usage?.completion_tokens;
+      await paid?.(counted(input) && counted(output) ? { inputTokens: input, outputTokens: output, projected: false }
+        : { inputTokens: Number(previewChargedInputTokens(Buffer.byteLength(body, "utf8"))), outputTokens: CONTENT_CHECK_GATE_MAX_OUTPUT_TOKENS, projected: true });
+    };
+    const paidLate = (call: Promise<Response>): void => {
+      void call.then(async (late) => {
+        if (late.status === 200) await tellPaid(await late.json().catch(() => null));
+      }, async (error: unknown) => { if (error instanceof ProviderSentBilledFailure) await tellPaid(null); });
+    };
     let response: Response;
     try {
       response = await letGoOnAbort(options.fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body,
-        ...(options.handSignalToFetch === false ? {} : { signal }) }), signal);
+        ...(options.handSignalToFetch === false ? {} : { signal }) }), signal, paidLate);
     } catch (error) {
+      if (error instanceof ProviderSentBilledFailure) await tellPaid(null);
       if (signal.aborted) throw new ContentCheckGateFailure("DEADLINE", true);
       const unbilled = reservedNothing(error);
       throw new ContentCheckGateFailure(unbilled ? "REFUSED" : "SEND_FAILED", !unbilled, refusedAgain(error), moneyStop(error), gateSlotsFull(error));
@@ -433,8 +452,10 @@ export function createChatCompletionsCheckGateCall(options: Readonly<{
       if (Buffer.byteLength(raw, "utf8") > CONTENT_CHECK_GATE_REPLY_MAX_BYTES) throw new RangeError("CONTENT_CHECK_GATE_REPLY_TOO_LARGE");
       decoded = JSON.parse(raw);
     } catch {
+      await tellPaid(null);
       throw new ContentCheckGateFailure("UNUSABLE", true);
     }
+    await tellPaid(decoded);
     const reply = recordOf(decoded);
     const choice = Array.isArray(reply?.choices) ? recordOf(reply.choices[0]) : undefined;
     const message = recordOf(choice?.message);

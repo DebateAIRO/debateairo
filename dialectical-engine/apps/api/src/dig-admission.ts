@@ -186,6 +186,8 @@ export interface DigJoinPort {
  * /v1/runs/{id}/dig-links), which asks the same of both debates as the join. The link's places are the dig's own, or (a
  * page that names none) its picks', each once, at most the link's 16. Digging into a CLOSED investigation (after "Write
  * my report") reopens it first, then joins: a new dig always belongs to its parent's investigation, at any level.
+ * Start calls this as it makes the run of a dig of the person's own private debate, while no Delete of that debate can begin, and makes no such
+ * dig that cannot join; the route's own call afterwards then reads ALREADY.
  */
 export async function joinAtStart(input: Readonly<{ ownerRef: string; parent: AskParent; childRunId: string }>,
   port: DigJoinPort, log: (line: string) => void = (line) => console.error(line)): Promise<DigJoinOutcome> {

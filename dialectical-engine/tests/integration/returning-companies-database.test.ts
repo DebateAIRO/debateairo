@@ -18,7 +18,8 @@ import { createCallScheduler } from "../../apps/runner/src/call-scheduler.js";
 import {
   PROBES_FROM_UPTIME_MS, composeReturningCompanies, createReturningCompanies, type ReturningCompanies, type ReturningCompanyWatch
 } from "../../apps/runner/src/returning-companies.js";
-import { createModelCallCounter } from "../../apps/runner/src/runner-retirement.js";
+import { createRunnerAskedStop, type RunnerAskedStop } from "../../apps/runner/src/asked-stop.js";
+import { createModelCallCounter, createRunnerRetirementSignal, createTaskExecutionCounter } from "../../apps/runner/src/runner-retirement.js";
 import {
   DEEPSEEK, GLM, HAIKU, MIMO, OWNER_CALL_CONCURRENCY, PACK, PREVIEW, QWEN, TARGETS, previewDebateHarness, type PreviewGates
 } from "../support/preview-debate-harness.js";
@@ -55,13 +56,14 @@ let clock = Date.now() - 24 * 60 * MINUTE;
 const laterBy = (minutes: number): void => { clock += minutes * MINUTE; };
 
 /** The noticing as main.ts composes it, on the runner's login; `lineUp` is what the run's settings version seats on its plan side. */
-function noticing(gates: PreviewGates, lineUp: readonly string[] = PREVIEW.premium_model_ids, uptimeMs = PROBES_FROM_UPTIME_MS) {
+function noticing(gates: PreviewGates, lineUp: readonly string[] = PREVIEW.premium_model_ids, uptimeMs = PROBES_FROM_UPTIME_MS,
+  stop?: Readonly<{ fetch: typeof fetch; look: RunnerAskedStop["look"] }>) {
   const modelCalls = createModelCallCounter();
   const scheduler = createCallScheduler({ policy: OWNER_CALL_CONCURRENCY });
   return { modelCalls, scheduler, companies: composeReturningCompanies({ pool: runnerPool, targets: TARGETS,
     // The gates of this test, whose `/state` a probe reads first.
     previewGate: { ...PREVIEW, budget_socket: gates.sockets.deepinfra!, anthropic_budget_socket: gates.sockets.anthropic! },
-    seatedModelsOf: (_runId, free) => free ? PREVIEW.free_model_ids : lineUp, scheduler, fetch: gates.guardedFetch, modelCalls, now: () => clock, uptimeMs: () => uptimeMs }) };
+    seatedModelsOf: (_runId, free) => free ? PREVIEW.free_model_ids : lineUp, scheduler, fetch: gates.guardedFetch, modelCalls, now: () => clock, uptimeMs: () => uptimeMs, ...stop }) };
 }
 
 /** One pickup of the run as the runner makes it: its stored receipt and its frozen panel, read back from the database. */
@@ -127,6 +129,30 @@ describe("noticing a returned company, as the runner composes and calls it", () 
       expect(chat).not.toContain(debate.question);
       expect(chat).not.toContain(debate.runId);
     }
+  });
+
+  it("a look on its way is counted by a runner that is asked to end, and none is sent after", async () => {
+    laterBy(60);
+    const [first, second] = [await admitted("asked-stop", true), await admitted("asked-stop-later", true)];
+    const gates = await harness.startGates({}, { unbilled: [] });
+    const calls = createModelCallCounter();
+    const stop = createRunnerAskedStop({ signal: createRunnerRetirementSignal(), calls, executions: createTaskExecutionCounter(), log: () => undefined, end: () => undefined });
+    let sent = 0;
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((done) => { answer = done; });
+    const asked = { look: stop.look, fetch: stop.heldFetch((async (...request: Parameters<typeof fetch>) => { sent += 1; await answered; return gates.guardedFetch(...request); }) as typeof fetch) };
+    await pickUp(noticing(gates, [DEEPSEEK, HAIKU], PROBES_FROM_UPTIME_MS, asked).companies, first.runId);
+    await until("the look sent", () => sent === 1);
+    expect(calls.count()).toBe(1);
+    stop.ask();
+    laterBy(60);
+    await pickUp(noticing(gates, [DEEPSEEK, HAIKU], PROBES_FROM_UPTIME_MS, asked).companies, second.runId);
+    await sleep(1_000);
+    expect([sent, calls.count()]).toEqual([1, 1]);
+    const before = await probeRows();
+    answer();
+    await until("the look counted out", () => calls.count() === 0);
+    await until("its row", async () => await probeRows() > before);
   });
 
   it("asks only the plan's line-up; a second debate and a restart read the fresh record and ask nobody", async () => {

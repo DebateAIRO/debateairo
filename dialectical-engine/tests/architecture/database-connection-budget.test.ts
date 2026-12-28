@@ -220,7 +220,7 @@ describe("no pool is smaller than what one of its flows holds at once", () => {
     // Without slots the job system hands one runner up to 100 debates at once
     // (@hatchet-dev/typescript-sdk DEFAULT_DEFAULT_SLOTS).
     expect(runner).toContain(
-      "hatchet.worker(environment.HATCHET_WORKER_NAME, { slots: RUNNER_CAPACITY.concurrentRuns })"
+      "hatchet.worker(environment.HATCHET_WORKER_NAME, { slots: RUNNER_CAPACITY.concurrentRuns, handleKill: false })"
     );
   });
 

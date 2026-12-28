@@ -123,6 +123,26 @@ describe("checking for news while waiting (wait-f19)", () => {
     expect(check).toHaveBeenCalledTimes(3);
   });
 
+  it("a list of waits grows with each failed check in a row, stays at its last, and starts again after an answer", async () => {
+    const check = vi.fn<WaitCheck>(async () => { throw new Error("offline"); });
+    const GROWING = [2_000, 5_000, 10_000];
+    await mount(check, { everyMs: 1_000, afterFailureMs: GROWING });
+    let calls = 1;
+    for (const pause of [2_000, 5_000, 10_000, 10_000]) {
+      await advance(pause - 1);
+      expect(check).toHaveBeenCalledTimes(calls);
+      await advance(1);
+      calls += 1;
+      expect(check).toHaveBeenCalledTimes(calls);
+    }
+    check.mockResolvedValueOnce("AGAIN");
+    await advance(10_000);
+    await advance(1_000);
+    expect(check).toHaveBeenCalledTimes(calls + 2);
+    await advance(2_000);
+    expect(check).toHaveBeenCalledTimes(calls + 3);
+  });
+
   it("one check at a time: [Try now], the tab coming back or the connection while a check is out add none", async () => {
     let finish: ((outcome: "AGAIN") => void) | undefined;
     const check = vi.fn<WaitCheck>(() => new Promise((done) => { finish = done; }));

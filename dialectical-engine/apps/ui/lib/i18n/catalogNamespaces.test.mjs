@@ -522,7 +522,7 @@ const ALLOWED = new Map([
   // into chrome.json in every language, equal to v4's, so the layout's shared catalogue (useChromeI18n) carries it wherever
   // these are drawn.
   ["components/ModerationNotices.tsx|v4", "v4.common.loading lives in chrome.json too"],
-  ["components/billing/SubscriptionControls.tsx|v4", "v4.common.loading lives in chrome.json too"],
+  ["components/billing/SubscriptionControls.tsx|v4", "v4.common.loading, v4.debate.reconnecting and v4.signInAgain.text live in chrome.json too"],
   ["components/billing/UsageBars.tsx|v4", "v4.common.loading lives in chrome.json too"],
   ["components/consent/LegalDocumentOnDemand.tsx|v4", "v4.common.loading lives in chrome.json too"]
 ]);

@@ -181,7 +181,7 @@ export function createDigBrief(deps: Readonly<{
   transportFor: DigBriefTransportFor | null;
   /** The person's writer (0144), on the system login. A failure stops the calls; it never fails the page. */
   record: (entry: AskClarifyChargeEntry) => Promise<void>;
-  /** The site's writer (0118), the clarifying call's own, for every try the person does not pay for. Its failure counts as `record`'s does. */
+  /** The site's writer (0118), the clarifying call's own, for every try the person does not pay for. Its failure counts as `record`'s does, but for a cost that is only counted (`countOnly`). */
   recordSite: (entry: LanguageCheckSpendEntry) => Promise<void>;
   /** Before each paid call, on the request's connection: the charge id it will be recorded under, reserved for the person (0171). */
   reserve: (entry: Readonly<{ spendId: string; ownerRef: string }>) => Promise<void>;
@@ -224,9 +224,10 @@ export function createDigBrief(deps: Readonly<{
           ? Object.freeze({ grantId: payer.funding.grantId, grantEventId: payer.funding.grantEventId }) : null,
           tryRef }));
       }
-      recordFailures[payer === null ? "site" : "person"] = 0;
+      if (usage.countOnly !== true) recordFailures[payer === null ? "site" : "person"] = 0;
     } catch (failure) {
-      recordFailed(failure, payer === null ? "site" : "person");
+      // A cost told only to be counted touches the breaker neither way: a count never stops anybody's call.
+      if (usage.countOnly !== true) recordFailed(failure, payer === null ? "site" : "person");
       deps.report({ event: "api.dig_brief.charge_unrecorded", code: "RECORD_DOWN" });
     }
   };

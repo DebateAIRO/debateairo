@@ -32,7 +32,7 @@ import { Note, State, Tile } from "@/components/ui/kit";
 type Client = Pick<ContractClient, "deletePrivateCopy"> & SecurityConfirmationClient;
 
 /** The answers said in the dialog. */
-type Refused = Exclude<CopyDeleted, "DELETED" | "DELETING" | "SIGNED_OUT">;
+type Refused = Exclude<CopyDeleted, "DELETED" | "DELETING" | "NOT_FOUND" | "SIGNED_OUT">;
 
 type Phase =
   | Readonly<{ kind: "IDLE" }>
@@ -46,7 +46,6 @@ const REFUSED_KEY: Readonly<Record<Refused, string>> = {
   WAIT_RUNNING: "v4.privateCopy.delete.WAIT_RUNNING",
   WAIT_REVIEW: "v4.privateCopy.delete.WAIT_REVIEW",
   NOT_CONFIRMED: "v4.privateCopy.delete.NOT_CONFIRMED",
-  NOT_FOUND: "v4.privateCopy.delete.NOT_FOUND",
   UNCONFIRMED: "v4.privateCopy.delete.UNCONFIRMED",
   NOT_ACCEPTED: "v4.privateCopy.delete.NOT_ACCEPTED"
 };
@@ -92,8 +91,9 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
     const confirmedAt = Date.now();
     const answer = await deletePrivateCopy(publicRef, result.step_up_grant.token, client);
     if (!live.current) return;
-    if (answer === "DELETED" || answer === "DELETING") {
-      onDeleted(answer);
+    // Delete is offered only for a copy the page read, so nothing left of it means that it was deleted meanwhile, from another tab or device.
+    if (answer === "DELETED" || answer === "DELETING" || answer === "NOT_FOUND") {
+      onDeleted(answer === "DELETING" ? "DELETING" : "DELETED");
       return;
     }
     if (answer === "SIGNED_OUT") {

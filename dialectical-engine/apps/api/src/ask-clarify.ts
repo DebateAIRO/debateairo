@@ -27,7 +27,8 @@ import { anthropicFastCheckTransport, type FastCheckUsage } from "./question-lan
  * step has ended. Then the ONE try whose reply is given counts in the person's quota, at its real size, when somebody received it: a caller still
  * connected, or the question the account keeps. Every other try (unreadable, not chosen, broken, cut off, of a size nobody named) and every reply
  * nobody received is the site's own cost, so nothing is ever counted that would have to be given back. A cost that is told after the step has ended (a
- * hosted send the limit cut short) is the site's too. On the preview the gate settles the money and a size nobody named is dropped: only real counts.
+ * hosted send the limit cut short) is the site's too, on the preview also: there only a call its gate was paid for is told, and one of a size nobody named is
+ * the site's at the most it can come to.
  *
  * The person's record (0144): one row naming the person, the cost and the time, beside a run-less ledger row that keeps it in the site's day. The windows,
  * a team member's grant and the team's one limit all read it. The caller asks first whether the pool is empty: empty, no call. The site's record is the
@@ -100,8 +101,8 @@ export type AskClarifyTransportFor = (onUsage: (usage: FastCheckUsage) => Promis
 
 /**
  * The transports of a route. Local mode has no paid AI (NONE, reason LOCAL_MODE), so its page shows no questions, as the language check makes no call
- * there. Preview: the guarded fetch through the Anthropic gate, no key; only the vendor's real counts reach the person's quota (a send the guarded
- * fetch refused cost nothing, and would otherwise read as a projected maximum). Hosted: the support target's key and the day-pot gate, as the language check.
+ * there. Preview: the guarded fetch through the Anthropic gate, no key, which tells only of a call the gate was paid for: only the vendor's real
+ * counts reach the person's quota, and a call charged at its most is the site's. Hosted: the support target's key and the day-pot gate, as the language check.
  * A call the guarded fetch refused or held back fails with that refusal's own error, so its code can be told (the transport names every failed send alike).
  */
 export function askClarifyTransportFor(route: QuestionLanguagePaidRoute): AskClarifyTransportFor | null {
@@ -110,7 +111,7 @@ export function askClarifyTransportFor(route: QuestionLanguagePaidRoute): AskCla
     case "PREVIEW": return (onUsage, settings = ASK_CLARIFY_MODEL_SETTINGS) => async (input) => {
       let refused: unknown;
       const send = anthropicFastCheckTransport({ fetch: async (...given) => route.fetch(...given).catch((failure: unknown) => { refused = failure; throw failure; }),
-        url: PREVIEW_ANTHROPIC_MESSAGES_URL, credential: undefined, settings, onUsage: async (usage) => { if (!usage.projected) await onUsage(usage); } });
+        url: PREVIEW_ANTHROPIC_MESSAGES_URL, credential: undefined, settings, onUsage });
       return send(input).catch((failure: unknown) => { throw !input.signal.aborted && typedCodeOf(refused) !== null ? refused : failure; });
     };
     case "HOSTED": return (onUsage, settings = ASK_CLARIFY_MODEL_SETTINGS) => anthropicFastCheckTransport({ fetch,
@@ -463,7 +464,7 @@ export function createAskClarify(deps: Readonly<{
   transportFor: AskClarifyTransportFor | null;
   /** The one writer (0144), on the system login since 0171 (main.ts's site X32). A failure stops the calls; it never fails the page. */
   record: (entry: AskClarifyChargeEntry) => Promise<void>;
-  /** The language check's writer (0118; main.ts's site X30), for every call the person does not pay for. Its failure counts as `record`'s does. */
+  /** The language check's writer (0118; main.ts's site X30), for every call the person does not pay for. Its failure counts as `record`'s does, but for a cost that is only counted (`countOnly`). */
   recordSite: (entry: LanguageCheckSpendEntry) => Promise<void>;
   /** Before each paid call, on the request's connection: the charge id it will be recorded under, reserved for the person (0171). */
   reserve: (entry: Readonly<{ spendId: string; ownerRef: string }>) => Promise<void>;
@@ -533,9 +534,10 @@ export function createAskClarify(deps: Readonly<{
           ? Object.freeze({ grantId: payer.funding.grantId, grantEventId: payer.funding.grantEventId }) : null,
           tryRef }));
       }
-      recordFailures[payer === null ? "site" : "person"] = 0;
+      if (usage.countOnly !== true) recordFailures[payer === null ? "site" : "person"] = 0;
     } catch (failure) {
-      recordFailed(failure, payer === null ? "site" : "person");
+      // A cost told only to be counted touches the breaker neither way: a count never stops anybody's call.
+      if (usage.countOnly !== true) recordFailed(failure, payer === null ? "site" : "person");
       deps.report({ event: "api.ask_clarify.charge_unrecorded", code: "RECORD_DOWN" });
     }
   };

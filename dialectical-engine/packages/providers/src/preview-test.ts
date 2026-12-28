@@ -12,6 +12,7 @@ import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-r
 import { PREVIEW_TURNED_AWAY, type PreviewTurnedAway } from "./preview-gate-state.js";
 import { createPreviewRemainingRpcPort, previewGateOffersFinalWriterTier, type PreviewGateRemaining, type PreviewRemainingPort } from "./preview-remaining.js";
 import { keepUntakenMarked } from "./kept-answer-mark.js";
+import { askBeforeSendingAgainOf } from "./send-again-mark.js";
 import { keptModelsPass } from "./kept-model-pass.js";
 import { NO_BUSY_COORDINATION, type PreviewBusyCoordinator } from "./preview-busy.js";
 import {
@@ -1105,9 +1106,10 @@ export interface PreviewBudgetExecution {
 }
 /**
  * A debate's call (kept-answer-mark.ts): the gate may keep its answer, if it cannot hand it over, for a later send of the same
- * bytes. The port sends the gate's `keepUntaken` member only to a gate that says it keeps answers.
+ * bytes. The port sends the gate's `keepUntaken` member only to a gate that says it keeps answers. `beforeSendingAgain`: asked before the
+ * port sends the call once more without that member; it throws to keep it (send-again-mark.ts).
  */
-export type PreviewBudgetExecuteOptions = Readonly<{ keepUntaken?: true }>;
+export type PreviewBudgetExecuteOptions = Readonly<{ keepUntaken?: true; beforeSendingAgain?: () => void }>;
 /** Root-owned authority reserves atomically before any paid POST, then records or retains its charge. */
 export interface PreviewBudgetPort {
   execute(input: PreviewBudgetExecution, signal?: AbortSignal, options?: PreviewBudgetExecuteOptions): Promise<Readonly<{ status: number; body: string }>>;
@@ -1328,6 +1330,7 @@ export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudg
     const reviewed: PreviewModelRow = previewModelRow(decoded.model) ?? refused();
     if (!previewRowMayBeAsked(reviewed) && !keptModelsPass(ports)) throw new PreviewModelNotServed("COMPANY_NOT_ON_REGISTER");
     const port = byProvider[provider];
+    const beforeSendingAgain = askBeforeSendingAgainOf(init);
     /**
      * One send of one body: checked as the gate checks it, then reserved and sent. LG-B deviation 2: a body over a standard
      * call's caps is a final writer's (only the call policy can make one). The reservation is UTF-8 bytes + template
@@ -1353,7 +1356,7 @@ export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudg
         ...(tier === "FINAL_WRITER" ? { callTier: "FINAL_WRITER" as const } : {}) };
       const signal = init!.signal ?? undefined;
       // A debate's call (its prompt on record) says so to its port, which tells only a gate that keeps answers.
-      const result = await (keepUntakenMarked(init) ? port.execute(execution, signal, { keepUntaken: true })
+      const result = await (keepUntakenMarked(init) ? port.execute(execution, signal, { keepUntaken: true, ...(beforeSendingAgain === undefined ? {} : { beforeSendingAgain }) })
         : port.execute(execution, signal));
       return new Response(result.body, { status: result.status, headers: { "content-type": "application/json" } });
     };
@@ -1369,6 +1372,7 @@ export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudg
       // member, inside this one attempt: accepted, the gate is known not to take them until this process restarts, and one
       // operator line says so; refused too, that refusal goes on exactly as any refusal does.
       if (plain === null || !(error instanceof PreviewAuthorityStoppedWhileActive)) throw error;
+      beforeSendingAgain?.();
       const answered = await send(JSON.stringify(plain), { ...plain });
       if (!cacheMembers.refusedBy.has(provider)) {
         cacheMembers.refusedBy.add(provider);
@@ -1656,6 +1660,7 @@ export function createPreviewBudgetRpcPort(
       // member: answered, the gate is known not to take it until the runner's next start; refused too, that refusal goes on
       // as any refusal does, and nothing of the member is learned.
       if (!(error instanceof PreviewAuthorityStoppedWhileActive)) throw error;
+      executeOptions.beforeSendingAgain?.();
       const answered = await post(input, signal);
       keeps = false;
       return answered;

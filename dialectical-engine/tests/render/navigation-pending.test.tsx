@@ -273,14 +273,17 @@ describe("the pressed link's own spinner (PendingMark)", () => {
 });
 
 describe("the words", () => {
-  it("the one Loading… is the ask pages' own, copied into the shared words in every language", () => {
+  it("Loading…, lost touch and signed out are the debate pages' own sentences, copied into the shared words in every language", () => {
     const dir = resolve(import.meta.dirname, "../../apps/ui/messages");
     const locales = readdirSync(dir).filter((name) => !name.startsWith("_"));
     expect(locales.length).toBeGreaterThan(30);
     for (const locale of locales) {
       const chrome = JSON.parse(readFileSync(resolve(dir, locale, "chrome.json"), "utf8")) as Record<string, string>;
       const v4 = JSON.parse(readFileSync(resolve(dir, locale, "v4.json"), "utf8")) as Record<string, string>;
-      expect(chrome["v4.common.loading"], locale).toBe(v4["v4.common.loading"]);
+      for (const key of ["v4.common.loading", "v4.debate.reconnecting", "v4.signInAgain.text"]) {
+        expect(chrome[key], `${locale} ${key}`).toBeTruthy();
+        expect(chrome[key], `${locale} ${key}`).toBe(v4[key]);
+      }
     }
   });
 });

@@ -199,7 +199,6 @@
   "settings.security.lockoutReminderPasskey": "Zatím nemáte žádné kódy pro obnovení. Pokud přijdete o přístupový klíč, je uložený kód pro obnovení jedinou cestou zpět k vašemu účtu.",
   "settings.security.lockoutReminderBoth": "Nemáte žádné kódy pro obnovení. Pokud ztratíte telefon, ve kterém máte přístupový klíč i ověřovací aplikaci, kód pro obnovení vás hned vrátí do účtu.",
   "settings.security.lockoutReminderPasskeyEmail": "Zatím nemáte žádné kódy pro obnovení. Pokud přijdete o přístupový klíč, stále se přihlásíte heslem a kódem, který vám pošleme e-mailem; uložené kódy pro obnovení jsou cestou zpět i bez vašeho e-mailu.",
-  "settings.security.refreshFailed": "Podrobnosti zabezpečení se nepodařilo obnovit. Načtěte stránku znovu.",
   "settings.security.pendingRecovery.title": "Někdo zahájil výměnu vaší ověřovací aplikace",
   "settings.security.pendingRecovery.body": "Někdo použil vaše heslo a odkaz z e-mailu, aby zahájil výměnu ověřovací aplikace u tohoto účtu. Dokončit ji můžete od {time}.",
   "settings.security.pendingRecovery.bodyReady": "Někdo použil vaše heslo a odkaz z e-mailu, aby zahájil výměnu ověřovací aplikace u tohoto účtu. Dokončit ji můžete hned – použijte odkaz ve svém e-mailu.",

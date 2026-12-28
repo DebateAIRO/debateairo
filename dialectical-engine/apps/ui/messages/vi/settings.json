@@ -196,7 +196,6 @@
   "settings.security.lockoutReminderPasskey": "Bạn chưa có mã khôi phục. Nếu bạn làm mất khóa truy cập, mã khôi phục đã lưu là cách duy nhất để vào lại tài khoản của bạn.",
   "settings.security.lockoutReminderBoth": "Bạn không có mã khôi phục nào. Nếu bạn làm mất chiếc điện thoại chứa khóa truy cập và ứng dụng xác thực của bạn, mã khôi phục giúp bạn vào lại ngay.",
   "settings.security.lockoutReminderPasskeyEmail": "Bạn chưa có mã khôi phục nào. Nếu bạn làm mất khóa truy cập, mật khẩu và mã chúng tôi gửi qua email vẫn cho bạn đăng nhập; mã khôi phục đã lưu là cách vào lại ngay cả khi không có email.",
-  "settings.security.refreshFailed": "Không thể làm mới thông tin bảo mật. Hãy tải lại trang.",
   "settings.security.pendingRecovery.title": "Ai đó đã bắt đầu thay thế ứng dụng xác thực của bạn",
   "settings.security.pendingRecovery.body": "Ai đó đã dùng mật khẩu của bạn và liên kết qua email để bắt đầu thay thế ứng dụng xác thực cho tài khoản này. Bạn có thể hoàn tất từ {time}.",
   "settings.security.pendingRecovery.bodyReady": "Ai đó đã dùng mật khẩu của bạn và liên kết qua email để bắt đầu thay thế ứng dụng xác thực cho tài khoản này. Bạn có thể hoàn tất ngay bây giờ, bằng liên kết trong email của bạn.",

@@ -198,7 +198,6 @@
   "settings.security.lockoutReminderPasskey": "Još nemate kodove za oporavak. Ako izgubite pristupni ključ, spremljeni kod za oporavak jedini je način da se vratite u račun.",
   "settings.security.lockoutReminderBoth": "Nemate kodove za oporavak. Ako izgubite telefon na kojem su vaš pristupni ključ i aplikacija za autentifikaciju, s kodom za oporavak odmah se vraćate u račun.",
   "settings.security.lockoutReminderPasskeyEmail": "Još nemate kodove za oporavak. Ako izgubite pristupni ključ, i dalje se možete prijaviti lozinkom i kodom koji vam pošaljemo e-poštom; spremljeni kodovi za oporavak put su natrag čak i bez vaše e-pošte.",
-  "settings.security.refreshFailed": "Sigurnosni podaci nisu osvježeni. Ponovno učitajte stranicu.",
   "settings.security.pendingRecovery.title": "Netko je započeo zamjenu vaše aplikacije za autentifikaciju",
   "settings.security.pendingRecovery.body": "Netko je upotrijebio vašu lozinku i poveznicu iz e-maila da bi započeo zamjenu aplikacije za autentifikaciju na ovom računu. Možete je završiti od {time}.",
   "settings.security.pendingRecovery.bodyReady": "Netko je upotrijebio vašu lozinku i poveznicu iz e-maila da bi započeo zamjenu aplikacije za autentifikaciju na ovom računu. Sada je možete završiti: upotrijebite poveznicu iz e-maila.",
