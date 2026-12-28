@@ -1077,6 +1077,7 @@ apps/ui/lib/askApi.ts
 apps/ui/lib/authCodeAttempt.ts
 apps/ui/lib/authFormValidation.ts
 apps/ui/lib/authNavigationGuard.ts
+apps/ui/lib/barSession.ts
 apps/ui/lib/billing/callingCodes.ts
 apps/ui/lib/billing/checkoutFailure.ts
 apps/ui/lib/billing/countries.ts
