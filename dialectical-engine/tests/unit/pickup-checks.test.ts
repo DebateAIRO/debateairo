@@ -235,8 +235,11 @@ describe("a debate that is picked up", () => {
     const heard = checks.panel([DEEPSEEK], async () => there).catch((error: unknown) => (error as { code?: string }).code);
     await gate.after(1);
     there = false;
+    const news = Date.now();
     first!();
     expect([await heard, asked]).toEqual(["PRIVATE_CONTENT_ERASED", []]);
+    // The limit below is for a slow start; the news itself is heard at once.
+    expect(Date.now() - news).toBeLessThan(5_000);
   }, 20_000);
 
   it("a debate deleted while its check waits as a press does: the check does not leave", async () => {
@@ -248,8 +251,11 @@ describe("a debate that is picked up", () => {
     // Once to see which rule holds at this gate, once by the rule of a press.
     await gate.after(2);
     there = false;
+    const news = Date.now();
     over();
     expect([await heard, asked]).toEqual(["PRIVATE_CONTENT_ERASED", []]);
+    // The limit below is for a slow start; the news itself is heard at once.
+    expect(Date.now() - news).toBeLessThan(5_000);
   }, 20_000);
 
   it("a question two debates share, one of them deleted before it leaves: the other debate asks for itself, once", async () => {
