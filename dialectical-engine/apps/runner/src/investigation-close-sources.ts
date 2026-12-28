@@ -31,6 +31,7 @@ import { pathsGoalStated } from "./paths-main-answer.js";
 import { backfillShownQuotes } from "./passage-sweep.js";
 import { pathOutcomeBaseOf, pointsOf, pointsUnderRoot, storedDigPathsOf } from "./path-rewrite-sources.js";
 import { trustWordsOf } from "./trust-words.js";
+import { programClaimOn } from "./program-claim.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
 import { settleLateSiteShare } from "./late-work-sources.js";
 import type { LateReportPorts } from "./late-work.js";
@@ -823,6 +824,9 @@ export function composeInvestigationClose(input: Readonly<{
     }),
     reserveMicros: input.reserveMicros,
     replayBookOf: (rootRunId: string, subject: string | readonly string[]) => readReplayBook(pool, rootRunId, subject),
+    claim: programClaimOn(pool, input.log),
+    written: async (closing: UnreportedClosing) => ((await new PostgresInvestigationReportRunnerRepository(pool).readOfRun(closing.rootRunId))?.reports ?? [])
+      .some((entry) => entry.report_version === closing.reportVersion),
     // Late, not lost (0242): a version whose answer failed on our side is tried again for a day, from its own due time, before it is
     // stored FAILED.
     lateWork: Object.freeze({ ...lateReportPortsOf(pool, input.roomFor),

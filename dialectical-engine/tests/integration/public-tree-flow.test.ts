@@ -58,6 +58,7 @@ import { PUBLIC_SETTLED, endGameAnswer, endGameReply, publicEndGame, textsOfEndG
 import { judgeCallValue } from "../../apps/api/src/publication-check/verdict.js";
 import { createSynthesisPublishGate } from "../../apps/api/src/synthesis-check/publish-gate.js";
 import { createSynthesisAnswerAccess } from "../../apps/api/src/synthesis-check/hold.js";
+import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
 import { postgresInvestigationCloseSources } from "../../apps/runner/src/investigation-close-sources.js";
 import { postgresWebStepRunReaders } from "../../apps/runner/src/web-step.js";
 import { briefSourceOfPublic, digBriefMaterialOf } from "../../apps/api/src/dig-brief-material.js";
@@ -2490,6 +2491,28 @@ describe("digs after the author leaves (decision 22)", () => {
   });
 });
 
+/** A visitor's site: POST /v1/asks starts their dig (each start answers the next of `runs`), POST .../report presses, GET reads the page. */
+function visitorSite(who: StoryEncryptedOwner, runs: string[] = [], ownReportCarrier?: NonNullable<ApiOptions["publicTree"]>["ownReportCarrier"]) {
+  const base = testHttpIdentity(randomUUID());
+  const identity = { ...base, authenticated: { ...base.authenticated, userId: who.userId, ownerRef: who.ownerRef,
+    session: { ...base.authenticated.session, session_id: who.sessionId, asker_id: `owner:${who.ownerRef}` } } };
+  const app = { submit: async () => ({ run_ref: runs.shift()!, status: "QUEUED" }), withContentLease: <T>(_id: string, use: () => Promise<T>) => use() } as unknown as ApiOptions["application"];
+  const http = buildApi({ application: app, sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never,
+    questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
+    publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), ownPage: new PostgresOwnPageReader(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
+      readPublicPageForDig: (ref) => application().readPublicPageForDig(ref),
+      ...(ownReportCarrier === undefined ? {} : { ownReportCarrier }) } });
+  return { http, identity };
+}
+async function visitorPress(writer: StoryEncryptedOwner, ref: string, ownReportCarrier?: Parameters<typeof visitorSite>[2]) {
+  const { http, identity } = visitorSite(writer, [], ownReportCarrier);
+  try {
+    return await http.inject({ method: "POST", url: `/v1/public/debates/${ref}/report`, headers: testSessionHeaders(identity, true), payload: {} });
+  } finally {
+    await http.close();
+  }
+}
+
 describe("a public debate whose owner leaves stays open to everyone's digs and report (Task 56f)", () => {
   // The owner's 7 Nov answer: "of course if the owner leaves/suspended then it's not finished, but that doesn't mean someone else couldn't continue
   // this debate. the site never does anything for this situation". The carry-on stops as Task 56e built it; nothing runs on the site's behalf; the page
@@ -2522,19 +2545,6 @@ describe("a public debate whose owner leaves stays open to everyone's digs and r
     }
     return counts;
   }
-  /** A visitor's site: POST /v1/asks starts their dig (each start answers the next of `runs`), POST .../report presses, GET reads the page. */
-  function visitorSite(who: StoryEncryptedOwner, runs: string[] = [], ownReportCarrier?: NonNullable<ApiOptions["publicTree"]>["ownReportCarrier"]) {
-    const base = testHttpIdentity(randomUUID());
-    const identity = { ...base, authenticated: { ...base.authenticated, userId: who.userId, ownerRef: who.ownerRef,
-      session: { ...base.authenticated.session, session_id: who.sessionId, asker_id: `owner:${who.ownerRef}` } } };
-    const app = { submit: async () => ({ run_ref: runs.shift()!, status: "QUEUED" }), withContentLease: <T>(_id: string, use: () => Promise<T>) => use() } as unknown as ApiOptions["application"];
-    const http = buildApi({ application: app, sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never,
-      questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
-      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), ownPage: new PostgresOwnPageReader(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
-        readPublicPageForDig: (ref) => application().readPublicPageForDig(ref),
-        ...(ownReportCarrier === undefined ? {} : { ownReportCarrier }) } });
-    return { http, identity };
-  }
   /** A visitor's dig as the asks route admits it and joins it to the public tree, then run and settled as `dig` runs one. */
   async function visitorDig(digger: StoryEncryptedOwner, debate: Readonly<{ ref: string; root: string; position: string }>, world: ReturnType<typeof vendors>): Promise<string> {
     const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
@@ -2559,14 +2569,6 @@ describe("a public debate whose owner leaves stays open to everyone's digs and r
       return member === undefined ? null : { provider: member.provider, providerRef: member.providerRef }; }, backups: world.members }, { workItemId }), run);
     expect(await runDigPathRewrite(world.composed.settings, snapshot)).toBe(true);
     return run;
-  }
-  async function visitorPress(writer: StoryEncryptedOwner, ref: string, ownReportCarrier?: Parameters<typeof visitorSite>[2]) {
-    const { http, identity } = visitorSite(writer, [], ownReportCarrier);
-    try {
-      return await http.inject({ method: "POST", url: `/v1/public/debates/${ref}/report`, headers: testSessionHeaders(identity, true), payload: {} });
-    } finally {
-      await http.close();
-    }
   }
   async function strangerRead(ref: string) {
     const { http } = visitorSite(await account());
@@ -7877,14 +7879,16 @@ describe("two runner programs beside each other (the old release and the new one
     vi.resetModules();
     const db = await import("@debateai/db");
     const { composePathRewrite: composeOther } = await import("../../apps/runner/src/path-rewrite-composition.js");
-    const { sweepPublicTree: sweepOther } = await import("../../apps/runner/src/public-contribution.js");
+    const { composePublicReport: reportOther, sweepPublicTree: sweepOther } = await import("../../apps/runner/src/public-contribution.js");
     expect(sweepOther).not.toBe(sweepPublicTree);
     const pool = db.createPool(logins!.url("RUNNER_DATABASE_URL"));
     db.configureContentEncryption(pool, new ContentCipher(runKeys));
     const world = vendors();
     const targets = [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL }];
     const { publicTree } = composeOther({ pool, members: world.members, log: debugLog, targets, settingsVersionOf: () => PIECE_VERSION })!;
-    return { sent: world.sent, sweep: () => sweepOther({ ...publicTree, staleMs: 0 }), close: () => pool.end() };
+    const reports = reportOther({ pool, members: world.members, reserveMicros: { paid: 440_000, free: 88_000 }, log: debugLog, priceOf: () => null, targets,
+      settingsVersionOf: () => PIECE_VERSION })!;
+    return { sent: world.sent, sweep: () => sweepOther({ ...publicTree, reports, staleMs: 0 }), close: () => pool.end() };
   }
 
   it("one of them writes its answer update, and the digger's run holds the calls once", async () => {
@@ -7930,13 +7934,13 @@ describe("two runner programs beside each other (the old release and the new one
     (run_id,owner_ref,plan_id,entitlement_event_id,admitted_at,funding_kind) VALUES ($1,$2,'PLUS',$3,now(),'SUBSCRIPTION')`, [run, who.ownerRef, randomUUID()]);
   const outcomeOf = async (run: string) => (await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))?.outcome;
   /** A world whose first call to the rewrite's writer waits for `letGo`. */
-  function heldAtItsWriter() {
+  function heldAtItsWriter(heldAt = isRewriteWriter) {
     let letGo!: () => void;
     const answered = new Promise<void>((resolve) => { letGo = resolve; });
     let asked!: () => void;
     const inTheCall = new Promise<void>((resolve) => { asked = resolve; });
     return { letGo, inTheCall, world: vendors({ answersAfter: (packet) => {
-      if (!isRewriteWriter(packet)) return undefined;
+      if (!heldAt(packet)) return undefined;
       asked();
       return answered;
     } }) };
@@ -8005,6 +8009,48 @@ describe("two runner programs beside each other (the old release and the new one
     expect({ outcome: await outcomeOf(run), calls: await callsOf(run) }).toEqual({ outcome: "ALLOWED", calls: alone.calls });
     await busy.end();
     await settleAll(vendors());
+  });
+
+  it("a report being written: the other program leaves it to the one at work on it; its writer is charged for its calls once, and the author for nothing", async () => {
+    const pressed = async () => {
+      const [ana, fay] = [await account(), await account()];
+      const debate = await publishedDebate(ana);
+      expect((await visitorPress(fay, debate.ref, reportRunPort())).statusCode).toBe(202);
+      // The author is still there, so their debate's run carries the calls; what is paid for them is the writer's.
+      await onTheMonth(ana, debate.root);
+      const report = (await database.pool.query<{ report_id: string; carrier_run_id: string }>("SELECT report_id, carrier_run_id FROM identity.public_report WHERE writer_ref=$1", [fay.ownerRef])).rows[0]!;
+      return { ana, fay, carrier: report.carrier_run_id, reportId: report.report_id };
+    };
+    const boughtFor = async (who: Awaited<ReturnType<typeof pressed>>) => ({ calls: await callsOf(who.carrier), spent: await spentOf(who.carrier, "PUBLIC_REPORT"),
+      writer: await monthOf(who.fay), author: await monthOf(who.ana) });
+    const alone = await pressed();
+    const only = vendors();
+    await sweepPublicTree({ ...only.composed.publicTree, reports: only.reports, staleMs: 0 });
+    const once = await boughtFor(alone);
+    expect(once.calls.length).toBeGreaterThan(0);
+
+    const both = await pressed();
+    let letGo!: () => void;
+    const answered = new Promise<void>((resolve) => { letGo = resolve; });
+    let asked!: () => void;
+    const inTheCall = new Promise<void>((resolve) => { asked = resolve; });
+    const old = vendors({ answersAfter: (packet) => {
+      if (!contractOf(packet).startsWith("report.")) return undefined;
+      asked();
+      return answered;
+    } });
+    const fresh = await otherProgram();
+    const working = sweepPublicTree({ ...old.composed.publicTree, reports: old.reports, staleMs: 0 });
+    await inTheCall;
+    await fresh.sweep().finally(() => { letGo(); });
+    await working;
+    // As this one's list gave it before the other stored it: read again under the claim, and nothing of it is asked, its failed story
+    // included, though another release counts a step's tries from none again.
+    const late = vendors();
+    expect(await closeInvestigation({ ...late.reports!.settings, contractHash: "c".repeat(64) }, { investigationId: both.reportId, reportVersion: 1, rootRunId: both.carrier, closedAt: new Date().toISOString() })).toBe("ALREADY");
+    expect(late.sent).toEqual([]);
+    await fresh.close();
+    expect(await boughtFor(both)).toEqual(once);
   });
 });
 

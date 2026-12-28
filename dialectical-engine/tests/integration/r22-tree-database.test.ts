@@ -6,7 +6,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
 import { AnswerSchema, StoryBodySchema, type Answer } from "@debateai/contract";
 import {
@@ -32,6 +32,9 @@ import { TREE_SWEEP_DEFAULTS, advanceTree, newTreeSweepRound, pathUpdateIdOf, sw
 import { owedDigSuggestions, runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
 import { PREVIEW_UNFINISHED_RUNS_SQL } from "../../apps/api/src/preview-budget-estimate.js";
 import { sweepPathRewrites } from "../../apps/runner/src/path-rewrite-sweep.js";
+import { closeInvestigation, investigationReportIdOf, sweepInvestigationClosings } from "../../apps/runner/src/investigation-close.js";
+import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
+import { CLOSING_RESERVES, SATISFIED_STORY, fittingStory } from "../support/investigation-close-world.js";
 import { asRequestOf, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
 import {
@@ -139,7 +142,8 @@ function meteredSeams(pool: Pool) {
   return {
     buildPathRewriteCostEnvelopeSeam: (runId: string) => guard().pathRewriteSeam({ runId, price: PRICE, requireReportedUsage: true }),
     buildPathClimbCostEnvelopeSeam: (runId: string) => guard().pathClimbSeam({ runId, price: PRICE, requireReportedUsage: true }),
-    buildAnswerUpdateCostEnvelopeSeam: (runId: string) => guard().answerUpdateSeam({ runId, price: PRICE, requireReportedUsage: true })
+    buildAnswerUpdateCostEnvelopeSeam: (runId: string) => guard().answerUpdateSeam({ runId, price: PRICE, requireReportedUsage: true }),
+    buildInvestigationReportCostEnvelopeSeam: (runId: string) => guard().investigationReportSeam({ runId, price: PRICE, requireReportedUsage: true })
   };
 }
 function vendors(behaviour: Behaviour = {}, pool: Pool = runner) {
@@ -153,6 +157,9 @@ function vendors(behaviour: Behaviour = {}, pool: Pool = runner) {
       if (behaviour.failWriterWhen?.(packet) === true) return new Response("{}", { status: 400 });
       if (contractOf(packet).startsWith("web.suggest") && behaviour.failSuggestWhen?.() === true) return new Response("{}", { status: 400 });
       const content = contractOf(packet).startsWith("web.suggest") ? JSON.stringify({ suggestions: [] })
+        : contractOf(packet).startsWith("report.story-check.") ? SATISFIED_STORY
+        : contractOf(packet).startsWith("report.story.") ? fittingStory(packet)
+        : contractOf(packet).startsWith("report.graphic.") ? JSON.stringify({ graphics: [] })
         : contractOf(packet).includes("check") || isChecker(packet) ? SATISFIED
         : contractOf(packet).startsWith("report.") ? JSON.stringify({ segments: [{ text: `The whole debate now points to version ${String(++texts)}.`, rests_on: [] }] })
         // The update's own writer says what moved beside the answer.
@@ -1038,5 +1045,94 @@ describe("two runner programs beside each other (the old release and the new one
     expect(await climbCalls(dig)).toEqual(ONE_CLIMB);
     letGo();
     await dying;
+  }, 180_000);
+
+  /** A debate whose person, on a subscription, asked for its report. */
+  async function reportAsked(): Promise<Readonly<{ root: string; reportId: string }>> {
+    const { root } = await firstDebate();
+    await onTheMonth(root);
+    const investigations = new PostgresInvestigationRepository(asRequestOf(requests, await seedLiveSession(database.pool, owner.userId)));
+    const id = (await investigations.open(owner.ownerRef, root))!;
+    expect(await investigations.close(owner.ownerRef, id)).toMatchObject({ outcome: "CLOSED", reportVersion: 1 });
+    return { root, reportId: investigationReportIdOf(id, 1) };
+  }
+  const REPORT_TARGETS = [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL }];
+  const closingsOf = (members: ReturnType<typeof vendors>["members"], pool: Pool, compose = composeInvestigationClose) => compose({ pool, members,
+    targets: REPORT_TARGETS, priceOf: () => null, reserveMicros: CLOSING_RESERVES, log: () => undefined })!;
+  const reportRowsOf = async (root: string) => (await database.pool.query<{ outcome: string; story_outcome: string | null }>(
+    `SELECT report.outcome, report.story_outcome FROM identity.investigation_report AS report
+       JOIN identity.investigation AS debate ON debate.investigation_id = report.investigation_id WHERE debate.root_run_id = $1`, [root])).rows;
+  const isReportWriter = (packet: PromptPacket): boolean => /^report\.answer\.(?!check)/u.test(contractOf(packet));
+  /** The second program's own copy of the closing's modules, on a pool of its own: nothing one keeps in memory helps the other. */
+  async function closingsBeside() {
+    vi.resetModules();
+    const db = await import("@debateai/db");
+    const { composeInvestigationClose: composeOther } = await import("../../apps/runner/src/investigation-close-sources.js");
+    const { sweepInvestigationClosings: sweepOther } = await import("../../apps/runner/src/investigation-close.js");
+    expect(sweepOther).not.toBe(sweepInvestigationClosings);
+    const pool = db.createPool(logins!.url("RUNNER_DATABASE_URL"));
+    db.configureContentEncryption(pool, contentCipherFor(database.pool)!);
+    const team = vendors({ metered: true }, runnerBeside);
+    const settings = closingsOf(team.members, pool, composeOther);
+    return { team, sweep: () => sweepOther(settings), close: () => pool.end() };
+  }
+
+  /** What a report buys when one program writes it. */
+  async function reportAlone() {
+    const { root } = await reportAsked();
+    const added = await addedToTheMonth(() => sweepInvestigationClosings(closingsOf(vendors({ metered: true }).members, runner)));
+    expect(await reportRowsOf(root)).toEqual([{ outcome: "READY", story_outcome: "READY" }]);
+    expect(added).toBeGreaterThan(0);
+    return { calls: await allCallSitesOf(root), added };
+  }
+
+  it("a report being written: the second program leaves it to the one at work on it, and the person's month holds its calls once", async () => {
+    const { calls, added: once } = await reportAlone();
+    const { root: both } = await reportAsked();
+    const { team, inTheCall, letGo } = twoPrograms(isReportWriter);
+    const fresh = await closingsBeside();
+    const added = await addedToTheMonth(async () => {
+      const working = sweepInvestigationClosings(closingsOf(team.members, runner));
+      await inTheCall;
+      await fresh.sweep().finally(() => { letGo(); });
+      await working;
+    });
+    await fresh.close();
+    expect(await reportRowsOf(both)).toEqual([{ outcome: "READY", story_outcome: "READY" }]);
+    expect({ calls: await allCallSitesOf(both), added }).toEqual({ calls, added: once });
+  }, 180_000);
+
+  it("the program writing a report loses its claim in the middle: nothing is stored as failed or late, and the other one's next pass writes it with nothing bought again", async () => {
+    const { calls, added: once } = await reportAlone();
+    const { root, reportId } = await reportAsked();
+    const { team, inTheCall, letGo } = twoPrograms(isReportWriter);
+    const fresh = await closingsBeside();
+    const added = await addedToTheMonth(async () => {
+      const working = sweepInvestigationClosings(closingsOf(team.members, runner));
+      await inTheCall;
+      expect(await breakTheClaim(`report:${reportId}`)).toBe(1);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      letGo();
+      await working;
+      expect([await allCallSitesOf(root), await reportRowsOf(root)]).toEqual([calls.slice(0, 1), []]);
+      expect((await database.pool.query("SELECT kind FROM identity.late_work WHERE item_id = $1", [reportId])).rows).toEqual([]);
+      await fresh.sweep();
+    });
+    await fresh.close();
+    expect(await reportRowsOf(root)).toEqual([{ outcome: "READY", story_outcome: "READY" }]);
+    expect({ calls: await allCallSitesOf(root), added }).toEqual({ calls, added: once });
+  }, 180_000);
+
+  it("a report the other program stored between this one's list and its claim: nothing of it is asked again, a story that failed included", async () => {
+    const { root, reportId } = await reportAsked();
+    const failing = closingsOf(vendors({ metered: true, failWriterWhen: (packet) => contractOf(packet).startsWith("report.story.") }).members, runner);
+    const listed = (await failing.reports.readUnreported(100)).filter((closing) => investigationReportIdOf(closing.investigationId, closing.reportVersion) === reportId);
+    expect(listed).toHaveLength(1);
+    expect(await closeInvestigation(failing, listed[0]!)).toBe("RECORDED");
+    expect(await reportRowsOf(root)).toEqual([{ outcome: "READY", story_outcome: "FAILED" }]);
+    const second = vendors({ metered: true }, runnerBeside);
+    // Another release counts a step's tries from none again, so it would ask the failed story anew.
+    expect(await closeInvestigation({ ...closingsOf(second.members, runnerBeside), contractHash: "c".repeat(64) }, listed[0]!)).toBe("ALREADY");
+    expect([second.sent.haiku, second.sent.glm]).toEqual([[], []]);
   }, 180_000);
 });

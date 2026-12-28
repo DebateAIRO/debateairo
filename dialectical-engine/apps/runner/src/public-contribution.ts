@@ -956,6 +956,10 @@ export function composePublicReport(input: Readonly<{
     // Late, not lost (0242): a report whose answer failed on our side is tried again for a day, each try replaying the answered calls
     // of the ones before, before it is stored FAILED (its asker may then write it again) and the team is emailed.
     replayBookOf: (carrierRunId: string, subjects: string | readonly string[]) => readReplayBook(pool, carrierRunId, subjects),
+    claim: programClaimOn(pool, input.log),
+    // Off the list of the reports still to be written: stored, or no longer to be written at all.
+    written: async (closing: UnreportedClosing) => !(await publicTree.readReportsUnwritten(100))
+      .some((row) => row.report_id.toLowerCase() === closing.investigationId.toLowerCase()),
     lateWork: lateReportPortsOf(pool, input.roomFor),
     payerOf: async (closing: UnreportedClosing) => {
       const row = rows.get(closing.investigationId.toLowerCase());
