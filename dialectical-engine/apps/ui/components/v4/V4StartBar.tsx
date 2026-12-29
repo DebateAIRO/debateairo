@@ -23,8 +23,13 @@ import { DIG_MODES, type DigMode, type ReadingLevel } from "@/lib/v4/types";
  *    "Just answer it" (answer Q9: the page hides it after the first change; answer Q10: greyed like Start until the list).
  *  - ask-f3 (4 Nov night): with crisis words (`helpFirst`) Start and the link stay pressable whatever the state, with their
  *    READY words; the page then opens only the help screen (Task 76b rule 1).
- *  - Phone (`narrow`): a drawer (PhoneBar). Pinned: the ticked paths on one line, the note, the share's sentence, the Free
+ *  - Phone (`narrow`): a drawer (PhoneBar). Pinned: the ticked paths on one line, the note, the share in short, the Free
  *    notice, "Options" with the depth chosen, and Start; "Options" opens the rest upward. A computer keeps the full bar.
+ *    Slim (owner, 28 Dec 2026: the bar covered almost half the page; draft B after five reviews): the Free notice, then the two
+ *    ways on side by side, each with a small line saying what its press does: the orange main press ("Show me the paths", then
+ *    "Start investigating" with the paths and the share) and a quiet blue "Let us decide" ("Just answer it" in short), which
+ *    keeps its place once the list is there. Under them one line: how many paths and the share (then the ticked names), and
+ *    "Options" in words. The Help button stands above the bar.
  *  - The lines above the bar (`above`: the room and error lines) sit before it, outside its sticky box (read-f9); a focused
  *    text box (`textFocused`) puts the bar in the page, so the keyboard never covers the words (app/design/screens/10-ask.css).
  * Task 75b (owner's evening card "Steps aside", ask-d2 A; journey-d3 A, r2-4, ask-f8): step 1 draws Next through the same
@@ -360,8 +365,7 @@ function StartBar(props: V4StartBarProps) {
 
   const shareLine = startPathsShareLine(sharePercent, freePlan);
   const typicalLine = props.typicalLine ?? null;
-  const share: ReactNode = (() => {
-    if (typicalLine !== null) return t(catalog, typicalLine.key, typicalLine.values);
+  const shareShort: ReactNode = (() => {
     if (shareLine === null) return null;
     const words = t(catalog, shareLine.key, { ...shareLine.values, percent: NUMBER_MARK });
     const at = words.indexOf(NUMBER_MARK);
@@ -375,6 +379,7 @@ function StartBar(props: V4StartBarProps) {
       </>
     );
   })();
+  const share: ReactNode = typicalLine === null ? shareShort : t(catalog, typicalLine.key, typicalLine.values);
   const deltaLine = delta === null ? null : shareDeltaLine(delta);
   // ACCESS-14 (as V4ShareChange): "+4%" keeps its sign before the number on right-to-left pages; the share itself says the new figure.
   const deltaMark = deltaLine === null ? null
@@ -397,6 +402,14 @@ function StartBar(props: V4StartBarProps) {
         : state === "SENDING" ? t(catalog, "v4.ask.starting")
           : state === "CHECKING_PLAN" ? t(catalog, "v4.ask.checkingPlan")
             : t(catalog, "v4.start.start");
+  // A phone (draft B, owner 28 Dec 2026): each way on says under its words what the press does. Before the list, that the person
+  // chooses; with the list, how many paths and the share, so the cost stands on the press that spends it.
+  const inShort = shareShort !== null && (typicalLine === null || typicalLine.key.includes(".typical."));
+  const startCaption: ReactNode = !narrow || helpFirst ? null
+    : state === "SHOW_PATHS" || state === "SHOW_PATHS_WAIT" ? t(catalog, "v4.start.cap.youChoose")
+      : state === "READY" && ticked !== null && inShort && pathCount !== null
+        ? <>{tPlural(catalog, "v4.start.pathCount", pathCount, locale)}{" \u00b7 "}<span className="a4StartBarShare">{shareShort}{deltaMark}</span></>
+        : null;
   const startButton = (
     <button
       id={startId}
@@ -411,7 +424,7 @@ function StartBar(props: V4StartBarProps) {
         onStart();
       }}
     >
-      {startWords}
+      {startCaption === null ? startWords : <><span className="ap-keyWord">{startWords}</span><small className="ap-keyCap">{startCaption}</small></>}
     </button>
   );
 
@@ -472,9 +485,37 @@ function StartBar(props: V4StartBarProps) {
   const aside = textFocused || (tall && readyButton === null);
 
   if (narrow) {
-    const shareWords = share === null ? null : <p className="sm t2 a4StartBarShare">{share}{deltaMark}</p>;
-    // Before the list there is nothing else to press: "Just answer it" stands under Start. With the list it is in the drawer.
-    const justPinned = ticked === null;
+    // The share in short, its whole sentence in the drawer. A first estimate has no usual figure: its two ends are said whole.
+    const shareWords = share === null ? null : <p className="sm t2 a4StartBarShare">{inShort ? shareShort : share}{deltaMark}</p>;
+    const wholeShare = inShort && typicalLine !== null ? <p className="sm t2">{share}</p> : null;
+    // "Let us decide" stands beside the main press before the list and with it: one name, one place (draft B).
+    const decideButton = justAnswer.shown ? (
+      <button
+        type="button"
+        className="btn lg a4AskJust a4StartBarJust a4StartBarDecide"
+        aria-disabled={justReady ? undefined : "true"}
+        aria-describedby={justReady ? `${ids}-decide` : startId}
+        onClick={() => {
+          if (!justReady) return;
+          drawer.close(false);
+          justAnswer.onPress();
+        }}
+      >
+        <span className="ap-keyWord">{t(catalog, "v4.start.letUsDecide")}</span>
+        <small className="ap-keyCap">{t(catalog, "v4.start.cap.aisChoose")}</small>
+      </button>
+    ) : null;
+    const brief = pathCount !== null && (inShort || share === null);
+    // The share is said once: before the list on the line under the presses, with the list on Start itself.
+    const shareSaid = inShort && (ticked === null ? brief : startCaption !== null);
+    const above2 = linking || shareSaid ? null : shareWords ?? props.impact;
+    // What the debate will hold, on one line: beside "Options" under the presses; while a path is linked, under the prompt.
+    const infoLine = ticked !== null ? <OneLine>{ticked}</OneLine> : (
+      <p className="ap-phoneBrief">
+        <span className="b a4StartBarGet">{brief ? tPlural(catalog, "v4.start.pathCount", pathCount, locale) : youGet}</span>
+        {brief && inShort && !linking ? <>{" \u00b7 "}<span className="a4StartBarShare">{shareShort}{deltaMark}</span></> : null}
+      </p>
+    );
     return (
       <>
         {above}
@@ -486,22 +527,29 @@ function StartBar(props: V4StartBarProps) {
             {drawer.open ? (
               <div ref={drawer.panel} id={`${ids}-more`} className="ap-phoneMore" role="group" tabIndex={-1} aria-label={t(catalog, "v4.start.options")}>
                 {modeSwitch}
+                {wholeShare}
                 {shareWords === null ? null : props.impact}
                 {carryOnBox}
-                {justPinned ? null : justLink}
                 {ticked === null ? null : <div className="ap-phoneNames">{ticked}</div>}
               </div>
             ) : null}
-            <div className="ap-phoneShort">
-              {readyButton}
-              {ticked === null ? <p className="b a4StartBarGet">{youGet}</p> : <OneLine>{ticked}</OneLine>}
-              {/* With no share to say, the quota as it stands is said in its place. */}
-              {linking ? null : shareWords ?? props.impact}
-            </div>
+            {readyButton === null && above2 === null && !linking ? null : (
+              <div className="ap-phoneShort">
+                {readyButton}
+                {linking ? infoLine : null}
+                {above2}
+              </div>
+            )}
             {linking ? null : (
               <>
                 {publicNotice}
-                <div className="ap-phoneGo">
+                <div className="ap-phoneGo" {...(decideButton === null ? {} : { "data-two": "" })}>
+                  {startButton}
+                  {decideButton}
+                </div>
+                {decideButton === null ? null : <span id={`${ids}-decide`} hidden>{t(catalog, "v4.ask.justAnswer")}</span>}
+                <div className="ap-phoneFoot">
+                  {infoLine}
                   <button ref={drawer.openButton} type="button" className="ap-phoneOpt a4StartBarOptions" aria-expanded={drawer.open}
                     aria-controls={drawer.open ? `${ids}-more` : undefined} onClick={drawer.toggle}>
                     <span className="ap-phoneOptWords">
@@ -510,9 +558,7 @@ function StartBar(props: V4StartBarProps) {
                     </span>
                     <span className="ap-phoneChev" aria-hidden="true"><I.chev /></span>
                   </button>
-                  {startButton}
                 </div>
-                {justPinned ? justLink : null}
               </>
             )}
           </div>
