@@ -2,7 +2,7 @@
 
 import type { OtherCompanyChecked } from "@debateai/contract";
 import type { ReactNode, RefObject } from "react";
-import { cx, Tile, VoteArrow } from "@/components/ui/kit";
+import { cx, I, Tile, VoteArrow } from "@/components/ui/kit";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { shortVoteCount } from "@/lib/upvoteWords";
 import { companyHeadKey, companyLineKey, companyStateOf } from "@/lib/v4/oneCompany";
@@ -169,8 +169,8 @@ export function V4PublicHeadActs({ publicRef, held = false, catalog }: Readonly<
   if (held || publicRef === null) {
     return (
       <span className="v4HeadHeld row g8" aria-hidden="true" data-public-acts-held="">
-        <span className="btn out sm">{t(catalog, "v4.publicMark.copyLink")}</span>
-        <span className="btn quiet sm">{t(catalog, "v4.public.report")}</span>
+        <span className="btn out sm"><I.link />{t(catalog, "v4.publicMark.copyLink")}</span>
+        <span className="btn sm pd-rep"><I.flag />{t(catalog, "v4.public.report")}</span>
       </span>
     );
   }

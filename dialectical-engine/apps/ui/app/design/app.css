@@ -12,6 +12,7 @@
      tint alone says "you are asked to decide or act", like the orange button. An ink tile says done.
      The orange button asks a question or buys a plan. Every other main button is ink. A second choice is outlined.
      Red (--bad) is for an error or for an action that cannot be undone, never for decoration.
+     Rose (--report) marks "Report a problem" on a public page, and nothing else (owner, 29 Dec 2026).
    - Shape: buttons are pills, fields 10px, chips 6px, panels 20px, trays 28px, dialogs 24px.
    - A tray is a soft well; panels sit in it. Do not put a panel in a panel.
    - Motion: the app is alive under the hand. A card (a thing a person opens) lifts and two threads meet on its
@@ -20,7 +21,7 @@
      Everything has a still twin for people who asked for less motion. */
 
 :root{
-  --well:#E9EDF4; --bad:#B42318; --bad-bg:#FBEAE7;
+  --well:#E9EDF4; --bad:#B42318; --bad-bg:#FBEAE7; --report:#A61E3A;
   --slab:#121826; --slab-ink:#F3F5F9; --slab-2:#B7C0D0; --slab-3:#8D97AB; --slab-tile:rgba(255,255,255,.07); --slab-line:rgba(255,255,255,.16);
   --shadow:0 30px 60px -36px rgba(18,24,38,.38);
   --shadow-lift:0 1px 2px rgba(18,24,38,.06),0 18px 36px -18px rgba(18,24,38,.3);
@@ -30,9 +31,9 @@
   --glow-a:10%; --glow-b:9%;
 }
 @media (prefers-color-scheme: dark){
-  :root:not([data-mode="terracotta"]){ --well:#090D15; --depth:inset 0 1px 0 rgba(255,255,255,.06),0 1px 2px rgba(0,0,0,.35),0 14px 30px -20px rgba(0,0,0,.75); --glow-a:15%; --glow-b:12%; --bad:#FF9C8F; --bad-bg:#3A2422; --slab:#232C3C; --slab-ink:#EEF2F8; --slab-2:#B4BDCE; --slab-3:#96A0B4; --slab-tile:rgba(255,255,255,.05); --slab-line:rgba(255,255,255,.13); --shadow:0 30px 60px -36px rgba(0,0,0,.7); --shadow-lift:0 1px 2px rgba(0,0,0,.4),0 18px 36px -18px rgba(0,0,0,.8); }
+  :root:not([data-mode="terracotta"]){ --well:#090D15; --depth:inset 0 1px 0 rgba(255,255,255,.06),0 1px 2px rgba(0,0,0,.35),0 14px 30px -20px rgba(0,0,0,.75); --glow-a:15%; --glow-b:12%; --bad:#FF9C8F; --bad-bg:#3A2422; --report:#FF8FA0; --slab:#232C3C; --slab-ink:#EEF2F8; --slab-2:#B4BDCE; --slab-3:#96A0B4; --slab-tile:rgba(255,255,255,.05); --slab-line:rgba(255,255,255,.13); --shadow:0 30px 60px -36px rgba(0,0,0,.7); --shadow-lift:0 1px 2px rgba(0,0,0,.4),0 18px 36px -18px rgba(0,0,0,.8); }
 }
-:root[data-mode="chamber"]{ --well:#090D15; --depth:inset 0 1px 0 rgba(255,255,255,.06),0 1px 2px rgba(0,0,0,.35),0 14px 30px -20px rgba(0,0,0,.75); --glow-a:15%; --glow-b:12%; --bad:#FF9C8F; --bad-bg:#3A2422; --slab:#232C3C; --slab-ink:#EEF2F8; --slab-2:#B4BDCE; --slab-3:#96A0B4; --slab-tile:rgba(255,255,255,.05); --slab-line:rgba(255,255,255,.13); --shadow:0 30px 60px -36px rgba(0,0,0,.7); --shadow-lift:0 1px 2px rgba(0,0,0,.4),0 18px 36px -18px rgba(0,0,0,.8); }
+:root[data-mode="chamber"]{ --well:#090D15; --depth:inset 0 1px 0 rgba(255,255,255,.06),0 1px 2px rgba(0,0,0,.35),0 14px 30px -20px rgba(0,0,0,.75); --glow-a:15%; --glow-b:12%; --bad:#FF9C8F; --bad-bg:#3A2422; --report:#FF8FA0; --slab:#232C3C; --slab-ink:#EEF2F8; --slab-2:#B4BDCE; --slab-3:#96A0B4; --slab-tile:rgba(255,255,255,.05); --slab-line:rgba(255,255,255,.13); --shadow:0 30px 60px -36px rgba(0,0,0,.7); --shadow-lift:0 1px 2px rgba(0,0,0,.4),0 18px 36px -18px rgba(0,0,0,.8); }
 
 *{box-sizing:border-box}
 html{background:var(--bg);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
