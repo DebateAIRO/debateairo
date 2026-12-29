@@ -401,7 +401,7 @@ export type StaffTargetInvitationMessage = Readonly<{
 export interface StaffTargetInvitationTransport {
     send(deliveryId: string, message: StaffTargetInvitationMessage, signal?: AbortSignal, claim?: StaffTargetInvitationChannelInput): Promise<'ACK'>;
 }
-/** Only an explicitly installed acknowledged delivery adapter receives the verified address. */
+/** The last hop of an invitation: it receives the verified address, and answers ACK only when the mail really left. */
 export interface StaffInvitationChannelDelivery {
     send(mail: Readonly<{
         deliveryId: string;

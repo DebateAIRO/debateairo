@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type JSX, type ReactNode } from "react";
-import { ContractHttpError, type StaffActionIntent, type StaffAuditPage, type StaffElevationResponse, type StaffTeamPage } from "@debateai/contract";
+import { ContractHttpError, StaffInviteFindRequestSchema, StaffInviteRequestSchema, type StaffActionIntent, type StaffAuditPage, type StaffElevationResponse, type StaffTeamPage } from "@debateai/contract";
 import { createStaffApiClient, type StaffApiClient } from "../lib/staffApi.js";
 import { formatDate, t, type MessageCatalog } from "../lib/i18n/translate.js";
 import type { LocaleCode } from "../lib/i18n/locales.js";
@@ -25,8 +25,12 @@ function failureKey(failure: unknown): string {
         return "staff.unavailable";
     if (failure instanceof ContractHttpError && failure.status === 401)
         return "staff.signIn";
+    if (failure instanceof ContractHttpError && failure.serverCode === "STAFF_INVITE_ACCOUNT_UNKNOWN")
+        return "staff.targetUnknown";
     return "staff.failed";
 }
+/** What the invite form's one field was refused for: the field is then marked as wrong. */
+const TARGET_REFUSALS: ReadonlySet<string> = new Set(["staff.targetInvalid", "staff.targetUnknown"]);
 /**
  * The audit row of an ask for the team tools' hour made by a key touch (migration 0245): 0085's change event, with the site's own
  * reference, reason SECURITY_RESPONSE, and the member who touched the key as both actor and subject. The site refuses that
@@ -54,7 +58,7 @@ const MUTATION_ICON: Readonly<Record<MutationKind, IconName>> = { invite: "users
  * A change form that opens in place, under the button that asked: its head (bare inside the emergency card, which has its
  * own), what it is about, the ticket, the confirmation tick, the submit (red where it removes or disables) and Cancel.
  */
-function MutationForm({ kind, member, selectedName, busy, catalog, onSubmit, onCancel, head = "sm" }: {
+function MutationForm({ kind, member, selectedName, busy, catalog, onSubmit, onCancel, head = "sm", targetRefused = false }: {
     kind: MutationKind;
     member?: Member;
     selectedName?: string;
@@ -63,6 +67,8 @@ function MutationForm({ kind, member, selectedName, busy, catalog, onSubmit, onC
     onSubmit: (kind: MutationKind, data: FormData, member?: Member) => Promise<void>;
     onCancel: () => void;
     head?: "sm" | "md" | "none";
+    /** The value typed in the target field was refused; the reason stands by the form. */
+    targetRefused?: boolean;
 }) {
     const label = kind === "grant" ? "staff.grant" : kind === "disable" ? "staff.disable" : kind === "compromise" ? "staff.compromise" : "staff.invite";
     const prefix = `staff-${kind}-${member?.staff_id ?? "target"}`;
@@ -72,7 +78,10 @@ function MutationForm({ kind, member, selectedName, busy, catalog, onSubmit, onC
       <fieldset className="sf-fs sf-form" disabled={busy} aria-labelledby={head === "none" ? undefined : `${prefix}-title`} aria-label={head === "none" ? t(catalog, `staff.action.${kind}`) : undefined}>
         {head === "none" ? null : <Hd icon={MUTATION_ICON[kind]} kind={danger ? "bad" : ""} lead={head === "md"}>{title}</Hd>}
         {member !== undefined ? <p className="say plain sf-target">{withSlot(catalog, "staff.selectedMember", "name", <span className="b">{selectedName ?? member.pseudonym}</span>)}</p> : <>
-          <Field id={`${prefix}-target`} name="target_id" required aria-invalid="false" maxLength={36} aria-describedby={`${prefix}-target-help`} helpId={`${prefix}-target-help`}
+          {/* An invitation takes an address or an account ID, so its field is as long as an address, offers no other person's address
+             kept by the browser, and never capitalises or corrects what is typed. */}
+          <Field id={`${prefix}-target`} name="target_id" required aria-invalid={targetRefused} aria-describedby={`${prefix}-target-help`} helpId={`${prefix}-target-help`}
+            {...(kind === "invite" ? { maxLength: 320, autoComplete: "off", autoCapitalize: "none", spellCheck: false } : { maxLength: 36 })}
             label={t(catalog, kind === "invite" ? "staff.target" : "staff.targetStaff")} help={t(catalog, kind === "invite" ? "staff.targetHint" : "staff.targetStaffHint")}/>
           {kind !== "invite" ? <Field id={`${prefix}-revision`} name="expected_revision" type="number" min="0" max={Number.MAX_SAFE_INTEGER} required aria-invalid="false" style={{ maxWidth: 220 }} label={t(catalog, "staff.inviteRevision")}/> : null}
         </>}
@@ -257,20 +266,29 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
         const epoch = generation.current, authority = self;
         const revisionText = String(data.get("expected_revision") ?? "");
         const expected_revision = kind === "invite" ? 0 : member?.grant_revision ?? (/^(0|[1-9][0-9]*)$/u.test(revisionText) ? Number(revisionText) : NaN);
-        const target = member?.staff_id ?? String(data.get("target_id") ?? "").trim();
+        const typed = member?.staff_id ?? String(data.get("target_id") ?? "").trim();
         const ticket = String(data.get("ticket_ref") ?? "").trim();
         const reason = { code: kind === "invite" ? "TEAM_ONBOARDING" as const : kind === "grant" ? "GRANT_CHANGE" as const : kind === "disable" ? "OFFBOARDING" as const : "SECURITY_RESPONSE" as const, ...(ticket === "" ? {} : { ticket_ref: ticket }) };
         const common = { expected_revision, operation_id: crypto.randomUUID(), reason };
         const place = member?.staff_id ?? (kind === "invite" ? "invite" : "emergency");
         const capabilities = data.getAll("capabilities").map(String) as Array<typeof delegatedCapabilities[number]>;
-        const intent: StaffActionIntent = kind === "invite" ? { action: "TEAM_INVITE", target_user_id: target, capabilities, ...common }
+        const intentFor = (target: string): StaffActionIntent => kind === "invite" ? { action: "TEAM_INVITE", target_user_id: target, capabilities, ...common }
             : kind === "grant" ? { action: "TEAM_GRANT", target_staff_id: target, capabilities, ...common }
                 : kind === "disable" ? { action: "TEAM_DISABLE", target_staff_id: target, mode: "OFFBOARD", ...common }
                     : { action: "EMERGENCY_DISABLE", target_staff_id: target, mode: "COMPROMISE", ...common };
+        // An invitation names an account by its ID, which goes on as typed, or by its address, whose account the site finds first.
+        const byAddress = kind === "invite" && !StaffInviteRequestSchema.shape.target_user_id.safeParse(typed).success;
+        if (byAddress && !StaffInviteFindRequestSchema.safeParse({ address: typed }).success) {
+            setStatus("staff.targetInvalid", place);
+            return;
+        }
         setBusy(true);
         setStatus(null);
         try {
-            await api.mutate(intent);
+            const target = byAddress ? await api.findInvitee(typed) : typed;
+            if (generation.current !== epoch)
+                return;
+            await api.mutate(intentFor(target));
             if (generation.current !== epoch)
                 return;
             await readData(authority, epoch);
@@ -292,7 +310,7 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
                     const current = await readData(authority, epoch);
                     if (generation.current !== epoch)
                         return;
-                    const currentMember = current?.members.find(row => row.staff_id === target);
+                    const currentMember = current?.members.find(row => row.staff_id === typed);
                     setStatus(member !== undefined && currentMember !== undefined && currentMember.grant_revision !== expected_revision ? "staff.stale" : "staff.failed", place);
                     outcomeShown.current = true;
                 }
@@ -385,7 +403,7 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
     const yesNo = (value: boolean) => t(catalog, value ? "staff.yes" : "staff.no");
     const isOpen = (kind: MutationKind, member?: Member) => activeMutation?.kind === kind && activeMutation.staffId === member?.staff_id;
     const form = (kind: MutationKind, member?: Member, head: "sm" | "md" | "none" = "sm") => isOpen(kind, member)
-        ? <MutationForm kind={kind} {...(member === undefined ? {} : { member, selectedName: memberDisplayName(member, self?.staff_id, catalog) })} busy={busy} catalog={catalog} onSubmit={mutate} onCancel={() => setActiveMutation(null)} head={head}/>
+        ? <MutationForm kind={kind} {...(member === undefined ? {} : { member, selectedName: memberDisplayName(member, self?.staff_id, catalog) })} busy={busy} catalog={catalog} onSubmit={mutate} onCancel={() => setActiveMutation(null)} head={head} targetRefused={kind === "invite" && status !== null && TARGET_REFUSALS.has(status)}/>
         : null;
     /* The three buttons that change a member, and Invite: Remove and Disable decide, so they stay still. A button whose form
        is open stays on (focus stays on it; aria-expanded says the form is open under it). */

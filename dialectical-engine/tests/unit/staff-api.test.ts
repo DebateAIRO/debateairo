@@ -43,6 +43,23 @@ describe("staff browser contract client", () => {
         expect(headers!.get("x-staff-csrf-token")).toBeNull();
     });
 });
+it("looks an address up for an invitation in the body alone, under both CSRF tokens, and hands back the account's id", async () => {
+    vi.stubGlobal("document", { cookie: `__Host-debateai-csrf=${"c".repeat(43)}; __Host-debateai-staff-csrf=${"s".repeat(43)}` });
+    const calls: Array<{ input: string; init: RequestInit }> = [];
+    let answer = () => Response.json({ user_id: id });
+    const client = createStaffApiClient({ fetchImplementation: (async (input, init) => { calls.push({ input: String(input), init: init! }); return answer(); }) as typeof fetch });
+    expect(await client.findInvitee("person@example.test")).toBe(id);
+    expect(calls.map(c => [c.input, c.init.method, JSON.parse(String(c.init.body))])).toEqual([["/api/v1/admin/team/invitations/find", "POST", { address: "person@example.test" }]]);
+    expect(new Headers(calls[0]!.init.headers).get("x-staff-csrf-token")).toBe("s".repeat(43));
+    expect(new Headers(calls[0]!.init.headers).get("x-csrf-token")).toBe("c".repeat(43));
+    await expect(client.findInvitee("person")).rejects.toMatchObject({ code: "MALFORMED_REQUEST" });
+    expect(calls).toHaveLength(1);
+    answer = () => Response.json({ error: "STAFF_INVITE_ACCOUNT_UNKNOWN" }, { status: 404 });
+    await expect(client.findInvitee("nobody@example.test")).rejects.toMatchObject({ status: 404, serverCode: "STAFF_INVITE_ACCOUNT_UNKNOWN" });
+    // An answer that says more than the id is refused as malformed.
+    answer = () => Response.json({ user_id: id, address: "person@example.test" });
+    await expect(client.findInvitee("person@example.test")).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+});
 it("cancel during an outstanding options request cannot start native verification or mutation", async () => {
     let resolveOptions!: (value: Response) => void;
     const calls: string[] = [];

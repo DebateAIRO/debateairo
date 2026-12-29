@@ -14,7 +14,7 @@ export const MAIL_TEMPLATE_IDS = Object.freeze([
   "M1", "M2_INVOICE_LINK", "M2_INVOICE_ATTACHED", "M3", "M4", "M5A", "M5B", "M5C",
   "M6", "M7", "M8", "M8_RECEIVED", "M9", "M10", "M10_ENDED", "M11", "M11_DUPLICATE", "M12", "O1", "O2", "O2_WITHDRAWAL",
   "O2_REFUND_DUE", "O2_REFUND_REMINDER", "O3", "O4",
-  "DATA_EXPORT", "TEAM_LIMIT_CHANGED", "TEAM_LIMIT_PARTNER_CHANGED", "TEAM_ALLOWANCE_CHANGED", "TEAM_ALLOWANCE_YOURS", "PUBLIC_REVIEW_CHANGED", "PUBLIC_FLAG_HIDDEN", "PUBLIC_FLAG_WAITING",
+  "DATA_EXPORT", "TEAM_LIMIT_CHANGED", "TEAM_LIMIT_PARTNER_CHANGED", "TEAM_ALLOWANCE_CHANGED", "TEAM_ALLOWANCE_YOURS", "TEAM_INVITATION", "PUBLIC_REVIEW_CHANGED", "PUBLIC_FLAG_HIDDEN", "PUBLIC_FLAG_WAITING",
   "MODERATION_MAIL_FAILED",
   "LATE_WORK_STUCK",
   "AI_LINE_NOTICE",
@@ -757,6 +757,20 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
   TEAM_ALLOWANCE_YOURS: define({
     catalogue: "owner", subject: "owner.teamAllowance.yoursSubject",
     paragraphs: ["owner.teamAllowance.yours", "owner.teamAllowance.yoursNext"], params: {}
+  }),
+  // The invitation to join the team, to the invited account's own verified address. Its link carries the invitation's secret, which works
+  // only for that account and with its security key. It names neither who invited nor which permissions: mail is not a private channel.
+  TEAM_INVITATION: define({
+    catalogue: "owner", subject: "owner.teamInvitation.subject", headline: "owner.teamInvitation.headline",
+    paragraphs: [
+      "owner.teamInvitation.invited",
+      { button: "invitationUrl", label: "owner.teamInvitation.open" },
+      "owner.teamInvitation.noKey",
+      // The lifetime is a constant, not a setting: the database default of staff.invitation.expires_at.
+      "owner.teamInvitation.validity",
+      { small: "owner.teamInvitation.notExpected" }
+    ],
+    params: { invitationUrl: "url" }
   }),
   // The daily outbound mail limit (owner's rulings of 2026-11-01): counts and the UTC day only, never an address.
   OUTBOUND_MAIL_SHARE: define({

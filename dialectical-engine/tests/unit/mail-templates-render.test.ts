@@ -97,6 +97,7 @@ const SAMPLE: Readonly<Record<string, string>> = Object.freeze({
   settingsUrl: "https://dezbatere.ro/settings",
   cancelLinkUrl: `https://dezbatere.ro/cancel#token=${"A".repeat(43)}`,
   downloadUrl: `https://dezbatere.ro/export#${"A".repeat(43)}`,
+  invitationUrl: `https://dezbatere.ro/admin/invitation#${"A".repeat(43)}`,
   withdrawalDays: "14",
   canUndo: "true",
   paused: "true",

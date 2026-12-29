@@ -1415,9 +1415,12 @@ const staffAccess = environment.STAFF_ACCESS.policyVersion === 2
 // Explicit protected adapters, config custody, installation and policy are startup-only gates. A stale ACK
 // proof or readiness publication never blocks boot: Team tools start locked (one api.staff.tools_locked line)
 // and each staff action re-checks readiness, so an operator unlock needs no restart. A staff change's alert maps its
-// key user on the system login (X14, 0171); the dispatcher drains on `pool`, outside any request, so on it too.
+// key user on the system login (X14, 0171); the dispatcher drains on `pool`, outside any request, so on it too. A team
+// invitation leaves as the site's own mail, like every other mail to an account.
 const staffAlerts = environment.STAFF_ACCESS.policyVersion === 2
-  ? await boot.run("staff-activation", () => createStaffRuntime({environment:environment.STAFF_ACCESS as Extract<typeof environment.STAFF_ACCESS,{policyVersion:2}>,registerVersion:environment.REGISTER_VERSION,publicAppUrl:environment.PUBLIC_APP_URL,pool,mappingPool:crossAccountPool(pool, "X14"),keys:dekStore,deploymentMode:environment.DEPLOYMENT_MODE,billingPlans:askRoomComposition?.billingPlans??null,providerTargets:declaredProviderTargets,toolsUnlockAlerts:environment.STAFF_TOOLS_UNLOCK_SOCKET_PATH!==undefined,log:code=>console.error('[STAFF_ALERT_FAILURE]',code)})) : undefined;
+  ? await boot.run("staff-activation", () => createStaffRuntime({environment:environment.STAFF_ACCESS as Extract<typeof environment.STAFF_ACCESS,{policyVersion:2}>,registerVersion:environment.REGISTER_VERSION,publicAppUrl:environment.PUBLIC_APP_URL,pool,mappingPool:crossAccountPool(pool, "X14"),keys:dekStore,
+    invitationMail:new TemplatedMailSender({executable:environment.MAIL_SENDMAIL_PATH,from:environment.MAIL_FROM,timeoutMs:authPolicy.channel.transportTimeoutMs,gate:outboundMailGate}),
+    deploymentMode:environment.DEPLOYMENT_MODE,billingPlans:askRoomComposition?.billingPlans??null,providerTargets:declaredProviderTargets,toolsUnlockAlerts:environment.STAFF_TOOLS_UNLOCK_SOCKET_PATH!==undefined,log:code=>console.error('[STAFF_ALERT_FAILURE]',code)})) : undefined;
 if (staffAlerts !== undefined) boot.hold({end:()=>staffAlerts.close()});
 // Row-level security (X27, merge onto synthesis-flag S04): the staff notice loops read another account's address, another
 // account's identity row, so the reader runs on the cross-account target.
@@ -1513,6 +1516,7 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
     return publications.withReviewKey(publicationRef, runId, use);
   } },
   ...(staffAlerts.funding === undefined ? {} : { funding: staffAlerts.funding }),
+  emailBlindIndex: (address: string) => createEmailBlindIndex(blindIndexKey, address),
   ...(previewBuyerStaff === undefined ? {} : { previewBuyers: previewBuyerStaff }),
   ...(recoveryPermitStaff === undefined ? {} : { recoveryPermits: recoveryPermitStaff }),
   // 0196: a public dig's last steps that failed, and another try (the Owner's, on the API's billing role, as the buyers' list).

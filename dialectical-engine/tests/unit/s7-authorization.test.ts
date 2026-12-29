@@ -236,6 +236,8 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "POST /v1/admin/webauthn/action/verify", auth: "staff", resource: "staff-self", action: "action-verify" },
   { route: "GET /v1/admin/team", auth: "staff", staffCapability: "TEAM_READ", resource: "staff-team", action: "list" },
   { route: "POST /v1/admin/team/invitations", auth: "staff", staffCapability: "TEAM_INVITE", resource: "staff-team", action: "invite" },
+  // The look-up of the account an address names, for an invitation: the capability the invitation itself needs.
+  { route: "POST /v1/admin/team/invitations/find", auth: "staff", staffCapability: "TEAM_INVITE", resource: "staff-team", action: "invite-find" },
   { route: "POST /v1/admin/team/invitations/accept/options", auth: "user", resource: "staff-invitation", action: "accept-options" },
   { route: "POST /v1/admin/team/invitations/accept/verify", auth: "user", resource: "staff-invitation", action: "accept-verify" },
   { route: "POST /v1/admin/team/invitations/accept", auth: "user", resource: "staff-invitation", action: "accept" },
@@ -469,7 +471,7 @@ describe("S7 deny-by-default authorization", () => {
     // The WHOLE inventory, staff rows included, row for row (no route family is filtered out).
     const order=(a:{route:string},b:{route:string})=>a.route<b.route?-1:a.route>b.route?1:0;
     expect([...authorizationPolicyInventory].sort(order)).toEqual([...EXPECTED_AUTHORIZATION_MATRIX].sort(order));
-    // 68 staff contract routes (five of them the team limit's, four decision 33's public review, two decision 35's report queue, four
+    // 71 staff contract routes (one of them the look-up of an invitation's account by its address, five the team limit's, four decision 33's public review, two decision 35's report queue, four
     // 0186's approved buyers of the preview, three 0188's asks to get back into an account, two 0196's failed steps, three of the Owner's
     // AI cost (0243's expected figures among them), the AI problems, 0236's every AI call of one debate, 0235's four (its "Read this reply" and the Owner's list of who may
     // read AI work, a gift and a taking back), two of the Owner's spending gates, and 0242's two (the stories and reports that did not
@@ -479,8 +481,8 @@ describe("S7 deny-by-default authorization", () => {
     // allowance for a member), 0257's three (the debates and digs that did not finish, Reopen, and "Reopen all with this code"), and 0258's
     // three (what a failed task holds, one opening, and the team alarms), and 0261's one ("End: cannot be continued"),
     // and 0282's one (what is going on right now).
-    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(75);
-    expect(staffContractInventory.routes).toHaveLength(70);
+    expect(EXPECTED_AUTHORIZATION_MATRIX.filter(policy => policy.route.includes(" /v1/admin/"))).toHaveLength(76);
+    expect(staffContractInventory.routes).toHaveLength(71);
     // The merged closed inventory adds the twenty-one external recovery routes to the current ordinary inventory and 20 staff/internal
     // allowance routes; set equality and Fastify mounting above check each one. NETOPIA's card page (N13) adds
     // GET /v1/billing/subscription/card, the auth DB batch's four MFA-recovery wait routes, beside dev's 158, and
@@ -548,7 +550,8 @@ describe("S7 deny-by-default authorization", () => {
     // Make public as a request the site keeps (0296): where it stands, GET /v1/runs/{id}/publish-request: 284.
     // How far a person's Delete is, and Undo of a kept question's Delete (GET /v1/debates/{id}/deletion, POST /v1/account/saved-questions/{id}/keep): 286.
     // The version of a debate that can go public (0301): GET /v1/runs/{id}/cleaned-version, POST …/cleaned-version/answer: 288.
-    expect(contractInventory.routes).toHaveLength(288);
+    // An invitation may name its person by their address: the look-up of the account it names, POST /v1/admin/team/invitations/find: 289.
+    expect(contractInventory.routes).toHaveLength(289);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 
