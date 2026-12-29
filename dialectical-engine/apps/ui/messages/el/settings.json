@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Η μη αναστρέψιμη διαγραφή βρίσκεται σε εξέλιξη. Ο προγραμματισμός και η ακύρωση δεν είναι πλέον διαθέσιμα.",
   "settings.erasure.cancelling": "Ακύρωση…",
   "settings.erasure.cancel": "Ακύρωση διαγραφής λογαριασμού",
-  "settings.erasure.typeConfirmation": "Πληκτρολογήστε {confirmation}",
+  "settings.erasure.typeConfirmation": "Πληκτρολογήστε «{confirmation}»",
   "settings.erasure.confirmationPhrase": "ΔΙΑΓΡΑΨΤΕ ΤΟΝ ΛΟΓΑΡΙΑΣΜΟ ΜΟΥ",
   "settings.erasure.authorizing": "Έγκριση…",
   "settings.erasure.schedule": "Προγραμματισμός διαγραφής",

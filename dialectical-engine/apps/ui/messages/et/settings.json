@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Pöördumatu kustutamine on pooleli. Ajastamine ja tühistamine pole enam võimalikud.",
   "settings.erasure.cancelling": "Tühistamine…",
   "settings.erasure.cancel": "Tühistage konto kustutamine",
-  "settings.erasure.typeConfirmation": "Sisestage {confirmation}",
+  "settings.erasure.typeConfirmation": "Sisestage „{confirmation}“",
   "settings.erasure.confirmationPhrase": "KUSTUTAGE MINU KONTO",
   "settings.erasure.authorizing": "Autoriseerimine…",
   "settings.erasure.schedule": "Ajastage kustutamine",
