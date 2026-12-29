@@ -39,6 +39,7 @@ export const I = {
   upload: svg(<path d="M8 10.5v-8M4.8 5.4 8 2.2l3.2 3.2M3 13.5h10" />),
   search: svg(<><circle cx="7" cy="7" r="4.2" /><path d="m10.2 10.2 3.3 3.3" /></>),
   clock: svg(<><circle cx="8" cy="8" r="6" /><path d="M8 4.8V8l2.2 1.6" /></>),
+  flag: svg(<path d="M4 14V2.5M4 3h8.5l-2 2.75 2 2.75H4" />),
   link: svg(<path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-.7.7M9.2 6.8a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l.7-.7" />),
   eye: svg(<><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" /><circle cx="8" cy="8" r="1.8" /></>),
   trash: svg(<path d="M3 4.5h10M6.2 4.5V3h3.6v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.8 7v3.6M9.2 7v3.6" />),

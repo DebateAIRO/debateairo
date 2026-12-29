@@ -516,3 +516,74 @@ describe("RC-1 / RC-2: the top bar's menu and Copy link's line open toward the r
     expect(rules).not.toMatch(/nowrap/u);
   });
 });
+
+/**
+ * The owner's pick (29 Dec 2026, design D "Key"): "Report a problem" is a real button in both places, not bold words (under the answer) or
+ * one underlined line (at the foot of a question): a rose Key with a flag, 44px high, that travels down when pressed and stays down while
+ * its form is open. The owner's caveat: the link mark in "Copy link" tilts the same way as the flag.
+ */
+describe("Report a problem is the rose Key button with a flag, in both places (design D)", () => {
+  const css = readFileSync(resolve(process.cwd(), "apps/ui/app/design/screens/18-public-help.css"), "utf8");
+  const app = readFileSync(resolve(process.cwd(), "apps/ui/app/design/app.css"), "utf8");
+  const ruleOf = (selector: string): string => {
+    const at = css.indexOf(`${selector}{`);
+    expect(at, selector).toBeGreaterThan(-1);
+    return css.slice(at, css.indexOf("}", at) + 1);
+  };
+
+  it.each(["top", "foot"] as const)("%s: the same button, a flag before its words, and its words unchanged", async (placement) => {
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+    await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} placement={placement} readSession={async () => undefined} />); });
+    const button = toggle();
+    expect(button.tagName).toBe("BUTTON");
+    expect([...button.classList].sort()).toEqual(["btn", "pd-rep", "sm"]);
+    expect(button.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+    expect(button.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
+    expect(button.textContent).toBe(V4["v4.public.report"]);
+    // It says whether its form is open: the look that stays down hangs on this.
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { button.click(); });
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("the rose is its own colour, in the light and in both dark blocks, and the rule for it is written down", () => {
+    expect(app).toMatch(/--bad:#B42318; --bad-bg:#FBEAE7; --report:#A61E3A;/u);
+    expect(app.match(/--bad:#FF9C8F; --bad-bg:#3A2422; --report:#FF8FA0;/gu)).toHaveLength(2);
+    expect(app).toMatch(/Rose \(--report\) marks "Report a problem" on a public page, and nothing else/u);
+    // Never the error red and never the orange of the question button.
+    const own = [...css.matchAll(/[^{}]*\.pd-rep[^{}]*\{[^}]*\}/gu)].map((rule) => rule[0].slice(rule[0].lastIndexOf("*/") + 2)).join("\n");
+    expect(own).not.toMatch(/--bad|--cta|--con/u);
+  });
+
+  it("a Key: 44px at least, 14px corners, on a darker edge; pressed or with its form open it travels down onto the edge", () => {
+    const rest = ruleOf(".btn.pd-rep");
+    expect(rest).toMatch(/min-height:44px/u);
+    expect(rest).toMatch(/border-radius:14px/u);
+    expect(rest).toMatch(/color:var\(--report\)/u);
+    expect(rest).toMatch(/box-shadow:0 4px 0 var\(--pd-rep-edge\)/u);
+    // Long words (Ukrainian, Lithuanian) wrap inside it on a narrow phone instead of running past the panel.
+    expect(rest).toMatch(/max-width:100%/u);
+    expect(rest).toMatch(/white-space:normal/u);
+    expect(css).toMatch(/\.btn\.pd-rep:active,\.btn\.pd-rep\[aria-expanded="true"\]\{transform:translateY\(3px\);box-shadow:0 1px 0 var\(--pd-rep-edge\)/u);
+    expect(ruleOf(".btn.pd-rep:focus-visible")).toMatch(/border-radius:14px/u);
+    // "Copy link" beside it is as high.
+    expect(ruleOf(".pd-acts .btn.sm")).toBe(".pd-acts .btn.sm{height:44px}");
+  });
+
+  it("the flag and Copy link's link mark tilt the same way, under the pointer and under a press", () => {
+    expect(css).toMatch(/\.btn\.pd-rep:hover svg,\.pd-acts \.btn\.out:hover svg\{transform:rotate\(-12deg\)\}/u);
+    expect(css).toMatch(/\.btn\.pd-rep:active svg,\.pd-acts \.btn\.out:active svg\{transform:rotate\(-12deg\)\}/u);
+    // Read right to left the flag flies the other way, tilted or not.
+    expect(css).toMatch(/\[dir="rtl"\] \.btn\.pd-rep svg\{transform:scaleX\(-1\)\}/u);
+    expect(css).toMatch(/\[dir="rtl"\] \.btn\.pd-rep:hover svg\{transform:scaleX\(-1\) rotate\(-12deg\)\}/u);
+  });
+
+  it("for people who asked for less motion nothing travels or tilts", () => {
+    const still = css.slice(css.lastIndexOf("@media (prefers-reduced-motion:reduce){"));
+    for (const part of [".btn.pd-rep:hover", ".btn.pd-rep:active", '.btn.pd-rep[aria-expanded="true"]', ".btn.pd-rep:hover svg", ".pd-acts .btn.out:hover svg", ".pd-acts .btn.out:active svg"]) {
+      expect(still, part).toContain(part);
+    }
+    expect(still).toMatch(/\{transform:none\}/u);
+  });
+});
