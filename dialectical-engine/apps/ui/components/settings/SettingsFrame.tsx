@@ -10,10 +10,11 @@
  * Words are never written here: every part takes its words from the caller, who reads them from the catalogue.
  */
 import Link from "next/link";
-import { useEffect, useState, type HTMLAttributes, type JSX, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type HTMLAttributes, type JSX, type ReactNode, type RefObject } from "react";
 import { I, cx, type IconName, type TileKind } from "@/components/ui/kit";
 import { PendingMark } from "@/components/ui/PendingMark";
 import { useDialogSurface } from "@/components/dialogSurface";
+import { focusIsLost } from "@/lib/focusGuard";
 
 /* ---------- icons the kit does not have (the kit's family: a 16 grid, a 1.5 stroke) ---------- */
 /** A screen on its foot, for the sessions. */
@@ -141,8 +142,82 @@ export function SettingsNav({ page, secs = [], labels, card }: {
   );
 }
 
+/** How long the page keeps a linked section in place while the sections above it fill in. */
+const LINK_HOLD_MS = 10_000;
+/** What a person does to take the page into their own hands. */
+const OWN_MOVES = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+
+/** The id a link to this page names (`/settings#<id>`), or "" when it names none. */
+function linkedId(): string {
+  try {
+    return decodeURIComponent(window.location.hash.slice(1));
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * A link to one section of the page (`/settings#consent-privacy-heading`, from the help panel). The page is drawn only
+ * after the sign-in check, so the browser arrives before the section exists and has nothing to scroll to: the page goes
+ * there itself once the section is drawn. The sections above it fill in a moment later and push it down, so the page
+ * keeps it in place for a few seconds, and lets go as soon as the person scrolls or presses something. The named part
+ * (a section's heading) also takes focus, unless focus is somewhere real: a first Tab from the top of the page would
+ * otherwise carry a keyboard reader away from the section the link brought them to.
+ */
+function useLinkedSection(column: RefObject<HTMLElement | null>, on: boolean): void {
+  useEffect(() => {
+    if (!on) return undefined;
+    const id = linkedId();
+    if (id === "") return undefined;
+    let held = true;
+    let met = false;
+    const land = (): void => {
+      if (!held) return;
+      const named = document.getElementById(id);
+      if (named === null || column.current?.contains(named) !== true) return;
+      if (!met) {
+        met = true;
+        if (focusIsLost()) {
+          // A heading that takes no focus of its own takes it for this visit only.
+          if (!named.hasAttribute("tabindex")) {
+            named.setAttribute("tabindex", "-1");
+            named.addEventListener("blur", () => named.removeAttribute("tabindex"), { once: true });
+          }
+          named.focus({ preventScroll: true });
+        }
+      }
+      // The whole section, so its top edge shows (its own scroll margin keeps it clear of the bar).
+      (named.closest(".st-sec") ?? named).scrollIntoView?.({ block: "start" });
+    };
+    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(land);
+    const letGo = (): void => {
+      if (!held) return;
+      held = false;
+      watch?.disconnect();
+      window.clearTimeout(timer);
+      for (const move of OWN_MOVES) window.removeEventListener(move, letGo, true);
+    };
+    const timer = window.setTimeout(letGo, LINK_HOLD_MS);
+    for (const move of OWN_MOVES) window.addEventListener(move, letGo, { capture: true, passive: true });
+    land();
+    if (column.current !== null) watch?.observe(column.current);
+    return letGo;
+  }, [column, on]);
+  // The same link pressed on this page: the browser goes to the heading by itself, which cuts the section's top edge.
+  useEffect(() => {
+    if (!on) return undefined;
+    const again = (): void => {
+      const named = document.getElementById(linkedId());
+      if (named === null || column.current?.contains(named) !== true) return;
+      (named.closest(".st-sec") ?? named).scrollIntoView?.({ block: "start" });
+    };
+    window.addEventListener("hashchange", again);
+    return () => window.removeEventListener("hashchange", again);
+  }, [column, on]);
+}
+
 /** The page (the design's `page`): its title (and lead), then the list at the side and the reading column. */
-export function SettingsPage({ title, lead, nav, children, titleRef, titleFocusable = false, className }: {
+export function SettingsPage({ title, lead, nav, children, titleRef, titleFocusable = false, className, landOnLink = false }: {
   title: ReactNode;
   lead?: ReactNode;
   nav: ReactNode;
@@ -150,7 +225,11 @@ export function SettingsPage({ title, lead, nav, children, titleRef, titleFocusa
   titleRef?: RefObject<HTMLHeadingElement | null>;
   titleFocusable?: boolean;
   className?: string;
+  /** Go to the section the address names (`#<id>`) once it is drawn. Off where a page handles its own links. */
+  landOnLink?: boolean;
 }): JSX.Element {
+  const column = useRef<HTMLDivElement>(null);
+  useLinkedSection(column, landOnLink);
   return (
     <div className={cx("main", className)}>
       <div className="pageHead">
@@ -159,7 +238,7 @@ export function SettingsPage({ title, lead, nav, children, titleRef, titleFocusa
       </div>
       <div className="side">
         {nav}
-        <div className="st-col">{children}</div>
+        <div className="st-col" ref={column}>{children}</div>
       </div>
     </div>
   );
