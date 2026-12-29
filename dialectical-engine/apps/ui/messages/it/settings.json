@@ -40,7 +40,7 @@
   "settings.erasure.processing": "L’eliminazione irreversibile è in corso. Non è più possibile programmarla o annullarla.",
   "settings.erasure.cancelling": "Annullamento in corso…",
   "settings.erasure.cancel": "Annulla l’eliminazione dell’account",
-  "settings.erasure.typeConfirmation": "Digita {confirmation}",
+  "settings.erasure.typeConfirmation": "Digita “{confirmation}”",
   "settings.erasure.confirmationPhrase": "ELIMINA IL MIO ACCOUNT",
   "settings.erasure.authorizing": "Autorizzazione in corso…",
   "settings.erasure.schedule": "Programma l’eliminazione",

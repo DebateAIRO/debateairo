@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Penghapusan yang tidak dapat dibatalkan sedang diproses. Penjadwalan dan pembatalan tidak lagi tersedia.",
   "settings.erasure.cancelling": "Membatalkan…",
   "settings.erasure.cancel": "Batalkan penghapusan akun",
-  "settings.erasure.typeConfirmation": "Ketik {confirmation}",
+  "settings.erasure.typeConfirmation": "Ketik “{confirmation}”",
   "settings.erasure.confirmationPhrase": "HAPUS AKUN SAYA",
   "settings.erasure.authorizing": "Mengotorisasi…",
   "settings.erasure.schedule": "Jadwalkan penghapusan",
