@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Qed jiġi pproċessat tħassir irriversibbli. L-iskedar u l-kanċellazzjoni ma għadhomx disponibbli.",
   "settings.erasure.cancelling": "Qed jiġi kkanċellat…",
   "settings.erasure.cancel": "Ikkanċella t-tħassir tal-kont",
-  "settings.erasure.typeConfirmation": "Ittajpja {confirmation}",
+  "settings.erasure.typeConfirmation": "Ittajpja “{confirmation}”",
   "settings.erasure.confirmationPhrase": "ĦASSAR IL-KONT TIEGĦI",
   "settings.erasure.authorizing": "Qed tingħata l-awtorizzazzjoni…",
   "settings.erasure.schedule": "Skeda t-tħassir",

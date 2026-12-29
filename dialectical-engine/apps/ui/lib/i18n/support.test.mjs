@@ -40,7 +40,7 @@ const expectedKeys = [
   "support.topic.privacy",
   "support.topic.privacy.prompt",
   "support.suggestion.bug",
-  "support.suggestion.condition",
+  "support.suggestion.conversation",
   "support.suggestion.unpublish",
   "support.browseByTopic",
   "support.serviceStatus",

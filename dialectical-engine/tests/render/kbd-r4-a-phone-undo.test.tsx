@@ -308,19 +308,18 @@ function phone(): void {
 }
 
 /*
- * On a phone "Just answer it" is in the bar's drawer once the list is there, and the press shuts the drawer: Undo (or Escape)
- * gives focus back to the way to what was pressed, "Options", never to Start.
+ * Draft B (owner, 28 Dec 2026): on a phone "Just answer it" is the bar's own "Let us decide" press, beside Start, with the list
+ * too. Undo (or Escape) gives focus back to that press itself, never to Start. (Before, it was in the drawer and focus went to
+ * "Options", the way to it.)
  */
-describe("A4: on a phone, Undo after 'Just answer it' focuses Options", () => {
+describe("A4: on a phone, Undo after 'Let us decide' focuses that press again", () => {
   for (const how of ["Undo", "Escape"] as const) {
     it(`${how}`, async () => {
       phone();
       await toStepTwo();
       await toReady();
-      const options = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarOptions")!;
-      expect(justLink(), "'Just answer it' waits in the drawer").toBeNull();
-      await click(options());
       const just = justLink()!;
+      expect(just.closest(".ap-phoneGo"), "'Let us decide' stands beside Start").not.toBeNull();
       just.focus();
       vi.useFakeTimers();
       await click(just);
@@ -329,8 +328,8 @@ describe("A4: on a phone, Undo after 'Just answer it' focuses Options", () => {
       else await key(document.activeElement ?? document.body, { key: "Escape" });
       expect(host!.textContent).toContain(CANCELLED);
       expect(server.createDebate).not.toHaveBeenCalled();
-      expect(justLink(), "the drawer is shut").toBeNull();
-      expect(document.activeElement).toBe(options());
+      expect(document.activeElement).toBe(justLink());
+      expect(document.activeElement).not.toBe(startButton());
     });
   }
 });

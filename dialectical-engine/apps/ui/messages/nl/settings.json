@@ -40,7 +40,7 @@
   "settings.erasure.processing": "De onomkeerbare verwijdering wordt verwerkt. Plannen en annuleren zijn niet meer beschikbaar.",
   "settings.erasure.cancelling": "Annuleren…",
   "settings.erasure.cancel": "Accountverwijdering annuleren",
-  "settings.erasure.typeConfirmation": "Typ {confirmation}",
+  "settings.erasure.typeConfirmation": "Typ “{confirmation}”",
   "settings.erasure.confirmationPhrase": "MIJN ACCOUNT VERWIJDEREN",
   "settings.erasure.authorizing": "Autoriseren…",
   "settings.erasure.schedule": "Verwijdering plannen",

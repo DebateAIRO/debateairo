@@ -40,7 +40,7 @@
   "settings.erasure.processing": "A visszafordíthatatlan törlés folyamatban van. Az ütemezés és a megszakítás már nem érhető el.",
   "settings.erasure.cancelling": "Megszakítás…",
   "settings.erasure.cancel": "Fióktörlés megszakítása",
-  "settings.erasure.typeConfirmation": "Írja be: {confirmation}",
+  "settings.erasure.typeConfirmation": "Írja be: „{confirmation}”",
   "settings.erasure.confirmationPhrase": "TÖRÖLJE A FIÓKOMAT",
   "settings.erasure.authorizing": "Engedélyezés…",
   "settings.erasure.schedule": "Törlés ütemezése",
