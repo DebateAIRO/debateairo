@@ -119,7 +119,7 @@ function composition() {
     const intents = runtimeComposed?.intents ?? new StaffAlertIntentProducer({keys: users,mappings: alertRepository,readiness: {require: operationId => authorizeStaffAlertFixture(database.pool,operationId)}});
     const targetInvitationTransport = runtimeComposed?.targetInvitationTransport ?? new VerifiedStaffTargetInvitationTransport({channels: repository,keys: users,publicAppUrl: origin,
         delivery: templatedInvitationDelivery(invitationMail)});
-    const staff: StaffHttpApplication = {access,sessions,repository,intents,targetInvitationTransport,webauthn: new StaffWebAuthnService(repository,{publicAppUrl: origin})};
+    const staff: StaffHttpApplication = {access,sessions,repository,intents,emailBlindIndex: address => createEmailBlindIndex(blindIndexKey,address),targetInvitationTransport,webauthn: new StaffWebAuthnService(repository,{publicAppUrl: origin})};
     const api=buildApi({application: staffHttpAskApplication(),registration,mfa,turnstile:passedTurnstile,allowedOrigin: origin,sessions,staffAccess: access,staffPolicyVersion: 2,staff});
     api.addHook('onSend',async (_request,_reply,payload)=>{responses.push(typeof payload==='string' ? payload : String(payload));return payload;});
     return {staff,alertRepository,api};

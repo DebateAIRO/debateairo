@@ -93,7 +93,7 @@ function composition() {
     const intents = new StaffAlertIntentProducer({keys: users,mappings: alertRepository,readiness: {require: operationId => runFixtureStepOutsideRequest(() => authorizeStaffAlertFixture(database.pool,operationId))}});
     const targetInvitationTransport = new VerifiedStaffTargetInvitationTransport({channels: repository,keys: users,publicAppUrl: origin,
         delivery: templatedInvitationDelivery(invitationMail)});
-    const staff: StaffHttpApplication = {access,sessions,repository,intents,targetInvitationTransport,webauthn: new StaffWebAuthnService(repository,{publicAppUrl: origin})};
+    const staff: StaffHttpApplication = {access,sessions,repository,intents,emailBlindIndex: address => createEmailBlindIndex(blindIndexKey,address),targetInvitationTransport,webauthn: new StaffWebAuthnService(repository,{publicAppUrl: origin})};
     const api=buildApi({application: staffHttpAskApplication(),allowedOrigin: origin,sessions,staffAccess: access,staffPolicyVersion: 2,staff});
     api.addHook('onSend',async (_request,_reply,payload)=>{responses.push(typeof payload==='string' ? payload : String(payload));return payload;});
     return {staff,alertRepository,api};
@@ -239,6 +239,25 @@ describe('actual native signed staff HTTP', () => {
         for(let attempt=0;attempt<4;attempt++){await dispatcher.drain({limit:100});await database.pool.query("UPDATE staff.alert_dispatch_state SET next_attempt_at=clock_timestamp()-interval '1 second' WHERE NOT terminal");}
         const receipts=(await database.pool.query("SELECT r.outcome,r.failure_code,count(*)::int AS n FROM staff.alert_delivery_receipt r JOIN staff.alert_outbox o USING(outbox_id) JOIN staff.audit_event a USING(event_id) WHERE a.operation_id=$1 AND o.purpose='TARGET_INVITATION' GROUP BY 1,2 ORDER BY 2",[operationId])).rows;
         expect(receipts).toEqual([{outcome:'FAILED',failure_code:'DESTINATION_REJECTED',n:3},{outcome:'FAILED',failure_code:'RETRY_EXHAUSTED',n:1}]);
+    });
+    it('finds the account an address names for the Owner alone, and an invitation bound to the found id is issued', async () => {
+        const owner=await staff(true),member=await staff(),target=await account(),f=composition(),elevated=await elevation(f.api,owner),memberElevation=await elevation(f.api,member);
+        const find=(address:string,as:Account=owner,session=elevated)=>f.api.inject({method:'POST',url:'/v1/admin/team/invitations/find',headers:headers(as,session),payload:{address}});
+        // As sign-in does, the look-up takes the address in any case and with spaces around it.
+        const found=await find(` ${target.email.toUpperCase()} `);
+        expect([found.statusCode,found.json()]).toEqual([200,{user_id:target.userId}]);
+        const unknown=await find('nobody-'+randomUUID()+'@example.test');
+        expect([unknown.statusCode,unknown.json()]).toEqual([404,{error:'STAFF_INVITE_ACCOUNT_UNKNOWN'}]);
+        for (const address of [target.email,'nobody@example.test']) expect((await find(address,member,memberElevation)).statusCode).toBe(403);
+        const operationId=randomUUID(),business={target_user_id:found.json().user_id as string,capabilities:['TEAM_READ' as const],expected_revision:0,operation_id:operationId,reason:{code:'TEAM_ONBOARDING' as const}};
+        const proof=await action(f.api,owner,elevated,{action:'TEAM_INVITE',...business});
+        const issued=await f.api.inject({method:'POST',url:'/v1/admin/team/invitations',headers:headers(owner,elevated),payload:{...business,proof_handle:proof}});
+        expect(issued.statusCode).toBe(200);
+        expect((await database.pool.query('SELECT target_user_id FROM staff.invitation WHERE invitation_id=$1',[issued.json().invitation_id])).rows).toEqual([{target_user_id:target.userId}]);
+        await database.pool.query(`UPDATE identity."user" SET state='suspended' WHERE user_id=$1`,[target.userId]);
+        const inactive=await find(target.email);
+        expect([inactive.statusCode,inactive.json()]).toEqual([404,{error:'STAFF_INVITE_ACCOUNT_UNKNOWN'}]);
+        expect(JSON.stringify(applicationLogs)).not.toContain(target.email);
         await f.api.close();
     });
 

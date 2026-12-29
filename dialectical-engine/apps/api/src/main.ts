@@ -1516,6 +1516,7 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
     return publications.withReviewKey(publicationRef, runId, use);
   } },
   ...(staffAlerts.funding === undefined ? {} : { funding: staffAlerts.funding }),
+  emailBlindIndex: (address: string) => createEmailBlindIndex(blindIndexKey, address),
   ...(previewBuyerStaff === undefined ? {} : { previewBuyers: previewBuyerStaff }),
   ...(recoveryPermitStaff === undefined ? {} : { recoveryPermits: recoveryPermitStaff }),
   // 0196: a public dig's last steps that failed, and another try (the Owner's, on the API's billing role, as the buyers' list).
