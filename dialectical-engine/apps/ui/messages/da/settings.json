@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Den irreversible sletning behandles. Planlægning og annullering er ikke længere tilgængelige.",
   "settings.erasure.cancelling": "Annullerer…",
   "settings.erasure.cancel": "Annuller kontosletning",
-  "settings.erasure.typeConfirmation": "Skriv {confirmation}",
+  "settings.erasure.typeConfirmation": "Skriv »{confirmation}«",
   "settings.erasure.confirmationPhrase": "SLET MIN KONTO",
   "settings.erasure.authorizing": "Godkender…",
   "settings.erasure.schedule": "Planlæg sletning",

@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Nepovratni izbris poteka. Načrtovanje in preklic nista več na voljo.",
   "settings.erasure.cancelling": "Preklicevanje …",
   "settings.erasure.cancel": "Prekliči izbris računa",
-  "settings.erasure.typeConfirmation": "Vnesite {confirmation}",
+  "settings.erasure.typeConfirmation": "Vnesite »{confirmation}«",
   "settings.erasure.confirmationPhrase": "IZBRIŠI MOJ RAČUN",
   "settings.erasure.authorizing": "Odobravanje …",
   "settings.erasure.schedule": "Načrtuj izbris",

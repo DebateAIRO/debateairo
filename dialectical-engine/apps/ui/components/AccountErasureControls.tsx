@@ -49,6 +49,16 @@ export function confirmationPhraseMatches(typed: string, phrase: string, locale:
   return fold(typed) === fold(phrase);
 }
 
+/**
+ * "Type “DELETE MY ACCOUNT”": the words to type stand out in bold red (V 2026-12-29). The quote marks belong to the
+ * translated sentence and keep its colour, so they do not read as part of what to type.
+ */
+export function ErasurePhraseLabel({ catalog }: Readonly<{ catalog: MessageCatalog }>) {
+  // Without its variable the sentence keeps the {confirmation} mark: each language puts the phrase where it belongs.
+  const [before = "", after = ""] = t(catalog, "settings.erasure.typeConfirmation").split("{confirmation}");
+  return <>{before}<strong>{t(catalog, "settings.erasure.confirmationPhrase")}</strong>{after}</>;
+}
+
 type ErasureStatus = Awaited<ReturnType<ContractClient["readAccountErasure"]>>;
 /**
  * `getBillingSubscription` is optional: without it (or with billing off, a 404) the panel says nothing about a plan.
@@ -247,7 +257,7 @@ export function AccountErasureControls({
           <div className="st-phrase">
             <div className={mistyped ? "field bad" : "field"}>
               <label className="label" htmlFor="account-deletion-confirmation" id="account-deletion-confirmation-label">
-                {t(catalog, "settings.erasure.typeConfirmation", { confirmation: confirmationPhrase })}
+                <ErasurePhraseLabel catalog={catalog} />
               </label>
               <input
                 id="account-deletion-confirmation"

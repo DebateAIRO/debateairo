@@ -64,6 +64,8 @@
 .st-row:hover .st-dot,.st-row.is-hot .st-dot{transform:scale(1.3)}
 .st-meth{display:flex;align-items:center;gap:14px;padding-block:14px}
 .st-phrase{max-width:360px;margin-top:10px}
+/* the words to type before an account is deleted: bold and red inside the label's quote marks */
+.st-phrase .label strong{font-weight:700;color:var(--bad)}
 .st-qrRow{display:grid;grid-template-columns:148px minmax(0,1fr);gap:20px;align-items:center}
 .st-qrRow .st-lb{align-self:center}
 .st-qr{display:grid;place-items:center;width:148px;height:148px;border:1px dashed var(--line-strong);border-radius:12px;background:var(--raised);font-size:.875rem;font-weight:600;color:var(--text-2)}

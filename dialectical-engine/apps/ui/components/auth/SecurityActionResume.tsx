@@ -9,7 +9,7 @@ import { deleteRun } from '@/lib/v4/deleteRun';
 import { takeSocialStepUp } from '@/lib/socialStepUpHandoff';
 import { matchingSecurityGrant, type ConfirmedSecurityAction } from '@/lib/securityConfirmation';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
-import { confirmationPhraseMatches } from '../AccountErasureControls';
+import { confirmationPhraseMatches, ErasurePhraseLabel } from '../AccountErasureControls';
 import type { LocaleCode } from '@/lib/i18n/locales';
 import { SecurityConfirmation } from './SecurityConfirmation';
 import { StTile, bareWords } from '../settings/SettingsFrame';
@@ -222,7 +222,7 @@ export function SecurityActionResume({ catalog, settingsCatalog, publicCatalog, 
     // The action that came back from the provider asks to be confirmed: a lit surface with an orange tile (it asks).
     return <section className="panel lg stack crest lit st-resume authSecurityConfirmation"><div className="st-head top"><StTile icon="lock" kind="ask" /><p className="t2 read">{warning}</p></div>{isRun ? <a className="link" href={debateHref(action, grant.target_run_id)}>{t(catalog, "auth.security.returnToDebate")}</a> : null}
  {destructive ? <div className="say st-agree"><label className={acknowledged ? 'chk on' : 'chk'}><input className="sr" type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)}/><span className="chkBox" aria-hidden="true"><I.tick /></span><span>{t(publicCatalog, action === 'PUBLISH' ? (asksReview ? 'public.publicationReview.askAcknowledge' : 'public.publication.acknowledgePublish') : 'public.publication.deleteAcknowledgement')}</span></label></div> : null}
- {action === 'DELETE_ACCOUNT' ? <div className="field st-phrase"><label className="label" htmlFor="resume-erasure-phrase">{t(settingsCatalog, "settings.erasure.typeConfirmation", { confirmation: t(settingsCatalog, "settings.erasure.confirmationPhrase") })}</label><input className="input" id="resume-erasure-phrase" value={phrase} onChange={e => setPhrase(e.target.value)} autoComplete="off"/></div> : null}
+ {action === 'DELETE_ACCOUNT' ? <div className="field st-phrase"><label className="label" htmlFor="resume-erasure-phrase"><ErasurePhraseLabel catalog={settingsCatalog} /></label><input className="input" id="resume-erasure-phrase" value={phrase} onChange={e => setPhrase(e.target.value)} autoComplete="off"/></div> : null}
  {action === 'CHANGE_EMAIL' ? <div className="field"><label className="label" htmlFor="resume-new-email">{t(settingsCatalog, "settings.emailChange.newLabel")}</label><input className="input" id="resume-new-email" type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email"/></div> : null}
  <SecurityConfirmation catalog={catalog} client={client} authorization={authorization} initialProof={proof} disabled={!allowed} onConfirmed={confirm} onCancel={() => {
             consumed.current = true;
