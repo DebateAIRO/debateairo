@@ -329,12 +329,14 @@ async function lockedHttp(options: Readonly<{ funded?: boolean; selection?: unkn
   const webauthn = Object.fromEntries(["beginAction", "finishAction", "beginRegistration", "finishRegistration", "beginInvitationAcceptance", "finishInvitationAcceptance"]
     .map(name => [name, ceremony(name)]));
   const writes: Array<{ kind: string; operationId: string; event: string }> = [];
+  const lookUps: string[] = [];
   const alertIntents: Array<{ event: string; operationId: string; envelope: unknown }> = [];
   const receipt = (operationId: string) => ({ operationId, outcome: "COMPLETED", recordedAt: new Date() });
   // Simulates the guarded SQL refusing the write at COMMIT (e.g. readiness lapsed after the request-time checks).
   let commitFault: (() => Error) | undefined;
   const failCommit = (fault: (() => Error) | undefined) => { commitFault = fault; };
   const repository = {
+    findAccount: async () => { lookUps.push("findAccount"); return { userId: targetUser, active: true }; },
     readMutationTarget: async () => targetUser,
     invite: async (input: { operationId: string; alertIntent: { event: string } }) => { writes.push({ kind: "invite", operationId: input.operationId, event: input.alertIntent.event }); return receipt(input.operationId); },
     grant: async (input: { operationId: string; alertIntent: { event: string } }) => { if (commitFault) throw commitFault(); writes.push({ kind: "grant", operationId: input.operationId, event: input.alertIntent.event }); return receipt(input.operationId); },
@@ -355,6 +357,7 @@ async function lockedHttp(options: Readonly<{ funded?: boolean; selection?: unkn
   const sessions = testSessionApplication([account]);
   // Mirrors main.ts: the runtime's readiness, intents and invitation transport.
   const staff = { access, sessions, repository, webauthn, readiness: runtime.readiness, intents: runtime.intents, targetInvitationTransport: runtime.targetInvitationTransport,
+    emailBlindIndex: () => Buffer.alloc(32, 3),
     ...(funding === undefined ? {} : { funding }) } as unknown as StaffHttpApplication;
   const api = buildApi({ application: staffHttpAskApplication(), sessions, allowedOrigin: TEST_APP_ORIGIN, staffPolicyVersion: 2, staffAccess: access as never, staff });
   const base = testSessionHeaders(account, true);
@@ -378,7 +381,7 @@ async function lockedHttp(options: Readonly<{ funded?: boolean; selection?: unkn
   const registrationOptions = (body: unknown) => post("/v1/admin/webauthn/registration/options", body);
   const registrationVerify = () => post("/v1/admin/webauthn/registration/verify", { challenge_handle: handle("a"), credential: registrationCredential });
   const close = async () => { await api.close(); await runtime.close(); };
-  return { f, runtime, writes, alertIntents, ceremonies, failCommit, invite, grant, disable, post, actionOptions, actionVerify, acceptOptions, acceptVerify, accept,
+  return { f, runtime, writes, lookUps, alertIntents, ceremonies, failCommit, invite, grant, disable, post, actionOptions, actionVerify, acceptOptions, acceptVerify, accept,
     registrationOptions, registrationVerify, close };
 }
 
@@ -476,6 +479,21 @@ describe("locked Team tools at request time", () => {
       await h.f.unlock();
       await h.actionOptions(invite);
       expect(h.ceremonies).toEqual(["beginAction", "beginAction", "beginAction"]);
+    } finally { await h.close(); }
+  });
+
+  it("refuses the look-up of an invitation's account while locked, before anything is read, and answers it after unlock", async () => {
+    const h = await lockedHttp();
+    const find = () => h.post("/v1/admin/team/invitations/find", { address: "person@example.test" });
+    try {
+      lockedRefusal(await find());
+      expect(h.lookUps).toEqual([]);
+      await h.f.unlock();
+      const found = await find();
+      expect([found.statusCode, found.json()]).toEqual([200, { user_id: targetUser }]);
+      expect(h.lookUps).toEqual(["findAccount"]);
+      expect(h.ceremonies).toEqual([]);
+      expect(h.writes).toEqual([]);
     } finally { await h.close(); }
   });
 

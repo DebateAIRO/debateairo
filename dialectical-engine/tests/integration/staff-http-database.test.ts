@@ -89,7 +89,7 @@ function composition() {
     const intents = new StaffAlertIntentProducer({keys: users,mappings: alertRepository,readiness: {require: operationId => runFixtureStepOutsideRequest(() => authorizeStaffAlertFixture(database.pool,operationId))}});
     const targetInvitationTransport = new VerifiedStaffTargetInvitationTransport({channels: repository,keys: users,publicAppUrl: origin,
         delivery: {send: async mail => {captured.push(mail);return 'ACK';}}});
-    const staff: StaffHttpApplication = {access,sessions,repository,intents,targetInvitationTransport,webauthn: new StaffWebAuthnService(repository,{publicAppUrl: origin})};
+    const staff: StaffHttpApplication = {access,sessions,repository,intents,emailBlindIndex: address => createEmailBlindIndex(blindIndexKey,address),targetInvitationTransport,webauthn: new StaffWebAuthnService(repository,{publicAppUrl: origin})};
     const api=buildApi({application: staffHttpAskApplication(),allowedOrigin: origin,sessions,staffAccess: access,staffPolicyVersion: 2,staff});
     api.addHook('onSend',async (_request,_reply,payload)=>{responses.push(typeof payload==='string' ? payload : String(payload));return payload;});
     return {staff,alertRepository,api};
@@ -219,6 +219,27 @@ describe('actual native signed staff HTTP', () => {
         expect((await database.pool.query('SELECT count(*)::int AS n FROM staff.privilege_session WHERE user_id=$1',[target.userId])).rows[0].n).toBe(0);
         expect((await f.api.inject({method:'POST',url:'/v1/admin/team/invitations/accept',headers:headers(target),payload:accept})).statusCode).toBe(403);
         expect((await repository.readEnrollment({userId:target.userId,ordinarySessionId:target.ordinarySessionId,ordinaryTokenHash:(await sessions.authenticate(target.sessionToken,source))!.tokenHash}))?.user_id).toBe(target.userId);
+        await f.api.close();
+    });
+
+    it('finds the account an address names for the Owner alone, and an invitation bound to the found id is issued', async () => {
+        const owner=await staff(true),member=await staff(),target=await account(),f=composition(),elevated=await elevation(f.api,owner),memberElevation=await elevation(f.api,member);
+        const find=(address:string,as:Account=owner,session=elevated)=>f.api.inject({method:'POST',url:'/v1/admin/team/invitations/find',headers:headers(as,session),payload:{address}});
+        // As sign-in does, the look-up takes the address in any case and with spaces around it.
+        const found=await find(` ${target.email.toUpperCase()} `);
+        expect([found.statusCode,found.json()]).toEqual([200,{user_id:target.userId}]);
+        const unknown=await find('nobody-'+randomUUID()+'@example.test');
+        expect([unknown.statusCode,unknown.json()]).toEqual([404,{error:'STAFF_INVITE_ACCOUNT_UNKNOWN'}]);
+        for (const address of [target.email,'nobody@example.test']) expect((await find(address,member,memberElevation)).statusCode).toBe(403);
+        const operationId=randomUUID(),business={target_user_id:found.json().user_id as string,capabilities:['TEAM_READ' as const],expected_revision:0,operation_id:operationId,reason:{code:'TEAM_ONBOARDING' as const}};
+        const proof=await action(f.api,owner,elevated,{action:'TEAM_INVITE',...business});
+        const issued=await f.api.inject({method:'POST',url:'/v1/admin/team/invitations',headers:headers(owner,elevated),payload:{...business,proof_handle:proof}});
+        expect(issued.statusCode).toBe(200);
+        expect((await database.pool.query('SELECT target_user_id FROM staff.invitation WHERE invitation_id=$1',[issued.json().invitation_id])).rows).toEqual([{target_user_id:target.userId}]);
+        await database.pool.query(`UPDATE identity."user" SET state='suspended' WHERE user_id=$1`,[target.userId]);
+        const inactive=await find(target.email);
+        expect([inactive.statusCode,inactive.json()]).toEqual([404,{error:'STAFF_INVITE_ACCOUNT_UNKNOWN'}]);
+        expect(JSON.stringify(applicationLogs)).not.toContain(target.email);
         await f.api.close();
     });
 

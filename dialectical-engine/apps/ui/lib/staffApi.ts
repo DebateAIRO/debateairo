@@ -177,6 +177,10 @@ export function createStaffApiClient({ fetchImplementation = fetch, apiBase = AP
             const { prerequisite_handle: _prerequisite, ...verification } = value;
             return finishPossession({ ...verification, challenge_handle: options.challenge_handle, credential });
         },
+        /** The id of the account an address names, for an invitation, or the refusal by name. The address goes only in the body; nothing is changed. */
+        async findInvitee(address: string) {
+            return (await request("/team/invitations/find", contract.StaffInviteFindResponseSchema, "POST", checked(contract.StaffInviteFindRequestSchema, { address }), true)).user_id;
+        },
         team(input: contract.StaffPageQuery) {
             const value = checked(contract.StaffTeamQuerySchema, input);
             const query = new URLSearchParams({ limit: String(value.limit), ...(value.cursor === undefined ? {} : { cursor: value.cursor }) });

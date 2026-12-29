@@ -3421,9 +3421,11 @@ whatever the choice names later.
 1. UNLOCK (5.7, step 3). Giving a quota and setting the limit are team actions: they need the team tools unlocked.
 2. The team's month limit: Team page, tab **Spending limits**, **The team's limit** → **New limit, in dollars** →
    **Set the limit**, then your key. Every quota debate counts in it.
-3. Invite each person who gets a quota. They first give you their account ID (Settings, their **Account details**:
-   "Your account ID: …"). On the Team page, **Invite team member**: type that **Account ID**, choose the permissions
-   ("Choose permissions for this account"), and confirm with your security key. The invitation goes to them by email.
+3. Invite each person who gets a quota. They need an account first. They tell you either its email address or their
+   account ID (on the Team page, which they open signed in, under **Account details**: "Your account ID: …"); one of the
+   two is enough. On the Team page, **Invite team member**: type it under **Email address or account ID**, choose the
+   permissions ("Choose permissions for this account"), and confirm with your security key. If the page says "No account
+   uses that address", they sign up first. The invitation goes to them by email.
    They sign in, open the Team page and add their own security key there (**Register security key**: their password,
    their authenticator code, then the key), open the invitation's link and confirm with **Confirm invitation
    acceptance** (it needs that verified key), then verify their key on the Team page to get team access. If a step of
