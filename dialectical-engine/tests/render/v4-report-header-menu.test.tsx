@@ -111,11 +111,24 @@ describe("the report's own controls (the redesign: the account menu is the top b
   it("a press outside, or focus leaving it, closes the list", async () => {
     const node = await mount();
     await act(async () => moreButton(node).click());
-    await act(async () => document.getElementById("elsewhere")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    await act(async () => document.getElementById("elsewhere")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })));
     expect(choices(node)).toHaveLength(0);
     await act(async () => moreButton(node).click());
     expect(choices(node)).toHaveLength(2);
     await act(async () => document.getElementById("elsewhere")!.focus());
+    expect(choices(node)).toHaveLength(0);
+  });
+
+  // iPhone (28 Dec 2026): every iPhone browser runs on WebKit, which gives no focus to a button or link tapped: the focus
+  // goes to the nearest focusable part around the menu (the report's article, tabindex -1), before the click comes.
+  it.each([["print", 0], ["copy", 1]] as const)("a tap on More's %s in an iPhone browser does what it says", async (does, at) => {
+    const node = await mount();
+    node.tabIndex = -1;
+    await act(async () => moreButton(node).click());
+    await act(async () => node.focus());
+    expect(choices(node)).toHaveLength(2);
+    await act(async () => choices(node)[at]!.click());
+    expect(chosen).toEqual([does]);
     expect(choices(node)).toHaveLength(0);
   });
 });
