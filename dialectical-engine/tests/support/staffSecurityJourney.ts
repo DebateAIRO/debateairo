@@ -31,7 +31,8 @@ import { RootStaffAlertConfiguration } from '../../apps/api/src/staff/alerts.js'
 import { syntheticOwnerCustody, syntheticAlertFiles, systemPython3 } from './ownerRecoveryCustody.js';
 import { RegistrationService, InProcessAuthRateLimiter } from '../../apps/api/src/registration.js';
 import { MfaEnrollmentService } from '../../apps/api/src/mfa.js';
-import { MemoryMailSender } from '../../apps/api/src/mail-channel.js';
+import { MemoryMailSender, MemoryTemplatedMailSender } from '../../apps/api/src/mail-channel.js';
+import { templatedInvitationDelivery } from '../../apps/api/src/staff/invitation-mail.js';
 import { buildDevelopmentStaffV2DeploymentRegisterPublicationRows } from '../../apps/runner/src/dev-deployment-register.js';
 import { TEST_DEVELOPMENT_PROVIDER_PANEL } from './developmentProviderPanel.js';
 import { createStaffRuntime } from '../../apps/api/src/staff/runtime.js';
@@ -111,12 +112,13 @@ function assertion(a: Account, challenge: string) {
 }
 const responses: string[] = [];
 const applicationLogs: unknown[][] = [];
-const captured: {deliveryId: string;recipient: string;invitationUrl: string}[] = [];
+// What the site's own mail would hand to the mail program: the only road an invitation's link leaves by.
+const invitationMail = new MemoryTemplatedMailSender();
 function composition() {
     const repository = new PostgresStaffRepository(crossAccountPool(staffPool,'X14')), alertRepository = new PostgresStaffAlertRepository(crossAccountPool(staffPool,'X14')), access = new StaffAccessService(repository,sessions);
     const intents = runtimeComposed?.intents ?? new StaffAlertIntentProducer({keys: users,mappings: alertRepository,readiness: {require: operationId => authorizeStaffAlertFixture(database.pool,operationId)}});
     const targetInvitationTransport = runtimeComposed?.targetInvitationTransport ?? new VerifiedStaffTargetInvitationTransport({channels: repository,keys: users,publicAppUrl: origin,
-        delivery: {send: async mail => {captured.push(mail);return 'ACK';}}});
+        delivery: templatedInvitationDelivery(invitationMail)});
     const staff: StaffHttpApplication = {access,sessions,repository,intents,targetInvitationTransport,webauthn: new StaffWebAuthnService(repository,{publicAppUrl: origin})};
     const api=buildApi({application: staffHttpAskApplication(),registration,mfa,turnstile:passedTurnstile,allowedOrigin: origin,sessions,staffAccess: access,staffPolicyVersion: 2,staff});
     api.addHook('onSend',async (_request,_reply,payload)=>{responses.push(typeof payload==='string' ? payload : String(payload));return payload;});
@@ -203,10 +205,11 @@ async function possession(api:ReturnType<typeof buildApi>,a:Account,commandId:st
   const configuration=new RootStaffAlertConfiguration({path:configPath,files:syntheticAlertFiles(root),acknowledgements:new Map([['capture',{evidence:async()=>({configSha256:configHash,generation:config.generation,rehearsalId:randomUUID(),expiresAt:new Date(Date.now()+60000)}),acknowledge:async()=> 'ACK'}]])});
   const publication=await buildDevelopmentStaffV2DeploymentRegisterPublicationRows(await loadBootstrapRegister(),TEST_DEVELOPMENT_PROVIDER_PANEL);
   await createPostgresRegisterPublicationPort(database.pool).importHistorical({registerVersion:parseRegisterVersionText("2"),rows:publication});
-  const targetCapture=join(root,'target-capture'),operatorPath=join(root,'operator.mjs'),rehearsalId=randomUUID();
-  const operatorSource=`import {readFile,appendFile} from 'node:fs/promises';import {createHash} from 'node:crypto';export function createStaffAlertOperatorAdapters(){return {schema:'staff-alert-operator-v1',acknowledgements:new Map([['capture',{evidence:async config=>({configSha256:createHash('sha256').update(await readFile(${JSON.stringify(configPath)})).digest('hex'),generation:config.generation,rehearsalId:${JSON.stringify(rehearsalId)},expiresAt:new Date(Date.now()+60000)}),acknowledge:async()=> 'ACK'}]]),invitationDelivery:{send:async(mail,signal)=>{if(signal?.aborted)throw new Error('CLOSED');await appendFile(${JSON.stringify(targetCapture)},JSON.stringify(mail)+'\\n',{mode:0o600});return 'ACK';}},dispatch:{batchSize:100,intervalMs:100}};}`;
+  const operatorPath=join(root,'operator.mjs'),rehearsalId=randomUUID();
+  // The module still names an invitation delivery, as installed ones do. It is never called: this one would lose the invitation.
+  const operatorSource=`import {readFile} from 'node:fs/promises';import {createHash} from 'node:crypto';export function createStaffAlertOperatorAdapters(){return {schema:'staff-alert-operator-v1',acknowledgements:new Map([['capture',{evidence:async config=>({configSha256:createHash('sha256').update(await readFile(${JSON.stringify(configPath)})).digest('hex'),generation:config.generation,rehearsalId:${JSON.stringify(rehearsalId)},expiresAt:new Date(Date.now()+60000)}),acknowledge:async()=> 'ACK'}]]),invitationDelivery:{send:async()=>{throw new Error('INVITATION_DELIVERY_CALLED');}},dispatch:{batchSize:100,intervalMs:100}};}`;
   await writeFile(operatorPath,operatorSource,{mode:0o600});
-  const activation={environment:{policyVersion:2 as const,origin,rpId,independentAlertConfigPath:configPath,operatorModulePath:operatorPath,operatorModuleSha256:createHash('sha256').update(operatorSource).digest('hex')},registerVersion:2,publicAppUrl:origin,pool:staffPool,mappingPool:crossAccountPool(staffPool,'X14'),keys:users,operatorFiles:syntheticAlertFiles(root),configurationFiles:syntheticAlertFiles(root)};
+  const activation={environment:{policyVersion:2 as const,origin,rpId,independentAlertConfigPath:configPath,operatorModulePath:operatorPath,operatorModuleSha256:createHash('sha256').update(operatorSource).digest('hex')},registerVersion:2,publicAppUrl:origin,pool:staffPool,mappingPool:crossAccountPool(staffPool,'X14'),keys:users,invitationMail,operatorFiles:syntheticAlertFiles(root),configurationFiles:syntheticAlertFiles(root)};
   await expect(createStaffRuntime(activation)).rejects.toThrow('STAFF_ACTIVATION_UNAVAILABLE');
   const installed=await repository.install({generation:bundle.generation,verifier:material.verifier,operationId:randomUUID()});
   const projection=await new PostgresStaffRepository(runtime).readOwnerRecoveryInstallation();expect(projection).toEqual(installed);expect(Object.keys(projection!).sort()).toEqual(['operationId','outcome','recordedAt']);
@@ -225,7 +228,7 @@ async function possession(api:ReturnType<typeof buildApi>,a:Account,commandId:st
    const readiness=await api.inject({url:'/v1/admin/enrollment',headers:headers(owner)});expect(readiness.statusCode).toBe(200);
    expect(readiness.json().readiness).toMatchObject({verified_credential_count:1,owner_credential_requirement_met:true,delegated_credential_requirement_met:true});
   }
-  if(ownerKeyCount===2)ownerKeys.push(await registerKey(api,owner));owner.one=one;colleague.one=await registerKey(api,colleague);
+  if(ownerKeyCount===2)ownerKeys.push(await registerKey(api,owner));owner.one=one;
   expect((await api.inject({method:'POST',url:'/v1/admin/webauthn/elevation/options',headers:headers(owner),payload:{}})).statusCode).toBe(403);
   const privateInput:OwnerPrivateInput={repository,custody,lock,paths,proof:Buffer.from(bundle.proof,'base64url'),configuration,publisher,keys:users};
   const commandId=randomUUID(),operationId=randomUUID();await prepareOwnerCommand({purpose:'BOOTSTRAP',commandId,operationId,targetUserId:owner.userId,credentialIds:selectedSet(ownerKeys.map(selected=>selected.f.expected.credentialId))},privateInput);
@@ -242,9 +245,11 @@ async function possession(api:ReturnType<typeof buildApi>,a:Account,commandId:st
   await expect(prepareOwnerCommand({purpose:'BOOTSTRAP',commandId:randomUUID(),operationId:randomUUID(),targetUserId:other.userId,credentialIds:selectedSet(ownerKeys.map(selected=>selected.f.expected.credentialId))},{...privateInput,proof:Buffer.from(bundle.proof,'base64url')})).rejects.toThrow();
   const elevated=await elevation(api,owner),inviteId=randomUUID(),inviteIntent:contract.StaffActionIntent={action:'TEAM_INVITE',target_user_id:colleague.userId,capabilities:['TEAM_READ'],expected_revision:0,operation_id:inviteId,reason:{code:'TEAM_ONBOARDING'}},proof=await action(api,owner,elevated,inviteIntent);
   const issued=await api.inject({method:'POST',url:'/v1/admin/team/invitations',headers:headers(owner,elevated),payload:{target_user_id:colleague.userId,capabilities:['TEAM_READ'],expected_revision:0,operation_id:inviteId,reason:{code:'TEAM_ONBOARDING'},proof_handle:proof}});expect(issued.statusCode).toBe(200);
-  for(let i=0;i<100;i++){try{const lines=(await readFile(targetCapture,'utf8')).trim().split('\n');captured.push(...lines.map(line=>JSON.parse(line)));if(captured.some(mail=>mail.recipient===colleague.email))break;}catch{}await new Promise(resolve=>setTimeout(resolve,10));}
-  const invitation=captured.find(mail=>mail.recipient===colleague.email)!;expect(invitation).toBeDefined();const handle=new URL(invitation.invitationUrl).hash.slice(1);expect(issued.body).not.toContain(handle);
+  for(let i=0;i<100&&invitationMail.messages.length===0;i++)await new Promise(resolve=>setTimeout(resolve,10));
+  expect(invitationMail.messages.map(({mail})=>[mail.to,mail.templateId])).toEqual([[colleague.email,'TEAM_INVITATION']]);const handle=new URL(invitationMail.messages[0]!.mail.params.invitationUrl!).hash.slice(1);expect(issued.body).not.toContain(handle);
   expect((await api.inject({method:'POST',url:'/v1/admin/team/invitations/accept/options',headers:headers(other),payload:{invitation_handle:handle}})).statusCode).toBe(403);
+  // The email tells a person with no security key to add one and open the same link again.
+  colleague.one=await registerKey(api,colleague);
   const options=await api.inject({method:'POST',url:'/v1/admin/team/invitations/accept/options',headers:headers(colleague),payload:{invitation_handle:handle}});expect(options.statusCode).toBe(200);
   const verification=await api.inject({method:'POST',url:'/v1/admin/team/invitations/accept/verify',headers:headers(colleague),payload:{invitation_handle:handle,challenge_handle:options.json().challenge_handle,credential:assertion(colleague,options.json().options.challenge)}});expect(verification.statusCode).toBe(200);
   expect((await api.inject({method:'POST',url:'/v1/admin/team/invitations/accept',headers:headers(colleague),payload:{invitation_handle:handle,proof_handle:verification.json().proof_handle,expected_revision:options.json().invitation_revision,operation_id:randomUUID()}})).statusCode).toBe(200);

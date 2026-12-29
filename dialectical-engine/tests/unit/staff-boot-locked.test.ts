@@ -4,12 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApi } from "@debateai/api";
-import type { ReadableUserDekStore } from "@debateai/crypto";
+import { createEmailBlindIndex, encrypt, type ReadableUserDekStore } from "@debateai/crypto";
 import type { Pool } from "@debateai/db";
 import type { ActionBinding, StaffContext } from "@debateai/kernel";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, internalAllowancePolicyFromValue, STAFF_ACCESS_POLICY_REGISTER_ROW } from "@debateai/register";
+import { MemoryTemplatedMailSender, TemplatedMailSender, type TemplatedMailHandOff } from "../../apps/api/src/mail-channel.js";
+import { OutboundMailGate } from "../../apps/api/src/outbound-mail-gate.js";
 import { createStaffRuntime } from "../../apps/api/src/staff/runtime.js";
 import type { StaffHttpApplication } from "../../apps/api/src/staff/routes.js";
+import { MemoryOutboundMailStore } from "../support/outboundMailGate.js";
 import { syntheticAlertFiles } from "../support/ownerRecoveryCustody.js";
 import { staffHttpAskApplication } from "../support/staffHttpApplication.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
@@ -33,6 +36,8 @@ type DatabaseState = { installation: unknown; published: boolean; authorized: st
   outbox: Array<Record<string, unknown>>; keyUsers: Map<string, string>; claimCalls: number; attempts: number; receipts: Array<{ outcome: unknown; failure: unknown }>;
   /** Replaces the readiness read: a thrown database fault or an unexpected answer. */
   readinessFault?: () => unknown[];
+  /** The invited account's verified address, sealed with its key, as the claim-bound reader returns it. */
+  invitationAddress?: unknown;
   /** Side-by-side C17: the shared funding selection when another release moved it (undefined: follows `funded`). */
   selection?: unknown;
   /** Every funding policy read, in order: the pointer's or the one at a version, with its parameters. */
@@ -57,6 +62,7 @@ function database(state: DatabaseState): Pool {
       state.attempts++;
       return [{ value: [{ ...row, claimToken: randomUUID(), attempt: state.attempts }] }];
     }
+    if (sql.includes("staff.read_target_invitation_channel")) return [{ value: state.invitationAddress === undefined ? null : { channelId: keyRef, addressCiphertext: state.invitationAddress } }];
     if (sql.includes("staff.read_alert_key_mapping")) return [{ value: { state: "CURRENT", mapping: { userId: state.keyUsers.get(String(params[0])), keyRef } } }];
     if (sql.includes("staff.settle_alert_delivery")) { state.receipts.push({ outcome: params[2], failure: params[3] }); return [{ value: true }]; }
     if (sql.includes("staff.read_alert_delivery_status")) return [{ value: { pending: state.outbox.length, acked: 0, severed: 0, exhausted: 0 } }];
@@ -66,10 +72,10 @@ function database(state: DatabaseState): Pool {
   return { query, connect: async () => ({ query, release: () => undefined }) } as unknown as Pool;
 }
 /** Queue a sealed alert intent exactly as the outbox would hand it to the dispatcher. */
-function enqueue(state: DatabaseState, intent: { event: string; operationId: string; envelope: unknown }, keyUserId: string): void {
+function enqueue(state: DatabaseState, intent: { event: string; operationId: string; envelope: unknown }, keyUserId: string, purpose = "INDEPENDENT_METADATA_ALERT"): void {
   const outboxId = randomUUID();
   state.keyUsers.set(outboxId, keyUserId);
-  state.outbox.push({ outboxId, eventId: randomUUID(), operationId: intent.operationId, event: intent.event, purpose: "INDEPENDENT_METADATA_ALERT", keyRef, envelope: intent.envelope });
+  state.outbox.push({ outboxId, eventId: randomUUID(), operationId: intent.operationId, event: intent.event, purpose, keyRef, envelope: intent.envelope });
 }
 async function until(done: () => boolean, ms = 3000): Promise<void> {
   for (const deadline = Date.now() + ms; !done(); await new Promise(r => setTimeout(r, 20))) if (Date.now() > deadline) throw Error("TIMED_OUT");
@@ -103,11 +109,12 @@ async function fixture() {
   const keys = { load: async (userId: string) => { const key = deks.get(userId) ?? Buffer.alloc(32, 9); deks.set(userId, key); return Buffer.from(key); },
     store: async () => undefined, exists: async () => true, destroy: async () => "ALREADY_ABSENT" } as unknown as ReadableUserDekStore;
   const lines: string[] = [];
+  const invitationMail: TemplatedMailHandOff = new MemoryTemplatedMailSender();
   const activation = {
     environment: { policyVersion: 2 as const, origin, rpId: "admin.example.test", independentAlertConfigPath: configPath, operatorModulePath: operatorPath,
       operatorModuleSha256: createHash("sha256").update(operatorSource).digest("hex") },
     // The mapping pool is main.ts's X14 site, the system login; here the same fake answers both.
-    registerVersion: 2, publicAppUrl: origin, pool: database(state), mappingPool: database(state), keys,
+    registerVersion: 2, publicAppUrl: origin, pool: database(state), mappingPool: database(state), keys, invitationMail,
     operatorFiles: syntheticAlertFiles(root), configurationFiles: syntheticAlertFiles(root), logEvent: (line: string) => { lines.push(line); }
   };
   const unlock = async () => { await writeFile(ackState, "FRESH"); state.published = true; };
@@ -300,6 +307,28 @@ describe("staff runtime boot without fresh alert readiness", () => {
       expect(f.state.receipts).toEqual([{ outcome: "DELIVERED", failure: null }]);
       expect(f.state.attempts).toBe(1);
     } finally { await runtime.close(); }
+  });
+
+  it("sends an invitation through the site's own mail, and records one the mail gate dropped as failed", async () => {
+    const recipient = "invited@example.test", store = new MemoryOutboundMailStore(), blindIndexKey = Buffer.alloc(32, 0x61);
+    store.suppress(createEmailBlindIndex(blindIndexKey, recipient));
+    const sent = new MemoryTemplatedMailSender(), dropping = new TemplatedMailSender({ executable: "/definitely/not/a/sendmail-binary", from: "noreply@example.test", timeoutMs: 1000,
+      gate: new OutboundMailGate({ policy: { dailyLimit: 100, reservedForSecurityPct: 20, alertAtPct: 100 }, blindIndexKey, ledger: store, suppression: store, report: () => undefined }) });
+    for (const [invitationMail, receipt] of [[sent, { outcome: "DELIVERED", failure: null }], [dropping, { outcome: "FAILED", failure: "DESTINATION_REJECTED" }]] as const) {
+      const f = await fixture();
+      await f.unlock();
+      const runtime = await createStaffRuntime({ ...f.activation, invitationMail });
+      try {
+        f.state.invitationAddress = encrypt(await f.activation.keys.load(targetUser), Buffer.from(recipient), ["identity", "user.email_ciphertext", targetUser, "run:none", targetUser, `user-dek:${targetUser}`, "1"]);
+        const { deliveryIntent } = await runtime.intents.newInvitation({ operationId: randomUUID(), targetUserId: targetUser });
+        enqueue(f.state, { ...deliveryIntent, event: "INVITE" }, targetUser, "TARGET_INVITATION");
+        runtime.start();
+        await until(() => f.state.receipts.length > 0);
+        expect(f.state.receipts).toEqual([receipt]);
+      } finally { await runtime.close(); }
+    }
+    expect(sent.messages.map(({ mail }) => [mail.to, mail.templateId])).toEqual([[recipient, "TEAM_INVITATION"]]);
+    expect(sent.messages[0]!.mail.params.invitationUrl).toMatch(/^https:\/\/admin\.example\.test\/admin\/invitation#[A-Za-z0-9_-]{43}$/u);
   });
 });
 

@@ -26,13 +26,13 @@ The module exports exactly `createStaffAlertOperatorAdapters()`, with no argumen
 {
   schema: 'staff-alert-operator-v1',
   acknowledgements: Map<string, StaffAlertAcknowledgementAdapter>,
-  invitationDelivery: StaffInvitationChannelDelivery,
+  invitationDelivery?: accepted and never used,
   dispatch: { batchSize, intervalMs },
   close?: async function
 }
 ```
 
-The ACK map has 1–16 named adapters using the existing protected-config rehearsal evidence and message acknowledgment interfaces. Invitation delivery receives only an existing verified recipient, stable delivery ID, invitation URL and AbortSignal. It must honor cancellation and acknowledge actual delivery; successful submission alone is insufficient. Explicit `batchSize` is integer 1–100 and `intervalMs` integer 100–60,000. The optional close method releases resources within five seconds. This source/runbook chooses no production values, destination, credential or provider. No daemon is installed.
+The ACK map has 1–16 named adapters using the existing protected-config rehearsal evidence and message acknowledgment interfaces. The module delivers no invitation: the site's own mail sends a team invitation to the invited account's verified address, and the server's mail program taking the mail is what counts as sent. A mail that was not handed to that program counts as a failed try. A module that still returns `invitationDelivery` is accepted, and that field is never used. Explicit `batchSize` is integer 1–100 and `intervalMs` integer 100–60,000. The optional close method releases resources within five seconds. This source/runbook chooses no production values, destination, credential or provider. No daemon is installed.
 
 The factory receives no database pool, service/Root/JIT credential, recovery proof/verifier/material or user key. It is trusted code inside the API process, so the entry and transitive imports still need review; this is not a sandbox for arbitrary code.
 
@@ -40,7 +40,7 @@ The protected JSON retains the exact `staff-independent-alert-config-v1` fields:
 
 Create the offline recovery generation through existing Root-private custody/exclusive-lock/fsync procedures. Keep independent verifier custody and offline proof/copies separate from the browser account and its physical keys. Install through the existing five-minute JIT-only capability. Web startup sees only the stored completed installation receipt: operation ID, outcome and recorded time. It cannot read generation/verifier/material. Installation alone is not a designation.
 
-Initial v2 startup requires sealed staff policy, protected config/ACK evidence, matching fresh independent publication, acknowledged target adapter and installed receipt. Missing evidence refuses boot. No Owner designation is required: candidate key enrollment and command possession remain possible before bootstrap. After listen, Main owns single-flight finite outbox draining and stop/cleanup. It never borrows Root credentials or publishes readiness.
+Initial v2 startup requires sealed staff policy, protected config/ACK evidence, matching fresh independent publication and installed receipt. Missing evidence refuses boot. No Owner designation is required: candidate key enrollment and command possession remain possible before bootstrap. After listen, Main owns single-flight finite outbox draining and stop/cleanup. It never borrows Root credentials or publishes readiness.
 
 ## Separate rehearsal and first Owner
 

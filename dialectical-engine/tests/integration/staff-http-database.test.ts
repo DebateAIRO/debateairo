@@ -10,6 +10,9 @@ import { SessionService } from '../../apps/api/src/sessions.js';
 import { StaffAccessService } from '../../apps/api/src/staff/access.js';
 import { StaffWebAuthnService } from '../../apps/api/src/staff/webauthn.js';
 import { StaffAlertDispatcher, StaffAlertIntentProducer, VerifiedStaffTargetInvitationTransport } from '../../apps/api/src/staff/alerts.js';
+import { templatedInvitationDelivery } from '../../apps/api/src/staff/invitation-mail.js';
+import { MemoryTemplatedMailSender, TemplatedMailSender } from '../../apps/api/src/mail-channel.js';
+import { OutboundMailGate } from '../../apps/api/src/outbound-mail-gate.js';
 import type { StaffHttpApplication } from '../../apps/api/src/staff/routes.js';
 import { startTestDatabase, type TestDatabase } from '../support/testDatabase.js';
 import { runFixtureStepOutsideRequest } from '../support/master-key-guard.js';
@@ -18,6 +21,7 @@ import { staffHttpAskApplication } from '../support/staffHttpApplication.js';
 import { authorizeStaffAlertFixture } from '../support/staffAlertReadiness.js';
 import { initializeOwnerRecoveryFixture, prepareOwnerRecoveryFixture } from '../support/staffOwnerRecoveryFixture.js';
 import { b64, digest, fixture, key, origin, rpId } from '../support/staffWebAuthnFixtures.js';
+import { MemoryOutboundMailStore } from '../support/outboundMailGate.js';
 import { apiTestPools, provisionRlsLogins } from '../support/rls-logins.js';
 
 /**
@@ -81,14 +85,14 @@ function assertion(a: Account, challenge: string) {
 const responses: string[] = [];
 const applicationLogs: unknown[][] = [];
 let errorLog: ReturnType<typeof vi.spyOn>;
-const captured: {deliveryId: string;recipient: string;invitationUrl: string}[] = [];
+const invitationMail = new MemoryTemplatedMailSender();
 function composition() {
     // As apps/api/src/main.ts composes staff HTTP: the staff repository reads across accounts (X14), and since 0171 so do the
     // alert mappings, 0088's mapping now the cross-account marker's (createStaffRuntime's mappingPool).
     const repository = new PostgresStaffRepository(crossAccountPool(runtime,'X14')), alertRepository = new PostgresStaffAlertRepository(crossAccountPool(runtime,'X14')), access = new StaffAccessService(repository,sessions);
     const intents = new StaffAlertIntentProducer({keys: users,mappings: alertRepository,readiness: {require: operationId => runFixtureStepOutsideRequest(() => authorizeStaffAlertFixture(database.pool,operationId))}});
     const targetInvitationTransport = new VerifiedStaffTargetInvitationTransport({channels: repository,keys: users,publicAppUrl: origin,
-        delivery: {send: async mail => {captured.push(mail);return 'ACK';}}});
+        delivery: templatedInvitationDelivery(invitationMail)});
     const staff: StaffHttpApplication = {access,sessions,repository,intents,targetInvitationTransport,webauthn: new StaffWebAuthnService(repository,{publicAppUrl: origin})};
     const api=buildApi({application: staffHttpAskApplication(),allowedOrigin: origin,sessions,staffAccess: access,staffPolicyVersion: 2,staff});
     api.addHook('onSend',async (_request,_reply,payload)=>{responses.push(typeof payload==='string' ? payload : String(payload));return payload;});
@@ -202,7 +206,7 @@ describe('actual native signed staff HTTP', () => {
                 return f.staff.targetInvitationTransport!.send(deliveryId,message,signal,claim);
             }},readiness:async()=> 'READY'});
         await dispatcher.drain({limit:100});
-        const capturedMail=captured.find(mail=>mail.recipient===target.email)!;expect(capturedMail).toBeDefined();const handle=new URL(capturedMail.invitationUrl).hash.slice(1);
+        const invitation=invitationMail.messages.find(({mail})=>mail.to===target.email)!;expect(invitation?.mail.templateId).toBe('TEAM_INVITATION');const handle=new URL(invitation.mail.params.invitationUrl!).hash.slice(1);
         expect(issued.body).not.toContain(handle);expect(issued.body).not.toContain(target.email);
         expect((await f.api.inject({method:'POST',url:'/v1/admin/team/invitations/accept/options',headers:headers(other),payload:{invitation_handle:handle}})).statusCode).toBe(403);
         expect((await f.api.inject({method:'POST',url:'/v1/admin/team/invitations/accept/options?invitation_handle='+handle,headers:headers(target),payload:{invitation_handle:handle}})).statusCode).toBe(422);
@@ -219,6 +223,22 @@ describe('actual native signed staff HTTP', () => {
         expect((await database.pool.query('SELECT count(*)::int AS n FROM staff.privilege_session WHERE user_id=$1',[target.userId])).rows[0].n).toBe(0);
         expect((await f.api.inject({method:'POST',url:'/v1/admin/team/invitations/accept',headers:headers(target),payload:accept})).statusCode).toBe(403);
         expect((await repository.readEnrollment({userId:target.userId,ordinarySessionId:target.ordinarySessionId,ordinaryTokenHash:(await sessions.authenticate(target.sessionToken,source))!.tokenHash}))?.user_id).toBe(target.userId);
+        await f.api.close();
+    });
+
+    it('ends an invitation the mail gate dropped as FAILED after its three tries, never as delivered', async () => {
+        const owner=await staff(true),target=await account(),f=composition(),elevated=await elevation(f.api,owner),operationId=randomUUID(),store=new MemoryOutboundMailStore();
+        const body={target_user_id:target.userId,capabilities:['TEAM_READ'],expected_revision:0,operation_id:operationId,reason:{code:'TEAM_ONBOARDING'}} as const;
+        const proof=await action(f.api,owner,elevated,{action:'TEAM_INVITE',...body,capabilities:[...body.capabilities]});
+        expect((await f.api.inject({method:'POST',url:'/v1/admin/team/invitations',headers:headers(owner,elevated),payload:{...body,proof_handle:proof}})).statusCode).toBe(200);
+        store.suppress(createEmailBlindIndex(blindIndexKey,target.email));
+        const gate=new OutboundMailGate({policy:{dailyLimit:100,reservedForSecurityPct:20,alertAtPct:100},blindIndexKey,ledger:store,suppression:store,report:()=>undefined});
+        const targetInvitationTransport=new VerifiedStaffTargetInvitationTransport({channels:f.staff.repository as PostgresStaffRepository,keys:users,publicAppUrl:origin,
+            delivery:templatedInvitationDelivery(new TemplatedMailSender({executable:'/definitely/not/a/sendmail-binary',from:'noreply@example.test',timeoutMs:1000,gate}))});
+        const dispatcher=new StaffAlertDispatcher({repository:f.alertRepository,keys:users,independentTransport:{send:async()=> 'ACK'},targetInvitationTransport,readiness:async()=> 'READY'});
+        for(let attempt=0;attempt<4;attempt++){await dispatcher.drain({limit:100});await database.pool.query("UPDATE staff.alert_dispatch_state SET next_attempt_at=clock_timestamp()-interval '1 second' WHERE NOT terminal");}
+        const receipts=(await database.pool.query("SELECT r.outcome,r.failure_code,count(*)::int AS n FROM staff.alert_delivery_receipt r JOIN staff.alert_outbox o USING(outbox_id) JOIN staff.audit_event a USING(event_id) WHERE a.operation_id=$1 AND o.purpose='TARGET_INVITATION' GROUP BY 1,2 ORDER BY 2",[operationId])).rows;
+        expect(receipts).toEqual([{outcome:'FAILED',failure_code:'DESTINATION_REJECTED',n:3},{outcome:'FAILED',failure_code:'RETRY_EXHAUSTED',n:1}]);
         await f.api.close();
     });
 
