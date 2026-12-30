@@ -8090,6 +8090,29 @@ describe("two runner programs beside each other (the old release and the new one
     await settleAll(vendors());
   });
 
+  it("the claim breaks while the dig's check is asked, whose reply cannot be read: its repair is not asked", async () => {
+    let letGo!: () => void;
+    const answered = new Promise<void>((resolve) => { letGo = resolve; });
+    let asked!: () => void;
+    const inTheCall = new Promise<void>((resolve) => { asked = resolve; });
+    const old = vendors({ failCheck: true, answersAfter: (packet) => {
+      if (contractOf(packet) !== "public.dig-check.v1") return undefined;
+      asked();
+      return answered;
+    } });
+    const digger = await account();
+    const debate = await publishedDebate(await account());
+    const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
+    const working = dig(digger, debate, old, undefined, undefined, run);
+    await inTheCall;
+    expect(await breakTheClaim(run)).toBe(1);
+    const before = old.sent.map(contractOf);
+    letGo();
+    await working;
+    expect([old.sent.map(contractOf), await outcomeOf(run)]).toEqual([before, null]);
+    await settleAll(vendors());
+  });
+
   it("a report being written: the other program leaves it to the one at work on it; its writer is charged for its calls once, and the author for nothing", async () => {
     const pressed = async () => {
       const [ana, fay] = [await account(), await account()];

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createPool, type Pool } from "@debateai/db";
 import { onePassAtATime } from "../../packages/db/src/one-pass.js";
 import { programClaimOn } from "../../apps/runner/src/program-claim.js";
@@ -12,15 +12,29 @@ let database: TestDatabase;
 /** One program, and a second one beside it. */
 let one: Pool;
 let other: Pool;
+/** What the test opened and has at work; both are ended after it. */
+const pools: Pool[] = [];
+const atWork: Array<Readonly<{ end: () => void; had: Promise<unknown> }>> = [];
+function poolOf(max: number): Pool {
+  const pool = createPool(database.connectionString, { max });
+  pools.push(pool);
+  return pool;
+}
 
 beforeAll(async () => {
   database = await startTestDatabase();
 }, 300_000);
 afterAll(async () => { await database?.stop(); });
 beforeEach(() => {
-  one = createPool(database.connectionString, { max: 5 });
-  other = createPool(database.connectionString, { max: 5 });
-  return async () => { await Promise.all([one.end(), other.end()]); };
+  one = poolOf(5);
+  other = poolOf(5);
+});
+afterEach(async () => {
+  // Also after a test that failed in the middle: work still held would keep its pool from ending, and the file from saying what failed.
+  const works = atWork.splice(0);
+  for (const work of works) work.end();
+  await Promise.allSettled(works.map((work) => work.had));
+  await Promise.all(pools.splice(0).map((pool) => pool.end()));
 });
 
 const keyOf = (what: string): string => `debateai:swept-dig:v1:${what}`;
@@ -33,31 +47,43 @@ const until = async (told: () => boolean | Promise<boolean>): Promise<void> => {
   expect(await told()).toBe(true);
 };
 
-/** Work that holds its claim until it is told to end; `had`: what the claim gave it at the end. */
+/**
+ * Work that holds its claim until it is told to end; `had`: what the claim gave it at the end. `begun`: what became of its start, asked for by
+ * `allBegan`: a claim that is over, or does not answer, before the work began is said to be so, and no test waits for a start that never comes.
+ */
 function held(claim: ReturnType<typeof programClaimOn>, what: string) {
   let end!: () => void;
   const ends = new Promise<void>((resolve) => { end = resolve; });
-  let began!: () => void;
-  const begun = new Promise<void>((resolve) => { began = resolve; });
+  let told!: (start: string) => void;
+  const begun = new Promise<string>((resolve) => { told = resolve; });
   const state: { mine: () => boolean } = { mine: () => false };
   const had = claim(what, async (mine) => {
     state.mine = mine;
-    began();
+    told("began");
     await ends;
     return mine() ? "mine to the end" : "lost";
   });
-  return { begun, end, had, mine: () => state.mine() };
+  const noAnswer = setTimeout(() => { told("no answer within five seconds"); }, 5_000);
+  const over = (): void => { clearTimeout(noAnswer); told("over before its work began"); };
+  had.then(over, over);
+  const work = { what, begun, end, had, mine: () => state.mine() };
+  atWork.push(work);
+  return work;
 }
+/** Every one of `works` holds its claim and is at work. */
+const allBegan = async (...works: ReadonlyArray<ReturnType<typeof held>>): Promise<void> => {
+  expect(await Promise.all(works.map(async (work) => `${work.what}: ${await work.begun}`))).toEqual(works.map((work) => `${work.what}: began`));
+};
 
-describe("a runner program's claims on one connection", () => {
+describe("a runner program's claims on one connection", { timeout: 30_000 }, () => {
   it("inside one program the sweep and a dig's own copy never both get the same dig, and each claim is given back once", async () => {
     const [sweep, ownCopy] = [programClaimOn(one), programClaimOn(one, undefined, "GO_ON")];
     // Another dig's claim keeps the connection open from the first round to the last.
     const beside = held(sweep, "another dig");
-    await beside.begun;
+    await allBegan(beside);
     for (const [first, second] of [[sweep, ownCopy], [ownCopy, sweep], [ownCopy, ownCopy]] as const) {
       const at = held(first, "a dig");
-      await at.begun;
+      await allBegan(at);
       expect(await second("A DIG", async () => "both")).toBeNull();
       expect(await holders("a dig")).toHaveLength(1);
       at.end();
@@ -78,7 +104,7 @@ describe("a runner program's claims on one connection", () => {
   it("twenty claims at once cost one connection, none is held between claims, and none waits behind another's work", async () => {
     const claim = programClaimOn(one);
     const works = Array.from({ length: 20 }, (_, at) => held(claim, `dig ${String(at)}`));
-    await Promise.all(works.map((work) => work.begun));
+    await allBegan(...works);
     expect([one.totalCount, inUse(one)]).toEqual([1, 1]);
     // While the twenty work: a claim, its work and its end take no longer than their own two statements.
     expect(await claim("a short one", async () => "worked")).toBe("worked");
@@ -94,7 +120,7 @@ describe("a runner program's claims on one connection", () => {
   it("the connection breaks under three claims: each holder knows it, the other program takes all three, and later claims stand on a new one", async () => {
     const claim = programClaimOn(one, undefined, "GO_ON");
     const works = ["dig a", "dig b", "dig c"].map((what) => held(claim, what));
-    await Promise.all(works.map((work) => work.begun));
+    await allBegan(...works);
     const pids = [...new Set((await Promise.all(["dig a", "dig b", "dig c"].map(holders))).flat())];
     expect(pids).toHaveLength(1);
     await database.pool.query("SELECT pg_terminate_backend($1)", [pids[0]]);
@@ -105,10 +131,10 @@ describe("a runner program's claims on one connection", () => {
     // Inside the program the three are still at work, so none of its own gets them; the other program does.
     expect(await claim("dig a", async () => "both")).toBeNull();
     const taken = ["dig a", "dig b", "dig c"].map((what) => held(programClaimOn(other), what));
-    await Promise.all(taken.map((work) => work.begun));
+    await allBegan(...taken);
     // A later claim stands, and those of before stay lost though the program has a connection again.
     const later = held(claim, "dig d");
-    await later.begun;
+    await allBegan(later);
     expect([later.mine(), ...works.map((work) => work.mine())]).toEqual([true, false, false, false]);
     for (const work of works) work.end();
     expect(await Promise.all(works.map((work) => work.had))).toEqual(["lost", "lost", "lost"]);
@@ -131,38 +157,33 @@ describe("a runner program's claims on one connection", () => {
   });
 
   it("no connection is free to open one: a sweep leaves the dig, its own copy goes on; once one is open, a full pool keeps no claim from it", async () => {
-    const small = createPool(database.connectionString, { max: 2 });
+    const small = poolOf(2);
+    const busy = await Promise.all([small.connect(), small.connect()]);
     try {
       const [sweep, ownCopy] = [programClaimOn(small), programClaimOn(small, undefined, "GO_ON")];
-      const busy = await Promise.all([small.connect(), small.connect()]);
       expect(await sweep("a dig", async () => "worked")).toBeNull();
       // Without a claim it is still kept from the program's own sweep.
       expect(await ownCopy("a dig", async () => await sweep("a dig", async () => "both") ?? "alone")).toBe("alone");
       expect(small.waitingCount).toBe(0);
-      busy[0]!.release();
+      busy.pop()!.release();
       const open = held(sweep, "a dig");
-      await open.begun;
+      await allBegan(open);
       expect([small.idleCount, small.totalCount]).toEqual([0, 2]);
       expect(await sweep("another dig", async () => await programClaimOn(other)("another dig", async () => "both") ?? "claimed")).toBe("claimed");
       open.end();
       await open.had;
-      busy[1]!.release();
     } finally {
-      await small.end();
+      for (const client of busy) client.release();
     }
   });
 
   it("a connection is free, though another caller takes one at the same moment: the claim is asked for", async () => {
-    const small = createPool(database.connectionString, { max: 2 });
-    try {
-      await small.query("SELECT 1");
-      expect([small.idleCount, small.totalCount]).toEqual([1, 1]);
-      const [, had] = await Promise.all([small.query("SELECT 1"),
-        programClaimOn(small, undefined, "GO_ON")("a dig", async () => await programClaimOn(other)("a dig", async () => "both") ?? "claimed")]);
-      expect(had).toBe("claimed");
-    } finally {
-      await small.end();
-    }
+    const small = poolOf(2);
+    await small.query("SELECT 1");
+    expect([small.idleCount, small.totalCount]).toEqual([1, 1]);
+    const [, had] = await Promise.all([small.query("SELECT 1"),
+      programClaimOn(small, undefined, "GO_ON")("a dig", async () => await programClaimOn(other)("a dig", async () => "both") ?? "claimed")]);
+    expect(had).toBe("claimed");
   });
 
   it("a connection that does not answer counts as broken: a dig's own copy goes on without a claim after ten seconds at most", async () => {
@@ -171,7 +192,7 @@ describe("a runner program's claims on one connection", () => {
     Object.defineProperty(one, "connect", { configurable: true, value: async () => {
       const client = await connect();
       const query = client.query.bind(client);
-      client.query = (config) => query({ ...config, text: "SELECT pg_sleep(60) IS NULL OR $1::text IS NULL AS yes" });
+      client.query = (config) => query({ ...config, text: "SELECT pg_sleep(20) IS NULL OR $1::text IS NULL AS yes" });
       return client;
     } });
     const started = Date.now();
@@ -181,5 +202,5 @@ describe("a runner program's claims on one connection", () => {
     Reflect.deleteProperty(one, "connect");
     Object.defineProperty(one, "connect", { configurable: true, value: connect });
     expect([inUse(one), await programClaimOn(one)("a dig", async (mine) => mine())]).toEqual([0, true]);
-  }, 30_000);
+  });
 });

@@ -1171,6 +1171,71 @@ describe("two runner programs beside each other (the old release and the new one
     expect([...besideTeam.sent.haiku, ...besideTeam.sent.glm].map(contractOf).filter((contract) => contract.startsWith("path-rewrite."))).toEqual([]);
   }, 60_000);
 
+  /** A dig of a dig whose own copy loses its claim while the call named by `heldAt` is out; what it sent up to then and in all (but suggestions). */
+  async function lostAt(heldAt: (packet: PromptPacket) => boolean, more: Behaviour = {}) {
+    const { root, position } = await firstDebate();
+    const { digs: [parent] } = await chain(root, position, 1);
+    const live = await settledDig(parent!, nodesOf(parent!).no, 2);
+    const { beside, team, besideTeam, inTheCall, letGo } = twoPrograms(heldAt, more);
+    const asked = (by: ReturnType<typeof vendors>) => [...by.sent.haiku, ...by.sent.glm].map(contractOf).filter((contract) => !contract.startsWith("web.suggest"));
+    const working = runDigPathRewrite(composed(team.members).settings, snapshotOf(live.dig, live.workItemId, team.members));
+    await inTheCall;
+    expect(await breakTheClaim(live.dig)).toBe(1);
+    // The program hears of it before its call is answered.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const before = asked(team);
+    letGo();
+    await working;
+    return { root, dig: live.dig, before, after: asked(team), beside, askedBeside: () => asked(besideTeam) };
+  }
+
+  it.each([
+    ["climb's writer", (packet: PromptPacket) => contractOf(packet).startsWith("path-rewrite.climb-writer.")],
+    ["main answer's writer", isAnswerWriter]
+  ] as const)("the claim breaks while the %s is asked, whose reply cannot be read: its repair is not asked", async (_who, heldAt) => {
+    const { before, after } = await lostAt(heldAt, { unreadableWhen: heldAt });
+    expect(before.length).toBeGreaterThan(2);
+    expect(after).toEqual(before);
+  }, 60_000);
+
+  it("the claim breaks while the main answer's checker is asked: the answer is not stored by the program that lost the dig, and the other one stores it from the record", async () => {
+    const { root, dig, before, after, beside, askedBeside } = await lostAt((packet) => contractOf(packet).startsWith("answer-update-check."));
+    expect(after).toEqual(before);
+    expect((await versionsOf(root)).map((row) => row.trigger_kind)).toEqual(["PATH_REWRITE"]);
+    await sweepTreeUpdates({ ...beside.treeSweep, ...ofToday, list: async () => [dig] });
+    expect((await versionsOf(root)).map((row) => row.trigger_kind)).toEqual(["PATH_REWRITE", "PATH_UPDATE"]);
+    expect(askedBeside()).toEqual([]);
+  }, 60_000);
+
+  it("the claim breaks while the checker of the dig's own rewrite is asked: the rewrite is not stored by the program that lost the dig, and the other one stores it from the record", async () => {
+    const { dig, before, after, beside, askedBeside } = await lostAt((packet) => contractOf(packet) === "path-rewrite.checker.v4");
+    expect([after, await rowOf(dig)]).toEqual([before, []]);
+    await sweepPathRewrites({ ...beside.sweep, now: later, list: async (at, limit) => (await beside.sweep.list(at, limit)).filter((open) => open.runId === dig) });
+    expect(await rowOf(dig)).toMatchObject([{ outcome: "READY" }]);
+    // The climb after it is the other program's own.
+    expect(askedBeside().filter((contract) => /^path-rewrite\.(?:writer|checker\.v4)/u.test(contract))).toEqual([]);
+  }, 60_000);
+
+  it("no connection is free for the claim: a private dig's own copy goes on without one", async () => {
+    const busy = createPool(logins!.url("RUNNER_DATABASE_URL"));
+    configureContentEncryption(busy, contentCipherFor(database.pool)!);
+    // More callers waiting than the pool has connections.
+    Object.defineProperty(busy, "waitingCount", { get: () => 1_000 });
+    try {
+      const { root, position } = await firstDebate();
+      const live = await settledDig(root, position, 1);
+      expect(await programClaimOn(busy)(live.dig, async () => "worked")).toBeNull();
+      const claimed: number[] = [];
+      const team = vendors({ metered: true, answersAfter: async () => { claimed.push(...await claimsOn(live.dig)); } }, busy);
+      expect(await runDigPathRewrite(composed(team.members, [], busy).settings, snapshotOf(live.dig, live.workItemId, team.members))).toBe(true);
+      expect(claimed).toEqual([]);
+      expect(await rowOf(live.dig)).toMatchObject([{ outcome: "READY" }]);
+      expect((await versionsOf(root)).map((row) => row.trigger_kind)).toEqual(["PATH_REWRITE"]);
+    } finally {
+      await busy.end();
+    }
+  }, 60_000);
+
   it("a dig under the main question, its story written: its own copy leaves the main answer to the program that holds the dig", async () => {
     const { root } = await firstDebate();
     const { settings } = composed(vendors().members);
