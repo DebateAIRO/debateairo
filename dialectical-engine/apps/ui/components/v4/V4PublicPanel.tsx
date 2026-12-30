@@ -442,7 +442,7 @@ function PathBody(props: PublicPanelProps & Readonly<{ path: V4Path; label: stri
       ) : null}
       {/* Each path's AI calls, counted when the debate was published; a path a dig added has none of its own (its note shows the dig's). */}
       {added ? null : <V4CallsFold counts={pathCallCounts(debate.calls, path.positionRef ?? path.id)} scope="path" catalog={catalog} look="public" />}
-      {props.actions ? <V4PublicFlag publicRef={debate.public_ref} catalog={catalog} where={props.label} placement="foot" /> : null}
+      {props.actions ? <V4PublicFlag publicRef={debate.public_ref} catalog={catalog} locale={props.locale} where={props.label} placement="foot" /> : null}
     </>
   );
 }
@@ -498,7 +498,7 @@ function StillOpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQues
           <V4PublicDigBox path={view} catalog={catalog} locale={locale} />
         </section>
       )}
-      {props.actions ? <V4PublicFlag publicRef={debate.public_ref} catalog={catalog} where={shortText(question.text, 120)} placement="foot" /> : null}
+      {props.actions ? <V4PublicFlag publicRef={debate.public_ref} catalog={catalog} locale={props.locale} where={shortText(question.text, 120)} placement="foot" /> : null}
     </>
   );
 }
@@ -544,7 +544,7 @@ function OpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQuestion;
         // A still-argued point no path cites hangs under the question itself: a dig on a public page needs a path, so it says so here.
         <p className="sm t2 m4PanelText" data-public-point-no-dig>{t(catalog, "v4.public.panel.pointNeedsPath")}</p>
       ) : null}
-      {props.actions ? <V4PublicFlag publicRef={debate.public_ref} catalog={catalog} where={shortText(question.text, 120)} placement="foot" /> : null}
+      {props.actions ? <V4PublicFlag publicRef={debate.public_ref} catalog={catalog} locale={props.locale} where={shortText(question.text, 120)} placement="foot" /> : null}
     </>
   );
 }
@@ -563,7 +563,7 @@ function SubBody(props: PublicPanelProps & Readonly<{ sub: PublicSub; path: V4Pa
         <V4PublicPathNote path={sub.view} catalog={catalog} locale={locale} actions={props.actions} depth={1} level={publicDebateLevel(debate)} />
       </section>
       {dig === undefined ? null : <V4PublicDigCalls calls={dig.calls} catalog={catalog} />}
-      {props.actions ? <V4PublicFlag publicRef={debate.public_ref} catalog={catalog} where={shortText(cardLabel(sub.view.line), 120)} placement="foot" /> : null}
+      {props.actions ? <V4PublicFlag publicRef={debate.public_ref} catalog={catalog} locale={props.locale} where={shortText(cardLabel(sub.view.line), 120)} placement="foot" /> : null}
     </>
   );
 }

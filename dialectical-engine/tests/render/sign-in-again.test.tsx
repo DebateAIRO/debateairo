@@ -749,7 +749,7 @@ describe("a report about a public debate", () => {
   const CLAIM = "The main answer names a person who asked not to be named.";
   const showForm = async () => {
     const send = signedInOnly(() => ({ state: "WITH_A_PERSON" }));
-    const host = await show(<V4PublicFlag publicRef={PAGE} catalog={C} where="The main answer" send={send as never} readSession={async () => ({})} />);
+    const host = await show(<V4PublicFlag publicRef={PAGE} catalog={C} locale="en" where="The main answer" send={send as never} readSession={async () => ({})} />);
     await act(async () => { host.querySelector<HTMLButtonElement>("button")!.click(); });
     await settle();
     const claim = document.querySelector<HTMLTextAreaElement>("[data-public-flag-scrim] textarea")!;

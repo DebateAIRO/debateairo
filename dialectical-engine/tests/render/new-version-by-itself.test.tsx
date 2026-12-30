@@ -594,7 +594,7 @@ describe("what the site's own parts hold", () => {
     root = createRoot(host);
     const { NewVersionNote } = await import("../../apps/ui/components/NewVersionNote.js") as Note;
     const readSession = async (): Promise<unknown> => ({});
-    const page = (watched: boolean): ReactNode => <>{watched ? <NewVersionNote /> : null}<V4PublicFlag key="flag" publicRef="one" catalog={{}} readSession={readSession} /></>;
+    const page = (watched: boolean): ReactNode => <>{watched ? <NewVersionNote /> : null}<V4PublicFlag key="flag" publicRef="one" catalog={{}} locale="en" readSession={readSession} /></>;
     await act(async () => { root!.render(page(false)); });
     const toggle = host.querySelector<HTMLButtonElement>("[data-public-report]")!;
     await act(async () => { toggle.click(); });

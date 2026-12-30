@@ -5975,7 +5975,10 @@ quiet minutes.
      no `UNAVAILABLE` lines, the end-of-debate check may have flagged it: that account sees the flag only on
      `/debate/<id>` (5.1b). Ask. Then, on a test public debate, press the Report button with a claim that is
      plainly not on its page (for example that it names someone's home address): the answer comes back within about
-     20 seconds, usually that the report was stopped automatically ("Nu am dat curs acestei raportări", in English "We
+     20 seconds, usually that the check stopped the report: "Încă nu v-a citit nimeni raportarea" (in English "Nobody
+     has read your report yet"), with the button "Trimiteți-o echipei noastre" ("Send it to our team"), which puts the
+     report straight in the team's queue, three a day for each person. When the website cannot read how many are left it
+     says only that the report was stopped automatically ("Nu am dat curs acestei raportări", in English "We
      have not acted on this report"). "O persoană o va citi" ("A person will read this") means the check did not answer
      or was unsure. Run AICHECK again: `calls_today` has gone up, the publication checks show an `ALLOW -` line, and the
      Report button checks show your report's verdict (`UNAVAILABLE` there means the check did not answer: ask). The

@@ -34,6 +34,9 @@ export type PublicFlagPorts = Readonly<{
   readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>;
   limits: PublicFlagLimits;
   log?: (event: string, detail: Record<string, unknown>) => void;
+}> & Readonly<{
+  /** 0304: a stopped report, straight to the team. */
+  repository: Partial<Pick<PostgresPublicFlagRepository, "readToTeam" | "sendToTeam">>;
 }>;
 const squeezed = (text: string): string => text.replace(/\s+/gu, " ").trim().toLowerCase();
 
@@ -81,6 +84,20 @@ export async function pressPublicFlag(input: Readonly<{ ownerRef: string; public
   }
   try { ports.log?.("PUBLIC_FLAG_CHECKED", { flagId: input.flagId, verdict: result.verdict, settled }); } catch { /* A failing log sink costs nothing. */ }
   return settled === "HIDDEN" ? "HIDDEN" : settled === "NOT_FOUND" ? "NOT_FOUND" : "WITH_A_PERSON";
+}
+
+/**
+ * A STOPPED REPORT, STRAIGHT TO THE TEAM (owner, 29 Dec 2026; migration 0304): the person presses once more and a person reads it, three times a day.
+ * No AI is asked. The day's three are counted by the database under the person's own lock, so two presses at once cannot take a fourth.
+ * `readReport`: the report the automatic check read just before, so the emails and the author's statement say so. Null: the debate is not public now, or
+ * never was; a press the database took before the debate went still answers that it was sent.
+ */
+export async function sendPublicFlagToTeam(input: Readonly<{ ownerRef: string; publicationRef: string; flagId: string; requestId: string; readReport: string | null; where: string; claim: string }>,
+  ports: Readonly<{ repository: Pick<PostgresPublicFlagRepository, "readTarget" | "sendToTeam">; seal: PublicFlagPorts["seal"] }>): Promise<contract.PublicFlagToTeamAnswer | null> {
+  const runId = await ports.repository.readTarget(input.publicationRef);
+  const content = runId === null ? null : await ports.seal(input.publicationRef, runId, { where: input.where, claim: input.claim });
+  const { state, left } = await ports.repository.sendToTeam({ ownerRef: input.ownerRef, publicationRef: input.publicationRef, flagId: input.flagId, requestId: input.requestId, content, readReport: input.readReport });
+  return state === "NOT_PUBLIC" ? null : { state, left };
 }
 
 /* ----------------------------------------------------------------- the queue, for the two accounts */

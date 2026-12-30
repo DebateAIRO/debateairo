@@ -328,6 +328,95 @@
 .cards.pd-srcs{grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))}
 /* on a phone the card's arrow says it opens elsewhere; the words stay in the link's name for screen readers */
 @media (max-width:759px){.pd-srcTop .cardMore{display:none}}
+/* ---- a report the automatic check stopped (V4ReportToTeam; the owner's pick of 30 Dec 2026, design C "Three stamps") ----
+   The day's three stamps lie in their places, a person on each, the middle one in the site's blue. The Key puts the last of the row on the
+   report: it crosses the dialog, lands with a bounce, and is postmarked once the report is with the team. The view is its own query
+   container, and the flight is worked out from the same sizes the letter and the row are laid out with. */
+.pdT{--pdT-ground:var(--cta);--pdT-face:var(--shine);--pdT-blue:var(--pro);--pdT-blueFace:color-mix(in srgb,var(--pro-bg) 30%,white);--pdT-well:var(--well);--pdT-edge:color-mix(in srgb,var(--cta) 70%,var(--on-cta));--pdT-way:1;container:pdT / inline-size}
+[dir="rtl"] .pdT{--pdT-way:-1}
+:root[data-mode="chamber"] .pdT{--pdT-ground:#C2712F;--pdT-blue:#6480D0;--pdT-blueFace:#E7EDFF;--pdT-well:color-mix(in srgb,var(--well) 62%,var(--surface))}
+@media (prefers-color-scheme:dark){:root:not([data-mode="terracotta"]) .pdT{--pdT-ground:#C2712F;--pdT-blue:#6480D0;--pdT-blueFace:#E7EDFF;--pdT-well:color-mix(in srgb,var(--well) 62%,var(--surface))}}
+.pdT-see{margin:0;padding:12px 0;border:0;background:none;font:inherit;font-weight:600;text-align:start;cursor:pointer}
+.pdT-words:focus{outline:none}
+.pdT-whole{white-space:nowrap}
+.pdT-held{display:grid}
+.pdT-held > div{grid-area:1/1;min-width:0}
+.pdT-ghost{visibility:hidden}
+.pdT-h{margin:0 0 8px;font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:1.75rem;line-height:1.12;letter-spacing:-.01em;text-wrap:balance;overflow-wrap:break-word}
+.pdT-scene{--pdT-w:64px;--pdT-tall:80px;--pdT-gap:10px;--pdT-pad:14px;--pdT-letter:120px;--pdT-under:14px;margin-top:20px}
+.pdT-letter{position:relative;display:flex;flex-direction:column;justify-content:center;height:var(--pdT-letter);padding:var(--pdT-pad);padding-inline-end:calc(var(--pdT-pad) + var(--pdT-w) + 26px);border-radius:12px;background:var(--map-card);box-shadow:inset 0 0 0 1px var(--line-strong),var(--depth)}
+.pdT-where{display:flex;align-items:center;gap:6px;margin:0;color:var(--muted)}
+.pdT-where svg{flex:none;width:14px;height:14px;color:var(--report)}
+[dir="rtl"] .pdT-where svg,[dir="rtl"] .pdT-key:not([aria-disabled]) svg{transform:scaleX(-1)}
+.pdT-where span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pdT-claim{display:-webkit-box;overflow:hidden;margin:4px 0 0;-webkit-box-orient:vertical;-webkit-line-clamp:3;font-family:var(--f-head);font-weight:500;font-size:1rem;line-height:1.35;overflow-wrap:anywhere}
+.pdT-place{position:absolute;inset-block-start:var(--pdT-pad);inset-inline-end:var(--pdT-pad);width:var(--pdT-w);height:var(--pdT-tall);border-radius:3px;outline:1.5px dashed color-mix(in srgb,var(--muted) 70%,transparent);outline-offset:-2px;rotate:2deg}
+.pdT-hold{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-top:var(--pdT-under)}
+.pdT-mounts{display:flex;gap:var(--pdT-gap)}
+.pdT-mount{position:relative;width:var(--pdT-w);height:var(--pdT-tall);border-radius:4px;background:var(--pdT-well);box-shadow:inset 0 2px 5px color-mix(in srgb,var(--ink) 14%,transparent),inset 0 0 0 1px var(--line-strong)}
+.pdT-count{flex:1 1 150px}
+.pdT-count p{margin:0}
+.pdT-count b{display:block;font-size:1rem;font-weight:600;color:var(--ink)}
+.pdT-count p > span{color:var(--text-2)}
+.pdT-stamp,.pdT-rise,.pdT-turn{position:absolute;inset:0;display:block}
+.pdT-go{z-index:2;--pdT-dx:calc(var(--pdT-way) * (100cqw - var(--pdT-pad) - var(--pdT-w) - var(--pdT-at) * (var(--pdT-w) + var(--pdT-gap))));--pdT-dy:calc(var(--pdT-pad) - var(--pdT-letter) - var(--pdT-under))}
+.pdT-turn{filter:drop-shadow(0 1px 1px color-mix(in srgb,var(--on-cta) 30%,transparent)) drop-shadow(0 4px 5px color-mix(in srgb,var(--on-cta) 20%,transparent))}
+.pdT-art,.pdT-mark{position:absolute;inset:0;display:block;width:100%;height:100%}
+.pdT-mount:nth-child(3n + 2){--pdT-ground:var(--pdT-blue);--pdT-face:var(--pdT-blueFace)}
+.pdT-paper,.pdT-head{fill:var(--pdT-face)}
+.pdT-field{fill:var(--pdT-ground)}
+/* The hair's tint is an opacity, never a color-mix() of a variable that is one itself: Safari's engine stopped on that. */
+.pdT-hair{fill:var(--pdT-ground);fill-opacity:.42;stroke:var(--pdT-ground);stroke-width:1.2;stroke-linejoin:round}
+.pdT-lines{fill:none;stroke:var(--pdT-ground);stroke-width:1.5;stroke-linecap:round}
+.pdT-mark{opacity:0;transform-origin:6% 72%}
+.pdT-mark.letter{overflow:visible;stroke:var(--ink)}
+.pdT-mark.stamp{overflow:hidden;stroke:var(--on-cta)}
+/* The Key: it stands on its darker edge, goes down when pressed, and stays down while the report is away and once it is sent. */
+.pdT-key{position:relative;display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:52px;margin:22px 0 5px;padding:10px 20px;overflow:hidden;border:0;border-radius:18px;background:var(--cta);color:var(--on-cta);box-shadow:0 5px 0 var(--pdT-edge);font:inherit;font-weight:600;font-size:1rem;line-height:1.3;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent;transition:transform .45s var(--spring),box-shadow .45s var(--spring),opacity .2s var(--ease),background-color .3s var(--ease)}
+.pdT-key svg{flex:none;width:18px;height:18px}
+.pdT-key::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 42%,color-mix(in srgb,var(--shine) 55%,transparent) 50%,transparent 58%) 130% 0/250% 100% no-repeat}
+.pdT-key:focus-visible{outline:2px solid var(--pro);outline-offset:4px;border-radius:18px}
+@media (hover:hover){
+  .pdT-key:not([aria-disabled]):hover{transform:translateY(-2px);box-shadow:0 7px 0 var(--pdT-edge),0 18px 28px -12px color-mix(in srgb,var(--cta) 70%,transparent)}
+  .pdT-key:not([aria-disabled]):hover::before{background-position:-30% 0;transition:background-position .7s var(--ease)}
+}
+.pdT-key:not([aria-disabled]):active{transform:translateY(4px);box-shadow:0 1px 0 var(--pdT-edge);transition-duration:.08s}
+.pdT-key[aria-disabled]{transform:translateY(4px);box-shadow:0 1px 0 var(--pdT-edge);cursor:default}
+.pdT-key[aria-busy]{opacity:.55}
+.pdT.is-sent .pdT-key{background:var(--raised);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line-strong)}
+.pdT .note{margin-top:18px}
+.pdT-none{display:flex;align-items:center;gap:14px;margin-top:22px}
+.pdT-none p{min-width:0;margin:0;overflow-wrap:break-word}
+.pdT-law{margin-top:8px;color:var(--text-2)}
+.pdT-law summary{display:flex;align-items:center;gap:6px;min-height:44px;color:var(--muted);cursor:pointer;list-style:none}
+.pdT-law summary::-webkit-details-marker{display:none}
+.pdT-law summary:hover{color:var(--ink)}
+.pdT-law summary svg{flex:none;width:14px;height:14px;transition:transform .3s var(--ease)}
+.pdT-law[open] summary svg{transform:rotate(180deg)}
+.pdT-law p{margin:0;padding-bottom:12px;overflow-wrap:break-word}
+@container pdT (min-width:400px){
+  .pdT-scene{--pdT-w:76px;--pdT-tall:95px;--pdT-gap:12px;--pdT-pad:16px;--pdT-letter:127px;--pdT-under:16px}
+  .pdT-h{font-size:2.25rem}
+  .pdT-claim{font-size:1.125rem}
+}
+/* where the stamp is once it went, and how it goes */
+.pdT-go{translate:var(--pdT-dx) 0;animation:pdT-across .5s .08s cubic-bezier(.5,.05,.3,1) backwards}
+.pdT-go .pdT-rise{translate:0 var(--pdT-dy);animation:pdT-up .5s .08s cubic-bezier(.3,.7,.4,1) backwards}
+.pdT-go .pdT-turn{rotate:2deg;animation:pdT-land .6s .04s linear backwards}
+.pdT.is-sending .pdT-letter{animation:pdT-give .34s .5s var(--ease)}
+.pdT.is-sent .pdT-mark{opacity:1;animation:pdT-press .3s cubic-bezier(.2,.9,.3,1)}
+.pdT.is-sent .pdT-now{animation:pdT-in .35s var(--ease)}
+@keyframes pdT-across{from{translate:0 0}}
+@keyframes pdT-up{from{translate:0 0}}
+@keyframes pdT-land{0%{scale:1;rotate:0deg}38%{scale:1.2;rotate:-7deg}74%{scale:1.16;rotate:-2deg}86%{scale:.95;rotate:2deg}100%{scale:1;rotate:2deg}}
+@keyframes pdT-give{35%{transform:translateY(3px)}}
+@keyframes pdT-press{from{opacity:0;scale:1.5}55%{opacity:1;scale:.96}}
+@keyframes pdT-in{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){
+  .pdT-go,.pdT-go .pdT-rise,.pdT-go .pdT-turn,.pdT.is-sending .pdT-letter,.pdT.is-sent .pdT-mark,.pdT.is-sent .pdT-now{animation:none}
+  .pdT-key,.pdT-key::before,.pdT-law summary svg{transition:none}
+  .pdT-key:not([aria-disabled]):hover,.pdT-key:not([aria-disabled]):active,.pdT-key[aria-disabled]{transform:none}
+}
 /* "Report a problem" is the rose Key button with a flag (the owner's pick of 29 Dec 2026, design D), the same under a debate's answer and at
    the foot of each question: 44px high, 14px corners, rose words on a light rose face. It stands on a darker rose edge, travels down onto
    it when pressed, comes back on the kit's spring, and stays down while its form is open. Long words wrap inside it. "Copy link" beside
