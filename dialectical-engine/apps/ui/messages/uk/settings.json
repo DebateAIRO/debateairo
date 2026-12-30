@@ -209,6 +209,7 @@
   "settings.security.pendingRecovery.failed": "Не вдалося її скасувати. Оновіть сторінку і спробуйте ще раз.",
   "settings.nav.usage": "Використання",
   "settings.nav.card": "Оновіть картку",
+  "settings.nav.noticesLine": "Якщо ми видалимо або виправимо ваш текст",
   "settings.sessions.hintLogIn": "Переглядайте пристрої, відкликайте окремий сеанс або виходьте всюди.",
   "settings.sessions.loggedIn": "Вхід виконано {date}",
   "settings.sessions.loginCode": "Код входу: {code}. Він відрізняє цей вхід від інших ваших входів; це не пароль.",

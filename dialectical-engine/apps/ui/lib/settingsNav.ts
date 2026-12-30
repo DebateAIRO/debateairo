@@ -6,19 +6,47 @@ import { billingState } from "@/lib/billing/serverBilling";
 import { createServerContractClient, readSessionCookie, readTrustedClientIp } from "@/lib/serverApi";
 import type { SettingsNavLabels } from "@/components/settings/SettingsFrame";
 
+/** What stands between the parts of a short list of names: a comma, written as the language writes it. */
+const LIST_COMMA: Readonly<Partial<Record<LocaleCode, string>>> = { ar: "، ", ja: "、", zh: "、" };
+
+/**
+ * The one line under each account page's name, which says what is on that page. Security and Settings name their main
+ * sections by those sections' own titles, so the line always matches the page; Settings leaves Subscription out where
+ * there is no billing. Update your card says what happens there, and Moderation notices when a person gets one.
+ */
+export async function settingsNavLines(locale: LocaleCode): Promise<NonNullable<SettingsNavLabels["lines"]>> {
+  const [settingsCatalog, auth, billing, consent, state] = await Promise.all([
+    loadNamespace(locale, "settings"), loadNamespace(locale, "auth"), loadNamespace(locale, "billing"),
+    loadNamespace(locale, "consent"), billingState().catch(() => ({ on: false }))
+  ]);
+  const comma = LIST_COMMA[locale] ?? ", ";
+  return Object.freeze({
+    settings: [
+      ...(state.on ? [t(billing, "billing.subscription.title")] : []),
+      t(settingsCatalog, "settings.email.title"), t(consent, "consent.settings.title")
+    ].join(comma),
+    security: [t(auth, "auth.security.title"), t(auth, "auth.recovery.emailTitle")].join(comma),
+    card: t(billing, "billing.card.intro"),
+    notices: t(settingsCatalog, "settings.nav.noticesLine")
+  });
+}
+
 /**
  * The words of the list at the side of the account pages (build/app/screens/40-settings.js `nav`), read on the server
  * so every account page names its neighbours the same way: the account menu's "Settings", "Security", "Update your
- * card" and "Moderation notices".
+ * card" and "Moderation notices", each with the line that says what is on it.
  */
 export async function settingsNavLabels(locale: LocaleCode): Promise<SettingsNavLabels> {
-  const [chrome, settings] = await Promise.all([loadNamespace(locale, "chrome"), loadNamespace(locale, "settings")]);
+  const [chrome, settings, lines] = await Promise.all([
+    loadNamespace(locale, "chrome"), loadNamespace(locale, "settings"), settingsNavLines(locale)
+  ]);
   return Object.freeze({
     label: t(chrome, "chrome.settings"),
     settings: t(chrome, "chrome.settings"),
     security: t(settings, "settings.security.title"),
     card: t(settings, "settings.nav.card"),
-    notices: t(settings, "settings.notices.title")
+    notices: t(settings, "settings.notices.title"),
+    lines
   });
 }
 

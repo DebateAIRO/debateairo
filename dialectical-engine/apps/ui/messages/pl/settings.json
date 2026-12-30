@@ -209,6 +209,7 @@
   "settings.security.pendingRecovery.failed": "Nie udało się jej anulować. Odśwież stronę i spróbuj ponownie.",
   "settings.nav.usage": "Wykorzystanie",
   "settings.nav.card": "Zmień kartę",
+  "settings.nav.noticesLine": "Gdy usuwamy lub poprawiamy Twój tekst",
   "settings.sessions.hintLogIn": "Przejrzyj urządzenia, unieważnij pojedynczą sesję lub wyloguj się wszędzie.",
   "settings.sessions.loggedIn": "Zalogowano {date}",
   "settings.sessions.loginCode": "Kod logowania: {code}. Pozwala odróżnić to logowanie od Twoich pozostałych; nie jest hasłem.",

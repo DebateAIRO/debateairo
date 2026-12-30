@@ -207,6 +207,7 @@
   "settings.security.pendingRecovery.failed": "İptal edemedik. Sayfayı yeniden yükleyin ve tekrar deneyin.",
   "settings.nav.usage": "Kullanım",
   "settings.nav.card": "Kartınızı güncelleyin",
+  "settings.nav.noticesLine": "Metninizi kaldırırsak veya düzeltirsek",
   "settings.sessions.hintLogIn": "Cihazları inceleyin, tek bir oturumu iptal edin veya her yerde oturumu kapatın.",
   "settings.sessions.loggedIn": "Oturum açma: {date}",
   "settings.sessions.loginCode": "Oturum açma kodu: {code}. Bu oturum açmayı diğerlerinden ayırt etmenizi sağlar; bir parola değildir.",

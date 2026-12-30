@@ -42,7 +42,7 @@ export function ModerationNoticesPageClient({ catalog = publicEnglish, newDebate
     <AuthGate catalog={newDebateCatalog} legalGate={false}>
       {() => (
         <SettingsPage title={t(catalog, "public.moderation.title")} lead={t(catalog, "public.moderation.intro")}
-          nav={<SettingsNav page="notices" labels={nav} card={card} />}>
+          nav={<SettingsNav page="notices" labels={nav} card={card} />} pages={{ page: "notices", labels: nav, card }}>
           <ModerationNotices catalog={catalog} locale={locale} />
         </SettingsPage>
       )}

@@ -208,6 +208,7 @@
   "settings.security.pendingRecovery.failed": "Não foi possível cancelá-la. Recarregue a página e tente novamente.",
   "settings.nav.usage": "Utilização",
   "settings.nav.card": "Atualizar o seu cartão",
+  "settings.nav.noticesLine": "Se removermos ou corrigirmos o seu texto",
   "settings.sessions.hintLogIn": "Reveja os dispositivos, revogue uma sessão específica ou termine todas as sessões.",
   "settings.sessions.loggedIn": "Sessão iniciada em {date}",
   "settings.sessions.loginCode": "Código de início de sessão: {code}. Distingue este início de sessão dos restantes; não é uma palavra-passe.",

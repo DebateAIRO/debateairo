@@ -38,8 +38,11 @@ export function SettingsPageClient({
   billingCatalog = billingEnglish,
   renewalConsent = null,
   testMode = false,
-  allowances = null
+  allowances = null,
+  navLines
 }: SettingsI18nProps & {
+  /** The line under each door to another account page, put together on the server (lib/settingsNav.ts). */
+  navLines?: SettingsNavLabels["lines"];
   /** Each paid plan's quota as a multiple of Plus (the plans read), for the plan's one line in Subscription. */
   allowances?: Readonly<Record<string, string>> | null;
 
@@ -69,13 +72,14 @@ export function SettingsPageClient({
     <AuthGate catalog={newDebateCatalog} legalGate={false}>
       {() => (
         <AccountSettingsScreen catalog={catalog} locale={locale} billingCatalog={billingCatalog} renewalConsent={renewalConsent}
-          testMode={testMode} allowances={allowances} focusTitle={linkDone} />
+          testMode={testMode} allowances={allowances} focusTitle={linkDone} navLines={navLines} />
       )}
     </AuthGate>
   );
 }
 
-function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent, testMode, allowances, focusTitle }: Required<SettingsI18nProps> & {
+function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent, testMode, allowances, focusTitle, navLines }: Required<SettingsI18nProps> & {
+  navLines: SettingsNavLabels["lines"];
   billingCatalog: MessageCatalog;
   allowances: Readonly<Record<string, string>> | null;
   renewalConsent: Readonly<{ version: string; sha256: string }> | null;
@@ -131,7 +135,8 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
     settings: t(catalog, "settings.operator.title"),
     security: t(catalog, "settings.security.title"),
     card: t(catalog, "settings.nav.card"),
-    notices: t(catalog, "settings.notices.title")
+    notices: t(catalog, "settings.notices.title"),
+    lines: navLines
   };
   const secs: Array<readonly [string, string]> = [
     ...(plan?.billing === false ? [] : [
@@ -147,7 +152,8 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
   ];
   return (
     <SettingsPage title={nav.settings} titleRef={title} titleFocusable={focusTitle} landOnLink
-      nav={<SettingsNav page="settings" secs={secs} labels={nav} card={plan?.card ?? false} />}>
+      nav={<SettingsNav page="settings" secs={secs} labels={nav} card={plan?.card ?? false} />}
+      pages={{ page: "settings", labels: nav, card: plan?.card ?? false }}>
       <SubscriptionControls catalog={billingCatalog} locale={locale} renewalConsent={renewalConsent} testMode={testMode}
         allowances={allowances} onPlan={onPlan} usage={<UsageBars catalog={billingCatalog} locale={locale} embedded onPlan={onUsagePlan} />} />
       {/* No billing here (local mode, or billing off): a usage reading, when there is one, stands on its own. */}
