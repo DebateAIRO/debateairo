@@ -1,5 +1,5 @@
 /**
- * THE OWNER'S AI PROBLEMS PAGE: the database's answer (migration 0234's read, through migrations 0240's and 0302's next versions and the
+ * THE OWNER'S AI PROBLEMS PAGE: the database's answer (migration 0234's read, through migrations 0240's and 0305's next versions and the
  * door staff.read_ai_problems_v4) turned into what the Team page's "AI problems" tab shows.
  *
  * Plain words: every send of every AI call is one row of the ledger. The database counts the sends of a span of days by call site
@@ -83,7 +83,7 @@ export type AiProblemsDebateAnswer = Readonly<{ work_item_id: string; run_id: st
 /** The accepted replies of one call site by one AI that the site put right, and how many carry each code of what was put right. */
 export type AiRescuedAnswer = Readonly<{ site: string; model: string; times: number; levels: readonly string[]; issues: readonly Readonly<{ entry: string; times: number }>[] }>;
 
-/** staff.read_ai_problems_v4's answer: 0234's read's, through 0240's and 0302's next versions. */
+/** staff.read_ai_problems_v4's answer: 0234's read's, through 0240's and 0305's next versions. */
 export interface AiProblemsSpanAnswer {
   from: string;
   to: string;

@@ -1,4 +1,4 @@
--- 0302 · The replies the site put right (migrations/lineage/README.md "The replies the site put right (0302)").
+-- 0305 · The replies the site put right (migrations/lineage/README.md "The replies the site put right (0305)").
 --
 -- Plain words. The team's "AI problems" tab shows the AI calls that failed. A reply that came back in a slightly wrong form and was
 -- read all the same never failed, so the tab says nothing of it: nobody sees that an AI keeps writing a member another way than
@@ -108,7 +108,7 @@ BEGIN
   FOREACH v_name IN ARRAY ARRAY['ledger.read_ai_problems_v3(integer)', 'staff.read_ai_problems_v4(jsonb,text,integer,boolean)'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name)
         AND p.prosecdef AND p.proconfig = '{search_path=pg_catalog}'::text[]) THEN
-      RAISE EXCEPTION 'RESCUED_REPLIES_0302_CONTRACT definer %', v_name;
+      RAISE EXCEPTION 'RESCUED_REPLIES_0305_CONTRACT definer %', v_name;
     END IF;
   END LOOP;
   -- The read is the staff owner's alone; the door the API's billing role's alone.
@@ -116,19 +116,19 @@ BEGIN
     'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
     IF pg_catalog.has_function_privilege(v_role, 'ledger.read_ai_problems_v3(integer)', 'EXECUTE')
       OR pg_catalog.has_function_privilege(v_role, 'staff.read_ai_problems_v4(jsonb,text,integer,boolean)', 'EXECUTE') <> (v_role = 'debateai_billing_runtime') THEN
-      RAISE EXCEPTION 'RESCUED_REPLIES_0302_CONTRACT privilege %', v_role;
+      RAISE EXCEPTION 'RESCUED_REPLIES_0305_CONTRACT privilege %', v_role;
     END IF;
   END LOOP;
   IF NOT pg_catalog.has_function_privilege('debateai_staff_security_owner', 'ledger.read_ai_problems_v3(integer)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'RESCUED_REPLIES_0302_CONTRACT staff owner';
+    RAISE EXCEPTION 'RESCUED_REPLIES_0305_CONTRACT staff owner';
   END IF;
   IF pg_catalog.pg_get_userbyid((SELECT p.proowner FROM pg_catalog.pg_proc AS p WHERE p.oid = 'staff.read_ai_problems_v4(jsonb,text,integer,boolean)'::regprocedure)) <> 'debateai_staff_security_owner' THEN
-    RAISE EXCEPTION 'RESCUED_REPLIES_0302_CONTRACT door';
+    RAISE EXCEPTION 'RESCUED_REPLIES_0305_CONTRACT door';
   END IF;
   -- The read keeps the owner of the read it follows.
   IF pg_catalog.pg_get_userbyid((SELECT p.proowner FROM pg_catalog.pg_proc AS p WHERE p.oid = 'ledger.read_ai_problems_v3(integer)'::regprocedure))
       IS DISTINCT FROM pg_catalog.pg_get_userbyid((SELECT p.proowner FROM pg_catalog.pg_proc AS p WHERE p.oid = 'ledger.read_ai_problems_v2(integer)'::regprocedure)) THEN
-    RAISE EXCEPTION 'RESCUED_REPLIES_0302_CONTRACT read owner';
+    RAISE EXCEPTION 'RESCUED_REPLIES_0305_CONTRACT read owner';
   END IF;
 END
 $rescued_replies_contract$;

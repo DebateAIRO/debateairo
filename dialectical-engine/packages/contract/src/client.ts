@@ -19,7 +19,7 @@ import { DigCheckVersionAcceptedSchema, DigCheckVersionRefusedSchema, DigCheckVe
 import { PrivateCopyListSchema, type PrivateCopyList } from "./web.js";
 // A dig on several linked cards is refused with the card that is not free.
 import { PublicCardPlaceSchema } from "./web.js";
-import { ModerationStatementsSchema, type ModerationStatements, InvestigationCloseRequestSchema, PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicFlagAnswerSchema, PublicFlagRequestSchema, type PublicFlagAnswer, type PublicFlagRequest, PublicReportRequestSchema, ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, type PublicDebateRefused, type PublicReportAccepted, type ResearchedAddRequest, type ResearchedAdded, type ResearchedRefused } from "./web.js";
+import { ModerationStatementsSchema, type ModerationStatements, InvestigationCloseRequestSchema, PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicFlagAnswerSchema, PublicFlagRequestSchema, type PublicFlagAnswer, type PublicFlagRequest, PublicFlagToTeamSchema, PublicFlagToTeamRequestSchema, PublicFlagToTeamAnswerSchema, type PublicFlagToTeam, type PublicFlagToTeamRequest, type PublicFlagToTeamAnswer, PublicReportRequestSchema, ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, type PublicDebateRefused, type PublicReportAccepted, type ResearchedAddRequest, type ResearchedAdded, type ResearchedRefused } from "./web.js";
 import {
   InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
   InvestigationReportWritingSchema, type InvestigationReopened, type InvestigationReportAccepted, type InvestigationReports,
@@ -784,6 +784,9 @@ export interface ContractClient {
   /** Decision 13: "Write a report" on a public page. A 409 comes back as data (nothing started); a 404 and the rest throw. */
   writePublicReport(publicationRef: string): Promise<PublicReportAccepted | PublicDebateRefused>;
   flagPublicDebate(publicationRef: string, body: PublicFlagRequest): Promise<PublicFlagAnswer>;
+  /** A stopped report: how many the person may still send straight to the team today, and the press that sends one (0304). */
+  readFlagToTeam(publicationRef: string): Promise<PublicFlagToTeam>;
+  sendFlagToTeam(publicationRef: string, body: PublicFlagToTeamRequest): Promise<PublicFlagToTeamAnswer>;
   /**
    * Upvotes: cast (PUT) and withdraw (DELETE) the signed-in account's vote on a public debate. Each is safe to repeat and answers
    * where the account stands and the count now. A debate that is not public now is a 404; it and every other refusal throw.
@@ -1414,6 +1417,13 @@ export function createContractClient(
     flagPublicDebate: (publicationRef: string, body: PublicFlagRequest) => requestJson<PublicFlagAnswer>(
       root.href, fetchImplementation, `/v1/public/debates/${encodeURIComponent(publicationRef)}/flag`, PublicFlagAnswerSchema,
       { method: "POST", body: JSON.stringify(PublicFlagRequestSchema.parse(body)) }, auth
+    ),
+    readFlagToTeam: (publicationRef: string) => requestJson<PublicFlagToTeam>(
+      root.href, fetchImplementation, `/v1/public/debates/${encodeURIComponent(publicationRef)}/flag/team`, PublicFlagToTeamSchema, {}, auth
+    ),
+    sendFlagToTeam: (publicationRef: string, body: PublicFlagToTeamRequest) => requestJson<PublicFlagToTeamAnswer>(
+      root.href, fetchImplementation, `/v1/public/debates/${encodeURIComponent(publicationRef)}/flag/team`, PublicFlagToTeamAnswerSchema,
+      { method: "POST", body: JSON.stringify(PublicFlagToTeamRequestSchema.parse(body)) }, auth
     ),
     castPublicVote: (publicationRef: string) => request(
       `/v1/public/debates/${encodeURIComponent(publicationRef)}/vote`, PublicVoteAnswerSchema,

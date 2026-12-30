@@ -2,7 +2,7 @@
 
 import type { OtherCompanyChecked } from "@debateai/contract";
 import type { ReactNode, Ref, RefObject } from "react";
-import { cx, Tile, VoteArrow } from "@/components/ui/kit";
+import { cx, I, Tile, VoteArrow } from "@/components/ui/kit";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { useViewerZone } from "@/lib/i18n/viewerZone";
 import { shortVoteCount } from "@/lib/upvoteWords";
@@ -171,19 +171,19 @@ export function V4OneCompanyLine({ when, otherChecked, unchecked = false, catalo
  * The end side of the block under the answer on a public debate, the same at both addresses and for every reader: "Copy link" (the public
  * page's own address) and "Report a problem". `held`: the debate may be public but its read has not answered; the place is kept, drawn empty, so nothing moves.
  */
-export function V4PublicHeadActs({ publicRef, held = false, catalog }: Readonly<{ publicRef: string | null; held?: boolean; catalog: MessageCatalog }>) {
+export function V4PublicHeadActs({ publicRef, held = false, catalog, locale }: Readonly<{ publicRef: string | null; held?: boolean; catalog: MessageCatalog; locale: string }>) {
   if (held || publicRef === null) {
     return (
       <span className="v4HeadHeld row g8" aria-hidden="true" data-public-acts-held="">
-        <span className="btn out sm">{t(catalog, "v4.publicMark.copyLink")}</span>
-        <span className="btn quiet sm">{t(catalog, "v4.public.report")}</span>
+        <span className="btn out sm"><I.link />{t(catalog, "v4.publicMark.copyLink")}</span>
+        <span className="btn sm pd-rep"><I.flag />{t(catalog, "v4.public.report")}</span>
       </span>
     );
   }
   return (
     <>
       <V4CopyLink href={publicPageHref(publicRef)} catalog={catalog} className="btn out sm" icon lineClassName="sm t2 pd-copied" />
-      <V4PublicFlag publicRef={publicRef} catalog={catalog} placement="top" />
+      <V4PublicFlag publicRef={publicRef} catalog={catalog} locale={locale} placement="top" />
     </>
   );
 }

@@ -6,6 +6,11 @@ import timeEnglish from "../../messages/en/time.json" with { type: "json" };
 import { languageBookOf, listParts, writeDate } from "./languageBook.js";
 
 export type MessageCatalog = Readonly<Record<string, string>>;
+/**
+ * Where the layout of /recover puts the name of the password-reset link, taken from the reader's password-reset
+ * catalogue. Kept out of the "use client" files: the server would get a stand-in for it there, not this text.
+ */
+export const PASSWORD_RESET_LINK_KEY = "password-reset.request.title";
 export type TranslationVariables = Readonly<Record<string, string | number>>;
 
 const ENGLISH_MESSAGES: MessageCatalog = Object.freeze({

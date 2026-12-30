@@ -7,13 +7,15 @@ import { useLayoutEffect, useRef } from "react";
  * pill that glides to the level picked. Its front edge goes first and its back edge follows 70ms later, so it stretches a
  * little on the way and settles. The gold level (Expert) turns the pill the pricing page's gold; as it lands a gold ripple
  * spreads from the point pressed and one glint crosses it, as the Max tile does (app/design/screens/landing.css).
+ * Since 28 Dec 2026 (owner) the pill is one flat, larger key, and a small pointer glides with it (.lvTip), from the plate that holds the
+ * level's sentence (V4LevelText) to the level picked.
  *
  * What it costs, after the pricing ring (components/landing/motion.mjs): every move is a Web Animation of transform and
  * opacity only, so the compositor plays it. The pill is drawn as two parts so it never scales: a clip with a round left end
  * that slides to the pill's left edge, and inside it a fill with a round right end that slides to the pill's right edge;
  * what shows is where they overlap. Each part sits at the row's start and the script measures from
  * the left, so it works in either writing direction. Sizes are read when the row changes size (a ResizeObserver, after layout), never on a
- * pick; each word is as wide as its bold self, so picking moves no tab. A level set by the page (not picked here) moves
+ * pick; every word is always bold, so picking moves no tab. A level set by the page (not picked here) moves
  * the pill without playing anything, and with less motion asked for, nothing plays.
  */
 
@@ -68,6 +70,7 @@ export function V4LevelTabs<T extends string>({ options, value, name, gold, labe
   const goldPill = useRef<HTMLSpanElement>(null);
   const glint = useRef<HTMLSpanElement>(null);
   const ripple = useRef<HTMLSpanElement>(null);
+  const tip = useRef<HTMLSpanElement>(null);
   const edges = useRef(new Map<string, Edges>());
   const width = useRef(0);
   /** Whether the row reads right to left: the gold pill and the ripple then sit at the row's and the tab's right. */
@@ -83,8 +86,13 @@ export function V4LevelTabs<T extends string>({ options, value, name, gold, labe
     playing.current = [];
   };
 
-  /** Puts the pill on these edges, with no motion. */
+  /** Where the pointer goes for these edges: under their middle, counted from the row's start. */
+  const tipAt = (at: Edges): string => `translateX(${(at.l + at.r) / 2 - (rtl.current ? width.current : 0)}px)`;
+
+  /** Puts the pill on these edges and the pointer under its middle, with no motion. */
   const place = (at: Edges): void => {
+    if (thumb.current) thumb.current.style.transformOrigin = `${(at.l + at.r) / 2}px 50%`;
+    if (tip.current) tip.current.style.transform = tipAt(at);
     if (clip.current) clip.current.style.transform = `translateX(${at.l}px)`;
     if (fill.current) fill.current.style.transform = `translateX(${at.r - at.l - width.current}px)`;
   };
@@ -152,6 +160,9 @@ export function V4LevelTabs<T extends string>({ options, value, name, gold, labe
     }
     playing.current.push(clip.current.animate(clipFrames, { duration: total, easing: "linear" }));
     playing.current.push(fill.current.animate(fillFrames, { duration: total, easing: "linear" }));
+    if (tip.current) {
+      playing.current.push(tip.current.animate([{ transform: tipAt(from) }, { transform: tipAt(to) }], { duration: GLIDE_MS, easing: EASE }));
+    }
 
     const tab = row.current?.querySelector<HTMLElement>(`[data-v="${value}"]`);
     const word = tab?.querySelector<HTMLElement>(".lvWord");
@@ -218,14 +229,14 @@ export function V4LevelTabs<T extends string>({ options, value, name, gold, labe
               onPick(option);
             }}
           />
-          {/* data-word: the word's bold width is kept (10-ask.css), so a pick moves no tab */}
-          <span className="lvWord" data-word={labelOf(option)}>{labelOf(option)}</span>
+          <span className="lvWord">{labelOf(option)}</span>
         </label>
       ))}
       <span ref={thumb} className="lvThumb" aria-hidden="true">
         <span ref={clip} className="lvClip"><span ref={fill} className="lvFill" /></span>
         <span ref={goldPill} className="lvGold"><span ref={glint} className="lvGlint" /></span>
       </span>
+      <span ref={tip} className="lvTip" aria-hidden="true" />
     </div>
   );
 }

@@ -836,6 +836,22 @@ await step("Report: not found, with a person, hidden (the page answers 410), and
   await client.readPublicDebate(PUBLIC.debate);
   return "three answers, 410 while hidden, the queue, and back";
 }, (value: string) => value);
+// 0304: a stopped report straight to the team, three a day. It puts the day's three back.
+await step("Straight to the team: three left, a press sent twice is one, none left after three", async () => {
+  await mock("/__mock/set?stamps=3");
+  const press = (request_id: string) => client.sendFlagToTeam(PUBLIC.debate, { where: "The main answer.", claim: "A person should read this.", good_faith: true, request_id, read_report: null });
+  const ids = ["1", "2", "3", "4"].map((end) => `f2000000-0000-4000-8000-00000000000${end}`);
+  try {
+    const before: Loose = await client.readFlagToTeam(PUBLIC.debate);
+    must(before.left === 3 && (before.read_report === null || typeof before.read_report === "string"), `before: ${JSON.stringify(before)}`);
+    const answers: Loose[] = [];
+    for (const id of [ids[0]!, ids[0]!, ids[1]!, ids[2]!, ids[3]!]) answers.push(await press(id));
+    must(answers.map((answer) => `${String(answer.state)} ${String(answer.left)}`).join() === "SENT 2,SENT 2,SENT 1,SENT 0,NONE_LEFT 0", JSON.stringify(answers));
+  } finally {
+    await mock("/__mock/set?stamps=3");
+  }
+  return "3, 2, 1, none";
+}, (value: string) => value);
 // Upvotes (public-votes.ts): the list's counts, the own-votes read, a cast and a withdrawal (each twice), and a hidden page, on the
 // author-gone page (no earlier step hides it), through the website's own client.
 await step("Upvotes: the list's counts, cast and withdraw twice each, a hidden page keeps its votes, an unknown page is not found", async () => {

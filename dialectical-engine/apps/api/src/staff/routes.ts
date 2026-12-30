@@ -43,6 +43,7 @@ export const staffAuthorizationPolicyInventory = Object.freeze([
     { route: 'POST /v1/admin/webauthn/action/verify', auth: 'staff', resource: 'staff-self', action: 'action-verify' },
     { route: 'GET /v1/admin/team', auth: 'staff', staffCapability: 'TEAM_READ', resource: 'staff-team', action: 'list' },
     { route: 'POST /v1/admin/team/invitations', auth: 'staff', staffCapability: 'TEAM_INVITE', resource: 'staff-team', action: 'invite' },
+    { route: 'POST /v1/admin/team/invitations/find', auth: 'staff', staffCapability: 'TEAM_INVITE', resource: 'staff-team', action: 'invite-find' },
     { route: 'POST /v1/admin/team/invitations/accept/options', auth: 'user', resource: 'staff-invitation', action: 'accept-options' },
     { route: 'POST /v1/admin/team/invitations/accept/verify', auth: 'user', resource: 'staff-invitation', action: 'accept-verify' },
     { route: 'POST /v1/admin/team/invitations/accept', auth: 'user', resource: 'staff-invitation', action: 'accept' },
@@ -140,6 +141,8 @@ export interface StaffHttpApplication {
     repository: StaffManagementRepository;
     webauthn: Pick<StaffWebAuthnService, 'beginRegistration' | 'finishRegistration' | 'beginElevation' | 'finishElevation' | 'beginAction' | 'finishAction' | 'beginInvitationAcceptance' | 'finishInvitationAcceptance' | 'beginOwnerPossession' | 'finishOwnerPossession'>;
     intents: Pick<StaffAlertIntentProducer, 'mutation' | 'newInvitation' | 'enrollment'>;
+    /** An address's blind index under the API's key, as sign-up and sign-in compute it; throws on a malformed address. */
+    emailBlindIndex(address: string): Buffer;
     targetInvitationTransport?: StaffTargetInvitationTransport;
     funding?: StaffInternalFundingApplication;
     publicationReviews?: PublicationReviewStaffService;
@@ -624,6 +627,24 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
         if (issued === null)
             refuse();
         return project(contract.StaffInviteResponseSchema, { receipt: receipt(result), invitation_id: issued.invitationId, expires_at: issued.expiresAt.toISOString() });
+    });
+    // The account a typed address names, so that an invitation can be bound to its id. It asks what the invitation asks (the tools unlocked,
+    // and TEAM_INVITE, which only the active Owner has) before anything is read, so nobody else learns whether an address has an account.
+    // The address becomes its blind index and is dropped: it is in no row, no answer and no log. No account, and an account that is not
+    // active, answer alike.
+    route('POST', '/v1/admin/team/invitations/find', async (request, reply) => {
+        reply.header('Cache-Control', 'no-store');
+        const authentication = auth(request);
+        await requireUnlocked();
+        await application!.access.requireCapability(authentication, 'TEAM_INVITE');
+        const input = parse(contract.StaffInviteFindRequestSchema, request.body);
+        let index: Buffer;
+        try { index = application!.emailBlindIndex(input.address); }
+        catch { throw new StaffHttpRefusal(422, 'STAFF_INPUT_INVALID'); }
+        const account = await application!.repository.findAccount(index);
+        if (account === null || !account.active)
+            throw new StaffHttpRefusal(404, 'STAFF_INVITE_ACCOUNT_UNKNOWN');
+        return project(contract.StaffInviteFindResponseSchema, { user_id: account.userId });
     });
     route('POST', '/v1/admin/team/invitations/accept/options', async (request) => {
         const input = parse(contract.StaffInvitationOptionsRequestSchema, request.body), context = await scopedInvitation(request, input.invitation_handle);

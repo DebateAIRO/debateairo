@@ -5,7 +5,7 @@ import { reportQuery } from "./ai-cost.js";
 /**
  * The AI problems page on the Team page (migration 0234): the AI calls of a span of days that were cut off, refused by their
  * step's check or not answered, the backups asked, how each ended, and the tasks that ended failed, read through the
- * database's staff door staff.read_ai_problems_v4 (0302: 0240's door, whose read also counts the replies the site put right before it read
+ * database's staff door staff.read_ai_problems_v4 (0305: 0240's door, whose read also counts the replies the site put right before it read
  * them), which lets
  * in the Owner, and a member who may read AI work while the server offers the reading, with no charge in a member's answer. Run on the
  * API's billing role, as the AI cost reads are, in its own transaction under the same time limit (`reportQuery`). Ids, codes, counts,

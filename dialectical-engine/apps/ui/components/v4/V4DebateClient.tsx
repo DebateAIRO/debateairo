@@ -3067,9 +3067,9 @@ function V4Debate({
   const digWorking = links.some((link) => !isFinal(statuses.get(link.childRunId))) || below.busy;
   // "Copy link" and "Report a problem" on a public debate, for everyone; their place is kept while the visibility read has not answered.
   const acts = runPhase || isDigMap ? null
-    : stagePending ? <V4PublicHeadActs publicRef={null} held catalog={catalog} />
+    : stagePending ? <V4PublicHeadActs publicRef={null} held catalog={catalog} locale={locale} />
       : publicRef === null ? null : (
-        <PublicReportHidItContext.Provider value={onReportHidIt}><V4PublicHeadActs publicRef={publicRef} catalog={catalog} /></PublicReportHidItContext.Provider>
+        <PublicReportHidItContext.Provider value={onReportHidIt}><V4PublicHeadActs publicRef={publicRef} catalog={catalog} locale={locale} /></PublicReportHidItContext.Provider>
       );
   // A dig that keeps a page of its own (lib/v4/digApart.ts) has its own head in place of a debate's: what it was made on, what became of
   // it, and Delete where it is offered. What it found stays below (its short answer, named "What this dig found", then its map with its

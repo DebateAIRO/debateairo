@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { PublicDebateLanguagesSchema } from "../../packages/contract/src/index.js";
 import {
   DEBATE_LANGUAGES_COOKIE, debateLanguageChoices, debateLanguageDirection, debateLanguageName, mayAddDebateLanguage,
-  parseDebateLanguages, readerDebateLanguages, writeDebateLanguagesCookie
+  parseDebateLanguageTakenOff, parseDebateLanguages, readerDebateLanguages, writeDebateLanguagesCookie
 } from "../../apps/ui/lib/i18n/debateLanguages.js";
 import { LEGAL_COOKIES } from "../../apps/ui/lib/legal/pages.js";
 
@@ -46,6 +46,29 @@ describe("the debate languages cookie", () => {
     expect(mayAddDebateLanguage(twelve.slice(0, 11))).toBe(false);
   });
 
+  it("reads the reader's own language as taken off only from its mark, and then asks for the added languages alone, or none", () => {
+    expect(parseDebateLanguageTakenOff(undefined)).toBeNull();
+    expect(parseDebateLanguageTakenOff("")).toBeNull();
+    expect(parseDebateLanguageTakenOff("ro.de")).toBeNull();
+    expect(parseDebateLanguageTakenOff("-en")).toBe("en");
+    expect(parseDebateLanguageTakenOff("-en.ro.de")).toBe("en");
+    expect(parseDebateLanguageTakenOff("ro.-fil")).toBe("fil");
+    for (const refused of ["-EN", "-e", "-engl", "--en", "-en-GB", "en-", "-", `-en.${"a".repeat(64)}`]) {
+      expect(parseDebateLanguageTakenOff(refused), refused).toBeNull();
+    }
+    // The mark is never one of the added languages.
+    expect(parseDebateLanguages("-en.ro.de")).toEqual(["ro", "de"]);
+    expect(parseDebateLanguages("-en")).toEqual([]);
+    expect(readerDebateLanguages("en", ["ro", "en", "de"], false)).toEqual(["ro", "de"]);
+    expect(readerDebateLanguages("en", [], false)).toEqual([]);
+    expect(readerDebateLanguages("en", ["ro"], true)).toEqual(["en", "ro"]);
+    // The longest cookie the browser can write is one the server reads whole.
+    const longest = `-fil.${twelve.slice(0, 11).map((code) => `${code}x`).join(".")}`;
+    expect(longest.length).toBeLessThanOrEqual(64);
+    expect(parseDebateLanguageTakenOff(longest)).toBe("fil");
+    expect(parseDebateLanguages(longest)).toHaveLength(11);
+  });
+
   it("the contract admits one to twelve codes, each once, each a language's first part or und", () => {
     expect(PublicDebateLanguagesSchema.safeParse(twelve).success).toBe(true);
     expect(PublicDebateLanguagesSchema.safeParse(["und"]).success).toBe(true);
@@ -61,6 +84,20 @@ describe("the debate languages cookie", () => {
     expect(written).toEqual([
       `${DEBATE_LANGUAGES_COOKIE}=ro.de; Path=/; SameSite=Lax; Max-Age=31536000`,
       `${DEBATE_LANGUAGES_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0`
+    ]);
+  });
+
+  it("writes the reader's own language, taken off, first and after a hyphen; alone when no other language is on", () => {
+    fakeDocument();
+    writeDebateLanguagesCookie(["ro", "de"], "en");
+    writeDebateLanguagesCookie([], "en");
+    writeDebateLanguagesCookie(["ro"], "EN");
+    writeDebateLanguagesCookie(["ro"], null);
+    expect(written).toEqual([
+      `${DEBATE_LANGUAGES_COOKIE}=-en.ro.de; Path=/; SameSite=Lax; Max-Age=31536000`,
+      `${DEBATE_LANGUAGES_COOKIE}=-en; Path=/; SameSite=Lax; Max-Age=31536000`,
+      `${DEBATE_LANGUAGES_COOKIE}=ro; Path=/; SameSite=Lax; Max-Age=31536000`,
+      `${DEBATE_LANGUAGES_COOKIE}=ro; Path=/; SameSite=Lax; Max-Age=31536000`
     ]);
   });
 

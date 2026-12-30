@@ -9,7 +9,7 @@ import { StartStepRoomSchema, type StartStepRoom } from "../../packages/contract
 
 import { startCombineFrees, V4StartCombineBar } from "../../apps/ui/components/v4/V4StartCombineBar.js";
 import { V4StartPile } from "../../apps/ui/components/v4/V4StartPile.js";
-import { V4StartList, type StartPlanProps } from "../../apps/ui/components/v4/V4StartRow.js";
+import { V4StartList, V4StartMenu, type StartPlanProps } from "../../apps/ui/components/v4/V4StartRow.js";
 import { startShareChange } from "../../apps/ui/lib/v4/money.js";
 import {
   pathPlanFromMenu, pathPlanReduce, type PathPlan, type PathPlanAction, type PathPlanRefusal
@@ -926,5 +926,26 @@ describe("words and styles", () => {
     expect(added).not.toMatch(/(?:^|[;{])(?:left|right)\s*:|margin-(?:left|right)|padding-(?:left|right)|text-align:\s*(?:left|right)|float:/mu);
     // Tokens only in the app's additions: no colour written out.
     expect(added.replace(/\/\*[\s\S]*?\*\//gu, "")).not.toMatch(/#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/iu);
+  });
+});
+
+describe("a row's menu and a press outside it", () => {
+  // An iPhone sends no mousedown for a tap on plain text or empty page, only the pointer's own events (28 Dec 2026).
+  it("a press outside closes it; a press on it or on what opened it does not", async () => {
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+    const opener = document.body.appendChild(document.createElement("button"));
+    const onClose = vi.fn();
+    const press = (target: Element) => act(async () => { target.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })); });
+    try {
+      await act(async () => root!.render(<V4StartMenu label="More" items={[{ id: "up", label: "Up", onChoose: () => undefined }]} onClose={onClose} opener={opener} />));
+      await press(host.querySelector('[role="menuitem"]')!);
+      await press(opener);
+      expect(onClose).not.toHaveBeenCalled();
+      await press(document.body);
+      expect(onClose).toHaveBeenCalledExactlyOnceWith(false);
+    } finally {
+      opener.remove();
+    }
   });
 });

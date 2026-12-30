@@ -5,6 +5,11 @@ import { LOCALES } from "./locales.js";
  * own site language (the `debateai.locale` cookie) and in the languages they add. The added ones are kept in this cookie, written by
  * the browser and read by the server when it draws the library: their codes, each a language's first part (`de`, `fil`) or `und`,
  * joined with dots (`de.fr`). Each language has its own debates: a debate is never shown as a translation of another.
+ *
+ * V, 30 Dec 2026: the reader's own language is on at first and can be taken off like any other, so a reader can look at one
+ * language that is not theirs, or take every language off and start again. The cookie then begins with that language after a
+ * hyphen (`-en.de`, or `-en` alone). The mark counts only while that language is the reader's site language: a reader who changes
+ * their site language starts with the new one on.
  */
 export const DEBATE_LANGUAGES_COOKIE = "debateai.debateLanguages";
 
@@ -14,6 +19,8 @@ const DEBATE_LANGUAGES_MAX = 12;
 /** A language as the public list names it: two or three lowercase letters, or `und` (its language could not be told). */
 export const UNKNOWN_DEBATE_LANGUAGE = "und";
 const CODE = /^[a-z]{2,3}$/u;
+/** The reader's own language, taken off: its code after a hyphen. */
+const TAKEN_OFF = /^-([a-z]{2,3})$/u;
 
 /** The added languages a cookie holds, in the order they were added, each once; anything else in it is left out. */
 export function parseDebateLanguages(value: string | undefined | null): readonly string[] {
@@ -21,19 +28,36 @@ export function parseDebateLanguages(value: string | undefined | null): readonly
   return Object.freeze([...new Set(value.split(".").filter((code) => CODE.test(code)))].slice(0, DEBATE_LANGUAGES_MAX - 1));
 }
 
-/** The languages the list is asked for: the reader's own first, then the ones they added (never their own twice). */
-export function readerDebateLanguages(own: string, added: readonly string[]): readonly string[] {
-  return Object.freeze([own, ...added.filter((code) => code !== own)].slice(0, DEBATE_LANGUAGES_MAX));
+/** The site language a cookie says the reader took off the list (`-en`), or null. Whose language it is now is the caller's to compare. */
+export function parseDebateLanguageTakenOff(value: string | undefined | null): string | null {
+  if (typeof value !== "string" || value.length === 0 || value.length > 64) return null;
+  for (const part of value.split(".")) {
+    const code = TAKEN_OFF.exec(part)?.[1];
+    if (code !== undefined) return code;
+  }
+  return null;
 }
 
-/** Whether one more language may be added to the reader's own and the ones already added. */
+/**
+ * The languages the list is asked for: the reader's own first unless they took it off, then the ones they added (never their own
+ * twice). None at all when the reader took their own off and added no other.
+ */
+export function readerDebateLanguages(own: string, added: readonly string[], ownOn = true): readonly string[] {
+  return Object.freeze([...(ownOn ? [own] : []), ...added.filter((code) => code !== own)].slice(0, DEBATE_LANGUAGES_MAX));
+}
+
+/** Whether one more language may be added to the reader's own (on or off, its place is kept) and the ones already added. */
 export function mayAddDebateLanguage(added: readonly string[]): boolean {
   return added.length + 1 < DEBATE_LANGUAGES_MAX;
 }
 
-/** Keeps the added languages for a year; none added takes the cookie away. */
-export function writeDebateLanguagesCookie(added: readonly string[]): void {
-  const value = added.filter((code) => CODE.test(code)).slice(0, DEBATE_LANGUAGES_MAX - 1).join(".");
+/**
+ * Keeps the reader's choice for a year: the added languages and, when they took their own language off, that language (`takenOff`).
+ * Their own language on and none added is how the list starts, so the cookie is then taken away.
+ */
+export function writeDebateLanguagesCookie(added: readonly string[], takenOff: string | null = null): void {
+  const codes = added.filter((code) => CODE.test(code)).slice(0, DEBATE_LANGUAGES_MAX - 1);
+  const value = [...(takenOff !== null && CODE.test(takenOff) ? [`-${takenOff}`] : []), ...codes].join(".");
   document.cookie = value === ""
     ? `${DEBATE_LANGUAGES_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0`
     : `${DEBATE_LANGUAGES_COOKIE}=${value}; Path=/; SameSite=Lax; Max-Age=31536000`;

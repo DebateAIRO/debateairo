@@ -32,7 +32,7 @@ const said = (): string => [...(sentBox()?.querySelectorAll("p") ?? [])].map((on
 async function mount(signedIn: boolean, send = vi.fn(async () => ({ state: "NOT_FOUND" as const }))) {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
-  await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} send={send as never} readSession={async () => { if (!signedIn) throw new Error("out"); }} />); });
+  await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} locale="en" send={send as never} readSession={async () => { if (!signedIn) throw new Error("out"); }} />); });
   await act(async () => { toggle().click(); });
   return send;
 }
@@ -60,7 +60,7 @@ describe("the tab goes to Google for the sign-in and comes back", () => {
     const trip = await toGoogleAndBack({ purpose: "REQUEST", leave: async () => { act(() => root?.unmount()); host?.remove(); }, load: async () => {
       host = document.body.appendChild(document.createElement("div"));
       root = createRoot(host);
-      await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} send={send as never} readSession={async () => undefined} />); });
+      await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} locale="en" send={send as never} readSession={async () => undefined} />); });
       await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
     } });
     expect([trip.left, trip.after]).toEqual([true, null]);
@@ -181,7 +181,7 @@ describe("Report a problem on a public page", () => {
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
     await act(async () => {
-      root!.render(<V4PublicSessionProvider readSession={async () => { throw new Error("out"); }}><V4PublicFlag publicRef={REF} catalog={V4} readSession={own} /></V4PublicSessionProvider>);
+      root!.render(<V4PublicSessionProvider readSession={async () => { throw new Error("out"); }}><V4PublicFlag publicRef={REF} catalog={V4} locale="en" readSession={own} /></V4PublicSessionProvider>);
     });
     await act(async () => { toggle().click(); });
     expect(own).not.toHaveBeenCalled();
@@ -247,7 +247,7 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
     const send = vi.fn(async () => ({ state: "WITH_A_PERSON" as const }));
-    await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} where="Better service first" placement="foot" send={send as never} readSession={async () => undefined} />); });
+    await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} locale="en" where="Better service first" placement="foot" send={send as never} readSession={async () => undefined} />); });
     expect(host.querySelector("[data-public-flag]")!.getAttribute("data-placement")).toBe("foot");
     await act(async () => { toggle().click(); });
     const where = host.querySelector<HTMLInputElement>("input[name=where]")!;
@@ -283,7 +283,7 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
     await act(async () => {
-      root!.render(<V4PublicTopMenu catalog={V4}><V4PublicFlag publicRef={REF} catalog={V4} placement="top" readSession={async () => undefined} /></V4PublicTopMenu>);
+      root!.render(<V4PublicTopMenu catalog={V4}><V4PublicFlag publicRef={REF} catalog={V4} locale="en" placement="top" readSession={async () => undefined} /></V4PublicTopMenu>);
     });
     const menu = host.querySelector("[data-public-top-menu]")!;
     const button = menu.querySelector<HTMLButtonElement>(".v4PubTopMenuButton")!;
@@ -315,7 +315,7 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
       await act(async () => {
         root!.render(<>
           <button type="button" data-before="">Before</button>
-          {wrap(<V4PublicFlag publicRef={REF} catalog={V4} placement={placement} where="The first path" readSession={async () => undefined} />)}
+          {wrap(<V4PublicFlag publicRef={REF} catalog={V4} locale="en" placement={placement} where="The first path" readSession={async () => undefined} />)}
           <button type="button" data-after="">After</button>
         </>);
       });
@@ -402,7 +402,7 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
     const outside = document.body.appendChild(document.createElement("button"));
     try {
       await act(async () => {
-        root!.render(<V4PublicTopMenu catalog={V4}><V4PublicFlag publicRef={REF} catalog={V4} placement="top" readSession={async () => undefined} /></V4PublicTopMenu>);
+        root!.render(<V4PublicTopMenu catalog={V4}><V4PublicFlag publicRef={REF} catalog={V4} locale="en" placement="top" readSession={async () => undefined} /></V4PublicTopMenu>);
       });
       const menu = host.querySelector("[data-public-top-menu]")!;
       const button = menu.querySelector<HTMLButtonElement>(".v4PubTopMenuButton")!;
@@ -514,5 +514,76 @@ describe("RC-1 / RC-2: the top bar's menu and Copy link's line open toward the r
     expect(css).toMatch(/\.pd-copied:empty\{display:none\}/u);
     const rules = [...css.matchAll(/[^{}]*\.pd-copied[^{}]*\{[^}]*\}/gu)].map((rule) => rule[0]).join("\n");
     expect(rules).not.toMatch(/nowrap/u);
+  });
+});
+
+/**
+ * The owner's pick (29 Dec 2026, design D "Key"): "Report a problem" is a real button in both places, not bold words (under the answer) or
+ * one underlined line (at the foot of a question): a rose Key with a flag, 44px high, that travels down when pressed and stays down while
+ * its form is open. The owner's caveat: the link mark in "Copy link" tilts the same way as the flag.
+ */
+describe("Report a problem is the rose Key button with a flag, in both places (design D)", () => {
+  const css = readFileSync(resolve(process.cwd(), "apps/ui/app/design/screens/18-public-help.css"), "utf8");
+  const app = readFileSync(resolve(process.cwd(), "apps/ui/app/design/app.css"), "utf8");
+  const ruleOf = (selector: string): string => {
+    const at = css.indexOf(`${selector}{`);
+    expect(at, selector).toBeGreaterThan(-1);
+    return css.slice(at, css.indexOf("}", at) + 1);
+  };
+
+  it.each(["top", "foot"] as const)("%s: the same button, a flag before its words, and its words unchanged", async (placement) => {
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+    await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} locale="en" placement={placement} readSession={async () => undefined} />); });
+    const button = toggle();
+    expect(button.tagName).toBe("BUTTON");
+    expect([...button.classList].sort()).toEqual(["btn", "pd-rep", "sm"]);
+    expect(button.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+    expect(button.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
+    expect(button.textContent).toBe(V4["v4.public.report"]);
+    // It says whether its form is open: the look that stays down hangs on this.
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { button.click(); });
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("the rose is its own colour, in the light and in both dark blocks, and the rule for it is written down", () => {
+    expect(app).toMatch(/--bad:#B42318; --bad-bg:#FBEAE7; --report:#A61E3A;/u);
+    expect(app.match(/--bad:#FF9C8F; --bad-bg:#3A2422; --report:#FF8FA0;/gu)).toHaveLength(2);
+    expect(app).toMatch(/Rose \(--report\) marks "Report a problem" on a public page, and nothing else/u);
+    // Never the error red and never the orange of the question button.
+    const own = [...css.matchAll(/[^{}]*\.pd-rep[^{}]*\{[^}]*\}/gu)].map((rule) => rule[0].slice(rule[0].lastIndexOf("*/") + 2)).join("\n");
+    expect(own).not.toMatch(/--bad|--cta|--con/u);
+  });
+
+  it("a Key: 44px at least, 14px corners, on a darker edge; pressed or with its form open it travels down onto the edge", () => {
+    const rest = ruleOf(".btn.pd-rep");
+    expect(rest).toMatch(/min-height:44px/u);
+    expect(rest).toMatch(/border-radius:14px/u);
+    expect(rest).toMatch(/color:var\(--report\)/u);
+    expect(rest).toMatch(/box-shadow:0 4px 0 var\(--pd-rep-edge\)/u);
+    // Long words (Ukrainian, Lithuanian) wrap inside it on a narrow phone instead of running past the panel.
+    expect(rest).toMatch(/max-width:100%/u);
+    expect(rest).toMatch(/white-space:normal/u);
+    expect(css).toMatch(/\.btn\.pd-rep:active,\.btn\.pd-rep\[aria-expanded="true"\]\{transform:translateY\(3px\);box-shadow:0 1px 0 var\(--pd-rep-edge\)/u);
+    expect(ruleOf(".btn.pd-rep:focus-visible")).toMatch(/border-radius:14px/u);
+    // "Copy link" beside it is as high.
+    expect(ruleOf(".pd-acts .btn.sm")).toBe(".pd-acts .btn.sm{height:44px}");
+  });
+
+  it("the flag and Copy link's link mark tilt the same way, under the pointer and under a press", () => {
+    expect(css).toMatch(/\.btn\.pd-rep:hover svg,\.pd-acts \.btn\.out:hover svg\{transform:rotate\(-12deg\)\}/u);
+    expect(css).toMatch(/\.btn\.pd-rep:active svg,\.pd-acts \.btn\.out:active svg\{transform:rotate\(-12deg\)\}/u);
+    // Read right to left the flag flies the other way, tilted or not.
+    expect(css).toMatch(/\[dir="rtl"\] \.btn\.pd-rep svg\{transform:scaleX\(-1\)\}/u);
+    expect(css).toMatch(/\[dir="rtl"\] \.btn\.pd-rep:hover svg\{transform:scaleX\(-1\) rotate\(-12deg\)\}/u);
+  });
+
+  it("for people who asked for less motion nothing travels or tilts", () => {
+    const still = css.slice(css.lastIndexOf("@media (prefers-reduced-motion:reduce){"));
+    for (const part of [".btn.pd-rep:hover", ".btn.pd-rep:active", '.btn.pd-rep[aria-expanded="true"]', ".btn.pd-rep:hover svg", ".pd-acts .btn.out:hover svg", ".pd-acts .btn.out:active svg"]) {
+      expect(still, part).toContain(part);
+    }
+    expect(still).toMatch(/\{transform:none\}/u);
   });
 });

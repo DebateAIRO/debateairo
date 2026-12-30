@@ -16,17 +16,20 @@ const SUGGESTED = 3;
 /**
  * The Debates library's languages (V's design of 11 Dec 2026: draft B, the chip rail). Over the public debates, a row of pill
  * chips, each a language with how many public debates it has:
- *   - the reader's site language, drawn in ink and always on (it changes only from the language menu);
+ *   - the reader's site language, first: on at the start and drawn in ink; a press takes it off (V, 30 Dec 2026: a reader may
+ *     want only a language that is not theirs), and it stays in its place, outlined, so one more press puts it back;
  *   - each language the reader added, in ink: a press takes it off;
  *   - up to three more languages that have debates, outlined: a press adds it;
  *   - "More languages", a searchable list of every other language, those with debates first.
- * The added languages are kept in their own cookie (lib/i18n/debateLanguages.ts), then the page is drawn again by the server, which
- * lists only the debates in the languages on. Under the row, one line says what V asked to be plain: each language has its own
+ * The reader's choice is kept in its own cookie (lib/i18n/debateLanguages.ts), then the page is drawn again by the server, which
+ * lists only the debates in the languages on; with every language off it lists none and asks the reader to choose one. Under the row, one line says what V asked to be plain: each language has its own
  * debates, not translations of one another.
  */
-export function DebateLanguages({ own, added, counts, catalog, locale }: Readonly<{
+export function DebateLanguages({ own, ownOn, added, counts, catalog, locale }: Readonly<{
   /** The reader's site language: a language's first part (`en`, `ro`). */
   own: string;
+  /** Whether the reader's site language is on: it is until they take it off. */
+  ownOn: boolean;
   /** The languages the reader added, in the order they were added. */
   added: readonly string[];
   /** Every language with public debates now, and how many (the list's `languages`). */
@@ -41,6 +44,8 @@ export function DebateLanguages({ own, added, counts, catalog, locale }: Readonl
   const sentAdded = added.join(".");
   // The server's word wins once the page is drawn again (another tab may have changed the cookie meanwhile).
   useEffect(() => { setOn(sentAdded === "" ? [] : sentAdded.split(".")); }, [sentAdded]);
+  const [ownShown, setOwnShown] = useState(ownOn);
+  useEffect(() => { setOwnShown(ownOn); }, [ownOn]);
 
   const totalOf = (code: string): number => counts.find((entry) => entry.code === code)?.total ?? 0;
   const collator = useMemo(() => new Intl.Collator(locale), [locale]);
@@ -52,9 +57,10 @@ export function DebateLanguages({ own, added, counts, catalog, locale }: Readonl
   const railRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
 
-  function change(next: readonly string[]): void {
+  function change(next: readonly string[], nextOwn: boolean): void {
     setOn(next);
-    writeDebateLanguagesCookie(next);
+    setOwnShown(nextOwn);
+    writeDebateLanguagesCookie(next, nextOwn ? null : own);
     const refresh = () => router.refresh();
     if (wait === null) refresh(); else wait(refresh);
     // A chip that was pressed may have left the row: the keyboard stays in the row, on "More languages".
@@ -62,12 +68,13 @@ export function DebateLanguages({ own, added, counts, catalog, locale }: Readonl
       if (document.activeElement === null || document.activeElement === document.body) moreRef.current?.focus();
     });
   }
-  const add = (code: string) => { if (!full && code !== own && !on.includes(code)) change([...on, code]); };
-  const remove = (code: string) => change(on.filter((one) => one !== code));
+  const add = (code: string) => { if (!full && code !== own && !on.includes(code)) change([...on, code], ownShown); };
+  const remove = (code: string) => change(on.filter((one) => one !== code), ownShown);
 
   const debates = (code: string) => tPlural(catalog, "home.languages.debates", totalOf(code), locale);
   const nameOf = (code: string) => debateLanguageName(code, unknownName);
   const ownName = nameOf(own);
+  const ownPress = t(catalog, ownShown ? "home.languages.remove" : "home.languages.add", { language: ownName });
 
   return (
     <div className="lfWrap" data-debate-languages="">
@@ -75,11 +82,12 @@ export function DebateLanguages({ own, added, counts, catalog, locale }: Readonl
         <span className="lfRailLead" aria-hidden="true"><I.globe /><span>{t(catalog, "home.languages.label")}</span></span>
         <ul className="lfChips">
           <li>
-            <span className="lfChip" data-on="" data-own="" title={t(catalog, "home.languages.yours", { language: ownName })}>
+            <button type="button" className="lfChip" data-on={ownShown ? "" : undefined} data-own="" aria-pressed={ownShown} data-language={own}
+              aria-label={`${ownName}, ${debates(own)}. ${ownPress}`} title={ownPress} onClick={() => change(on, !ownShown)}>
               <bdi lang={own} dir={debateLanguageDirection(own)}>{ownName}</bdi>
               <span className="lfN" aria-hidden="true">{totalOf(own)}</span>
-              <span className="sr">{`, ${debates(own)}. ${t(catalog, "home.languages.yours", { language: ownName })}`}</span>
-            </span>
+              {ownShown ? <I.x className="ic lfX" /> : null}
+            </button>
           </li>
           {on.map((code) => (
             <li key={code}>

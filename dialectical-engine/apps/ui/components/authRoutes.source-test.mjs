@@ -83,7 +83,8 @@ test("every public and protected entry point reaches the dedicated auth routes",
   // B10c: the page also serves the billing catalogue, for the usage bars.
   // N19 (spec 2026-10-05 §2.18): and the card-saving sentence's manifest pair, for the upgrade's agreement.
   // 2026-11-28 redesign: the one plans read also gives each plan's quota line (`allowances`), beside the test mode.
-  assert.match(settingsPage, /<SettingsPageClient catalog=\{catalog\} locale=\{locale\} newDebateCatalog=\{newDebateCatalog\} billingCatalog=\{billingCatalog\}\s+renewalConsent=\{currentDocument\("CONSENT_RENEWAL", locale\)\} testMode=\{plans\.testMode\} allowances=\{plans\.allowances\} \/>/);
+  // 2026-12-29: and the line under each door to another account page (`navLines`, lib/settingsNav.ts).
+  assert.match(settingsPage, /<SettingsPageClient catalog=\{catalog\} locale=\{locale\} newDebateCatalog=\{newDebateCatalog\} billingCatalog=\{billingCatalog\}\s+renewalConsent=\{currentDocument\("CONSENT_RENEWAL", locale\)\} testMode=\{plans\.testMode\} allowances=\{plans\.allowances\} navLines=\{navLines\} \/>/);
   assert.match(settingsClient, /<AuthGate catalog=\{newDebateCatalog\} legalGate=\{false\}>/);
   assert.match(home, /href="\/login"/);
   assert.match(home, /href="\/sign-up"/);

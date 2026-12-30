@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { PublicFlagRequestSchema, type PublicFlagAnswer } from "@debateai/contract";
+import { ContractHttpError, PublicFlagRequestSchema, type PublicFlagAnswer, type PublicFlagToTeam, type PublicFlagToTeamAnswer, type PublicFlagToTeamRequest } from "@debateai/contract";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
 import { contractClient, validateSession } from "@/lib/contractClient";
@@ -12,6 +12,7 @@ import { signInEnded } from "@/lib/signInEnd";
 import { useSignInTrip } from "@/lib/useSignInTrip";
 import { I, Spot, Tile } from "@/components/ui/kit";
 import { usePublicSessionTurn, usePublicSignedIn } from "@/components/v4/V4PublicSession";
+import { V4ReportToTeam, stampLanded, type ReportToTeamPhase } from "@/components/v4/V4ReportToTeam";
 import { usePrivateCopyLane } from "@/lib/v4/privateCopy";
 import { pageText, typedPartOf, writtenOver, writtenOverOf, type WrittenOver } from "@/lib/v4/typedPart";
 import { useWordsInBox } from "@/lib/v4/wordsInBoxes";
@@ -33,6 +34,9 @@ import { useWordsInBox } from "@/lib/v4/wordsInBoxes";
  * so a tap or click beside it closes it (on a phone the sheet's page cannot be reached), and Escape, Cancel or that tap give focus back to the link.
  * THE DSA NOTICES (6 Nov, D5): a report is a notice (Art 16), so the form asks for the reporter's good-faith statement (Art 16(2)(d)) as a required box,
  * and the line a refusal ends on is true whatever stopped it: no person has read it, and here are the routes. The server says which of three it was, never why.
+ * STRAIGHT TO THE TEAM (the owner's pick of 30 Dec 2026; V4ReportToTeam.tsx, migration 0304): a stopped report keeps its words, and its dialog offers to
+ * send it to a person with one press, three times a day. What is left of the three is read once the report is stopped; when that read fails the line
+ * above stands as it was. Closed before the press, the quiet line by the link says that nobody has read it and leads back to the dialog.
  */
 
 /**
@@ -88,10 +92,20 @@ type FlagProps = Readonly<{
   /** "top": in the page's head, beside "Copy link"; "foot": at the foot of a question. */
   placement?: "top" | "foot";
   send?: (publicRef: string, body: Readonly<{ where: string; claim: string; good_faith: true }>) => Promise<PublicFlagAnswer>;
+  /** What is left of the day's three, and the press that sends a stopped report straight to the team. */
+  readToTeam?: (publicRef: string) => Promise<PublicFlagToTeam>;
+  sendToTeam?: (publicRef: string, body: PublicFlagToTeamRequest) => Promise<PublicFlagToTeamAnswer>;
+  /** For the counts and their plural forms. */
+  locale: string;
   readSession?: () => Promise<unknown>;
 }>;
+/** A report the automatic check stopped, its words kept for the press that sends it to a person. `readReport`: the check did read it (null: it did not run).
+ * `requestId` is that press's: one tried again is the same. */
+type Stopped = Readonly<{ where: WrittenOver; claim: string; left: number; aDay: number; readReport: string | null; requestId: string; phase: ReportToTeamPhase; failed: boolean }>;
+const inTheAir = (stopped: Stopped | null): boolean => stopped?.phase === "SENDING" || stopped?.phase === "SIGNING_IN";
 
 function Flag({ publicRef, catalog, where: whereShown, placement = "top", send = (ref, body) => contractClient.flagPublicDebate(ref, body),
+  readToTeam = (ref) => contractClient.readFlagToTeam(ref), sendToTeam = (ref, body) => contractClient.sendFlagToTeam(ref, body), locale,
   readSession = validateSession }: FlagProps) {
   const ids = useId();
   const signedIn = usePublicSignedIn(readSession);
@@ -106,14 +120,18 @@ function Flag({ publicRef, catalog, where: whereShown, placement = "top", send =
   const [claim, setClaim] = useState("");
   // The question the page wrote in "where" is not the person's.
   const ownWhere = changed === null ? "" : typedPartOf(changed);
+  const [stopped, setStopped] = useState<Stopped | null>(null);
+  const stoppedWhere = stopped === null || stopped.phase === "SENT" ? "" : typedPartOf(stopped.where);
   useWordsInBox([...(ownWhere === "" ? [] : [{ of: "REPORT_WHERE" as const, text: where, ...(ownWhere === where.trim() ? {} : { own: ownWhere }) }]),
-    { of: "REPORT_CLAIM", text: claim }]);
+    { of: "REPORT_CLAIM", text: claim },
+    ...(stopped === null || stoppedWhere === "" ? [] : [{ of: "REPORT_WHERE" as const, text: stopped.where.text, ...(stoppedWhere === stopped.where.text.trim() ? {} : { own: stoppedWhere }) }]),
+    ...(stopped === null || stopped.phase === "SENT" ? [] : [{ of: "REPORT_CLAIM" as const, text: stopped.claim }])]);
   const [goodFaith, setGoodFaith] = useState(false);
   const [tooShort, setTooShort] = useState<Readonly<{ where: boolean; claim: boolean; goodFaith: boolean }>>({ where: false, claim: false, goodFaith: false });
   const [sending, setSending] = useState(false);
   const [line, setLine] = useState<string | null>(null);
-  /** What the open dialog says once the report is sent: WAIT until the check answers, then the answer (null: the form). */
-  const [sent, setSent] = useState<"WAIT" | PublicFlagAnswer["state"] | null>(null);
+  /** What the open dialog says once the report is sent: WAIT until the check answers, then the answer (null: the form). STOPPED: `stopped`, with its way to the team. */
+  const [sent, setSent] = useState<"WAIT" | "STOPPED" | PublicFlagAnswer["state"] | null>(null);
   /** The last send failed while the dialog was open: the form says so, with the words kept. */
   const [failed, setFailed] = useState(false);
   const over = useSignInToSend(open && signedIn === true);
@@ -130,26 +148,40 @@ function Flag({ publicRef, catalog, where: whereShown, placement = "top", send =
   }, [open, signedIn]);
   // A page left for a sign-in with Google comes back with the words as typed, and a report that was being sent goes again. The form in the
   // page's head takes them all: one at the foot of a question is there only while that question is open.
-  const [sendsAgain, setSendsAgain] = useState(false);
+  const [sendsAgain, setSendsAgain] = useState<"FORM" | "TEAM" | null>(null);
   const written = changed !== null || claim.trim() !== "";
-  const carry = () => (sending || (open && written)
+  // A report being written goes before a stopped one that is closed; the closed one goes too when nothing is being written.
+  const carry = () => (stopped !== null && stopped.phase !== "SENT" && (sent === "STOPPED" || !(sending || (open && written)))
+    ? { for: inTheAir(stopped) ? "REQUEST" as const : null, data: { stopped, shut: sent !== "STOPPED" }, to: `report:${publicRef}` }
+    : sending || (open && written)
     ? { for: sending ? "REQUEST" as const : null, data: { where: changed ?? pageText(filledIn), claim, goodFaith }, to: `report:${publicRef}` } : null);
   useSignInTrip(placement === "top" ? `report:${publicRef}` : `report:${publicRef}:${ids}`, {
     carry,
     ready: placement === "top" && signedIn === true && !inPrivateCopy,
     putBack: (data, goes) => {
-      const kept = data as Readonly<{ where: WrittenOver; claim: string; goodFaith: boolean }>;
+      const kept = data as Readonly<{ where: WrittenOver; claim: string; goodFaith: boolean; stopped?: Stopped; shut?: boolean }>;
+      if (kept.stopped !== undefined) {
+        const where = writtenOverOf(kept.stopped.where);
+        if (where === null) throw new Error("REPORT_NOT_READ");
+        setStopped({ ...kept.stopped, where, phase: "READY", failed: false });
+        if (kept.shut === true) return;
+        setSent("STOPPED");
+        setOpen(true);
+        setSendsAgain(goes ? "TEAM" : null);
+        return;
+      }
       setChanged(writtenOverOf(kept.where));
       setClaim(kept.claim);
       setGoodFaith(kept.goodFaith);
       setOpen(true);
-      setSendsAgain(goes);
+      setSendsAgain(goes ? "FORM" : null);
     }
   });
   useEffect(() => {
-    if (!sendsAgain) return;
-    setSendsAgain(false);
-    sendButton.current?.form?.requestSubmit();
+    if (sendsAgain === null) return;
+    setSendsAgain(null);
+    if (sendsAgain === "TEAM") void toTeam(null);
+    else sendButton.current?.form?.requestSubmit();
   }, [sendsAgain]);
   function close() {
     setOpen(false);
@@ -157,7 +189,8 @@ function Flag({ publicRef, catalog, where: whereShown, placement = "top", send =
     setFailed(false);
     // An answer already said in the dialog is done with: the next press opens a fresh form. A check still running keeps
     // its statement, so reopening shows it, and its answer lands in the quiet line if the dialog is shut when it comes.
-    setSent((now) => (now === "WAIT" ? now : null));
+    setSent((now) => (now === "WAIT" || (now === "STOPPED" && inTheAir(stopped)) ? now : null));
+    if (stopped?.phase === "SENT") setStopped(null);
     toggle.current?.focus();
   }
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
@@ -193,10 +226,16 @@ function Flag({ publicRef, catalog, where: whereShown, placement = "top", send =
       }, first === undefined ? {} : { first, returnFocus: sendButton });
       // Before the words are cleared: the page keeps them, to copy, when it takes the dialog away.
       if (answer.state === "HIDDEN") hidIt?.();
+      // Stopped: what the person may still send to a person today, read while the dialog waits. Not known: the line that is true of every stop.
+      const team = answer.state !== "NOT_FOUND" ? null : await readToTeam(publicRef).catch(() => null);
+      // A report stopped before this one was kept until now: had this one failed, its words would still be here.
+      setStopped(team === null ? null : { where: changed ?? pageText(filledIn), claim, left: team.left, aDay: team.a_day, readReport: team.read_report, requestId: crypto.randomUUID(), phase: "READY", failed: false });
       setChanged(null);
       setClaim("");
       setGoodFaith(false);
-      if (openRef.current) {
+      if (team !== null) {
+        setSent(openRef.current ? "STOPPED" : null);
+      } else if (openRef.current) {
         setSent(answer.state);
       } else {
         setSent(null);
@@ -212,10 +251,56 @@ function Flag({ publicRef, catalog, where: whereShown, placement = "top", send =
       setSending(false);
     }
   }
+  /** The press on the Key: the same words, to a person. A second press, or one while the first is away, is none. */
+  const away = useRef(false);
+  async function toTeam(key: HTMLButtonElement | null) {
+    if (stopped === null || stopped.phase !== "READY" || stopped.left === 0 || away.current) return;
+    away.current = true;
+    const { requestId, claim: words } = stopped;
+    const put = (next: Partial<Stopped>) => setStopped((now) => (now === null || now.requestId !== requestId ? now : { ...now, ...next }));
+    const first = over.first();
+    put({ phase: first === undefined ? "SENDING" : "SIGNING_IN", failed: false });
+    try {
+      const answer = await throughSignIn(async () => {
+        put({ phase: "SENDING" });
+        const [answered] = await Promise.all([sendToTeam(publicRef, { where: stopped.where.text, claim: words, good_faith: true, request_id: requestId, read_report: stopped.readReport }), stampLanded()]);
+        return answered;
+      }, { ...(first === undefined ? {} : { first }), ...(key === null ? {} : { returnFocus: { current: key } }) });
+      if (answer.state === "NONE_LEFT") {
+        put({ phase: "READY", left: 0 });
+        if (!openRef.current) setSent(null);
+      } else if (openRef.current) put({ phase: "SENT", left: answer.left });
+      else {
+        setStopped((now) => (now?.requestId === requestId ? null : now));
+        setSent(null);
+        setLine(t(catalog, "v4.public.flag.WITH_A_PERSON"));
+      }
+    } catch (error) {
+      if (error instanceof ContractHttpError && error.status === 404) {
+        // The debate left the public pages meanwhile, and no press can reach it: the line that is true of every stop, with its addresses.
+        setStopped((now) => (now?.requestId === requestId ? null : now));
+        setSent(openRef.current ? "NOT_FOUND" : null);
+        if (!openRef.current) setLine(t(catalog, "v4.public.flag.NOT_FOUND"));
+        return;
+      }
+      // The words and the stamp stay. Not signed in: the line above the button says it, and the button is the way on.
+      put({ phase: "READY", failed: signInEnded() === null });
+      if (!openRef.current) setSent(null);
+    } finally {
+      away.current = false;
+    }
+  }
+  /** The way back to a stopped report. What is left is read again: it may be another day, or another tab may have used some. */
+  function backToStopped() {
+    const requestId = stopped?.requestId;
+    setSent("STOPPED");
+    setOpen(true);
+    void readToTeam(publicRef).then(({ left }) => { setStopped((now) => (now === null || now.requestId !== requestId || now.phase !== "READY" ? now : { ...now, left })); }, () => undefined);
+  }
   // The form gives way to the statement: focus goes onto it, inside the dialog, so it is read; a failed send gives the
   // form back, and focus goes to Send for another try.
   useEffect(() => {
-    if (sent === "WAIT") sentBox.current?.focus();
+    if (sent !== null) sentBox.current?.focus();
   }, [sent]);
   useEffect(() => {
     if (failed) sendButton.current?.focus();
@@ -227,20 +312,29 @@ function Flag({ publicRef, catalog, where: whereShown, placement = "top", send =
   const more = (id: string, key: string) => (
     <p id={id} className="err" data-public-flag-more><I.warn /><span>{t(catalog, key)}</span></p>
   );
-  // In the page's head the link is the quiet button beside "Copy link"; at the foot of a question it is one underlined line. Its quiet line follows it.
+  // The owner's pick (29 Dec 2026, design D "Key"): in both places it is the same rose Key button with a flag, 44px high; it stands on a darker
+  // edge, travels down onto it when pressed and stays down while its form is open. Its quiet line follows it.
   const Place = placement === "top" ? "span" : "div";
+  // Stopped, and its dialog closed before the press: nobody has read it, and here is the way back.
+  const waitsClosed = !open && stopped?.phase === "READY";
   if (inPrivateCopy) return null;
   return (
     <Place className={placement === "top" ? "pd-flagAt" : "sm pd-flagAt pd-flagFoot"} data-public-flag data-placement={placement} onKeyDown={onKeyDown}>
-      <button ref={toggle} className={placement === "top" ? "btn quiet sm" : "pd-plain link"} type="button" data-public-report aria-expanded={open}
+      <button ref={toggle} className="btn sm pd-rep" type="button" data-public-report aria-expanded={open}
         aria-controls={`${ids}-panel`} onClick={() => (open ? close() : setOpen(true))}>
-        {t(catalog, "v4.public.report")}
+        <I.flag />{t(catalog, "v4.public.report")}
       </button>
-      <span className="sm t2 pd-flagLine" role="status" data-public-flag-line>{line ?? ""}</span>
+      <span className="sm t2 pd-flagLine" role="status" data-public-flag-line>{line ?? (!waitsClosed ? "" : <>
+        {t(catalog, "v4.public.flag.stopped.title")}{" "}
+        <button type="button" className="link pdT-see" data-report-to-team-open="" onClick={backToStopped}>{t(catalog, "v4.public.flag.stopped.see")}</button>
+      </>)}</span>
       {!open ? null : (
         <FlagDialog id={`${ids}-panel`} label={t(catalog, "v4.public.report")} closeLabel={t(catalog, "v4.dig.close")} asks={signedIn === true && sent === null}
           onClose={close} toggle={toggle} initialFocus={signedIn === true ? (sent === null ? whereField : sentBox) : null}>
-          {sent !== null ? (
+          {sent === "STOPPED" && stopped !== null ? (
+            <V4ReportToTeam catalog={catalog} locale={locale} where={stopped.where.text} claim={stopped.claim} left={stopped.left} aDay={stopped.aDay} checked={stopped.readReport !== null}
+              phase={stopped.phase} failed={stopped.failed} ended={over.ended} words={sentBox} onSend={(key) => { void toTeam(key); }} />
+          ) : sent !== null ? (
             // The design's sent statement (PublicDebateReportSent): the done mark (its ring turns while the check runs),
             // "Thank you." and its line. A refusal has no thank-you: its one sentence is the whole of what it says (D5).
             <div ref={sentBox} className="pd-sent" role="status" tabIndex={-1} data-public-flag-sent={sent}>

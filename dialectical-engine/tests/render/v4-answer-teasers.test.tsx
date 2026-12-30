@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AnswerMainAnswer } from "../../packages/contract/src/index.js";
 import { V4AnswerCard } from "../../apps/ui/components/v4/V4AnswerCard.js";
-import { INDEX_MEDIA, V4AnswerTeasers, V4PanelHeading } from "../../apps/ui/components/v4/V4AnswerTeasers.js";
+import { INDEX_MEDIA, V4AnswerSections, V4AnswerTeasers, V4PanelHeading } from "../../apps/ui/components/v4/V4AnswerTeasers.js";
 import { PublicFound } from "../../apps/ui/components/v4/V4PublicPanel.js";
 import { sourceItemId } from "../../apps/ui/lib/v4/sourceCodes.js";
 import type { TrustCounts, V4Map, V4Point } from "../../apps/ui/lib/v4/types.js";
@@ -296,7 +296,7 @@ describe("the index's rules in the map's stylesheet", () => {
     expect(wideRules).toContain(".m4Ix{");
     // A paragraph lends its row and its page to the index; having no box it is not counted, so its row counts for the number.
     expect(wideRules).toMatch(/\.m4Ix > \.m4Tz\{display:contents;counter-increment:none\}/u);
-    expect(wideRules).toMatch(/\.m4Ix > \.m4Tz > \.m4TzHead\{counter-increment:m4tz;/u);
+    expect(wideRules).toMatch(/\.m4Ix > \.m4Tz \.m4TzHead\{counter-increment:m4tz;/u);
     // Outside it the index draws nothing of its own.
     expect(narrow).toContain(".m4IxFirst,.m4IxPick,.m4IxNext{display:none}");
     expect(narrow).toContain(".m4Ix > .m4TzPlain > .m4TzBody{display:none}");
@@ -316,19 +316,19 @@ describe("the index's rules in the map's stylesheet", () => {
   });
 
   it("the keyboard's focus is drawn on the row itself, which has a box here (the paragraph has none)", () => {
-    expect(wideRules).toMatch(/\.m4Ix > \.m4Tz > button\.m4TzHead:focus-visible\{outline:2px solid var\(--pro\)/u);
+    expect(wideRules).toMatch(/\.m4Ix > \.m4Tz button\.m4TzHead:focus-visible\{outline:2px solid var\(--pro\)/u);
   });
 
   it("the card gives the index its whole width: how sure moves up beside the headline, and what stood beside the list follows the index", () => {
-    expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\) > \.mp-ansL\{display:contents\}/u);
-    expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\) \.m4Ix\{grid-column:1 \/ -1/u);
-    expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\) \.mp-ansAfter\{grid-column:1 \/ -1;grid-row:9/u);
+    expect(wideRules).toMatch(/\.mp-ans:has\(> \.mp-ansL \.m4Ix\) > \.mp-ansL\{display:contents\}/u);
+    expect(wideRules).toMatch(/\.mp-ans:has\(> \.mp-ansL \.m4Ix\) \.m4Ix\{grid-column:1 \/ -1/u);
+    expect(wideRules).toMatch(/\.mp-ans:has\(> \.mp-ansL \.m4Ix\) \.mp-ansAfter\{grid-column:1 \/ -1;grid-row:9/u);
     // A note the answer's words bring with them stays under the index, and no rule after :has() ends in "any child".
-    expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\) > \.mp-ansL > \.m4AnswerNote\{grid-column:1 \/ -1;grid-row:4/u);
+    expect(wideRules).toMatch(/\.mp-ans:has\(> \.mp-ansL \.m4Ix\) > \.mp-ansL > \.m4AnswerNote\{grid-column:1 \/ -1;grid-row:4/u);
     expect(wideRules).not.toMatch(/:has\([^{]*\*\)?\s*\{/u);
-    expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\):has\(\.mp-ansH\) \.mp-ansSure\{grid-column:2;grid-row:1 \/ span 2/u);
+    expect(wideRules).toMatch(/\.mp-ans:has\(> \.mp-ansL \.m4Ix\):has\(\.mp-ansH\) \.mp-ansSure\{grid-column:2;grid-row:1 \/ span 2/u);
     // With no headline there is nothing for how sure to stand beside: the index comes first, and the right column is a strip under it.
-    expect(wideRules).toMatch(/\.mp-ans:has\(\.m4Ix\):not\(:has\(\.mp-ansH\)\) > \.mp-ansR\{grid-column:1 \/ -1;grid-row:10;display:grid;grid-auto-flow:column/u);
+    expect(wideRules).toMatch(/\.mp-ans:has\(> \.mp-ansL \.m4Ix\):not\(:has\(\.mp-ansH\)\) > \.mp-ansR\{grid-column:1 \/ -1;grid-row:10;display:grid;grid-auto-flow:column/u);
     // Anywhere else the new boxes are not there for the layout: their parts are rows of the old columns.
     expect(narrow).toContain(".mp-ansSure,.mp-ansAfter,.mp-ansChange,.mp-ansNotes{display:contents}");
   });
@@ -414,10 +414,76 @@ describe("the answer card draws its long paragraphs as teasers", () => {
     expect(page.querySelector(".mp-ansL > .mp-ansAfter")!.childNodes).toHaveLength(0);
   });
 
-  it("the short answer the story wrote is not cut: a headline and its one paragraph", () => {
+  it("V 2026-12-28: the story's short answer shows its first sentence, alone and with no list around it to count; the rest opens in place", () => {
     const page = card({ map: map({ summary: LONG_A }) });
+    const short = page.querySelector(".mp-ansL .m4ShortAnswer")!;
+    expect(short.closest("[data-ai-generated='true']")).not.toBeNull();
+    const items = [...short.querySelectorAll("p.lead.t2.m4AnswerText.m4Tz")];
+    expect(items.map(wordsOf)).toEqual([LONG_A]);
+    const head = items[0]!.querySelector("button.m4TzHead")!;
+    expect(head.textContent).toBe("A realistic place to start is a narrow agreement: reporting serious incidents that involve advanced models.");
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    // One paragraph is never an index: the card keeps its two columns.
+    expect(page.querySelector(".m4Ix")).toBeNull();
+  });
+
+  it("a short answer with nothing worth hiding is the plain paragraph it was", () => {
+    const page = card({ map: map({ summary: SHORT }) });
     expect(page.querySelector(".m4Tz, .m4TzList")).toBeNull();
-    expect(page.querySelector(".mp-ansL p.lead.t2.m4AnswerText")!.textContent).toBe(LONG_A);
+    expect(page.querySelector(".mp-ansL p.lead.t2.m4AnswerText")!.textContent).toBe(SHORT);
+  });
+});
+
+describe("V 2026-12-28: \"Read the whole answer\" opens an index and a page", () => {
+  const titled = [{ title: "Where to start", paragraphs: [LONG_A, SHORT] }, { title: "Where it is weaker", paragraphs: [LONG_B] }];
+  const whole = (sections: V4Map["sections"]): HTMLElement => card({ map: map({ sections }) }).querySelector<HTMLElement>(".m4AnswerMoreBody")!;
+
+  it("each section is a row named by its title, a heading; its paragraphs are its page, whole and in order", () => {
+    const list = whole(titled).querySelector(".m4TzList.m4Ix[data-n='2'][data-at='0']")!;
+    const items = [...list.querySelectorAll(":scope > div.m4TzSection")];
+    expect(items.map((item) => item.querySelector("h3 > button.m4TzHead")!.textContent)).toEqual(["Where to start", "Where it is weaker"]);
+    expect(items.map((item) => [...item.querySelectorAll(".m4TzRest > p")].map((one) => one.textContent))).toEqual([[LONG_A, SHORT], [LONG_B]]);
+    // The title set again on its page is for the eye only, so a screen reader hears it once.
+    expect(items.map(wordsOf)).toEqual([`Where to start${LONG_A}${SHORT}`, `Where it is weaker${LONG_B}`]);
+    // One mark for each paragraph inside.
+    expect(items.map((item) => item.querySelectorAll(".m4TzKnots > i").length)).toEqual([2, 1]);
+    expect(list.querySelector(".m4IxNextWords")!.textContent).toBe("Where it is weaker");
+  });
+
+  it("a press shows another section's page, and the foot walks on from it", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === INDEX_MEDIA, addEventListener: () => {}, removeEventListener: () => {} }));
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+    await act(async () => root!.render(<V4AnswerSections sections={titled} className="t2" />));
+    const heads = [...host.querySelectorAll<HTMLButtonElement>("button.m4TzHead")];
+    expect(heads.map((head) => head.getAttribute("aria-expanded"))).toEqual(["true", "false"]);
+    await press(heads[1]!);
+    expect(heads.map((head) => head.getAttribute("aria-expanded"))).toEqual(["false", "true"]);
+    await press(host.querySelector<HTMLButtonElement>(".m4IxNext")!);
+    expect(host.querySelector(".m4Ix")!.getAttribute("data-at")).toBe("0");
+  });
+
+  it("with no titles (a public page's whole answer) the index is of its paragraphs", () => {
+    const body = whole([{ title: "", paragraphs: [LONG_A, LONG_B] }]);
+    expect([...body.querySelectorAll(".m4Ix > p.m4Tz")].map(wordsOf)).toEqual([LONG_A, LONG_B]);
+    expect(body.querySelector("h3")).toBeNull();
+  });
+
+  it("sections that make no index keep their headings, and no word is lost", () => {
+    const nine = Array.from({ length: 9 }, (_, at) => ({ title: `Part ${String(at)}`, paragraphs: [LONG_A] }));
+    expect(whole(nine).querySelectorAll("h3.m4AnswerSectionTitle")).toHaveLength(9);
+    const mixed = whole([{ title: "", paragraphs: [SHORT] }, titled[1]!]);
+    expect(mixed.querySelector(".m4Ix")).toBeNull();
+    expect(wordsOf(mixed)).toBe(`${SHORT}Where it is weaker${LONG_B}`);
+  });
+
+  it("stands between the card's two columns, so opening it moves neither, and does not take the card's layout for a rewritten answer's", () => {
+    const page = card({ map: map({ sections: titled }) });
+    expect([...page.querySelector(".mp-ans")!.children].map((child) => child.className)).toEqual(["mp-ansL", "mp-ansWhole", "mp-ansR"]);
+    expect(page.querySelector(".mp-ansL .m4Ix")).toBeNull();
+    // On a wide window how sure stays beside the short answer, and the fold takes the row under both.
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
+    expect(css).toContain("@media (min-width:1180px){.mp-ansWhole{grid-row:2}.mp-ansWhole + .mp-ansR{grid-column:2;grid-row:1}}");
   });
 });
 
@@ -443,7 +509,7 @@ describe("the teasers' rules in the map's stylesheet", () => {
   it("closed, the whole item is the button; open, only its first sentence is, so the text can be selected", () => {
     // Over the faded line as well: its fade lifts it into a layer of its own, so the button's cover is raised above it.
     expect(rule("button.m4TzHead::after")).toBe('content:"";position:absolute;inset:0;z-index:1;border-radius:13px');
-    expect(rule(".m4TzOpen > button.m4TzHead::after")).toBe("content:none");
+    expect(rule(".m4TzOpen button.m4TzHead::after")).toBe("content:none");
   });
 
   it("follows the reading direction: the text's indent and the knots by logical sides, the fade turned on a right-to-left paragraph", () => {
@@ -459,7 +525,7 @@ describe("the teasers' rules in the map's stylesheet", () => {
   });
 
   it("the keyboard's focus is drawn around the whole item", () => {
-    expect(rule(".m4Tz:has(> .m4TzHead:focus-visible)")).toBe("outline:2px solid var(--pro);outline-offset:3px");
+    expect(rule(".m4Tz:has(button.m4TzHead:focus-visible)")).toBe("outline:2px solid var(--pro);outline-offset:3px");
   });
 
   it("nothing moves under reduced motion, and paper gets every paragraph whole", () => {

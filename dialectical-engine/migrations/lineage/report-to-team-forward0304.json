@@ -1,0 +1,18 @@
+{
+  "version": "report-to-team-forward0304-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0301_cleaned_versions.sql",
+    "manifestSha256": "53d87b45a56bf4835712205cae1231a01d86f2c043041d2a9b6f4065a198be33",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0304_report_to_team.sql",
+    "sha256": "455c70abc0e17c069b13deaebc9037640bf3eee3d960f3729b1a99423ec6f2d1"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

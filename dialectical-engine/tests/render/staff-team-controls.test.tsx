@@ -96,6 +96,10 @@ beforeEach(() => {
                     ? { receipt_id: "33333333-3333-4333-8333-333333333333", expires_at: "2099-02-01T00:00:00.000Z" }
                     : { receipt_id: "44444444-4444-4444-8444-444444444444", expires_at: "2099-03-01T00:00:00.000Z" });
             }
+            if (path.endsWith("/team/invitations/find"))
+                return toolsLocked ? Response.json({ error: "STAFF_ALERT_UNAVAILABLE" }, { status: 503 })
+                    : body.address === "person@example.test" ? Response.json({ user_id: targetId })
+                    : Response.json({ error: "STAFF_INVITE_ACCOUNT_UNKNOWN" }, { status: 404 });
             if (path.endsWith("/team/invitations") && toolsLocked)
                 return Response.json({ error: "STAFF_ALERT_UNAVAILABLE" }, { status: 503 });
             if (path.endsWith("/team/invitations"))
@@ -291,6 +295,83 @@ it("issues a new invitation at the sealed zero revision without a revision input
         expect(call.body).toMatchObject({ intent: { action: "TEAM_INVITE", expected_revision: 0, target_user_id: targetId } });
     expect(calls.find(call => call.path.endsWith("/team/invitations"))?.body).toMatchObject({ expected_revision: 0, target_user_id: targetId });
 });
+describe("the invite form's one field takes an email address or an account ID", () => {
+    const INVITE = '[data-staff-mutation="invite"]';
+    const field = () => host.querySelector<HTMLInputElement>(`${INVITE} [name="target_id"]`)!;
+    /** The calls made after the form was sent, without the page's own reads. */
+    async function invite(target_id: string) {
+        const before = calls.length;
+        await submit(INVITE, { target_id });
+        return calls.slice(before).filter(call => !call.path.includes("/team?") && !call.path.includes("/audit?"));
+    }
+    const pathsOf = (made: typeof calls) => made.map(call => call.path.replace("/api/v1/admin", ""));
+    const KEY_AND_INVITATION = ["/webauthn/action/options", "/webauthn/action/verify", "/team/invitations"];
+    beforeEach(async () => {
+        caps = ["TEAM_INVITE"];
+        await mount();
+        await click("Verify security key for team access");
+        await click("Invite team member");
+    });
+
+    it("says that either is enough, and has room for an address", () => {
+        const label = host.querySelector(`label[for="${field().id}"]`);
+        expect(label?.textContent).toBe("Email address or account ID");
+        expect(document.getElementById(field().getAttribute("aria-describedby")!)?.textContent)
+            .toBe("Type the email address of their account, or the account ID from their account details. One of the two is enough.");
+        expect([field().maxLength, field().required, field().type, field().getAttribute("aria-invalid"), field().autocomplete]).toEqual([320, true, "text", "false", "off"]);
+    });
+    it("an account ID goes straight to the key and the invitation, with no look-up", async () => {
+        const made = await invite(` ${targetId} `);
+        expect(pathsOf(made)).toEqual(KEY_AND_INVITATION);
+        expect(made[2]!.body).toMatchObject({ target_user_id: targetId });
+        expect(content()).toContain("The operation was recorded.");
+    });
+    it("an address is looked up first, and the key and the invitation carry the found ID and never the address", async () => {
+        const made = await invite(" person@example.test ");
+        expect(pathsOf(made)).toEqual(["/team/invitations/find", ...KEY_AND_INVITATION]);
+        expect(made[0]!.body).toEqual({ address: "person@example.test" });
+        for (const call of made.slice(1, 3)) expect(call.body).toMatchObject({ intent: { action: "TEAM_INVITE", target_user_id: targetId } });
+        expect(made[3]!.body).toMatchObject({ target_user_id: targetId });
+        expect(JSON.stringify(made.slice(1))).not.toContain("@");
+        expect(calls.every(call => !call.path.includes("example.test"))).toBe(true);
+        expect(content()).toContain("The operation was recorded.");
+    });
+    it.each(["person", "person@", "@example.test", "two words@example.test", targetId.slice(0, -1), `${targetId}0`])("a text that is neither is refused in words, and nothing is asked: %s", async (typed) => {
+        expect(await invite(typed)).toEqual([]);
+        expect(host.querySelector('[role="status"]')?.textContent).toBe("Type an email address or an account ID.");
+        expect(field().value).toBe(typed);
+        expect(field().getAttribute("aria-invalid")).toBe("true");
+        // The right text then goes on, and the field is no longer marked.
+        expect(pathsOf(await invite(targetId))).toEqual(KEY_AND_INVITATION);
+        expect(content()).not.toContain("Type an email address or an account ID.");
+    });
+    it("an address with no account shows its sentence, keeps what was typed, and starts no key step", async () => {
+        const made = await invite("nobody@example.test");
+        expect(pathsOf(made)).toEqual(["/team/invitations/find"]);
+        expect(host.querySelector('[role="status"]')?.textContent).toBe("No account uses that address. The person must sign up first.");
+        expect([field().value, field().getAttribute("aria-invalid")]).toEqual(["nobody@example.test", "true"]);
+    });
+    it("with the team tools locked, an address says so before any key step, and the field is not marked as wrong", async () => {
+        toolsLocked = true;
+        expect(pathsOf(await invite("person@example.test"))).toEqual(["/team/invitations/find"]);
+        expect(host.querySelector('[role="status"]')?.textContent).toBe("Team tools are locked. The operator can unlock them for one hour at a time.");
+        expect(field().getAttribute("aria-invalid")).toBe("false");
+    });
+    it("a session that ended during the look-up closes team access and starts no key step", async () => {
+        ordinaryDenied = true;
+        expect(pathsOf(await invite("person@example.test"))).toEqual(["/team/invitations/find"]);
+        expect(host.querySelector(INVITE)).toBeNull();
+        expect(content()).toContain("Your team session has ended");
+    });
+    it("the look-up says its two refusals in Romanian too", async () => {
+        await act(async () => root.render(<StaffAccessPanel client={client} locale="ro" catalog={staffRomanian}/>));
+        for (const [typed, words] of [["person", staffRomanian["staff.targetInvalid"]], ["nobody@example.test", staffRomanian["staff.targetUnknown"]]] as const) {
+            await invite(typed);
+            expect(host.querySelector('[role="status"]')?.textContent).toBe(words);
+        }
+        expect(host.querySelector(`label[for="${field().id}"]`)?.textContent).toBe(staffRomanian["staff.target"]);
+    });
+});
 it("forbidden emergency-only authority is cleared without inventing a successful refresh", async () => {
     caps = ["EMERGENCY_DISABLE"];
     await mount();
@@ -370,7 +451,8 @@ it("asks the emergency-only responder for a Staff ID, not an account ID", async 
     const form = host.querySelector('[data-staff-mutation="compromise"]');
     expect(form?.textContent).toContain("Staff ID");
     expect(form?.textContent).toContain("The Staff ID shown under Member details.");
-    expect(form?.textContent).not.toContain("Account ID");
+    expect(form?.textContent).not.toContain("Email address or account ID");
+    expect(form?.querySelector<HTMLInputElement>('[name="target_id"]')?.maxLength).toBe(36);
 });
 it.each([
     ["en", "Verify security key for team access", "Invite team member", "Team tools are locked. The operator can unlock them for one hour at a time."],

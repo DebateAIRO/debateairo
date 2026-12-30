@@ -257,6 +257,13 @@ describe('the runbook says what really happens to a Free debate and a report, an
     expect(say('en', 'NOT_FOUND').startsWith('We have not acted on this report')).toBe(true);
     expect(say('ro', 'WITH_A_PERSON')).toContain('O persoană o va citi');
     expect(say('en', 'WITH_A_PERSON')).toContain('A person will read this');
+    for (const [language, key, words] of [
+      ['ro', 'title', 'Încă nu v-a citit nimeni raportarea'], ['en', 'title', 'Nobody has read your report yet'],
+      ['ro', 'send', 'Trimiteți-o echipei noastre'], ['en', 'send', 'Send it to our team']
+    ] as const) {
+      expect(say(language, `stopped.${key}`).startsWith(words)).toBe(true);
+      expect(flat).toContain(`"${words}"`);
+    }
     expect(flat).toContain('("Nu am dat curs acestei raportări", in English "We have not acted on this report"). "O persoană o va citi" ("A person will read this") means the check did not answer or was unsure.');
   });
 });

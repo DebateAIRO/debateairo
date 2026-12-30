@@ -36,6 +36,14 @@ describe('trusted exact-byte operator loader',()=>{
    await chmod(path,0o666);await expect(loadStaffAlertOperator(input)).rejects.toThrow('STAFF_ACTIVATION_UNAVAILABLE');
   }finally{await rm(root,{recursive:true,force:true});}
  });
+ it('accepts a module with or without an invitation delivery and hands neither on, because the API sends invitations itself',async()=>{
+  const root=await realpath(await mkdtemp(join(tmpdir(),'staff-invitation-field-'))),path=join(root,'adapter.mjs'),field="invitationDelivery:{send:async()=> 'ACK'},";
+  expect(validModule).toContain(field);
+  try{for(const source of [validModule,validModule.replace(field,''),validModule.replace(field,field+'close:async()=>{},'),validModule.replace(field,'close:async()=>{},')]){
+   await writeFile(path,source,{mode:0o600});const operator=await loadStaffAlertOperator({path,sha256:sha(source),files:syntheticAlertFiles(root)});
+   expect(Object.keys(operator).sort()).toEqual(['acknowledgements',...(source.includes('close:')?['close']:[]),'dispatch','schema']);
+  }}finally{await rm(root,{recursive:true,force:true});}
+ });
  it('refuses changed exports, unknown ABI fields, empty ACK registry and unbounded dispatch',async()=>{
   const root=await realpath(await mkdtemp(join(tmpdir(),'task9-abi-'))),path=join(root,'adapter.mjs');
   try{await writeFile(path,validModule,{mode:0o600});expect((await loadStaffAlertOperator({path,sha256:sha(validModule),files:syntheticAlertFiles(root)})).dispatch).toEqual({batchSize:1,intervalMs:100});for(const source of [validModule+'\nexport const unknown=true;',validModule.replace("schema:'staff-alert-operator-v1'","unknown:true,schema:'staff-alert-operator-v1'"),validModule.replace("new Map([['capture',{evidence:async()=>null,acknowledge:async()=>null}]])",'new Map()'),validModule.replace('batchSize:1','batchSize:101'),validModule.replace('intervalMs:100','intervalMs:0')]){

@@ -163,7 +163,7 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "public_dig_input",
       // 0151: a report on a public debate and the queue's log; public_review_purged, below, is the receipt of what six months removed.
       // 0157: a person's close of a report, the mails to the reporter (and when they started), the words an automatic hide copied.
-      "public_flag", "public_flag_answer", "public_flag_event", "public_flag_mail", "public_flag_mail_since", "public_flag_quote",
+      "public_flag", "public_flag_answer", "public_flag_event", "public_flag_mail", "public_flag_mail_since", "public_flag_quote", "public_flag_to_team",
       "public_material", "public_page_skip", "public_report", "public_report_charge",
       // 0149: a report's publication-check record and the public reference of each update on the page.
       "public_report_check",

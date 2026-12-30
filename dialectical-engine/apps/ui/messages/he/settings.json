@@ -207,6 +207,7 @@
   "settings.security.pendingRecovery.failed": "לא הצלחנו לבטל אותו. רעננו את הדף ונסו שוב.",
   "settings.nav.usage": "שימוש",
   "settings.nav.card": "עדכון הכרטיס",
+  "settings.nav.noticesLine": "אם נסיר או נתקן את הטקסט שלכם",
   "settings.sessions.hintLogIn": "בדקו מכשירים, בטלו הפעלה יחידה או התנתקו מכל מקום.",
   "settings.sessions.loggedIn": "התחברות ב-{date}",
   "settings.sessions.loginCode": "קוד התחברות: {code}. הוא מבדיל בין ההתחברות הזו לבין ההתחברויות האחרות שלכם; זו אינה סיסמה.",

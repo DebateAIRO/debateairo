@@ -870,7 +870,7 @@ describe("Sign in and send", () => {
   it("a report about a public debate has the same button, and goes once", async () => {
     const send = vi.fn(async (...given: unknown[]) => { void given; await contractClient.readSession(); return { state: "WITH_A_PERSON" }; });
     visited(ENDS - HOUR);
-    await open(ENDS - HOUR, <V4PublicFlag publicRef={PAGE} catalog={C} where="The main answer" send={send as never} readSession={async () => ({})} />, `/public/debate/${PAGE}`);
+    await open(ENDS - HOUR, <V4PublicFlag publicRef={PAGE} catalog={C} locale="en" where="The main answer" send={send as never} readSession={async () => ({})} />, `/public/debate/${PAGE}`);
     await press("[data-public-report]");
     await type(document.querySelector<HTMLTextAreaElement>("[data-public-flag-scrim] textarea")!, "The main answer names a person who asked not to be named.");
     await act(async () => { document.querySelector<HTMLInputElement>("[data-public-flag-scrim] input[type=checkbox]")!.click(); });

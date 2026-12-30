@@ -210,6 +210,7 @@
   "settings.security.pendingRecovery.failed": "تعذّر إلغاء العملية. أعد تحميل الصفحة وحاول مجددًا.",
   "settings.nav.usage": "الاستخدام",
   "settings.nav.card": "حدّث بطاقتك",
+  "settings.nav.noticesLine": "إذا أزلنا نصك أو صحّحناه",
   "settings.sessions.hintLogIn": "راجع الأجهزة أو ألغِ جلسة واحدة أو سجّل الخروج من كل الأجهزة.",
   "settings.sessions.loggedIn": "تم تسجيل الدخول في {date}",
   "settings.sessions.loginCode": "رمز تسجيل الدخول: {code}. يميّز عملية تسجيل الدخول هذه عن عمليات تسجيل دخولك الأخرى؛ وهو ليس كلمة مرور.",

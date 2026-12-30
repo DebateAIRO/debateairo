@@ -271,7 +271,7 @@ describe("the top bar's quota ring (questions 14 B and 15, 5 Nov)", () => {
     expect(bars.hidden).toBe(true);
     expect(document.activeElement).toBe(circle);
     await act(async () => circle.click());
-    await act(async () => document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    await act(async () => document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })));
     expect(bars.hidden).toBe(true);
     // Never what is left (r2-2 A, journey-f8).
     expect(host.textContent).not.toMatch(/\bleft\b/u);

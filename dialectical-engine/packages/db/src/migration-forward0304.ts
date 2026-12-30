@@ -4,41 +4,51 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0302, the replies the site put right (expand; migrations/lineage/README.md "The replies the site put right (0302)"): the next version of
- * the AI problems read, which asks 0240's and adds, by call site and AI, the accepted replies whose form was put right before they were read,
- * with the codes of what was put right; and its door. Its postcondition pins the two functions (owner, definer, settings, volatility, body
- * and ACL). No table, column, index or earlier object changes; the earlier versions stay for the release before. It keeps 0130's verifier and
- * amends no earlier step.
+ * 0304, a report sent straight to the team (expand; migrations/lineage/README.md "A report straight to the team (0304)"): which of 0304's reports
+ * went straight to a person, how many of the day's three are left, and the press. One table and three functions; nothing earlier changes, so it
+ * amends no step. It keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0302_rescued_replies.sql";
-const VERSION = "rescued-replies-forward0302-v1";
-const MANIFEST_PATH = "lineage/rescued-replies-forward0302.json";
+const NAME = "0304_report_to_team.sql";
+const VERSION = "report-to-team-forward0304-v1";
+const MANIFEST_PATH = "lineage/report-to-team-forward0304.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0301_cleaned_versions.sql";
+const TABLES: readonly string[] = ["identity.public_flag_to_team"];
+/** The functions the step creates, digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
-  "ledger.read_ai_problems_v3(integer)",
-  "staff.read_ai_problems_v4(jsonb,text,integer,boolean)"
+  "identity.public_flags_to_team_left(uuid)",
+  "identity.read_public_flag_to_team(uuid,uuid)",
+  "identity.send_public_flag_to_team(uuid,uuid,uuid,uuid,jsonb,uuid)"
 ];
 const AMENDS: readonly never[] = [];
-const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0302_${detail}`); };
+const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0304_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The two functions, each whole: a changed body, owner, setting or grant moves the digest. */
+/** The tables (owner, ACL, columns, constraints, indexes, triggers) and the functions (owner, definer, body, ACL). */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
+  const tables = (await client.query(`
+    SELECT relation,pg_get_userbyid(c.relowner) owner,c.relkind,c.relpersistence,c.relrowsecurity rls,c.relforcerowsecurity force_rls,
+      (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT pg_get_userbyid(a.grantee)||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a) g) acl,
+      (SELECT jsonb_agg(jsonb_build_object('name',a.attname,'type',format_type(a.atttypid,a.atttypmod),'required',a.attnotnull,'acl',a.attacl::text,'default',pg_get_expr(d.adbin,d.adrelid)) ORDER BY a.attnum) FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped) columns,
+      (SELECT jsonb_agg(k.conname||':'||pg_get_constraintdef(k.oid) ORDER BY k.conname) FROM pg_constraint k WHERE k.conrelid=c.oid) constraints,
+      (SELECT jsonb_agg(pg_get_indexdef(i.indexrelid) ORDER BY pg_get_indexdef(i.indexrelid)) FROM pg_index i WHERE i.indrelid=c.oid) indexes,
+      (SELECT jsonb_agg(t.tgname||':'||t.tgenabled::text||':'||pg_get_triggerdef(t.oid) ORDER BY t.tgname) FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal) triggers
+    FROM unnest($1::text[]) relation JOIN pg_class c ON c.oid=to_regclass(relation) ORDER BY relation`, [TABLES])).rows;
+  if (tables.length !== TABLES.length) return fail("POSTCONDITION_OBJECTS");
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,
       encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') definition,
       (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT coalesce(pg_get_userbyid(nullif(a.grantee,0)),'PUBLIC')||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a) g) acl
     FROM unnest($1::text[]) signature JOIN pg_proc p ON p.oid=to_regprocedure(signature) ORDER BY signature`, [FUNCTIONS])).rows;
   if (functions.length !== FUNCTIONS.length) return fail("POSTCONDITION_OBJECTS");
-  return sha(JSON.stringify({ functions }));
+  return sha(JSON.stringify({ tables, functions }));
 }
 
-export async function loadForward0302(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
+export async function loadForward0304(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
   const directory = new URL("../../../migrations/", import.meta.url);
   const bytes = await readFile(new URL(MANIFEST_PATH, directory));
   const raw: unknown = JSON.parse(bytes.toString("utf8"));
