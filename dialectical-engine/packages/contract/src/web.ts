@@ -1983,6 +1983,22 @@ export type PublicFlagRequest = z.infer<typeof PublicFlagRequestSchema>;
 /** NOT_FOUND is every refusal alike. No more than these three leave the server. */
 export const PublicFlagAnswerSchema = z.object({ state: z.enum(["NOT_FOUND", "HIDDEN", "WITH_A_PERSON"]) }).strict();
 export type PublicFlagAnswer = z.infer<typeof PublicFlagAnswerSchema>;
+/**
+ * A report the automatic check stopped, sent straight to the team (migration 0304): how many are left to a person today. How many a day is the database's own number, and
+ * travels as `a_day`: the dialog draws one stamp for each.
+ * An address of its own beside the report's: a page of the release before reads the report's answer strictly, so that answer gains no member.
+ */
+const flagsToTeamLeft = z.number().int().min(0).max(9);
+/** GET /v1/public/debates/{id}/flag/team. `read_report`: this person's report on this debate that the automatic check has just read and found nothing in; null: it did not run. 404: the debate is not public. */
+export const PublicFlagToTeamSchema = z.object({ left: flagsToTeamLeft, a_day: z.number().int().min(1).max(9), read_report: z.uuid().nullable() }).strict();
+export type PublicFlagToTeam = z.infer<typeof PublicFlagToTeamSchema>;
+/** POST …/flag/team: the report's own words again (the server keeps no words of a report it did not take), and the id of the press, so one that arrives twice counts once.
+ * `read_report` is the read's own: the report the check read first, so the emails and the author's statement of reasons say so. */
+export const PublicFlagToTeamRequestSchema = PublicFlagRequestSchema.extend({ request_id: z.uuid(), read_report: z.uuid().nullable() }).strict();
+export type PublicFlagToTeamRequest = z.infer<typeof PublicFlagToTeamRequestSchema>;
+/** `left`: after this press. NONE_LEFT: the day's are used, and nothing was sent. */
+export const PublicFlagToTeamAnswerSchema = z.object({ state: z.enum(["SENT", "NONE_LEFT"]), left: flagsToTeamLeft }).strict();
+export type PublicFlagToTeamAnswer = z.infer<typeof PublicFlagToTeamAnswerSchema>;
 export const PublicReportRequestSchema = z.object({}).strict();
 export const PublicReportAcceptedSchema = z.object({ state: z.literal("WRITING"), report_version: z.number().int().min(1) }).strict();
 export type PublicReportAccepted = z.infer<typeof PublicReportAcceptedSchema>;

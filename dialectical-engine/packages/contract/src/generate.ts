@@ -14,7 +14,7 @@ import { contractInventory, staffContractInventory, fundedStaffContractInventory
   StartListsRequestSchema, StartListsEventSchema, StartMergeRequestSchema, StartMergeEventSchema, StartCombineRequestSchema,
   StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema, StartCheckRequestSchema, StartCheckEventSchema,
   SavedQuestionCreateSchema, SavedQuestionSaveSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionWrittenSchema,
-  PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema, OwnPublicDebateSchema, LiveLineFrameSchema, LiveLineLookSchema,
+  PublicFlagToTeamSchema, PublicFlagToTeamRequestSchema, PublicFlagToTeamAnswerSchema, PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema, OwnPublicDebateSchema, LiveLineFrameSchema, LiveLineLookSchema,
   PrivateCopyPageSchema, PrivateCopyOfferSchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PrivateCopyRetryAnswerSchema, PrivateCopyDebateSchema, PrivateCopyListSchema, PublicDebateSchema,
   GATE_NAMES, GatesPageSchema, GateStateSchema, GateReopenRequestSchema, ToolsUnlockStateSchema, ToolsUnlockRequestSchema } from "./index.js";
 
@@ -42,7 +42,7 @@ const endpointSchemas = {
   // V4 start step, Task 39e: the five saved-question routes.
   SavedQuestionCreateSchema, SavedQuestionSaveSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionWrittenSchema,
   // Upvotes on public debates: the three vote routes.
-  PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema,
+  PublicFlagToTeamSchema, PublicFlagToTeamRequestSchema, PublicFlagToTeamAnswerSchema, PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema,
   // Whether a public debate is the signed-in person's own.
   OwnPublicDebateSchema,
   // The line an open page keeps (./live-line.ts).
@@ -78,6 +78,12 @@ const staffEndpointContracts: Record<string, Record<string, unknown>> = {
     parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }, liveOnce] },
   "GET /v1/live": { ...liveLine, parameters: [{ name: "publication", in: "query", required: false, schema: { type: "string", format: "uuid" } },
     { name: "run", in: "query", required: false, schema: { type: "string", format: "uuid" } }, liveOnce] },
+  // A report the automatic check stopped, sent straight to the team: three a day for each person. A debate that is not public now and a guessed id
+  // answer the POST with 404 DEBATE_NOT_FOUND; the GET says nothing of the debate.
+  "GET /v1/public/debates/{id}/flag/team": { ...response(reference("PublicFlagToTeamSchema")),
+    parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }] },
+  "POST /v1/public/debates/{id}/flag/team": { requestBody: { required: true, content: { "application/json": { schema: reference("PublicFlagToTeamRequestSchema") } } }, ...response(reference("PublicFlagToTeamAnswerSchema")),
+    parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }] },
   // Upvotes on public debates: the signed-in account's own vote. A debate that is not public now, a hidden one and a guessed id all answer 404 DEBATE_NOT_FOUND.
   "PUT /v1/public/debates/{id}/vote": { requestBody: { required: false, content: { "application/json": { schema: reference("PublicVoteRequestSchema") } } }, ...response(reference("PublicVoteAnswerSchema")),
     parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }] },

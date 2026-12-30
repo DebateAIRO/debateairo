@@ -2866,6 +2866,12 @@ describe("P3-01 production database-principal manifest", () => {
     "EXECUTE ON FUNCTION cleaned_version.read_data_export(uuid,uuid)"
   ]
 },
+// 0304: a report sent straight to the team: what is left of the day's three and the press, both on the API's request login.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0304_report_to_team.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_public_flag_to_team(uuid,uuid)", "EXECUTE ON FUNCTION identity.send_public_flag_to_team(uuid,uuid,uuid,uuid,jsonb,uuid)"]
+},
 // 0302: the replies the site put right: the next AI problems read for the staff owner, who owns its door; the door on the API's billing role.
 {
   "roleName": "debateai_staff_security_owner",
@@ -5033,6 +5039,19 @@ it("discloses exactly 0300's grants and takes none back: the tick to the API's l
     "GRANT EXECUTE ON FUNCTION identity.claim_unstarted_mails(integer) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION identity.follow_waiting_mails() TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION identity.wish_waiting_mail(uuid,uuid,text,boolean) TO debateai_billing_runtime;"
+  ]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0304's grants and takes none back: the read and the press to the API's request login alone", async () => {
+  const SOURCE = "migrations/0304_report_to_team.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const actual = [...(await readFile(SOURCE, "utf8")).matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement).sort();
+  expect(actual).toEqual(manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort());
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.read_public_flag_to_team(uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.send_public_flag_to_team(uuid,uuid,uuid,uuid,jsonb,uuid) TO debateai_billing_runtime;"
   ]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });

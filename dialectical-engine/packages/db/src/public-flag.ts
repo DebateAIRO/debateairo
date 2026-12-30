@@ -5,6 +5,7 @@ import { guardedAuthorityQuery, type StaffAlertIntent } from "./staff-access.js"
 
 /** The Report button and the sealed originals' six months (migration 0151; plan 2026-10-31-r22-owner-changes decisions 35 and 36), through 0151's definers only. */
 export type PublicFlagOpened = "LIMITED" | "NOT_PUBLIC" | "CHECK" | "QUEUE";
+export type PublicFlagToTeamState = "SENT" | "NONE_LEFT" | "NOT_PUBLIC";
 export type PublicFlagSettled = "HIDDEN" | "QUEUED" | "NOT_FOUND" | "CHECKING";
 export type PublicFlagVerdict = "AGREE" | "NOT_FOUND" | "UNSURE" | "UNAVAILABLE";
 export type PublicFlagLimits = Readonly<{ personHour: number; debateDay: number; siteDay: number }>;
@@ -43,6 +44,15 @@ export class PostgresPublicFlagRepository {
   async open(input: Readonly<{ ownerRef: string; publicationRef: string; flagId: string; content: CryptoEnvelope; limits: PublicFlagLimits }>): Promise<PublicFlagOpened> {
     return await this.one("SELECT identity.open_public_flag($1::uuid,$2::uuid,$3::uuid,$4::jsonb,$5,$6,$7) AS value",
       [input.ownerRef, input.publicationRef, input.flagId, JSON.stringify(input.content), input.limits.personHour, input.limits.debateDay, input.limits.siteDay]) as PublicFlagOpened;
+  }
+  /** 0304: how many reports this person may still send straight to the team today, and which of theirs here the automatic check has just read and found nothing in. Null: not public. */
+  async readToTeam(ownerRef: string, publicationRef: string): Promise<Readonly<{ left: number; a_day: number; read_report: string | null }> | null> {
+    return await this.one("SELECT identity.read_public_flag_to_team($1::uuid,$2::uuid) AS value", [ownerRef, publicationRef]) as { left: number; a_day: number; read_report: string | null } | null;
+  }
+  /** 0304: the press. `requestId` is the press's own, so one that arrives twice is one report. */
+  async sendToTeam(input: Readonly<{ ownerRef: string; publicationRef: string; flagId: string; requestId: string; content: CryptoEnvelope | null; readReport: string | null }>): Promise<Readonly<{ state: PublicFlagToTeamState; left: number }>> {
+    return await this.one("SELECT identity.send_public_flag_to_team($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::jsonb,$6::uuid) AS value",
+      [input.ownerRef, input.publicationRef, input.flagId, input.requestId, input.content === null ? null : JSON.stringify(input.content), input.readReport]) as { state: PublicFlagToTeamState; left: number };
   }
   /**
    * The judge's verdict and its call: the cross-account marker's alone since 0171, so the API calls it only on its system login, after the judge
