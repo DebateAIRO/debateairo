@@ -207,6 +207,7 @@
   "settings.security.pendingRecovery.failed": "Не успяхме да я отменим. Презаредете страницата и опитайте отново.",
   "settings.nav.usage": "Използване",
   "settings.nav.card": "Сменете картата си",
+  "settings.nav.noticesLine": "Ако премахнем или коригираме Ваш текст",
   "settings.sessions.hintLogIn": "Прегледайте устройствата, прекратете отделна сесия или излезте навсякъде.",
   "settings.sessions.loggedIn": "Влизане на {date}",
   "settings.sessions.loginCode": "Код на влизането: {code}. Той отличава това влизане от другите Ви; не е парола.",

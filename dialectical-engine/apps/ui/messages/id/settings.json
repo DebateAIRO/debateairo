@@ -206,6 +206,7 @@
   "settings.security.pendingRecovery.failed": "Kami tidak dapat membatalkannya. Muat ulang halaman lalu coba lagi.",
   "settings.nav.usage": "Penggunaan",
   "settings.nav.card": "Perbarui kartu Anda",
+  "settings.nav.noticesLine": "Jika kami menghapus atau memperbaiki teks Anda",
   "settings.sessions.hintLogIn": "Tinjau perangkat, cabut satu sesi, atau keluar dari semua perangkat.",
   "settings.sessions.loggedIn": "Masuk pada {date}",
   "settings.sessions.loginCode": "Kode masuk: {code}. Kode ini membedakan sesi masuk ini dari sesi masuk Anda yang lain; ini bukan kata sandi.",

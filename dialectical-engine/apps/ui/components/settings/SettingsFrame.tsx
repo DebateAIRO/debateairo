@@ -68,7 +68,10 @@ export type SettingsNavLabels = Readonly<{
   security: string;
   card: string;
   notices: string;
+  /** One line under a page's name that says what is on that page. A page with no line shows its name alone. */
+  lines?: Readonly<Partial<Record<SettingsPageId, string>>> | undefined;
 }>;
+const PAGE_ICON: Readonly<Record<SettingsPageId, IconName>> = { settings: "gear", security: "shield", card: "card", notices: "doc" };
 const PAGES: ReadonlyArray<readonly [SettingsPageId, string]> = [
   ["settings", "/settings"], ["security", "/settings/security"], ["card", "/settings/card"], ["notices", "/settings/notices"]
 ];
@@ -107,10 +110,37 @@ function useReaderAt(ids: readonly string[]): string {
   return at;
 }
 
+/** The account's pages in their one order; Update your card only where there is a plan whose card can change. */
+function accountPages(card: boolean): ReadonlyArray<readonly [SettingsPageId, string]> {
+  return PAGES.filter(([id]) => id !== "card" || card);
+}
+
 /**
- * The list at the side (the design's `nav`): this page's sections, a thread with a knot where the reader is, then the
- * other pages of the account. The page the reader is on is left out when its sections are listed; Update your card is
- * left out where there is no plan whose card can change.
+ * A door to another page of the account: a blue tile, the page's name, one line that says what is behind it, and an ink
+ * arrow (the spinner takes the arrow's place while the page is on its way). The page the reader is on is drawn already
+ * pushed in: its name alone, no line, no arrow, nothing to press for.
+ */
+function Door({ id, href, labels, here = false }: { id: SettingsPageId; href: string; labels: SettingsNavLabels; here?: boolean }): JSX.Element {
+  if (here) {
+    return <a className="st-door here" href={href} aria-current="page"><StTile icon={PAGE_ICON[id]} kind="done" /><span className="st-doorN">{labels[id]}</span></a>;
+  }
+  const line = labels.lines?.[id];
+  return (
+    <Link className="st-door" href={href}>
+      <StTile icon={PAGE_ICON[id]} kind="tell" />
+      <span className="st-doorN">{labels[id]}</span>
+      {line ? <span className="st-doorL">{line}</span> : null}
+      <span className="st-doorGo" aria-hidden="true"><PendingMark idle={<I.right />} /></span>
+    </Link>
+  );
+}
+
+/**
+ * The list at the side (the design's `nav`): the account's other pages as doors, then this page's sections, a thread
+ * with a knot where the reader is. Settings lists the other pages only; every other page lists them all, its own drawn
+ * pushed in, so the doors keep their places from page to page. Update your card is left out where there is no plan
+ * whose card can change. On a phone the other pages do not show this list: they have the way back above the title and
+ * the doors after the last section (SettingsPage).
  */
 export function SettingsNav({ page, secs = [], labels, card }: {
   page: SettingsPageId;
@@ -120,24 +150,19 @@ export function SettingsNav({ page, secs = [], labels, card }: {
   card: boolean;
 }): JSX.Element {
   const at = useReaderAt(secs.map(([id]) => id));
-  const rest = PAGES.filter(([id]) => !(secs.length > 0 && id === page) && (id !== "card" || card));
+  const doors = accountPages(card).filter(([id]) => !(page === "settings" && id === page));
   return (
-    <nav className="st-nav" aria-label={labels.label}>
-      {secs.length > 0 ? (
-        <>
-          <div className="menu st-toc hideS">
-            {secs.map(([id, text]) => (
-              <a key={id} href={`#${id}`} className={id === at ? "on" : undefined} aria-current={id === at ? "true" : undefined}>{text}</a>
-            ))}
-          </div>
-          <hr className="hr hideS" />
-        </>
-      ) : null}
-      <div className="menu st-more">
-        {rest.map(([id, href]) => id === page
-          ? <a key={id} className="on" href={href} aria-current="page"><span>{labels[id]}</span></a>
-          : <Link key={id} href={href}><span>{labels[id]}</span><PendingMark idle={<I.right />} /></Link>)}
+    <nav className={cx("st-nav", page !== "settings" && "sub")} aria-label={labels.label}>
+      <div className="st-doors">
+        {doors.map(([id, href]) => <Door key={id} id={id} href={href} labels={labels} here={id === page} />)}
       </div>
+      {secs.length > 0 ? (
+        <div className="menu st-toc">
+          {secs.map(([id, text]) => (
+            <a key={id} href={`#${id}`} className={id === at ? "on" : undefined} aria-current={id === at ? "true" : undefined}>{text}</a>
+          ))}
+        </div>
+      ) : null}
     </nav>
   );
 }
@@ -216,11 +241,16 @@ function useLinkedSection(column: RefObject<HTMLElement | null>, on: boolean): v
   }, [column, on]);
 }
 
-/** The page (the design's `page`): its title (and lead), then the list at the side and the reading column. */
-export function SettingsPage({ title, lead, nav, children, titleRef, titleFocusable = false, className, landOnLink = false }: {
+/**
+ * The page (the design's `page`): its title (and lead), then the list at the side and the reading column. `pages` says
+ * which account page this is. With it, a phone gets the doors to the other pages again after the last section, where a
+ * reader who scrolled down still finds them, and every page but Settings gets the way back to Settings above its title.
+ */
+export function SettingsPage({ title, lead, nav, pages, children, titleRef, titleFocusable = false, className, landOnLink = false }: {
   title: ReactNode;
   lead?: ReactNode;
   nav: ReactNode;
+  pages?: Readonly<{ page: SettingsPageId; labels: SettingsNavLabels; card: boolean }>;
   children: ReactNode;
   titleRef?: RefObject<HTMLHeadingElement | null>;
   titleFocusable?: boolean;
@@ -233,13 +263,23 @@ export function SettingsPage({ title, lead, nav, children, titleRef, titleFocusa
   return (
     <div className={cx("main", className)}>
       <div className="pageHead">
+        {pages !== undefined && pages.page !== "settings"
+          ? <Link className="st-back" href="/settings"><PendingMark idle={<I.left />} /><span>{pages.labels.settings}</span></Link>
+          : null}
         <h1 className="h-page" ref={titleRef} tabIndex={titleFocusable ? -1 : undefined}>{title}</h1>
         {lead ? <p className="lead read">{lead}</p> : null}
       </div>
-      <div className="side">
+      <div className="side st-side">
         {nav}
         <div className="st-col" ref={column}>{children}</div>
       </div>
+      {pages !== undefined ? (
+        <nav className="st-foot" aria-label={pages.labels.label}>
+          <div className="st-doors">
+            {accountPages(pages.card).filter(([id]) => id !== pages.page).map(([id, href]) => <Door key={id} id={id} href={href} labels={pages.labels} />)}
+          </div>
+        </nav>
+      ) : null}
     </div>
   );
 }

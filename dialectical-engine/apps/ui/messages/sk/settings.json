@@ -209,6 +209,7 @@
   "settings.security.pendingRecovery.failed": "Výmenu sa nepodarilo zrušiť. Obnovte stránku a skúste to znova.",
   "settings.nav.usage": "Využitie",
   "settings.nav.card": "Zmeňte svoju kartu",
+  "settings.nav.noticesLine": "Keď váš text odstránime alebo opravíme",
   "settings.sessions.hintLogIn": "Skontrolujte zariadenia, zrušte jednu reláciu alebo sa odhláste všade.",
   "settings.sessions.loggedIn": "Prihlásenie {date}",
   "settings.sessions.loginCode": "Kód prihlásenia: {code}. Odlišuje toto prihlásenie od vašich ostatných; nie je to heslo.",

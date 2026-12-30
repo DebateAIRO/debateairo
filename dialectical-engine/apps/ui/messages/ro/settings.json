@@ -208,6 +208,7 @@
   "settings.security.pendingRecovery.failed": "Nu am putut anula. Reîncărcați pagina și încercați din nou.",
   "settings.nav.usage": "Utilizare",
   "settings.nav.card": "Actualizați cardul",
+  "settings.nav.noticesLine": "Dacă eliminăm sau corectăm textul dumneavoastră",
   "settings.sessions.hintLogIn": "Examinați dispozitivele, revocați o singură sesiune sau deconectați-vă pretutindeni.",
   "settings.sessions.loggedIn": "Autentificat la {date}",
   "settings.sessions.loginCode": "Codul acestei sesiuni: {code}. Deosebește această sesiune de celelalte ale dumneavoastră; nu este o parolă.",

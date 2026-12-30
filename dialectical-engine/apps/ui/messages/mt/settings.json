@@ -210,6 +210,7 @@
   "settings.security.pendingRecovery.failed": "Ma stajniex nikkanċellawha. Erġa’ tella’ l-paġna u erġa’ pprova.",
   "settings.nav.usage": "Użu",
   "settings.nav.card": "Aġġorna l-karta tiegħek",
+  "settings.nav.noticesLine": "Jekk inneħħu jew nikkoreġu t-test tiegħek",
   "settings.sessions.hintLogIn": "Irrieżamina l-apparati, irrevoka sessjoni waħda, jew oħroġ minn kullimkien.",
   "settings.sessions.loggedIn": "Dħalt fil-kont {date}",
   "settings.sessions.loginCode": "Kodiċi tad-dħul: {code}. Jiddistingwi dan id-dħul mill-oħrajn tiegħek; mhuwiex password.",

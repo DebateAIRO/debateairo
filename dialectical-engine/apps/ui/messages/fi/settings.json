@@ -207,6 +207,7 @@
   "settings.security.pendingRecovery.failed": "Vaihtoa ei voitu peruuttaa. Lataa sivu uudelleen ja yritä uudestaan.",
   "settings.nav.usage": "Käyttö",
   "settings.nav.card": "Päivitä korttisi",
+  "settings.nav.noticesLine": "Jos poistamme tai korjaamme tekstiäsi",
   "settings.sessions.hintLogIn": "Tarkista laitteet, kumoa yksittäinen istunto tai kirjaudu ulos kaikkialla.",
   "settings.sessions.loggedIn": "Kirjauduttu {date}",
   "settings.sessions.loginCode": "Kirjautumiskoodi: {code}. Se erottaa tämän kirjautumisen muista, eikä se ole salasana.",

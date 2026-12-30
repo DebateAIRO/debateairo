@@ -207,6 +207,7 @@
   "settings.security.pendingRecovery.failed": "Seda ei õnnestunud tühistada. Laadige leht uuesti ja proovige veel kord.",
   "settings.nav.usage": "Kasutus",
   "settings.nav.card": "Uuendage oma kaarti",
+  "settings.nav.noticesLine": "Kui eemaldame või parandame teie teksti",
   "settings.sessions.hintLogIn": "Vaadake seadmed üle, tühistage üks seanss või logige kõikjal välja.",
   "settings.sessions.loggedIn": "Sisse logitud {date}",
   "settings.sessions.loginCode": "Sisselogimiskood: {code}. See eristab seda sisselogimist teie teistest sisselogimistest; see ei ole parool.",

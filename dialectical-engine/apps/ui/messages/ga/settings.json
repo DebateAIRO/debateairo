@@ -210,6 +210,7 @@
   "settings.security.pendingRecovery.failed": "Níorbh fhéidir é a chealú. Athlódáil an leathanach agus bain triail eile as.",
   "settings.nav.usage": "Úsáid",
   "settings.nav.card": "Nuashonraigh do chárta",
+  "settings.nav.noticesLine": "Má bhainimid do théacs nó má cheartaímid é",
   "settings.sessions.hintLogIn": "Athbhreithnigh gléasanna, cúlghair seisiún amháin, nó sínigh amach i ngach áit.",
   "settings.sessions.loggedIn": "Sínithe isteach {date}",
   "settings.sessions.loginCode": "Cód sínithe isteach: {code}. Idirdhealaíonn sé an síniú isteach seo ó do chinn eile; ní pasfhocal é.",

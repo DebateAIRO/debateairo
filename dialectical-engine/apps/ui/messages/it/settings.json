@@ -208,6 +208,7 @@
   "settings.security.pendingRecovery.failed": "Non siamo riusciti ad annullarla. Ricarica la pagina e riprova.",
   "settings.nav.usage": "Utilizzo",
   "settings.nav.card": "Aggiorna la tua carta",
+  "settings.nav.noticesLine": "Se rimuoviamo o correggiamo il tuo testo",
   "settings.sessions.hintLogIn": "Controlla i dispositivi, revoca una singola sessione oppure disconnetti tutte le sessioni.",
   "settings.sessions.loggedIn": "Accesso effettuato il {date}",
   "settings.sessions.loginCode": "Codice dell’accesso: {code}. Serve a distinguere questo accesso dagli altri tuoi; non è una password.",

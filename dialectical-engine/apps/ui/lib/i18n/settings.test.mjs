@@ -22,7 +22,8 @@ const ownedFiles = [
   "components/auth/SecurityActionResume.tsx",
   "components/DataExportCard.tsx",
   "components/ExportDownloadClient.tsx",
-  "components/settings/ImproveSettingCard.tsx"
+  "components/settings/ImproveSettingCard.tsx",
+  "lib/settingsNav.ts"
 ];
 const source = (path) => readFileSync(join(root, path), "utf8");
 const sources = new Map(ownedFiles.map((path) => [path, source(path)]));
@@ -151,7 +152,8 @@ test("server settings routes load settings while client controls receive their c
   // so the AuthGate's session check ("One moment…") paints in the reader's language.
   assert.match(page, /loadNamespace\(locale, "newDebate"\)/);
   // 2026-11-28 redesign: the one plans read also gives each plan's quota line (`allowances`), beside the test mode.
-  assert.match(page, /<SettingsPageClient catalog=\{catalog\} locale=\{locale\} newDebateCatalog=\{newDebateCatalog\} billingCatalog=\{billingCatalog\}\s+renewalConsent=\{currentDocument\("CONSENT_RENEWAL", locale\)\} testMode=\{plans\.testMode\} allowances=\{plans\.allowances\} \/>/);
+  // 2026-12-29: and the line under each door to another account page (`navLines`, lib/settingsNav.ts).
+  assert.match(page, /<SettingsPageClient catalog=\{catalog\} locale=\{locale\} newDebateCatalog=\{newDebateCatalog\} billingCatalog=\{billingCatalog\}\s+renewalConsent=\{currentDocument\("CONSENT_RENEWAL", locale\)\} testMode=\{plans\.testMode\} allowances=\{plans\.allowances\} navLines=\{navLines\} \/>/);
 
   for (const path of ["app/ai-transparency/page.tsx", "app/admin/workers/page.tsx"]) {
     assert.match(sources.get(path), /loadNamespace\(locale, "settings"\)/, path);
