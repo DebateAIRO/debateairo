@@ -4,23 +4,23 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0302, the replies the site put right (expand; migrations/lineage/README.md "The replies the site put right (0302)"): the next version of
+ * 0305, the replies the site put right (expand; migrations/lineage/README.md "The replies the site put right (0305)"): the next version of
  * the AI problems read, which asks 0240's and adds, by call site and AI, the accepted replies whose form was put right before they were read,
  * with the codes of what was put right; and its door. Its postcondition pins the two functions (owner, definer, settings, volatility, body
  * and ACL). No table, column, index or earlier object changes; the earlier versions stay for the release before. It keeps 0130's verifier and
  * amends no earlier step.
  */
-const NAME = "0302_rescued_replies.sql";
-const VERSION = "rescued-replies-forward0302-v1";
-const MANIFEST_PATH = "lineage/rescued-replies-forward0302.json";
+const NAME = "0305_rescued_replies.sql";
+const VERSION = "rescued-replies-forward0305-v1";
+const MANIFEST_PATH = "lineage/rescued-replies-forward0305.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0301_cleaned_versions.sql";
+const PREVIOUS = "0304_report_to_team.sql";
 const FUNCTIONS: readonly string[] = [
   "ledger.read_ai_problems_v3(integer)",
   "staff.read_ai_problems_v4(jsonb,text,integer,boolean)"
 ];
 const AMENDS: readonly never[] = [];
-const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0302_${detail}`); };
+const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0305_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -38,7 +38,7 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
   return sha(JSON.stringify({ functions }));
 }
 
-export async function loadForward0302(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
+export async function loadForward0305(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
   const directory = new URL("../../../migrations/", import.meta.url);
   const bytes = await readFile(new URL(MANIFEST_PATH, directory));
   const raw: unknown = JSON.parse(bytes.toString("utf8"));

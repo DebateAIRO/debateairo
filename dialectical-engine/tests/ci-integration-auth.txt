@@ -519,6 +519,6 @@ tests/integration/cleaned-version-publish.test.ts
 # A report the automatic check stopped, sent straight to the team (0304): three a day for each person, two presses at once, a press that arrives
 # twice, who may call what, and the team's queue. No AI is asked anything (no network, no keys). Under a minute.
 tests/integration/report-to-team-0304.test.ts
-# The replies the site put right (0302): counted by step and AI beside the problems and never among them, what was only around a reply left
+# The replies the site put right (0305): counted by step and AI beside the problems and never among them, what was only around a reply left
 # out, a span's edge, the door's rule with no charge in a member's answer, the earlier read unchanged, and the step applied twice.
-tests/integration/rescued-replies-0302.test.ts
+tests/integration/rescued-replies-0305.test.ts

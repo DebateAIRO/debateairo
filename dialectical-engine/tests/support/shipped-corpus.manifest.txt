@@ -1920,8 +1920,8 @@ packages/db/src/migration-forward0276.ts
 packages/db/src/migration-forward0295.ts
 packages/db/src/migration-forward0297.ts
 packages/db/src/migration-forward0301.ts
-packages/db/src/migration-forward0302.ts
 packages/db/src/migration-forward0304.ts
+packages/db/src/migration-forward0305.ts
 packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts
 packages/db/src/right-now-rows.ts

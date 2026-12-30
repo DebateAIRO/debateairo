@@ -5073,14 +5073,14 @@
     },
     {
       "roleName": "debateai_staff_security_owner",
-      "source": "migrations/0302_rescued_replies.sql",
+      "source": "migrations/0305_rescued_replies.sql",
       "grants": [
         "EXECUTE ON FUNCTION ledger.read_ai_problems_v3(integer)"
       ]
     },
     {
       "roleName": "debateai_billing_runtime",
-      "source": "migrations/0302_rescued_replies.sql",
+      "source": "migrations/0305_rescued_replies.sql",
       "grants": [
         "EXECUTE ON FUNCTION staff.read_ai_problems_v4(jsonb,text,integer,boolean)"
       ]

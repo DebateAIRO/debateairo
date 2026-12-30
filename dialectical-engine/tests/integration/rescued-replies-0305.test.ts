@@ -1,5 +1,5 @@
-// tests/integration/rescued-replies-0302.test.ts
-// Migration 0302 on real PostgreSQL: the next version of the AI problems read, which also counts the replies the site put right before it read
+// tests/integration/rescued-replies-0305.test.ts
+// Migration 0305 on real PostgreSQL: the next version of the AI problems read, which also counts the replies the site put right before it read
 // them, and its door. On seeded calls: replies put right at two steps by two AIs, one of them at two call sites, one with several codes; a
 // reply that only had a code fence around it; a refused reply with codes of its own; a reply put right before the span. That they are counted
 // beside the problems and never among them, that every earlier key is the version before's own, the doors' rule, the arranged page, that
@@ -163,7 +163,7 @@ afterAll(async () => {
   await database?.stop();
 });
 
-describe("0302: the replies the site put right", () => {
+describe("0305: the replies the site put right", () => {
   it("counts them by step and AI with how often each code stands on them, and leaves out what was only around a reply, a refused one and another day's", async () => {
     expect((await readOf("v3", 1)).rescued).toEqual(ATTACK_1);
     expect((await readOf("v3", 7)).rescued).toEqual([...ATTACK_1,
@@ -194,7 +194,7 @@ describe("0302: the replies the site put right", () => {
   });
 });
 
-describe("0302: the door", () => {
+describe("0305: the door", () => {
   it("the read is the staff owner's alone, the door the API's billing role's alone; the erasure login may run neither; the versions before are left as they were", async () => {
     for (const role of ROLES) {
       expect(await may(role, READ), role).toBe(false);
@@ -239,14 +239,14 @@ describe("0302: the door", () => {
   });
 });
 
-describe("0302: replayed", () => {
+describe("0305: replayed", () => {
   it("applies a second time over itself: both functions and the answer stay as they were", async () => {
     const functions = async () => (await query(`
       SELECT p.oid::regprocedure::text signature, pg_get_userbyid(p.proowner) owner, p.proacl::text acl, md5(pg_get_functiondef(p.oid)) body
       FROM pg_proc p WHERE p.oid = ANY($1::regprocedure[]) ORDER BY 1`, [[READ, DOOR]])).rows;
     const [before, answer] = [await functions(), await readOf("v3")];
     expect(before).toHaveLength(2);
-    await query(await readFile(new URL("../../migrations/0302_rescued_replies.sql", import.meta.url), "utf8"));
+    await query(await readFile(new URL("../../migrations/0305_rescued_replies.sql", import.meta.url), "utf8"));
     expect(await functions()).toEqual(before);
     expect(await readOf("v3")).toEqual(answer);
   });
