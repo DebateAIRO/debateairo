@@ -154,8 +154,6 @@
 .lfChip:hover{color:var(--ink);border-color:var(--ink)}
 .lfChip:active{transform:scale(.96)}
 .lfChip[data-on]{border-color:var(--ink);background:var(--ink);font-weight:600;color:var(--surface)}
-.lfChip[data-own]{cursor:default}
-.lfChip[data-own]:active{transform:none}
 .lfChip .lfN{font-size:.875rem;font-weight:500;font-variant-numeric:tabular-nums;color:var(--muted)}
 .lfChip[data-on] .lfN{color:var(--surface);opacity:.72}
 .lfChip .lfX{width:12px;height:12px;margin-inline-end:-4px;opacity:.72}
