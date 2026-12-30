@@ -206,6 +206,7 @@
   "settings.security.pendingRecovery.failed": "Vi kunde inte avbryta den. Ladda om sidan och försök igen.",
   "settings.nav.usage": "Användning",
   "settings.nav.card": "Uppdatera ditt kort",
+  "settings.nav.noticesLine": "Om vi tar bort eller rättar din text",
   "settings.sessions.hintLogIn": "Granska enheter, återkalla en enskild session eller logga ut överallt.",
   "settings.sessions.loggedIn": "Inloggad {date}",
   "settings.sessions.loginCode": "Inloggningskod: {code}. Den skiljer den här inloggningen från dina andra; det är inget lösenord.",

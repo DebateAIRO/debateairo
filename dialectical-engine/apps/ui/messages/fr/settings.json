@@ -207,6 +207,7 @@
   "settings.security.pendingRecovery.failed": "Nous n’avons pas pu l’annuler. Rechargez la page et réessayez.",
   "settings.nav.usage": "Utilisation",
   "settings.nav.card": "Mettre à jour votre carte",
+  "settings.nav.noticesLine": "Si nous retirons ou corrigeons votre texte",
   "settings.sessions.hintLogIn": "Examinez les appareils, révoquez une session ou déconnectez-vous partout.",
   "settings.sessions.loggedIn": "Connexion le {date}",
   "settings.sessions.loginCode": "Code de connexion : {code}. Il permet de distinguer cette connexion de vos autres connexions ; ce n’est pas un mot de passe.",

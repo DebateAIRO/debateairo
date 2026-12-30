@@ -208,6 +208,7 @@
   "settings.security.pendingRecovery.failed": "Výměnu se nepodařilo zrušit. Obnovte stránku a zkuste to znovu.",
   "settings.nav.usage": "Využití",
   "settings.nav.card": "Změňte svou kartu",
+  "settings.nav.noticesLine": "Když váš text odstraníme nebo opravíme",
   "settings.sessions.hintLogIn": "Zkontrolujte zařízení, odvolejte jednu relaci nebo se odhlaste všude.",
   "settings.sessions.loggedIn": "Přihlášení {date}",
   "settings.sessions.loginCode": "Kód přihlášení: {code}. Odlišuje toto přihlášení od vašich ostatních; není to heslo.",

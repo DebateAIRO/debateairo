@@ -206,6 +206,7 @@
   "settings.security.pendingRecovery.failed": "Wir konnten den Vorgang nicht abbrechen. Laden Sie die Seite neu und versuchen Sie es erneut.",
   "settings.nav.usage": "Nutzung",
   "settings.nav.card": "Karte aktualisieren",
+  "settings.nav.noticesLine": "Wenn wir Ihren Text entfernen oder korrigieren",
   "settings.sessions.hintLogIn": "Überprüfen Sie Geräte, beenden Sie eine einzelne Sitzung oder melden Sie sich überall ab.",
   "settings.sessions.loggedIn": "Angemeldet am {date}",
   "settings.sessions.loginCode": "Anmeldecode: {code}. Er unterscheidet diese Anmeldung von Ihren anderen; er ist kein Passwort.",

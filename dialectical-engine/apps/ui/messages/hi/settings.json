@@ -206,6 +206,7 @@
   "settings.security.pendingRecovery.failed": "हम इसे रद्द नहीं कर सके। पेज दोबारा लोड करें और फिर से कोशिश करें।",
   "settings.nav.usage": "उपयोग",
   "settings.nav.card": "अपना कार्ड अपडेट करें",
+  "settings.nav.noticesLine": "अगर हम आपका पाठ हटाते या सुधारते हैं",
   "settings.sessions.hintLogIn": "डिवाइसों की समीक्षा करें, किसी एक सत्र को रद्द करें या हर जगह से लॉग आउट करें।",
   "settings.sessions.loggedIn": "{date} को लॉग इन किया",
   "settings.sessions.loginCode": "लॉग इन कोड: {code}। इससे यह लॉग इन आपके दूसरे लॉग इन से अलग पहचाना जाता है; यह पासवर्ड नहीं है।",

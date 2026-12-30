@@ -207,6 +207,7 @@
   "settings.security.pendingRecovery.failed": "Zamjenu nismo uspjeli otkazati. Osvježite stranicu i pokušajte ponovno.",
   "settings.nav.usage": "Potrošnja",
   "settings.nav.card": "Promijenite karticu",
+  "settings.nav.noticesLine": "Ako uklonimo ili ispravimo vaš tekst",
   "settings.sessions.hintLogIn": "Pregledajte uređaje, opozovite jednu sesiju ili se odjavite svugdje.",
   "settings.sessions.loggedIn": "Prijavljeno {date}",
   "settings.sessions.loginCode": "Kod prijave: {code}. Po njemu ovu prijavu razlikujete od ostalih; nije lozinka.",

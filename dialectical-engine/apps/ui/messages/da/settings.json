@@ -206,6 +206,7 @@
   "settings.security.pendingRecovery.failed": "Vi kunne ikke annullere den. Genindlæs siden, og prøv igen.",
   "settings.nav.usage": "Forbrug",
   "settings.nav.card": "Opdater dit kort",
+  "settings.nav.noticesLine": "Hvis vi fjerner eller retter din tekst",
   "settings.sessions.hintLogIn": "Gennemse enheder, tilbagekald en enkelt session, eller log ud overalt.",
   "settings.sessions.loggedIn": "Logget ind {date}",
   "settings.sessions.loginCode": "Loginkode: {code}. Den adskiller dette login fra dine andre logins; det er ikke en adgangskode.",

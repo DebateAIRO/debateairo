@@ -208,6 +208,7 @@
   "settings.security.pendingRecovery.failed": "Zamenjave ni bilo mogoče preklicati. Ponovno naložite stran in poskusite znova.",
   "settings.nav.usage": "Poraba",
   "settings.nav.card": "Posodobite kartico",
+  "settings.nav.noticesLine": "Če vaše besedilo odstranimo ali popravimo",
   "settings.sessions.hintLogIn": "Preglejte naprave, prekličite posamezno sejo ali se odjavite povsod.",
   "settings.sessions.loggedIn": "Prijava: {date}",
   "settings.sessions.loginCode": "Koda prijave: {code}. Z njo ločite to prijavo od drugih; ni geslo.",

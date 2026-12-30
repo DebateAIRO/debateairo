@@ -206,6 +206,7 @@
   "settings.security.pendingRecovery.failed": "Δεν μπορέσαμε να την ακυρώσουμε. Φορτώστε ξανά τη σελίδα και δοκιμάστε πάλι.",
   "settings.nav.usage": "Χρήση",
   "settings.nav.card": "Ενημερώστε την κάρτα σας",
+  "settings.nav.noticesLine": "Αν αφαιρέσουμε ή διορθώσουμε το κείμενό σας",
   "settings.sessions.hintLogIn": "Ελέγξτε τις συσκευές, ανακαλέστε μία συνεδρία ή αποσυνδεθείτε από παντού.",
   "settings.sessions.loggedIn": "Σύνδεση στις {date}",
   "settings.sessions.loginCode": "Κωδικός σύνδεσης: {code}. Ξεχωρίζει αυτή τη σύνδεση από τις άλλες σας· δεν είναι κωδικός πρόσβασης.",

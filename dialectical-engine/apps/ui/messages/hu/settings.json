@@ -206,6 +206,7 @@
   "settings.security.pendingRecovery.failed": "A cserét nem sikerült megszakítani. Töltse újra az oldalt, és próbálja meg újra.",
   "settings.nav.usage": "Felhasználás",
   "settings.nav.card": "Kártya módosítása",
+  "settings.nav.noticesLine": "Ha eltávolítjuk vagy kijavítjuk a szövegét",
   "settings.sessions.hintLogIn": "Tekintse át az eszközöket, vonjon vissza egy munkamenetet, vagy jelentkezzen ki mindenhol.",
   "settings.sessions.loggedIn": "Bejelentkezés ideje: {date}",
   "settings.sessions.loginCode": "Bejelentkezési kód: {code}. Ez különbözteti meg ezt a bejelentkezést a többitől; nem jelszó.",

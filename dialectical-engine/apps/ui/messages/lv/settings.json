@@ -207,6 +207,7 @@
   "settings.security.pendingRecovery.failed": "Neizdevās to atcelt. Pārlādējiet lapu un mēģiniet vēlreiz.",
   "settings.nav.usage": "Lietojums",
   "settings.nav.card": "Atjauniniet karti",
+  "settings.nav.noticesLine": "Ja noņemam vai labojam jūsu tekstu",
   "settings.sessions.hintLogIn": "Pārskatiet ierīces, atsauciet vienu sesiju vai izrakstieties visur.",
   "settings.sessions.loggedIn": "Pierakstīšanās: {date}",
   "settings.sessions.loginCode": "Pierakstīšanās kods: {code}. Tas palīdz atšķirt šo pierakstīšanos no citām jūsu pierakstīšanās reizēm; tā nav parole.",

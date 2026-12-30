@@ -205,6 +205,7 @@
   "settings.security.pendingRecovery.failed": "无法取消。请刷新页面后重试。",
   "settings.nav.usage": "用量",
   "settings.nav.card": "更新您的银行卡",
+  "settings.nav.noticesLine": "当我们移除或更正您的文字时",
   "settings.sessions.hintLogIn": "查看设备、撤销单个会话，或在所有设备上退出登录。",
   "settings.sessions.loggedIn": "登录时间：{date}",
   "settings.sessions.loginCode": "登录代码：{code}。它用于将本次登录与您的其他登录区分开来；它不是密码。",

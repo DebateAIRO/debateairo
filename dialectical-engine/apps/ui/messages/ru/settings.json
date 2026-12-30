@@ -208,6 +208,7 @@
   "settings.security.pendingRecovery.failed": "Не удалось её отменить. Обновите страницу и попробуйте снова.",
   "settings.nav.usage": "Использование",
   "settings.nav.card": "Обновите карту",
+  "settings.nav.noticesLine": "Если мы удалим или исправим ваш текст",
   "settings.sessions.hintLogIn": "Проверьте устройства, отзовите отдельный сеанс или выйдите на всех устройствах.",
   "settings.sessions.loggedIn": "Вход выполнен {date}",
   "settings.sessions.loginCode": "Код входа: {code}. Он отличает этот вход от других ваших входов; это не пароль.",
