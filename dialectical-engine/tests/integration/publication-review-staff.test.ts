@@ -187,7 +187,7 @@ function composition(actors: Actor[]) {
   });
   const staff:StaffHttpApplication={access,sessions,repository:staffRepository,
     webauthn:new StaffWebAuthnService(staffRepository,{publicAppUrl:TEST_APP_ORIGIN}),
-    intents:{} as StaffHttpApplication["intents"],publicationReviews,
+    intents:{} as StaffHttpApplication["intents"],emailBlindIndex:()=>{throw new Error("UNUSED");},publicationReviews,
     readiness:{readIndependentAlertReadiness:async()=>"READY"}};
   return buildApi({application:staffHttpAskApplication(),allowedOrigin:TEST_APP_ORIGIN,
     sessions,staffAccess:access,staffPolicyVersion:2,staff});

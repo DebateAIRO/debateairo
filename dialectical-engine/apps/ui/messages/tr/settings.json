@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Geri alınamaz silme işlemi sürüyor. Artık planlama veya iptal yapılamaz.",
   "settings.erasure.cancelling": "İptal ediliyor…",
   "settings.erasure.cancel": "Hesap silme işlemini iptal et",
-  "settings.erasure.typeConfirmation": "{confirmation} yazın",
+  "settings.erasure.typeConfirmation": "“{confirmation}” yazın",
   "settings.erasure.confirmationPhrase": "HESABIMI SİL",
   "settings.erasure.authorizing": "Yetkilendiriliyor…",
   "settings.erasure.schedule": "Silmeyi planla",

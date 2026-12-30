@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Die unumkehrbare Löschung wird verarbeitet. Planung und Abbruch sind nicht mehr möglich.",
   "settings.erasure.cancelling": "Wird abgebrochen…",
   "settings.erasure.cancel": "Kontolöschung abbrechen",
-  "settings.erasure.typeConfirmation": "Geben Sie {confirmation} ein",
+  "settings.erasure.typeConfirmation": "Geben Sie „{confirmation}“ ein",
   "settings.erasure.confirmationPhrase": "MEIN KONTO LÖSCHEN",
   "settings.erasure.authorizing": "Wird autorisiert…",
   "settings.erasure.schedule": "Löschung planen",

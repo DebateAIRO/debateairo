@@ -352,6 +352,10 @@ describe("the owner's address before and after its reads", () => {
     const head = page().querySelector<HTMLElement>("[data-debate-head]")!;
     expect(head.querySelector("[data-debate-byline-held]")?.getAttribute("aria-hidden")).toBe("true");
     expect(page().querySelector("[data-debate-under-answer] [data-public-acts] [data-public-acts-held]")?.getAttribute("aria-hidden")).toBe("true");
+    // The kept place is drawn with the real buttons' own classes and marks (design D, 29 Dec 2026), so nothing moves when they arrive.
+    const held = [...page().querySelectorAll<HTMLElement>("[data-public-acts-held] > .btn")];
+    expect(held.map((one) => one.className)).toEqual(["btn out sm", "btn sm pd-rep"]);
+    expect(held.every((one) => one.firstElementChild?.tagName.toLowerCase() === "svg")).toBe(true);
     expect(page().querySelector("[data-public-byline], [data-public-stage]")).toBeNull();
     expect(flat(head)).not.toContain(asked());
     expect(scene.publicReads).toBe(0);

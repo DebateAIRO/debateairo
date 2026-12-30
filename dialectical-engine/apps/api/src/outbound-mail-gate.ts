@@ -8,8 +8,8 @@ import type { OutboundMailPolicy } from "@debateai/register";
  *
  * Every account-mail sender asks this gate immediately before it starts the program named in MAIL_SENDMAIL_PATH (the
  * senders of mail-channel.ts, the password-reset sender and the backup-email / MFA-recovery sender;
- * tests/architecture/outbound-mail-gate.test.ts fails if one skips it). Staff alerts are not account mail and never come here:
- * they have their own root-owned recipient file.
+ * tests/architecture/outbound-mail-gate.test.ts fails if one skips it). The independent staff alerts are not account mail and
+ * never come here: they have their own root-owned recipient file. A team invitation is account mail and does.
  *
  * The questions, in this order:
  *  1. ADDRESS SHAPE: the one shared rule (packages/kernel/src/mail-address.ts). Refusal: MAIL_INPUT_INVALID.
@@ -74,6 +74,7 @@ const PURPOSE_CLASS: Readonly<Record<MailPurpose, MailPurposeClass>> = Object.fr
   "owner-notice": "security",
   // V4 (moved onto the V4 line 2026-11-07; class awaiting the owner's confirmation): the team's content-free notices to its Owner,
   // partner and members (team limit, allowances, public review steps, reports on a public debate) are owner notices, so security.
+  // A team invitation is among them: it works for 24 hours only, so it never waits behind a full standard share.
   "team-notice": "security",
   // 0242: a story or a report whose automatic tries stopped, to the team's support mailbox. A note to ourselves that can come in a
   // burst during an outage, so it never takes the reserve kept for sign-in codes and password resets; its own claim bounds it too.

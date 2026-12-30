@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Đang xử lý việc xóa không thể đảo ngược. Không thể lên lịch hoặc hủy nữa.",
   "settings.erasure.cancelling": "Đang hủy…",
   "settings.erasure.cancel": "Hủy việc xóa tài khoản",
-  "settings.erasure.typeConfirmation": "Nhập {confirmation}",
+  "settings.erasure.typeConfirmation": "Nhập “{confirmation}”",
   "settings.erasure.confirmationPhrase": "XÓA TÀI KHOẢN CỦA TÔI",
   "settings.erasure.authorizing": "Đang xác thực…",
   "settings.erasure.schedule": "Lên lịch xóa",

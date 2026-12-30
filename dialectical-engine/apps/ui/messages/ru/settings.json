@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Выполняется необратимое удаление. Планирование и отмена больше недоступны.",
   "settings.erasure.cancelling": "Отмена…",
   "settings.erasure.cancel": "Отменить удаление учётной записи",
-  "settings.erasure.typeConfirmation": "Введите {confirmation}",
+  "settings.erasure.typeConfirmation": "Введите «{confirmation}»",
   "settings.erasure.confirmationPhrase": "УДАЛИТЬ МОЮ УЧЁТНУЮ ЗАПИСЬ",
   "settings.erasure.authorizing": "Подтверждение…",
   "settings.erasure.schedule": "Запланировать удаление",

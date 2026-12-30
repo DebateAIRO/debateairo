@@ -8,12 +8,13 @@ import { PostgresInternalAllowanceRepository, PostgresStaffAlertRepository, Post
 import type { StaffAccessEnvironment } from '@debateai/kernel';
 import { readStaffAccessPolicy, type BillingPlans } from '@debateai/register';
 import { fundingSelectionDifference, StaffInternalFundingReadiness } from './internal-allowances.js';
-import { RootStaffAlertConfiguration, RootConfiguredStaffAlertTransport, StaffAlertDispatcher, StaffAlertIntentProducer, StaffIndependentAlertReadiness, VerifiedStaffTargetInvitationTransport, type StaffAlertAcknowledgementAdapter, type StaffAlertConfigFiles, type StaffAlertFileStat, type StaffInvitationChannelDelivery } from './alerts.js';
+import { RootStaffAlertConfiguration, RootConfiguredStaffAlertTransport, StaffAlertDispatcher, StaffAlertIntentProducer, StaffIndependentAlertReadiness, VerifiedStaffTargetInvitationTransport, type StaffAlertAcknowledgementAdapter, type StaffAlertConfigFiles, type StaffAlertFileStat } from './alerts.js';
+import { templatedInvitationDelivery } from './invitation-mail.js';
+import type { TemplatedMailHandOff } from '../mail-channel.js';
 import { ToolsUnlockAlertRecorder } from './tools-unlock.js';
 export type StaffAlertOperatorAdapters = Readonly<{
     schema: 'staff-alert-operator-v1';
     acknowledgements: ReadonlyMap<string, StaffAlertAcknowledgementAdapter>;
-    invitationDelivery: StaffInvitationChannelDelivery;
     dispatch: Readonly<{
         batchSize: number;
         intervalMs: number;
@@ -35,18 +36,18 @@ async function bounded<T>(work: Promise<T>, milliseconds = 5000): Promise<T> {
         clearTimeout(timer);
     }
 }
+/** A module may still return `invitationDelivery`: it is accepted and never used, because the API sends invitations itself. */
 function adapters(value: unknown): StaffAlertOperatorAdapters {
-    const keys = value !== null && typeof value === 'object' && Object.hasOwn(value, 'close') ? ['schema', 'acknowledgements', 'invitationDelivery', 'dispatch', 'close'] : ['schema', 'acknowledgements', 'invitationDelivery', 'dispatch'];
-    if (!exact(value, keys) || value.schema !== 'staff-alert-operator-v1' || !(value.acknowledgements instanceof Map) || value.acknowledgements.size < 1 || value.acknowledgements.size > 16
+    const optional = ['invitationDelivery', 'close'].filter(key => value !== null && typeof value === 'object' && Object.hasOwn(value, key));
+    if (!exact(value, ['schema', 'acknowledgements', 'dispatch', ...optional]) || value.schema !== 'staff-alert-operator-v1' || !(value.acknowledgements instanceof Map) || value.acknowledgements.size < 1 || value.acknowledgements.size > 16
         || !exact(value.dispatch, ['batchSize', 'intervalMs']) || !Number.isInteger(value.dispatch.batchSize) || Number(value.dispatch.batchSize) < 1 || Number(value.dispatch.batchSize) > 100
         || !Number.isInteger(value.dispatch.intervalMs) || Number(value.dispatch.intervalMs) < 100 || Number(value.dispatch.intervalMs) > 60000
-        || value.invitationDelivery === null || typeof value.invitationDelivery !== 'object' || typeof (value.invitationDelivery as StaffInvitationChannelDelivery).send !== 'function'
         || ('close' in value && typeof value.close !== 'function'))
         throw unavailable();
     for (const [id, ack] of value.acknowledgements)
         if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || ack === null || typeof ack !== 'object' || typeof ack.evidence !== 'function' || typeof ack.acknowledge !== 'function')
             throw unavailable();
-    return Object.freeze({ schema: 'staff-alert-operator-v1', acknowledgements: new Map(value.acknowledgements), invitationDelivery: value.invitationDelivery as StaffInvitationChannelDelivery, dispatch: Object.freeze({ batchSize: Number(value.dispatch.batchSize), intervalMs: Number(value.dispatch.intervalMs) }), ...('close' in value ? { close: value.close as () => Promise<void> } : {}) });
+    return Object.freeze({ schema: 'staff-alert-operator-v1', acknowledgements: new Map(value.acknowledgements), dispatch: Object.freeze({ batchSize: Number(value.dispatch.batchSize), intervalMs: Number(value.dispatch.intervalMs) }), ...('close' in value ? { close: value.close as () => Promise<void> } : {}) });
 }
 /** The reviewed bytes execute as trusted deployment code. Absolute transitive imports are separately vetted.
  * Loading uses a data URL so a pathname replacement cannot change the already-hashed entry bytes. */
@@ -144,6 +145,8 @@ export async function createStaffRuntime(input: Readonly<{
      * is the cross-account marker's since 0171, so main.ts hands the request pool's system login (the cross-account site X14). */
     mappingPool: Pool;
     keys: ReadableUserDekStore;
+    /** The site's own mail, which carries a team invitation to the invited account's verified address. */
+    invitationMail: TemplatedMailHandOff;
     operatorFiles?: StaffAlertConfigFiles;
     configurationFiles?: StaffAlertConfigFiles;
     log?: (code: string) => void;
@@ -190,7 +193,7 @@ export async function createStaffRuntime(input: Readonly<{
         const locked = await toolsLockedReason(configuration, custodied, repository, emit);
         if (locked !== null)
             emit(JSON.stringify({ event: 'api.staff.tools_locked', reason: locked }));
-        const targetInvitationTransport = new VerifiedStaffTargetInvitationTransport({ publicAppUrl: input.publicAppUrl, channels: staffRepository, keys: input.keys, delivery: operator.invitationDelivery });
+        const targetInvitationTransport = new VerifiedStaffTargetInvitationTransport({ publicAppUrl: input.publicAppUrl, channels: staffRepository, keys: input.keys, delivery: templatedInvitationDelivery(input.invitationMail) });
         const dispatcher = new StaffAlertDispatcher({ repository, keys: input.keys, independentTransport: new RootConfiguredStaffAlertTransport(configuration), targetInvitationTransport, readiness: () => readiness.readIndependentAlertReadiness(), logEvent: emit, ...(input.log ? { log: input.log } : {}) });
         const intents = new StaffAlertIntentProducer({ keys: input.keys, mappings: new PostgresStaffAlertRepository(input.mappingPool), readiness });
         // The hour's audit row is written before the drain of the same tick, so its alert goes out in that drain.

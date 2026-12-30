@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Ștergerea ireversibilă este în curs. Programarea și anularea nu mai sunt disponibile.",
   "settings.erasure.cancelling": "Se anulează…",
   "settings.erasure.cancel": "Anulați ștergerea contului",
-  "settings.erasure.typeConfirmation": "Introduceți {confirmation}",
+  "settings.erasure.typeConfirmation": "Introduceți „{confirmation}”",
   "settings.erasure.confirmationPhrase": "ȘTERGEȚI CONTUL MEU",
   "settings.erasure.authorizing": "Se autorizează…",
   "settings.erasure.schedule": "Programați ștergerea",

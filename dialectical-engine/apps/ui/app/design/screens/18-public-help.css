@@ -245,6 +245,7 @@
 .pd-flagAt{display:contents}
 .pd-flagAt.pd-flagFoot{display:block}
 .pd-flagFoot .pd-flagLine{display:block;margin-top:6px}
+.pd-flagFoot{padding-bottom:4px}
 .pd-flagLine:empty,.pd-copied:empty{display:none}
 .pd-acts > .pd-copied,.pd-acts > .pd-flagAt > .pd-flagLine{flex-basis:100%;order:3}
 /* a debate's public mark under its question on the map and the report (V4PublicMark): this page's own by-line parts
@@ -328,3 +329,25 @@
 .cards.pd-srcs{grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))}
 /* on a phone the card's arrow says it opens elsewhere; the words stay in the link's name for screen readers */
 @media (max-width:759px){.pd-srcTop .cardMore{display:none}}
+/* "Report a problem" is the rose Key button with a flag (the owner's pick of 29 Dec 2026, design D), the same under a debate's answer and at
+   the foot of each question: 44px high, 14px corners, rose words on a light rose face. It stands on a darker rose edge, travels down onto
+   it when pressed, comes back on the kit's spring, and stays down while its form is open. Long words wrap inside it. "Copy link" beside
+   it grows to 44px, and its link mark tilts under the pointer exactly as the flag does (the owner's caveat). */
+.pd-acts .btn.sm{height:44px}
+.btn.pd-rep{--pd-rep-edge:color-mix(in srgb,var(--report) 62%,var(--bg));max-width:100%;height:auto;min-height:44px;padding-block:6px;border-radius:14px;background:color-mix(in srgb,var(--report) 16%,var(--surface));color:var(--report);box-shadow:0 4px 0 var(--pd-rep-edge);white-space:normal;text-align:start}
+.btn.pd-rep:focus-visible{border-radius:14px}
+.btn.pd-rep svg{flex:none}
+[dir="rtl"] .btn.pd-rep svg{transform:scaleX(-1)}
+@media (hover:hover){
+  .btn.pd-rep:hover{transform:translateY(-1px);box-shadow:0 5px 0 var(--pd-rep-edge),0 14px 18px -10px color-mix(in srgb,var(--report) 55%,transparent)}
+  .btn.pd-rep:hover svg,.pd-acts .btn.out:hover svg{transform:rotate(-12deg)}
+  [dir="rtl"] .btn.pd-rep:hover svg{transform:scaleX(-1) rotate(-12deg)}
+}
+.btn.pd-rep:active svg,.pd-acts .btn.out:active svg{transform:rotate(-12deg)}
+[dir="rtl"] .btn.pd-rep:active svg{transform:scaleX(-1) rotate(-12deg)}
+.btn.pd-rep:active,.btn.pd-rep[aria-expanded="true"]{transform:translateY(3px);box-shadow:0 1px 0 var(--pd-rep-edge);background:color-mix(in srgb,var(--report) 26%,var(--surface))}
+.btn.pd-rep:active{transition-duration:.08s}
+@media (prefers-reduced-motion:reduce){
+  .btn.pd-rep:hover,.btn.pd-rep:active,.btn.pd-rep[aria-expanded="true"],.btn.pd-rep:hover svg,.btn.pd-rep:active svg,.pd-acts .btn.out:hover svg,.pd-acts .btn.out:active svg{transform:none}
+  [dir="rtl"] .btn.pd-rep:hover svg,[dir="rtl"] .btn.pd-rep:active svg{transform:scaleX(-1)}
+}

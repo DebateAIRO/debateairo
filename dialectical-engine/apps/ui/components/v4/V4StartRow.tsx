@@ -209,8 +209,9 @@ export function V4StartMenu({ label, items, onClose, opener }: Readonly<{
       if (target !== null && (box.current?.contains(target) === true || opener?.contains(target) === true)) return;
       onClose(false);
     };
-    document.addEventListener("mousedown", outside);
-    return () => document.removeEventListener("mousedown", outside);
+    // The press, not its mousedown: an iPhone sends no mousedown for a tap on plain text or empty page.
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
   }, [onClose, opener]);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const all = [...(box.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];

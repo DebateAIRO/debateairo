@@ -227,14 +227,15 @@ function Flag({ publicRef, catalog, where: whereShown, placement = "top", send =
   const more = (id: string, key: string) => (
     <p id={id} className="err" data-public-flag-more><I.warn /><span>{t(catalog, key)}</span></p>
   );
-  // In the page's head the link is the quiet button beside "Copy link"; at the foot of a question it is one underlined line. Its quiet line follows it.
+  // The owner's pick (29 Dec 2026, design D "Key"): in both places it is the same rose Key button with a flag, 44px high; it stands on a darker
+  // edge, travels down onto it when pressed and stays down while its form is open. Its quiet line follows it.
   const Place = placement === "top" ? "span" : "div";
   if (inPrivateCopy) return null;
   return (
     <Place className={placement === "top" ? "pd-flagAt" : "sm pd-flagAt pd-flagFoot"} data-public-flag data-placement={placement} onKeyDown={onKeyDown}>
-      <button ref={toggle} className={placement === "top" ? "btn quiet sm" : "pd-plain link"} type="button" data-public-report aria-expanded={open}
+      <button ref={toggle} className="btn sm pd-rep" type="button" data-public-report aria-expanded={open}
         aria-controls={`${ids}-panel`} onClick={() => (open ? close() : setOpen(true))}>
-        {t(catalog, "v4.public.report")}
+        <I.flag />{t(catalog, "v4.public.report")}
       </button>
       <span className="sm t2 pd-flagLine" role="status" data-public-flag-line>{line ?? ""}</span>
       {!open ? null : (

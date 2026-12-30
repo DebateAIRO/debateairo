@@ -384,6 +384,14 @@ export interface TemplatedMailChannel {
 }
 
 /**
+ * The same mail for a caller that records whether it left: true once the mail program took it, false when the outbound mail
+ * gate dropped it without a send (a suppressed address). Every other failure rejects, as in sendTemplated.
+ */
+export interface TemplatedMailHandOff {
+  handOffTemplated(mail: TemplatedMail): Promise<boolean>;
+}
+
+/**
  * What one templated mail may carry in attachments, before base64: 8 MiB, which as base64 with the mail's own text stays under
  * the 12 MiB the release guide asks the server's mail program and Amazon SES to accept.
  */
@@ -439,7 +447,7 @@ const TEMPLATED_MAIL_PURPOSE: Readonly<Record<MailTemplateId, MailPurpose>> = Ob
   O2_REFUND_REMINDER: "owner-notice", O3: "owner-notice", O4: "owner-notice",
   DATA_EXPORT: "data-export",
   TEAM_LIMIT_CHANGED: "team-notice", TEAM_LIMIT_PARTNER_CHANGED: "team-notice", TEAM_ALLOWANCE_CHANGED: "team-notice",
-  TEAM_ALLOWANCE_YOURS: "team-notice", PUBLIC_REVIEW_CHANGED: "team-notice", PUBLIC_FLAG_HIDDEN: "team-notice", PUBLIC_FLAG_WAITING: "team-notice",
+  TEAM_ALLOWANCE_YOURS: "team-notice", TEAM_INVITATION: "team-notice", PUBLIC_REVIEW_CHANGED: "team-notice", PUBLIC_FLAG_HIDDEN: "team-notice", PUBLIC_FLAG_WAITING: "team-notice",
   LATE_WORK_STUCK: "late-work-notice",
   AI_LINE_NOTICE: "late-work-notice",
   MODERATION_MAIL_FAILED: "team-notice",
@@ -468,7 +476,7 @@ const TEMPLATED_MAIL_PURPOSE: Readonly<Record<MailTemplateId, MailPurpose>> = Ob
   CONFIRM_CODE: "confirm-code"
 });
 
-export class TemplatedMailSender implements TemplatedMailChannel {
+export class TemplatedMailSender implements TemplatedMailChannel, TemplatedMailHandOff {
   constructor(private readonly options: {
     readonly executable: string;
     readonly from: string;
@@ -484,8 +492,12 @@ export class TemplatedMailSender implements TemplatedMailChannel {
   }
 
   async sendTemplated(mail: TemplatedMail): Promise<void> {
+    await this.handOffTemplated(mail);
+  }
+
+  async handOffTemplated(mail: TemplatedMail): Promise<boolean> {
     const message = composeTemplatedMessage(this.options.from, mail, randomUUID().replaceAll("-", ""));
-    if (!(await authorizeOutboundMail(this.options.gate, mail.to, TEMPLATED_MAIL_PURPOSE[mail.templateId]))) return;
+    if (!(await authorizeOutboundMail(this.options.gate, mail.to, TEMPLATED_MAIL_PURPOSE[mail.templateId]))) return false;
     // The same spawn as the two senders above, argv literal for argv literal: the recipient rides in the header
     // block (-t), never on argv (L7-F7; pinned by tests/architecture/dev-mail-capture.test.ts).
     await new Promise<void>((resolve, reject) => {
@@ -516,17 +528,23 @@ export class TemplatedMailSender implements TemplatedMailChannel {
       child.stdin.once("error", () => fail("SENDMAIL_STDIN_FAILED"));
       child.stdin.end(message, "utf8");
     });
+    return true;
   }
 }
 
 /** Tests and the development stack: renders exactly what sendmail would receive, and keeps it. */
-export class MemoryTemplatedMailSender implements TemplatedMailChannel {
+export class MemoryTemplatedMailSender implements TemplatedMailChannel, TemplatedMailHandOff {
   readonly messages: Array<Readonly<{ mail: TemplatedMail; raw: string }>> = [];
 
   constructor(private readonly from: string = "noreply@debateai.test") {}
 
   async sendTemplated(mail: TemplatedMail): Promise<void> {
+    await this.handOffTemplated(mail);
+  }
+
+  async handOffTemplated(mail: TemplatedMail): Promise<boolean> {
     const raw = composeTemplatedMessage(this.from, mail, "memory0000000000");
     this.messages.push(Object.freeze({ mail, raw }));
+    return true;
   }
 }

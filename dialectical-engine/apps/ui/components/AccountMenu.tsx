@@ -63,14 +63,17 @@ export function AccountMenu({ authenticated, catalog: provided, client = contrac
         pressed.current = false;
         const outside = (event: PointerEvent) => { pressed.current = true; if (!root.current?.contains(event.target as Node) && !panel.current?.contains(event.target as Node)) close(false); };
         const release = () => { pressed.current = false; };
+        // WebKit (every iPhone browser) sends a tap's mousedown after its pointerup and focuses no link or button, so the
+        // open item blurs to nowhere mid-tap: the mouse half of the press counts too, or the menu closes before the click.
+        const press = () => { pressed.current = true; };
         // Focus fell to <body> with the menu open (a press on the panel's padding, the logout button disabling
         // itself): the key no longer reaches the menu, so Escape is caught here and still closes it onto the trigger.
         const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && event.target === document.body) { event.preventDefault(); close(); } };
         const place = () => { const rect = trigger.current?.getBoundingClientRect(); if (!rect) return; const width = Math.min(240, window.innerWidth - 24); const height = panel.current?.offsetHeight ?? 160; setPosition({ top: Math.max(12, Math.min(rect.bottom + 8, window.innerHeight - height - 12)), left: Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12)), width }); };
         place(); window.addEventListener('resize', place); window.addEventListener('scroll', place, true);
-        document.addEventListener('pointerdown', outside); document.addEventListener('pointerup', release); document.addEventListener('pointercancel', release); document.addEventListener('keydown', escape);
+        document.addEventListener('pointerdown', outside); document.addEventListener('pointerup', release); document.addEventListener('pointercancel', release); document.addEventListener('mousedown', press); document.addEventListener('mouseup', release); document.addEventListener('keydown', escape);
         panel.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-        return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('pointerup', release); document.removeEventListener('pointercancel', release); document.removeEventListener('keydown', escape); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
+        return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('pointerup', release); document.removeEventListener('pointercancel', release); document.removeEventListener('mousedown', press); document.removeEventListener('mouseup', release); document.removeEventListener('keydown', escape); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
     }, [open]);
     async function logout() {
         if (flight.current) return;

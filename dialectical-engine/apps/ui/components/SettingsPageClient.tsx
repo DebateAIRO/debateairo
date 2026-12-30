@@ -146,7 +146,7 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
     ["delete", t(catalog, "settings.erasure.title")]
   ];
   return (
-    <SettingsPage title={nav.settings} titleRef={title} titleFocusable={focusTitle}
+    <SettingsPage title={nav.settings} titleRef={title} titleFocusable={focusTitle} landOnLink
       nav={<SettingsNav page="settings" secs={secs} labels={nav} card={plan?.card ?? false} />}>
       <SubscriptionControls catalog={billingCatalog} locale={locale} renewalConsent={renewalConsent} testMode={testMode}
         allowances={allowances} onPlan={onPlan} usage={<UsageBars catalog={billingCatalog} locale={locale} embedded onPlan={onUsagePlan} />} />

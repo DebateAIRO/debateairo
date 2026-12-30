@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Prebieha nezvratné odstraňovanie. Naplánovanie ani zrušenie už nie je možné.",
   "settings.erasure.cancelling": "Ruší sa…",
   "settings.erasure.cancel": "Zrušiť odstránenie účtu",
-  "settings.erasure.typeConfirmation": "Zadajte {confirmation}",
+  "settings.erasure.typeConfirmation": "Zadajte „{confirmation}“",
   "settings.erasure.confirmationPhrase": "ODSTRÁNIŤ MÔJ ÚČET",
   "settings.erasure.authorizing": "Autorizuje sa…",
   "settings.erasure.schedule": "Naplánovať odstránenie",

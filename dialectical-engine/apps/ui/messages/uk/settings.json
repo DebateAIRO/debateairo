@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Виконується незворотне видалення. Планування та скасування більше недоступні.",
   "settings.erasure.cancelling": "Скасування…",
   "settings.erasure.cancel": "Скасувати видалення облікового запису",
-  "settings.erasure.typeConfirmation": "Введіть {confirmation}",
+  "settings.erasure.typeConfirmation": "Введіть «{confirmation}»",
   "settings.erasure.confirmationPhrase": "ВИДАЛИТИ МІЙ ОБЛІКОВИЙ ЗАПИС",
   "settings.erasure.authorizing": "Авторизація…",
   "settings.erasure.schedule": "Запланувати видалення",

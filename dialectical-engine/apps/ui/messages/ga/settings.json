@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Tá scriosadh do-aisiompaithe á phróiseáil. Níl sceidealú ná cealú ar fáil a thuilleadh.",
   "settings.erasure.cancelling": "Á chealú…",
   "settings.erasure.cancel": "Cealaigh scriosadh an chuntais",
-  "settings.erasure.typeConfirmation": "Clóscríobh {confirmation}",
+  "settings.erasure.typeConfirmation": "Clóscríobh “{confirmation}”",
   "settings.erasure.confirmationPhrase": "SCRIOS MO CHUNTAS",
   "settings.erasure.authorizing": "Á údarú…",
   "settings.erasure.schedule": "Sceidealaigh scriosadh",

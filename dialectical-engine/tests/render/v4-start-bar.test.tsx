@@ -371,7 +371,11 @@ describe("on a phone: a drawer", () => {
     expect(options().textContent).toBe("Options Quick look");
     expect(options().getAttribute("aria-expanded")).toBe("false");
     expect(options().hasAttribute("aria-controls")).toBe(false);
-    expect(follows(options(), startButton())).toBe(true);
+    // Draft B: the two presses first, "Options" in words on the line under them.
+    expect(follows(startButton(), options())).toBe(true);
+    expect(options().parentElement!.classList.contains("ap-phoneFoot")).toBe(true);
+    expect(startButton().querySelector(".ap-keyWord")!.textContent).toBe("Start investigating");
+    expect(startButton().querySelector(".ap-keyCap")!.textContent).toBe("5 paths \u00b7 about 18% of today");
     expect(panel()).toBeNull();
     expect(buttonNamed("Thorough")).toBeUndefined();
     expect(host!.querySelector('input[type="checkbox"]')).toBeNull();
@@ -396,7 +400,10 @@ describe("on a phone: a drawer", () => {
     expect(panel()!.querySelector('input[type="checkbox"]')).not.toBeNull();
     expect(panel()!.querySelector(".made-up-impact")).not.toBeNull();
     expect(panel()!.querySelector(".a4StartBarGet")!.textContent).toBe(names);
-    expect(justLink(panel()!)).toBeDefined();
+    // "Let us decide" keeps its place beside Start with the list too: it is not said again in the drawer.
+    expect(justLink(panel()!)).toBeUndefined();
+    expect(panel()!.querySelector(".a4StartBarDecide")).toBeNull();
+    expect(host!.querySelectorAll(".a4StartBarDecide")).toHaveLength(1);
     expect(panel()!.contains(startButton())).toBe(false);
     await press(options());
     expect(panel()).toBeNull();
@@ -440,10 +447,9 @@ describe("on a phone: a drawer", () => {
     expect(calls.onStart).toHaveBeenCalledTimes(1);
     expect(panel()).toBeNull();
     await press(options());
-    await press(justLink()!);
+    await press(host!.querySelector<HTMLElement>(".a4StartBarDecide")!);
     expect(calls.onJust).toHaveBeenCalledTimes(1);
     expect(panel()).toBeNull();
-    expect(document.activeElement).toBe(options());
   });
 
   it("linking a path, or a wider window, shuts it; it does not open again by itself", async () => {
@@ -467,13 +473,70 @@ describe("on a phone: a drawer", () => {
     expect(panel()).toBeNull();
   });
 
-  it("before the list 'Just answer it' stands under Start, and is not repeated in the drawer", async () => {
-    await mount(phone({ ticked: null }));
-    expect(text()).toContain("You'll get: a plain answer from 5 paths.");
-    expect(follows(startButton(), justLink()!)).toBe(true);
+  const decide = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".a4StartBarDecide");
+
+  it("before the list: 'Show me the paths' and 'Let us decide' stand side by side, each with its own press; not repeated in the drawer", async () => {
+    await mount(phone({ ticked: null, state: "SHOW_PATHS" }));
+    expect(startButton().querySelector(".ap-keyWord")!.textContent).toBe("Show me the paths");
+    expect(decide()!.querySelector(".ap-keyWord")!.textContent).toBe("Let us decide");
+    // Each says under its words what the press does (five reviews, 28 Dec 2026: "Let us decide" did not say that it starts).
+    expect(startButton().querySelector(".ap-keyCap")!.textContent).toBe("you choose what we look into");
+    expect(decide()!.querySelector(".ap-keyCap")!.textContent).toBe("the AIs choose \u00b7 starts now");
+    expect(startButton().nextElementSibling).toBe(decide());
+    // The short words do not say what is skipped: the whole sentence describes the button.
+    expect(document.getElementById(decide()!.getAttribute("aria-describedby")!)!.textContent).toBe(CATALOG["v4.ask.justAnswer"]);
+    expect(options().textContent).toBe("Options Quick look");
+    await press(decide()!);
+    expect(calls.onJust).toHaveBeenCalledTimes(1);
+    expect(calls.onStart).not.toHaveBeenCalled();
     await press(options());
-    expect(buttons().filter((one) => one.textContent === CATALOG["v4.ask.justAnswer"])).toHaveLength(1);
+    expect(justLink()).toBeUndefined();
+    expect(host!.querySelectorAll(".a4StartBarDecide")).toHaveLength(1);
+    expect(panel()!.contains(decide())).toBe(false);
+  });
+
+  it("'Let us decide' waits like Start, is gone after the first change, and keeps its place once the list is there", async () => {
+    await mount(phone({ ticked: null, state: "PATHS_COMING", justAnswer: { shown: true, ready: false, onPress: calls.onJust } }));
+    expect(decide()!.getAttribute("aria-disabled")).toBe("true");
+    expect(decide()!.getAttribute("aria-describedby")).toBe(startButton().id);
+    await press(decide()!);
+    expect(calls.onJust).not.toHaveBeenCalled();
+    await rerender(phone({ ticked: null, justAnswer: { shown: false, ready: true, onPress: calls.onJust } }));
+    expect(decide()).toBeNull();
+    await rerender(phone());
+    expect(startButton().nextElementSibling).toBe(decide());
+    await press(decide()!);
+    expect(calls.onJust).toHaveBeenCalledTimes(1);
+    await press(options());
     expect(justLink(panel()!)).toBeUndefined();
+  });
+
+  it("a computer's bar has no small lines on its presses", async () => {
+    await mount(props({ state: "SHOW_PATHS", ticked: null }));
+    expect(startButton().textContent).toBe("Show me the paths");
+    expect(host!.querySelector(".ap-keyCap")).toBeNull();
+  });
+
+  it("before the list: how many paths and the share on one line; the whole sentence with its high end is in the drawer", async () => {
+    const typicalLine = typicalShareLine({ month_permille: 200, month_high_permille: 250 }, "debate", "en");
+    const whole = "Usually about 20% of this month, rarely more than 25%.";
+    await mount(phone({ ticked: null, freePlan: true, pathCount: 3, sharePercent: 20, typicalLine }));
+    expect(bar().querySelector(".ap-phoneBrief")!.textContent).toBe("3 paths · about 20% of this month");
+    expect(text()).not.toContain(whole);
+    await press(options());
+    expect(panel()!.textContent).toContain(whole);
+    await rerender(phone({ freePlan: true, sharePercent: 20, typicalLine }));
+    await press(options());
+    expect(bar().querySelector(".a4StartBarShare")!.textContent).toBe("about 20% of this month");
+  });
+
+  it("a first estimate is never cut to one figure: its low and high ends stay pinned", async () => {
+    const typicalLine = { key: "v4.share.first.debate", values: { low: "10", high: "25" } } as Props["typicalLine"];
+    await mount(phone({ ticked: null, freePlan: true, pathCount: 3, sharePercent: 20, typicalLine }));
+    const pinned = bar().querySelector(".a4StartBarShare")!.textContent!;
+    expect(pinned).toContain("10%");
+    expect(pinned).toContain("25%");
+    expect(text()).not.toContain("about 20%");
   });
 
   it("with no share to say, the quota as it stands is pinned in its place, once", async () => {
@@ -578,10 +641,15 @@ describe("on a phone: a drawer", () => {
     expect(CSS).toContain(".appShell:has(.consentBar) .ap-phone[data-open] .ap-phoneSlab,.appShell:has(> .runDock) .ap-phone[data-open] .ap-phoneSlab{position:static;max-height:none}");
     expect(CSS).toContain(".appShell:has(.consentBar) .ap-phoneScrim.ap-phoneScrim,.appShell:has(> .runDock) .ap-phoneScrim.ap-phoneScrim{display:none}");
     const help = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/95-help-widget.css"), "utf8");
-    expect(help).toMatch(/\.appShell:has\(\.ap-phone:not\(\[data-aside\]\)\)[^{]*\.supportWidget\.sw-dock\{bottom:max\(16px,calc\(var\(--v4-start-bar-lift,0px\) - 58px\)\)\}/u);
-    // It is 48px high there, so it ends above the bar's third line; the first two keep its room, and nothing of the list is under it.
+    expect(help).toMatch(/\.appShell:has\(\.ap-phone:not\(\[data-aside\]\)\)[^{]*\.supportWidget\.sw-dock\{bottom:max\(16px,calc\(var\(--v4-start-bar-lift,0px\) \+ 10px\)\)\}/u);
+    // Draft B: the button stands just above the slim bar, which keeps no room for it on its own lines.
     expect(help).toMatch(/\.appShell:has\(\.ap-phone:not\(\[data-aside\]\)\)[^{]*\.supportWidget\.sw-dock \.sw-launch\{height:48px;padding:0 3px\}/u);
-    expect(CSS).toContain(".ap-phone:not([data-open]) :is(.ap-startLink,.ap-phoneShort:first-child > .ap-phoneLine,.ap-phoneShort:first-child > p.a4StartBarGet){min-height:46px;padding-inline-end:56px}");
+    expect(CSS).not.toContain("padding-inline-end:56px");
+    // The two presses: the main one wider, "Let us decide" a tint with no raised edge; "Options" a 44px press in words.
+    expect(CSS).toContain(".ap-phoneGo[data-two]{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}");
+    expect(CSS).toMatch(/\.ap-phone \.btn\.a4StartBarDecide\{[^}]*background:color-mix\(in srgb,var\(--ap-decide\) 18%,var\(--slab\)\)[^}]*box-shadow:inset 0 0 0 1px/u);
+    expect(CSS).toMatch(/\.ap-phoneOpt\{[^}]*min-height:44px/u);
+    expect(CSS).toContain(".ap-phone .ap-phoneSlab :focus-visible{outline-color:var(--slab-ink)}");
     // The bar a path is linked in, above a running debate's own.
     const dock = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/96-run-dock.css"), "utf8");
     expect(dock).toContain(".supportWidget.sw-dock{bottom:calc(var(--run-dock-room,0px) + var(--v4-start-bar-room,0px) - 58px)}");

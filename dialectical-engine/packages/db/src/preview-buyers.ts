@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import { TypedDomainError, type SecurityReceipt, type StaffContext, type StaffProof } from "@debateai/kernel";
-import { guardedAuthorityQuery, type StaffAlertIntent } from "./staff-access.js";
+import { accountByAddressIndex, guardedAuthorityQuery, type AccountByAddress, type StaffAlertIntent } from "./staff-access.js";
 
 /**
  * The preview's approved buyers (migration 0186, its door restated by 0191), through those definers only: no login reads
@@ -10,7 +10,6 @@ import { guardedAuthorityQuery, type StaffAlertIntent } from "./staff-access.js"
 export type PreviewBuyerIntent = "PREVIEW_BUYER_ADD" | "PREVIEW_BUYER_REMOVE";
 export type PreviewBuyerRow = Readonly<{ ref: string; userId: string; since: Date }>;
 export type PreviewBuyerList = Readonly<{ revision: number; buyers: readonly PreviewBuyerRow[] }>;
-export type PreviewBuyerAccount = Readonly<{ userId: string; active: boolean }>;
 export type PreviewBuyerChange = Readonly<{
   actor: StaffContext;
   proof: StaffProof;
@@ -60,10 +59,8 @@ export class PostgresPreviewBuyerRepository {
   }
 
   /** The account whose address has this blind index, and whether it is active; null when none has it. */
-  async findAccount(emailBlindIndex: Buffer): Promise<PreviewBuyerAccount | null> {
-    const row = (await this.accounts.query<{ user_id: string; state: string }>(
-      'SELECT user_id,state FROM identity."user" WHERE email_blind_index=$1', [emailBlindIndex])).rows[0];
-    return row === undefined ? null : Object.freeze({ userId: row.user_id, active: row.state === "active" });
+  async findAccount(emailBlindIndex: Buffer): Promise<AccountByAddress | null> {
+    return accountByAddressIndex(this.accounts, emailBlindIndex);
   }
 
   /** The one door. Its refusals keep their own messages (PREVIEW_BUYERS_STALE, PREVIEW_BUYER_ALREADY, ...). */

@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Vykdomas negrįžtamas ištrynimas. Jo planuoti ar atšaukti nebegalima.",
   "settings.erasure.cancelling": "Atšaukiama…",
   "settings.erasure.cancel": "Atšaukti paskyros ištrynimą",
-  "settings.erasure.typeConfirmation": "Įveskite {confirmation}",
+  "settings.erasure.typeConfirmation": "Įveskite „{confirmation}“",
   "settings.erasure.confirmationPhrase": "IŠTRINTI MANO PASKYRĄ",
   "settings.erasure.authorizing": "Patvirtinama…",
   "settings.erasure.schedule": "Suplanuoti ištrynimą",

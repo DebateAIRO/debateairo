@@ -560,25 +560,40 @@ span.ap-vp{min-height:36px}
 .ap-phone p{margin:0}
 .ap-phoneShort > .a4StartBarReady{align-self:flex-start}
 .ap-phoneLine .pk-said{gap:4px}
-/* The Help button stands at the end of these first lines (95-help-widget.css): they keep its room. */
-.ap-phone:not([data-open]) :is(.ap-startLink,.ap-phoneShort:first-child > .ap-phoneLine,.ap-phoneShort:first-child > p.a4StartBarGet){min-height:46px;padding-inline-end:56px}
+.ap-phoneBrief{font-size:.875rem;line-height:1.35}
+.ap-phoneBrief .a4StartBarShare{color:var(--slab-2)}
 .ap-phoneLine .a4StartBarGet{white-space:nowrap;overflow:hidden}
 .ap-phoneLine[data-cut] .a4StartBarGet{-webkit-mask-image:linear-gradient(90deg,black 72%,transparent 99%);mask-image:linear-gradient(90deg,black 72%,transparent 99%)}
 html[dir="rtl"] .ap-phoneLine[data-cut] .a4StartBarGet{-webkit-mask-image:linear-gradient(270deg,black 72%,transparent 99%);mask-image:linear-gradient(270deg,black 72%,transparent 99%)}
-.ap-phoneGo{display:grid;grid-template-columns:minmax(0,max-content) minmax(min-content,1fr);gap:8px;align-items:stretch}
-.ap-phone .btn.a4StartBarStart{width:100%;height:auto;min-height:52px;margin-bottom:5px;padding:6px 8px;white-space:normal;text-align:center}
+.ap-phoneGo{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:stretch}
+.ap-phone .btn.a4StartBarStart{flex-direction:column;gap:2px;width:100%;height:auto;min-height:52px;margin-bottom:5px;padding:6px 8px;white-space:normal;text-align:center}
 .ap-phone .btn.a4StartBarStart:disabled{opacity:.42;cursor:default;transform:none}
-.ap-phoneOpt{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:118px;max-width:46vw;min-height:52px;margin-bottom:5px;padding:4px 12px 4px 14px;border:1px solid var(--slab-line);border-radius:18px;background:var(--slab-tile);color:var(--slab-ink);text-align:start}
-.ap-phoneOpt:focus-visible{border-radius:18px;outline-offset:2px}
-.ap-phoneOptWords{display:flex;flex-direction:column;min-width:0;line-height:1.2}
-.ap-phoneOptWords small{font-size:.75rem;color:var(--slab-2)}
-.ap-phoneOptWords b,.ap-phoneOptWords small:only-child{font-size:.875rem;font-weight:600;color:var(--slab-ink)}
+/* the two ways on (draft B): the main press wider and raised, "Let us decide" a quiet blue tint; each says under its words what it does */
+.ap-phoneGo[data-two]{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+.ap-phone .btn.a4StartBarDecide{--ap-decide:var(--slab-blue);flex-direction:column;gap:2px;width:100%;height:auto;min-height:52px;margin-bottom:5px;padding:6px 8px;border-radius:18px;background:color-mix(in srgb,var(--ap-decide) 18%,var(--slab));color:color-mix(in srgb,var(--ap-decide) 45%,var(--slab-ink));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ap-decide) 55%,transparent);white-space:normal;text-align:center;transition:background-color .2s var(--ease),opacity .2s var(--ease)}
+.ap-phone .btn.a4StartBarDecide:focus-visible{border-radius:18px}
+.ap-phone .btn.a4StartBarDecide:not([aria-disabled="true"]):active{background:color-mix(in srgb,var(--ap-decide) 30%,var(--slab))}
+.ap-phone .btn.a4StartBarDecide[aria-disabled="true"]{cursor:default}
+.ap-phoneGo .btn{overflow-wrap:anywhere;line-height:1.2}
+.ap-phoneGo[data-two] .a4StartBarDecide .ap-keyWord{font-size:.875rem}
+.ap-keyCap{display:block;font-size:.75rem;font-weight:400;line-height:1.25;opacity:.88}
+/* on the dark slab the page's blue focus ring is too faint: the slab's own ink */
+.ap-phone .ap-phoneSlab :focus-visible{outline-color:var(--slab-ink)}
+/* under the presses: what the debate will hold on one line, and "Options" in words at its end */
+.ap-phoneFoot{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;margin-top:-4px}
+.ap-phoneFoot > :first-child{flex:1;min-width:0}
+/* Start says how many paths; the line under it keeps their names only (the room left is in the drawer and on the list) */
+.ap-phoneFoot .pk-pips{display:none}
+.ap-phoneOpt{display:flex;flex:none;align-items:center;gap:4px;max-width:52vw;min-height:44px;margin-block:-8px;padding:0;border:0;background:none;color:var(--slab-ink);text-align:end}
+.ap-phoneOpt:focus-visible{border-radius:8px;outline-offset:2px}
+.ap-phoneOptWords{min-width:0;font-size:.875rem;line-height:1.2}
+.ap-phoneOptWords small{font-size:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.ap-phoneOptWords b{font-weight:400;color:var(--slab-2)}
 .ap-phoneChev{display:grid;flex:none;transform:rotate(180deg);transition:transform .25s var(--ease)}
 .ap-phoneChev svg{width:16px;height:16px}
 .ap-phone[data-open] .ap-phoneChev{transform:none}
-.ap-phoneSlab > .a4AskJust{align-self:center}
 /* the Free notice inside the slab, right before the press */
-.ap-phone .a4AskPublicNotice{grid-template-columns:18px minmax(0,1fr);gap:8px;padding:0;border:0;background:none;color:var(--slab-ink);font-size:.875rem}
+.ap-phone .a4AskPublicNotice{grid-template-columns:18px minmax(0,1fr);gap:8px;padding:0;border:0;background:none;color:var(--slab-ink);font-size:.875rem;line-height:1.35}
 .ap-phone .a4AskPublicNotice > svg{width:18px;height:18px;color:var(--slab-2)}
 .ap-phone .a4AskPublicNotice p{display:inline}
 .ap-phone .a4AskPublicNotice .t2{color:var(--slab-ink)}
@@ -589,7 +604,7 @@ html[dir="rtl"] .ap-phoneLine[data-cut] .a4StartBarGet{-webkit-mask-image:linear
 .ap-phoneMore .ap-opt{align-items:flex-start}
 .ap-phoneMore .ap-seg{max-width:100%}
 .ap-phoneMore .ap-seg button{height:auto;min-height:32px;padding-block:4px;white-space:normal;text-align:start;line-height:1.2}
-.ap-phoneNames,.ap-phoneMore + .ap-phoneShort{padding-top:12px;border-top:1px solid var(--slab-line)}
+.ap-phoneNames,.ap-phoneMore + :is(.ap-phoneShort,.a4AskPublicNotice,.ap-phoneGo){padding-top:12px;border-top:1px solid var(--slab-line)}
 .ap-phoneNames .pk-saidNote,.ap-phone:has(.ap-startLink) .pk-saidNote,.ap-phone[data-open] .ap-phoneLine :is(.pk-pips,.a4StartBarGet){display:none}
 /* the kit's scrim, over the whole window and only behind a drawer that is pinned */
 .ap-phoneScrim{display:none}

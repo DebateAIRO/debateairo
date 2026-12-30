@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Den oåterkalleliga raderingen pågår. Det går inte längre att schemalägga eller avbryta den.",
   "settings.erasure.cancelling": "Avbryter…",
   "settings.erasure.cancel": "Avbryt kontoradering",
-  "settings.erasure.typeConfirmation": "Skriv {confirmation}",
+  "settings.erasure.typeConfirmation": "Skriv ”{confirmation}”",
   "settings.erasure.confirmationPhrase": "RADERA MITT KONTO",
   "settings.erasure.authorizing": "Kontrollerar behörighet…",
   "settings.erasure.schedule": "Schemalägg radering",

@@ -40,7 +40,7 @@
   "settings.erasure.processing": "Irreversible deletion is processing. Scheduling and cancellation are no longer available.",
   "settings.erasure.cancelling": "Cancelling…",
   "settings.erasure.cancel": "Cancel account deletion",
-  "settings.erasure.typeConfirmation": "Type {confirmation}",
+  "settings.erasure.typeConfirmation": "Type “{confirmation}”",
   "settings.erasure.confirmationPhrase": "DELETE MY ACCOUNT",
   "settings.erasure.authorizing": "Authorizing…",
   "settings.erasure.schedule": "Schedule deletion",

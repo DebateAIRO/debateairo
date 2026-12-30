@@ -40,7 +40,7 @@
   "settings.erasure.processing": "La suppression irréversible est en cours. Il n’est plus possible de la programmer ni de l’annuler.",
   "settings.erasure.cancelling": "Annulation…",
   "settings.erasure.cancel": "Annuler la suppression du compte",
-  "settings.erasure.typeConfirmation": "Saisissez {confirmation}",
+  "settings.erasure.typeConfirmation": "Saisissez « {confirmation} »",
   "settings.erasure.confirmationPhrase": "SUPPRIMER MON COMPTE",
   "settings.erasure.authorizing": "Autorisation…",
   "settings.erasure.schedule": "Programmer la suppression",
