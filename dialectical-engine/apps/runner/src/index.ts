@@ -12272,7 +12272,7 @@ export class WalkingSkeletonRunner {
           const usualSeats = pathsSeatsKept(members, { wrote: [], checked: checkedBy }) ?? pathOutcomesBase.seats;
           const seatsOnRecord = oneCompany || wroteLast === undefined
             || members.find((member) => member.providerRef === wroteLast)?.maker !== usualSeats.checker.maker
-              && ![...checkedBy, ...checkedInPlace].includes(usualSeats.writer.providerRef) ? usualSeats
+              && !checkedBy.includes(usualSeats.writer.providerRef) ? usualSeats
             : pathsSeatsKept(members, { wrote: [wroteLast], checked: checkedBy }) ?? usualSeats;
           // An earlier copy's first write answered by a backup: this copy goes to it first, and its answer comes back from the record.
           const backupWroteEarlier = wroteLast === seatsOnRecord.writer.providerRef ? undefined : wroteLast;
