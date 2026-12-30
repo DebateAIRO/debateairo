@@ -5062,6 +5062,14 @@
         "USAGE ON SCHEMA cleaned_version",
         "EXECUTE ON FUNCTION cleaned_version.read_data_export(uuid,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0304_report_to_team.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_public_flag_to_team(uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.send_public_flag_to_team(uuid,uuid,uuid,uuid,jsonb,uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

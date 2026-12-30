@@ -199,7 +199,7 @@ function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLo
         // What went into the answer, its digs counted in, as the owner published it; nothing for a copy published before.
         totals={<V4Totals totals={debate.calls?.totals} catalog={v4Catalog} locale={locale} className="pd-totals" />}
         report={<V4PublicReportBar debate={debate} catalog={v4Catalog} locale={locale} keptOffReports={ownRead.keptOffReports} lateReports={ownRead.lateReports} />}
-        acts={<V4PublicHeadActs publicRef={debate.public_ref} catalog={v4Catalog} />}
+        acts={<V4PublicHeadActs publicRef={debate.public_ref} catalog={v4Catalog} locale={locale} />}
       />
       {hasCopy ? (
         <p className="sm t2 row g8" data-private-copy-line="">

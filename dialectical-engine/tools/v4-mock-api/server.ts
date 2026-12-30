@@ -201,6 +201,11 @@ type MockReview = { hidden: boolean; removed: boolean; corrected: Map<string, st
 const mockReview = new Map<string, MockReview>();
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const mockFlags: any[] = [];
+/** The reports the mock person may still send straight to the team today (`stamps=0..3`), the presses already answered, and whether the pretend check read the last report. */
+const STAMPS_A_DAY = 3;
+let mockStamps = STAMPS_A_DAY;
+const mockToTeam = new Map<string, { state: "SENT" | "NONE_LEFT"; left: number }>();
+let mockReadReport: string | null = null;
 const MOCK_REVIEWER = "d1000000-0000-4000-8000-000000000001";
 const MOCK_DIG = "d2000000-0000-4000-8000-000000000001";
 const MOCK_POINTERS = ["/question", "/story_short/headline", "/story_short/summary"];
@@ -2533,6 +2538,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const expectedSetting = url.searchParams.get("expected");
         if (expectedSetting !== null) expectedMode = choice("expected", expectedSetting, EXPECTED_MODES, expectedMode);
         const publicSetting = url.searchParams.get("public");
+        const stampsSetting = positiveInt(url.searchParams.get("stamps"), -1);
+        if (stampsSetting !== null && stampsSetting >= 0) mockStamps = Math.min(stampsSetting, STAMPS_A_DAY);
         const publicStateSetting = url.searchParams.get("publicstate");
         const publishSetting = url.searchParams.get("publish");
         const publishDelaySetting = url.searchParams.get("publishdelay");
@@ -2658,7 +2665,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, ais, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publiccards, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, samecompany, unchecked, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes, rightnow, codes or delete; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, stamps, ask, ais, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publiccards, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, samecompany, unchecked, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes, rightnow, codes or delete; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2669,7 +2676,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&ais=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publiccards=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&samecompany=&unchecked=&mixed=&publish=&publishdelay=&delete=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&rightnow=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&ais=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publiccards=&stamps=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&samecompany=&unchecked=&mixed=&publish=&publishdelay=&delete=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&rightnow=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2843,7 +2850,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (!publicDebates.has(ref)) return sendJson(req, res, 200, { state: "NOT_FOUND" }, C.PublicFlagAnswerSchema);
     // The body carries the good-faith statement (D5): a press without it fails the schema above, as the API's does.
     const state = mockFlagStateOf(body.data.claim);
-    mockFlags.push({ flag_id: crypto.randomUUID(), publication_ref: ref, reporter: "Quiet Heron", state: state === "HIDDEN" ? "HIDDEN" : state === "NOT_FOUND" ? "NOT_FOUND" : "QUEUED", verdict: state === "HIDDEN" ? "AGREE" : state === "NOT_FOUND" ? "NOT_FOUND" : null,
+    const flagId = crypto.randomUUID();
+    mockReadReport = state === "NOT_FOUND" && !body.data.claim.includes("#unchecked") ? flagId : null;
+    mockFlags.push({ flag_id: flagId, publication_ref: ref, reporter: "Quiet Heron", state: state === "HIDDEN" ? "HIDDEN" : state === "NOT_FOUND" ? "NOT_FOUND" : "QUEUED", verdict: state === "HIDDEN" ? "AGREE" : state === "NOT_FOUND" ? "NOT_FOUND" : null,
       reason: state === "HIDDEN" ? "CONTENT" : null, created_at: new Date().toISOString(), judged_at: null, dismissed_at: null, where: body.data.where, claim: body.data.claim, debate_hidden: state === "HIDDEN", outcome: null });
     if (state === "HIDDEN") {
       const row = mockReview.get(ref) ?? { hidden: false, removed: false, corrected: new Map<string, string>(), log: [] };
@@ -2851,6 +2860,24 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       mockReviewStep(row, "HIDE");
     }
     return sendJson(req, res, 200, { state }, C.PublicFlagAnswerSchema);
+  }
+  // A stopped report, straight to the team (0304): three a day, the same press twice is one, and the report waits in the panel's queue with the verdict of the report it goes on from.
+  if (parts[1] === "public" && parts[2] === "debates" && parts.length === 6 && parts[4] === "flag" && parts[5] === "team" && (isGet || method === "POST")) {
+    if (sessionOut) return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
+    const ref = parts[3]!;
+    if (!publicDebates.has(ref)) return sendJson(req, res, 404, { error: "DEBATE_NOT_FOUND" });
+    if (isGet) return sendJson(req, res, 200, { left: mockStamps, a_day: STAMPS_A_DAY, read_report: mockReadReport }, C.PublicFlagToTeamSchema);
+    const body = C.PublicFlagToTeamRequestSchema.safeParse(await readJsonBody(req).catch(() => undefined));
+    if (!body.success) return sendJson(req, res, 400, { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    const answered = mockToTeam.get(body.data.request_id);
+    if (answered !== undefined) return sendJson(req, res, 200, answered, C.PublicFlagToTeamAnswerSchema);
+    if (mockStamps === 0) return sendJson(req, res, 200, { state: "NONE_LEFT", left: 0 }, C.PublicFlagToTeamAnswerSchema);
+    mockStamps -= 1;
+    const answer = { state: "SENT" as const, left: mockStamps };
+    mockToTeam.set(body.data.request_id, answer);
+    mockFlags.push({ flag_id: crypto.randomUUID(), publication_ref: ref, reporter: "Quiet Heron", state: "QUEUED", verdict: body.data.read_report === null ? null : "NOT_FOUND", reason: null, created_at: new Date().toISOString(),
+      judged_at: null, dismissed_at: null, where: body.data.where, claim: body.data.claim, debate_hidden: false, outcome: null });
+    return sendJson(req, res, 200, answer, C.PublicFlagToTeamAnswerSchema);
   }
   if (parts[1] === "admin" && parts[2] === "public-reports") {
     if (parts.length === 3 && isGet) return sendJson(req, res, 200, { reports: mockFlags }, C.PublicFlagQueueSchema);

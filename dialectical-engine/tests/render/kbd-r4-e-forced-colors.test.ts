@@ -64,6 +64,8 @@ describe("a focus mark that survives forced colours", () => {
       ".gt-dlg .h-sec:focus",
       // the sign-in pages' alert and the parts focus is moved to (the keyboard still sees the ring)
       '.au-flow .note.bad[tabindex="-1"]:focus:not([data-focus-parked])', '.au-flow [tabindex="-1"]:focus:not(:focus-visible)',
+      // what a stopped report's dialog says, a region focus is moved to
+      ".pdT-words:focus",
       // the staff ask line: ringed on :focus-visible
       ".sf-askLine:focus",
       // the help widget's message field: ringed on its rounded line round it and Send (.sw-send:focus-within)

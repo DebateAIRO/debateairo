@@ -2264,6 +2264,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0301: the cleaned version of the person's own debate, which of their debates have one that waits for them, and their answer to it; each
     // asks identity.request_owner_matches first.
     "cleaned_version.read_own(uuid,uuid)", "cleaned_version.read_own_list(uuid,uuid[])", "cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)",
+    // 0304: what is left of the person's own three reports a day straight to the team, and the press; each asks identity.request_owner_matches first.
+    "identity.read_public_flag_to_team(uuid,uuid)", "identity.send_public_flag_to_team(uuid,uuid,uuid,uuid,jsonb,uuid)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",

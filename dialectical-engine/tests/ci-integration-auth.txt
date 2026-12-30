@@ -513,3 +513,6 @@ tests/integration/cleaned-versions-0301.test.ts
 # A cleaned version from the refusal to the public page: only the copy its owner said yes to goes public, on the press that names it, with
 # its mark in the same transaction; the taken-out name is in no sealed piece, no page and no packet of the last check.
 tests/integration/cleaned-version-publish.test.ts
+# A report the automatic check stopped, sent straight to the team (0304): three a day for each person, two presses at once, a press that arrives
+# twice, who may call what, and the team's queue. No AI is asked anything (no network, no keys). Under a minute.
+tests/integration/report-to-team-0304.test.ts

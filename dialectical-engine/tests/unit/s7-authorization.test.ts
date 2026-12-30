@@ -135,6 +135,8 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   // Side-by-side §13 addition D24 (owner 2026-10-22): the companies the declared provider targets reach, public.
   { route: "GET /v1/public/ai-providers", auth: "public", resource: "deployment", action: "read-ai-providers" },
   { route: "POST /v1/public/debates/{id}/report", auth: "user", resource: "public-debate", action: "write-report" },
+  { route: "GET /v1/public/debates/{id}/flag/team", auth: "user", resource: "public-debate", action: "read-flags-left" },
+  { route: "POST /v1/public/debates/{id}/flag/team", auth: "user", resource: "public-debate", action: "flag-to-team" },
   { route: "POST /v1/public/debates/{id}/flag", auth: "user", resource: "public-debate", action: "flag" },
   // Upvotes on public debates: the signed-in account's own vote, and its own votes among a page's debates.
   { route: "PUT /v1/public/debates/{id}/vote", auth: "user", resource: "public-debate", action: "vote" },
@@ -551,7 +553,8 @@ describe("S7 deny-by-default authorization", () => {
     // How far a person's Delete is, and Undo of a kept question's Delete (GET /v1/debates/{id}/deletion, POST /v1/account/saved-questions/{id}/keep): 286.
     // The version of a debate that can go public (0301): GET /v1/runs/{id}/cleaned-version, POST …/cleaned-version/answer: 288.
     // An invitation may name its person by their address: the look-up of the account it names, POST /v1/admin/team/invitations/find: 289.
-    expect(contractInventory.routes).toHaveLength(289);
+    // A stopped report straight to the team (0304): GET and POST /v1/public/debates/{id}/flag/team: 291.
+    expect(contractInventory.routes).toHaveLength(291);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

@@ -32,7 +32,7 @@ const said = (): string => [...(sentBox()?.querySelectorAll("p") ?? [])].map((on
 async function mount(signedIn: boolean, send = vi.fn(async () => ({ state: "NOT_FOUND" as const }))) {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
-  await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} send={send as never} readSession={async () => { if (!signedIn) throw new Error("out"); }} />); });
+  await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} locale="en" send={send as never} readSession={async () => { if (!signedIn) throw new Error("out"); }} />); });
   await act(async () => { toggle().click(); });
   return send;
 }
@@ -60,7 +60,7 @@ describe("the tab goes to Google for the sign-in and comes back", () => {
     const trip = await toGoogleAndBack({ purpose: "REQUEST", leave: async () => { act(() => root?.unmount()); host?.remove(); }, load: async () => {
       host = document.body.appendChild(document.createElement("div"));
       root = createRoot(host);
-      await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} send={send as never} readSession={async () => undefined} />); });
+      await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} locale="en" send={send as never} readSession={async () => undefined} />); });
       await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
     } });
     expect([trip.left, trip.after]).toEqual([true, null]);
@@ -181,7 +181,7 @@ describe("Report a problem on a public page", () => {
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
     await act(async () => {
-      root!.render(<V4PublicSessionProvider readSession={async () => { throw new Error("out"); }}><V4PublicFlag publicRef={REF} catalog={V4} readSession={own} /></V4PublicSessionProvider>);
+      root!.render(<V4PublicSessionProvider readSession={async () => { throw new Error("out"); }}><V4PublicFlag publicRef={REF} catalog={V4} locale="en" readSession={own} /></V4PublicSessionProvider>);
     });
     await act(async () => { toggle().click(); });
     expect(own).not.toHaveBeenCalled();
@@ -247,7 +247,7 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
     const send = vi.fn(async () => ({ state: "WITH_A_PERSON" as const }));
-    await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} where="Better service first" placement="foot" send={send as never} readSession={async () => undefined} />); });
+    await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} locale="en" where="Better service first" placement="foot" send={send as never} readSession={async () => undefined} />); });
     expect(host.querySelector("[data-public-flag]")!.getAttribute("data-placement")).toBe("foot");
     await act(async () => { toggle().click(); });
     const where = host.querySelector<HTMLInputElement>("input[name=where]")!;
@@ -283,7 +283,7 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
     await act(async () => {
-      root!.render(<V4PublicTopMenu catalog={V4}><V4PublicFlag publicRef={REF} catalog={V4} placement="top" readSession={async () => undefined} /></V4PublicTopMenu>);
+      root!.render(<V4PublicTopMenu catalog={V4}><V4PublicFlag publicRef={REF} catalog={V4} locale="en" placement="top" readSession={async () => undefined} /></V4PublicTopMenu>);
     });
     const menu = host.querySelector("[data-public-top-menu]")!;
     const button = menu.querySelector<HTMLButtonElement>(".v4PubTopMenuButton")!;
@@ -315,7 +315,7 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
       await act(async () => {
         root!.render(<>
           <button type="button" data-before="">Before</button>
-          {wrap(<V4PublicFlag publicRef={REF} catalog={V4} placement={placement} where="The first path" readSession={async () => undefined} />)}
+          {wrap(<V4PublicFlag publicRef={REF} catalog={V4} locale="en" placement={placement} where="The first path" readSession={async () => undefined} />)}
           <button type="button" data-after="">After</button>
         </>);
       });
@@ -402,7 +402,7 @@ describe("Report a problem: where it sits and how its form opens (public-f4)", (
     const outside = document.body.appendChild(document.createElement("button"));
     try {
       await act(async () => {
-        root!.render(<V4PublicTopMenu catalog={V4}><V4PublicFlag publicRef={REF} catalog={V4} placement="top" readSession={async () => undefined} /></V4PublicTopMenu>);
+        root!.render(<V4PublicTopMenu catalog={V4}><V4PublicFlag publicRef={REF} catalog={V4} locale="en" placement="top" readSession={async () => undefined} /></V4PublicTopMenu>);
       });
       const menu = host.querySelector("[data-public-top-menu]")!;
       const button = menu.querySelector<HTMLButtonElement>(".v4PubTopMenuButton")!;
@@ -534,7 +534,7 @@ describe("Report a problem is the rose Key button with a flag, in both places (d
   it.each(["top", "foot"] as const)("%s: the same button, a flag before its words, and its words unchanged", async (placement) => {
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
-    await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} placement={placement} readSession={async () => undefined} />); });
+    await act(async () => { root!.render(<V4PublicFlag publicRef={REF} catalog={V4} locale="en" placement={placement} readSession={async () => undefined} />); });
     const button = toggle();
     expect(button.tagName).toBe("BUTTON");
     expect([...button.classList].sort()).toEqual(["btn", "pd-rep", "sm"]);
