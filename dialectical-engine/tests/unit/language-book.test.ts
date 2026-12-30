@@ -192,7 +192,7 @@ describe("the website's source", () => {
         "app/page.tsx", "components/legal/LegalBodies.tsx"],
       // Each asks the book first (`bookCountryName`, `bookLanguageName`), asks for English, or names a language in its own words.
       DisplayNames: ["lib/i18n/languageBookMaker.ts", "lib/billing/format.ts", "lib/i18n/questionLocale.ts", "lib/v4/clarifyPlace.ts",
-        "components/QuestionLanguageChoice.tsx", "components/DebateLanguages.tsx", "lib/i18n/debateLanguages.ts", "components/legal/LegalBodies.tsx"]
+        "components/QuestionLanguageChoice.tsx", "components/DebateLanguages.tsx", "lib/i18n/debateLanguages.ts", "lib/i18n/locales.ts", "components/legal/LegalBodies.tsx"]
     };
     for (const [name, files] of Object.entries(allowed)) {
       const users = SOURCES.filter((path) => new RegExp(`new Intl\\.${name}\\(|new displayNames\\(`, "u").test(readFileSync(path, "utf8"))
