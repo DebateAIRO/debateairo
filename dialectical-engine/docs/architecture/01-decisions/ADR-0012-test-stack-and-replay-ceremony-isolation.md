@@ -6,6 +6,7 @@
 | **Date** | 2026-08-05 · re-instantiated 2026-08-07 (DR-105) · **restored and ruled 2026-08-07 (DR-117)** |
 | **Proposed by** | ARCH-V3-R1 / C4 lane 2 (architecture seat). **Accepted by V at DR-098 (VS-1)**; rulings DR-068..DR-097 folded in by PROG-V3-R1 / PRE-04, 2026-08-06. **Ruled at the DR-117 stack sitting**; clause 7 added under **DR-115**. Executed as PRE-10 rev 2. |
 | **Source of record** | Plan.md rev 3, §2.5 and §2.5a, with §2.6 (structural rules 1 and 3), §2.7 (CI gates) and §6.3 U-3; PROG-V3-R1 ledger **DR-115**, **DR-117** |
+| **Amended** | 2026-12-31: Testcontainers was removed from the workspace, on the owner's decision, because no test used it. The database tests run on a real PostgreSQL that `embedded-postgres` starts (`tests/support/testDatabase.ts`). Every other line here that names Testcontainers is the record of the first choice. |
 
 ## Context
 

@@ -5,7 +5,6 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
-import { GenericContainer, Wait, type StartedTestContainer } from "testcontainers";
 import { createPool, type Pool } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import { loadBootstrapRegister } from "@debateai/register";
@@ -14,8 +13,7 @@ import { armSuperuserGuardForTestFile, currentTestFile } from "./master-key-guar
 export interface TestDatabase {
   readonly pool: Pool;
   readonly connectionString: string;
-  readonly mechanism: "testcontainers" | "embedded-postgres";
-  readonly testcontainersStatus: "ACTIVE" | "DEFERRED BY DR-121";
+  readonly mechanism: "embedded-postgres";
   readonly expectedPostgresMajor: string;
   stop(): Promise<void>;
 }
@@ -65,12 +63,8 @@ export function createTestAskAdmissionPoolFacades(pool:Pool):Readonly<{
 
 export function selectPrototypeDatabaseMechanism(): {
   readonly mechanism: "embedded-postgres";
-  readonly testcontainersStatus: "DEFERRED BY DR-121";
 } {
-  return {
-    mechanism: "embedded-postgres",
-    testcontainersStatus: "DEFERRED BY DR-121"
-  };
+  return { mechanism: "embedded-postgres" };
 }
 
 async function reservePort(): Promise<number> {
@@ -87,39 +81,6 @@ async function reservePort(): Promise<number> {
       server.close((error) => error === undefined ? resolve(port) : reject(error));
     });
   });
-}
-
-async function startWithTestcontainers(postgresMajor: string): Promise<TestDatabase> {
-  const container: StartedTestContainer = await new GenericContainer(`postgres:${postgresMajor}`)
-    .withEnvironment({
-      POSTGRES_DB: "debateai_s00",
-      POSTGRES_USER: "debateai",
-      POSTGRES_PASSWORD: "debateai-test-only"
-    })
-    .withExposedPorts(5432)
-    .withWaitStrategy(Wait.forLogMessage(/database system is ready to accept connections/))
-    .start();
-  const connectionString = `postgresql://debateai:debateai-test-only@${container.getHost()}:${container.getMappedPort(5432)}/debateai_s00`;
-  const pool = createPool(connectionString);
-  await pool.query("SELECT 1");
-  console.info("[S00 DB] Testcontainers ACTIVE: real PostgreSQL container started");
-  const database: TestDatabase = {
-    pool,
-    connectionString,
-    mechanism: "testcontainers",
-    testcontainersStatus: "ACTIVE",
-    expectedPostgresMajor: postgresMajor,
-    async stop() {
-      const hookFailure = await runBeforeStopHooks(database);
-      try {
-        await pool.end();
-      } finally {
-        await container.stop();
-      }
-      if (hookFailure !== undefined) throw hookFailure;
-    }
-  };
-  return database;
 }
 
 /**
@@ -198,7 +159,7 @@ async function startWithEmbedded(postgresMajor: string): Promise<TestDatabase> {
     onError: (message) => console.error(`[S00 DB embedded] ${String(message)}`)
   });
   const policy = selectPrototypeDatabaseMechanism();
-  console.info("[S00 DB] Testcontainers DEFERRED BY DR-121; starting real embedded PostgreSQL directly");
+  console.info("[S00 DB] starting real embedded PostgreSQL directly");
   try {
     await embedded.initialise();
     await embedded.start();
@@ -210,8 +171,7 @@ async function startWithEmbedded(postgresMajor: string): Promise<TestDatabase> {
     const database: TestDatabase = {
       pool,
       connectionString,
-      mechanism: "embedded-postgres",
-      testcontainersStatus: policy.testcontainersStatus,
+      mechanism: policy.mechanism,
       expectedPostgresMajor: postgresMajor,
       async stop() {
         // A rejecting hook must not leave the pool, the cluster or its folder behind: they go first, then it is thrown.
@@ -278,7 +238,6 @@ export async function copyTestDatabase(base: TestDatabase, template: string, nam
     pool,
     connectionString,
     mechanism: base.mechanism,
-    testcontainersStatus: base.testcontainersStatus,
     expectedPostgresMajor: base.expectedPostgresMajor,
     async stop() {
       const hookFailure = await runBeforeStopHooks(database);
