@@ -59,10 +59,6 @@ const VULNERABLE: Record<string, (version: string) => boolean> = {
   // (3.x < 3.1.9, 4.x < 4.2.3); 3.1.9 and 4.2.3 were published 2026-10-19.
   "fast-uri": (v) => (v.startsWith("3.") && compare(v, "3.1.9") < 0)
     || (v.startsWith("4.") && compare(v, "4.2.3") < 0),
-  // 2026-09-30: GHSA-6j4f-fj2g-mc7p / GHSA-qhr7-859c-m2p7 / GHSA-q2hr-2g5m-vwhr (2.x < 2.1.7),
-  // reached through testcontainers > archiver > minimatch (test tooling only); 2.1.7 was
-  // published 2026-09-14.
-  "brace-expansion": (v) => v.startsWith("2.") && compare(v, "2.1.7") < 0,
   // 2026-09-29: GHSA-3wwx-pv8p-q78v (>=8.1.0 <8.10.2), reached through jsdom and testcontainers
   // (test tooling only); 8.10.2 was published 2026-09-04.
   // 2026-10-25: three advisories on undici >=8.0.0 <8.12.2 (one high: denial of service through an unhandled
@@ -81,16 +77,6 @@ const VULNERABLE: Record<string, (version: string) => boolean> = {
   // 2026-11-01: GHSA-mrwp-f3q8-3g9p (>=1.16.0 <=1.16.1, cross-realm sensitiveHeaders arrays); 1.16.2 was published
   // 2026-10-25, young when this landed: early use approved by the owner, see tools/source-map-hotfix.mjs.
   "follow-redirects": (v) => v.startsWith("1.16.") && compare(v, "1.16.2") < 0,
-  // 2026-11-01: GHSA-g3hv-75wg-m249 (minimatch <11.0.1, globparts amplification) and GHSA-3g3m-2fjr-6pw4 (glob
-  // >=9.0.0 <=14.0.1, AbortSignal bypass), test tooling only: testcontainers > archiver. Fixes published 2026-10-27,
-  // young when this landed: early use approved by the owner, see tools/source-map-hotfix.mjs.
-  // 2026-12-01: GHSA-qxr8-q827-836c (glob >=13.0.5 <=14.0.5), test tooling only: testcontainers > archiver; 14.0.6 was
-  // published 2026-11-12, so it clears the 7-day cooldown on its own.
-  // 2026-12-02: GHSA-cf2h-pxjq-68xw (minimatch >=11.0.0 <=11.0.6, high) and GHSA-c859-jr93-m5j4 (minimatch >=7.4.0
-  // <=11.0.7, moderate), test tooling only: testcontainers > archiver > readdir-glob; 11.0.9 was published 2026-11-16,
-  // so it clears the 7-day cooldown on its own.
-  minimatch: (v) => compare(v, "11.0.9") < 0,
-  glob: (v) => compare(v, "9.0.0") >= 0 && compare(v, "14.0.6") < 0,
   // 2026-10-22: GHSA-2464-fhr4-w9xw (critical: unauthenticated remote code execution in the Image Optimization API when
   // SVG files are used) and GHSA-p3m5-59mp-jv5r (high: App Router Server Actions denial of service), next <=15.5.27;
   // 15.5.28 was published 2026-10-14, so it clears the 7-day cooldown on its own.
@@ -111,12 +97,21 @@ const VULNERABLE: Record<string, (version: string) => boolean> = {
   "@vitest/mocker": (v) => v.startsWith("5.") && compare(v, "5.0.3") < 0
 };
 
+// testcontainers brought these in through archiver and stopped using it. Nothing else here asks for them, so no version
+// at all is accepted: whatever brings one back must also bring a floor in VULNERABLE for the advisories of that day.
+const LEFT_THE_TREE = ["archiver", "brace-expansion", "glob", "minimatch", "@isaacs/nonrecursive-glob-match"];
+
 describe("dependency floors (F-02)", () => {
   for (const [name, isVulnerable] of Object.entries(VULNERABLE)) {
     it(`${name}: every resolved version is patched`, () => {
       const versions = resolvedVersions(name);
       expect(versions.length, `${name} must resolve somewhere in the lockfile`).toBeGreaterThan(0);
       expect(versions.filter(isVulnerable)).toEqual([]);
+    });
+  }
+  for (const name of LEFT_THE_TREE) {
+    it(`${name}: no version is in the lockfile`, () => {
+      expect(resolvedVersions(name), `${name} is back: give it a floor in VULNERABLE`).toEqual([]);
     });
   }
   it("has no stale `web` importer (the workspace member was removed)", () => {
@@ -297,11 +292,10 @@ const ADVISORY_ID = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/;
 // Passing over it is allowed only while that lasts: by its id, under a date, so the exception cannot outlive its
 // reason without this file going red.
 describe("advisories the dependency audit passes over", () => {
-  it("passes over two advisories today: picomatch's, with no patched version yet, and minimatch's, whose patched version is still in the cooldown", () => {
-    expect(auditExceptions(workspace).map(({ entry }) => entry)).toEqual(["GHSA-fc5q-39xc-vjpf", "GHSA-p9q2-3w37-w9wr"]);
-    // Each exception goes when its version does: a lockfile that has moved past 4.0.7 or 11.0.9 fails here.
+  it("passes over one advisory today: picomatch's, with no patched version yet", () => {
+    expect(auditExceptions(workspace).map(({ entry }) => entry)).toEqual(["GHSA-fc5q-39xc-vjpf"]);
+    // The exception goes when its version does: a lockfile that has moved past 4.0.7 fails here.
     expect(resolvedVersions("picomatch")).toEqual(["4.0.7"]);
-    expect(resolvedVersions("minimatch")).toEqual(["11.0.9"]);
   });
 
   it("names each one by its GitHub advisory id, under an unexpired `drop after YYYY-MM-DD` comment", () => {

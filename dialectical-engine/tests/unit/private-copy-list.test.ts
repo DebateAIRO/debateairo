@@ -3,13 +3,15 @@
 // apps/api/src/private-copy.ts): with the switch off it is an unknown route; its strict shape, newest first as the database gives it; the
 // question only for a public debate anyone may read now, read by the public read, a few at a time and within the time limit, a line kept
 // without it when the read fails or is late; "try again" when the list cannot be read. And the copy's rows hang under the public reference of
-// a public dig's page row, never under the row's own id, which appears in no answer of the copy's routes. The stores are stand-ins.
+// a public dig's page row, never under the row's own id, which appears in no answer of the copy's routes. And a dig's "try again" asks who
+// may ask, as a new question does. The stores are stand-ins.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PrivateCopyListSchema, PublicDebateSchema, type PublicDebate } from "@debateai/contract";
 import { buildApi, type AskApplication } from "@debateai/api";
 import {
   PRIVATE_COPY_READ_LIMIT_MS, joinPrivateCopyAtStart, privateCopyRowsOf, type PrivateCopyPorts
 } from "../../apps/api/src/private-copy.js";
+import { parsePreviewProviderTestConfig } from "@debateai/providers";
 import { mergedPublicDebate, type AddedPageUpdate } from "../../apps/api/src/public-tree.js";
 import { PostgresHeldCopyRepository, type OwnHeldCopy, type OwnHeldCopyList, type OwnHeldCopyListEntry } from "../../packages/db/src/held-copy.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
@@ -75,7 +77,15 @@ const NO_RECEIPT_POOL = { query: async () => ({ rows: [] }) } as never;
 
 type Setup = Readonly<{
   offered?: boolean; list?: OwnHeldCopyList | "THROWS" | "NULL"; read?: (ref: string) => Promise<PublicDebate | null>; copy?: OwnHeldCopy | "THROWS";
+  reopens?: true; whoMayAsk?: WhoMayAsk;
 }>;
+/** Who may ask on the site, as buildApi is told it; absent: no rule. */
+type WhoMayAsk = Readonly<{ previewProviderTestConfig: typeof PREVIEW; previewTeamUserIds?: readonly string[]; previewAsksOpen?: true }>;
+const MODELS = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"];
+const PREVIEW = parsePreviewProviderTestConfig(JSON.stringify({
+  deployment: "v3-preview", free_model_ids: MODELS, premium_model_ids: MODELS, requested_thinking_level: "high",
+  budget_socket: "/run/debateai-v3-preview/provider-budget.sock", scope_id: "fixture"
+}))!;
 
 function apiOver(setup: Setup = {}) {
   const calls: string[] = [];
@@ -99,7 +109,7 @@ function apiOver(setup: Setup = {}) {
           failure_code: null, reopenable: false }], strays: [], reserved: false, delete_target: HELD_RUN }; },
       reserveDig: async () => { throw new Error("UNUSED"); }, joinReserved: async () => { throw new Error("UNUSED"); },
       releaseReservation: async () => "NOT_FOUND" as const, recordPicks: async () => "RECORDED" as const, recordMaterial: async () => "RECORDED" as const,
-      reopenDig: async () => "NOT_FOUND" as const
+      reopenDig: async () => { calls.push("reopenDig"); return setup.reopens === true ? "REOPENED" as const : "NOT_FOUND" as const; }
     },
     readPublicDebate: async (ref: string) => { reads.push(ref); return setup.read === undefined ? pageOf(ref) : setup.read(ref); },
     // The page as of the copy's moment with the copy's rows on top, merged as the public read merges them.
@@ -110,9 +120,10 @@ function apiOver(setup: Setup = {}) {
   } as unknown as PrivateCopyPorts;
   const application = { submit: async () => { throw new Error("UNUSED"); }, readRunAnswer: async () => null } as unknown as AskApplication;
   const api = buildApi({ application, sessions: { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => "given" as const },
-    allowedOrigin: TEST_APP_ORIGIN, privateCopy: ports } as never);
+    allowedOrigin: TEST_APP_ORIGIN, privateCopy: ports, ...setup.whoMayAsk } as never);
   const get = (url: string, headers: Record<string, string> = HEADERS) => api.inject({ method: "GET", url, headers });
-  return { api, get, calls, reads };
+  const retry = (headers: Record<string, string> = HEADERS) => api.inject({ method: "POST", url: `/v1/account/private-copies/${OPEN_REF}/digs/${HELD_RUN}/retry`, headers });
+  return { api, get, retry, calls, reads };
 }
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -126,6 +137,30 @@ describe("GET /v1/account/private-copies with the switch off", () => {
       expect(answer.statusCode).toBe(404);
     }
     expect([h.calls, h.reads]).toEqual([[], []]);
+  });
+});
+
+describe("POST /v1/account/private-copies/{id}/digs/{run_id}/retry while only the team may ask", () => {
+  const copy = copyWithPublicParent(ROW_PUBLIC_REF);
+
+  it("a person outside the team is refused as a new question is, before anything of the copy is read; signed out stays 401", async () => {
+    const h = apiOver({ copy, reopens: true, whoMayAsk: { previewProviderTestConfig: PREVIEW, previewTeamUserIds: ["00000000-0000-4000-8000-000000000000"] } });
+    const refused = await h.retry();
+    expect([refused.statusCode, refused.json()]).toEqual([403, { error: "PREVIEW_TEAM_ONLY", message: "PREVIEW_TEAM_ONLY" }]);
+    expect((await h.retry({})).statusCode).toBe(401);
+    expect([h.calls, h.reads]).toEqual([[], []]);
+    // Her copy stays hers to read.
+    expect((await h.get(`/v1/account/private-copies/${OPEN_REF}`)).statusCode).toBe(200);
+  });
+
+  it("a team member's goes on; so does everybody's where asks are open, and where there is no such rule", async () => {
+    for (const whoMayAsk of [{ previewProviderTestConfig: PREVIEW, previewTeamUserIds: [IDENTITY.authenticated.userId] },
+      { previewProviderTestConfig: PREVIEW, previewAsksOpen: true as const }, undefined]) {
+      const h = apiOver({ copy, reopens: true, ...(whoMayAsk === undefined ? {} : { whoMayAsk }) });
+      const answer = await h.retry();
+      expect([answer.statusCode, answer.json()]).toEqual([202, { state: "REOPENED" }]);
+      expect(h.calls).toEqual(["readOwnPage", "reopenDig"]);
+    }
   });
 });
 

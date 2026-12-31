@@ -54,13 +54,6 @@ auditConfig:
     # overrides below and delete this entry.
     # drop after 2027-01-13
     - GHSA-fc5q-39xc-vjpf
-    # minimatch >=11.0.0 <11.0.25, a slow compile of a crafted glob pattern (moderate, advisory of 2026-12-30).
-    # The patched version, 11.0.25, was published 2026-12-25T21:29Z and clears the 7-day cooldown on
-    # 2027-01-01T21:29Z. Passed over until then with the owner's approval of 2026-12-30, instead of using a young
-    # version early. minimatch reaches this project only through test tooling (testcontainers > archiver). From
-    # 2027-01-01T21:29Z: raise the minimatch floor in the overrides below to 11.0.25 and delete this entry.
-    # drop after 2027-01-02
-    - GHSA-p9q2-3w37-w9wr
 
 # F-02 (2026-09-01 security hardening, task B1): dependency floors for the advisories
 # reachable through next (postcss, sharp, nanoid) and any transitive esbuild (0.24.3 was never
@@ -117,15 +110,6 @@ overrides:
   # one-time early use explicitly owner-approved 2026-11-01, granted and expired per version by
   # tools/source-map-hotfix.mjs (also path-scurry 3.0.0 and @isaacs/nonrecursive-glob-match 1.0.1, which they need).
   # This file still has no exclusion.
-  # 2026-12-01: GHSA-qxr8-q827-836c (glob >=13.0.5 <=14.0.5, moderate; test tooling only: testcontainers > archiver)
-  # turned pnpm audit red. The glob floor rises to 14.0.6 (published 2026-11-12): cooldown satisfied, no exclusion.
-  # glob 14.0.6 asks for minimatch ^11.0.5, so glob's own copy moves to minimatch 11.0.9 and
-  # @isaacs/nonrecursive-glob-match 1.1.0 (published 2026-11-16 and 2026-11-05, cooldown satisfied);
-  # readdir-glob keeps minimatch 11.0.1 through the floor above.
-  # 2026-12-02: GHSA-cf2h-pxjq-68xw (minimatch >=11.0.0 <=11.0.6, high) and GHSA-c859-jr93-m5j4 (minimatch
-  # >=7.4.0 <=11.0.7, moderate; both test tooling only: testcontainers > archiver > readdir-glob) turned pnpm audit
-  # red. The minimatch floor rises to 11.0.9 (published 2026-11-16), the copy glob already uses: cooldown satisfied,
-  # no exclusion. readdir-glob asks for minimatch ^5.1.0 and has been held on 11.x by this floor since 2026-11-01.
   # 2026-12-16: GHSA-rfgr-cjwv-66j6 (semver >=7.0.0 <7.8.6, moderate; through fastify, the Hatchet SDK and sharp)
   # turned pnpm audit red. Floor published 2026-11-02: cooldown satisfied, no exclusion.
   # 2026-12-17: GHSA-p4f5-76q4-ffq7 (vite >=8.2.0 <8.2.5, critical, its dev server open to the network; test tooling only:
@@ -133,11 +117,12 @@ overrides:
   # 2026-12-22: GHSA-wp8c-jm64-5g84 (parse5 >=7.0.0 <8.1.1, high, a crafted document can stall the parser; test tooling only:
   # vitest > jsdom) turned pnpm audit red. Floor published 2026-11-07: cooldown satisfied, no exclusion. parse5 8.1.1 asks for
   # entities ^9.0.0, so its own copy of entities moves with it.
+  # glob and minimatch have no floor: they came in only through testcontainers > archiver, and testcontainers 12.2.3
+  # (published 2026-12-14, cooldown satisfied) no longer uses archiver. dependency-floors.test.ts fails if either comes
+  # back, because a floor for today's advisories has to be added with it.
   'follow-redirects@>=1.16.0 <1.16.2': '1.16.2'
   'parse5@>=7.0.0 <8.1.1': '8.1.1'
   'semver@>=7.0.0 <7.8.6': '7.8.6'
-  'minimatch@<11.0.9': '11.0.9'
-  'glob@>=9.0.0 <14.0.6': '14.0.6'
   'vite@>=8.2.0 <8.2.6': '8.2.6'
   # GHSA-68fv-2mgg-jv7q: exact 1.2.2 security patch; one-time early use explicitly user-approved.
   'source-map-js@>=1.0.0 <1.2.2': '1.2.2'

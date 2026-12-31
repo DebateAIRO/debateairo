@@ -492,6 +492,27 @@ describe("Task 56 on the real API: the AIs carry on to the report", () => {
     expect(await pauseEventsOf(b2!.run_id)).toEqual([["PAUSED", "MONTH_WALL"]]);
   }, 1_800_000);
 
+  it("the site closed to others before the digs: a person outside the team gets no dig, as she would get no answer to a new question", async () => {
+    const ana = await world.account("carry-closed", PAID);
+    const { runId: root } = await startPathDebate(ana, "Should Harbour Town light the harbour wall?", { settings: PREMIUM, width: 3, carryOn: true });
+    await settleAll();
+    world.previewTeamUserIds.splice(0);
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let tick: Awaited<ReturnType<typeof world.api.carryOnTick>>;
+    let lines: unknown[];
+    try {
+      tick = await world.api.carryOnTick();
+      lines = said.mock.calls.map(([line]) => line);
+    } finally {
+      said.mockRestore();
+    }
+    // Refused by the question of who may ask, not by money or a full pot.
+    expect(lines).toContain(JSON.stringify({ event: "api.carry_on.stopped", stop: "REFUSED", code: "PREVIEW_TEAM_ONLY" }));
+    expect(tick).toMatchObject({ begun: 1, digs: 0 });
+    await settleAll();
+    expect(await world.api.carryOnTick()).toMatchObject({ digs: 0 });
+    expect(await digsOf(root)).toEqual([]);
+  }, 1_800_000);
   it("signed out: the digs still run, as the person; a suspended account: no dig, and its report once it is active again", async () => {
     const ana = await world.account("carry-signed-out", PAID);
     const { runId: root } = await startPathDebate(ana, "Should Harbour Town ring the harbour bell at noon?", { settings: PREMIUM, width: 3, carryOn: true });

@@ -11,9 +11,9 @@
 //     gate is asked for any call of the end game and nothing of one is stored or served; a debate keeps the side it started on when the
 //     settings are switched on, or off again, before it is argued.
 // CI's integration job runs this file on every change (tests/ci-integration-auth.txt). Every question is made up.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -28,7 +28,7 @@ import {
   type DebateShapePolicy
 } from "@debateai/register";
 import { ServeRepository } from "@debateai/serve";
-import type { PreviewBudgetGateSettings } from "../../apps/api/src/preview-budget-estimate.js";
+import { PREVIEW_UNFINISHED_RUNS_SQL, type PreviewBudgetGateSettings } from "../../apps/api/src/preview-budget-estimate.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import {
   CEILING_TERMS, DEEPSEEK, FIVE_MAKER_REFS, GLM, HAIKU, PREVIEW, SEALED_CHECKER_REF, SEALED_WRITER_REF, configured, previewDebateHarness,
@@ -212,7 +212,28 @@ const storedParts = async (runId: string): Promise<number> =>
 const servedOf = async (answerId: string) =>
   (await new ServeRepository(database.pool).readAnswerProjection(answerId, { ownerRef: owner!.ownerRef, legacyAskerId: null }))!;
 
-/** The release guide's step WBCOUNT, its script as written, its paths and its database call replaced: the answers are this database's own. */
+/** What this release's estimate leaves out and the older one's holds: a debate paused at its person's month limit. */
+const PAUSED_LEFT_OUT = `
+         AND (NOT EXISTS (SELECT 1 FROM core.work_item AS work
+                          WHERE work.run_id = run.run_id AND work.state IN ('READY', 'CLAIMED'))
+              OR EXISTS (SELECT 1 FROM core.work_item AS work
+                         WHERE work.run_id = run.run_id AND work.state IN ('READY', 'CLAIMED')
+                           AND NOT identity.run_work_is_parked(work.run_id, work.state, work.claim_deadline)))`;
+/** SHA-256 of that release's own question: PREVIEW_UNFINISHED_RUNS_SQL of apps/api/src/preview-budget-estimate.ts at commit e4348a96eb. */
+const RELEASE_BEFORE_ASKS = "8e5356fb84e209cdf441ab2c1063041b6f34e097c8ce5fea12504e4222ad8d16";
+/** The estimate's question as the release before asks it: this release's without those lines, and it must be that release's to the letter. */
+function askedByTheReleaseBefore(): string {
+  const asked = PREVIEW_UNFINISHED_RUNS_SQL.split(PAUSED_LEFT_OUT).join("");
+  if (createHash("sha256").update(asked, "utf8").digest("hex") !== RELEASE_BEFORE_ASKS) {
+    throw new Error("test: the estimate's question reads otherwise now; say here what the release before asks");
+  }
+  return asked;
+}
+
+/**
+ * The release guide's step WBCOUNT, its script as written, its paths and its database call replaced: the answers are this database's own. The step
+ * asks the release before which debates its estimate holds, so a folder with that release's question stands beside this release's.
+ */
 async function countBeforeAWayBack(): Promise<readonly string[]> {
   const root = resolve(import.meta.dirname, "../..");
   const guide = readFileSync(join(root, "deploy/preview-release/v1/README.md"), "utf8");
@@ -222,8 +243,13 @@ async function countBeforeAWayBack(): Promise<readonly string[]> {
     const dir = mkdtempSync(join(tmpdir(), "wbcount-"));
     try {
       symlinkSync(root, join(dir, "dialectical-engine"));
+      const before = join(dir, "before/dialectical-engine"), source = join(before, "apps/api/src");
+      mkdirSync(source, { recursive: true });
+      symlinkSync(join(root, "node_modules"), join(before, "node_modules"));
+      writeFileSync(join(before, "package.json"), '{"type":"module"}\n');
+      writeFileSync(join(source, "preview-budget-estimate.ts"), `export const PREVIEW_UNFINISHED_RUNS_SQL = ${JSON.stringify(askedByTheReleaseBefore())};\n`);
       // Each question is kept by its number, and answered with the answer of that number.
-      const out = spawnSync("bash", ["-c", `CAPI="$D"; OCAPI="$D"\npsqlq() { local n; n=$(find "$D" -name 'q*' | wc -l | tr -d ' '); printf '%s' "$1" > "$D/q$n"; printf '%s\\n' "$ANSWERS" | sed -n "$((n + 1))p"; }\n${script}`],
+      const out = spawnSync("bash", ["-c", `CAPI="$D"; OCAPI="$D/before"\npsqlq() { local n; n=$(find "$D" -maxdepth 1 -name 'q*' | wc -l | tr -d ' '); printf '%s' "$1" > "$D/q$n"; printf '%s\\n' "$ANSWERS" | sed -n "$((n + 1))p"; }\n${script}`],
         { encoding: "utf8", env: { ...process.env, D: dir, NODE_BIN: process.execPath, ANSWERS: answers.join("\n") } });
       return { lines: out.stdout.trim().split("\n"), queries: readdirSync(dir).filter((name) => /^q\d$/u.test(name)).sort().map((name) => readFileSync(join(dir, name), "utf8")) };
     } finally { rmSync(dir, { recursive: true, force: true }); }

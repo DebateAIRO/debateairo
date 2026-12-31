@@ -36,6 +36,8 @@ const runShape = (questionLine: string) => ({
 export class DeletionWorld {
   /** The runs whose key cannot be destroyed while they are named here. */
   readonly stuckKeys = new Set<string>();
+  /** Called when a deletion is about to look at a run's key, so that a case can let another one come in just there. */
+  atKey: ((runId: string) => Promise<void>) | null = null;
   readonly journal: string[] = [];
   private constructor(readonly database: TestDatabase, readonly pools: ApiTestPools, readonly keys: FileRunContentKeyStore, readonly users: FileUserDekStore,
     readonly erasurePool: PgPool, private readonly readerPool: PgPool, private readonly owners: Map<string, string>, private readonly secretRoot: string) {}
@@ -151,7 +153,7 @@ export class DeletionWorld {
   }
   readonly keyStore = (): RunContentKeyStore => ({
     store: (runId, identity, key) => this.keys.store(runId, identity, key), load: (runId) => this.keys.load(runId), exists: (runId) => this.keys.exists(runId),
-    ownerRef: (runId) => this.keys.ownerRef(runId), listByOwner: (ownerRef) => this.keys.listByOwner(ownerRef),
+    ownerRef: async (runId) => { await this.atKey?.(runId); return this.keys.ownerRef(runId); }, listByOwner: (ownerRef) => this.keys.listByOwner(ownerRef),
     destroy: async (runId) => { if (this.stuckKeys.has(runId)) throw new Error("KEY_STORE_UNAVAILABLE"); return this.keys.destroy(runId); }
   });
   repository = () => new PostgresDebateDeletionRepository(this.erasurePool);
