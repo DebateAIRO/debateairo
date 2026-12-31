@@ -855,7 +855,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
       lead={(
         <>
           {/* On paper the document opens with the brand line. */}
-          <p className="rp-printBrand" aria-hidden="true">Dialectical Engine</p>
+          <p className="rp-printBrand" aria-hidden="true">DebateFirst</p>
           {/* journey-f20: a debate with a public page says so under its question, with its link (not on paper). */}
           <V4PublicMark stage={publicStage} catalog={catalog} />
           {/* A dig still in its Undo window (pressed on the map just before) is waited for. */}

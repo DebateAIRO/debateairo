@@ -31,6 +31,6 @@ test('named CTA button and text hover geometry has no transforms',()=>{
 });
 test('report and provisioned MFA issuer use the product brand, preserving company identity',()=>{
  assert.doesNotMatch(read('lib/report/ReportDocument.tsx'),/(?:author|creator|producer)="DebateAI"/);const issuer=read('../../packages/register/src/mfa-policy.ts');
- assert.match(issuer,/export const MFA_POLICY_DEPLOYMENT_REGISTER_ROW = Object\.freeze\([\s\S]*?issuer:\s*"Dialectical Engine"/);
+ assert.match(issuer,/export const MFA_POLICY_DEPLOYMENT_REGISTER_ROW = Object\.freeze\([\s\S]*?issuer:\s*"DebateFirst"/);
  assert.match(issuer,/"issuer": "DebateAIRO"/);
 });

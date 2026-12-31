@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Modulo tipo di recesso",
   "mail.withdrawalForm.instruction": "Compili e restituisca il presente modulo solo se desidera recedere dal contratto.",
   "mail.withdrawalForm.to": "Destinatario: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Con la presente notifico il recesso dal mio contratto per la prestazione del seguente servizio: l’abbonamento Dialectical Engine.",
+  "mail.withdrawalForm.notice": "Con la presente notifico il recesso dal mio contratto per la prestazione del seguente servizio: l’abbonamento DebateFirst.",
   "mail.withdrawalForm.orderedOn": "Ordinato il: ____________",
   "mail.withdrawalForm.name": "Nome: ____________",
   "mail.withdrawalForm.address": "Indirizzo: ____________",

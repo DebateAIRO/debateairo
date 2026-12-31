@@ -85,7 +85,7 @@ describe("the report PDFs' machine-readable AI mark (XMP)", () => {
       expect(xmp).toContain(DIGITAL_SOURCE_TYPE);
       expect(xmp).toContain("<dc:format>application/pdf</dc:format>");
       expect(xmp).toContain("<pdf:Keywords>AI-generated</pdf:Keywords>");
-      expect(xmp).toContain("<pdf:Producer>Dialectical Engine</pdf:Producer>");
+      expect(xmp).toContain("<pdf:Producer>DebateFirst</pdf:Producer>");
       // Said once, however many times the mark was installed.
       expect(xmp!.split(DIGITAL_SOURCE_TYPE)).toHaveLength(2);
       expect(xmp!.match(/<dc:format>/gu)).toHaveLength(1);

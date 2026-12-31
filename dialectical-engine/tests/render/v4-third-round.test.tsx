@@ -79,13 +79,13 @@ describe("the third round: the page behind 'My questions' is called 'My question
     const page = await mount(
       <>
         <main id="main-content"><V4AllMaps catalog={CATALOG} newDebateCatalog={{}} locale="en" /></main>
-        <DocumentTitle brand="Dialectical Engine" />
+        <DocumentTitle brand="DebateFirst" />
       </>
     );
     expect(page.querySelector("h1")!.textContent).toBe("My questions");
     // DocumentTitle names the tab after the page's h1 on its next turn.
     await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
-    expect(document.title).toBe("My questions — Dialectical Engine");
+    expect(document.title).toBe("My questions — DebateFirst");
   });
 
   it("the first screen's list has the same name, and its link to the page reads 'All my questions'", async () => {

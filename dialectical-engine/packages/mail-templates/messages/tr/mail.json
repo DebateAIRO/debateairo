@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Örnek cayma formu",
   "mail.withdrawalForm.instruction": "Bu formu yalnızca sözleşmeden cayma isteğiniz varsa doldurup geri gönderin.",
   "mail.withdrawalForm.to": "Kime: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "İşbu formla aşağıdaki hizmetin sunulmasına ilişkin sözleşmeden cayma hakkımı kullandığımı bildiririm: Dialectical Engine aboneliği.",
+  "mail.withdrawalForm.notice": "İşbu formla aşağıdaki hizmetin sunulmasına ilişkin sözleşmeden cayma hakkımı kullandığımı bildiririm: DebateFirst aboneliği.",
   "mail.withdrawalForm.orderedOn": "Sipariş tarihi: ____________",
   "mail.withdrawalForm.name": "Ad: ____________",
   "mail.withdrawalForm.address": "Adres: ____________",

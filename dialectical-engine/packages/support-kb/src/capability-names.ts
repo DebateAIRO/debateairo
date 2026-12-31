@@ -25,7 +25,7 @@ type OtherLanguage = Exclude<SupportLanguage, "en" | "ro">;
  */
 export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLanguage, Readonly<Record<SupportTranslatedCapabilityId, string>>>>> = Object.freeze({
   ar: Object.freeze({
-    "product-identity": "حول Dialectical Engine",
+    "product-identity": "حول DebateFirst",
     "home-library": "الصفحة الرئيسية ومكتبة المناظرات",
     "new-debate": "إنشاء مناظرة بخيارات الخطة",
     "owner-debate": "مساحة عمل المناظرة الخاصة بالمالك",
@@ -41,7 +41,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "نسخة سابقة من سياسة الخصوصية",
   }),
   bg: Object.freeze({
-    "product-identity": "За Dialectical Engine",
+    "product-identity": "За DebateFirst",
     "home-library": "Начална страница и библиотека с дебати",
     "new-debate": "Създаване на дебат с настройките на плана",
     "owner-debate": "Работно пространство на собственика на дебата",
@@ -57,7 +57,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Предишна версия на политиката за поверителност",
   }),
   cs: Object.freeze({
-    "product-identity": "O Dialectical Engine",
+    "product-identity": "O DebateFirst",
     "home-library": "Domovská stránka a knihovna debat",
     "new-debate": "Vytvoření debaty s možnostmi plánu",
     "owner-debate": "Pracovní prostor vlastníka debaty",
@@ -73,7 +73,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Dřívější verze zásad ochrany osobních údajů",
   }),
   da: Object.freeze({
-    "product-identity": "Om Dialectical Engine",
+    "product-identity": "Om DebateFirst",
     "home-library": "Forside og debatbibliotek",
     "new-debate": "Opret en debat med planens indstillinger",
     "owner-debate": "Debatejerens arbejdsområde",
@@ -89,7 +89,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "En tidligere version af privatlivspolitikken",
   }),
   de: Object.freeze({
-    "product-identity": "Über Dialectical Engine",
+    "product-identity": "Über DebateFirst",
     "home-library": "Startseite und Debattenbibliothek",
     "new-debate": "Debatte mit Tarifoptionen erstellen",
     "owner-debate": "Arbeitsbereich des Debatteneigentümers",
@@ -105,7 +105,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Eine frühere Fassung der Datenschutzerklärung",
   }),
   el: Object.freeze({
-    "product-identity": "Σχετικά με το Dialectical Engine",
+    "product-identity": "Σχετικά με το DebateFirst",
     "home-library": "Αρχική σελίδα και βιβλιοθήκη αντιπαραθέσεων",
     "new-debate": "Δημιουργία αντιπαράθεσης με τις επιλογές του προγράμματος",
     "owner-debate": "Χώρος εργασίας του κατόχου της αντιπαράθεσης",
@@ -121,7 +121,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Μια παλαιότερη έκδοση της πολιτικής απορρήτου",
   }),
   es: Object.freeze({
-    "product-identity": "Acerca de Dialectical Engine",
+    "product-identity": "Acerca de DebateFirst",
     "home-library": "Inicio y biblioteca de debates",
     "new-debate": "Crear un debate con las opciones del plan",
     "owner-debate": "Espacio de trabajo del propietario del debate",
@@ -137,7 +137,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Una versión anterior de la política de privacidad",
   }),
   et: Object.freeze({
-    "product-identity": "Teave Dialectical Engine'i kohta",
+    "product-identity": "Teave DebateFirst'i kohta",
     "home-library": "Avaleht ja väitluste raamatukogu",
     "new-debate": "Väitluse loomine paketi valikutega",
     "owner-debate": "Väitluse omaniku tööruum",
@@ -153,7 +153,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Privaatsuspoliitika varasem versioon",
   }),
   fi: Object.freeze({
-    "product-identity": "Tietoa Dialectical Enginestä",
+    "product-identity": "Tietoa DebateFirstistä",
     "home-library": "Etusivu ja väittelykirjasto",
     "new-debate": "Väittelyn luominen tilauksen asetuksilla",
     "owner-debate": "Väittelyn omistajan työtila",
@@ -169,7 +169,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Tietosuojakäytännön aiempi versio",
   }),
   fr: Object.freeze({
-    "product-identity": "À propos de Dialectical Engine",
+    "product-identity": "À propos de DebateFirst",
     "home-library": "Accueil et bibliothèque de débats",
     "new-debate": "Créer un débat avec les options de la formule",
     "owner-debate": "Espace de travail du propriétaire du débat",
@@ -185,7 +185,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Une version antérieure de la politique de confidentialité",
   }),
   ga: Object.freeze({
-    "product-identity": "Faoi Dialectical Engine",
+    "product-identity": "Faoi DebateFirst",
     "home-library": "Baile agus leabharlann díospóireachtaí",
     "new-debate": "Díospóireacht a chruthú le roghanna an phlean",
     "owner-debate": "Spás oibre úinéir na díospóireachta",
@@ -201,7 +201,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Leagan níos luaithe den bheartas príobháideachais",
   }),
   he: Object.freeze({
-    "product-identity": "אודות Dialectical Engine",
+    "product-identity": "אודות DebateFirst",
     "home-library": "דף הבית וספריית הדיונים",
     "new-debate": "יצירת דיון עם אפשרויות התוכנית",
     "owner-debate": "סביבת העבודה של בעל הדיון",
@@ -217,7 +217,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "גרסה קודמת של מדיניות הפרטיות",
   }),
   hi: Object.freeze({
-    "product-identity": "Dialectical Engine के बारे में",
+    "product-identity": "DebateFirst के बारे में",
     "home-library": "मुख्य पृष्ठ और वाद-विवाद संग्रह",
     "new-debate": "योजना विकल्पों के साथ वाद-विवाद बनाना",
     "owner-debate": "वाद-विवाद स्वामी का कार्यक्षेत्र",
@@ -233,7 +233,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "गोपनीयता नीति का एक पिछला संस्करण",
   }),
   hr: Object.freeze({
-    "product-identity": "O proizvodu Dialectical Engine",
+    "product-identity": "O proizvodu DebateFirst",
     "home-library": "Početna stranica i knjižnica rasprava",
     "new-debate": "Izrada rasprave s opcijama plana",
     "owner-debate": "Radni prostor vlasnika rasprave",
@@ -249,7 +249,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Ranija verzija pravila o privatnosti",
   }),
   hu: Object.freeze({
-    "product-identity": "A Dialectical Engine névjegye",
+    "product-identity": "A DebateFirst névjegye",
     "home-library": "Kezdőlap és vitakönyvtár",
     "new-debate": "Vita létrehozása az előfizetési szint beállításaival",
     "owner-debate": "A vita tulajdonosának munkaterülete",
@@ -265,7 +265,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Az adatvédelmi szabályzat egy korábbi változata",
   }),
   id: Object.freeze({
-    "product-identity": "Tentang Dialectical Engine",
+    "product-identity": "Tentang DebateFirst",
     "home-library": "Beranda dan pustaka debat",
     "new-debate": "Membuat debat dengan opsi paket",
     "owner-debate": "Ruang kerja pemilik debat",
@@ -281,7 +281,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Versi terdahulu kebijakan privasi",
   }),
   it: Object.freeze({
-    "product-identity": "Informazioni su Dialectical Engine",
+    "product-identity": "Informazioni su DebateFirst",
     "home-library": "Pagina iniziale e raccolta di dibattiti",
     "new-debate": "Creare un dibattito con le opzioni del piano",
     "owner-debate": "Area di lavoro del proprietario del dibattito",
@@ -297,7 +297,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Una versione precedente dell’informativa sulla privacy",
   }),
   ja: Object.freeze({
-    "product-identity": "Dialectical Engine について",
+    "product-identity": "DebateFirst について",
     "home-library": "ホームとディベートライブラリ",
     "new-debate": "プランのオプションを使ったディベートの作成",
     "owner-debate": "ディベート所有者のワークスペース",
@@ -313,7 +313,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "プライバシーポリシーの過去の版",
   }),
   ko: Object.freeze({
-    "product-identity": "Dialectical Engine 소개",
+    "product-identity": "DebateFirst 소개",
     "home-library": "홈 및 토론 라이브러리",
     "new-debate": "요금제 옵션으로 토론 만들기",
     "owner-debate": "토론 소유자 작업 공간",
@@ -329,7 +329,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "개인정보 처리방침의 이전 버전",
   }),
   lt: Object.freeze({
-    "product-identity": "Apie Dialectical Engine",
+    "product-identity": "Apie DebateFirst",
     "home-library": "Pradžios puslapis ir debatų biblioteka",
     "new-debate": "Debatų kūrimas su plano parinktimis",
     "owner-debate": "Debatų savininko darbo sritis",
@@ -345,7 +345,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Ankstesnė privatumo politikos versija",
   }),
   lv: Object.freeze({
-    "product-identity": "Par Dialectical Engine",
+    "product-identity": "Par DebateFirst",
     "home-library": "Sākumlapa un debašu bibliotēka",
     "new-debate": "Debašu izveide ar plāna iespējām",
     "owner-debate": "Debašu īpašnieka darbvieta",
@@ -361,7 +361,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Agrāka privātuma politikas versija",
   }),
   mt: Object.freeze({
-    "product-identity": "Dwar Dialectical Engine",
+    "product-identity": "Dwar DebateFirst",
     "home-library": "Paġna ewlenija u librerija tad-dibattiti",
     "new-debate": "Oħloq dibattitu bl-għażliet tal-pjan",
     "owner-debate": "Spazju tax-xogħol tas-sid tad-dibattitu",
@@ -377,7 +377,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Verżjoni preċedenti tal-politika dwar il-privatezza",
   }),
   nl: Object.freeze({
-    "product-identity": "Over Dialectical Engine",
+    "product-identity": "Over DebateFirst",
     "home-library": "Startpagina en debatbibliotheek",
     "new-debate": "Een debat maken met de opties van het abonnement",
     "owner-debate": "Werkruimte van de debateigenaar",
@@ -393,7 +393,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Een eerdere versie van het privacybeleid",
   }),
   pl: Object.freeze({
-    "product-identity": "Informacje o Dialectical Engine",
+    "product-identity": "Informacje o DebateFirst",
     "home-library": "Strona główna i biblioteka debat",
     "new-debate": "Tworzenie debaty z opcjami planu",
     "owner-debate": "Obszar roboczy właściciela debaty",
@@ -409,7 +409,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Wcześniejsza wersja polityki prywatności",
   }),
   pt: Object.freeze({
-    "product-identity": "Sobre o Dialectical Engine",
+    "product-identity": "Sobre o DebateFirst",
     "home-library": "Início e biblioteca de debates",
     "new-debate": "Criar um debate com as opções do plano",
     "owner-debate": "Área de trabalho do proprietário do debate",
@@ -425,7 +425,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Uma versão anterior da Política de Privacidade",
   }),
   ru: Object.freeze({
-    "product-identity": "О Dialectical Engine",
+    "product-identity": "О DebateFirst",
     "home-library": "Главная страница и библиотека дебатов",
     "new-debate": "Создание дебатов с параметрами тарифа",
     "owner-debate": "Рабочая область владельца дебатов",
@@ -441,7 +441,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Одна из прежних версий политики конфиденциальности",
   }),
   sk: Object.freeze({
-    "product-identity": "O Dialectical Engine",
+    "product-identity": "O DebateFirst",
     "home-library": "Domovská stránka a knižnica debát",
     "new-debate": "Vytvorenie debaty s možnosťami programu",
     "owner-debate": "Pracovný priestor vlastníka debaty",
@@ -457,7 +457,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Staršia verzia zásad ochrany osobných údajov",
   }),
   sl: Object.freeze({
-    "product-identity": "O Dialectical Engine",
+    "product-identity": "O DebateFirst",
     "home-library": "Domača stran in knjižnica razprav",
     "new-debate": "Ustvarjanje razprave z možnostmi paketa",
     "owner-debate": "Delovni prostor lastnika razprave",
@@ -473,7 +473,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Starejša različica pravilnika o zasebnosti",
   }),
   sv: Object.freeze({
-    "product-identity": "Om Dialectical Engine",
+    "product-identity": "Om DebateFirst",
     "home-library": "Startsida och debattbibliotek",
     "new-debate": "Skapa en debatt med abonnemangets alternativ",
     "owner-debate": "Debattägarens arbetsyta",
@@ -489,7 +489,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "En tidigare version av integritetspolicyn",
   }),
   tr: Object.freeze({
-    "product-identity": "Dialectical Engine hakkında",
+    "product-identity": "DebateFirst hakkında",
     "home-library": "Ana sayfa ve tartışma kütüphanesi",
     "new-debate": "Plan seçenekleriyle tartışma oluşturma",
     "owner-debate": "Tartışma sahibinin çalışma alanı",
@@ -505,7 +505,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Gizlilik politikasının önceki bir sürümü",
   }),
   uk: Object.freeze({
-    "product-identity": "Про Dialectical Engine",
+    "product-identity": "Про DebateFirst",
     "home-library": "Головна сторінка та бібліотека дебатів",
     "new-debate": "Створення дебатів із параметрами плану",
     "owner-debate": "Робоча область власника дебатів",
@@ -521,7 +521,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Одна з попередніх версій політики конфіденційності",
   }),
   vi: Object.freeze({
-    "product-identity": "Giới thiệu về Dialectical Engine",
+    "product-identity": "Giới thiệu về DebateFirst",
     "home-library": "Trang chủ và thư viện tranh luận",
     "new-debate": "Tạo cuộc tranh luận với các tùy chọn gói",
     "owner-debate": "Không gian làm việc của chủ sở hữu cuộc tranh luận",
@@ -537,7 +537,7 @@ export const SUPPORT_CAPABILITY_TRANSLATIONS: Readonly<Partial<Record<OtherLangu
     "legal-privacy-version-text": "Một phiên bản trước của chính sách quyền riêng tư",
   }),
   zh: Object.freeze({
-    "product-identity": "关于 Dialectical Engine",
+    "product-identity": "关于 DebateFirst",
     "home-library": "首页和辩论资料库",
     "new-debate": "使用方案选项创建辩论",
     "owner-debate": "辩论所有者工作区",

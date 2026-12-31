@@ -40,6 +40,16 @@ const TRANSLATIONS = resolve(process.cwd(), "tests/support/fixtures/support-rout
 // in English on every language's rows, and in Portuguese) it now ranks above settings-help-menus. 68 rows: the same three
 // articles answer, only their order moved; actions, recovery sources and source policy are unchanged.
 const HELP_CHAT_SAVES = resolve(process.cwd(), "tests/support/fixtures/support-routing-help-chat-saves-overlay.json");
+// The site's name became DebateFirst (owner, 16 Dec 2026). 15 rows moved, all because the name holds the word "debate":
+// - The Home action's label carries the name ("DebateFirst – Startseite", "DebateFirst — startpagina", "DebateFirst — startsida"),
+//   and on the German, Dutch and Swedish rows the English query 31 ("Create a debate with plan controls create start topic
+//   risk budget depth plan?") now also offers Home, before Start a debate. 6 rows: the same articles in the same order.
+// - The navigation article's title is "Navigate DebateFirst", so it ranks first for "Your debates" (query 23: cs, fr, id, pl,
+//   sk, signed in) and "Public debates" (query 24: cs, sk, signed in). 7 rows: the same three articles, only their order moved.
+// - Signed out, the French and Polish "Public debates" (query 24) now finds the navigation article third, in place of
+//   public-answer-disclosure, and takes its chat text from it. 2 rows.
+// Actions on the 9 article rows, and source policy on all 15, are unchanged.
+const BRAND_NAME = resolve(process.cwd(), "tests/support/fixtures/support-routing-brand-name-overlay.json");
 const QUERY_KEYS = [
   "chrome:chrome.aiTransparency", "chrome:chrome.legal.notice", "chrome:chrome.legal.terms", "chrome:chrome.legal.versions",
   "chrome:chrome.legal.privacy", "chrome:chrome.legal.health", "chrome:chrome.legal.cookies", "chrome:chrome.legal.providers",
@@ -156,6 +166,35 @@ describe("S05 33-locale routing pin (SPEC-v5 R10, R13)", () => {
       expect(current.slice(1), key).toEqual(prior.slice(1));
       expect(current[0]!.split(",").sort(), key).toEqual(prior[0]!.split(",").sort());
     }
-    expect(now).toEqual({...beforeHelpChatSaves,...helpChatSaves});
+    const brandName = JSON.parse(readFileSync(BRAND_NAME, "utf8")) as Record<string,string>;
+    const beforeBrandName = {...beforeHelpChatSaves,...helpChatSaves};
+    const homeRows = ["de", "nl", "sv"].flatMap((language) => [`${language}|in|en31`, `${language}|out|en31`]);
+    const orderRows = ["cs|in|23", "fr|in|23", "id|in|23", "pl|in|23", "sk|in|23", "cs|in|24", "sk|in|24"];
+    const swapRows = ["fr|out|24", "pl|out|24"];
+    expect(Object.keys(brandName).sort()).toEqual([...homeRows, ...orderRows, ...swapRows].sort());
+    for (const key of homeRows) {
+      const prior = beforeBrandName[key]!.split("|");
+      const current = brandName[key]!.split("|");
+      expect(current[0], key).toBe(prior[0]);
+      expect(current[1], key).toBe(`home,${prior[1]}`);
+      expect(current.slice(2), key).toEqual(prior.slice(2));
+    }
+    for (const key of orderRows) {
+      const prior = beforeBrandName[key]!.split("|");
+      const current = brandName[key]!.split("|");
+      expect(current[0]!.split(",")[0], key).toBe("app-navigation");
+      expect(current[0]!.split(",").sort(), key).toEqual(prior[0]!.split(",").sort());
+      expect(current.slice(1), key).toEqual(prior.slice(1));
+    }
+    for (const key of swapRows) {
+      const prior = beforeBrandName[key]!.split("|");
+      const current = brandName[key]!.split("|");
+      expect(prior[0], key).toBe("view-public-debate,browse-public-debates,public-answer-disclosure");
+      expect(current[0], key).toBe("view-public-debate,browse-public-debates,app-navigation");
+      expect(current[1], key).toBe(prior[1]);
+      expect([prior[2], current[2]], key).toEqual(["", "app-navigation"]);
+      expect(current[3], key).toBe(prior[3]);
+    }
+    expect(now).toEqual({...beforeBrandName,...brandName});
   });
 });

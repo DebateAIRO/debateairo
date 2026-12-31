@@ -1,10 +1,10 @@
 {
   "consent.settings.title": "Adatvédelem",
-  "consent.settings.hint": "Ez a böngésző csak azt őrzi meg, amire a Dialectical Engine-nek a működéshez szüksége van. A teljes listát itt bármikor megtekintheti.",
+  "consent.settings.hint": "Ez a böngésző csak azt őrzi meg, amire a DebateFirst-nek a működéshez szüksége van. A teljes listát itt bármikor megtekintheti.",
   "consent.settings.button": "Mit tárolunk",
   "consent.bar.label": "Sütikről szóló tájékoztató",
   "consent.bar.title": "Csak a rendszer működéséhez szükséges adatokat tároljuk.",
-  "consent.bar.body": "13 süti és 9 elem a böngésző tárhelyén, mindegyik szükséges a Dialectical Engine működéséhez. Semmi sem opcionális, és egyiket sem osztjuk meg senki mással.",
+  "consent.bar.body": "13 süti és 9 elem a böngésző tárhelyén, mindegyik szükséges a DebateFirst működéséhez. Semmi sem opcionális, és egyiket sem osztjuk meg senki mással.",
   "consent.bar.acknowledge": "Rendben",
   "consent.bar.whatWeStore": "Mit tárolunk",
   "consent.link.cookiePolicy": "Sütiszabályzat",

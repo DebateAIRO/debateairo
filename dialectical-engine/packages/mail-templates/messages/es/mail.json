@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Modelo de formulario de desistimiento",
   "mail.withdrawalForm.instruction": "Cumplimente y envíe el presente formulario únicamente si desea desistir del contrato.",
   "mail.withdrawalForm.to": "A la atención de: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Por la presente le comunico que desisto de mi contrato de prestación del siguiente servicio: la suscripción a Dialectical Engine.",
+  "mail.withdrawalForm.notice": "Por la presente le comunico que desisto de mi contrato de prestación del siguiente servicio: la suscripción a DebateFirst.",
   "mail.withdrawalForm.orderedOn": "Pedido el: ____________",
   "mail.withdrawalForm.name": "Nombre: ____________",
   "mail.withdrawalForm.address": "Dirección: ____________",

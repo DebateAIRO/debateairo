@@ -61,7 +61,7 @@ const accountMail = (template: string, origin: string, recipient: string, displa
 
 /** The current mail with the header lines v4 knows put back: its sender line, and no Reply-To. The parts stay. */
 const withV4Headers = (message: Buffer) => Buffer.from(message.toString("utf8")
-  .replace(`From: Dialectical Engine <${FROM}>\r\n`, `From: dezbatere.ro <${FROM}>\r\n`).replace(/\r\nReply-To: [^\r]*\r\n/u, "\r\n"), "utf8");
+  .replace(`From: DebateFirst <${FROM}>\r\n`, `From: dezbatere.ro <${FROM}>\r\n`).replace(/\r\nReply-To: [^\r]*\r\n/u, "\r\n"), "utf8");
 
 describe("measured: the schema v1 path refuses the API's current account mail", () => {
   it("v4 refuses every current account mail even to an allow-listed address; v2 takes the same bytes", () => {
@@ -140,7 +140,7 @@ describe("drift guard: account mail through the API's own composition", () => {
 
   const swapped = (message: Buffer, from: string, to: string) => { const text = message.toString("utf8"); expect(text).toContain(from); return Buffer.from(text.replace(from, to), "utf8"); };
   const withPlain = (message: Buffer, change: (text: string) => string) => withMailPart(message, "plain", change);
-  const SENDER = `From: Dialectical Engine <${FROM}>`, REPLY_TO = "Reply-To: support@dezbatere.ro";
+  const SENDER = `From: DebateFirst <${FROM}>`, REPLY_TO = "Reply-To: support@dezbatere.ro";
   /** The message with its Reply-To line taken out and written again just before `before`. */
   const replyToBefore = (message: Buffer, before: string) =>
     swapped(swapped(message, `\r\n${REPLY_TO}\r\n`, "\r\n"), `\r\n${before}`, `\r\n${REPLY_TO}\r\n${before}`);
@@ -149,10 +149,10 @@ describe("drift guard: account mail through the API's own composition", () => {
     ["a Bcc", (m: Buffer) => swapped(m, "MIME-Version: 1.0", "Bcc: other@example.com\r\nMIME-Version: 1.0")],
     ["an extra header", (m: Buffer) => swapped(m, "MIME-Version: 1.0", "X-Priority: 1\r\nMIME-Version: 1.0")],
     // The one sender line is the product's name before the fixed no-reply address.
-    ["another From", (m: Buffer) => swapped(m, SENDER, "From: Dialectical Engine <billing@dezbatere.ro>")],
+    ["another From", (m: Buffer) => swapped(m, SENDER, "From: DebateFirst <billing@dezbatere.ro>")],
     ["the old sender line", (m: Buffer) => swapped(m, SENDER, `From: dezbatere.ro <${FROM}>`)],
     ["a bare sender address", (m: Buffer) => swapped(m, SENDER, `From: ${FROM}`)],
-    ["a quoted display name", (m: Buffer) => swapped(m, SENDER, `From: "Dialectical Engine" <${FROM}>`)],
+    ["a quoted display name", (m: Buffer) => swapped(m, SENDER, `From: "DebateFirst" <${FROM}>`)],
     // A reply reaches the support address, named once, right after Subject.
     ["a Reply-To to another address", (m: Buffer) => swapped(m, REPLY_TO, "Reply-To: x@example.com")],
     ["a Reply-To to the office address", (m: Buffer) => swapped(m, REPLY_TO, "Reply-To: office@dezbatere.ro")],
@@ -167,7 +167,7 @@ describe("drift guard: account mail through the API's own composition", () => {
     ["a link on another host in the HTML part only", (m: Buffer) => withMailPart(m, "html", (t) => t.replaceAll(`${PREVIEW}/verify-email#token=`, "https://evil.example/verify-email#token="))],
     ["a link on another path", (m: Buffer) => withMailParts(m, (t) => t.replaceAll(`${PREVIEW}/verify-email#token=`, `${PREVIEW}/recover#token=`))],
     ["a second link", (m: Buffer) => withPlain(m, (t) => `${t}${PREVIEW}/verify-email#token=${"X".repeat(43)}\r\n`)],
-    ["changed wording", (m: Buffer) => withPlain(m, (t) => t.replace("Dialectical Engine", "Dialectical Engine!"))],
+    ["changed wording", (m: Buffer) => withPlain(m, (t) => t.replace("DebateFirst", "DebateFirst!"))],
     ["another template name", (m: Buffer) => swapped(m, "X-Account-Template: verification-v1", "X-Account-Template: recovery-v1")],
     ["another expiry", (m: Buffer) => swapped(m, `X-Account-Expires: ${EXPIRES.getTime()}`, `X-Account-Expires: ${EXPIRES.getTime() + 60_000}`)]
   ])("refuses an account mail with %s, in both v2 modes", (_name, tamper) => {
@@ -296,7 +296,7 @@ describe("reset, recovery-email, authenticator-recovery and team-help mail on bo
   });
 
   const swap = (message: Buffer, from: string, to: string) => { const text = message.toString("utf8"); expect(text).toContain(from); return Buffer.from(text.replace(from, to), "utf8"); };
-  const SENDER = `From: Dialectical Engine <${FROM}>`, REPLY_TO = "Reply-To: support@dezbatere.ro";
+  const SENDER = `From: DebateFirst <${FROM}>`, REPLY_TO = "Reply-To: support@dezbatere.ro";
   /** The message with its Reply-To line taken out and written again just before `before`. */
   const replyToBefore = (message: Buffer, before: string) =>
     swap(swap(message, `\r\n${REPLY_TO}\r\n`, "\r\n"), `\r\n${before}`, `\r\n${REPLY_TO}\r\n${before}`);
@@ -359,8 +359,8 @@ describe("reset, recovery-email, authenticator-recovery and team-help mail on bo
     // The one sender line is the product's name before the fixed no-reply address.
     ["a bare sender address", (o) => swap(reset(o), SENDER, `From: ${FROM}`)],
     ["the old sender line", (o) => swap(reset(o), SENDER, `From: dezbatere.ro <${FROM}>`)],
-    ["a quoted display name", (o) => swap(reset(o), SENDER, `From: "Dialectical Engine" <${FROM}>`)],
-    ["another address under the name", (o) => swap(reset(o), SENDER, "From: Dialectical Engine <billing@dezbatere.ro>")],
+    ["a quoted display name", (o) => swap(reset(o), SENDER, `From: "DebateFirst" <${FROM}>`)],
+    ["another address under the name", (o) => swap(reset(o), SENDER, "From: DebateFirst <billing@dezbatere.ro>")],
     // A reply reaches the support address, named once, where the producer writes it.
     ["a Reply-To to another address", (o) => swap(reset(o), REPLY_TO, "Reply-To: x@example.com")],
     ["a Reply-To to the office address", (o) => swap(reset(o), REPLY_TO, "Reply-To: office@dezbatere.ro")],
@@ -447,11 +447,11 @@ describe("templated mail through the API's own sender", () => {
     const user = (await apiMail(MAIN, "a data export", STRANGER)).toString("utf8");
     expect(user).toMatch(/\r\nSubject: [^\r]+\r\nReply-To: support@dezbatere\.ro\r\n/u);
     expect((await apiMail(MAIN, "an owner notice", STRANGER)).toString("utf8")).not.toContain("Reply-To");
-    for (const message of [statement, user]) expect(message.startsWith(`From: Dialectical Engine <${FROM}>\r\n`)).toBe(true);
+    for (const message of [statement, user]) expect(message.startsWith(`From: DebateFirst <${FROM}>\r\n`)).toBe(true);
   });
 
   const swap = (message: Buffer, from: string, to: string) => { const text = message.toString("utf8"); expect(text).toContain(from); return Buffer.from(text.replace(from, to), "utf8"); };
-  const SENDER = `From: Dialectical Engine <${FROM}>`;
+  const SENDER = `From: DebateFirst <${FROM}>`;
   /** The message with its Reply-To line taken out and written again just before `before`. */
   const moveReplyTo = (message: Buffer, before: string) => {
     const text = message.toString("utf8"); const line = /\r\n(Reply-To: [^\r]+)\r\n/u.exec(text)![1]!;
@@ -464,8 +464,8 @@ describe("templated mail through the API's own sender", () => {
     // The one sender admitted is exactly the product's name before the fixed no-reply address.
     ["a bare sender address", async () => swap(await apiMail(PREVIEW, "an owner notice", STRANGER), SENDER, `From: ${FROM}`)],
     ["another display name", async () => swap(await apiMail(PREVIEW, "an owner notice", STRANGER), SENDER, `From: dezbatere.ro <${FROM}>`)],
-    ["a quoted display name", async () => swap(await apiMail(PREVIEW, "an owner notice", STRANGER), SENDER, `From: "Dialectical Engine" <${FROM}>`)],
-    ["another address under the name", async () => swap(await apiMail(PREVIEW, "an owner notice", STRANGER), SENDER, "From: Dialectical Engine <billing@dezbatere.ro>")],
+    ["a quoted display name", async () => swap(await apiMail(PREVIEW, "an owner notice", STRANGER), SENDER, `From: "DebateFirst" <${FROM}>`)],
+    ["another address under the name", async () => swap(await apiMail(PREVIEW, "an owner notice", STRANGER), SENDER, "From: DebateFirst <billing@dezbatere.ro>")],
     // A Reply-To only as office@ or support@, once, right after Subject.
     ["another Reply-To", async () => swap(await apiMail(PREVIEW, "a moderation statement with its Reply-To", STRANGER), "Reply-To: office@dezbatere.ro", "Reply-To: x@example.com")],
     ["a user mail's Reply-To to another address", async () => swap(await apiMail(PREVIEW, "a data export", STRANGER), "Reply-To: support@dezbatere.ro", "Reply-To: x@example.com")],

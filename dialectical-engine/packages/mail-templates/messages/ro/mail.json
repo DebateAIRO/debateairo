@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Formular-tip de retragere",
   "mail.withdrawalForm.instruction": "Completați și returnați acest formular numai dacă doriți să vă retrageți din contract.",
   "mail.withdrawalForm.to": "Către: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Prin prezenta vă informez că mă retrag din contractul privind prestarea următorului serviciu: abonamentul Dialectical Engine.",
+  "mail.withdrawalForm.notice": "Prin prezenta vă informez că mă retrag din contractul privind prestarea următorului serviciu: abonamentul DebateFirst.",
   "mail.withdrawalForm.orderedOn": "Comandat la: ____________",
   "mail.withdrawalForm.name": "Nume: ____________",
   "mail.withdrawalForm.address": "Adresă: ____________",

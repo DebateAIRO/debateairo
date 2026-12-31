@@ -36,6 +36,11 @@
 .de .brand{display:inline-flex;align-items:baseline;gap:8px;white-space:nowrap;text-decoration:none}
 .de .wm{font-family:var(--f-display);font-weight:700;font-size:1.125rem;line-height:1.2;color:var(--ink)}
 .de .beta{font-size:.875rem;font-weight:500;color:var(--muted)}
+/* owner, 16 Dec 2026: the bird logo beside the name (components/landing/BrandBird.tsx), in one colour: black on the
+   light page, white on the dark one. It sits on the name's middle, not its baseline. */
+.de .brandBird{flex:none;align-self:center;height:28px;width:auto;color:#000}
+@media (prefers-color-scheme: dark){:root:not([data-mode="terracotta"]) .de .brandBird{color:#fff}}
+:root[data-mode="chamber"] .de .brandBird{color:#fff}
 .de .links{display:flex;align-items:center;gap:28px;font-weight:500}
 .de .links a{color:var(--text-2);text-decoration:none}
 .de .links a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}

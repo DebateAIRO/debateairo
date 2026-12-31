@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Foirm tarraingthe siar shamplach",
   "mail.withdrawalForm.instruction": "Comhlánaigh agus seol ar ais an fhoirm seo ach amháin más mian leat tarraingt siar ón gconradh.",
   "mail.withdrawalForm.to": "Chuig: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Tugaim fógra leis seo go bhfuilim ag tarraingt siar ó mo chonradh chun an tseirbhís seo a leanas a sholáthar: an síntiús Dialectical Engine.",
+  "mail.withdrawalForm.notice": "Tugaim fógra leis seo go bhfuilim ag tarraingt siar ó mo chonradh chun an tseirbhís seo a leanas a sholáthar: an síntiús DebateFirst.",
   "mail.withdrawalForm.orderedOn": "Ordaithe ar: ____________",
   "mail.withdrawalForm.name": "Ainm: ____________",
   "mail.withdrawalForm.address": "Seoladh: ____________",

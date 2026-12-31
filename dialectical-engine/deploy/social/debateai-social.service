@@ -1,6 +1,6 @@
 # Source template only. Provisioning/install/egress acceptance belongs to Task13.
 [Unit]
-Description=Dialectical Engine finite social identity relay
+Description=DebateFirst finite social identity relay
 After=network-online.target
 Wants=network-online.target
 [Service]

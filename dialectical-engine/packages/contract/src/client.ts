@@ -1096,7 +1096,7 @@ export function createContractClient(
       }
       if (!response.ok) throw await contractErrorForResponse(response);
       const disposition = response.headers.get("content-disposition") ?? "";
-      const filename = /^attachment;\s*filename="(dialectical-engine-export-\d{4}-\d{2}-\d{2}\.zip)"$/i.exec(disposition)?.[1];
+      const filename = /^attachment;\s*filename="(debatefirst-export-\d{4}-\d{2}-\d{2}\.zip)"$/i.exec(disposition)?.[1];
       if (filename === undefined) throw new ContractHttpError("INVALID_RESPONSE", response.status, "Invalid export filename");
       try {
         return { bytes: await response.arrayBuffer(), filename };

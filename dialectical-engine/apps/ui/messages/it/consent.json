@@ -1,10 +1,10 @@
 {
   "consent.settings.title": "Privacy",
-  "consent.settings.hint": "Questo browser conserva solo ciò che serve a Dialectical Engine per funzionare. Consulta l’elenco completo qui in qualsiasi momento.",
+  "consent.settings.hint": "Questo browser conserva solo ciò che serve a DebateFirst per funzionare. Consulta l’elenco completo qui in qualsiasi momento.",
   "consent.settings.button": "Cosa conserviamo",
   "consent.bar.label": "Avviso sui cookie",
   "consent.bar.title": "Memorizziamo solo ciò che serve al funzionamento del servizio.",
-  "consent.bar.body": "13 cookie e 9 elementi nella memoria del tuo browser, ciascuno necessario al funzionamento di Dialectical Engine. Niente di facoltativo, e nessuno di essi viene condiviso con altri.",
+  "consent.bar.body": "13 cookie e 9 elementi nella memoria del tuo browser, ciascuno necessario al funzionamento di DebateFirst. Niente di facoltativo, e nessuno di essi viene condiviso con altri.",
   "consent.bar.acknowledge": "Ho capito",
   "consent.bar.whatWeStore": "Cosa conserviamo",
   "consent.link.cookiePolicy": "Informativa sui cookie",

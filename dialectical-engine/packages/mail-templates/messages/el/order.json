@@ -1,5 +1,5 @@
 {
-  "order.planDescription": "Μηνιαίο πρόγραμμα Dialectical Engine {plan}",
-  "order.cardCheck": "Έλεγχος κάρτας Dialectical Engine",
-  "invoice.line": "Πρόγραμμα Dialectical Engine {plan}, {from} έως {to}"
+  "order.planDescription": "Μηνιαίο πρόγραμμα DebateFirst {plan}",
+  "order.cardCheck": "Έλεγχος κάρτας DebateFirst",
+  "invoice.line": "Πρόγραμμα DebateFirst {plan}, {from} έως {to}"
 }

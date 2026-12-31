@@ -96,7 +96,7 @@ describe("data export contract", () => {
       const path = new URL(String(input)).pathname;
       calls.push({ path, method: init?.method ?? "GET", body: init?.body === undefined ? undefined : JSON.parse(String(init.body)) });
       if (path === "/v1/account/export/download") {
-        return new Response("zip", { headers: { "content-disposition": 'attachment; filename="dialectical-engine-export-2026-10-08.zip"' } });
+        return new Response("zip", { headers: { "content-disposition": 'attachment; filename="debatefirst-export-2026-10-08.zip"' } });
       }
       return Response.json(path === "/v1/account/export" && init?.method === "POST"
         ? { status: "PREPARING", requested_at: requestedAt } : { status: "NONE" });
@@ -106,7 +106,7 @@ describe("data export contract", () => {
     expect(await client.readDataExportStatus()).toEqual({ status: "NONE" });
     const download = await client.downloadDataExport(token);
     expect(Array.from(new Uint8Array(download.bytes))).toEqual([122, 105, 112]);
-    expect(download.filename).toBe("dialectical-engine-export-2026-10-08.zip");
+    expect(download.filename).toBe("debatefirst-export-2026-10-08.zip");
     expect(calls).toEqual([
       { path: "/v1/account/export", method: "POST", body: { step_up_grant: grant, locale: "ro" } },
       { path: "/v1/account/export", method: "GET", body: undefined },

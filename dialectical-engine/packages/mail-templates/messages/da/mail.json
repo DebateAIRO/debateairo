@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Standardfortrydelsesformular",
   "mail.withdrawalForm.instruction": "Udfyld og returner kun denne formular, hvis du ønsker at fortryde aftalen.",
   "mail.withdrawalForm.to": "Til: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Jeg meddeler herved, at jeg ønsker at gøre fortrydelsesretten gældende i forbindelse med min aftale om levering af følgende tjenesteydelse: Dialectical Engine-abonnementet.",
+  "mail.withdrawalForm.notice": "Jeg meddeler herved, at jeg ønsker at gøre fortrydelsesretten gældende i forbindelse med min aftale om levering af følgende tjenesteydelse: DebateFirst-abonnementet.",
   "mail.withdrawalForm.orderedOn": "Bestilt den: ____________",
   "mail.withdrawalForm.name": "Navn: ____________",
   "mail.withdrawalForm.address": "Adresse: ____________",

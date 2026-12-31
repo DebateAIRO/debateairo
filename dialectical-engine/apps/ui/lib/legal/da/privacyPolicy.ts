@@ -411,7 +411,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Personer, der nævnes i debatter, og som ikke er vores brugere",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Hvis nogen stiller Dialectical Engine et spørgsmål, der nævner dig, kan vi have personoplysninger om dig, selv om du aldrig har brugt tjenesten. Vilkårene forbyder brugerne at gøre dette, og vi minimerer det, vi sender til AI-udbydere, men det forekommer." },
+      { kind: "p", text: "Hvis nogen stiller DebateFirst et spørgsmål, der nævner dig, kan vi have personoplysninger om dig, selv om du aldrig har brugt tjenesten. Vilkårene forbyder brugerne at gøre dette, og vi minimerer det, vi sender til AI-udbydere, men det forekommer." },
       { kind: "p", text: "Dette afsnit er den meddelelse, vi skylder dig efter artikel 14 i GDPR. Oplysningerne er det, brugeren skrev, og det, systemet genererede som svar; kilden er denne bruger; formålene og retsgrundlagene er dem, der fremgår af afsnit 4; modtagerne er AI-udbyderne i Registret; opbevaringen følger afsnit 7. Du har alle rettighederne i afsnit 10, og du kan bede os om at fortælle dig, hvad vi har. Du behøver ikke en konto for at gøre det. Skriv til privacy@dezbatere.ro, eller brug knappen Anmeld på enhver offentlig debat, hvis du har en konto. En offentlig debat forbliver offentlig, men hvis dens tekst indeholder personoplysninger om dig eller overtræder vores Vilkår, så skriv til os, eller brug knappen Anmeld, hvis du har en konto: vi kan midlertidigt skjule den, mens vi gennemgår den, og fjerne eller rette den berørte del. Vi besvarer hver anmodning uden unødig forsinkelse og fortæller dig, hvad vi har gjort. Vi kan ikke underrette dig individuelt, når dine data optræder i en debat, fordi vi ikke ved, hvem du er, eller hvordan vi kan kontakte dig; denne offentlige meddelelse er den foranstaltning, vi træffer i stedet." },
       { kind: "p", text: "Det samme gælder følsomme oplysninger om dig — politik, sundhed og religion — som forekommer i en andens spørgsmål. Når du gør indsigelse, ophører vi med at behandle dem, medmindre loven forpligter os til at gemme dem." }
     ]
@@ -421,7 +421,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Børn",
     accent: "--ok-dot",
     blocks: [
-      { kind: "p", text: "Dialectical Engine er for voksne. Du bekræfter ved registreringen, at du er fyldt 18 år, og vi behandler ikke bevidst data om nogen under 18 år. Hvis vi bliver bekendt med, at en konto tilhører en person under 18 år, lukker vi den og sletter dataene som beskrevet i afsnit 7. Nogle lande anser en bekræftelse for utilstrækkelig eller kræver mere; bilag B angiver, hvad der gælder hvor, og Vilkårene forklarer vores fremgangsmåde." }
+      { kind: "p", text: "DebateFirst er for voksne. Du bekræfter ved registreringen, at du er fyldt 18 år, og vi behandler ikke bevidst data om nogen under 18 år. Hvis vi bliver bekendt med, at en konto tilhører en person under 18 år, lukker vi den og sletter dataene som beskrevet i afsnit 7. Nogle lande anser en bekræftelse for utilstrækkelig eller kræver mere; bilag B angiver, hvad der gælder hvor, og Vilkårene forklarer vores fremgangsmåde." }
     ]
   },
   {
@@ -429,7 +429,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookies",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine bruger 22 elementer, som alle er strengt nødvendige for den tjeneste, du har bedt om, og som alle kun sættes af Dialectical Engine: 13 cookies og 9 poster i din browsers lager. Vi sætter ingen cookies til analyse, reklame eller sporing. Cookiepolitikken på dezbatere.ro/cookies angiver dem med, hvad hver af dem gør, og hvem der modtager den, og ændres, før noget andet tilføjes." },
+      { kind: "p", text: "DebateFirst bruger 22 elementer, som alle er strengt nødvendige for den tjeneste, du har bedt om, og som alle kun sættes af DebateFirst: 13 cookies og 9 poster i din browsers lager. Vi sætter ingen cookies til analyse, reklame eller sporing. Cookiepolitikken på dezbatere.ro/cookies angiver dem med, hvad hver af dem gør, og hvem der modtager den, og ændres, før noget andet tilføjes." },
       {
         kind: "list",
         items: [
@@ -485,8 +485,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "Hver e-mail, vi sætter i kø til dig, bevarer det sprog, du havde valgt, indtil vi sender den." },
-      { kind: "p", text: "Vi bruger ingen sporingsværktøjer til reklame eller analyse, og vi lader ingen anden part bruge Dialectical Engine til at indsamle oplysninger om dine onlineaktiviteter over tid og på tværs af websteder til sådanne formål. To andre virksomheder modtager dog anmodninger fra din browser via vores sider: NETOPIA, når en side viser dens logo (afsnit 5), og Cloudflare (afsnit 2 og 5)." },
-      { kind: "p", text: "Browsere kan sende et „Do Not Track“-signal eller et lignende signal. Dialectical Engine sporer dig ikke, så der er intet for et sådant signal at slå fra: tjenesten fungerer på samme måde med eller uden det." },
+      { kind: "p", text: "Vi bruger ingen sporingsværktøjer til reklame eller analyse, og vi lader ingen anden part bruge DebateFirst til at indsamle oplysninger om dine onlineaktiviteter over tid og på tværs af websteder til sådanne formål. To andre virksomheder modtager dog anmodninger fra din browser via vores sider: NETOPIA, når en side viser dens logo (afsnit 5), og Cloudflare (afsnit 2 og 5)." },
+      { kind: "p", text: "Browsere kan sende et „Do Not Track“-signal eller et lignende signal. DebateFirst sporer dig ikke, så der er intet for et sådant signal at slå fra: tjenesten fungerer på samme måde med eller uden det." },
       { kind: "p", text: "For at afvise disse elementer skal du blokere eller slette cookies og webstedsdata for dette websted i dine browserindstillinger. Hvad der så holder op med at virke: at logge ind og at huske dine valg af sprog og visning; cookiemeddelelsen vises også igen." }
     ]
   },
@@ -496,7 +496,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Når vi ændrer denne politik, offentliggør vi den nye version med en oversigt over ændringerne og en ny ikrafttrædelsesdato og beholder de tidligere versioner på dezbatere.ro/privacy/versions. Ved en ændring, der tilføjer et nyt formål, underretter vi dig via e-mail og i produktet, før den nye behandling begynder, og giver dig tid til at gøre indsigelse. En ændring af AI-udbydere er anderledes: Vi kan tilføje, udskifte eller fjerne en AI-udbyder til et formål, som denne politik allerede beskriver (afsnit 5), uden at underrette dig på forhånd. En sådan ændring får virkning den dag, Registret over AI-udbydere på dezbatere.ro/providers viser den, og Registret gemmer datoen for hver ændring. En ny type modtager, som denne politik ikke beskriver, meddeles på samme måde som et nyt formål. Hvor et nyt formål afhænger af dit samtykke — eksempelvis hvis vi nogensinde ønskede at bruge indhold til at forbedre modeller — beder vi særskilt og specifikt om dette samtykke; vi behandler aldrig accept af opdaterede Vilkår som samtykke til ny behandling. Ved præciseringer, der ikke ændrer noget ved det, vi gør, offentliggør vi blot den nye version." },
-      { kind: "p", text: "Denne politik blev senest opdateret den 25. december 2026." }
+      { kind: "p", text: "Denne politik blev senest opdateret den 31. december 2026." }
     ]
   },
   {
@@ -561,8 +561,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "1c31787162190548ec452a4d162f5982e857259398f7840b05215eed486cb96f",
-  eyebrow: "PRIVATLIVSPOLITIK · v1.0 · GÆLDENDE FRA 25. DECEMBER 2026",
+  sha256: "1a85af4152ac03d187f5f3dc8408daaa2516f269cb3738f0d8a8374749a97f59",
+  eyebrow: "PRIVATLIVSPOLITIK · v1.0 · GÆLDENDE FRA 31. DECEMBER 2026",
   title: "Hvad vi opbevarer, og hvorfor",
   lede: "Dine rettigheder og vores forpligtelser i henhold til GDPR (EU) 2016/679 forklaret i et klart sprog. Fjorten afsnit og bilag B — rul helt ned.",
   endMarker: "SLUT PÅ POLITIKKEN · GDPR (EU) 2016/679 · v1.0",

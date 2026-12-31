@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Standardformulär för utövande av ångerrätt",
   "mail.withdrawalForm.instruction": "Fyll i och returnera detta formulär endast om du vill frånträda avtalet.",
   "mail.withdrawalForm.to": "Till: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Jag meddelar härmed att jag frånträder mitt avtal om tillhandahållande av följande tjänst: Dialectical Engine-abonnemanget.",
+  "mail.withdrawalForm.notice": "Jag meddelar härmed att jag frånträder mitt avtal om tillhandahållande av följande tjänst: DebateFirst-abonnemanget.",
   "mail.withdrawalForm.orderedOn": "Beställd den: ____________",
   "mail.withdrawalForm.name": "Namn: ____________",
   "mail.withdrawalForm.address": "Adress: ____________",

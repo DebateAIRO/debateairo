@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Atteikuma veidlapas paraugs",
   "mail.withdrawalForm.instruction": "Aizpildiet un nosūtiet šo veidlapu tikai tad, ja vēlaties atteikties no līguma.",
   "mail.withdrawalForm.to": "Kam: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Ar šo es paziņoju, ka atsakos no sava līguma par šāda pakalpojuma sniegšanu: Dialectical Engine abonements.",
+  "mail.withdrawalForm.notice": "Ar šo es paziņoju, ka atsakos no sava līguma par šāda pakalpojuma sniegšanu: DebateFirst abonements.",
   "mail.withdrawalForm.orderedOn": "Pasūtīts: ____________",
   "mail.withdrawalForm.name": "Vārds, uzvārds: ____________",
   "mail.withdrawalForm.address": "Adrese: ____________",

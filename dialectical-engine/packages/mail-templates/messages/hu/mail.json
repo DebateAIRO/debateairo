@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Elállási nyilatkozatminta",
   "mail.withdrawalForm.instruction": "Kizárólag a szerződéstől való elállási szándék esetén töltse ki és juttassa vissza ezt a nyilatkozatot.",
   "mail.withdrawalForm.to": "Címzett: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Alulírott kijelentem, hogy gyakorlom elállási jogomat az alábbi szolgáltatás nyújtására irányuló szerződés tekintetében: a Dialectical Engine-előfizetés.",
+  "mail.withdrawalForm.notice": "Alulírott kijelentem, hogy gyakorlom elállási jogomat az alábbi szolgáltatás nyújtására irányuló szerződés tekintetében: a DebateFirst-előfizetés.",
   "mail.withdrawalForm.orderedOn": "Megrendelés dátuma: ____________",
   "mail.withdrawalForm.name": "Név: ____________",
   "mail.withdrawalForm.address": "Cím: ____________",

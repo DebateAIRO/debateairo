@@ -181,8 +181,8 @@ afterEach(() => {
  */
 const DEV_SUPPORT_TEMPLATES = Object.freeze({
   DISCLOSURE: Object.freeze({
-    en: "Hi — I'm the Dialectical Engine support assistant, an AI. I can explain how the product works and point you to the right page. I can't sign you in, change your account, or reset anything. For those, use the links I give you, or ask for a person.",
-    ro: "Bună — sunt asistentul de suport Dialectical Engine, o inteligență artificială. Pot explica cum funcționează produsul și te pot îndruma către pagina potrivită. Nu pot să te autentific, să îți modific contul sau să resetez ceva. Pentru acestea folosește linkurile pe care ți le dau sau cere să vorbești cu o persoană."
+    en: "Hi — I'm the DebateFirst support assistant, an AI. I can explain how the product works and point you to the right page. I can't sign you in, change your account, or reset anything. For those, use the links I give you, or ask for a person.",
+    ro: "Bună — sunt asistentul de suport DebateFirst, o inteligență artificială. Pot explica cum funcționează produsul și te pot îndruma către pagina potrivită. Nu pot să te autentific, să îți modific contul sau să resetez ceva. Pentru acestea folosește linkurile pe care ți le dau sau cere să vorbești cu o persoană."
   }),
   NO_SOURCE: Object.freeze({
     en: "I don't have a source for that, so I won't guess. Ask me something else about how debates work, or choose 'Talk to a human'.",

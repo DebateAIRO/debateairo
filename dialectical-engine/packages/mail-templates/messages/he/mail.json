@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "טופס ביטול לדוגמה",
   "mail.withdrawalForm.instruction": "מלא והחזר טופס זה רק אם ברצונך לבטל את החוזה.",
   "mail.withdrawalForm.to": "אל: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "הריני להודיע כי אני מבטל את החוזה שלי למתן השירות הבא: המינוי ל-Dialectical Engine.",
+  "mail.withdrawalForm.notice": "הריני להודיע כי אני מבטל את החוזה שלי למתן השירות הבא: המינוי ל-DebateFirst.",
   "mail.withdrawalForm.orderedOn": "תאריך ההזמנה: ____________",
   "mail.withdrawalForm.name": "שם: ____________",
   "mail.withdrawalForm.address": "כתובת: ____________",

@@ -1,8 +1,8 @@
-# Dialectical Engine — Privacybeleid
+# DebateFirst — Privacybeleid
 
 <!-- legal-chrome
 summaryTitle: In het kort
-eyebrow: PRIVACYBELEID · v1.0 · VAN KRACHT OP 25 DECEMBER 2026
+eyebrow: PRIVACYBELEID · v1.0 · VAN KRACHT OP 31 DECEMBER 2026
 title: Wat wij opslaan en waarom
 lede: Uw rechten en onze verplichtingen krachtens de GDPR (EU) 2016/679, in begrijpelijke taal. Veertien hoofdstukken en Bijlage B — scrol tot het einde.
 endMarker: EINDE VAN HET BELEID · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 COOKIES
 -->
 
-**Version 1.0 · Effective 25 december 2026 · Eerdere versies op dezbatere.ro/privacy/versions · Verwerkingsverantwoordelijke: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 31 december 2026 · Eerdere versies op dezbatere.ro/privacy/versions · Verwerkingsverantwoordelijke: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Wij verzamelen wat nodig is voor een account en wat u in uw debatten invoert. Wat u aan de ondersteuningsassistent schrijft, gaat naar het AI-model ervan zodat het u kan antwoorden, en wij slaan het gesprek versleuteld 12 maanden op, zodat ons team het kan lezen als u hulp nodig hebt. Uw vragen gaan naar de AI-aanbieders die in ons Register staan, voornamelijk DeepInfra, in de Verenigde Staten, Anthropic en OpenAI. Hun voorwaarden staan hen niet toe modellen te trainen op wat u schrijft. De aanbieder van de zoekfunctie op het web ontvangt alleen de korte zoektermen die de modellen opstellen (hoofdstuk 5). Onze hostingprovider, OVHcloud, bewaart uw account en uw debatten in Londen, in het Verenigd Koninkrijk; hoofdstuk 5 zegt waar uw gegevens verder naartoe gaan. Op het gratis abonnement zijn debatten openbaar wanneer ze zijn afgerond, na een AI-controle; op een betaald abonnement zijn ze privé, tenzij u ze publiceert. Wanneer u uw account verwijdert, worden de sleutels tot uw privégegevens in de operationele dienst vernietigd, maar onze back-ups worden daardoor niet verwijderd, en sommige daarvan bevatten die sleutels (hoofdstuk 7); openbare debatten blijven openbaar, en uw pseudoniem wordt eruit verwijderd. U kunt ons bereiken via privacy@dezbatere.ro, en personen die in een debat worden genoemd, kunnen zonder account contact met ons opnemen.
 
@@ -255,7 +255,7 @@ Wij brengen nooit kosten in rekening voor een verzoek en behandelen u nooit mind
 
 ## 11. Personen die in debatten worden genoemd maar geen gebruiker van ons zijn
 
-Als iemand Dialectical Engine een vraag stelt waarin u wordt genoemd, kunnen wij persoonsgegevens over u bewaren, ook al hebt u de dienst nooit gebruikt. De Voorwaarden verbieden gebruikers dit te doen en wij beperken wat wij naar AI-aanbieders sturen tot een minimum, maar het gebeurt.
+Als iemand DebateFirst een vraag stelt waarin u wordt genoemd, kunnen wij persoonsgegevens over u bewaren, ook al hebt u de dienst nooit gebruikt. De Voorwaarden verbieden gebruikers dit te doen en wij beperken wat wij naar AI-aanbieders sturen tot een minimum, maar het gebeurt.
 
 Dit hoofdstuk is de kennisgeving die wij u krachtens artikel 14 GDPR verschuldigd zijn. De gegevens zijn wat de gebruiker heeft ingevoerd en wat de engine als antwoord heeft gegenereerd; de bron is die gebruiker; de doeleinden en de rechtsgrond staan in hoofdstuk 4; de ontvangers zijn de AI-aanbieders in het Register; de bewaring volgt hoofdstuk 7. U hebt alle rechten uit hoofdstuk 10 en kunt ons vragen u te vertellen wat wij bewaren. Daarvoor hebt u geen account nodig. Schrijf naar **privacy@dezbatere.ro**, of gebruik de knop **Melden** bij elk openbaar debat als u een account hebt. Een openbaar debat blijft openbaar, maar als de tekst ervan persoonsgegevens over u bevat of in strijd is met onze Voorwaarden, schrijf dan naar ons, of gebruik de knop Melden als u een account hebt: wij kunnen het debat verbergen terwijl wij het beoordelen, en het betrokken deel verwijderen of corrigeren. Wij beantwoorden elk verzoek onverwijld en vertellen u wat wij hebben gedaan. Wij kunnen u niet individueel informeren wanneer uw gegevens in een debat verschijnen, omdat wij niet weten wie u bent of hoe wij u kunnen bereiken; deze openbare kennisgeving is de maatregel die wij in plaats daarvan nemen.
 
@@ -263,12 +263,12 @@ Hetzelfde geldt voor gevoelige informatie over u — politiek, gezondheid, relig
 
 ## 12. Kinderen
 
-Dialectical Engine is bestemd voor volwassenen. Bij uw registratie bevestigt u dat u 18 jaar of ouder bent, en wij verwerken niet bewust gegevens van personen jonger dan 18 jaar. Als wij vernemen dat een account toebehoort aan iemand jonger dan 18, sluiten wij het en verwijderen wij de gegevens zoals beschreven in hoofdstuk 7. Sommige landen vinden een bevestiging onvoldoende of vereisen meer; Bijlage B vermeldt wat waar van toepassing is en de Voorwaarden leggen uit wat wij daaraan doen.
+DebateFirst is bestemd voor volwassenen. Bij uw registratie bevestigt u dat u 18 jaar of ouder bent, en wij verwerken niet bewust gegevens van personen jonger dan 18 jaar. Als wij vernemen dat een account toebehoort aan iemand jonger dan 18, sluiten wij het en verwijderen wij de gegevens zoals beschreven in hoofdstuk 7. Sommige landen vinden een bevestiging onvoldoende of vereisen meer; Bijlage B vermeldt wat waar van toepassing is en de Voorwaarden leggen uit wat wij daaraan doen.
 
 ## 13. Cookies
 
 
-Dialectical Engine gebruikt 22 items, die alle strikt noodzakelijk zijn voor de dienst waarom u hebt gevraagd en die alle uitsluitend door Dialectical Engine worden geplaatst: 13 cookies en 9 vermeldingen in de opslag van uw browser. Wij plaatsen geen analyse-, reclame- of trackingcookies. Het **Cookiebeleid** op dezbatere.ro/cookies vermeldt ze, met wat elk item doet en wie het ontvangt, en wordt gewijzigd voordat er iets anders wordt toegevoegd.
+DebateFirst gebruikt 22 items, die alle strikt noodzakelijk zijn voor de dienst waarom u hebt gevraagd en die alle uitsluitend door DebateFirst worden geplaatst: 13 cookies en 9 vermeldingen in de opslag van uw browser. Wij plaatsen geen analyse-, reclame- of trackingcookies. Het **Cookiebeleid** op dezbatere.ro/cookies vermeldt ze, met wat elk item doet en wie het ontvangt, en wordt gewijzigd voordat er iets anders wordt toegevoegd.
 
 | Naam | Soort | Doel | Looptijd |
 |---|---|---|---|
@@ -297,9 +297,9 @@ Dialectical Engine gebruikt 22 items, die alle strikt noodzakelijk zijn voor de 
 
 Elke e-mail die wij voor u in de wachtrij zetten, behoudt de taal die u had gekozen totdat wij hem verzenden.
 
-Wij gebruiken geen trackers voor reclame of analyse, en wij laten geen enkele andere partij Dialectical Engine gebruiken om voor zulke doeleinden informatie over uw onlineactiviteiten in de loop van de tijd en over verschillende websites heen te verzamelen. Twee andere bedrijven ontvangen wel verzoeken van uw browser via onze pagina's: NETOPIA, wanneer een pagina zijn logo toont (hoofdstuk 5), en Cloudflare (hoofdstukken 2 en 5).
+Wij gebruiken geen trackers voor reclame of analyse, en wij laten geen enkele andere partij DebateFirst gebruiken om voor zulke doeleinden informatie over uw onlineactiviteiten in de loop van de tijd en over verschillende websites heen te verzamelen. Twee andere bedrijven ontvangen wel verzoeken van uw browser via onze pagina's: NETOPIA, wanneer een pagina zijn logo toont (hoofdstuk 5), en Cloudflare (hoofdstukken 2 en 5).
 
-Browsers kunnen een „Do Not Track”-signaal of een vergelijkbaar signaal verzenden. Dialectical Engine volgt u niet, dus er valt voor zo'n signaal niets uit te schakelen: de dienst werkt hetzelfde met of zonder dat signaal.
+Browsers kunnen een „Do Not Track”-signaal of een vergelijkbaar signaal verzenden. DebateFirst volgt u niet, dus er valt voor zo'n signaal niets uit te schakelen: de dienst werkt hetzelfde met of zonder dat signaal.
 
 Om deze items te weigeren, blokkeert of verwijdert u cookies en sitegegevens voor deze site in uw browserinstellingen. Wat er dan niet meer werkt: het aanmelden en het onthouden van uw keuzes voor taal en weergave; ook de cookiemelding wordt opnieuw getoond.
 
@@ -307,7 +307,7 @@ Om deze items te weigeren, blokkeert of verwijdert u cookies en sitegegevens voo
 
 Wanneer wij dit beleid wijzigen, publiceren wij de nieuwe versie met een samenvatting van de wijzigingen en een nieuwe ingangsdatum, en bewaren wij eerdere versies op dezbatere.ro/privacy/versions. Bij een wijziging die een nieuw doel toevoegt, informeren wij u per e-mail en in het product voordat de nieuwe verwerking begint en geven wij u tijd om bezwaar te maken. Een wijziging van AI-aanbieders is anders: wij kunnen een AI-aanbieder toevoegen, vervangen of verwijderen voor een doel dat dit beleid al beschrijft (hoofdstuk 5) zonder u dat vooraf te laten weten. Zo'n wijziging gaat in op de dag waarop het Register van AI-aanbieders op dezbatere.ro/providers haar toont, en het Register bewaart de datum van elke wijziging. Een nieuw soort ontvanger dat dit beleid niet beschrijft, wordt aangekondigd zoals een nieuw doel. Wanneer een nieuw doel afhankelijk is van uw toestemming — bijvoorbeeld als wij ooit inhoud zouden willen gebruiken om modellen te verbeteren — vragen wij die toestemming afzonderlijk en specifiek; wij beschouwen aanvaarding van bijgewerkte Voorwaarden nooit als toestemming voor nieuwe verwerking. Bij verduidelijkingen die niets veranderen aan wat wij doen, publiceren wij eenvoudigweg de nieuwe versie.
 
-Dit beleid is voor het laatst bijgewerkt op 25 december 2026.
+Dit beleid is voor het laatst bijgewerkt op 31 december 2026.
 
 ## Annex B — Regionale privacybepalingen
 

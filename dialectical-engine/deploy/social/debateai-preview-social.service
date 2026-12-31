@@ -4,7 +4,7 @@
 # The relay runs from its own root-owned folder, not from a release folder: the release archive tool knows the
 # Turnstile relay's release folder and would not know this one's, so a release must never be what it runs from.
 [Unit]
-Description=Dialectical Engine social sign-in relay (preview layout)
+Description=DebateFirst social sign-in relay (preview layout)
 After=network-online.target
 Wants=network-online.target
 [Service]

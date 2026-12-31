@@ -128,7 +128,9 @@ describe("Support knowledge context", () => {
     // "AI"; their bytes, recovery rows and OWNER records moved the version.
     // 2026-12-24: the owner said yes to 9 storage items in the privacy-consent pair (what a tab keeps of a question and a dig's
     // box); its bytes, recovery rows and OWNER records moved the version.
-    expect(corpus.kbVersion).toBe("8f04d08779282e138c6b950beb4f461648de3caa7cca9adee755041b7e11857f");
+    // 2026-12-31 (DebateFirst): the product's name changed on the owner's order in the app-navigation, privacy-consent and
+    // product-identity pairs, their recovery rows and the catalog's product-identity label; the bytes and records moved the version.
+    expect(corpus.kbVersion).toBe("e83357809552b25ea25be027e080efd91c311915d6233d4453c815a85bdeed39");
     expect(Object.isFrozen(corpus)).toBe(true);
     expect(Object.isFrozen(corpus.entries)).toBe(true);
 
@@ -166,6 +168,8 @@ describe("Support knowledge context", () => {
   it.each([
     ["en" as const,"Where can I sign in?","account-access",["sign-in"]],
     ["ro" as const,"Unde îmi pot crea un cont?","account-access",["sign-up"]],
+    ["en" as const,"What is DebateFirst, and what can I do in this app?","product-identity",[]],
+    ["ro" as const,"Ce este DebateFirst și ce pot face în această aplicație?","product-identity",[]],
     ["en" as const,"What is Dialectical-Engine, and what can I do in this app?","product-identity",[]],
     ["ro" as const,"Ce este Dialectical-Engine și ce pot face în această aplicație?","product-identity",[]]
   ])("grounds the exact owner %s prompt against all reviewed entries: %s",(
@@ -416,12 +420,16 @@ describe("Support knowledge context", () => {
   ];
 
   it.each([
+    ["en" as const,"What is DebateFirst?"],
+    ["en" as const,"What is Debate-First?"],
     ["en" as const,"What is Dialectical-Engine?"],
     ["en" as const,"What is Dialectical Engine?"],
     ["en" as const,"What is DialecticalEngine?"],
     ["en" as const,"What is DebateAIRO?"],
     ["en" as const,"What is Debate AIRO?"],
     ["en" as const,"Why can't Support answer questions about Dialectical-Engine?"],
+    ["ro" as const,"Ce este DebateFirst?"],
+    ["ro" as const,"De ce nu poate asistentul răspunde la întrebări despre DebateFirst?"],
     ["ro" as const,"Ce este Dialectical-Engine?"],
     ["ro" as const,"Ce este Dialectical Engine?"],
     ["ro" as const,"Ce este DebateAIRO?"],

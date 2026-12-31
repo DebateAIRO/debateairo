@@ -13,7 +13,7 @@ describe("data export readable page", () => {
   });
   it("H-2 shows localized heading, generation time, and account", () => {
     const html = page();
-    expect(html).toContain("Your Dialectical Engine data");
+    expect(html).toContain("Your DebateFirst data");
     expect(html).toContain("Prepared on 9 October 2026 at 00:15 UTC for Ada.");
     expect(html).toContain("Ada");
     expect(html).toContain("ada@example.test");

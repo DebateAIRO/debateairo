@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Muster-Widerrufsformular",
   "mail.withdrawalForm.instruction": "Wenn Sie den Vertrag widerrufen wollen, füllen Sie bitte dieses Formular aus und senden Sie es zurück.",
   "mail.withdrawalForm.to": "An: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Hiermit widerrufe ich den von mir abgeschlossenen Vertrag über die Erbringung der folgenden Dienstleistung: das Dialectical Engine-Abonnement.",
+  "mail.withdrawalForm.notice": "Hiermit widerrufe ich den von mir abgeschlossenen Vertrag über die Erbringung der folgenden Dienstleistung: das DebateFirst-Abonnement.",
   "mail.withdrawalForm.orderedOn": "Bestellt am: ____________",
   "mail.withdrawalForm.name": "Name: ____________",
   "mail.withdrawalForm.address": "Anschrift: ____________",

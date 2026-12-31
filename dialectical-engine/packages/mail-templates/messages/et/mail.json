@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Taganemisavalduse tüüpvorm",
   "mail.withdrawalForm.instruction": "Täitke ja tagastage see vorm ainult juhul, kui soovite lepingust taganeda.",
   "mail.withdrawalForm.to": "Kellele: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Käesolevaga teatan, et taganen lepingust, mis käsitleb järgmise teenuse osutamist: Dialectical Engine tellimus.",
+  "mail.withdrawalForm.notice": "Käesolevaga teatan, et taganen lepingust, mis käsitleb järgmise teenuse osutamist: DebateFirst tellimus.",
   "mail.withdrawalForm.orderedOn": "Tellitud: ____________",
   "mail.withdrawalForm.name": "Nimi: ____________",
   "mail.withdrawalForm.address": "Aadress: ____________",

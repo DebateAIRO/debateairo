@@ -1,8 +1,8 @@
-# Dialectical Engine — Politika dwar il-Privatezza
+# DebateFirst — Politika dwar il-Privatezza
 
 <!-- legal-chrome
 summaryTitle: Fil-qosor
-eyebrow: POLITIKA DWAR IL-PRIVATEZZA · v1.0 · EFFETTIVA 25 TA’ DIĊEMBRU 2026
+eyebrow: POLITIKA DWAR IL-PRIVATEZZA · v1.0 · EFFETTIVA 31 TA’ DIĊEMBRU 2026
 title: X’naħżnu, u għaliex
 lede: Id-drittijiet tiegħek u l-obbligi tagħna skont il-GDPR (EU) 2016/679, b’lingwaġġ ċar. Erbatax-il taqsima u l-Anness B — niżżel sal-aħħar.
 endMarker: TMIEM IL-POLITIKA · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 COOKIES
 -->
 
-**Version 1.0 · Effective 25 ta’ Diċembru 2026 · Verżjonijiet preċedenti fuq dezbatere.ro/privacy/versions · Kontrollur: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 31 ta’ Diċembru 2026 · Verżjonijiet preċedenti fuq dezbatere.ro/privacy/versions · Kontrollur: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Niġbru dak li jeħtieġ kont u dak li tittajpja fid-dibattiti tiegħek. Dak li tikteb lill-assistent tal-appoġġ jintbagħat lill-mudell tal-IA tiegħu biex ikun jista’ jwieġbek, u naħżnu l-konverżazzjoni, kriptata, għal 12-il xahar biex it-tim tagħna jkun jista’ jaqraha jekk ikollok bżonn għajnuna. Il-mistoqsijiet tiegħek jintbagħtu lill-fornituri tal-IA elenkati fir-Reġistru tagħna, prinċipalment lil DeepInfra, fl-Istati Uniti, lil Anthropic u lil OpenAI. It-termini tagħhom ma jippermettulhomx iħarrġu mudelli fuq dak li tikteb. Il-fornitur tat-tfittxija fuq il-web jirċievi biss il-frażijiet qosra ta’ tfittxija li jiktbu l-mudelli (taqsima 5). Il-fornitur tal-ospitar tagħna, OVHcloud, jaħżen il-kont tiegħek u d-dibattiti tiegħek f’Londra, fir-Renju Unit; it-taqsima 5 tispjega fejn oħra tmur id-data tiegħek. Fuq il-pjan B’xejn, id-dibattiti huma pubbliċi meta jintemmu, wara verifika bl-IA; fuq pjan bi ħlas, huma privati sakemm ma tippubblikahomx. It-tħassir tal-kont tiegħek jeqred iċ-ċwievet tad-data privata tiegħek fis-servizz attiv, iżda ma jħassarx il-kopji ta’ riżerva tagħna, u xi wħud minnhom fihom dawk iċ-ċwievet (taqsima 7); id-dibattiti pubbliċi jibqgħu pubbliċi, u l-psewdonimu tiegħek jitneħħa minnhom. Tista’ tikkuntattjana fuq privacy@dezbatere.ro, u persuni msemmija f’dibattitu jistgħu jikitbu lilna mingħajr kont.
 
@@ -255,7 +255,7 @@ Qatt ma nimponu ħlas għal talba u qatt ma nittrattawk b’mod inqas favorevoli
 
 ## 11. Persuni msemmija fid-dibattiti li mhumiex utenti tagħna
 
-Jekk xi ħadd jistaqsi lil Dialectical Engine mistoqsija li ssemmik, jista’ jkollna data personali dwarek minkejja li qatt ma tkun użajt is-servizz. It-Termini jipprojbixxu lill-utenti milli jagħmlu dan, u nimminimizzaw dak li nibagħtu lill-fornituri tal-IA, iżda xorta jiġri.
+Jekk xi ħadd jistaqsi lil DebateFirst mistoqsija li ssemmik, jista’ jkollna data personali dwarek minkejja li qatt ma tkun użajt is-servizz. It-Termini jipprojbixxu lill-utenti milli jagħmlu dan, u nimminimizzaw dak li nibagħtu lill-fornituri tal-IA, iżda xorta jiġri.
 
 Din it-taqsima hija l-avviż li għandna nagħtuk skont l-Artikolu 14 tal-GDPR. Id-data hija dak kollu li ttajpja l-utent u dak kollu li ġġenerat il-magna bħala tweġiba; is-sors huwa dak l-utent; l-iskopijiet u l-bażi legali huma dawk fit-taqsima 4; ir-riċevituri huma l-fornituri tal-IA fir-Reġistru; iż-żamma ssegwi t-taqsima 7. Għandek kull dritt fit-taqsima 10, u tista’ titlobna ngħidulek x’inżommu. Ma għandekx bżonn kont biex tagħmel dan. Ikteb lil **privacy@dezbatere.ro**, jew uża l-buttuna **Irrapporta** fuq kwalunkwe dibattitu pubbliku jekk għandek kont. Dibattitu pubbliku jibqa’ pubbliku, iżda jekk it-test tiegħu fih data personali dwarek jew jikser it-Termini tagħna, ikteb lilna, jew uża l-buttuna Irrapporta jekk għandek kont: nistgħu naħbu d-dibattitu waqt li nirrieżaminawh, u nneħħu jew nikkoreġu l-parti kkonċernata. Inwieġbu kull talba mingħajr dewmien żejjed u ngħidulek x’għamilna. Ma nistgħux navżawk individwalment meta d-data tiegħek tidher f’dibattitu, għax ma nafux min int jew kif nikkuntattjawk; minflok dan l-avviż pubbliku huwa l-miżura li nieħdu.
 
@@ -263,12 +263,12 @@ L-istess japplika għal informazzjoni sensittiva dwarek — il-politika, is-saħ
 
 ## 12. Tfal
 
-Dialectical Engine hija għall-adulti. Tikkonferma li għandek 18-il sena jew aktar meta tirreġistra, u ma nipproċessawx konxjament id-data ta’ persuni taħt it-18-il sena. Jekk insiru nafu li kont jappartjeni lil xi ħadd taħt it-18-il sena, nagħlquh u nħassru d-data kif deskritt fit-taqsima 7. Xi pajjiżi jqisu konferma bħala insuffiċjenti jew jitolbu aktar; l-Anness B jgħid x’japplika fejn, u t-Termini jispjegaw x’nagħmlu dwar dan.
+DebateFirst hija għall-adulti. Tikkonferma li għandek 18-il sena jew aktar meta tirreġistra, u ma nipproċessawx konxjament id-data ta’ persuni taħt it-18-il sena. Jekk insiru nafu li kont jappartjeni lil xi ħadd taħt it-18-il sena, nagħlquh u nħassru d-data kif deskritt fit-taqsima 7. Xi pajjiżi jqisu konferma bħala insuffiċjenti jew jitolbu aktar; l-Anness B jgħid x’japplika fejn, u t-Termini jispjegaw x’nagħmlu dwar dan.
 
 ## 13. Cookies
 
 
-Dialectical Engine juża 22 element, ilkoll strettament meħtieġa għas-servizz li tlabt u ilkoll issettjati biss minn Dialectical Engine: 13-il cookie u 9 entrati fil-ħażna tal-browser tiegħek. Ma nużaw ebda cookies tal-analitika, tar-reklamar jew tat-traċċar. Il-**Politika dwar il-Cookies** fuq dezbatere.ro/cookies telenkahom flimkien ma’ x’jagħmel kull wieħed u min jirċevih, u tinbidel qabel ma tiżdied kwalunkwe ħaġa oħra.
+DebateFirst juża 22 element, ilkoll strettament meħtieġa għas-servizz li tlabt u ilkoll issettjati biss minn DebateFirst: 13-il cookie u 9 entrati fil-ħażna tal-browser tiegħek. Ma nużaw ebda cookies tal-analitika, tar-reklamar jew tat-traċċar. Il-**Politika dwar il-Cookies** fuq dezbatere.ro/cookies telenkahom flimkien ma’ x’jagħmel kull wieħed u min jirċevih, u tinbidel qabel ma tiżdied kwalunkwe ħaġa oħra.
 
 | Isem | Tip | Skop | Durata |
 |---|---|---|---|
@@ -297,9 +297,9 @@ Dialectical Engine juża 22 element, ilkoll strettament meħtieġa għas-servizz
 
 Kull email li nqiegħdu fil-kju għalik iżżomm il-lingwa li kont għażilt sakemm nibagħtuha.
 
-Ma nużaw ebda traċċatur tar-reklamar jew tal-analitika, u ma nħallu lil ebda parti oħra tuża Dialectical Engine biex tiġbor informazzjoni dwar l-attivitajiet tiegħek online matul iż-żmien u fuq diversi siti web għal dawn il-finijiet. Żewġ kumpaniji oħra jirċievu talbiet mill-browser tiegħek permezz tal-paġni tagħna: NETOPIA, meta paġna turi l-logo tagħha (taqsima 5), u Cloudflare (it-taqsimiet 2 u 5).
+Ma nużaw ebda traċċatur tar-reklamar jew tal-analitika, u ma nħallu lil ebda parti oħra tuża DebateFirst biex tiġbor informazzjoni dwar l-attivitajiet tiegħek online matul iż-żmien u fuq diversi siti web għal dawn il-finijiet. Żewġ kumpaniji oħra jirċievu talbiet mill-browser tiegħek permezz tal-paġni tagħna: NETOPIA, meta paġna turi l-logo tagħha (taqsima 5), u Cloudflare (it-taqsimiet 2 u 5).
 
-Il-browsers jistgħu jibagħtu sinjal “Do Not Track” jew sinjal simili. Dialectical Engine ma jsegwikx, għalhekk m’hemm xejn x’jitfi sinjal bħal dan: is-servizz jaħdem bl-istess mod bih jew mingħajru.
+Il-browsers jistgħu jibagħtu sinjal “Do Not Track” jew sinjal simili. DebateFirst ma jsegwikx, għalhekk m’hemm xejn x’jitfi sinjal bħal dan: is-servizz jaħdem bl-istess mod bih jew mingħajru.
 
 Biex tirrifjuta dawn l-elementi, imblokka jew ħassar il-cookies u d-data tas-sit għal dan is-sit fis-settings tal-browser tiegħek. X’jieqaf jaħdem imbagħad: id-dħul fil-kont, u t-tfakkir tal-għażliet tiegħek tal-lingwa u tal-wiri; l-avviż dwar il-cookies jerġa’ jidher ukoll.
 
@@ -307,7 +307,7 @@ Biex tirrifjuta dawn l-elementi, imblokka jew ħassar il-cookies u d-data tas-si
 
 Meta nibdlu din il-politika nippubblikaw il-verżjoni l-ġdida b’sommarju ta’ dak li nbidel u data effettiva ġdida, u nżommu l-verżjonijiet preċedenti fuq dezbatere.ro/privacy/versions. Għal bidla li żżid skop ġdid, ngħarrfuk qabel jibda l-ipproċessar il-ġdid, bil-posta elettronika u fil-prodott, u nagħtuk żmien biex toġġezzjona. Bidla fil-fornituri tal-IA hija differenti: nistgħu nżidu, nissostitwixxu jew inneħħu fornitur tal-IA għal skop li din il-politika diġà tiddeskrivi (it-taqsima 5) mingħajr ma ngħarrfuk minn qabel. Bidla bħal din tidħol fis-seħħ fil-jum li fih ir-Reġistru tal-Fornituri tal-IA fuq dezbatere.ro/providers jurih, u r-Reġistru jżomm id-data ta’ kull bidla. Tip ġdid ta’ riċevitur li din il-politika ma tiddeskrivix jitħabbar bħal skop ġdid. Fejn skop ġdid jiddependi mill-kunsens tiegħek — pereżempju jekk xi darba nkunu rridu nużaw il-kontenut biex intejbu l-mudelli — nitolbu dak il-kunsens separatament u b’mod speċifiku; qatt ma nqisu l-aċċettazzjoni ta’ Termini aġġornati bħala kunsens għal ipproċessar ġdid. Għal kjarifiki li ma jbiddlu xejn dwar dak li nagħmlu, sempliċement nippubblikaw il-verżjoni l-ġdida.
 
-Din il-politika ġiet aġġornata l-aħħar fil-25 ta’ Diċembru 2026.
+Din il-politika ġiet aġġornata l-aħħar fil-31 ta’ Diċembru 2026.
 
 ## Annex B — Termini reġjonali dwar il-privatezza
 

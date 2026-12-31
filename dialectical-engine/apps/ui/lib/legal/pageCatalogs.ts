@@ -8,7 +8,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { isLegalTextLocale } from "./legalTextLocales";
 import { LEGAL_PAGES, type LegalPageKey } from "./pages";
 
-const PRODUCT_NAME = "Dialectical Engine";
+const PRODUCT_NAME = "DebateFirst";
 
 export type LegalPageCatalogs = Readonly<{
   locale: LocaleCode;
@@ -33,7 +33,7 @@ export async function loadLegalPageCatalogs(explicitLocale?: string): Promise<Le
   return { locale, chromeCatalog, legalCatalog };
 }
 
-/** `<page label> · Dialectical Engine`, in the reader's locale. */
+/** `<page label> · DebateFirst`, in the reader's locale. */
 export async function legalPageMetadata(key: LegalPageKey): Promise<Metadata> {
   const { chromeCatalog, legalCatalog } = await loadLegalPageCatalogs();
   const labelKey = LEGAL_PAGES.find((page) => page.key === key)?.labelKey ?? "chrome.legalPages";

@@ -1,8 +1,8 @@
-# Dialectical Engine — Pravila o privatnosti
+# DebateFirst — Pravila o privatnosti
 
 <!-- legal-chrome
 summaryTitle: Ukratko
-eyebrow: PRAVILA O PRIVATNOSTI · v1.0 · NA SNAZI OD 25. PROSINCA 2026.
+eyebrow: PRAVILA O PRIVATNOSTI · v1.0 · NA SNAZI OD 31. PROSINCA 2026.
 title: Što pohranjujemo i zašto
 lede: Vaša prava i naše obveze prema Uredbi GDPR (EU) 2016/679, jednostavnim jezikom. Četrnaest odjeljaka i Prilog B — pomaknite se do kraja.
 endMarker: KRAJ PRAVILA · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 KOLAČIĆI
 -->
 
-**Version 1.0 · Effective 25. prosinca 2026. · Prethodne verzije na dezbatere.ro/privacy/versions · Voditelj obrade: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 31. prosinca 2026. · Prethodne verzije na dezbatere.ro/privacy/versions · Voditelj obrade: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Prikupljamo ono što je potrebno za račun i ono što upišete u svoje rasprave. Ono što napišete pomoćniku za podršku šalje se njegovu modelu umjetne inteligencije kako bi vam mogao odgovoriti, a razgovor spremamo, šifriran, 12 mjeseci kako bi ga naš tim mogao pročitati ako vam zatreba pomoć. Vaša se pitanja šalju pružateljima usluga umjetne inteligencije navedenima u našem Registru, uglavnom pružatelju DeepInfra, u Sjedinjenim Američkim Državama, pružatelju Anthropic i pružatelju OpenAI. Njihovi uvjeti ne dopuštaju im treniranje modela na onome što napišete. Pružatelj usluge pretraživanja interneta prima samo kratke izraze za pretraživanje koje pišu modeli (odjeljak 5.). Naš pružatelj usluga smještaja, OVHcloud, pohranjuje vaš račun i vaše rasprave u Londonu, u Ujedinjenoj Kraljevini; odjeljak 5. navodi kamo još idu vaši podaci. Na besplatnom planu rasprave su javne nakon završetka, nakon provjere umjetnom inteligencijom; na plaćenom planu privatne su osim ako ih objavite. Brisanjem računa uništavaju se ključevi vaših privatnih podataka u aktivnoj usluzi, ali time se ne brišu naše sigurnosne kopije, a neke od njih sadržavaju te ključeve (odjeljak 7.); javne rasprave ostaju javne, a vaš se pseudonim iz njih uklanja. Možete nam se obratiti na privacy@dezbatere.ro, a osobe imenovane u raspravi mogu nam pisati i bez računa.
 
@@ -255,7 +255,7 @@ Nikada ne naplaćujemo zahtjev i nikada prema vama ne postupamo nepovoljnije zat
 
 ## 11. Osobe imenovane u raspravama koje nisu naši korisnici
 
-Ako netko sustavu Dialectical Engine postavi pitanje u kojem vas imenuje, možemo imati osobne podatke o vama iako nikada niste upotrebljavali uslugu. Uvjeti korisnicima zabranjuju da to čine i svodimo na najmanju mjeru ono što šaljemo pružateljima usluga umjetne inteligencije, ali to se događa.
+Ako netko sustavu DebateFirst postavi pitanje u kojem vas imenuje, možemo imati osobne podatke o vama iako nikada niste upotrebljavali uslugu. Uvjeti korisnicima zabranjuju da to čine i svodimo na najmanju mjeru ono što šaljemo pružateljima usluga umjetne inteligencije, ali to se događa.
 
 Ovaj je odjeljak obavijest koju vam dugujemo prema članku 14. GDPR-a. Podaci su sve što je korisnik upisao i sve što je sustav stvorio u odgovoru; izvor je taj korisnik; svrhe i pravna osnova navedene su u odjeljku 4.; primatelji su pružatelji usluga umjetne inteligencije iz Registra; čuvanje slijedi odjeljak 7. Imate sva prava iz odjeljka 10., a možete zatražiti i da vam kažemo što imamo. Za to vam nije potreban račun. Pišite na **privacy@dezbatere.ro** ili upotrijebite gumb **Prijavite** na bilo kojoj javnoj raspravi ako imate račun. Javna rasprava ostaje javna, ali ako njezin tekst sadrži osobne podatke o vama ili krši naše Uvjete, pišite nam ili upotrijebite gumb Prijavite ako imate račun: možemo je sakriti dok je pregledavamo, a dio o kojem je riječ ukloniti ili ispraviti. Na svaki zahtjev odgovaramo bez nepotrebne odgode i kažemo vam što smo učinili. Ne možemo vas pojedinačno obavijestiti kada se vaši podaci pojave u raspravi jer ne znamo tko ste ni kako vam se obratiti; umjesto toga ova javna obavijest je mjera koju poduzimamo.
 
@@ -263,12 +263,12 @@ Isto se odnosi na osjetljive informacije o vama — o vašim političkim stavovi
 
 ## 12. Djeca
 
-Dialectical Engine namijenjen je odraslima. Pri registraciji potvrđujete da imate 18 ili više godina i ne obrađujemo svjesno podatke osoba mlađih od 18 godina. Ako saznamo da račun pripada osobi mlađoj od 18 godina, zatvaramo ga i brišemo podatke kako je opisano u odjeljku 7. Neke države potvrdu smatraju nedostatnom ili zahtijevaju više; Prilog B navodi što se primjenjuje na kojem području, a Uvjeti objašnjavaju što u vezi s tim činimo.
+DebateFirst namijenjen je odraslima. Pri registraciji potvrđujete da imate 18 ili više godina i ne obrađujemo svjesno podatke osoba mlađih od 18 godina. Ako saznamo da račun pripada osobi mlađoj od 18 godina, zatvaramo ga i brišemo podatke kako je opisano u odjeljku 7. Neke države potvrdu smatraju nedostatnom ili zahtijevaju više; Prilog B navodi što se primjenjuje na kojem području, a Uvjeti objašnjavaju što u vezi s tim činimo.
 
 ## 13. Kolačići
 
 
-Dialectical Engine koristi 22 stavke, sve strogo nužne za uslugu koju ste zatražili i sve ih postavlja isključivo Dialectical Engine: 13 kolačića i 9 zapisa u pohrani vašeg preglednika. Ne postavljamo analitičke, oglasne ni prateće kolačiće. **Pravila o kolačićima** na dezbatere.ro/cookies navode ih uz opis onoga što svaka stavka radi i tko je prima te će se promijeniti prije nego što se doda bilo što drugo.
+DebateFirst koristi 22 stavke, sve strogo nužne za uslugu koju ste zatražili i sve ih postavlja isključivo DebateFirst: 13 kolačića i 9 zapisa u pohrani vašeg preglednika. Ne postavljamo analitičke, oglasne ni prateće kolačiće. **Pravila o kolačićima** na dezbatere.ro/cookies navode ih uz opis onoga što svaka stavka radi i tko je prima te će se promijeniti prije nego što se doda bilo što drugo.
 
 | Naziv | Vrsta | Svrha | Trajanje |
 |---|---|---|---|
@@ -297,9 +297,9 @@ Dialectical Engine koristi 22 stavke, sve strogo nužne za uslugu koju ste zatra
 
 Svaka poruka e-pošte koju za vas stavimo u red čekanja zadržava jezik koji ste odabrali dok je ne pošaljemo.
 
-Ne upotrebljavamo nikakve alate za praćenje u svrhu oglašavanja ili analitike i ne dopuštamo nijednoj drugoj strani da putem Dialectical Engine-a u takve svrhe prikuplja informacije o vašim internetskim aktivnostima tijekom vremena i na različitim web-mjestima. Dva druga društva ipak primaju zahtjeve iz vašeg preglednika putem naših stranica: NETOPIA, kada stranica prikazuje njezin logotip (odjeljak 5.), i Cloudflare (odjeljci 2. i 5.).
+Ne upotrebljavamo nikakve alate za praćenje u svrhu oglašavanja ili analitike i ne dopuštamo nijednoj drugoj strani da putem DebateFirst-a u takve svrhe prikuplja informacije o vašim internetskim aktivnostima tijekom vremena i na različitim web-mjestima. Dva druga društva ipak primaju zahtjeve iz vašeg preglednika putem naših stranica: NETOPIA, kada stranica prikazuje njezin logotip (odjeljak 5.), i Cloudflare (odjeljci 2. i 5.).
 
-Preglednici mogu slati signal „Do Not Track” ili sličan signal. Dialectical Engine vas ne prati, pa takav signal nema što isključiti: usluga radi jednako s njim ili bez njega.
+Preglednici mogu slati signal „Do Not Track” ili sličan signal. DebateFirst vas ne prati, pa takav signal nema što isključiti: usluga radi jednako s njim ili bez njega.
 
 Da biste odbili ove stavke, blokirajte ili izbrišite kolačiće i podatke web-mjesta za ovo web-mjesto u postavkama preglednika. Što tada prestaje raditi: prijava te pamćenje vašeg odabira jezika i načina prikaza; obavijest o kolačićima također će se ponovno prikazati.
 
@@ -307,7 +307,7 @@ Da biste odbili ove stavke, blokirajte ili izbrišite kolačiće i podatke web-m
 
 Kada izmijenimo ova pravila, objavljujemo novu verziju sa sažetkom izmjena i novim datumom stupanja na snagu te čuvamo prethodne verzije na dezbatere.ro/privacy/versions. Za izmjenu kojom se dodaje nova svrha obavještavamo vas prije početka nove obrade, e-poštom i u proizvodu, te vam dajemo vrijeme za prigovor. Promjena pružatelja usluga umjetne inteligencije nešto je drugo: za svrhu koju ova pravila već opisuju (odjeljak 5.) možemo dodati, zamijeniti ili ukloniti pružatelja usluga umjetne inteligencije bez prethodne obavijesti. Takva promjena stupa na snagu na dan kada je prikaže Registar pružatelja usluga umjetne inteligencije na dezbatere.ro/providers, a Registar čuva datum svake promjene. Nova vrsta primatelja koju ova pravila ne opisuju najavljuje se kao nova svrha. Ako nova svrha ovisi o vašoj privoli — primjerice ako ikada poželimo upotrebljavati sadržaj za poboljšavanje modela — tu privolu tražimo zasebno i određeno; prihvaćanje ažuriranih Uvjeta nikada ne smatramo privolom za novu obradu. Za pojašnjenja koja ništa ne mijenjaju u vezi s našim postupanjem jednostavno objavljujemo novu verziju.
 
-Ova su pravila posljednji put ažurirana 25. prosinca 2026.
+Ova su pravila posljednji put ažurirana 31. prosinca 2026.
 
 ## Annex B — Regionalne odredbe o privatnosti
 

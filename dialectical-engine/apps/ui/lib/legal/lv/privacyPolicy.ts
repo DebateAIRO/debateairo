@@ -411,7 +411,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Debatēs minētas personas, kuras nav mūsu lietotāji",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Ja kāds pakalpojumam Dialectical Engine uzdod jautājumu, kurā esat minēts, mūsu rīcībā var būt jūsu personas dati, lai gan jūs nekad neesat izmantojis pakalpojumu. Noteikumi aizliedz lietotājiem tā rīkoties, un mēs samazinām MI pakalpojumu sniedzējiem nosūtāmās informācijas apjomu, tomēr tas notiek." },
+      { kind: "p", text: "Ja kāds pakalpojumam DebateFirst uzdod jautājumu, kurā esat minēts, mūsu rīcībā var būt jūsu personas dati, lai gan jūs nekad neesat izmantojis pakalpojumu. Noteikumi aizliedz lietotājiem tā rīkoties, un mēs samazinām MI pakalpojumu sniedzējiem nosūtāmās informācijas apjomu, tomēr tas notiek." },
       { kind: "p", text: "Šī sadaļa ir paziņojums, kas mums jums jāsniedz saskaņā ar GDPR 14. pantu. Dati ir lietotāja ievadītais un dzinēja atbildē ģenerētais saturs; avots ir šis lietotājs; nolūki un tiesiskais pamats ir norādīti 4. sadaļā; saņēmēji ir Reģistrā minētie MI pakalpojumu sniedzēji; glabāšana notiek saskaņā ar 7. sadaļu. Jums ir visas 10. sadaļā minētās tiesības, un jūs varat lūgt mums paziņot, kādi dati ir mūsu rīcībā. Lai to darītu, jums nav vajadzīgs konts. Rakstiet uz privacy@dezbatere.ro vai izmantojiet pogu Ziņot jebkurā publiskā debatē, ja jums ir konts. Publiska debate paliek publiska, bet, ja tās tekstā ir jūsu personas dati vai tā pārkāpj mūsu Noteikumus, rakstiet mums vai izmantojiet pogu „Ziņot”, ja jums ir konts: mēs varam uz laiku paslēpt debati, kamēr to pārskatām, un noņemt vai labot attiecīgo daļu. Mēs atbildam uz katru pieprasījumu bez nepamatotas kavēšanās un paziņojam, ko esam izdarījuši. Mēs nevaram jūs individuāli informēt, kad jūsu dati parādās debatē, jo nezinām, kas jūs esat vai kā ar jums sazināties; tā vietā mēs nodrošinām šo publisko paziņojumu." },
       { kind: "p", text: "Tas pats attiecas uz sensitīvu informāciju par jums — politiku, veselību, reliģiju —, kas parādās citas personas jautājumā. Pēc tam, kad esat iebildis, mēs pārtraucam tās apstrādi, ja vien tiesību akti neuzliek mums pienākumu to glabāt." }
     ]
@@ -421,7 +421,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Bērni",
     accent: "--ok-dot",
     blocks: [
-      { kind: "p", text: "Dialectical Engine ir paredzēts pieaugušajiem. Reģistrējoties jūs apstiprināt, ka esat vismaz 18 gadus vecs, un mēs apzināti neapstrādājam nevienas personas, kas jaunāka par 18 gadiem, datus. Ja uzzinām, ka konts pieder personai, kura ir jaunāka par 18 gadiem, mēs to slēdzam un dzēšam datus, kā aprakstīts 7. sadaļā. Dažās valstīs apstiprinājums tiek uzskatīts par nepietiekamu vai tiek prasīts vairāk; B pielikumā ir norādīts, kas ir piemērojams katrā vietā, un Noteikumos ir paskaidrota mūsu rīcība." }
+      { kind: "p", text: "DebateFirst ir paredzēts pieaugušajiem. Reģistrējoties jūs apstiprināt, ka esat vismaz 18 gadus vecs, un mēs apzināti neapstrādājam nevienas personas, kas jaunāka par 18 gadiem, datus. Ja uzzinām, ka konts pieder personai, kura ir jaunāka par 18 gadiem, mēs to slēdzam un dzēšam datus, kā aprakstīts 7. sadaļā. Dažās valstīs apstiprinājums tiek uzskatīts par nepietiekamu vai tiek prasīts vairāk; B pielikumā ir norādīts, kas ir piemērojams katrā vietā, un Noteikumos ir paskaidrota mūsu rīcība." }
     ]
   },
   {
@@ -429,7 +429,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Sīkdatnes",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine izmanto 22 elementus, kas visi ir absolūti nepieciešami jūsu pieprasītajam pakalpojumam un kurus visus iestata tikai Dialectical Engine: 13 sīkdatnes un 9 ierakstus jūsu pārlūkprogrammas krātuvē. Mēs neiestatām analītikas, reklāmas vai izsekošanas sīkdatnes. Sīkdatņu politikā vietnē dezbatere.ro/cookies tie ir uzskaitīti kopā ar to, ko katrs dara un kas to saņem, un Sīkdatņu politika tiks mainīta, pirms tiek pievienots jebkas cits." },
+      { kind: "p", text: "DebateFirst izmanto 22 elementus, kas visi ir absolūti nepieciešami jūsu pieprasītajam pakalpojumam un kurus visus iestata tikai DebateFirst: 13 sīkdatnes un 9 ierakstus jūsu pārlūkprogrammas krātuvē. Mēs neiestatām analītikas, reklāmas vai izsekošanas sīkdatnes. Sīkdatņu politikā vietnē dezbatere.ro/cookies tie ir uzskaitīti kopā ar to, ko katrs dara un kas to saņem, un Sīkdatņu politika tiks mainīta, pirms tiek pievienots jebkas cits." },
       {
         kind: "list",
         items: [
@@ -485,8 +485,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "Katrs e-pasta ziņojums, ko mēs jums sagatavojam, saglabā valodu, kuru izvēlējāties, līdz mēs to nosūtām." },
-      { kind: "p", text: "Mēs neizmantojam reklāmas vai analītikas izsekotājus un neļaujam nevienai citai pusei izmantot Dialectical Engine, lai šādiem nolūkiem vāktu informāciju par jūsu darbībām tiešsaistē laika gaitā un dažādās tīmekļa vietnēs. Divi citi uzņēmumi tomēr saņem pieprasījumus no jūsu pārlūkprogrammas, izmantojot mūsu lapas: NETOPIA, kad lapā tiek rādīts tā logotips (5. sadaļa), un Cloudflare (2. un 5. sadaļa)." },
-      { kind: "p", text: "Pārlūkprogrammas var sūtīt signālu „Do Not Track” vai līdzīgu signālu. Dialectical Engine jūs neizseko, tāpēc šādam signālam nav ko izslēgt: pakalpojums darbojas vienādi gan ar to, gan bez tā." },
+      { kind: "p", text: "Mēs neizmantojam reklāmas vai analītikas izsekotājus un neļaujam nevienai citai pusei izmantot DebateFirst, lai šādiem nolūkiem vāktu informāciju par jūsu darbībām tiešsaistē laika gaitā un dažādās tīmekļa vietnēs. Divi citi uzņēmumi tomēr saņem pieprasījumus no jūsu pārlūkprogrammas, izmantojot mūsu lapas: NETOPIA, kad lapā tiek rādīts tā logotips (5. sadaļa), un Cloudflare (2. un 5. sadaļa)." },
+      { kind: "p", text: "Pārlūkprogrammas var sūtīt signālu „Do Not Track” vai līdzīgu signālu. DebateFirst jūs neizseko, tāpēc šādam signālam nav ko izslēgt: pakalpojums darbojas vienādi gan ar to, gan bez tā." },
       { kind: "p", text: "Lai atteiktos no šiem elementiem, pārlūkprogrammas iestatījumos bloķējiet vai dzēsiet šīs vietnes sīkdatnes un vietnes datus. Kas tad pārstāj darboties: pierakstīšanās un jūsu valodas un attēlojuma izvēles atcerēšanās; arī paziņojums par sīkdatnēm tiks parādīts atkārtoti." }
     ]
   },
@@ -496,7 +496,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Mainot šo politiku, mēs publicējam jauno versiju kopā ar izmaiņu kopsavilkumu un jaunu spēkā stāšanās datumu un saglabājam iepriekšējās versijas vietnē dezbatere.ro/privacy/versions. Par izmaiņām, ar kurām tiek pievienots jauns nolūks, mēs jūs informējam pa e-pastu un produktā pirms jaunās apstrādes sākšanas un dodam laiku iebilst. MI pakalpojumu sniedzēju maiņa ir citāda: mēs varam pievienot, aizstāt vai noņemt MI pakalpojumu sniedzēju nolūkam, ko šī politika jau apraksta (5. sadaļa), iepriekš jūs neinformējot. Šādas izmaiņas stājas spēkā dienā, kad MI pakalpojumu sniedzēju reģistrs vietnē dezbatere.ro/providers tās parāda, un Reģistrs saglabā katras izmaiņas datumu. Par jauna veida saņēmēju, ko šī politika neapraksta, tiek paziņots tāpat kā par jaunu nolūku. Ja jauns nolūks ir atkarīgs no jūsu piekrišanas — piemēram, ja mēs kādreiz vēlētos izmantot saturu modeļu uzlabošanai —, mēs šādu piekrišanu lūdzam atsevišķi un konkrēti; atjaunināto Noteikumu akceptēšanu mēs nekad neuzskatām par piekrišanu jaunai apstrādei. Ja precizējumi neko nemaina mūsu darbībās, mēs vienkārši publicējam jauno versiju." },
-      { kind: "p", text: "Šīs politikas pēdējās atjaunināšanas datums: 2026. gada 25. decembris." }
+      { kind: "p", text: "Šīs politikas pēdējās atjaunināšanas datums: 2026. gada 31. decembris." }
     ]
   },
   {
@@ -561,8 +561,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "e81f55624ea4ef309031a9eb9b1b31dae158921c936cdb83138674468bee0eda",
-  eyebrow: "PRIVĀTUMA POLITIKA · v1.0 · SPĒKĀ NO 2026. GADA 25. DECEMBRA",
+  sha256: "c07526890b2ccf845566c63a41e328cc08b79444dbdbf9fa282b4c37379e6980",
+  eyebrow: "PRIVĀTUMA POLITIKA · v1.0 · SPĒKĀ NO 2026. GADA 31. DECEMBRA",
   title: "Ko mēs glabājam un kāpēc",
   lede: "Jūsu tiesības un mūsu pienākumi saskaņā ar GDPR (EU) 2016/679, izklāstīti vienkāršā valodā. Četrpadsmit sadaļas un B pielikums — ritiniet līdz beigām.",
   endMarker: "POLITIKAS BEIGAS · GDPR (EU) 2016/679 · v1.0",

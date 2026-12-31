@@ -1,8 +1,8 @@
-# Dialectical Engine — Chính sách quyền riêng tư
+# DebateFirst — Chính sách quyền riêng tư
 
 <!-- legal-chrome
 summaryTitle: Tóm tắt
-eyebrow: CHÍNH SÁCH QUYỀN RIÊNG TƯ · v1.0 · CÓ HIỆU LỰC 25 THÁNG 12 NĂM 2026
+eyebrow: CHÍNH SÁCH QUYỀN RIÊNG TƯ · v1.0 · CÓ HIỆU LỰC 31 THÁNG 12 NĂM 2026
 title: Dữ liệu chúng tôi lưu trữ và lý do
 lede: Các quyền của bạn và nghĩa vụ của chúng tôi theo GDPR (EU) 2016/679, được trình bày bằng ngôn ngữ dễ hiểu. Mười bốn mục và Phụ lục B — cuộn đến cuối.
 endMarker: HẾT CHÍNH SÁCH · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 COOKIE
 -->
 
-**Version 1.0 · Effective 25 tháng 12 năm 2026 · Các phiên bản trước tại dezbatere.ro/privacy/versions · Bên kiểm soát: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 31 tháng 12 năm 2026 · Các phiên bản trước tại dezbatere.ro/privacy/versions · Bên kiểm soát: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Chúng tôi thu thập những gì cần thiết để tài khoản hoạt động và những gì bạn nhập vào các cuộc tranh luận của mình. Những gì bạn viết cho trợ lý hỗ trợ được gửi đến mô hình AI của trợ lý để nó có thể trả lời bạn, và chúng tôi lưu cuộc trò chuyện, ở dạng mã hóa, trong 12 tháng để nhóm của chúng tôi có thể đọc nếu bạn cần trợ giúp. Câu hỏi của bạn được gửi đến các nhà cung cấp AI nêu trong Sổ đăng ký của chúng tôi, chủ yếu là DeepInfra, tại Hoa Kỳ, Anthropic và OpenAI. Điều khoản của họ không cho phép họ huấn luyện mô hình bằng những gì bạn viết. Nhà cung cấp dịch vụ tìm kiếm trên web chỉ nhận các cụm từ tìm kiếm ngắn do các mô hình viết ra (mục 5). Nhà cung cấp dịch vụ lưu trữ của chúng tôi, OVHcloud, lưu trữ tài khoản và các cuộc tranh luận của bạn tại London, Vương quốc Anh; mục 5 cho biết dữ liệu của bạn còn được chuyển đến đâu nữa. Trên gói Miễn phí, các cuộc tranh luận trở thành công khai khi kết thúc, sau khi AI kiểm tra; trên gói trả phí, chúng là riêng tư trừ khi bạn công khai chúng. Việc xóa tài khoản sẽ hủy các khóa của dữ liệu riêng tư của bạn trên dịch vụ đang vận hành, nhưng không xóa các bản sao lưu của chúng tôi, và một số bản sao lưu chứa các khóa đó (mục 7); các cuộc tranh luận công khai vẫn công khai, và bút danh của bạn bị gỡ khỏi chúng. Bạn có thể liên hệ với chúng tôi tại privacy@dezbatere.ro, và người được nêu tên trong một cuộc tranh luận có thể viết thư cho chúng tôi mà không cần tài khoản.
 
@@ -255,7 +255,7 @@ Chúng tôi không bao giờ thu phí đối với yêu cầu và không bao gi�
 
 ## 11. Người được nêu tên trong các cuộc tranh luận nhưng không phải người dùng của chúng tôi
 
-Nếu ai đó đặt cho Dialectical Engine một câu hỏi có nêu tên bạn, chúng tôi có thể lưu giữ dữ liệu cá nhân về bạn mặc dù bạn chưa từng sử dụng dịch vụ. Điều khoản cấm người dùng làm việc này và chúng tôi giảm thiểu dữ liệu gửi đến các nhà cung cấp AI, nhưng việc đó vẫn xảy ra.
+Nếu ai đó đặt cho DebateFirst một câu hỏi có nêu tên bạn, chúng tôi có thể lưu giữ dữ liệu cá nhân về bạn mặc dù bạn chưa từng sử dụng dịch vụ. Điều khoản cấm người dùng làm việc này và chúng tôi giảm thiểu dữ liệu gửi đến các nhà cung cấp AI, nhưng việc đó vẫn xảy ra.
 
 Mục này là thông báo mà chúng tôi phải cung cấp cho bạn theo Điều 14 GDPR. Dữ liệu là bất kỳ nội dung nào người dùng đã nhập và công cụ tạo ra để trả lời; nguồn là người dùng đó; mục đích và cơ sở pháp lý được nêu tại mục 4; bên nhận là các nhà cung cấp AI trong Sổ đăng ký; thời hạn lưu giữ tuân theo mục 7. Bạn có mọi quyền trong mục 10 và có thể yêu cầu chúng tôi cho bạn biết chúng tôi lưu giữ những gì. Bạn không cần tài khoản để thực hiện. Hãy viết đến **privacy@dezbatere.ro**, hoặc sử dụng nút **Báo cáo** trên bất kỳ cuộc tranh luận công khai nào nếu bạn có tài khoản. Cuộc tranh luận công khai vẫn công khai, nhưng nếu văn bản của nó chứa thông tin cá nhân về bạn hoặc vi phạm Điều khoản của chúng tôi, hãy viết đến chúng tôi, hoặc sử dụng nút Báo cáo nếu bạn có tài khoản: chúng tôi có thể tạm ẩn cuộc tranh luận trong khi rà soát, đồng thời gỡ bỏ hoặc sửa phần liên quan. Chúng tôi trả lời từng yêu cầu mà không chậm trễ quá mức và cho bạn biết những gì chúng tôi đã làm. Chúng tôi không thể thông báo riêng cho bạn khi dữ liệu của bạn xuất hiện trong một cuộc tranh luận vì không biết bạn là ai hoặc cách liên hệ; thay vào đó, biện pháp chúng tôi áp dụng là thông báo công khai này.
 
@@ -263,12 +263,12 @@ Mục này là thông báo mà chúng tôi phải cung cấp cho bạn theo Đi�
 
 ## 12. Trẻ em
 
-Dialectical Engine dành cho người trưởng thành. Khi đăng ký, bạn xác nhận mình từ 18 tuổi trở lên và chúng tôi không cố ý xử lý dữ liệu của bất kỳ ai dưới 18 tuổi. Nếu biết một tài khoản thuộc về người dưới 18 tuổi, chúng tôi đóng tài khoản và xóa dữ liệu như mô tả tại mục 7. Một số quốc gia coi việc xác nhận là chưa đủ hoặc yêu cầu thêm; Phụ lục B nêu quy định áp dụng tại từng nơi và Điều khoản giải thích cách chúng tôi xử lý.
+DebateFirst dành cho người trưởng thành. Khi đăng ký, bạn xác nhận mình từ 18 tuổi trở lên và chúng tôi không cố ý xử lý dữ liệu của bất kỳ ai dưới 18 tuổi. Nếu biết một tài khoản thuộc về người dưới 18 tuổi, chúng tôi đóng tài khoản và xóa dữ liệu như mô tả tại mục 7. Một số quốc gia coi việc xác nhận là chưa đủ hoặc yêu cầu thêm; Phụ lục B nêu quy định áp dụng tại từng nơi và Điều khoản giải thích cách chúng tôi xử lý.
 
 ## 13. Cookie
 
 
-Dialectical Engine sử dụng 22 mục, tất cả đều thực sự cần thiết cho dịch vụ bạn đã yêu cầu và tất cả chỉ do Dialectical Engine đặt: 13 cookie và 9 mục nhập trong bộ nhớ trình duyệt của bạn. Chúng tôi không đặt cookie phân tích, quảng cáo hoặc theo dõi. **Chính sách cookie** tại dezbatere.ro/cookies liệt kê chúng cùng với chức năng của từng mục và bên nhận mục đó, và sẽ được thay đổi trước khi bất kỳ thứ gì khác được thêm vào.
+DebateFirst sử dụng 22 mục, tất cả đều thực sự cần thiết cho dịch vụ bạn đã yêu cầu và tất cả chỉ do DebateFirst đặt: 13 cookie và 9 mục nhập trong bộ nhớ trình duyệt của bạn. Chúng tôi không đặt cookie phân tích, quảng cáo hoặc theo dõi. **Chính sách cookie** tại dezbatere.ro/cookies liệt kê chúng cùng với chức năng của từng mục và bên nhận mục đó, và sẽ được thay đổi trước khi bất kỳ thứ gì khác được thêm vào.
 
 | Tên | Loại | Mục đích | Thời hạn |
 |---|---|---|---|
@@ -297,9 +297,9 @@ Dialectical Engine sử dụng 22 mục, tất cả đều thực sự cần thi
 
 Mỗi email chúng tôi đưa vào hàng đợi để gửi cho bạn giữ nguyên ngôn ngữ bạn đã chọn cho đến khi chúng tôi gửi email đó.
 
-Chúng tôi không sử dụng công cụ theo dõi quảng cáo hoặc phân tích nào, và chúng tôi không để bất kỳ bên nào khác sử dụng Dialectical Engine để thu thập thông tin về các hoạt động trực tuyến của bạn theo thời gian và trên nhiều trang web khác nhau cho các mục đích đó. Tuy nhiên, có hai công ty khác nhận được yêu cầu từ trình duyệt của bạn thông qua các trang của chúng tôi: NETOPIA, khi một trang hiển thị biểu trưng của công ty này (mục 5), và Cloudflare (mục 2 và 5).
+Chúng tôi không sử dụng công cụ theo dõi quảng cáo hoặc phân tích nào, và chúng tôi không để bất kỳ bên nào khác sử dụng DebateFirst để thu thập thông tin về các hoạt động trực tuyến của bạn theo thời gian và trên nhiều trang web khác nhau cho các mục đích đó. Tuy nhiên, có hai công ty khác nhận được yêu cầu từ trình duyệt của bạn thông qua các trang của chúng tôi: NETOPIA, khi một trang hiển thị biểu trưng của công ty này (mục 5), và Cloudflare (mục 2 và 5).
 
-Trình duyệt có thể gửi tín hiệu “Do Not Track” hoặc một tín hiệu tương tự. Dialectical Engine không theo dõi bạn, vì vậy không có gì để tín hiệu đó tắt đi: dịch vụ hoạt động như nhau dù có hay không có tín hiệu đó.
+Trình duyệt có thể gửi tín hiệu “Do Not Track” hoặc một tín hiệu tương tự. DebateFirst không theo dõi bạn, vì vậy không có gì để tín hiệu đó tắt đi: dịch vụ hoạt động như nhau dù có hay không có tín hiệu đó.
 
 Để từ chối các mục này, hãy chặn hoặc xóa cookie và dữ liệu trang web của trang này trong phần cài đặt trình duyệt. Khi đó, những gì ngừng hoạt động: việc đăng nhập và việc ghi nhớ lựa chọn ngôn ngữ và chế độ hiển thị của bạn; thông báo cookie cũng sẽ hiển thị lại.
 
@@ -307,7 +307,7 @@ Trình duyệt có thể gửi tín hiệu “Do Not Track” hoặc một tín 
 
 Khi thay đổi chính sách này, chúng tôi đăng phiên bản mới kèm bản tóm tắt những thay đổi và ngày hiệu lực mới, đồng thời lưu các phiên bản trước tại dezbatere.ro/privacy/versions. Đối với thay đổi bổ sung mục đích mới, chúng tôi thông báo cho bạn trước khi hoạt động xử lý mới bắt đầu, qua email và trong sản phẩm, đồng thời dành cho bạn thời gian phản đối. Thay đổi nhà cung cấp AI thì khác: chúng tôi có thể thêm, thay thế hoặc loại bỏ một nhà cung cấp AI cho một mục đích mà chính sách này đã mô tả (mục 5) mà không thông báo trước cho bạn. Thay đổi như vậy có hiệu lực vào ngày Sổ đăng ký Nhà cung cấp AI tại dezbatere.ro/providers thể hiện thay đổi đó, và Sổ đăng ký lưu giữ ngày của mọi thay đổi. Một loại bên nhận mới mà chính sách này không mô tả sẽ được thông báo giống như một mục đích mới. Khi mục đích mới phụ thuộc vào sự đồng ý của bạn — ví dụ nếu sau này chúng tôi muốn sử dụng nội dung để cải thiện mô hình — chúng tôi sẽ xin sự đồng ý đó một cách riêng biệt và cụ thể; chúng tôi không bao giờ coi việc chấp nhận Điều khoản cập nhật là sự đồng ý cho hoạt động xử lý mới. Đối với các nội dung làm rõ không làm thay đổi cách chúng tôi hành động, chúng tôi chỉ đăng phiên bản mới.
 
-Chính sách này được cập nhật lần cuối vào ngày 25 tháng 12 năm 2026.
+Chính sách này được cập nhật lần cuối vào ngày 31 tháng 12 năm 2026.
 
 ## Annex B — Điều khoản quyền riêng tư theo khu vực
 

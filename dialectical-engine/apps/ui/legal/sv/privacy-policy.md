@@ -1,8 +1,8 @@
-# Dialectical Engine — Integritetspolicy
+# DebateFirst — Integritetspolicy
 
 <!-- legal-chrome
 summaryTitle: Kort sagt
-eyebrow: INTEGRITETSPOLICY · v1.0 · GÄLLER FRÅN 25 DECEMBER 2026
+eyebrow: INTEGRITETSPOLICY · v1.0 · GÄLLER FRÅN 31 DECEMBER 2026
 title: Vad vi lagrar och varför
 lede: Dina rättigheter och våra skyldigheter enligt GDPR (EU) 2016/679, på ett lättbegripligt språk. Fjorton avsnitt och bilaga B — rulla till slutet.
 endMarker: SLUT PÅ POLICYN · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 COOKIES
 -->
 
-**Version 1.0 · Effective 25 december 2026 · Tidigare versioner på dezbatere.ro/privacy/versions · Personuppgiftsansvarig: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 31 december 2026 · Tidigare versioner på dezbatere.ro/privacy/versions · Personuppgiftsansvarig: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Vi samlar in det som behövs för ett konto och det du skriver i dina debatter. Det du skriver till supportassistenten skickas till dess AI-modell så att den kan svara dig, och vi sparar samtalet, krypterat, i 12 månader så att vårt team kan läsa det om du behöver hjälp. Dina frågor skickas till de AI-leverantörer som anges i vårt register, främst DeepInfra, i USA, Anthropic och OpenAI. Deras villkor tillåter dem inte att träna modeller på det du skriver. Leverantören av webbsökning får bara de korta sökfraser som modellerna skriver (avsnitt 5). Vår värdleverantör OVHcloud lagrar ditt konto och dina debatter i London i Storbritannien; avsnitt 5 anger vart dina uppgifter i övrigt skickas. På det kostnadsfria abonnemanget är debatter offentliga när de är klara, efter en AI-kontroll; på ett betalabonnemang är de privata om du inte publicerar dem. När du raderar ditt konto förstörs nycklarna till dina privata uppgifter i den aktiva tjänsten, men våra säkerhetskopior raderas inte, och vissa av dem innehåller dessa nycklar (avsnitt 7); offentliga debatter förblir offentliga, och din pseudonym tas bort från dem. Du kan nå oss på privacy@dezbatere.ro, och personer som nämns i en debatt kan skriva till oss utan att ha ett konto.
 
@@ -255,7 +255,7 @@ Vi tar aldrig ut någon avgift för en begäran och behandlar dig aldrig mindre 
 
 ## 11. Personer som nämns i debatter men inte är våra användare
 
-Om någon ställer en fråga till Dialectical Engine där du namnges kan vi inneha personuppgifter om dig trots att du aldrig har använt tjänsten. Villkoren förbjuder användare att göra detta och vi minimerar det vi skickar till AI-leverantörer, men det förekommer.
+Om någon ställer en fråga till DebateFirst där du namnges kan vi inneha personuppgifter om dig trots att du aldrig har använt tjänsten. Villkoren förbjuder användare att göra detta och vi minimerar det vi skickar till AI-leverantörer, men det förekommer.
 
 Detta avsnitt är den information som vi är skyldiga att lämna till dig enligt artikel 14 i GDPR. Uppgifterna är det som användaren skrev och det som motorn genererade som svar; källan är den användaren; ändamålen och den rättsliga grunden anges i avsnitt 4; mottagarna är AI-leverantörerna i registret; lagringen följer avsnitt 7. Du har samtliga rättigheter i avsnitt 10 och kan be oss att berätta vilka uppgifter vi har. Du behöver inget konto för att göra detta. Skriv till **privacy@dezbatere.ro** eller använd knappen **Rapportera** i en offentlig debatt om du har ett konto. En offentlig debatt förblir offentlig, men om dess text innehåller personuppgifter om dig eller bryter mot våra villkor, skriv till oss, eller använd knappen Rapportera om du har ett konto: vi kan dölja debatten medan vi granskar den, och ta bort eller rätta den berörda delen. Vi besvarar varje begäran utan onödigt dröjsmål och berättar vad vi har gjort. Vi kan inte underrätta dig individuellt när dina uppgifter förekommer i en debatt, eftersom vi inte vet vem du är eller hur vi kan nå dig; denna offentliga information är i stället den åtgärd vi vidtar.
 
@@ -263,12 +263,12 @@ Detsamma gäller känsliga uppgifter om dig — politik, hälsa eller religion �
 
 ## 12. Barn
 
-Dialectical Engine är avsett för vuxna. När du registrerar dig bekräftar du att du är minst 18 år, och vi behandlar inte medvetet uppgifter om någon under 18 år. Om vi får kännedom om att ett konto tillhör någon under 18 år avslutar vi det och raderar uppgifterna enligt beskrivningen i avsnitt 7. Vissa länder anser inte att en bekräftelse är tillräcklig eller ställer ytterligare krav; bilaga B anger vad som gäller på olika platser, och villkoren förklarar vad vi gör åt detta.
+DebateFirst är avsett för vuxna. När du registrerar dig bekräftar du att du är minst 18 år, och vi behandlar inte medvetet uppgifter om någon under 18 år. Om vi får kännedom om att ett konto tillhör någon under 18 år avslutar vi det och raderar uppgifterna enligt beskrivningen i avsnitt 7. Vissa länder anser inte att en bekräftelse är tillräcklig eller ställer ytterligare krav; bilaga B anger vad som gäller på olika platser, och villkoren förklarar vad vi gör åt detta.
 
 ## 13. Cookies
 
 
-Dialectical Engine använder 22 objekt, som alla är strikt nödvändiga för den tjänst du har bett om och som alla placeras endast av Dialectical Engine: 13 cookies och 9 poster i din webbläsares lagring. Vi placerar inga cookies för analys, reklam eller spårning. **Cookiepolicyn** på dezbatere.ro/cookies listar dem med vad vart och ett gör och vem som tar emot det, och kommer att ändras innan något annat läggs till.
+DebateFirst använder 22 objekt, som alla är strikt nödvändiga för den tjänst du har bett om och som alla placeras endast av DebateFirst: 13 cookies och 9 poster i din webbläsares lagring. Vi placerar inga cookies för analys, reklam eller spårning. **Cookiepolicyn** på dezbatere.ro/cookies listar dem med vad vart och ett gör och vem som tar emot det, och kommer att ändras innan något annat läggs till.
 
 | Namn | Typ | Ändamål | Lagringstid |
 |---|---|---|---|
@@ -297,9 +297,9 @@ Dialectical Engine använder 22 objekt, som alla är strikt nödvändiga för de
 
 Varje e-postmeddelande vi köar åt dig behåller det språk du hade valt tills vi skickar det.
 
-Vi använder inga spårare för reklam eller analys, och vi låter ingen annan part använda Dialectical Engine för att för sådana ändamål samla in information om dina aktiviteter på nätet över tid och på olika webbplatser. Två andra företag tar dock emot förfrågningar från din webbläsare via våra sidor: NETOPIA, när en sida visar dess logotyp (avsnitt 5), och Cloudflare (avsnitt 2 och 5).
+Vi använder inga spårare för reklam eller analys, och vi låter ingen annan part använda DebateFirst för att för sådana ändamål samla in information om dina aktiviteter på nätet över tid och på olika webbplatser. Två andra företag tar dock emot förfrågningar från din webbläsare via våra sidor: NETOPIA, när en sida visar dess logotyp (avsnitt 5), och Cloudflare (avsnitt 2 och 5).
 
-Webbläsare kan skicka en ”Do Not Track”-signal eller en liknande signal. Dialectical Engine spårar dig inte, så det finns inget för en sådan signal att stänga av: tjänsten fungerar likadant med eller utan den.
+Webbläsare kan skicka en ”Do Not Track”-signal eller en liknande signal. DebateFirst spårar dig inte, så det finns inget för en sådan signal att stänga av: tjänsten fungerar likadant med eller utan den.
 
 För att vägra dessa objekt blockerar eller raderar du cookies och webbplatsdata för den här webbplatsen i webbläsarens inställningar. Det som då slutar fungera: inloggningen och att komma ihåg dina val av språk och visningsläge; cookiemeddelandet visas också igen.
 
@@ -307,7 +307,7 @@ För att vägra dessa objekt blockerar eller raderar du cookies och webbplatsdat
 
 När vi ändrar denna policy publicerar vi den nya versionen med en sammanfattning av vad som har ändrats och ett nytt ikraftträdandedatum, och vi behåller tidigare versioner på dezbatere.ro/privacy/versions. Om en ändring lägger till ett nytt ändamål informerar vi dig via e-post och i produkten innan den nya behandlingen börjar och ger dig tid att invända. En ändring av AI-leverantörer är annorlunda: vi kan lägga till, byta ut eller ta bort en AI-leverantör för ett ändamål som denna policy redan beskriver (avsnitt 5) utan att informera dig i förväg. En sådan ändring träder i kraft den dag registret över AI-leverantörer på dezbatere.ro/providers visar den, och registret sparar datumet för varje ändring. En ny typ av mottagare som denna policy inte beskriver meddelas på samma sätt som ett nytt ändamål. Om ett nytt ändamål är beroende av ditt samtycke — exempelvis om vi någon gång skulle vilja använda innehåll för att förbättra modeller — ber vi separat och specifikt om det samtycket; vi behandlar aldrig godkännande av uppdaterade villkor som samtycke till ny behandling. Vid förtydliganden som inte ändrar något i det vi gör publicerar vi helt enkelt den nya versionen.
 
-Denna policy uppdaterades senast den 25 december 2026.
+Denna policy uppdaterades senast den 31 december 2026.
 
 ## Annex B — Regionala integritetsvillkor
 

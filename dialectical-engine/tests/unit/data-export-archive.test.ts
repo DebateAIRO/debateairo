@@ -151,8 +151,8 @@ describe("data export archive", () => {
   });
 
   it("A-8 names the ZIP from the UTC request date", () => {
-    expect(archiveFilename(new Date("2026-10-09T04:30:00Z"))).toBe("dialectical-engine-export-2026-10-09.zip");
-    expect(archiveFilename(new Date("2026-10-08T23:59:59Z"))).toBe("dialectical-engine-export-2026-10-08.zip");
+    expect(archiveFilename(new Date("2026-10-09T04:30:00Z"))).toBe("debatefirst-export-2026-10-09.zip");
+    expect(archiveFilename(new Date("2026-10-08T23:59:59Z"))).toBe("debatefirst-export-2026-10-08.zip");
   });
   it("A-9 README names every entry and every exclusion", () => {
     const readme = archive()[0]!.bytes.toString("utf8");

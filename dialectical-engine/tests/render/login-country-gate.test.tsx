@@ -19,7 +19,7 @@ vi.mock("next/headers", () => ({
 import LoginPage from "../../apps/ui/app/login/page.js";
 
 /** Paid plans G3a, sign-in: where the service is not offered, the sign-up page's sentence and no form. */
-const SENTENCE = "Dialectical Engine isn't available in your country yet.";
+const SENTENCE = "DebateFirst isn't available in your country yet.";
 let root: Root | null = null;
 
 async function mount(element: ReactElement): Promise<void> {

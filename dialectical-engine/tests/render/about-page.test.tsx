@@ -62,7 +62,7 @@ describe("/about: a letter from us, how we got here, the team and the company", 
     expect(view.querySelector("header.ab-aHead p.lead")?.textContent).toBe(en("legal.about.lead"));
     expect(view.querySelectorAll("h1")).toHaveLength(1);
     expect(view.querySelector("footer.siteFooterFull")).not.toBeNull();
-    expect((await generateMetadata()).title).toBe("About us · Dialectical Engine");
+    expect((await generateMetadata()).title).toBe("About us · DebateFirst");
   });
 
   it("draws the design's four parts in order: the letter, how we got here, the team, the way on", async () => {
@@ -92,7 +92,7 @@ describe("/about: a letter from us, how we got here, the team and the company", 
     expect(sign.querySelector("p.b")?.textContent).toBe("Ștefan Nour and Ciprian Dediță");
     // Each name stands in its own <bdi>, so it keeps its letter order on a right-to-left page.
     expect(texts(sign.querySelectorAll("p.b > bdi"))).toEqual(["Ștefan Nour", "Ciprian Dediță"]);
-    expect(sign.querySelector("p.sm.t2")?.textContent).toBe("Founders, Dialectical Engine");
+    expect(sign.querySelector("p.sm.t2")?.textContent).toBe("Founders, DebateFirst");
   });
 
   it("tells how we got here in three ordered steps, each with its time, its name and a line", async () => {
@@ -184,7 +184,7 @@ describe("/about: a letter from us, how we got here, the team and the company", 
     expect(view.querySelector("dl.ab-facts > dt")?.textContent).toBe(ro["legal.notice.company.name"]);
     expect(view.querySelector(".ab-end h2")?.textContent).toBe(catalog("ro", "home")["home.closingTitle"]);
     expect(texts(view.querySelectorAll("ul.ab-people p.b"))).toEqual(ABOUT_PEOPLE.map((person) => person.name));
-    expect((await generateMetadata()).title).toBe(`${ro["legal.about.title"]} · Dialectical Engine`);
+    expect((await generateMetadata()).title).toBe(`${ro["legal.about.title"]} · DebateFirst`);
   });
 
   it("has every About key, and nothing else under legal.about, in all 35 languages, with no filler and no company fact", () => {

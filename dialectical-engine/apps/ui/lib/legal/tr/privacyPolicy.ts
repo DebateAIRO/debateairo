@@ -411,7 +411,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Tartışmalarda adı geçen ve kullanıcımız olmayan kişiler",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Bir kişi Dialectical Engine'a adınızı içeren bir soru sorarsa hizmeti hiç kullanmamış olsanız bile hakkınızda kişisel veriler tutabiliriz. Koşullar kullanıcıların bunu yapmasını yasaklar ve yapay zekâ sağlayıcılarına gönderdiklerimizi asgariye indiririz; ancak bu gerçekleşebilir." },
+      { kind: "p", text: "Bir kişi DebateFirst'e adınızı içeren bir soru sorarsa hizmeti hiç kullanmamış olsanız bile hakkınızda kişisel veriler tutabiliriz. Koşullar kullanıcıların bunu yapmasını yasaklar ve yapay zekâ sağlayıcılarına gönderdiklerimizi asgariye indiririz; ancak bu gerçekleşebilir." },
       { kind: "p", text: "Bu bölüm, GDPR'ın 14. maddesi kapsamında size borçlu olduğumuz bildirimdir. Veriler, kullanıcının yazdıkları ve motorun yanıt olarak oluşturduklarıdır; kaynak o kullanıcıdır; amaçlar ve hukuki dayanak bölüm 4'te belirtilenlerdir; alıcılar Sicildeki yapay zekâ sağlayıcılarıdır; saklama bölüm 7'ye tabidir. Bölüm 10'daki tüm haklara sahipsiniz ve hakkınızda neler tuttuğumuzu söylememizi isteyebilirsiniz. Bunu yapmak için bir hesaba ihtiyacınız yoktur. privacy@dezbatere.ro adresine yazın veya hesabınız varsa herhangi bir herkese açık tartışmadaki Bildir düğmesini kullanın. Herkese açık bir tartışma herkese açık kalır, ancak metni hakkınızda kişisel ayrıntılar içeriyorsa veya Koşullarımızı ihlal ediyorsa bize yazın ya da hesabınız varsa “Bildir” düğmesini kullanın: incelerken onu görünmez hâle getirebiliriz ve ilgili kısmı kaldırabilir veya düzeltebiliriz. Her talebi gereksiz gecikme olmaksızın yanıtlarız ve ne yaptığımızı size söyleriz. Verileriniz bir tartışmada göründüğünde size tek tek bildirimde bulunamayız; çünkü kim olduğunuzu veya size nasıl ulaşacağımızı bilmiyoruz. Bunun yerine aldığımız önlem bu kamuya açık bildirimdir." },
       { kind: "p", text: "Aynı durum, başka bir kişinin sorusunda yer alan sizin hakkınızdaki hassas bilgiler — siyaset, sağlık, din — için de geçerlidir. İtiraz etmenizden sonra bunları işlemeyi bırakırız; yalnızca kanun saklamamızı zorunlu kılıyorsa bunun dışındadır." }
     ]
@@ -421,7 +421,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Çocuklar",
     accent: "--ok-dot",
     blocks: [
-      { kind: "p", text: "Dialectical Engine yetişkinler içindir. Kayıt olurken 18 yaşında veya daha büyük olduğunuzu doğrularsınız ve 18 yaşın altındaki hiç kimsenin verilerini bilerek işlemeyiz. Bir hesabın 18 yaşın altındaki bir kişiye ait olduğunu öğrenirsek hesabı kapatır ve bölüm 7'de açıklandığı şekilde verileri sileriz. Bazı ülkeler doğrulamayı yetersiz kabul eder veya daha fazlasını şart koşar; her yerde neyin geçerli olduğu Ek B'de, bu konuda ne yaptığımız ise Koşullarda açıklanır." }
+      { kind: "p", text: "DebateFirst yetişkinler içindir. Kayıt olurken 18 yaşında veya daha büyük olduğunuzu doğrularsınız ve 18 yaşın altındaki hiç kimsenin verilerini bilerek işlemeyiz. Bir hesabın 18 yaşın altındaki bir kişiye ait olduğunu öğrenirsek hesabı kapatır ve bölüm 7'de açıklandığı şekilde verileri sileriz. Bazı ülkeler doğrulamayı yetersiz kabul eder veya daha fazlasını şart koşar; her yerde neyin geçerli olduğu Ek B'de, bu konuda ne yaptığımız ise Koşullarda açıklanır." }
     ]
   },
   {
@@ -429,7 +429,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Çerezler",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine, tamamı talep ettiğiniz hizmet için kesinlikle gerekli olan ve tamamı yalnızca Dialectical Engine tarafından yerleştirilen 22 öğe kullanır: 13 çerez ve tarayıcınızın depolama alanında 9 kayıt. Analitik, reklam veya izleme çerezi yerleştirmeyiz. dezbatere.ro/cookies adresindeki Çerez Politikası bunları, her birinin ne yaptığı ve kimin aldığıyla birlikte listeler ve başka herhangi bir şey eklenmeden önce değiştirilecektir." },
+      { kind: "p", text: "DebateFirst, tamamı talep ettiğiniz hizmet için kesinlikle gerekli olan ve tamamı yalnızca DebateFirst tarafından yerleştirilen 22 öğe kullanır: 13 çerez ve tarayıcınızın depolama alanında 9 kayıt. Analitik, reklam veya izleme çerezi yerleştirmeyiz. dezbatere.ro/cookies adresindeki Çerez Politikası bunları, her birinin ne yaptığı ve kimin aldığıyla birlikte listeler ve başka herhangi bir şey eklenmeden önce değiştirilecektir." },
       {
         kind: "list",
         items: [
@@ -485,8 +485,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "Sizin için sıraya aldığımız her e-posta, biz gönderene kadar seçtiğiniz dili korur." },
-      { kind: "p", text: "Hiçbir reklam veya analitik izleyici kullanmayız ve başka hiçbir tarafın, Dialectical Engine'i bu tür amaçlarla zaman içinde ve farklı web siteleri genelinde çevrimiçi etkinlikleriniz hakkında bilgi toplamak için kullanmasına izin vermeyiz. Bununla birlikte, başka iki şirket sayfalarımız aracılığıyla tarayıcınızdan istek alır: bir sayfa logosunu gösterdiğinde NETOPIA (bölüm 5) ve Cloudflare (bölüm 2 ve 5)." },
-      { kind: "p", text: "Tarayıcılar “Do Not Track” sinyali veya benzeri bir sinyal gönderebilir. Dialectical Engine sizi izlemez, bu nedenle böyle bir sinyalin kapatacağı hiçbir şey yoktur: hizmet, sinyal olsa da olmasa da aynı şekilde çalışır." },
+      { kind: "p", text: "Hiçbir reklam veya analitik izleyici kullanmayız ve başka hiçbir tarafın, DebateFirst'ü bu tür amaçlarla zaman içinde ve farklı web siteleri genelinde çevrimiçi etkinlikleriniz hakkında bilgi toplamak için kullanmasına izin vermeyiz. Bununla birlikte, başka iki şirket sayfalarımız aracılığıyla tarayıcınızdan istek alır: bir sayfa logosunu gösterdiğinde NETOPIA (bölüm 5) ve Cloudflare (bölüm 2 ve 5)." },
+      { kind: "p", text: "Tarayıcılar “Do Not Track” sinyali veya benzeri bir sinyal gönderebilir. DebateFirst sizi izlemez, bu nedenle böyle bir sinyalin kapatacağı hiçbir şey yoktur: hizmet, sinyal olsa da olmasa da aynı şekilde çalışır." },
       { kind: "p", text: "Bu öğeleri reddetmek için tarayıcı ayarlarınızda bu sitenin çerezlerini ve site verilerini engelleyin veya silin. Bu durumda çalışmayı durduran şeyler: oturum açma ile dil ve görünüm seçimlerinizin hatırlanması; çerez bildirimi de yeniden gösterilir." }
     ]
   },
@@ -496,7 +496,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Bu politikayı değiştirdiğimizde yeni sürümü, değişikliklerin özeti ve yeni bir yürürlük tarihiyle birlikte yayımlar ve önceki sürümleri dezbatere.ro/privacy/versions adresinde tutarız. Yeni bir amaç ekleyen değişikliklerde, yeni işleme başlamadan önce size e-postayla ve ürün içinde bilgi verir ve itiraz etmeniz için süre tanırız. Yapay zekâ sağlayıcılarındaki bir değişiklik farklıdır: bu politikanın zaten açıkladığı bir amaç için (bölüm 5) size önceden bildirmeden bir yapay zekâ sağlayıcısı ekleyebilir, değiştirebilir veya kaldırabiliriz. Böyle bir değişiklik, dezbatere.ro/providers adresindeki Yapay Zekâ Sağlayıcı Sicili onu gösterdiği gün yürürlüğe girer ve Sicil her değişikliğin tarihini saklar. Bu politikanın açıklamadığı yeni bir alıcı türü, yeni bir amaç gibi duyurulur. Yeni bir amaç rızanıza bağlıysa — örneğin bir gün içeriği modelleri geliştirmek için kullanmak istersek — bu rızayı ayrıca ve özel olarak isteriz; güncellenmiş Koşulların kabulünü hiçbir zaman yeni işleme için rıza saymayız. Yaptıklarımızı değiştirmeyen açıklamalar bakımından yeni sürümü yayımlamakla yetiniriz." },
-      { kind: "p", text: "Bu politika en son 25 Aralık 2026 tarihinde güncellenmiştir." }
+      { kind: "p", text: "Bu politika en son 31 Aralık 2026 tarihinde güncellenmiştir." }
     ]
   },
   {
@@ -561,8 +561,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "8fe0e3f067c2a3b5a9dbeba4e32defe3c5d2c1c8d7028eb3da47318e15043587",
-  eyebrow: "GİZLİLİK POLİTİKASI · v1.0 · YÜRÜRLÜK TARİHİ 25 ARALIK 2026",
+  sha256: "d7616a558b7678988c10411afe6ea44e9fde82ee049e9d018843aacaf20a2714",
+  eyebrow: "GİZLİLİK POLİTİKASI · v1.0 · YÜRÜRLÜK TARİHİ 31 ARALIK 2026",
   title: "Neleri neden saklıyoruz?",
   lede: "GDPR (EU) 2016/679 kapsamındaki haklarınız ve yükümlülüklerimiz sade bir dille açıklanmıştır. On dört bölüm ve Ek B — sonuna kadar kaydırın.",
   endMarker: "POLİTİKANIN SONU · GDPR (EU) 2016/679 · v1.0",

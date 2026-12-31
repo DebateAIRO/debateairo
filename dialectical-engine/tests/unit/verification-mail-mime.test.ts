@@ -15,7 +15,7 @@ it("produces exactly two base64 alternatives without bearer headers or tracking"
     const token = "Z".repeat(43);
     await sender.sendVerification({ attemptId: "opaque", recipient: "person@example.test", token, expiresAt: new Date("2026-10-05T07:41:00Z"), display: { locale: "ro", timeZone: "Europe/Bucharest" } });
     const message = await readFile(capture, "utf8"), parts = mailAlternatives(message);
-    expect(message).toContain("From: Dialectical Engine <noreply@dezbatere.ro>\r\n");
+    expect(message).toContain("From: DebateFirst <noreply@dezbatere.ro>\r\n");
     expect(message).toContain("\r\nReply-To: support@dezbatere.ro\r\n");
     // The subject is the Romanian catalogue's, on the wire as RFC 2047 B-words exactly when it is not plain ASCII.
     expect(mailSubject(message)).toBe(copyOf("ro", "auth.acc.verification-v1.subject"));

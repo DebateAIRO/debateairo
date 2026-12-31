@@ -222,7 +222,7 @@ describe("ruling 2: the meta description follows the reader's locale", () => {
     mocks.locale = locale;
     mocks.overlay = {};
     expect(await generateMetadata()).toEqual({
-      title: "Dialectical Engine",
+      title: "DebateFirst",
       description: catalogValue(locale, "chrome", "chrome.metaDescription")
     });
     // A value the layout could not invent proves the description is read from the locale's catalogue.
@@ -231,9 +231,9 @@ describe("ruling 2: the meta description follows the reader's locale", () => {
   });
 
   it("leaves the English metadata unchanged", async () => {
-    expect(await generateMetadata()).toEqual({ title: "Dialectical Engine", description: ENGLISH_DESCRIPTION });
+    expect(await generateMetadata()).toEqual({ title: "DebateFirst", description: ENGLISH_DESCRIPTION });
     mocks.locale = "not-a-locale";
-    expect(await generateMetadata()).toEqual({ title: "Dialectical Engine", description: ENGLISH_DESCRIPTION });
+    expect(await generateMetadata()).toEqual({ title: "DebateFirst", description: ENGLISH_DESCRIPTION });
   });
 
   it("returns the catalogue's description for every other offered language too (he, de), since the site offers all 35", async () => {
@@ -243,7 +243,7 @@ describe("ruling 2: the meta description follows the reader's locale", () => {
       const description = catalogValue(locale, "chrome", "chrome.metaDescription");
       // Each language's catalogue carries its own translated sentence, not the English one.
       expect(description).not.toBe(ENGLISH_DESCRIPTION);
-      expect(await generateMetadata()).toEqual({ title: "Dialectical Engine", description });
+      expect(await generateMetadata()).toEqual({ title: "DebateFirst", description });
       // A value the layout could not invent proves the description is read from the locale's catalogue.
       mocks.overlay = { [`${locale}/chrome`]: { "chrome.metaDescription": `${locale.toUpperCase()}_META_SENTINEL` } };
       expect((await generateMetadata()).description).toBe(`${locale.toUpperCase()}_META_SENTINEL`);
@@ -254,7 +254,7 @@ describe("ruling 2: the meta description follows the reader's locale", () => {
     for (const locale of ["xx", "en-AU"] as const) {
       mocks.locale = locale;
       mocks.overlay = { [`${locale}/chrome`]: { "chrome.metaDescription": "UNOFFERED_META_SENTINEL" } };
-      expect(await generateMetadata()).toEqual({ title: "Dialectical Engine", description: ENGLISH_DESCRIPTION });
+      expect(await generateMetadata()).toEqual({ title: "DebateFirst", description: ENGLISH_DESCRIPTION });
     }
   });
 });

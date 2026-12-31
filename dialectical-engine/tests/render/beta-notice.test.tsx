@@ -105,7 +105,7 @@ describe("the mail a report starts as", () => {
   it("goes to the support address, says what it is, names the page and leaves room to write", () => {
     const mail = mailOf(reportProblemHref(CHROME, "https://dezbatere.ro/v4/debate/11111111-1111-4111-8111-111111111111"));
     expect(mail.to).toBe("support@dezbatere.ro");
-    expect(mail.subject).toBe("Dialectical Engine Beta: a problem or an idea");
+    expect(mail.subject).toBe("DebateFirst Beta: a problem or an idea");
     expect(mail.body.split("\r\n")).toEqual([
       "Page: https://dezbatere.ro/v4/debate/11111111-1111-4111-8111-111111111111",
       "",
@@ -154,7 +154,7 @@ describe("the Beta sentence", () => {
     const page = await mount(<BetaNote />);
     const note = page.querySelector("p.betaNote[role=note]")!;
     expect(note.textContent).toBe(
-      "BetaDialectical Engine is in Beta. You may run into bugs. Thank you for your patience. Found a problem or have an idea? Tell us"
+      "BetaDebateFirst is in Beta. You may run into bugs. Thank you for your patience. Found a problem or have an idea? Tell us"
     );
     const link = note.querySelector<HTMLAnchorElement>("a.link[data-report-problem]")!;
     expect(link.textContent).toBe("Tell us");

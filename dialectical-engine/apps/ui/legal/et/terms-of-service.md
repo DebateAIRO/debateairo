@@ -1,8 +1,8 @@
-# Dialectical Engine — Teenusetingimused
+# DebateFirst — Teenusetingimused
 
 <!-- legal-chrome
 summaryTitle: Lühidalt
-eyebrow: TEENUSETINGIMUSED · v1.0 · KEHTIB ALATES 25. DETSEMBRIST 2026
+eyebrow: TEENUSETINGIMUSED · v1.0 · KEHTIB ALATES 31. DETSEMBRIST 2026
 title: Millega te nõustute
 lede: Teie ja DMS Merchandise Shop S.R.L.-i vaheline leping lihtsas keeles. Üheksateist jaotist ja lisa A — kerige lõpuni.
 endMarker: TINGIMUSTE LÕPP · v1.0
@@ -21,13 +21,13 @@ jumps:
 18 KOHALDATAV ÕIGUS
 -->
 
-**Version 1.0 · Effective 25. detsember 2026 · Varasemad versioonid aadressil dezbatere.ro/terms/versions · Keel: eesti.**
+**Version 1.0 · Effective 31. detsember 2026 · Varasemad versioonid aadressil dezbatere.ro/terms/versions · Keel: eesti.**
 
-**In short.** Peate olema vähemalt 18-aastane. Dialectical Engine koostab tehisintellektimudelite abil argumente ja kõik selle loodud tulemused võivad olla valed — need ei ole nõuanded. Tasuta paketi korral on teie väitlused pärast lõppu avalikud, pärast tehisintellekti kontrolli; tasulise paketi korral on need privaatsed, kui te neid ei avalda. Kui väitlus on avalik, saab seda lugeda igaüks, ja see jääb avalikuks. Teie sisestatud tekst saadetakse meie tehisintellekti pakkujate registris loetletud pakkujatele, peamiselt pakkujale DeepInfra Ameerika Ühendriikides ning pakkujatele Anthropic ja OpenAI. Nende tingimused ei luba neil mudeleid teie kirjutatu põhjal treenida. Veebiotsingu pakkuja saab ainult lühikesed otsingufraasid, mille mudelid kirjutavad (jaotis 8). Teatage ebaseaduslikust sisust aadressil support@dezbatere.ro, olenemata sellest, kas teil on konto. Kohaldatakse Rumeenia õigust, kuid teile jääb teie kohaliku tarbijakaitse tagatud kaitse.
+**In short.** Peate olema vähemalt 18-aastane. DebateFirst koostab tehisintellektimudelite abil argumente ja kõik selle loodud tulemused võivad olla valed — need ei ole nõuanded. Tasuta paketi korral on teie väitlused pärast lõppu avalikud, pärast tehisintellekti kontrolli; tasulise paketi korral on need privaatsed, kui te neid ei avalda. Kui väitlus on avalik, saab seda lugeda igaüks, ja see jääb avalikuks. Teie sisestatud tekst saadetakse meie tehisintellekti pakkujate registris loetletud pakkujatele, peamiselt pakkujale DeepInfra Ameerika Ühendriikides ning pakkujatele Anthropic ja OpenAI. Nende tingimused ei luba neil mudeleid teie kirjutatu põhjal treenida. Veebiotsingu pakkuja saab ainult lühikesed otsingufraasid, mille mudelid kirjutavad (jaotis 8). Teatage ebaseaduslikust sisust aadressil support@dezbatere.ro, olenemata sellest, kas teil on konto. Kohaldatakse Rumeenia õigust, kuid teile jääb teie kohaliku tarbijakaitse tagatud kaitse.
 
 ## 1. Kes me oleme ja kuidas meiega ühendust võtta
 
-Dialectical Engine-d käitab Rumeenias registreeritud äriühing **DMS Merchandise Shop S.R.L.**. Oleme kaupleja: pakume Dialectical Engine-d aadressil dezbatere.ro, müüme selle tasulisi pakette enda nimel ja enda arvel ning väljastame teie arved. Me ei müü kauplemisplatvormina ega kellegi teise vahendaja või esindajana. Ettevõtted, kelle tehisintellektimudeleid ja muid teenuseid me kasutame, on meie tarnijad ning NETOPIA Payments töötleb meie jaoks kaardimakseid; ükski neist ei müü teile midagi.
+DebateFirst-i käitab Rumeenias registreeritud äriühing **DMS Merchandise Shop S.R.L.**. Oleme kaupleja: pakume DebateFirst-i aadressil dezbatere.ro, müüme selle tasulisi pakette enda nimel ja enda arvel ning väljastame teie arved. Me ei müü kauplemisplatvormina ega kellegi teise vahendaja või esindajana. Ettevõtted, kelle tehisintellektimudeleid ja muid teenuseid me kasutame, on meie tarnijad ning NETOPIA Payments töötleb meie jaoks kaardimakseid; ükski neist ei müü teile midagi.
 
 |  |  |
 | --- | --- |
@@ -46,9 +46,9 @@ Dialectical Engine-d käitab Rumeenias registreeritud äriühing **DMS Merchandi
 
 Need andmed on püsivalt esitatud ka veebisaidil dezbatere.ro/legal. Teil on alati võimalik võtta ühendust inimesega, mitte ainult meie assistendiga; jaotises 10 selgitatakse, kuidas seda teha.
 
-## 2. Kus me Dialectical Engine-d pakume
+## 2. Kus me DebateFirst-i pakume
 
-Pakume Dialectical Engine-d inimestele, kes elavad Euroopa Liidus (27 riiki), Norras, Islandil, Moldovas, Ameerika Ühendriikides (välja arvatud Tennessee ja Mississippi), Kanadas, Austraalias, Uus-Meremaal, Singapuris, Jaapanis ja Lõuna-Koreas. Mujal me seda ei paku. Kui elate väljaspool neid riike, võib veebisait olla teile ligipääsetav, kuid me ei suuna teenust teile, ei võta teilt vastu makseid ning need Tingimused ja meie Privaatsuspoliitika ei ole kohandatud teie riigi õigusele. Lisas A sätestatakse, mida kohaldatakse igas meie teenindatavas piirkonnas.
+Pakume DebateFirst-i inimestele, kes elavad Euroopa Liidus (27 riiki), Norras, Islandil, Moldovas, Ameerika Ühendriikides (välja arvatud Tennessee ja Mississippi), Kanadas, Austraalias, Uus-Meremaal, Singapuris, Jaapanis ja Lõuna-Koreas. Mujal me seda ei paku. Kui elate väljaspool neid riike, võib veebisait olla teile ligipääsetav, kuid me ei suuna teenust teile, ei võta teilt vastu makseid ning need Tingimused ja meie Privaatsuspoliitika ei ole kohandatud teie riigi õigusele. Lisas A sätestatakse, mida kohaldatakse igas meie teenindatavas piirkonnas.
 
 ## 3. Nende Tingimustega nõustumine
 
@@ -58,21 +58,21 @@ Meie **Privaatsuspoliitikas** aadressil dezbatere.ro/privacy selgitatakse, kuida
 
 Enne meiega elektrooniliselt lepingu sõlmimist näidatakse kasutajaliideses vajalikke samme, võimaldatakse teil sisestatu enne esitamist üle vaadata ja parandada ning antakse teada keeled, milles saab lepingu sõlmida. Need Tingimused on saadaval salvestataval ja prinditaval kujul. Tasulise paketi ostmisel saadame teile e-posti teel versiooni, millega nõustusite. Koopiat saate taotleda igal ajal. Miski neis Tingimustes ei piira teie õigusi, mis tulenevad Rumeenia või ELi tarbijaõigusest või teie elukohariigi õigusest ja mida ei saa lepinguga piirata.
 
-## 4. Kes võib Dialectical Engine-d kasutada
+## 4. Kes võib DebateFirst-i kasutada
 
-Konto loomiseks peate olema **vähemalt 18-aastane** ja kinnitate seda registreerumisel. Dialectical Engine ei ole suunatud lastele ja me ei paku seda teadlikult alla 18-aastastele. Kui saame teada, et konto kuulub alla 18-aastasele isikule, sulgeme selle. Mõnes piirkonnas ei piisa kinnitusest; lisas A on märgitud, mida kus kohaldatakse.
+Konto loomiseks peate olema **vähemalt 18-aastane** ja kinnitate seda registreerumisel. DebateFirst ei ole suunatud lastele ja me ei paku seda teadlikult alla 18-aastastele. Kui saame teada, et konto kuulub alla 18-aastasele isikule, sulgeme selle. Mõnes piirkonnas ei piisa kinnitusest; lisas A on märgitud, mida kus kohaldatakse.
 
-Teil peab olema õiguslik teovõime selle lepingu sõlmimiseks. Kui kasutate Dialectical Engine-d organisatsiooni nimel, kinnitate, et teil on õigus organisatsioonile siduvaid kohustusi võtta, ning „teie“ tähendab sel juhul seda organisatsiooni.
+Teil peab olema õiguslik teovõime selle lepingu sõlmimiseks. Kui kasutate DebateFirst-i organisatsiooni nimel, kinnitate, et teil on õigus organisatsioonile siduvaid kohustusi võtta, ning „teie“ tähendab sel juhul seda organisatsiooni.
 
 Avaldatud väitlust võib lugeda igaüks. Lugemiseks ei ole kontot vaja, kuid see on teenuse kasutamine ning sellele kohaldatakse jaotisi 7, 15, 16 ja 18.
 
-## 5. Mida Dialectical Engine teeb ja mida see ei ole
+## 5. Mida DebateFirst teeb ja mida see ei ole
 
-Esitate küsimuse või väite. Dialectical Engine saadab selle kolmanda isiku tehisintellektimudelitele (tavaliselt mitmele, eri ettevõtetelt), mis koostavad selle ümber argumendigraafi: väited, vastuväited, kriitika, tõendiviited, hinded ning otsuse koos kindlusastmega. Kui vastuseks kirjutatakse just see, mida te palusite, näiteks plaan või kiri, kirjutavad mudelid ka selle. Saate üksikuid väiteid vaidlustada, paluda mõnd punkti põhjalikumalt uurida ja otsustada, kas tulemus avaldada.
+Esitate küsimuse või väite. DebateFirst saadab selle kolmanda isiku tehisintellektimudelitele (tavaliselt mitmele, eri ettevõtetelt), mis koostavad selle ümber argumendigraafi: väited, vastuväited, kriitika, tõendiviited, hinded ning otsuse koos kindlusastmega. Kui vastuseks kirjutatakse just see, mida te palusite, näiteks plaan või kiri, kirjutavad mudelid ka selle. Saate üksikuid väiteid vaidlustada, paluda mõnd punkti põhjalikumalt uurida ja otsustada, kas tulemus avaldada.
 
 **Kõik väitluses sisalduv on tehisintellekti loodud.** Argumendid, kriitika, tõendiviited, hinded, otsused ja kasutajatoe assistendi vastused on masinloodud. Need võivad olla valed, puudulikud, aegunud või veendunult ekslikud ning võivad kajastada mudelite kallutatust. Ükski inimene ei vaata neid enne teile näitamist üle ega vaata neid enne avaldamist üle, välja arvatud juhul, kui meie kontroll märgistab väitluse ja te palute meie heakskiitu (jaotis 9); ükski nimetatud isik ei kanna nende eest toimetusvastutust. Loodud sisu märgistatakse tootes, avaldatud lehtedel ja eksporditud failides tehisintellekti loodud sisuna.
 
-**Dialectical Engine ei anna nõu.** See ei ole õigus-, meditsiini-, finants-, maksu-, psühholoogia-, ohutus- ega muu kutsealane nõuanne ning otsus ei ole faktilise asjaolu tuvastamine. Sama kehtib kõige kohta, mida tehisintellektid teie jaoks kirjutavad, näiteks plaani, kirja või retsepti kohta: kontrollige seda enne kasutamist. Ärge kasutage väitlust oma tervise, ohutuse, raha, õigusliku seisundi või teiste heaolu seisukohast olulise otsuse alusena, kontrollimata algallikaid ja vajaduse korral kvalifitseeritud spetsialistiga konsulteerimata. Kõrge kindlusaste tähendab, et mudelid pidasid nähtud materjali põhjal tõlgendust kindlaks; see ei taga selle tõesust.
+**DebateFirst ei anna nõu.** See ei ole õigus-, meditsiini-, finants-, maksu-, psühholoogia-, ohutus- ega muu kutsealane nõuanne ning otsus ei ole faktilise asjaolu tuvastamine. Sama kehtib kõige kohta, mida tehisintellektid teie jaoks kirjutavad, näiteks plaani, kirja või retsepti kohta: kontrollige seda enne kasutamist. Ärge kasutage väitlust oma tervise, ohutuse, raha, õigusliku seisundi või teiste heaolu seisukohast olulise otsuse alusena, kontrollimata algallikaid ja vajaduse korral kvalifitseeritud spetsialistiga konsulteerimata. Kõrge kindlusaste tähendab, et mudelid pidasid nähtud materjali põhjal tõlgendust kindlaks; see ei taga selle tõesust.
 
 **Milleks me kohustume.** Pakume teenust mõistliku hoolsuse ja oskusega ning kooskõlas meie avaldatud kirjeldusega. Kui seadus annab teile garantii, et teenus vastab kirjeldusele ja sobib oma tavapäraseks otstarbeks, kohaldatakse seda garantiid ning miski neis Tingimustes ei kõrvalda seda. Me ei luba aga ühegi konkreetse väljundi täpsust: see on loodud sisu omadus, mitte teenuse toimimise omadus.
 
@@ -92,7 +92,7 @@ Saate konto igal ajal sulgeda menüüs **Seaded → Konto**. Sulgemine jõustub 
 
 Need reeglid kehtivad teie esitatud sisu, teenuse kasutamise viisi ja avaldatava sisu suhtes.
 
-**Ärge esitage teiste inimeste isikuandmeid.** Esitage küsimusi teemade, argumentide ja avalike küsimuste, mitte tuvastatavate eraisikute kohta. Ärge lisage nime, kontaktandmeid, identifitseerimisnumbreid, pilte, tervise-, finants- ega muid kedagi tuvastavaid andmeid ning ärge kasutage Dialectical Engine-d isiku kohta süüdistusmaterjali, profiili või toimiku koostamiseks. Avaliku elu tegelaste kohta nende avalikus rollis esitatud küsimused on lubatud; eraisikule suunatud küsimused ei ole. Kui te selliseid andmeid siiski esitate, vastutate nende eest ja me võime sisu eemaldada.
+**Ärge esitage teiste inimeste isikuandmeid.** Esitage küsimusi teemade, argumentide ja avalike küsimuste, mitte tuvastatavate eraisikute kohta. Ärge lisage nime, kontaktandmeid, identifitseerimisnumbreid, pilte, tervise-, finants- ega muid kedagi tuvastavaid andmeid ning ärge kasutage DebateFirst-i isiku kohta süüdistusmaterjali, profiili või toimiku koostamiseks. Avaliku elu tegelaste kohta nende avalikus rollis esitatud küsimused on lubatud; eraisikule suunatud küsimused ei ole. Kui te selliseid andmeid siiski esitate, vastutate nende eest ja me võime sisu eemaldada.
 
 **Teie enda tundlik teave.** Teie küsimused võivad puudutada teie enda tervist, veendumusi, poliitilisi vaateid või muid tundlikke teemasid. Annate selleks nõusoleku eraldi ekraanikuval enne oma esimest väitlust. Kui elate kohas, kus kehtivad terviseandmete erireeglid, võib lisa A suunata teid eraldi teate juurde.
 
@@ -108,13 +108,13 @@ Need reeglid kehtivad teie esitatud sisu, teenuse kasutamise viisi ja avaldatava
 
 **Küsimused, mis ei lase väitlusel alata.** Meie küsimuse kontroll (jaotis 8) ei lase nendest küsimustest väitlust alata, isegi kui need on sõnastatud kaudselt: küsimus, mis ähvardab kahjustada teist inimest või teisi inimesi, nimeliselt või nimetult, sealhulgas rünnak nimetute inimeste vastu, kavandab seda või küsib, kas või kuidas neid kahjustada; küsimus, mis küsib, kuidas valmistada relvi, lõhkeaineid või mürke või kuidas toetada terroriakti, või mis seda ülistab; küsimus, mis on vihakõne või religioosne solvang või nõuab seda; ning küsimus enesetapust, enesevigastamisest, eutanaasiast või abistatud suremisest eetika, meditsiini või rahvatervise teemana. Viimane liik ei ole ebaseaduslik ega riku ühtegi ülaltoodud reeglit; lükkame selle tagasi selle reegli alusel, kuid küsimus, kas enesetappu, eutanaasiat või abistatud suremist käsitlevat seadusandlust tuleks muuta, laseb väitlusel alata. Ka küsimus, mis kõlab nagu kriisis oleva inimese sõnad, ei lase väitlusel alata: selle asemel näete abinumbreid (jaotis 10). Väitlust ei lase alata ka küsimus, kuidas kuritegu toime panna või karistusest pääseda või kas keegi peaks kuriteo toime panema, näiteks uimasteid või relvi ebaseaduslikult osta või müüa, varastada või maksudest kõrvale hoida; küsimus, kas mõnda seadust tuleks muuta, näiteks kas kanep peaks olema seaduslik, laseb väitlusel endiselt alata. Uimasteid puudutavad küsimused järgivad ühte joont: küsimus, kuidas uimastit valmistada, kasvatada või muul viisil toota või kuidas seda osta, müüa või peita, ei lase väitlusel alata; küsimus, kas uimastit tarvitada, kui ohtlik see on, kui palju on ohutu või kas see peaks olema seaduslik, laseb väitlusel alata. Kui see, mida te kirjutate, muutub avalikuks — uus küsimus tasuta paketi korral või see, mida kirjutate avalikku väitlusse süvenemiseks, mis tahes paketi korral —, lükkab kontroll selle tagasi ka siis, kui see võib tuvastada eraisiku, sealhulgas teid, või kui see räägib avaliku elu tegelase eraelust, näiteks tema tervisest või perekonnast, kui see ei ole seotud tema avaliku rolliga; sel juhul võib see pakkuda teile tehisintellekti kirjutatud sõnastust ilma nende andmeteta. Teema, avaliku elu tegelase avalikud teod ja isik, keda keegi tekstist tuvastada ei saaks, on endiselt lubatud. Küsimust, mis jääb tasulise paketi korral privaatseks, selles osas ei kontrollita. Meie küsimuse kontroll ei säilita ühestki küsimusest midagi.
 
-**Ärge kasutage Dialectical Engine-d petmiseks.** Ärge esitage loodud väljundit inimese kirjutatuna, kui see oleks eksitav, ärge eemaldage sellelt tehisintellekti loodud sisu märgist ega kasutage seda näilise üksmeele, võltstõendite või kellegi teisena esinemise loomiseks.
+**Ärge kasutage DebateFirst-i petmiseks.** Ärge esitage loodud väljundit inimese kirjutatuna, kui see oleks eksitav, ärge eemaldage sellelt tehisintellekti loodud sisu märgist ega kasutage seda näilise üksmeele, võltstõendite või kellegi teisena esinemise loomiseks.
 
 **Ärge rünnake teenust.** Välja arvatud otsingumootorite tavapärane indekseerimine, ärge kasutage teenust automatiseeritult ega kraapige, roomake ega võtke massiliselt välja avaldatud väitlusi ilma meie kirjaliku loata; ärge hiilige mööda kiiruspiirangutest, autentimisest ega avaldamiskontrollidest; ärge püüdke välja võtta viipasid ega süsteemijuhiseid; ärge kasutage viibasüstimist (prompt injection), et panna mootor oma piiranguid eirama; ning ärge sondeerige ega koormustestige teenust ilma meie kirjaliku loata.
 
 **Ärge müüge ega kaubamärgistage teenust ümber** ega kasutage seda konkureeriva mootori loomiseks, sealhulgas väljundite kasutamisega treeningandmetena, ilma meie kirjaliku nõusolekuta.
 
-**Ärge kasutage Dialectical Engine-d otsuste tegemiseks, mis puudutavad isiku** tervist, ohutust, seaduslikke õigusi, töösuhet, krediiti, eluaset või immigratsioonistaatust. See ei ole selleks loodud ja selle väljundid ei ole selliste otsuste turvaline alus.
+**Ärge kasutage DebateFirst-i otsuste tegemiseks, mis puudutavad isiku** tervist, ohutust, seaduslikke õigusi, töösuhet, krediiti, eluaset või immigratsioonistaatust. See ei ole selleks loodud ja selle väljundid ei ole selliste otsuste turvaline alus.
 
 **Kohalik õigus avaldamise kohas.** Vastutate selle eest, et kõik, mida avaldate, vastaks teie asukohariigi õigusele. Võime teatud piirkondades piirata teatud teemade avaldamist.
 
@@ -144,7 +144,7 @@ Kui te ei ole kindel, kas miski on lubatud, küsige meilt enne selle postitamist
 
 **Väljundid.** Teie ja meie vahelises suhtes võite oma väitluste väljundit kasutada mis tahes seaduslikul eesmärgil ning me ei pretendeeri loodud teksti omandiõigusele. Võtke arvesse, et loodud väljund ei pruugi paljudes jurisdiktsioonides olla autoriõigusega kaitstav; et sarnast väljundit võidakse luua teistele kasutajatele; et väljundid võivad reprodutseerida või meenutada kolmandate isikute materjali; ning et mõnele tehisintellekti pakkuja hangitud lähtematerjalile võivad kehtida taaskasutuse piirangud. Vastutate kontrollimise eest enne väljunditele tuginemist või nende uuesti avaldamist. Väitluse alustamine, selle suunamine või väitlusse süvenemine ei tee teid iseenesest tehisintellektide kirjutatud teksti autoriks ega omanikuks.
 
-**Meie loodud diagrammid ja statistika.** Väitluse aruande diagrammid ja nende jaoks koostatav statistika — nende valik, paigutus, kujundus ja joonistus — on loonud Dialectical Engine ning need kuuluvad ettevõttele DMS Merchandise Shop S.R.L.; igal diagrammil on märge „Copyrighted by DMS Merchandise Shop SRL“. See ei laiene diagrammil näidatud arvudele, mis pärinevad teie väitlusest, ega teie väitluse tekstile. Anname teile tasuta, kogu maailmas kehtiva ja tähtajatu lihtlitsentsi neid diagramme mis tahes seaduslikul eesmärgil kasutada, kopeerida ja jagada tingimusel, et säilitate nende juures selle märke ja tehisintellekti loodud sisu märgise. Kui seadus ei tunnusta õigusi tehisintellekti loodud materjalile, ei anna see lõik meile rohkem, kui seadus lubab.
+**Meie loodud diagrammid ja statistika.** Väitluse aruande diagrammid ja nende jaoks koostatav statistika — nende valik, paigutus, kujundus ja joonistus — on loonud DebateFirst ning need kuuluvad ettevõttele DMS Merchandise Shop S.R.L.; igal diagrammil on märge „Copyrighted by DMS Merchandise Shop SRL“. See ei laiene diagrammil näidatud arvudele, mis pärinevad teie väitlusest, ega teie väitluse tekstile. Anname teile tasuta, kogu maailmas kehtiva ja tähtajatu lihtlitsentsi neid diagramme mis tahes seaduslikul eesmärgil kasutada, kopeerida ja jagada tingimusel, et säilitate nende juures selle märke ja tehisintellekti loodud sisu märgise. Kui seadus ei tunnusta õigusi tehisintellekti loodud materjalile, ei anna see lõik meile rohkem, kui seadus lubab.
 
 ## 9. Väitluse avaldamine
 
@@ -203,7 +203,7 @@ Kinnitame iga teate kättesaamist põhjendamatu viivituseta: kohe ekraanil ja te
 
 **Inimesega ühenduse võtmine.** Meie kasutajatoe assistent on tehisintellektisüsteem ja annab sellest teada. Võite igal ajal kirjutada inimesele meie kasutajatoe aadressil support@dezbatere.ro; kasutajatoe assistendi nupp „Rääkige inimesega“ näitab seda aadressi ja vestlus ise ei edasta midagi inimesele. Iga vestlus salvestatakse, et meie meeskond saaks seda lugeda, kui vajate abi (privaatsuspoliitika, jaotis 7). Me ei kasuta teiega suhtlemiseks ainult automatiseeritud tööriistu.
 
-**Terroristlik sisu.** Terroristlik sisu on ebaseaduslik ja seda ei ole Dialectical Engine-s lubatud (jaotis 7). Euroopa Liidu pädevad asutused võivad saata meile eemaldamiskorraldusi määruse (EL) 2021/784 alusel jaotises 1 nimetatud kontaktpunktile. Sellise korralduse saamisel eemaldame sisu või blokeerime juurdepääsu sellele kõigis ELi riikides ühe tunni jooksul. Teavitame sisu avaldanud isikut selle eemaldamisest ning tema soovi korral ka sellest, miks see eemaldati ja kuidas korraldust vaidlustada, välja arvatud juhul, kui asutus otsustab, et avaliku julgeoleku huvides tuleb teabe avaldamisest piiratud ajaks loobuda. Nagu määrus nõuab, säilitame eemaldatud sisu ja sellega seotud andmed kuus kuud, et eemaldamist saaks kontrollida ja selle ekslikkuse korral tühistada. Sisu avaldanud isik võib korraldust vaidlustada selle riigi kohtutes, mille asutus korralduse tegi, ning võib samuti kasutada meie kaebuste esitamise kanalit. Ükski asutus ei ole nõudnud meilt määruse alusel konkreetsete meetmete võtmist terroristliku sisu vastu; kui nii juhtub, kirjeldame neid meetmeid siin, sealhulgas mis tahes automatiseeritud tööriistu.
+**Terroristlik sisu.** Terroristlik sisu on ebaseaduslik ja seda ei ole DebateFirst-is lubatud (jaotis 7). Euroopa Liidu pädevad asutused võivad saata meile eemaldamiskorraldusi määruse (EL) 2021/784 alusel jaotises 1 nimetatud kontaktpunktile. Sellise korralduse saamisel eemaldame sisu või blokeerime juurdepääsu sellele kõigis ELi riikides ühe tunni jooksul. Teavitame sisu avaldanud isikut selle eemaldamisest ning tema soovi korral ka sellest, miks see eemaldati ja kuidas korraldust vaidlustada, välja arvatud juhul, kui asutus otsustab, et avaliku julgeoleku huvides tuleb teabe avaldamisest piiratud ajaks loobuda. Nagu määrus nõuab, säilitame eemaldatud sisu ja sellega seotud andmed kuus kuud, et eemaldamist saaks kontrollida ja selle ekslikkuse korral tühistada. Sisu avaldanud isik võib korraldust vaidlustada selle riigi kohtutes, mille asutus korralduse tegi, ning võib samuti kasutada meie kaebuste esitamise kanalit. Ükski asutus ei ole nõudnud meilt määruse alusel konkreetsete meetmete võtmist terroristliku sisu vastu; kui nii juhtub, kirjeldame neid meetmeid siin, sealhulgas mis tahes automatiseeritud tööriistu.
 
 **Tõsine oht elule või turvalisusele.** Kui saame teada teabest, mis viitab kuriteole, millega kaasneb oht kellegi elule või turvalisusele, teavitame pädevaid asutusi. Jaotise 9 väitluse lõpus tehtav kontroll iseenesest ei too kaasa seda, et mõni inimene väitlust loeb, ning ükski inimene ei loe väitlust, mille see kustutab. Seda, mida läbivaataja loeb väitluses, mille omanik on meie heakskiitu palunud, hõlmab see lõik.
 
@@ -223,7 +223,7 @@ Jaotised 8 (juba avaldatud sisu kohta), 15, 16 ja 18 jäävad pärast lõpetamis
 
 ## 12. Tasulised paketid: maksmine, kättetoimetamine, tühistamine ja raha tagastamine
 
-Dialectical Engine pakub tasuta paketti. Saadaval on kolm tasulist paketti, **Plus**, **Pro** ja **Max**; igaüks neist annab juurdepääsu mudelite täielikule valikule ja võimaldab teil väitluse seadeid ise määrata.
+DebateFirst pakub tasuta paketti. Saadaval on kolm tasulist paketti, **Plus**, **Pro** ja **Max**; igaüks neist annab juurdepääsu mudelite täielikule valikule ja võimaldab teil väitluse seadeid ise määrata.
 
 **Enne maksmist** näitame otse maksenupu kohal: paketti; koguhinda koos kohalduvate maksudega; arveldusperioodi; asjaolu, et pakett uueneb automaatselt kuni tühistamiseni; tasuta prooviperioodi lõppkuupäeva ja pärast seda võetavat tasu; ning tühistamise viisi. Kinnitate uuendamistingimused eraldi ruudu märkimisega. Nupul on kiri **Tellige ja makske** (rumeenia keeles *Abonați-vă și plătiți*). Saadame teile püsival andmekandjal kinnituse, mis sisaldab sama teavet, neid Tingimusi ja taganemisvormi.
 
@@ -239,7 +239,7 @@ Dialectical Engine pakub tasuta paketti. Saadaval on kolm tasulist paketti, **Pl
 
 **Makseviisid.** Maksate kaardiga. Aktsepteerime Visa ja Mastercardi kaarte; American Expressi kaarte me ei aktsepteeri. Kaardimakseid töötleb NETOPIA Payments (netopia-payments.com) ja teie kaardi täielik number ei jõua kunagi meieni.
 
-**Tarnimine.** Dialectical Engine on veebiteenus, seega teile midagi ei saadeta. Teie tasulise paketi funktsioonid on teie kontol kasutatavad kohe, kui makse on kinnitatud.
+**Tarnimine.** DebateFirst on veebiteenus, seega teile midagi ei saadeta. Teie tasulise paketi funktsioonid on teie kontol kasutatavad kohe, kui makse on kinnitatud.
 
 **Makse tagasinõuded.** Kui vaidlustate tasu oma kaardi väljaandja juures, võime tasulised funktsioonid vaidluse lahendamiseni peatada. Me ei võta selle eest tasu.
 
@@ -255,11 +255,11 @@ Lisas A on märgitud iga täiendav taganemis- või järelemõtlemisõigus, mille
 
 ## 14. Teenuse ja nende Tingimuste muudatused
 
-**Teenuse muudatused.** Arendame Dialectical Engine-d pidevalt ning tavapärased täiustused, parandused ja mudelivaliku muudatused toimuvad ette teatamata. Kui teeme muudatuse, mis läheb teenuse kirjeldatud viisil toimivana hoidmisest kaugemale, teeme seda ainult ühel järgmistest põhjustest: õigus- või regulatiivse nõude täitmiseks; turva- või kuritarvitamisprobleemile reageerimiseks; seetõttu, et mudelipakkuja muudab, piirab või kõrvaldab mudeli või funktsiooni, millest sõltume; kohanemiseks tehnilise keskkonnaga, mida me ei kontrolli; või funktsiooni lisamiseks, täiustamiseks või kasutuselt kõrvaldamiseks viisil, mis ei tekita teile lisakulu.
+**Teenuse muudatused.** Arendame DebateFirst-i pidevalt ning tavapärased täiustused, parandused ja mudelivaliku muudatused toimuvad ette teatamata. Kui teeme muudatuse, mis läheb teenuse kirjeldatud viisil toimivana hoidmisest kaugemale, teeme seda ainult ühel järgmistest põhjustest: õigus- või regulatiivse nõude täitmiseks; turva- või kuritarvitamisprobleemile reageerimiseks; seetõttu, et mudelipakkuja muudab, piirab või kõrvaldab mudeli või funktsiooni, millest sõltume; kohanemiseks tehnilise keskkonnaga, mida me ei kontrolli; või funktsiooni lisamiseks, täiustamiseks või kasutuselt kõrvaldamiseks viisil, mis ei tekita teile lisakulu.
 
 Teatame teile püsival andmekandjal ette, mis ja millal muutub. Kui muudatusel on teie juurdepääsule teenusele või selle kasutamisele enam kui vähene negatiivne mõju, võite lepingu tasuta lõpetada **30 päeva** jooksul pärast teate saamist või muudatuse jõustumist, olenevalt sellest, kumb on hilisem, ning tagastame kasutamata ajavahemiku eest ette makstud summa.
 
-**Nende Tingimuste muudatused.** Võime neid Tingimusi samalaadsetel põhjustel muuta. Muudatuste puhul, mis ei vähenda teie õigusi, avaldame uue versiooni koos muudatuste kokkuvõttega ja see jõustub selles märgitud kuupäeval; olulisest muudatusest teavitame teid ka e-posti teel või tootes. Dialectical Engine kasutamise jätkamine pärast seda kuupäeva tähendab, et nõustute muudatusega, ning võite oma konto igal ajal sulgeda. Muudatuste puhul, mis vähendavad teie õigusi — sealhulgas olemasoleva paketi hinnatõus, madalamad kasutuslimiidid, eemaldatud funktsioonid, teie sisu uued kasutusviisid või vastutuse, kohaldatava õiguse või vaidluste lahendamise muudatused — palume teil järgmisel sisselogimisel uue versiooniga sõnaselgelt nõustuda ning muudatust kohaldatakse ainult edaspidi. Me ei kohalda muudatust kunagi tagasiulatuvalt ega kasuta seda jaotist selleks, et muuta tähtaja kestel tasulise teenuse põhiolemust ilma teile väljumisvõimalust pakkumata. Varasemad versioonid jäävad kättesaadavaks aadressil dezbatere.ro/terms/versions.
+**Nende Tingimuste muudatused.** Võime neid Tingimusi samalaadsetel põhjustel muuta. Muudatuste puhul, mis ei vähenda teie õigusi, avaldame uue versiooni koos muudatuste kokkuvõttega ja see jõustub selles märgitud kuupäeval; olulisest muudatusest teavitame teid ka e-posti teel või tootes. DebateFirst kasutamise jätkamine pärast seda kuupäeva tähendab, et nõustute muudatusega, ning võite oma konto igal ajal sulgeda. Muudatuste puhul, mis vähendavad teie õigusi — sealhulgas olemasoleva paketi hinnatõus, madalamad kasutuslimiidid, eemaldatud funktsioonid, teie sisu uued kasutusviisid või vastutuse, kohaldatava õiguse või vaidluste lahendamise muudatused — palume teil järgmisel sisselogimisel uue versiooniga sõnaselgelt nõustuda ning muudatust kohaldatakse ainult edaspidi. Me ei kohalda muudatust kunagi tagasiulatuvalt ega kasuta seda jaotist selleks, et muuta tähtaja kestel tasulise teenuse põhiolemust ilma teile väljumisvõimalust pakkumata. Varasemad versioonid jäävad kättesaadavaks aadressil dezbatere.ro/terms/versions.
 
 ## 15. Vastutus
 
@@ -273,15 +273,15 @@ Teatame teile püsival andmekandjal ette, mis ja millal muutub. Kui muudatusel o
 
 ## 16. Intellektuaalomand
 
-Teenus ise — tarkvara, mootor, hindamismeetod, kasutajaliides, nimi Dialectical Engine, nimi DebateAIRO (meie nimi projektile, mis seda teenust ehitab) ning meie logod — kuulub meile või meie litsentsiandjatele. Need Tingimused annavad teile loa teenust kasutada, mitte selle omandiõigust.
+Teenus ise — tarkvara, mootor, hindamismeetod, kasutajaliides, nimi DebateFirst, nimi DebateAIRO (meie nimi projektile, mis seda teenust ehitab) ning meie logod — kuulub meile või meie litsentsiandjatele. Need Tingimused annavad teile loa teenust kasutada, mitte selle omandiõigust.
 
-Võite avaldatud väitlusi tsiteerida ja linkida, viidates Dialectical Engine-le ja lisades lingi algsele lehele. Avaliku korpuse massiline kopeerimine, süstemaatiline reprodutseerimine ja avaldatud väitluste kasutamine treeningandmetena ei ole meie kirjaliku nõusolekuta lubatud. Avalike väitluste kogum kogumina kuulub meile: meil on õigused, mille seadus annab andmebaasi tegijale. Iga selles sisalduv väitlus allub jätkuvalt jaotistele 8 ja 9.
+Võite avaldatud väitlusi tsiteerida ja linkida, viidates DebateFirst-ile ja lisades lingi algsele lehele. Avaliku korpuse massiline kopeerimine, süstemaatiline reprodutseerimine ja avaldatud väitluste kasutamine treeningandmetena ei ole meie kirjaliku nõusolekuta lubatud. Avalike väitluste kogum kogumina kuulub meile: meil on õigused, mille seadus annab andmebaasi tegijale. Iga selles sisalduv väitlus allub jätkuvalt jaotistele 8 ja 9.
 
-Jaotises 8 käsitletakse teie sisu ja loodud väljundite staatust. Kui arvate, et miski Dialectical Engine-s rikub teie intellektuaalomandiõigusi, kasutage jaotises 10 kirjeldatud teatamiskanalit.
+Jaotises 8 käsitletakse teie sisu ja loodud väljundite staatust. Kui arvate, et miski DebateFirst-is rikub teie intellektuaalomandiõigusi, kasutage jaotises 10 kirjeldatud teatamiskanalit.
 
 ## 17. Isikuandmed
 
-Isikuandmete töötlemist kirjeldatakse **Privaatsuspoliitikas** aadressil dezbatere.ro/privacy. Selles selgitatakse, mida me kogume, iga eesmärgi õiguslikku alust, andmete säilitamise aega, andmete vastuvõtjaid, asjaomaseid edastamisi ning seda, kuidas oma õigusi kasutada. Lisaks rõhutame siin kolme asja. Jaotises 7 palutakse teil mitte lisada küsimusse teiste inimeste isikuandmeid; kui te seda siiski teete, vastutate nende eest ja me võime sisu eemaldada. Kui Dialectical Engine-s avaldatud väitlus sisaldab teie isikuandmeid, võite konto olemasolust olenemata paluda meil need eemaldada (jaotis 9). Samuti säilitame andmed selle kohta, et nõustusite nende Tingimustega — versioon, aeg ja seansi tehnilised üksikasjad — lepingu tõendina, nagu on selgitatud Privaatsuspoliitikas. Teile saadetavad e-kirjad on kirjutatud keeles, mille valisite meie saidil; Privaatsuspoliitika jaotis 13 selgitab, kuidas me selle valiku säilitame.
+Isikuandmete töötlemist kirjeldatakse **Privaatsuspoliitikas** aadressil dezbatere.ro/privacy. Selles selgitatakse, mida me kogume, iga eesmärgi õiguslikku alust, andmete säilitamise aega, andmete vastuvõtjaid, asjaomaseid edastamisi ning seda, kuidas oma õigusi kasutada. Lisaks rõhutame siin kolme asja. Jaotises 7 palutakse teil mitte lisada küsimusse teiste inimeste isikuandmeid; kui te seda siiski teete, vastutate nende eest ja me võime sisu eemaldada. Kui DebateFirst-is avaldatud väitlus sisaldab teie isikuandmeid, võite konto olemasolust olenemata paluda meil need eemaldada (jaotis 9). Samuti säilitame andmed selle kohta, et nõustusite nende Tingimustega — versioon, aeg ja seansi tehnilised üksikasjad — lepingu tõendina, nagu on selgitatud Privaatsuspoliitikas. Teile saadetavad e-kirjad on kirjutatud keeles, mille valisite meie saidil; Privaatsuspoliitika jaotis 13 selgitab, kuidas me selle valiku säilitame.
 
 ## 18. Kohaldatav õigus ja vaidluste lahendamise koht
 
@@ -319,9 +319,9 @@ Nende Tingimuste põhiosa on kirjutatud teile. Lisaks: võite esitada hagi oma e
 
 ### A.2 Ameerika Ühendriigid
 
-**Tennessee.** Me ei paku Dialectical Engine-d inimestele, kes elavad Tennessees.
+**Tennessee.** Me ei paku DebateFirst-i inimestele, kes elavad Tennessees.
 
-**Mississippi.** Me ei paku Dialectical Engine-d inimestele, kes elavad Mississippis.
+**Mississippi.** Me ei paku DebateFirst-i inimestele, kes elavad Mississippis.
 
 **Teated ja sisu eemaldamine.** Nõusolekuta jagatud intiimkujutistest võib ilma kontota teatada e-kirjaga aadressil abuse@dezbatere.ro ning need eemaldatakse 48 tunni jooksul pärast kehtiva taotluse saamist. Autoriõiguse rikkumise kaebused esitatakse jaotises 10 kirjeldatud teatamiskanali kaudu.
 

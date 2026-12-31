@@ -9,8 +9,8 @@ import { WhenSupportOffered } from "@/components/support/WhenSupportOffered";
 const AI_GENERATED_MARKING = 'data-ai-generated="true"';
 const AUTOMATED_ORIGIN_MARKING = 'data-content-origin="automated"';
 const AI_DISCLOSURE_FIELD = "ai_disclosure";
-const DEBATEAI_BRAND = "Dialectical Engine";
-const PRODUCT_NAME = "Dialectical Engine";
+const DEBATEAI_BRAND = "DebateFirst";
+const PRODUCT_NAME = "DebateFirst";
 
 async function pageLocale() {
   const requestedLocale = (await cookies()).get(LOCALE_COOKIE)?.value;

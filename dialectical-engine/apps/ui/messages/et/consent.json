@@ -1,10 +1,10 @@
 {
   "consent.settings.title": "Privaatsus",
-  "consent.settings.hint": "See brauser säilitab ainult seda, mida Dialectical Engine töötamiseks vajab. Täieliku loendi leiate siit igal ajal.",
+  "consent.settings.hint": "See brauser säilitab ainult seda, mida DebateFirst töötamiseks vajab. Täieliku loendi leiate siit igal ajal.",
   "consent.settings.button": "Mida me salvestame",
   "consent.bar.label": "Küpsiseteade",
   "consent.bar.title": "Talletame ainult teenuse tööks vajaliku.",
-  "consent.bar.body": "13 küpsist ja 9 kirjet teie brauseri mälus, igaüks vajalik, et Dialectical Engine töötaks. Midagi valikulist pole ja ühtegi neist ei jagata kellegi teisega.",
+  "consent.bar.body": "13 küpsist ja 9 kirjet teie brauseri mälus, igaüks vajalik, et DebateFirst töötaks. Midagi valikulist pole ja ühtegi neist ei jagata kellegi teisega.",
   "consent.bar.acknowledge": "Selge",
   "consent.bar.whatWeStore": "Mida me salvestame",
   "consent.link.cookiePolicy": "Küpsisepoliitika",

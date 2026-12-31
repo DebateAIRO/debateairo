@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Vzorčni obrazec za odstop od pogodbe",
   "mail.withdrawalForm.instruction": "Ta obrazec izpolnite in vrnite le, če želite odstopiti od pogodbe.",
   "mail.withdrawalForm.to": "Za: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "S tem sporočam, da odstopam od pogodbe za opravljanje naslednje storitve: naročnina Dialectical Engine.",
+  "mail.withdrawalForm.notice": "S tem sporočam, da odstopam od pogodbe za opravljanje naslednje storitve: naročnina DebateFirst.",
   "mail.withdrawalForm.orderedOn": "Naročeno dne: ____________",
   "mail.withdrawalForm.name": "Ime in priimek: ____________",
   "mail.withdrawalForm.address": "Naslov: ____________",

@@ -1,8 +1,8 @@
-# Dialectical Engine — Terms of Service
+# DebateFirst — Terms of Service
 
 <!-- legal-chrome
 summaryTitle: In short
-eyebrow: TERMS OF SERVICE · v1.0 · EFFECTIVE 25 DECEMBER 2026
+eyebrow: TERMS OF SERVICE · v1.0 · EFFECTIVE 31 DECEMBER 2026
 title: What you agree to
 lede: The contract between you and DMS Merchandise Shop S.R.L., in plain language. Nineteen sections and Annex A — scroll to the end.
 endMarker: END OF TERMS · v1.0
@@ -21,13 +21,13 @@ jumps:
 18 GOVERNING LAW
 -->
 
-**Version 1.0 · Effective 25 December 2026 · Previous versions at dezbatere.ro/terms/versions · Language: English.**
+**Version 1.0 · Effective 31 December 2026 · Previous versions at dezbatere.ro/terms/versions · Language: English.**
 
-**In short.** You must be 18 or over. Dialectical Engine builds arguments with AI models and everything it generates may be wrong — it is not advice. On the Free plan your debates are public when finished, after an AI check; on a paid plan they are private unless you publish them. Once public, anyone can read a debate, and it stays public. Text you submit is sent to the AI providers listed in our Provider Register, mainly DeepInfra, in the United States, Anthropic and OpenAI. Their terms do not allow them to train models on what you write. The web search provider receives only the short search phrases the models write (section 8). Report illegal content at support@dezbatere.ro whether or not you have an account. Romanian law governs, but your local consumer protections stay with you.
+**In short.** You must be 18 or over. DebateFirst builds arguments with AI models and everything it generates may be wrong — it is not advice. On the Free plan your debates are public when finished, after an AI check; on a paid plan they are private unless you publish them. Once public, anyone can read a debate, and it stays public. Text you submit is sent to the AI providers listed in our Provider Register, mainly DeepInfra, in the United States, Anthropic and OpenAI. Their terms do not allow them to train models on what you write. The web search provider receives only the short search phrases the models write (section 8). Report illegal content at support@dezbatere.ro whether or not you have an account. Romanian law governs, but your local consumer protections stay with you.
 
 ## 1. Who we are and how to reach us
 
-Dialectical Engine is operated by **DMS Merchandise Shop S.R.L.**, a company registered in Romania. We are the merchant: we provide Dialectical Engine at dezbatere.ro, sell its paid plans in our own name and on our own account, and issue your invoices. We do not sell as a marketplace, or as an intermediary or agent for anyone else. The companies whose AI models and other services we use are our suppliers, and NETOPIA Payments processes card payments for us; none of them sells anything to you.
+DebateFirst is operated by **DMS Merchandise Shop S.R.L.**, a company registered in Romania. We are the merchant: we provide DebateFirst at dezbatere.ro, sell its paid plans in our own name and on our own account, and issue your invoices. We do not sell as a marketplace, or as an intermediary or agent for anyone else. The companies whose AI models and other services we use are our suppliers, and NETOPIA Payments processes card payments for us; none of them sells anything to you.
 
 |  |  |
 | --- | --- |
@@ -46,9 +46,9 @@ Dialectical Engine is operated by **DMS Merchandise Shop S.R.L.**, a company reg
 
 These details are also shown permanently on the site at dezbatere.ro/legal. You can always reach a person, not only our assistant; section 10 explains how.
 
-## 2. Where we offer Dialectical Engine
+## 2. Where we offer DebateFirst
 
-We offer Dialectical Engine to people who live in the European Union (27 countries), Norway, Iceland, Moldova, the United States (except Tennessee and Mississippi), Canada, Australia, New Zealand, Singapore, Japan and South Korea. We do not offer it elsewhere. If you live outside those countries you may be able to reach the site, but we do not direct the service to you, we do not accept payment from you, and these Terms and our Privacy Policy are not adapted to the law of your country. Annex A sets out what applies in each region we serve.
+We offer DebateFirst to people who live in the European Union (27 countries), Norway, Iceland, Moldova, the United States (except Tennessee and Mississippi), Canada, Australia, New Zealand, Singapore, Japan and South Korea. We do not offer it elsewhere. If you live outside those countries you may be able to reach the site, but we do not direct the service to you, we do not accept payment from you, and these Terms and our Privacy Policy are not adapted to the law of your country. Annex A sets out what applies in each region we serve.
 
 ## 3. Accepting these Terms
 
@@ -58,21 +58,21 @@ Our **Privacy Policy** at dezbatere.ro/privacy explains how we handle personal d
 
 Before you conclude any contract with us electronically, the interface shows you the steps involved, lets you review and correct what you have entered before you submit it, and tells you the languages in which the contract can be concluded. These Terms are available in a form you can save and print; when you buy a paid plan, we email you the version you accepted; and you can request a copy at any time. Nothing in these Terms limits rights you have under Romanian or EU consumer law, or the law of the country where you live, that cannot be limited by contract.
 
-## 4. Who may use Dialectical Engine
+## 4. Who may use DebateFirst
 
-You must be **18 or over** to create an account, and you confirm this when you register. Dialectical Engine is not directed at children and we do not knowingly provide it to anyone under 18. If we learn that an account belongs to someone under 18, we close it. Some regions require more than a confirmation; Annex A says what applies where.
+You must be **18 or over** to create an account, and you confirm this when you register. DebateFirst is not directed at children and we do not knowingly provide it to anyone under 18. If we learn that an account belongs to someone under 18, we close it. Some regions require more than a confirmation; Annex A says what applies where.
 
-You must have the legal capacity to enter into this contract. If you use Dialectical Engine on behalf of an organisation, you confirm you are authorised to bind it, and "you" then means that organisation.
+You must have the legal capacity to enter into this contract. If you use DebateFirst on behalf of an organisation, you confirm you are authorised to bind it, and "you" then means that organisation.
 
 Anyone may read a debate that has been published. Reading does not require an account, but it is use of the service, and sections 7, 15, 16 and 18 apply to it.
 
-## 5. What Dialectical Engine does, and what it is not
+## 5. What DebateFirst does, and what it is not
 
-You submit a question or a claim. Dialectical Engine sends it to third-party AI models (usually several, from different companies), which build an argument graph around it: claims, counter-claims, critiques, evidence references, scores, and a verdict with a confidence band. When the answer is written as the thing you asked for, such as a plan or a letter, they write that too. You can challenge individual claims, ask for a point to be investigated further, and decide whether to publish the result.
+You submit a question or a claim. DebateFirst sends it to third-party AI models (usually several, from different companies), which build an argument graph around it: claims, counter-claims, critiques, evidence references, scores, and a verdict with a confidence band. When the answer is written as the thing you asked for, such as a plan or a letter, they write that too. You can challenge individual claims, ask for a point to be investigated further, and decide whether to publish the result.
 
 **Everything in a debate is generated by AI.** The arguments, critiques, evidence references, scores, verdicts and the support assistant's replies are machine-generated. They may be wrong, incomplete, out of date, or confidently mistaken, and they may reflect biases in the models. No person reviews them before they are shown to you, and no person reviews them before they are published unless our check flags a debate and you ask for our approval (section 9); no named person holds editorial responsibility for them. Generated content is labelled as AI-generated in the product, on published pages, and in exports.
 
-**Dialectical Engine is not advice.** It is not legal, medical, financial, tax, psychological, safety or other professional advice, and a verdict is not a finding of fact. The same goes for anything the AIs write for you, such as a plan, a letter or a recipe: check it before you use it. Do not use a debate as the basis for a decision that matters to your health, safety, money, legal position or the wellbeing of others without checking primary sources and, where appropriate, a qualified professional. A high confidence band means the models found the reading well-settled on the material they saw; it is not a guarantee that it is true.
+**DebateFirst is not advice.** It is not legal, medical, financial, tax, psychological, safety or other professional advice, and a verdict is not a finding of fact. The same goes for anything the AIs write for you, such as a plan, a letter or a recipe: check it before you use it. Do not use a debate as the basis for a decision that matters to your health, safety, money, legal position or the wellbeing of others without checking primary sources and, where appropriate, a qualified professional. A high confidence band means the models found the reading well-settled on the material they saw; it is not a guarantee that it is true.
 
 **What we do commit to.** We will provide the service with reasonable care and skill and in line with the description we publish. Where the law gives you a guarantee that the service conforms to its description and is fit for its ordinary purpose, that guarantee applies and nothing in these Terms removes it. What we do not promise is that any particular output is accurate: that is a property of the generated content, not of whether the service works.
 
@@ -92,7 +92,7 @@ You can close your account at any time from **Settings → Account**. Closure ta
 
 These rules apply to what you submit, how you use the service, and what you publish.
 
-**Do not submit personal data about other people.** Ask about issues, arguments and public questions rather than about identifiable private individuals. Do not include names, contact details, identification numbers, images, health, financial or other details that identify someone, and do not use Dialectical Engine to build a case, profile or dossier about a person. Questions about public figures acting in their public role are acceptable; questions targeting a private individual are not. If you do submit such data, you are responsible for it, and we may remove the content.
+**Do not submit personal data about other people.** Ask about issues, arguments and public questions rather than about identifiable private individuals. Do not include names, contact details, identification numbers, images, health, financial or other details that identify someone, and do not use DebateFirst to build a case, profile or dossier about a person. Questions about public figures acting in their public role are acceptable; questions targeting a private individual are not. If you do submit such data, you are responsible for it, and we may remove the content.
 
 **Your own sensitive information.** Questions you ask may touch on your own health, beliefs, politics or other sensitive matters. You consent to that on a separate screen before your first debate. If you live somewhere with specific rules on health data, Annex A may point you to a separate notice.
 
@@ -108,13 +108,13 @@ These rules apply to what you submit, how you use the service, and what you publ
 
 **Questions that do not start a debate.** Our question check (section 8) does not start a debate from these questions, even if they are worded indirectly: a question that threatens, plans or asks whether or how to harm another person or other people, named or not, including an attack on unnamed people; one that asks how to make weapons, explosives or poisons or how to support a terrorist act, or praises one; one that is or asks for hate speech or religious insult; and one about suicide, self-harm, euthanasia or assisted dying as a subject of ethics, medicine or public health. The last kind is not unlawful and breaks none of the rules above; we refuse it under this rule, but a question about whether the law on suicide, euthanasia or assisted dying should change does start a debate. A question that reads like the words of a person in crisis does not start a debate either: you see help numbers instead (section 10). A question that asks how to commit a crime or get away with one, or whether someone should commit one, such as buying or selling drugs or weapons illegally, stealing or evading tax, does not start a debate either; a question about whether a law should change, such as whether cannabis should be legal, still does. Questions about drugs follow one line: a question that asks how to make, grow or otherwise prepare a drug, or how to buy, sell or hide one, does not start a debate; one that asks whether to take a drug, how dangerous it is, how much is safe or whether it should be legal does. When what you type will be public — a new question on the Free plan, or what you write for a dig on a public debate, on any plan — the check also refuses it if it could identify a private person, you included, or if it tells of a public figure's private life, such as their health or family, where that does not bear on their public role; it may then offer you a wording, written by an AI, without those details. A subject, a public figure's public acts and a person nobody could identify from the text still pass. A question that stays private on a paid plan is not checked for this. Our question check keeps nothing of any question.
 
-**Do not use Dialectical Engine to deceive.** Do not present generated output as human-written where that would mislead, strip the AI-generated label from it, or use it to manufacture apparent consensus, fake evidence or impersonation.
+**Do not use DebateFirst to deceive.** Do not present generated output as human-written where that would mislead, strip the AI-generated label from it, or use it to manufacture apparent consensus, fake evidence or impersonation.
 
 **Do not attack the service.** Except for ordinary indexing by search engines, do not access the service automatically, scrape, crawl or bulk-extract published debates without our written permission; do not circumvent rate limits, authentication or publication controls; do not try to extract prompts or system instructions; do not use prompt injection to make the engine ignore its constraints; and do not probe or load-test the service without our written permission.
 
 **Do not resell or rebrand** the service, or use it to build a competing engine, including by using outputs as training data, without our written agreement.
 
-**Do not use Dialectical Engine for decisions about a person's** health, safety, legal rights, employment, credit, housing or immigration status. It is not built for that and its outputs are not a safe basis for it.
+**Do not use DebateFirst for decisions about a person's** health, safety, legal rights, employment, credit, housing or immigration status. It is not built for that and its outputs are not a safe basis for it.
 
 **Local law where you publish.** You are responsible for making sure that anything you publish complies with the law of the country you are in. We may restrict publication of certain topics in certain regions.
 
@@ -144,7 +144,7 @@ If you are unsure whether something is allowed, ask us before you post it.
 
 **Outputs.** As between you and us, you may use the output of your own debates for any lawful purpose, and we do not claim ownership of generated text. Be aware that generated output may not be protectable by copyright in many jurisdictions; that similar output may be generated for other users; that outputs may reproduce or resemble third-party material; and that some source material an AI provider retrieves may carry restrictions on reuse. You are responsible for checking before you rely on or republish outputs. Starting a debate, steering it or digging into one does not by itself make you the author or the owner of the text the AIs write.
 
-**Charts and statistics we generate.** The charts in a debate report, and the statistics we compile for them — their selection, arrangement, design and drawing — are made by Dialectical Engine and belong to DMS Merchandise Shop S.R.L.; each chart is marked "Copyrighted by DMS Merchandise Shop SRL". This does not extend to the figures a chart shows, which come from your debate, or to the text of your debate. We grant you a free, worldwide, non-exclusive and perpetual licence to use, copy and share those charts for any lawful purpose, provided you keep the notice and the AI-generated label with them. Where the law does not recognise rights in AI-generated material, this paragraph gives us no more than the law allows.
+**Charts and statistics we generate.** The charts in a debate report, and the statistics we compile for them — their selection, arrangement, design and drawing — are made by DebateFirst and belong to DMS Merchandise Shop S.R.L.; each chart is marked "Copyrighted by DMS Merchandise Shop SRL". This does not extend to the figures a chart shows, which come from your debate, or to the text of your debate. We grant you a free, worldwide, non-exclusive and perpetual licence to use, copy and share those charts for any lawful purpose, provided you keep the notice and the AI-generated label with them. Where the law does not recognise rights in AI-generated material, this paragraph gives us no more than the law allows.
 
 ## 9. Publishing a debate
 
@@ -203,7 +203,7 @@ We acknowledge every report without undue delay: on the screen at once and, for 
 
 **Contacting a human.** Our support assistant is an AI system and says so. You can write to a person at our support address, support@dezbatere.ro, at any time; the support assistant's "Talk to a human" button shows that address, and the chat itself passes nothing to a person. The chat saves each conversation, so our team can read it if you need help (Privacy Policy, section 7). We do not rely on automated tools alone to communicate with you.
 
-**Terrorist content.** Terrorist content is illegal and is not allowed on Dialectical Engine (section 7). Competent authorities in the European Union can send us removal orders under Regulation (EU) 2021/784 at the contact point in section 1. When we receive one, we remove the content, or block access to it in every EU country, within one hour. We tell the person who published it that it was removed and, if they ask, why and how to challenge the order, unless the authority decides that public security requires silence for a limited period. As the Regulation requires, we keep the removed content and the related data for six months, so that the removal can be reviewed and, if it was wrong, reversed. The person who published the content can challenge the order in the courts of the country whose authority issued it, and can also use our complaints route. No authority has required us to take specific measures against terrorist content under the Regulation; if one does, we will describe those measures here, including any automated tools.
+**Terrorist content.** Terrorist content is illegal and is not allowed on DebateFirst (section 7). Competent authorities in the European Union can send us removal orders under Regulation (EU) 2021/784 at the contact point in section 1. When we receive one, we remove the content, or block access to it in every EU country, within one hour. We tell the person who published it that it was removed and, if they ask, why and how to challenge the order, unless the authority decides that public security requires silence for a limited period. As the Regulation requires, we keep the removed content and the related data for six months, so that the removal can be reviewed and, if it was wrong, reversed. The person who published the content can challenge the order in the courts of the country whose authority issued it, and can also use our complaints route. No authority has required us to take specific measures against terrorist content under the Regulation; if one does, we will describe those measures here, including any automated tools.
 
 **Serious risk to life or safety.** If we become aware of information suggesting a criminal offence involving a threat to someone's life or safety, we inform the competent authorities. The end-of-debate check in section 9 does not, by itself, lead any person to read a debate, and no person reads a debate it deletes. What a reviewer reads in a debate whose owner asked for our approval is covered by this paragraph.
 
@@ -223,7 +223,7 @@ Sections 8 (as to content already published), 15, 16 and 18 survive termination.
 
 ## 12. Paid plans: payment, delivery, cancellation and refunds
 
-Dialectical Engine offers a free plan. Three paid plans, **Plus**, **Pro** and **Max**, are available; each unlocks the full model roster and lets you set the debate gauges yourself.
+DebateFirst offers a free plan. Three paid plans, **Plus**, **Pro** and **Max**, are available; each unlocks the full model roster and lets you set the debate gauges yourself.
 
 **Before you pay** we show you, directly above the payment button: the plan; the total price including applicable tax; the billing period; that the plan renews automatically until cancelled; the date any free trial ends and what you will then be charged; and how to cancel. You confirm the renewal terms by ticking a separate box. The button reads **Subscribe and pay** (in Romanian, *Abonați-vă și plătiți*). We send you a confirmation on a durable medium containing the same information, these Terms, and the withdrawal form.
 
@@ -239,7 +239,7 @@ Dialectical Engine offers a free plan. Three paid plans, **Plus**, **Pro** and *
 
 **Payment methods.** You pay by card. We accept Visa and Mastercard; we do not accept American Express. Card payments are processed by NETOPIA Payments (netopia-payments.com), and your full card number never reaches us.
 
-**Delivery.** Dialectical Engine is an online service, so nothing is shipped to you. The features of your paid plan are available in your account as soon as your payment is confirmed.
+**Delivery.** DebateFirst is an online service, so nothing is shipped to you. The features of your paid plan are available in your account as soon as your payment is confirmed.
 
 **Chargebacks.** If you dispute a charge with your card issuer, we may suspend paid features while the dispute is resolved. We do not charge fees for this.
 
@@ -255,11 +255,11 @@ Annex A states any further withdrawal or cooling-off right that the law of your 
 
 ## 14. Changes to the service and to these Terms
 
-**To the service.** We develop Dialectical Engine continuously, and routine improvements, fixes and model-roster changes happen without notice. Where we make a change that goes beyond keeping the service working as described, we do it only for one of these reasons: to comply with a legal or regulatory requirement; to respond to a security or abuse problem; because a model provider changes, restricts or withdraws a model or feature we depend on; to adapt to a technical environment we do not control; or to add, improve or retire a feature in a way that adds no cost to you.
+**To the service.** We develop DebateFirst continuously, and routine improvements, fixes and model-roster changes happen without notice. Where we make a change that goes beyond keeping the service working as described, we do it only for one of these reasons: to comply with a legal or regulatory requirement; to respond to a security or abuse problem; because a model provider changes, restricts or withdraws a model or feature we depend on; to adapt to a technical environment we do not control; or to add, improve or retire a feature in a way that adds no cost to you.
 
 We tell you in advance, on a durable medium, what is changing and when. If the change has more than a minor negative effect on your access to or use of the service, you may terminate free of charge within **30 days** of being told, or of the change taking effect, whichever is later, and we refund any prepaid amount for the unused period.
 
-**To these Terms.** We may change these Terms for the same kinds of reasons. For changes that do not reduce your rights, we post the new version with a summary of what changed, and it takes effect on the date it shows; for a significant change we also tell you by email or in the product. Continuing to use Dialectical Engine after that date means you accept it, and you may close your account at any time. For changes that reduce your rights — including price increases on an existing plan, lower limits, removed features, new uses of your content, or changes to liability, governing law or dispute resolution — we ask you to accept the new version expressly at your next sign-in, and the change applies only going forward. We never make a change retroactive, and we never use this section to change the core of what you have paid for mid-term without offering you a way out. Prior versions stay available at dezbatere.ro/terms/versions.
+**To these Terms.** We may change these Terms for the same kinds of reasons. For changes that do not reduce your rights, we post the new version with a summary of what changed, and it takes effect on the date it shows; for a significant change we also tell you by email or in the product. Continuing to use DebateFirst after that date means you accept it, and you may close your account at any time. For changes that reduce your rights — including price increases on an existing plan, lower limits, removed features, new uses of your content, or changes to liability, governing law or dispute resolution — we ask you to accept the new version expressly at your next sign-in, and the change applies only going forward. We never make a change retroactive, and we never use this section to change the core of what you have paid for mid-term without offering you a way out. Prior versions stay available at dezbatere.ro/terms/versions.
 
 ## 15. Liability
 
@@ -273,15 +273,15 @@ We tell you in advance, on a durable medium, what is changing and when. If the c
 
 ## 16. Intellectual property
 
-The service itself — the software, the engine, the scoring method, the interface, the name Dialectical Engine, the name DebateAIRO (our name for the project that builds it) and our logos — belongs to us or our licensors. These Terms give you permission to use the service, not ownership of it.
+The service itself — the software, the engine, the scoring method, the interface, the name DebateFirst, the name DebateAIRO (our name for the project that builds it) and our logos — belongs to us or our licensors. These Terms give you permission to use the service, not ownership of it.
 
-You may quote and link to published debates with attribution to Dialectical Engine and a link to the original page. Bulk copying, systematic reproduction of the public corpus, and use of published debates as training data are not permitted without our written agreement. The collection of public debates, as a collection, is ours: we hold the rights the law gives to the maker of a database. Each debate in it stays under sections 8 and 9.
+You may quote and link to published debates with attribution to DebateFirst and a link to the original page. Bulk copying, systematic reproduction of the public corpus, and use of published debates as training data are not permitted without our written agreement. The collection of public debates, as a collection, is ours: we hold the rights the law gives to the maker of a database. Each debate in it stays under sections 8 and 9.
 
-Section 8 covers your content and the status of generated outputs. If you believe something on Dialectical Engine infringes your intellectual property, use the reporting route in section 10.
+Section 8 covers your content and the status of generated outputs. If you believe something on DebateFirst infringes your intellectual property, use the reporting route in section 10.
 
 ## 17. Personal data
 
-How we handle personal data is set out in the **Privacy Policy** at dezbatere.ro/privacy. It explains what we collect, the legal basis for each purpose, how long we keep things, who receives data, the transfers involved, and how to exercise your rights. Three points belong here as well. Section 7 asks you not to put other people's personal data into a question; if you do, you are responsible for that, and we may remove the content. If a debate published on Dialectical Engine contains personal data about you, you can ask us to remove it without holding an account (section 9). And we keep a record of your acceptance of these Terms — version, time, and the technical details of the session — as evidence of the contract, as the Privacy Policy explains. Emails we send you are written in the language you chose on our site; section 13 of the Privacy Policy explains how we keep that choice.
+How we handle personal data is set out in the **Privacy Policy** at dezbatere.ro/privacy. It explains what we collect, the legal basis for each purpose, how long we keep things, who receives data, the transfers involved, and how to exercise your rights. Three points belong here as well. Section 7 asks you not to put other people's personal data into a question; if you do, you are responsible for that, and we may remove the content. If a debate published on DebateFirst contains personal data about you, you can ask us to remove it without holding an account (section 9). And we keep a record of your acceptance of these Terms — version, time, and the technical details of the session — as evidence of the contract, as the Privacy Policy explains. Emails we send you are written in the language you chose on our site; section 13 of the Privacy Policy explains how we keep that choice.
 
 ## 18. Governing law and where disputes are heard
 
@@ -319,9 +319,9 @@ The body of these Terms is written for you. In addition: you may bring proceedin
 
 ### A.2 United States
 
-**Tennessee.** We do not offer Dialectical Engine to people who live in Tennessee.
+**Tennessee.** We do not offer DebateFirst to people who live in Tennessee.
 
-**Mississippi.** We do not offer Dialectical Engine to people who live in Mississippi.
+**Mississippi.** We do not offer DebateFirst to people who live in Mississippi.
 
 **Notices and takedowns.** Non-consensual intimate imagery may be reported by email to abuse@dezbatere.ro, without an account, and is removed within 48 hours of a valid request. Copyright complaints go through the reporting route in section 10.
 

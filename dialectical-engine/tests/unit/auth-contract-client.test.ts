@@ -278,7 +278,7 @@ describe("streamlined consumer auth boundary", () => {
 
   it("describes bounded passkey options with required user verification and discoverable authentication", () => {
     const options = {
-      challenge: "c".repeat(43), rp: { id: "example.test", name: "Dialectical Engine" },
+      challenge: "c".repeat(43), rp: { id: "example.test", name: "DebateFirst" },
       user: { id: "dXNlcg", name: "person@example.test", displayName: "person@example.test" },
       pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
       timeout: 300000, attestation: "none",

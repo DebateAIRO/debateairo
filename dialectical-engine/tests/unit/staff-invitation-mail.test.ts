@@ -44,7 +44,7 @@ describe('the team invitation as one of the site\'s own mails', () => {
         expect(mail.messages.map(message => message.mail)).toEqual([{ to: recipient, templateId: 'TEAM_INVITATION', locale: 'en', params: { invitationUrl }, messageId: eventId }]);
         const raw = mail.messages[0]!.raw, [text, html] = parts(raw);
         expect(raw).toContain(`To: ${recipient}\r\n`);
-        expect(raw).toContain('Subject: Your invitation to the Dialectical Engine team\r\n');
+        expect(raw).toContain('Subject: Your invitation to the DebateFirst team\r\n');
         expect(text).toContain(invitationUrl);
         expect(html).toContain(`href="${invitationUrl}"`);
         // The secret stays behind the #, so no server on the way to the page is ever sent it.

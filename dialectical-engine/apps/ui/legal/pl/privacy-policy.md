@@ -1,8 +1,8 @@
-# Dialectical Engine — Polityka prywatności
+# DebateFirst — Polityka prywatności
 
 <!-- legal-chrome
 summaryTitle: W skrócie
-eyebrow: POLITYKA PRYWATNOŚCI · v1.0 · OBOWIĄZUJE OD 25 GRUDNIA 2026
+eyebrow: POLITYKA PRYWATNOŚCI · v1.0 · OBOWIĄZUJE OD 31 GRUDNIA 2026
 title: Co przechowujemy i dlaczego
 lede: Twoje prawa i nasze obowiązki wynikające z RODO (UE) 2016/679 (ang. GDPR (EU) 2016/679), wyjaśnione prostym językiem. Czternaście sekcji i załącznik B — przewiń do końca.
 endMarker: KONIEC POLITYKI · RODO (UE) 2016/679 (ang. GDPR (EU) 2016/679) · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 PLIKI COOKIE
 -->
 
-**Version 1.0 · Effective 25 grudnia 2026 · Poprzednie wersje na dezbatere.ro/privacy/versions · Administrator: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 31 grudnia 2026 · Poprzednie wersje na dezbatere.ro/privacy/versions · Administrator: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Gromadzimy dane potrzebne do działania konta oraz treści, które wpisujesz w swoich debatach. To, co piszesz do asystenta wsparcia, trafia do jego modelu AI, aby mógł Ci odpowiedzieć, a rozmowę zapisujemy w postaci zaszyfrowanej na 12 miesięcy, aby nasz zespół mógł ją przeczytać, jeśli będziesz potrzebować pomocy. Twoje pytania trafiają do dostawców AI wymienionych w naszym Rejestrze, głównie do DeepInfra, w Stanach Zjednoczonych, do Anthropic i do OpenAI. Ich warunki nie pozwalają im trenować modeli na tym, co piszesz. Dostawca wyszukiwania w internecie otrzymuje wyłącznie krótkie frazy wyszukiwania, które piszą modele (sekcja 5). Nasz dostawca hostingu, OVHcloud, przechowuje Twoje konto i Twoje debaty w Londynie, w Zjednoczonym Królestwie; sekcja 5 wskazuje, dokąd jeszcze trafiają Twoje dane. W planie bezpłatnym debaty stają się publiczne po zakończeniu, po sprawdzeniu przez AI; w płatnym planie są prywatne, chyba że je opublikujesz. Usunięcie konta niszczy klucze do Twoich prywatnych danych w działającej usłudze, ale nie usuwa naszych kopii zapasowych, a niektóre z nich zawierają te klucze (sekcja 7); publiczne debaty pozostają publiczne, a Twój pseudonim zostaje z nich usunięty. Możesz skontaktować się z nami pod adresem privacy@dezbatere.ro, a osoby wymienione w debacie mogą napisać do nas bez posiadania konta.
 
@@ -255,7 +255,7 @@ Nigdy nie pobieramy opłat za żądanie ani nie traktujemy Cię mniej korzystnie
 
 ## 11. Osoby wymienione w debatach, które nie są naszymi użytkownikami
 
-Jeżeli ktoś zada Dialectical Engine pytanie, w którym Cię wymieni, możemy przechowywać Twoje dane osobowe, mimo że nigdy nie korzystałeś(-aś) z usługi. Warunki świadczenia usług zabraniają użytkownikom takich działań i minimalizujemy zakres danych wysyłanych dostawcom AI, ale takie sytuacje się zdarzają.
+Jeżeli ktoś zada DebateFirst pytanie, w którym Cię wymieni, możemy przechowywać Twoje dane osobowe, mimo że nigdy nie korzystałeś(-aś) z usługi. Warunki świadczenia usług zabraniają użytkownikom takich działań i minimalizujemy zakres danych wysyłanych dostawcom AI, ale takie sytuacje się zdarzają.
 
 Niniejsza sekcja stanowi informację, którą jesteśmy Ci winni na mocy art. 14 RODO. Dane obejmują wszystko, co użytkownik wpisał, i wszystko, co silnik wygenerował w odpowiedzi; źródłem jest ten użytkownik; cele i podstawy prawne określono w sekcji 4; odbiorcami są dostawcy AI wskazani w Rejestrze; okres przechowywania wynika z sekcji 7. Przysługują Ci wszystkie prawa wymienione w sekcji 10, a możesz nas poprosić o przekazanie informacji o tym, co przechowujemy. Nie jest do tego potrzebne konto. Napisz na adres **privacy@dezbatere.ro** lub użyj przycisku **Zgłoś** przy dowolnej publicznej debacie, jeśli masz konto. Publiczna debata pozostaje publiczna, ale jeżeli jej tekst zawiera Twoje dane osobowe albo narusza nasze Warunki, napisz do nas lub skorzystaj z przycisku Zgłoś, jeśli masz konto: możemy ukryć debatę na czas jej przeglądu oraz usunąć lub poprawić odnośną część. Na każde żądanie odpowiadamy bez zbędnej zwłoki i informujemy, co zrobiliśmy. Nie możemy powiadomić Cię indywidualnie, gdy Twoje dane pojawią się w debacie, ponieważ nie wiemy, kim jesteś ani jak się z Tobą skontaktować; zamiast tego stosujemy niniejszą publiczną informację.
 
@@ -263,12 +263,12 @@ To samo dotyczy informacji wrażliwych na Twój temat — polityki, zdrowia, rel
 
 ## 12. Dzieci
 
-Dialectical Engine jest przeznaczone dla osób dorosłych. Podczas rejestracji potwierdzasz, że masz co najmniej 18 lat, i świadomie nie przetwarzamy danych osób poniżej 18. roku życia. Jeżeli dowiemy się, że konto należy do osoby poniżej 18. roku życia, zamkniemy je i usuniemy dane w sposób opisany w sekcji 7. Niektóre kraje uznają potwierdzenie za niewystarczające lub wymagają dodatkowych działań; załącznik B określa zasady obowiązujące w poszczególnych miejscach, a Warunki świadczenia usług wyjaśniają nasze postępowanie.
+DebateFirst jest przeznaczone dla osób dorosłych. Podczas rejestracji potwierdzasz, że masz co najmniej 18 lat, i świadomie nie przetwarzamy danych osób poniżej 18. roku życia. Jeżeli dowiemy się, że konto należy do osoby poniżej 18. roku życia, zamkniemy je i usuniemy dane w sposób opisany w sekcji 7. Niektóre kraje uznają potwierdzenie za niewystarczające lub wymagają dodatkowych działań; załącznik B określa zasady obowiązujące w poszczególnych miejscach, a Warunki świadczenia usług wyjaśniają nasze postępowanie.
 
 ## 13. Pliki cookie
 
 
-Dialectical Engine używa 22 elementów, z których wszystkie są bezwzględnie konieczne do świadczenia usługi, o którą prosisz, i wszystkie są ustawiane wyłącznie przez Dialectical Engine: 13 plików cookie i 9 wpisów w pamięci Twojej przeglądarki. Nie ustawiamy plików cookie do celów analitycznych, reklamowych ani śledzenia. **Polityka plików cookie** pod adresem dezbatere.ro/cookies wymienia je wraz z opisem tego, do czego służy każdy z nich i kto go otrzymuje, i zostanie zmieniona, zanim zostanie dodane cokolwiek innego.
+DebateFirst używa 22 elementów, z których wszystkie są bezwzględnie konieczne do świadczenia usługi, o którą prosisz, i wszystkie są ustawiane wyłącznie przez DebateFirst: 13 plików cookie i 9 wpisów w pamięci Twojej przeglądarki. Nie ustawiamy plików cookie do celów analitycznych, reklamowych ani śledzenia. **Polityka plików cookie** pod adresem dezbatere.ro/cookies wymienia je wraz z opisem tego, do czego służy każdy z nich i kto go otrzymuje, i zostanie zmieniona, zanim zostanie dodane cokolwiek innego.
 
 | Nazwa | Rodzaj | Cel | Okres ważności |
 |---|---|---|---|
@@ -297,9 +297,9 @@ Dialectical Engine używa 22 elementów, z których wszystkie są bezwzględnie 
 
 Każda wiadomość e-mail, którą dla Ciebie umieszczamy w kolejce, zachowuje język wybrany wcześniej przez Ciebie, aż do chwili jej wysłania.
 
-Nie używamy żadnych reklamowych ani analitycznych narzędzi śledzących i nie pozwalamy żadnemu innemu podmiotowi wykorzystywać Dialectical Engine do zbierania w takich celach informacji o Twojej aktywności w internecie na przestrzeni czasu i w różnych witrynach. Dwie inne spółki otrzymują jednak żądania z Twojej przeglądarki za pośrednictwem naszych stron: NETOPIA, gdy strona pokazuje jej logo (sekcja 5), oraz Cloudflare (sekcje 2 i 5).
+Nie używamy żadnych reklamowych ani analitycznych narzędzi śledzących i nie pozwalamy żadnemu innemu podmiotowi wykorzystywać DebateFirst do zbierania w takich celach informacji o Twojej aktywności w internecie na przestrzeni czasu i w różnych witrynach. Dwie inne spółki otrzymują jednak żądania z Twojej przeglądarki za pośrednictwem naszych stron: NETOPIA, gdy strona pokazuje jej logo (sekcja 5), oraz Cloudflare (sekcje 2 i 5).
 
-Przeglądarki mogą wysyłać sygnał „Do Not Track” lub podobny sygnał. Dialectical Engine Cię nie śledzi, więc taki sygnał nie ma czego wyłączyć: usługa działa tak samo z nim i bez niego.
+Przeglądarki mogą wysyłać sygnał „Do Not Track” lub podobny sygnał. DebateFirst Cię nie śledzi, więc taki sygnał nie ma czego wyłączyć: usługa działa tak samo z nim i bez niego.
 
 Aby odmówić tych elementów, zablokuj lub usuń pliki cookie i dane witryny dla tej witryny w ustawieniach przeglądarki. Co wtedy przestaje działać: logowanie oraz zapamiętywanie Twojego wyboru języka i trybu wyświetlania; informacja o plikach cookie również pojawi się ponownie.
 
@@ -307,7 +307,7 @@ Aby odmówić tych elementów, zablokuj lub usuń pliki cookie i dane witryny dl
 
 Gdy zmieniamy niniejszą politykę, publikujemy nową wersję wraz z podsumowaniem zmian i nową datą wejścia w życie, a poprzednie wersje zachowujemy pod adresem dezbatere.ro/privacy/versions. O zmianie wprowadzającej nowy cel informujemy Cię przed rozpoczęciem nowego przetwarzania, pocztą elektroniczną i w produkcie, oraz zapewniamy czas na wniesienie sprzeciwu. Zmiana dostawców AI wygląda inaczej: możemy dodać, zastąpić lub usunąć dostawcę AI w celu, który niniejsza polityka już opisuje (sekcja 5), bez uprzedniego informowania Cię o tym. Taka zmiana wchodzi w życie w dniu, w którym pokazuje ją Rejestr dostawców AI pod adresem dezbatere.ro/providers, a Rejestr przechowuje datę każdej zmiany. O nowym rodzaju odbiorcy, którego niniejsza polityka nie opisuje, informujemy tak samo jak o nowym celu. Jeżeli nowy cel zależy od Twojej zgody — na przykład gdybyśmy kiedykolwiek chcieli wykorzystać treści do ulepszania modeli — prosimy o tę zgodę osobno i w sposób konkretny; nigdy nie traktujemy akceptacji zaktualizowanych Warunków świadczenia usług jako zgody na nowe przetwarzanie. W przypadku wyjaśnień, które nie zmieniają naszych działań, po prostu publikujemy nową wersję.
 
-Niniejsza polityka została ostatnio zaktualizowana 25 grudnia 2026.
+Niniejsza polityka została ostatnio zaktualizowana 31 grudnia 2026.
 
 ## Annex B — Regionalne warunki prywatności
 

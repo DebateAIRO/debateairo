@@ -12,7 +12,7 @@ import settings from "../../apps/ui/messages/en/settings.json" with { type: "jso
 import { holdSessionCookies } from "../support/sessionCookie.js";
 
 const token = "t".repeat(43);
-const filename = "dialectical-engine-export-2026-10-08.zip";
+const filename = "debatefirst-export-2026-10-08.zip";
 const bytes = new Uint8Array([80, 75, 3, 4]).buffer;
 const browser = vi.hoisted(() => ({ authenticate: vi.fn(async () => ({})), register: vi.fn(), cancel: vi.fn(), supportsConditional: vi.fn() }));
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));

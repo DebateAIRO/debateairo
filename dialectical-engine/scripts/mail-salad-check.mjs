@@ -24,7 +24,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseLegalChrome, parseSections, parsePreamble } from "../apps/ui/scripts/generate-legal-data.mjs";
 
-export const R29 = Object.freeze(["Dialectical Engine", "DebateAI", "dezbatere.ro", "PLUS", "PRO", "MAX"]);
+export const R29 = Object.freeze(["DebateFirst", "Dialectical Engine", "DebateAI", "dezbatere.ro", "PLUS", "PRO", "MAX"]);
 export const FLOOR = 0.1;
 // The 34 catalogue locales other than en. Hardcoded so a missing locale directory is a FAIL, never a silent cap.
 export const CATALOGUE_LOCALES = Object.freeze(

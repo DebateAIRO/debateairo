@@ -30,7 +30,7 @@ describe("the closed-region and postal-code refusals have their own plain senten
     const english = catalogue("en");
     expect(english[REGION_KEY]).toBe("Paid plans aren't available in your region yet. You can keep using the Free plan.");
     expect(english[POSTCODE_KEY]).toBe("Please check your postal code.");
-    expect(english[TERMS_EXCLUDED_KEY]).toBe("We don't offer Dialectical Engine in Tennessee or Mississippi, so we can't take payment for this address.");
+    expect(english[TERMS_EXCLUDED_KEY]).toBe("We don't offer DebateFirst in Tennessee or Mississippi, so we can't take payment for this address.");
   });
 
   it("is present, non-empty and translated in all 35 locales", () => {
