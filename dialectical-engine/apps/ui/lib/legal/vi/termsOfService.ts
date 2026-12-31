@@ -383,8 +383,8 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "fb4ee262c0f3250ea7daf96d929966041ab0f1888b6653dde5cf926ef86b162d",
-  eyebrow: "ĐIỀU KHOẢN DỊCH VỤ · v1.0 · CÓ HIỆU LỰC 25 THÁNG 12 NĂM 2026",
+  sha256: "ff558ab449c10e9138a055f5b73d1f22cfcaec41099c97bfeca602cb5ee83d9d",
+  eyebrow: "ĐIỀU KHOẢN DỊCH VỤ · v1.0 · CÓ HIỆU LỰC 31 THÁNG 12 NĂM 2026",
   title: "Những điều bạn đồng ý",
   lede: "Hợp đồng giữa bạn và DMS Merchandise Shop S.R.L., được trình bày bằng ngôn ngữ dễ hiểu. Mười chín mục và Phụ lục A — cuộn đến cuối.",
   endMarker: "HẾT ĐIỀU KHOẢN · v1.0",

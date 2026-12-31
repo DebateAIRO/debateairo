@@ -496,7 +496,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Når vi ændrer denne politik, offentliggør vi den nye version med en oversigt over ændringerne og en ny ikrafttrædelsesdato og beholder de tidligere versioner på dezbatere.ro/privacy/versions. Ved en ændring, der tilføjer et nyt formål, underretter vi dig via e-mail og i produktet, før den nye behandling begynder, og giver dig tid til at gøre indsigelse. En ændring af AI-udbydere er anderledes: Vi kan tilføje, udskifte eller fjerne en AI-udbyder til et formål, som denne politik allerede beskriver (afsnit 5), uden at underrette dig på forhånd. En sådan ændring får virkning den dag, Registret over AI-udbydere på dezbatere.ro/providers viser den, og Registret gemmer datoen for hver ændring. En ny type modtager, som denne politik ikke beskriver, meddeles på samme måde som et nyt formål. Hvor et nyt formål afhænger af dit samtykke — eksempelvis hvis vi nogensinde ønskede at bruge indhold til at forbedre modeller — beder vi særskilt og specifikt om dette samtykke; vi behandler aldrig accept af opdaterede Vilkår som samtykke til ny behandling. Ved præciseringer, der ikke ændrer noget ved det, vi gør, offentliggør vi blot den nye version." },
-      { kind: "p", text: "Denne politik blev senest opdateret den 25. december 2026." }
+      { kind: "p", text: "Denne politik blev senest opdateret den 31. december 2026." }
     ]
   },
   {
@@ -561,8 +561,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "dea57febe2a976052e38d1c67118e1791be63a412fd54ef8b41baf28a28b5e34",
-  eyebrow: "PRIVATLIVSPOLITIK · v1.0 · GÆLDENDE FRA 25. DECEMBER 2026",
+  sha256: "1a85af4152ac03d187f5f3dc8408daaa2516f269cb3738f0d8a8374749a97f59",
+  eyebrow: "PRIVATLIVSPOLITIK · v1.0 · GÆLDENDE FRA 31. DECEMBER 2026",
   title: "Hvad vi opbevarer, og hvorfor",
   lede: "Dine rettigheder og vores forpligtelser i henhold til GDPR (EU) 2016/679 forklaret i et klart sprog. Fjorten afsnit og bilag B — rul helt ned.",
   endMarker: "SLUT PÅ POLITIKKEN · GDPR (EU) 2016/679 · v1.0",

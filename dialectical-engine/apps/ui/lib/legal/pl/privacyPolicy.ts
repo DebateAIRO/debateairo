@@ -496,7 +496,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Gdy zmieniamy niniejszą politykę, publikujemy nową wersję wraz z podsumowaniem zmian i nową datą wejścia w życie, a poprzednie wersje zachowujemy pod adresem dezbatere.ro/privacy/versions. O zmianie wprowadzającej nowy cel informujemy Cię przed rozpoczęciem nowego przetwarzania, pocztą elektroniczną i w produkcie, oraz zapewniamy czas na wniesienie sprzeciwu. Zmiana dostawców AI wygląda inaczej: możemy dodać, zastąpić lub usunąć dostawcę AI w celu, który niniejsza polityka już opisuje (sekcja 5), bez uprzedniego informowania Cię o tym. Taka zmiana wchodzi w życie w dniu, w którym pokazuje ją Rejestr dostawców AI pod adresem dezbatere.ro/providers, a Rejestr przechowuje datę każdej zmiany. O nowym rodzaju odbiorcy, którego niniejsza polityka nie opisuje, informujemy tak samo jak o nowym celu. Jeżeli nowy cel zależy od Twojej zgody — na przykład gdybyśmy kiedykolwiek chcieli wykorzystać treści do ulepszania modeli — prosimy o tę zgodę osobno i w sposób konkretny; nigdy nie traktujemy akceptacji zaktualizowanych Warunków świadczenia usług jako zgody na nowe przetwarzanie. W przypadku wyjaśnień, które nie zmieniają naszych działań, po prostu publikujemy nową wersję." },
-      { kind: "p", text: "Niniejsza polityka została ostatnio zaktualizowana 25 grudnia 2026." }
+      { kind: "p", text: "Niniejsza polityka została ostatnio zaktualizowana 31 grudnia 2026." }
     ]
   },
   {
@@ -561,8 +561,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "380e07442579ebf3787050d58b0ea4db14a385ee1f9a4fa2841a789d5a9424ed",
-  eyebrow: "POLITYKA PRYWATNOŚCI · v1.0 · OBOWIĄZUJE OD 25 GRUDNIA 2026",
+  sha256: "fa435ca6f13d3bd559ad2c27b57c23cf1ff313c95256e35088c567f038b060a7",
+  eyebrow: "POLITYKA PRYWATNOŚCI · v1.0 · OBOWIĄZUJE OD 31 GRUDNIA 2026",
   title: "Co przechowujemy i dlaczego",
   lede: "Twoje prawa i nasze obowiązki wynikające z RODO (UE) 2016/679 (ang. GDPR (EU) 2016/679), wyjaśnione prostym językiem. Czternaście sekcji i załącznik B — przewiń do końca.",
   endMarker: "KONIEC POLITYKI · RODO (UE) 2016/679 (ang. GDPR (EU) 2016/679) · v1.0",

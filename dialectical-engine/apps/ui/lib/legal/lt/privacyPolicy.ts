@@ -496,7 +496,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Pakeitę šią politiką paskelbiame naują versiją kartu su pakeitimų santrauka ir nauja įsigaliojimo data, o ankstesnes versijas saugome adresu dezbatere.ro/privacy/versions. Jei pakeitimu pridedamas naujas tikslas, prieš pradėdami naują tvarkymą informuojame jus el. paštu ir produkte bei suteikiame laiko nesutikti. DI paslaugų teikėjų pakeitimas yra kitoks: galime pridėti, pakeisti arba pašalinti DI paslaugų teikėją tikslui, kurį ši politika jau aprašo (5 skyrius), iš anksto jūsų neinformavę. Toks pakeitimas įsigalioja tą dieną, kai jį parodo DI paslaugų teikėjų registras adresu dezbatere.ro/providers, o Registras išsaugo kiekvieno pakeitimo datą. Apie naujos rūšies gavėją, kurio ši politika neaprašo, pranešama taip pat kaip apie naują tikslą. Jei naujas tikslas priklauso nuo jūsų sutikimo — pavyzdžiui, jei kada nors norėtume naudoti turinį modeliams tobulinti — tokio sutikimo prašome atskirai ir konkrečiai; atnaujintų Sąlygų priėmimo niekada nelaikome sutikimu su nauju duomenų tvarkymu. Jei paaiškinimai nieko nekeičia mūsų veikloje, tiesiog paskelbiame naują versiją." },
-      { kind: "p", text: "Ši politika paskutinį kartą atnaujinta 2026 m. gruodžio 25 d." }
+      { kind: "p", text: "Ši politika paskutinį kartą atnaujinta 2026 m. gruodžio 31 d." }
     ]
   },
   {
@@ -561,8 +561,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "f27beea7192192b4cc136bbd75b2da2ab3993850fbb8282d272145530f0f8790",
-  eyebrow: "PRIVATUMO POLITIKA · v1.0 · ĮSIGALIOJA 2026 M. GRUODŽIO 25 D.",
+  sha256: "607b3b87e0b15bdf7121b9389416b2c259f3b539d38087880bd6d29f05e0956f",
+  eyebrow: "PRIVATUMO POLITIKA · v1.0 · ĮSIGALIOJA 2026 M. GRUODŽIO 31 D.",
   title: "Ką saugome ir kodėl",
   lede: "Jūsų teisės ir mūsų pareigos pagal GDPR (EU) 2016/679, paaiškintos paprastai. Keturiolika skyrių ir B priedas — slinkite iki pabaigos.",
   endMarker: "POLITIKOS PABAIGA · GDPR (EU) 2016/679 · v1.0",

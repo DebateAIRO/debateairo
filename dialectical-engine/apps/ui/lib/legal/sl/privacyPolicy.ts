@@ -496,7 +496,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Ko ta pravilnik spremenimo, objavimo novo različico s povzetkom sprememb in novim datumom začetka veljavnosti, prejšnje različice pa ohranimo na dezbatere.ro/privacy/versions. O spremembi, ki dodaja nov namen, vas obvestimo po e-pošti in v izdelku pred začetkom nove obdelave ter vam damo čas za ugovor. Sprememba ponudnikov umetne inteligence je drugačna: ponudnika umetne inteligence lahko za namen, ki ga ta pravilnik že opisuje (razdelek 5), dodamo, zamenjamo ali odstranimo, ne da bi vas o tem vnaprej obvestili. Taka sprememba začne veljati na dan, ko jo prikaže Register ponudnikov umetne inteligence na dezbatere.ro/providers, Register pa hrani datum vsake spremembe. Nova vrsta prejemnika, ki je ta pravilnik ne opisuje, se napove tako kot nov namen. Kadar je nov namen odvisen od vaše privolitve — na primer, če bi kadar koli želeli uporabiti vsebino za izboljševanje modelov — vas za to privolitev zaprosimo ločeno in posebej; sprejetja posodobljenih Pogojev nikoli ne obravnavamo kot privolitev za novo obdelavo. Pri pojasnilih, ki ničesar ne spremenijo glede našega ravnanja, preprosto objavimo novo različico." },
-      { kind: "p", text: "Ta pravilnik je bil nazadnje posodobljen 25. decembra 2026." }
+      { kind: "p", text: "Ta pravilnik je bil nazadnje posodobljen 31. decembra 2026." }
     ]
   },
   {
@@ -561,8 +561,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "9e09c7fba3339b2898a3467cea7a6419997e8a6d9a2de9d5ec65fcadedac3334",
-  eyebrow: "PRAVILNIK O ZASEBNOSTI · v1.0 · VELJA OD 25. DECEMBRA 2026",
+  sha256: "7472ac59c0f9fcaf3c36cbda1c6bb1772ee79233d8125c0a40e8e7417454e19d",
+  eyebrow: "PRAVILNIK O ZASEBNOSTI · v1.0 · VELJA OD 31. DECEMBRA 2026",
   title: "Kaj hranimo in zakaj",
   lede: "Vaše pravice in naše obveznosti po GDPR (EU) 2016/679 v razumljivem jeziku. Štirinajst razdelkov in Priloga B — pomaknite se do konca.",
   endMarker: "KONEC PRAVILNIKA · GDPR (EU) 2016/679 · v1.0",
