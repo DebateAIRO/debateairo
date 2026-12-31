@@ -1,7 +1,7 @@
 # Install only after creating debateai-turnstile and the debateai-turnstile-clients group.
 # Only debateai-api joins clients; it cannot read the systemd credential or source secret.
 [Unit]
-Description=Dialectical Engine confined Turnstile Siteverify relay
+Description=DebateFirst confined Turnstile Siteverify relay
 After=network-online.target
 Wants=network-online.target
 [Service]

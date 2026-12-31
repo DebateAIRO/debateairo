@@ -1,8 +1,8 @@
-# Dialectical Engine — Adatvédelmi szabályzat
+# DebateFirst — Adatvédelmi szabályzat
 
 <!-- legal-chrome
 summaryTitle: Röviden
-eyebrow: ADATVÉDELMI SZABÁLYZAT · v1.0 · HATÁLYOS 2026. DECEMBER 25.
+eyebrow: ADATVÉDELMI SZABÁLYZAT · v1.0 · HATÁLYOS 2026. DECEMBER 31.
 title: Mit tárolunk és miért
 lede: Az Ön jogai és a GDPR (EU) 2016/679 szerinti kötelezettségeink közérthetően. Tizennégy szakasz és a B. melléklet — görgessen a végéig.
 endMarker: A SZABÁLYZAT VÉGE · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 SÜTIK
 -->
 
-**Version 1.0 · Effective 2026. december 25. · Korábbi változatok: dezbatere.ro/privacy/versions · Adatkezelő: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 2026. december 31. · Korábbi változatok: dezbatere.ro/privacy/versions · Adatkezelő: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Gyűjtjük a fiók működéséhez szükséges adatokat és azt, amit Ön a vitáiba beír. Amit a támogatási asszisztensnek ír, az az MI-modelljéhez jut el, hogy válaszolhasson Önnek, és a beszélgetést titkosítva 12 hónapra elmentjük, hogy csapatunk elolvashassa, ha segítségre van szüksége. Kérdéseit a Nyilvántartásunkban felsorolt MI-szolgáltatók közül egyhez vagy többhöz továbbítjuk; ezek többnyire az Egyesült Államokban dolgozzák fel őket. Az MI-szolgáltatók feltételei nem engedik meg nekik, hogy az Ön által beírtakon modelleket tanítsanak be. A webes keresési szolgáltató csak a modellek által megfogalmazott rövid keresőkifejezéseket kapja meg (5. szakasz). Tárhelyszolgáltatónk, az OVHcloud, az Ön fiókját és vitáit Londonban, az Egyesült Királyságban tárolja; hogy adatai még hová jutnak, azt az 5. szakasz mondja el. Az ingyenes csomagon a viták befejezésük után, MI-ellenőrzést követően nyilvánosak; fizetős csomagon privátak, amíg Ön közzé nem teszi őket. Fiókja törlése megsemmisíti privát adatainak kulcsait az élő szolgáltatásban, de biztonsági mentéseinket nem törli, és ezek egy része tartalmazza ezeket a kulcsokat (7. szakasz); a nyilvános viták nyilvánosak maradnak, de belőlük eltávolítjuk az Ön álnevét. A privacy@dezbatere.ro címen érhet el bennünket, a vitában megnevezett személyek pedig fiók nélkül is írhatnak nekünk.
 
@@ -251,7 +251,7 @@ Soha nem számítunk fel díjat egy kérelemért, és nem részesítjük Önt ke
 
 ## 11. Vitákban megnevezett személyek, akik nem felhasználóink
 
-Ha valaki olyan kérdést tesz fel a Dialectical Engine-nak, amelyben Önt megnevezi, akkor is kezelhetünk Önről személyes adatokat, ha Ön soha nem használta a szolgáltatást. A Feltételek tiltják, hogy a felhasználók ezt tegyék, és minimalizáljuk az MI-szolgáltatóknak továbbított adatokat, de ez megtörténhet.
+Ha valaki olyan kérdést tesz fel a DebateFirst-nek, amelyben Önt megnevezi, akkor is kezelhetünk Önről személyes adatokat, ha Ön soha nem használta a szolgáltatást. A Feltételek tiltják, hogy a felhasználók ezt tegyék, és minimalizáljuk az MI-szolgáltatóknak továbbított adatokat, de ez megtörténhet.
 
 Ez a szakasz a GDPR 14. cikke alapján Önnek nyújtandó tájékoztatás. Az adat mindaz, amit a felhasználó beírt, és amit a motor válaszként létrehozott; a forrás ez a felhasználó; a célok és a jogalap a 4. szakaszban szerepelnek; a címzettek a Nyilvántartásban feltüntetett MI-szolgáltatók; a megőrzés a 7. szakaszt követi. A 10. szakaszban szereplő valamennyi jog megilleti Önt, és kérheti, hogy közöljük, milyen adatokat tárolunk. Ehhez nincs szüksége fiókra. Írjon a **privacy@dezbatere.ro** címre, vagy ha van fiókja, használja a **Bejelentés** gombot bármely nyilvános vitánál. A nyilvános vita nyilvános marad, de ha szövege Önre vonatkozó személyes adatokat tartalmaz, vagy megsérti a Feltételeinket, írjon nekünk, vagy használja a Bejelentés gombot, ha van fiókja: a felülvizsgálat idejére elrejthetjük, az érintett részt pedig eltávolíthatjuk vagy kijavíthatjuk. Minden kérésre indokolatlan késedelem nélkül válaszolunk, és elmondjuk, mit tettünk. Ha adatai megjelennek egy vitában, nem tudjuk Önt egyénileg értesíteni, mert nem tudjuk, ki Ön, és hogyan érhetjük el; ehelyett ez a nyilvános tájékoztatás az általunk alkalmazott intézkedés.
 
@@ -259,12 +259,12 @@ Ugyanez vonatkozik az Önre vonatkozó különleges adatokra — politikai véle
 
 ## 12. Gyermekek
 
-A Dialectical Engine felnőtteknek készült. Regisztrációkor megerősíti, hogy betöltötte a 18. életévét, és tudatosan nem kezeljük 18 éven aluli személyek adatait. Ha tudomást szerzünk arról, hogy egy fiók 18 éven aluli személyhez tartozik, megszüntetjük azt, és a 7. szakaszban leírtak szerint töröljük az adatokat. Egyes országok a megerősítést elégtelennek tekintik, vagy többet követelnek; a B. melléklet közli, hol mi alkalmazandó, a Feltételek pedig ismertetik, mit teszünk ezzel kapcsolatban.
+A DebateFirst felnőtteknek készült. Regisztrációkor megerősíti, hogy betöltötte a 18. életévét, és tudatosan nem kezeljük 18 éven aluli személyek adatait. Ha tudomást szerzünk arról, hogy egy fiók 18 éven aluli személyhez tartozik, megszüntetjük azt, és a 7. szakaszban leírtak szerint töröljük az adatokat. Egyes országok a megerősítést elégtelennek tekintik, vagy többet követelnek; a B. melléklet közli, hol mi alkalmazandó, a Feltételek pedig ismertetik, mit teszünk ezzel kapcsolatban.
 
 ## 13. Sütik
 
 
-A Dialectical Engine 22 elemet használ, amelyek mind feltétlenül szükségesek az Ön által kért szolgáltatáshoz, és mindegyiket kizárólag a Dialectical Engine helyezi el: 13 sütit és 9 bejegyzést a böngészője tárhelyén. Nem helyezünk el analitikai, reklám- vagy nyomkövető sütiket. A dezbatere.ro/cookies címen található **Sütiszabályzat** felsorolja őket, azzal együtt, hogy mire szolgál mindegyik és ki kapja meg, és bármi más hozzáadása előtt módosulni fog.
+A DebateFirst 22 elemet használ, amelyek mind feltétlenül szükségesek az Ön által kért szolgáltatáshoz, és mindegyiket kizárólag a DebateFirst helyezi el: 13 sütit és 9 bejegyzést a böngészője tárhelyén. Nem helyezünk el analitikai, reklám- vagy nyomkövető sütiket. A dezbatere.ro/cookies címen található **Sütiszabályzat** felsorolja őket, azzal együtt, hogy mire szolgál mindegyik és ki kapja meg, és bármi más hozzáadása előtt módosulni fog.
 
 | Név | Típus | Cél | Élettartam |
 |---|---|---|---|
@@ -293,9 +293,9 @@ A Dialectical Engine 22 elemet használ, amelyek mind feltétlenül szükségese
 
 Minden Önnek sorba állított e-mail megőrzi az Ön által kiválasztott nyelvet, amíg el nem küldjük.
 
-Nem használunk reklám- vagy analitikai nyomkövetőket, és semmilyen más félnek nem engedjük meg, hogy a Dialectical Engine-t arra használja, hogy ilyen célokból információt gyűjtsön az Ön online tevékenységeiről az idő során és különböző webhelyeken átívelően. Két másik vállalat ugyanakkor kap kéréseket az Ön böngészőjétől oldalainkon keresztül: a NETOPIA, amikor egy oldal a logóját mutatja (5. szakasz), és a Cloudflare (2. és 5. szakasz).
+Nem használunk reklám- vagy analitikai nyomkövetőket, és semmilyen más félnek nem engedjük meg, hogy a DebateFirst-öt arra használja, hogy ilyen célokból információt gyűjtsön az Ön online tevékenységeiről az idő során és különböző webhelyeken átívelően. Két másik vállalat ugyanakkor kap kéréseket az Ön böngészőjétől oldalainkon keresztül: a NETOPIA, amikor egy oldal a logóját mutatja (5. szakasz), és a Cloudflare (2. és 5. szakasz).
 
-A böngészők küldhetnek „Do Not Track” jelzést vagy hasonló jelzést. A Dialectical Engine nem követi Önt, így egy ilyen jelzésnek nincs mit kikapcsolnia: a szolgáltatás a jelzéssel és anélkül is ugyanúgy működik.
+A böngészők küldhetnek „Do Not Track” jelzést vagy hasonló jelzést. A DebateFirst nem követi Önt, így egy ilyen jelzésnek nincs mit kikapcsolnia: a szolgáltatás a jelzéssel és anélkül is ugyanúgy működik.
 
 Ha el szeretné utasítani ezeket az elemeket, böngészője beállításaiban tiltsa le vagy törölje ennek az oldalnak a sütijeit és webhelyadatait. Ami ezután nem működik: a bejelentkezés, valamint a nyelv- és megjelenítési választásának megjegyzése; a sütikről szóló tájékoztatás is ismét megjelenik.
 
@@ -303,7 +303,7 @@ Ha el szeretné utasítani ezeket az elemeket, böngészője beállításaiban t
 
 Amikor módosítjuk ezt a szabályzatot, közzétesszük az új változatot a változások összefoglalásával és új hatálybalépési dátummal, a korábbi változatokat pedig a dezbatere.ro/privacy/versions címen őrizzük meg. Új célt bevezető változásról az új adatkezelés megkezdése előtt e-mailben és a termékben tájékoztatjuk Önt, és időt biztosítunk a tiltakozásra. Az MI-szolgáltatók változása más: az e szabályzatban már leírt célra (5. szakasz) MI-szolgáltatót vehetünk fel, cserélhetünk le vagy távolíthatunk el anélkül, hogy erről előzetesen tájékoztatnánk Önt. Az ilyen változás azon a napon lép hatályba, amelyen a dezbatere.ro/providers címen elérhető MI-szolgáltatói Nyilvántartás megjeleníti, és a Nyilvántartás minden változás dátumát megőrzi. Az e szabályzatban nem leírt új címzettfajtát ugyanúgy jelentjük be, mint egy új célt. Ha egy új cél az Ön hozzájárulásától függ — például ha valaha tartalmat kívánnánk használni modellek fejlesztésére —, ezt a hozzájárulást külön és kifejezetten kérjük; a frissített Feltételek elfogadását soha nem tekintjük új adatkezeléshez való hozzájárulásnak. Az olyan pontosítások esetében, amelyek semmit nem változtatnak tevékenységünkön, egyszerűen közzétesszük az új változatot.
 
-A szabályzat legutóbbi frissítésének napja: 2026. december 25.
+A szabályzat legutóbbi frissítésének napja: 2026. december 31.
 
 ## Annex B — Regionális adatvédelmi feltételek
 

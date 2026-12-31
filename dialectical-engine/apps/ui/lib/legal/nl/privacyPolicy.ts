@@ -409,7 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Personen die in debatten worden genoemd maar geen gebruiker van ons zijn",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Als iemand Dialectical Engine een vraag stelt waarin u wordt genoemd, kunnen wij persoonsgegevens over u bewaren, ook al hebt u de dienst nooit gebruikt. De Voorwaarden verbieden gebruikers dit te doen en wij beperken wat wij naar AI-aanbieders sturen tot een minimum, maar het gebeurt." },
+      { kind: "p", text: "Als iemand DebateFirst een vraag stelt waarin u wordt genoemd, kunnen wij persoonsgegevens over u bewaren, ook al hebt u de dienst nooit gebruikt. De Voorwaarden verbieden gebruikers dit te doen en wij beperken wat wij naar AI-aanbieders sturen tot een minimum, maar het gebeurt." },
       { kind: "p", text: "Dit hoofdstuk is de kennisgeving die wij u krachtens artikel 14 GDPR verschuldigd zijn. De gegevens zijn wat de gebruiker heeft ingevoerd en wat de engine als antwoord heeft gegenereerd; de bron is die gebruiker; de doeleinden en de rechtsgrond staan in hoofdstuk 4; de ontvangers zijn de AI-aanbieders in het Register; de bewaring volgt hoofdstuk 7. U hebt alle rechten uit hoofdstuk 10 en kunt ons vragen u te vertellen wat wij bewaren. Daarvoor hebt u geen account nodig. Schrijf naar privacy@dezbatere.ro, of gebruik de knop Melden bij elk openbaar debat als u een account hebt. Een openbaar debat blijft openbaar, maar als de tekst ervan persoonsgegevens over u bevat of in strijd is met onze Voorwaarden, schrijf dan naar ons, of gebruik de knop Melden als u een account hebt: wij kunnen het debat verbergen terwijl wij het beoordelen, en het betrokken deel verwijderen of corrigeren. Wij beantwoorden elk verzoek onverwijld en vertellen u wat wij hebben gedaan. Wij kunnen u niet individueel informeren wanneer uw gegevens in een debat verschijnen, omdat wij niet weten wie u bent of hoe wij u kunnen bereiken; deze openbare kennisgeving is de maatregel die wij in plaats daarvan nemen." },
       { kind: "p", text: "Hetzelfde geldt voor gevoelige informatie over u — politiek, gezondheid, religie — die in de vraag van iemand anders voorkomt. Nadat u bezwaar hebt gemaakt, stoppen wij met de verwerking ervan, tenzij de wet ons verplicht deze te bewaren." }
     ]
@@ -419,7 +419,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Kinderen",
     accent: "--ok-dot",
     blocks: [
-      { kind: "p", text: "Dialectical Engine is bestemd voor volwassenen. Bij uw registratie bevestigt u dat u 18 jaar of ouder bent, en wij verwerken niet bewust gegevens van personen jonger dan 18 jaar. Als wij vernemen dat een account toebehoort aan iemand jonger dan 18, sluiten wij het en verwijderen wij de gegevens zoals beschreven in hoofdstuk 7. Sommige landen vinden een bevestiging onvoldoende of vereisen meer; Bijlage B vermeldt wat waar van toepassing is en de Voorwaarden leggen uit wat wij daaraan doen." }
+      { kind: "p", text: "DebateFirst is bestemd voor volwassenen. Bij uw registratie bevestigt u dat u 18 jaar of ouder bent, en wij verwerken niet bewust gegevens van personen jonger dan 18 jaar. Als wij vernemen dat een account toebehoort aan iemand jonger dan 18, sluiten wij het en verwijderen wij de gegevens zoals beschreven in hoofdstuk 7. Sommige landen vinden een bevestiging onvoldoende of vereisen meer; Bijlage B vermeldt wat waar van toepassing is en de Voorwaarden leggen uit wat wij daaraan doen." }
     ]
   },
   {
@@ -427,7 +427,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookies",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine gebruikt 22 items, die alle strikt noodzakelijk zijn voor de dienst waarom u hebt gevraagd en die alle uitsluitend door Dialectical Engine worden geplaatst: 13 cookies en 9 vermeldingen in de opslag van uw browser. Wij plaatsen geen analyse-, reclame- of trackingcookies. Het Cookiebeleid op dezbatere.ro/cookies vermeldt ze, met wat elk item doet en wie het ontvangt, en wordt gewijzigd voordat er iets anders wordt toegevoegd." },
+      { kind: "p", text: "DebateFirst gebruikt 22 items, die alle strikt noodzakelijk zijn voor de dienst waarom u hebt gevraagd en die alle uitsluitend door DebateFirst worden geplaatst: 13 cookies en 9 vermeldingen in de opslag van uw browser. Wij plaatsen geen analyse-, reclame- of trackingcookies. Het Cookiebeleid op dezbatere.ro/cookies vermeldt ze, met wat elk item doet en wie het ontvangt, en wordt gewijzigd voordat er iets anders wordt toegevoegd." },
       {
         kind: "list",
         items: [
@@ -483,8 +483,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "Elke e-mail die wij voor u in de wachtrij zetten, behoudt de taal die u had gekozen totdat wij hem verzenden." },
-      { kind: "p", text: "Wij gebruiken geen trackers voor reclame of analyse, en wij laten geen enkele andere partij Dialectical Engine gebruiken om voor zulke doeleinden informatie over uw onlineactiviteiten in de loop van de tijd en over verschillende websites heen te verzamelen. Twee andere bedrijven ontvangen wel verzoeken van uw browser via onze pagina's: NETOPIA, wanneer een pagina zijn logo toont (hoofdstuk 5), en Cloudflare (hoofdstukken 2 en 5)." },
-      { kind: "p", text: "Browsers kunnen een „Do Not Track”-signaal of een vergelijkbaar signaal verzenden. Dialectical Engine volgt u niet, dus er valt voor zo'n signaal niets uit te schakelen: de dienst werkt hetzelfde met of zonder dat signaal." },
+      { kind: "p", text: "Wij gebruiken geen trackers voor reclame of analyse, en wij laten geen enkele andere partij DebateFirst gebruiken om voor zulke doeleinden informatie over uw onlineactiviteiten in de loop van de tijd en over verschillende websites heen te verzamelen. Twee andere bedrijven ontvangen wel verzoeken van uw browser via onze pagina's: NETOPIA, wanneer een pagina zijn logo toont (hoofdstuk 5), en Cloudflare (hoofdstukken 2 en 5)." },
+      { kind: "p", text: "Browsers kunnen een „Do Not Track”-signaal of een vergelijkbaar signaal verzenden. DebateFirst volgt u niet, dus er valt voor zo'n signaal niets uit te schakelen: de dienst werkt hetzelfde met of zonder dat signaal." },
       { kind: "p", text: "Om deze items te weigeren, blokkeert of verwijdert u cookies en sitegegevens voor deze site in uw browserinstellingen. Wat er dan niet meer werkt: het aanmelden en het onthouden van uw keuzes voor taal en weergave; ook de cookiemelding wordt opnieuw getoond." }
     ]
   },
@@ -494,7 +494,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Wanneer wij dit beleid wijzigen, publiceren wij de nieuwe versie met een samenvatting van de wijzigingen en een nieuwe ingangsdatum, en bewaren wij eerdere versies op dezbatere.ro/privacy/versions. Bij een wijziging die een nieuw doel toevoegt, informeren wij u per e-mail en in het product voordat de nieuwe verwerking begint en geven wij u tijd om bezwaar te maken. Een wijziging van AI-aanbieders is anders: wij kunnen een AI-aanbieder toevoegen, vervangen of verwijderen voor een doel dat dit beleid al beschrijft (hoofdstuk 5) zonder u dat vooraf te laten weten. Zo'n wijziging gaat in op de dag waarop het Register van AI-aanbieders op dezbatere.ro/providers haar toont, en het Register bewaart de datum van elke wijziging. Een nieuw soort ontvanger dat dit beleid niet beschrijft, wordt aangekondigd zoals een nieuw doel. Wanneer een nieuw doel afhankelijk is van uw toestemming — bijvoorbeeld als wij ooit inhoud zouden willen gebruiken om modellen te verbeteren — vragen wij die toestemming afzonderlijk en specifiek; wij beschouwen aanvaarding van bijgewerkte Voorwaarden nooit als toestemming voor nieuwe verwerking. Bij verduidelijkingen die niets veranderen aan wat wij doen, publiceren wij eenvoudigweg de nieuwe versie." },
-      { kind: "p", text: "Dit beleid is voor het laatst bijgewerkt op 25 december 2026." }
+      { kind: "p", text: "Dit beleid is voor het laatst bijgewerkt op 31 december 2026." }
     ]
   },
   {
@@ -559,8 +559,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "04f40fce28d0277bb7142df128f77058760cb55f59453a805c3f8ea4338c1073",
-  eyebrow: "PRIVACYBELEID · v1.0 · VAN KRACHT OP 25 DECEMBER 2026",
+  sha256: "82133492173095544c52e624f4bd155abedb6e8405bbb4a2a21ca5ce8fcd31b8",
+  eyebrow: "PRIVACYBELEID · v1.0 · VAN KRACHT OP 31 DECEMBER 2026",
   title: "Wat wij opslaan en waarom",
   lede: "Uw rechten en onze verplichtingen krachtens de GDPR (EU) 2016/679, in begrijpelijke taal. Veertien hoofdstukken en Bijlage B — scrol tot het einde.",
   endMarker: "EINDE VAN HET BELEID · GDPR (EU) 2016/679 · v1.0",

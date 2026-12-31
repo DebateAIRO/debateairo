@@ -1,10 +1,10 @@
 {
   "consent.settings.title": "Privasi",
-  "consent.settings.hint": "Peramban ini hanya menyimpan apa yang dibutuhkan Dialectical Engine agar dapat berfungsi. Lihat daftar lengkapnya di sini kapan saja.",
+  "consent.settings.hint": "Peramban ini hanya menyimpan apa yang dibutuhkan DebateFirst agar dapat berfungsi. Lihat daftar lengkapnya di sini kapan saja.",
   "consent.settings.button": "Yang kami simpan",
   "consent.bar.label": "Pemberitahuan kuki",
   "consent.bar.title": "Kami hanya menyimpan data yang diperlukan agar layanan tetap berjalan.",
-  "consent.bar.body": "13 kuki dan 9 item di penyimpanan peramban Anda, masing-masing diperlukan agar Dialectical Engine berfungsi. Tidak ada yang opsional, dan tidak satu pun dibagikan kepada pihak lain.",
+  "consent.bar.body": "13 kuki dan 9 item di penyimpanan peramban Anda, masing-masing diperlukan agar DebateFirst berfungsi. Tidak ada yang opsional, dan tidak satu pun dibagikan kepada pihak lain.",
   "consent.bar.acknowledge": "Mengerti",
   "consent.bar.whatWeStore": "Yang kami simpan",
   "consent.link.cookiePolicy": "Kebijakan kuki",

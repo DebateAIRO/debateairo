@@ -287,7 +287,7 @@ describe("T9-C2 chrome labels & CTAs", () => {
 
     // build/landing: the wordmark is the landing's own, drawn by a class, and leads to the top of the page.
     const wordmark = chrome!.querySelector<HTMLAnchorElement>("a.brand");
-    expect(wordmark?.querySelector(".wm")?.textContent).toBe("Dialectical Engine");
+    expect(wordmark?.querySelector(".wm")?.textContent).toBe("DebateFirst");
     expect(wordmark?.getAttribute("href")).toBe("#top");
     // A visitor learns before signing up that the site is in Beta: the mark sits right after the name, once.
     expect(wordmark?.querySelector(".wm + .beta")?.textContent).toBe("Beta");
@@ -350,7 +350,7 @@ describe("T9-C2 chrome labels & CTAs", () => {
       const link = chrome!.querySelector<HTMLAnchorElement>(`a[href="${href}"]`);
       expect(link, `missing stub ${href}`).not.toBeNull();
       expect(() => link!.click()).not.toThrow();
-      expect(chrome!.textContent).toContain("Dialectical Engine");
+      expect(chrome!.textContent).toContain("DebateFirst");
       expect(document.querySelector("[data-nextjs-error-boundary]")).toBeNull();
     }
 
@@ -821,12 +821,12 @@ describe("T9-C4 landing content", () => {
     expect(method?.querySelector("h2")?.textContent).toBe("Four steps, from your question to your report.");
     // build/landing (2026-11-27) gives the method its lede back.
     expect(method?.querySelector(".secLede")?.textContent).toBe("You choose what the AIs look into, and you can dig into any point.");
-    expect(closing?.querySelector("h2")?.textContent).toBe("Why Dialectical Engine and not a single model subscription?");
+    expect(closing?.querySelector("h2")?.textContent).toBe("Why DebateFirst and not a single model subscription?");
     expect(closing?.textContent).not.toContain("Ask one question.");
     expect(closing?.textContent).not.toMatch(/minute/iu);
     // The page keeps the short AI notice and its link to the full text, after the closing and before the footer.
     const aiNotice = document.querySelector("#ai-transparency");
-    expect(aiNotice?.textContent).toContain("Dialectical Engine is an AI system.");
+    expect(aiNotice?.textContent).toContain("DebateFirst is an AI system.");
     expect(aiNotice?.querySelector('a[href="/ai-transparency"]')?.textContent).toBe("How we label AI content");
     expect(precedes(closing, aiNotice)).toBe(true);
     expect(precedes(aiNotice, document.querySelector("footer.siteFooterFull"))).toBe(true);

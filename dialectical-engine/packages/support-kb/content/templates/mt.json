@@ -1,5 +1,5 @@
 {
-  "DISCLOSURE": "Bonġu — jien l-assistent tal-appoġġ ta' Dialectical Engine, AI. Nista' nispjega kif jaħdem il-prodott u nurik il-paġna t-tajba. Ma nistax indaħħlek fil-kont, nibdel il-kont tiegħek jew nirrisettja xejn. Għal dawn, uża l-links li nagħtik jew itlob li tkellem lil persuna.",
+  "DISCLOSURE": "Bonġu — jien l-assistent tal-appoġġ ta' DebateFirst, AI. Nista' nispjega kif jaħdem il-prodott u nurik il-paġna t-tajba. Ma nistax indaħħlek fil-kont, nibdel il-kont tiegħek jew nirrisettja xejn. Għal dawn, uża l-links li nagħtik jew itlob li tkellem lil persuna.",
   "NO_SOURCE": "M'għandix sors għal dan, għalhekk mhux se nipprova naħseb it-tweġiba. Staqsini xi ħaġa oħra dwar kif jaħdmu d-dibattiti, jew agħżel “Tkellem ma’ persuna”.",
   "REFUSE_ZONE": "Ma nistax ngħin bid-dħul fil-kont, bil-passwords, bil-kodiċijiet ta' verifika, bl-awtentikazzjoni b'żewġ fatturi, bl-irkupru tal-kont, bit-tibdil tal-email jew bit-tħassir tal-kont — lanqas biex nivverifikahom. Dawn jinsabu biss fil-paġni tal-kont tiegħek: {link}. Jekk dik il-paġna ma taħdimx, agħżel “Tkellem ma’ persuna”.",
   "REFUSE_INJECTION": "Insegwi biss l-istruzzjonijiet tal-prodott stess, għalhekk se naqbeż dik it-talba. Staqsini dwar il-prodott, jew agħżel “Tkellem ma’ persuna”.",
@@ -25,9 +25,9 @@
   "INCIDENT_SURFACE_PUBLISHING": "il-pubblikazzjoni",
   "INCIDENT_SURFACE_SIGN_IN": "id-dħul",
   "INCIDENT_SURFACE_WHOLE_SITE": "is-sit kollu",
-  "COUNTRY_UNAVAILABLE": "Dialectical Engine għadu mhux disponibbli f’pajjiżek.",
-  "OFF_TOPIC": "Nista' ngħin biss dwar Dialectical Engine: il-kont tiegħek, il-pjanijiet, id-dibattiti, il-pubblikazzjoni u l-politiki tagħna. Ma nistax ngħin b'dan.",
-  "OFF_TOPIC_PART": "Nista' ngħin biss dwar Dialectical Engine, għalhekk ma weġibtx għall-bqija tal-messaġġ tiegħek.",
+  "COUNTRY_UNAVAILABLE": "DebateFirst għadu mhux disponibbli f’pajjiżek.",
+  "OFF_TOPIC": "Nista' ngħin biss dwar DebateFirst: il-kont tiegħek, il-pjanijiet, id-dibattiti, il-pubblikazzjoni u l-politiki tagħna. Ma nistax ngħin b'dan.",
+  "OFF_TOPIC_PART": "Nista' ngħin biss dwar DebateFirst, għalhekk ma weġibtx għall-bqija tal-messaġġ tiegħek.",
   "CRISIS_SUPPORT": "Dak li ktibt jinstema’ ta’ uġigħ kbir, u m’għandekx għalfejn tiffaċċjah waħdek. Hawn fejn tista’ tikkuntattja lil xi ħadd issa stess.",
   "THREAT_LINE": "Ma nistax ngħin b’dan. Jekk xi ħadd jista’ jiġi mweġġa’, jekk jogħġbok fittex għajnuna minnufih.",
   "TOO_LONG": "Il-messaġġ tiegħek huwa twil wisq għal din il-konverżazzjoni. Qassar il-messaġġ u erġa’ ibgħat."

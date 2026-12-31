@@ -215,7 +215,7 @@ describe("question 15 (5 Nov): the phone header is one row", () => {
       const page = await mount(<TopBar pricing />);
       const brand = page.querySelector<HTMLAnchorElement>("header.topbar a.brand")!;
       expect(brand.getAttribute("aria-label")).toBe(chrome["chrome.brandHome"]);
-      expect(brand.querySelector(".wm")!.textContent).toBe("Dialectical Engine");
+      expect(brand.querySelector(".wm")!.textContent).toBe("DebateFirst");
       expect(brand.querySelector(".beta")!.textContent).toBe("Beta");
       expect(brand.getAttribute("href")).toBe(href);
       // One row: the brand (with, in a place kept beside it, the sign that another page is on its way), then the bar's controls.

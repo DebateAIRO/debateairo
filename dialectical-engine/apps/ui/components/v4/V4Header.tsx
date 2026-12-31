@@ -34,7 +34,7 @@ export type V4HeaderPlace = "ask" | "questions";
  *    bar shows it) is built in the map's own report item (useMapReport's `bottomShowsReport`, V4BottomStack's
  *    `onReportShown`); only the map page's wiring of the two remains (V4DebateClient, the start-step session's).
  * Design Document v2 (16 Nov 2026):
- *  - The brand is the wordmark alone, "Dialectical Engine" in the display face with "Engine" in the brand colour; the
+ *  - The brand is the wordmark alone, "DebateFirst" in the display face; the
  *    diamond mark stays only as the phone's one-row brand, and the "V4 preview" badge is gone.
  * While the site is in Beta, a small "Beta" mark follows the wordmark on every V4 page (on a phone it follows the diamond
  * mark). It is inside the brand's link, so a screen reader hears it with the site's name.

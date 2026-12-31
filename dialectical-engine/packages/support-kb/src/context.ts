@@ -46,7 +46,7 @@ const STOP_WORDS = new Set([
   "care", "cum", "din", "este", "pentru", "prin", "sau", "unui",
 ]);
 
-const PRODUCT_ALIAS_SOURCE = String.raw`\b(?:dialectical(?:[\s-]*engine)|debate\s*airo)\b`;
+const PRODUCT_ALIAS_SOURCE = String.raw`\b(?:debate-?first|dialectical(?:[\s-]*engine)|debate\s*airo)\b`;
 const PRODUCT_OVERVIEW_WORDS = new Set([
   "about","agent","answer","app","application","cannot","cant","define","describe","does","explain","feature","features","give",
   "debate","identity","mean","meaning","overview","product","purpose","question","questions","support",

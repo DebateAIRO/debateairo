@@ -328,13 +328,13 @@ describe("legal documents — generated data", () => {
 
     it("keeps Tennessee and Mississippi out: section 2 lists the United States without them, and Annex A.2 says so first", () => {
       expect(texts(section(TERMS_OF_SERVICE, "02"))[0]).toContain("Moldova, the United States (except Tennessee and Mississippi), Canada,");
-      expect(texts(section(TERMS_OF_SERVICE, "A.2"))[0]).toBe("Tennessee. We do not offer Dialectical Engine to people who live in Tennessee.");
-      expect(texts(section(TERMS_OF_SERVICE, "A.2"))[1]).toBe("Mississippi. We do not offer Dialectical Engine to people who live in Mississippi.");
+      expect(texts(section(TERMS_OF_SERVICE, "A.2"))[0]).toBe("Tennessee. We do not offer DebateFirst to people who live in Tennessee.");
+      expect(texts(section(TERMS_OF_SERVICE, "A.2"))[1]).toBe("Mississippi. We do not offer DebateFirst to people who live in Mississippi.");
     });
 
     it("lists the countries served in plain prose, and names none it does not serve (owner's ruling of 9 October 2026)", () => {
       expect(texts(section(TERMS_OF_SERVICE, "02"))[0]).toBe(
-        "We offer Dialectical Engine to people who live in the European Union (27 countries), Norway, Iceland,"
+        "We offer DebateFirst to people who live in the European Union (27 countries), Norway, Iceland,"
           + " Moldova, the United States (except Tennessee and Mississippi), Canada,"
           + " Australia, New Zealand, Singapore, Japan and South Korea. We do not offer it elsewhere."
           + " If you live outside those countries you may be able to reach the site, but we do not direct the service to you,"
@@ -370,7 +370,7 @@ describe("legal documents — generated data", () => {
 
     it("opens section 12 with the free plan and the three paid plans, no drafting note", () => {
       expect(texts(section(TERMS_OF_SERVICE, "12"))[0]).toBe(
-        "Dialectical Engine offers a free plan. Three paid plans, Plus, Pro and Max, are available; each unlocks the full model roster and lets you set the debate gauges yourself."
+        "DebateFirst offers a free plan. Three paid plans, Plus, Pro and Max, are available; each unlocks the full model roster and lets you set the debate gauges yourself."
       );
       expect(allTexts(TERMS_OF_SERVICE).some((text) => text.includes("we refund the share of that period's price you have not used, measured by the plan's credit, however many days have passed"))).toBe(true);
     });
@@ -379,7 +379,7 @@ describe("legal documents — generated data", () => {
       const leads = section(TERMS_OF_SERVICE, "12").blocks.flatMap((block) => (block.kind === "p" && block.lead !== undefined ? [block.lead] : []));
       expect(leads).toEqual(expect.arrayContaining(["Cancelling.", "Delivery.", "Statutory rights first."]));
       const delivery = section(TERMS_OF_SERVICE, "12").blocks.find((block) => block.kind === "p" && block.lead === "Delivery.");
-      expect(delivery).toEqual({ kind: "p", lead: "Delivery.", text: expect.stringMatching(/^Delivery\. Dialectical Engine is an online service/u) });
+      expect(delivery).toEqual({ kind: "p", lead: "Delivery.", text: expect.stringMatching(/^Delivery\. DebateFirst is an online service/u) });
       // The free-plan paragraph opens with no bold run, so it carries no lead key at all.
       expect(Object.keys(section(TERMS_OF_SERVICE, "12").blocks[0]!)).toEqual(["kind", "text"]);
     });

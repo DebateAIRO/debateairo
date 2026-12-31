@@ -44,7 +44,7 @@ export function BrandMark({ href = "/", homeNavigationAvailable = true, onClick 
   const { catalog } = useChromeI18n();
   const mark = (
     <>
-      <span className="wm">Dialectical Engine</span>
+      <span className="wm">DebateFirst</span>
       <span className="beta">{t(catalog, "chrome.beta.badge")}</span>
     </>
   );

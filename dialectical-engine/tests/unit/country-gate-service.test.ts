@@ -55,7 +55,7 @@ function harness(gate?: CountryGate) {
 const REFUSAL = Object.freeze({
   outcome: "DISABLED",
   code: "COUNTRY_SERVICE_UNAVAILABLE",
-  text: "Dialectical Engine isn't available in your country yet."
+  text: "DebateFirst isn't available in your country yet."
 });
 
 describe("the country gate in front of the support assistant", () => {
@@ -90,7 +90,7 @@ describe("the country gate in front of the support assistant", () => {
     }
     const romanian = await post("/v1/support/messages", "5.45.1.1", { language: "ro", text: "hello" });
     expect(romanian.json()).toEqual({
-      ...REFUSAL, text: "Dialectical Engine nu este încă disponibil în țara dumneavoastră."
+      ...REFUSAL, text: "DebateFirst nu este încă disponibil în țara dumneavoastră."
     });
     const admitted = await post("/v1/support/messages", OPEN_HERE, { language: "en", text: "hello" });
     expect(admitted.statusCode).toBe(200);

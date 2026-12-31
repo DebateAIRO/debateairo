@@ -1,10 +1,10 @@
 {
   "consent.settings.title": "Tietosuoja",
-  "consent.settings.hint": "Tämä selain säilyttää vain sen, mitä Dialectical Engine tarvitsee toimiakseen. Näet koko luettelon täältä milloin tahansa.",
+  "consent.settings.hint": "Tämä selain säilyttää vain sen, mitä DebateFirst tarvitsee toimiakseen. Näet koko luettelon täältä milloin tahansa.",
   "consent.settings.button": "Mitä tallennamme",
   "consent.bar.label": "Evästeilmoitus",
   "consent.bar.title": "Tallennamme vain palvelun toiminnan kannalta välttämättömät tiedot.",
-  "consent.bar.body": "13 evästettä ja 9 kohdetta selaimesi tallennustilassa, jokainen välttämätön Dialectical Engine:n toiminnalle. Ei mitään valinnaista, eikä mitään niistä jaeta kenellekään muulle.",
+  "consent.bar.body": "13 evästettä ja 9 kohdetta selaimesi tallennustilassa, jokainen välttämätön DebateFirst:n toiminnalle. Ei mitään valinnaista, eikä mitään niistä jaeta kenellekään muulle.",
   "consent.bar.acknowledge": "Selvä",
   "consent.bar.whatWeStore": "Mitä tallennamme",
   "consent.link.cookiePolicy": "Evästekäytäntö",

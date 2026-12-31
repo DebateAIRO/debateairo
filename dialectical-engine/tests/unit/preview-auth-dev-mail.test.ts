@@ -146,7 +146,7 @@ describe('templated mail (billing and legal) to the allow-listed recipients only
  it('admits the API\'s own message to the proving address, unchanged', async () => {
   const message = await apiMail('proof@example.test');
   // The product's name before the fixed address, and the support address for replies right after Subject.
-  expect(message.toString().startsWith('From: Dialectical Engine <noreply@dezbatere.ro>\r\n')).toBe(true);
+  expect(message.toString().startsWith('From: DebateFirst <noreply@dezbatere.ro>\r\n')).toBe(true);
   expect(message.toString()).toMatch(/\r\nSubject: [^\r]+\r\nReply-To: support@dezbatere\.ro\r\n/u);
   const selected = mail.selectCanonicalMail(message, templated);
   expect(selected).toMatchObject({ family: 'templated', recipient: 'proof@example.test' });
@@ -171,7 +171,7 @@ describe('templated mail (billing and legal) to the allow-listed recipients only
   expect(selected.message.toString()).toBe(message.toString().replace(`To: ${alias}\r\n`, 'To: secondary@example.test\r\n'));
  });
  const swap = (message: Buffer, from: string, to: string) => { const text = message.toString(); expect(text).toContain(from); return Buffer.from(text.replace(from, to)); };
- const SENDER = 'From: Dialectical Engine <noreply@dezbatere.ro>';
+ const SENDER = 'From: DebateFirst <noreply@dezbatere.ro>';
  /** The message with its Reply-To line taken out and written again just before `before`. */
  const moveReplyTo = (message: Buffer, before: string) => {
   const text = message.toString(); const line = /\r\n(Reply-To: [^\r]+)\r\n/u.exec(text)![1]!;
@@ -182,10 +182,10 @@ describe('templated mail (billing and legal) to the allow-listed recipients only
   // The one sender admitted is exactly the product's name before the fixed no-reply address.
   ['a bare sender address', async () => swap(await apiMail('proof@example.test'), SENDER, 'From: noreply@dezbatere.ro')],
   ['another display name', async () => swap(await apiMail('proof@example.test'), SENDER, 'From: dezbatere.ro <noreply@dezbatere.ro>')],
-  ['a longer display name', async () => swap(await apiMail('proof@example.test'), SENDER, 'From: Dialectical Engine Billing <noreply@dezbatere.ro>')],
-  ['a quoted display name', async () => swap(await apiMail('proof@example.test'), SENDER, 'From: "Dialectical Engine" <noreply@dezbatere.ro>')],
-  ['another address under the name', async () => swap(await apiMail('proof@example.test'), SENDER, 'From: Dialectical Engine <billing@dezbatere.ro>')],
-  ['an address on another domain under the name', async () => swap(await apiMail('proof@example.test'), SENDER, 'From: Dialectical Engine <noreply@example.com>')],
+  ['a longer display name', async () => swap(await apiMail('proof@example.test'), SENDER, 'From: DebateFirst Billing <noreply@dezbatere.ro>')],
+  ['a quoted display name', async () => swap(await apiMail('proof@example.test'), SENDER, 'From: "DebateFirst" <noreply@dezbatere.ro>')],
+  ['another address under the name', async () => swap(await apiMail('proof@example.test'), SENDER, 'From: DebateFirst <billing@dezbatere.ro>')],
+  ['an address on another domain under the name', async () => swap(await apiMail('proof@example.test'), SENDER, 'From: DebateFirst <noreply@example.com>')],
   ['a Message-ID on another domain', async () => swap(await apiMail('proof@example.test'), `<${ID}@debateai.local>`, `<${ID}@example.com>`)],
   // A Reply-To is admitted only as office@ or support@, once, right after Subject; any other extra header, or any
   // other Reply-To, is refused.

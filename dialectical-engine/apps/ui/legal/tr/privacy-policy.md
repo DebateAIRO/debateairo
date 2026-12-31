@@ -1,8 +1,8 @@
-# Dialectical Engine — Gizlilik Politikası
+# DebateFirst — Gizlilik Politikası
 
 <!-- legal-chrome
 summaryTitle: Kısaca
-eyebrow: GİZLİLİK POLİTİKASI · v1.0 · YÜRÜRLÜK TARİHİ 25 ARALIK 2026
+eyebrow: GİZLİLİK POLİTİKASI · v1.0 · YÜRÜRLÜK TARİHİ 31 ARALIK 2026
 title: Neleri neden saklıyoruz?
 lede: GDPR (EU) 2016/679 kapsamındaki haklarınız ve yükümlülüklerimiz sade bir dille açıklanmıştır. On dört bölüm ve Ek B — sonuna kadar kaydırın.
 endMarker: POLİTİKANIN SONU · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 ÇEREZLER
 -->
 
-**Version 1.0 · Effective 25 Aralık 2026 · Önceki sürümler: dezbatere.ro/privacy/versions · Veri sorumlusu: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 31 Aralık 2026 · Önceki sürümler: dezbatere.ro/privacy/versions · Veri sorumlusu: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Bir hesabın ihtiyaç duyduğu bilgileri ve tartışmalarınıza yazdıklarınızı toplarız. Destek asistanına yazdıklarınız, size yanıt verebilmesi için onun yapay zekâ modeline gider; yardıma ihtiyacınız olursa ekibimizin okuyabilmesi için konuşmayı şifreli olarak 12 ay boyunca kaydederiz. Sorularınız Sicilimizde listelenen yapay zekâ sağlayıcılarından birine veya birkaçına gider; bu sağlayıcılar soruları çoğunlukla Amerika Birleşik Devletleri'nde işler. Bunların koşulları, yazdıklarınızla model eğitmelerine izin vermez. Web arama sağlayıcısı yalnızca modellerin yazdığı kısa arama ifadelerini alır (bölüm 5). Barındırma sağlayıcımız OVHcloud, hesabınızı ve tartışmalarınızı Birleşik Krallık'taki Londra'da saklar; verilerinizin başka nerelere gittiğini bölüm 5 anlatır. Ücretsiz plandaki tartışmalar, tamamlandığında ve bir yapay zekâ kontrolünden geçtikten sonra herkese açık olur; ücretli planda ise siz yayımlamadıkça gizlidirler. Hesabınızı silmek, canlı hizmetteki özel verilerinizin anahtarlarını imha eder, ancak yedeklerimizi silmez ve bu yedeklerin bazıları söz konusu anahtarları içerir (bölüm 7); herkese açık tartışmalar herkese açık kalır ve bunlardan takma adınız kaldırılır. Bize privacy@dezbatere.ro adresinden ulaşabilirsiniz; bir tartışmada adı geçen kişiler de hesapları olmadan bize yazabilir.
 
@@ -251,7 +251,7 @@ Bir talep için hiçbir zaman ücret almayız ve talepte bulunduğunuz için siz
 
 ## 11. Tartışmalarda adı geçen ve kullanıcımız olmayan kişiler
 
-Bir kişi Dialectical Engine'a adınızı içeren bir soru sorarsa hizmeti hiç kullanmamış olsanız bile hakkınızda kişisel veriler tutabiliriz. Koşullar kullanıcıların bunu yapmasını yasaklar ve yapay zekâ sağlayıcılarına gönderdiklerimizi asgariye indiririz; ancak bu gerçekleşebilir.
+Bir kişi DebateFirst'e adınızı içeren bir soru sorarsa hizmeti hiç kullanmamış olsanız bile hakkınızda kişisel veriler tutabiliriz. Koşullar kullanıcıların bunu yapmasını yasaklar ve yapay zekâ sağlayıcılarına gönderdiklerimizi asgariye indiririz; ancak bu gerçekleşebilir.
 
 Bu bölüm, GDPR'ın 14. maddesi kapsamında size borçlu olduğumuz bildirimdir. Veriler, kullanıcının yazdıkları ve motorun yanıt olarak oluşturduklarıdır; kaynak o kullanıcıdır; amaçlar ve hukuki dayanak bölüm 4'te belirtilenlerdir; alıcılar Sicildeki yapay zekâ sağlayıcılarıdır; saklama bölüm 7'ye tabidir. Bölüm 10'daki tüm haklara sahipsiniz ve hakkınızda neler tuttuğumuzu söylememizi isteyebilirsiniz. Bunu yapmak için bir hesaba ihtiyacınız yoktur. **privacy@dezbatere.ro** adresine yazın veya hesabınız varsa herhangi bir herkese açık tartışmadaki **Bildir** düğmesini kullanın. Herkese açık bir tartışma herkese açık kalır, ancak metni hakkınızda kişisel ayrıntılar içeriyorsa veya Koşullarımızı ihlal ediyorsa bize yazın ya da hesabınız varsa “Bildir” düğmesini kullanın: incelerken onu görünmez hâle getirebiliriz ve ilgili kısmı kaldırabilir veya düzeltebiliriz. Her talebi gereksiz gecikme olmaksızın yanıtlarız ve ne yaptığımızı size söyleriz. Verileriniz bir tartışmada göründüğünde size tek tek bildirimde bulunamayız; çünkü kim olduğunuzu veya size nasıl ulaşacağımızı bilmiyoruz. Bunun yerine aldığımız önlem bu kamuya açık bildirimdir.
 
@@ -259,12 +259,12 @@ Aynı durum, başka bir kişinin sorusunda yer alan sizin hakkınızdaki hassas 
 
 ## 12. Çocuklar
 
-Dialectical Engine yetişkinler içindir. Kayıt olurken 18 yaşında veya daha büyük olduğunuzu doğrularsınız ve 18 yaşın altındaki hiç kimsenin verilerini bilerek işlemeyiz. Bir hesabın 18 yaşın altındaki bir kişiye ait olduğunu öğrenirsek hesabı kapatır ve bölüm 7'de açıklandığı şekilde verileri sileriz. Bazı ülkeler doğrulamayı yetersiz kabul eder veya daha fazlasını şart koşar; her yerde neyin geçerli olduğu Ek B'de, bu konuda ne yaptığımız ise Koşullarda açıklanır.
+DebateFirst yetişkinler içindir. Kayıt olurken 18 yaşında veya daha büyük olduğunuzu doğrularsınız ve 18 yaşın altındaki hiç kimsenin verilerini bilerek işlemeyiz. Bir hesabın 18 yaşın altındaki bir kişiye ait olduğunu öğrenirsek hesabı kapatır ve bölüm 7'de açıklandığı şekilde verileri sileriz. Bazı ülkeler doğrulamayı yetersiz kabul eder veya daha fazlasını şart koşar; her yerde neyin geçerli olduğu Ek B'de, bu konuda ne yaptığımız ise Koşullarda açıklanır.
 
 ## 13. Çerezler
 
 
-Dialectical Engine, tamamı talep ettiğiniz hizmet için kesinlikle gerekli olan ve tamamı yalnızca Dialectical Engine tarafından yerleştirilen 22 öğe kullanır: 13 çerez ve tarayıcınızın depolama alanında 9 kayıt. Analitik, reklam veya izleme çerezi yerleştirmeyiz. dezbatere.ro/cookies adresindeki **Çerez Politikası** bunları, her birinin ne yaptığı ve kimin aldığıyla birlikte listeler ve başka herhangi bir şey eklenmeden önce değiştirilecektir.
+DebateFirst, tamamı talep ettiğiniz hizmet için kesinlikle gerekli olan ve tamamı yalnızca DebateFirst tarafından yerleştirilen 22 öğe kullanır: 13 çerez ve tarayıcınızın depolama alanında 9 kayıt. Analitik, reklam veya izleme çerezi yerleştirmeyiz. dezbatere.ro/cookies adresindeki **Çerez Politikası** bunları, her birinin ne yaptığı ve kimin aldığıyla birlikte listeler ve başka herhangi bir şey eklenmeden önce değiştirilecektir.
 
 | Ad | Tür | Amaç | Süre |
 |---|---|---|---|
@@ -293,9 +293,9 @@ Dialectical Engine, tamamı talep ettiğiniz hizmet için kesinlikle gerekli ola
 
 Sizin için sıraya aldığımız her e-posta, biz gönderene kadar seçtiğiniz dili korur.
 
-Hiçbir reklam veya analitik izleyici kullanmayız ve başka hiçbir tarafın, Dialectical Engine'i bu tür amaçlarla zaman içinde ve farklı web siteleri genelinde çevrimiçi etkinlikleriniz hakkında bilgi toplamak için kullanmasına izin vermeyiz. Bununla birlikte, başka iki şirket sayfalarımız aracılığıyla tarayıcınızdan istek alır: bir sayfa logosunu gösterdiğinde NETOPIA (bölüm 5) ve Cloudflare (bölüm 2 ve 5).
+Hiçbir reklam veya analitik izleyici kullanmayız ve başka hiçbir tarafın, DebateFirst'ü bu tür amaçlarla zaman içinde ve farklı web siteleri genelinde çevrimiçi etkinlikleriniz hakkında bilgi toplamak için kullanmasına izin vermeyiz. Bununla birlikte, başka iki şirket sayfalarımız aracılığıyla tarayıcınızdan istek alır: bir sayfa logosunu gösterdiğinde NETOPIA (bölüm 5) ve Cloudflare (bölüm 2 ve 5).
 
-Tarayıcılar “Do Not Track” sinyali veya benzeri bir sinyal gönderebilir. Dialectical Engine sizi izlemez, bu nedenle böyle bir sinyalin kapatacağı hiçbir şey yoktur: hizmet, sinyal olsa da olmasa da aynı şekilde çalışır.
+Tarayıcılar “Do Not Track” sinyali veya benzeri bir sinyal gönderebilir. DebateFirst sizi izlemez, bu nedenle böyle bir sinyalin kapatacağı hiçbir şey yoktur: hizmet, sinyal olsa da olmasa da aynı şekilde çalışır.
 
 Bu öğeleri reddetmek için tarayıcı ayarlarınızda bu sitenin çerezlerini ve site verilerini engelleyin veya silin. Bu durumda çalışmayı durduran şeyler: oturum açma ile dil ve görünüm seçimlerinizin hatırlanması; çerez bildirimi de yeniden gösterilir.
 
@@ -303,7 +303,7 @@ Bu öğeleri reddetmek için tarayıcı ayarlarınızda bu sitenin çerezlerini 
 
 Bu politikayı değiştirdiğimizde yeni sürümü, değişikliklerin özeti ve yeni bir yürürlük tarihiyle birlikte yayımlar ve önceki sürümleri dezbatere.ro/privacy/versions adresinde tutarız. Yeni bir amaç ekleyen değişikliklerde, yeni işleme başlamadan önce size e-postayla ve ürün içinde bilgi verir ve itiraz etmeniz için süre tanırız. Yapay zekâ sağlayıcılarındaki bir değişiklik farklıdır: bu politikanın zaten açıkladığı bir amaç için (bölüm 5) size önceden bildirmeden bir yapay zekâ sağlayıcısı ekleyebilir, değiştirebilir veya kaldırabiliriz. Böyle bir değişiklik, dezbatere.ro/providers adresindeki Yapay Zekâ Sağlayıcı Sicili onu gösterdiği gün yürürlüğe girer ve Sicil her değişikliğin tarihini saklar. Bu politikanın açıklamadığı yeni bir alıcı türü, yeni bir amaç gibi duyurulur. Yeni bir amaç rızanıza bağlıysa — örneğin bir gün içeriği modelleri geliştirmek için kullanmak istersek — bu rızayı ayrıca ve özel olarak isteriz; güncellenmiş Koşulların kabulünü hiçbir zaman yeni işleme için rıza saymayız. Yaptıklarımızı değiştirmeyen açıklamalar bakımından yeni sürümü yayımlamakla yetiniriz.
 
-Bu politika en son 25 Aralık 2026 tarihinde güncellenmiştir.
+Bu politika en son 31 Aralık 2026 tarihinde güncellenmiştir.
 
 ## Annex B — Bölgesel gizlilik hükümleri
 

@@ -36,6 +36,29 @@ const REVIEW = Object.freeze({
   ratifiedOn: "",
 });
 
+// The product's name became DebateFirst. A record names the owner only where the owner had already signed the text and the name is the
+// one thing that moved (the catalog, the privacy-consent pair); docs/missions/debatefirst-rename/OWNER-SIGNOFF-support-kb.md holds the
+// bytes and the earlier signatures. The app-navigation pair does not hold the name, so its records stay.
+const BRAND_NAME_EVIDENCE = "docs/missions/debatefirst-rename/OWNER-SIGNOFF-support-kb.md";
+const BRAND_NAME_OWNER_REVIEW = Object.freeze({
+  reviewedBy: "OWNER",
+  reviewerSession: "debatefirst-rename-2026-12-31 (Claude Code desktop; the owner ordered on 2026-12-31 that the product's name become DebateFirst everywhere; the name is the only change since the owner's earlier signature of this text, and the owner was not shown the text again)",
+  reviewedOn: "2026-12-31",
+  evidence: BRAND_NAME_EVIDENCE,
+  ratifiedBy: "V",
+  ratifiedOn: "2026-12-31",
+});
+// The product-identity pair: the owner signed it with the product's earlier name and has not been shown it with the new one, so its
+// records are SOL and say so until the owner signs this text.
+const RENAMED_IDENTITY_REVIEW = Object.freeze({
+  reviewedBy: "SOL",
+  reviewerSession: "renamed-signed-text-2026-12-31 (the owner signed this text on 25 December 2026 with the product's earlier name; the product's name became DebateFirst on 31 December 2026 (docs/missions/debatefirst-rename/OWNER-SIGNOFF-support-kb.md), and the name is the one thing that changed since; no separate editor read it and the owner has not been shown this text with the new name)",
+  reviewedOn: "2026-12-31",
+  evidence: "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md",
+  ratifiedBy: "",
+  ratifiedOn: "",
+});
+
 const GUIDE_REVIEW = Object.freeze({
   reviewedBy: "SOL",
   reviewerSession: "01a09ef7-e096-7c31-9b35-806840028cf0",
@@ -79,17 +102,8 @@ const S05_R2_OWNER_REVIEW = Object.freeze({"reviewedBy": "OWNER", "reviewerSessi
 const S05_KEYS = new Set(["account-access.en", "account-access.ro", "budget-tier-choice.ro",
   "debate-topic-and-description.ro", "getting-started-debate.ro",
   "risk-tier-choice.ro", "support-cases.ro", "support-status-limits.en", "support-status-limits.ro"]);
-// 24 December 2026: the privacy-consent pair says 13 cookies and 9 storage items (what a tab keeps of a question and a dig's
-// box is the ninth), by the owner's answer in docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-9-storage-items.md.
-// It follows the signature of 16 December 2026 (8 storage items), docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-13-cookies.md.
-const COOKIE_COPY_OWNER_REVIEW = Object.freeze({
-  reviewedBy: "OWNER",
-  reviewerSession: "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-24; the question named the one change, 8 to 9, without showing the texts)",
-  reviewedOn: "2026-12-24",
-  evidence: "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-9-storage-items.md",
-  ratifiedBy: "V",
-  ratifiedOn: "2026-12-24",
-});
+// The privacy-consent pair (13 cookies and 9 storage items, signed by the owner on 24 December 2026,
+// docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-9-storage-items.md) carries BRAND_NAME_OWNER_REVIEW since the rename.
 // 25 December 2026: six articles, English and Romanian, signed by the owner (docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-provider-names.md):
 // product-identity says who runs the assistant and who receives a person's text; the other five describe today's debate page and data export.
 const PROVIDER_NAMES_OWNER_REVIEW = Object.freeze({
@@ -187,10 +201,10 @@ const EXPECTED = [
   ["getting-started-debate", "ro", "1edec9fe3ae21b3f1f4ea59e6be3e4124be7b5332bf5b29e1e2d31977cd4deca", "33a8fc6a0bd1dd38de5e0bdea12600a422f00d7d0d4819c7bc182554e0d9d734", "a5d2d9f051896716213aabe9f48c97257778ded6cb054dec0d7b32d615549c4a"],
   ["guide-how-it-works", "en", "0763e06b1cec669b6c318d18aad960b8d555cf9ced0bd8c2eb66d3f005127155", "d5f3870b5ee2390cfe21d3988162ada00eca9372935222af869f1856d3269a79", "d5f3870b5ee2390cfe21d3988162ada00eca9372935222af869f1856d3269a79"],
   ["guide-how-it-works", "ro", "b0e1c84aa3d0a6d9e572bea7f5ccb941dde9afa6b7b36d5df22ebb9cb3ccde2e", "20d5b6394536c15c6ad21c2abc2ec1b10cc19efc2849e1f3ebf528b1f014ae88", "20d5b6394536c15c6ad21c2abc2ec1b10cc19efc2849e1f3ebf528b1f014ae88"],
-  ["privacy-consent", "en", "aa6f47584d51cff49379028e1efd2ba198a3a844f18cce048286c8055bd1b512", "6b83068dbf26380cb3c58372ed956787ffd91fb5be7f08a99675488bc667ae9e", "c62e60c481f3778ee0d3fd9ed524dd73941ee140f853ae2965c673666c32940f"],
-  ["privacy-consent", "ro", "ce6c6f2ae163083b816fd15afcecd80dad5d34868c117067e77ac6ff8bb5d96a", "d177fc77e71e204bfa548e8778738297ea99db6b35cc17b639040c95c878af1b", "d6d22b404cce7642cfd077e22b549023d1d99952b56b2e0c5efc26cc5fdd18a4"],
-  ["product-identity", "en", "c7fd5d142f957ae3fde0356a1e664bc543d7ef72018a0f3e5d003a383ae78ba0", "4034f5d783800336e258a40766353c9d3229d6bbc055271c564ef7089182f6c3", "9748843e88a8bfdcf8a201fd94bf4ae4a31f5028f1b3eda60c70b77613724e40"],
-  ["product-identity", "ro", "fa71d372c0e44ab52ff8dde719f57d3ad5b0f7bab473bd63db18e6d5234c603a", "e29675e6600868f40f3688e1061fba0e9cd1cb1131319bce5bb4390d280dab97", "3d80063c26907739cef5274c8fa6e1b1f932fc0ffe262160b6bf7ad1d0cdaeb3"],
+  ["privacy-consent", "en", "ef7789c77b0d1c8a93a69072f391ca79ef3274e6d5c84417d8b8cd8af507790d", "84049e4db4f1404b4a1e265522fcf1aa7d77c4cb2d99fd51e5bd0ea158944e73", "7dec4e531a38f501f7703d13c8b42a2cf502c97b5a1d8a2daae52d73bcdd5a59"],
+  ["privacy-consent", "ro", "f8cf35d1d4434295e82d0b8206bed4aed4ea86ce6a77bb4d66278a0c6356b490", "cd2a0a382aa2d9dc6052fb2ec648535410adb08e5e792be6976ef9092fa056b0", "56493b72dcf62a722e7e80bf4ce1ad647b01e28d9d74e505f659b38fc8045057"],
+  ["product-identity", "en", "51e3f8692d9253be698e5f9e2bc8d2a9170e4d56c3b8c90ae243b269aee9a4e5", "7f00b02840c4bbfa7c22af4d5027d7fc9fc503a38b0a1ee5f0187a8b709bd93c", "57d7dcfd84611b57b1fccdbc3c3f9bbfd558f77169c6e9c8543794778cf44831"],
+  ["product-identity", "ro", "4729924e70694c5f497596e01f66b0ad699f6e8db30986bfb4d89eada9b16ebb", "890bcecd77c5ad6d4a105f2e91cb82424f2fcd75fdc1bbf17f90da31d5817863", "d763b5a6ffed3673d025648a28f243768a8e9e219d0659b7d47c63c4ef86c134"],
   ["public-answer-disclosure", "en", "61d56f01ff035362e1f914c60421fe1c782a3056ade12614b149f05ee76a13af", "60a27bba95e78ac17fc1216c033643bbe1d72f65165b52c11e648dbdc269edf5", "97aacd2bedecdd8d85d11d40e5d50f19133b40f208c19fe5596a275310ed2449"],
   ["public-answer-disclosure", "ro", "30008ba74a9957ef8ae51bd1fdf9c9e42b556dfd3d6ef21e0fbf02326304cca4", "1383cecd46eeada55d783e65e39f8d8d2717e7c46de79165153fc04a81e9ae64", "4963b641418c33acf975d910260a45c20ae29efed8d802ea7a02ff767501f02d"],
   ["publish-a-debate", "en", "de9b228a97db85a2d698261244fd673b59f901e528353e48b3d7f517b20cec72", "7b5a96bd61e669dc0251d91c0c34bd7dbe1913b33f0cec72ca35eabd1c2eb39a", "e4a1f1ff700c9ed6fe6ddb8351ede30de6e8d8b6f0e9145a9a0ccd30e3aecc1a"],
@@ -238,10 +252,10 @@ describe("production Support recovery attestation", () => {
         articleSha256,
         modelProjectionSha256,
         fallbackSha256,
-        ...(PROVIDER_NAMES_IDS.has(id) ? PROVIDER_NAMES_OWNER_REVIEW : NAVIGATION_SETTINGS_HUMAN_IDS.has(id) ? NAVIGATION_SETTINGS_HUMAN_CHAT_REVIEW : id === "unpublish-a-debate" ? R22_UNPUBLISH_CHAT_REVIEW : R22_CHAT_IDS.has(id) ? R22_CHAT_REVIEW : ["support-cases","settings-help-menus"].includes(id) ? S05_R2_OWNER_REVIEW : ["account-access","account-settings"].includes(id) ? ACCOUNT_FLOW_REVIEW : S05_KEYS.has(`${id}.${lang}`)
+        ...(id === "product-identity" ? RENAMED_IDENTITY_REVIEW : PROVIDER_NAMES_IDS.has(id) ? PROVIDER_NAMES_OWNER_REVIEW : NAVIGATION_SETTINGS_HUMAN_IDS.has(id) ? NAVIGATION_SETTINGS_HUMAN_CHAT_REVIEW : id === "unpublish-a-debate" ? R22_UNPUBLISH_CHAT_REVIEW : R22_CHAT_IDS.has(id) ? R22_CHAT_REVIEW : ["support-cases","settings-help-menus"].includes(id) ? S05_R2_OWNER_REVIEW : ["account-access","account-settings"].includes(id) ? ACCOUNT_FLOW_REVIEW : S05_KEYS.has(`${id}.${lang}`)
           ? S05_OWNER_REVIEW
           : id === "privacy-consent"
-          ? COOKIE_COPY_OWNER_REVIEW
+          ? BRAND_NAME_OWNER_REVIEW
           : S02_IDS.has(id)
           ? S02_OWNER_REVIEW
           : id === "support-cases"
@@ -255,12 +269,13 @@ describe("production Support recovery attestation", () => {
       schemaVersion: 2,
       catalog: {
         sha256:
-          "97ebc6f3cfcef958acf380ced6c4e05ce2750f79e17dc998dfd72b26a8ae8ac3",
-        ...S05_R2_OWNER_REVIEW,
+          "8fe28e75468bef55334d4328b40339d0d7ef72a85b9553db702e1d9fc96a009a",
+        // The owner signed the catalog on 23 October 2026; the product-identity area's label is the only change since.
+        ...BRAND_NAME_OWNER_REVIEW,
       },
       recovery: {
         componentFileSha256:
-          "557ca67d8e97a9c9dfea22960a9343ddfab07397ae73cfcbc798d23f0ac8f796",
+          "fb74cdf2d4e8404881a4c25b39aeccc81c95a0181a24c5b43b9140486a0bcb0a",
         components: expectedRows,
       },
     });
@@ -324,7 +339,7 @@ describe("production Support recovery attestation", () => {
       ownerRatifiedCount: 2,
       recoveryReviewedCount: 23,
       // The chat texts of app-navigation, settings-help-menus and support-cases are not among them: it is not known whether the owner read them.
-      recoveryOwnerRatifiedCount: 8,
+      recoveryOwnerRatifiedCount: 7,
     });
 
     for (const [index, expected] of EXPECTED.entries()) {

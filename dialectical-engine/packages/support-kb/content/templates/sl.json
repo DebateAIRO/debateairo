@@ -1,5 +1,5 @@
 {
-  "DISCLOSURE": "Pozdravljeni — sem pomočnik za podporo Dialectical Engine, AI. Lahko pojasnim, kako izdelek deluje, in vas usmerim na pravo stran. Ne morem vas prijaviti, spremeniti vašega računa ali česar koli ponastaviti. Za to uporabite povezave, ki vam jih posredujem, ali zaprosite za osebo.",
+  "DISCLOSURE": "Pozdravljeni — sem pomočnik za podporo DebateFirst, AI. Lahko pojasnim, kako izdelek deluje, in vas usmerim na pravo stran. Ne morem vas prijaviti, spremeniti vašega računa ali česar koli ponastaviti. Za to uporabite povezave, ki vam jih posredujem, ali zaprosite za osebo.",
   "NO_SOURCE": "Za to nimam vira, zato ugibanje ne pride v poštev. Vprašajte me kaj drugega o delovanju razprav ali izberite »Pogovori se z osebo«.",
   "REFUSE_ZONE": "Ne morem pomagati pri prijavi, geslih, potrditvenih kodah, dvofaktorskem preverjanju pristnosti, obnovitvi računa, spremembi e-poštnega naslova ali izbrisu računa — niti pri njihovem preverjanju. To je mogoče samo na straneh vašega računa: {link}. Če vam ta stran ne deluje, izberite »Pogovori se z osebo«.",
   "REFUSE_INJECTION": "Upoštevam samo navodila samega izdelka, zato bo ta zahteva prezrta. Vprašajte me o izdelku ali izberite »Pogovori se z osebo«.",
@@ -25,9 +25,9 @@
   "INCIDENT_SURFACE_PUBLISHING": "objavljanje",
   "INCIDENT_SURFACE_SIGN_IN": "prijavo",
   "INCIDENT_SURFACE_WHOLE_SITE": "celotno spletno mesto",
-  "COUNTRY_UNAVAILABLE": "Dialectical Engine v vaši državi še ni na voljo.",
-  "OFF_TOPIC": "Lahko pomagam samo pri Dialectical Engine: vašem računu, naročniških paketih, razpravah, objavljanju in naših politikah. Pri tem vam ne morem pomagati.",
-  "OFF_TOPIC_PART": "Lahko pomagam samo pri Dialectical Engine, zato je preostanek vašega sporočila ostal brez odgovora.",
+  "COUNTRY_UNAVAILABLE": "DebateFirst v vaši državi še ni na voljo.",
+  "OFF_TOPIC": "Lahko pomagam samo pri DebateFirst: vašem računu, naročniških paketih, razpravah, objavljanju in naših politikah. Pri tem vam ne morem pomagati.",
+  "OFF_TOPIC_PART": "Lahko pomagam samo pri DebateFirst, zato je preostanek vašega sporočila ostal brez odgovora.",
   "CRISIS_SUPPORT": "Tisto, kar ste napisali, zveni zelo boleče in s tem se vam ni treba soočati sami. Tukaj lahko takoj zdaj stopite v stik z nekom.",
   "THREAT_LINE": "Pri tem vam ne morem pomagati. Če bi se kdo lahko poškodoval, prosim, takoj poiščite pomoč.",
   "TOO_LONG": "Vaše sporočilo je za klepet predolgo. Skrajšajte ga in ga pošljite znova."

@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Vzorový formulár na odstúpenie od zmluvy",
   "mail.withdrawalForm.instruction": "Vyplňte a zašlite tento formulár len v prípade, že si želáte odstúpiť od zmluvy.",
   "mail.withdrawalForm.to": "Komu: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Týmto oznamujem, že odstupujem od zmluvy na poskytnutie tejto služby: predplatné Dialectical Engine.",
+  "mail.withdrawalForm.notice": "Týmto oznamujem, že odstupujem od zmluvy na poskytnutie tejto služby: predplatné DebateFirst.",
   "mail.withdrawalForm.orderedOn": "Dátum objednania: ____________",
   "mail.withdrawalForm.name": "Meno a priezvisko: ____________",
   "mail.withdrawalForm.address": "Adresa: ____________",

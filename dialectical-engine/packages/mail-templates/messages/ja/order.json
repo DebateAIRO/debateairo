@@ -1,5 +1,5 @@
 {
-  "order.planDescription": "Dialectical Engine {plan} 月額プラン",
-  "order.cardCheck": "Dialectical Engine カード確認",
-  "invoice.line": "Dialectical Engine {plan} プラン、{from}～{to}"
+  "order.planDescription": "DebateFirst {plan} 月額プラン",
+  "order.cardCheck": "DebateFirst カード確認",
+  "invoice.line": "DebateFirst {plan} プラン、{from}～{to}"
 }

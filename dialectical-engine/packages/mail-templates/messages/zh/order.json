@@ -1,5 +1,5 @@
 {
-  "order.planDescription": "Dialectical Engine {plan} 月度方案",
-  "order.cardCheck": "Dialectical Engine 银行卡验证",
-  "invoice.line": "Dialectical Engine {plan} 方案，{from} 至 {to}"
+  "order.planDescription": "DebateFirst {plan} 月度方案",
+  "order.cardCheck": "DebateFirst 银行卡验证",
+  "invoice.line": "DebateFirst {plan} 方案，{from} 至 {to}"
 }

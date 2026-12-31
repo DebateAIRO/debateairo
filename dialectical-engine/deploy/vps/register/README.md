@@ -104,7 +104,7 @@ region blocks spec, `docs/superpowers/specs/2026-10-20-payment-region-blocks-des
   Annex A.2, the owner's amendment of 8 October 2026 and decision of 18 November 2026). Sign-up already refuses a
   person who declares either (`us_states`); these entries refuse a billing address in either too, so someone who
   declared another state still cannot pay from there. Their refusal has its own code, `REGION_TERMS_EXCLUDED`, read
-  from the reason, and its own sentence ("We don't offer Dialectical Engine in Tennessee or Mississippi, so we can't
+  from the reason, and its own sentence ("We don't offer DebateFirst in Tennessee or Mississippi, so we can't
   take payment for this address."); a region closed for tax
   answers `REGION_PAYMENT_UNAVAILABLE`.
 

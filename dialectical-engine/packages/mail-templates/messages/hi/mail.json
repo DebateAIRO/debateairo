@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "वापसी का आदर्श फ़ॉर्म",
   "mail.withdrawalForm.instruction": "यह फ़ॉर्म केवल तभी भरें और लौटाएँ जब आप अनुबंध से पीछे हटना चाहते हों।",
   "mail.withdrawalForm.to": "सेवा में: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "मैं इसके द्वारा सूचित करता/करती हूँ कि मैं निम्नलिखित सेवा के प्रावधान के लिए अपने अनुबंध से पीछे हटता/हटती हूँ: Dialectical Engine सदस्यता।",
+  "mail.withdrawalForm.notice": "मैं इसके द्वारा सूचित करता/करती हूँ कि मैं निम्नलिखित सेवा के प्रावधान के लिए अपने अनुबंध से पीछे हटता/हटती हूँ: DebateFirst सदस्यता।",
   "mail.withdrawalForm.orderedOn": "ऑर्डर की तारीख: ____________",
   "mail.withdrawalForm.name": "नाम: ____________",
   "mail.withdrawalForm.address": "पता: ____________",

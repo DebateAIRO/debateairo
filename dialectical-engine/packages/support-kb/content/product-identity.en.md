@@ -1,7 +1,7 @@
 ---
 id: product-identity
 lang: en
-title: "About Dialectical Engine"
+title: "About DebateFirst"
 status: shipped
 sources:
   - apps/ui/app/layout.tsx:29
@@ -14,7 +14,7 @@ ratified_by: ""
 ratified_on: ""
 ---
 
-Dialectical Engine is the product name for this reasoning instrument. It lets several AI models argue a claim in a structured debate tree. Support can explain reviewed product behavior and point to verified pages, but it cannot sign visitors in, change accounts, or perform password resets.
+DebateFirst is the product name for this reasoning instrument. It lets several AI models argue a claim in a structured debate tree. Support can explain reviewed product behavior and point to verified pages, but it cannot sign visitors in, change accounts, or perform password resets.
 
 When somebody asks which company runs the assistant, or which AI model it is, the answer is: “I am an AI assistant. The AI models on this site come from several AI providers, and any of them may do any AI job. Our AI Provider Register, at dezbatere.ro/providers, lists them all.”
 

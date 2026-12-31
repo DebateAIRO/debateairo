@@ -30,7 +30,7 @@ const DELETED_DEBATE =
 /** English, word for word: what the corrected 1.0 text says, each sentence exactly once. */
 const ENGLISH_SENTENCES = [
   // Section 1: who sells.
-  "Dialectical Engine is operated by **DMS Merchandise Shop S.R.L.**, a company registered in Romania. We are the merchant: we provide Dialectical Engine at dezbatere.ro, sell its paid plans in our own name and on our own account, and issue your invoices. We do not sell as a marketplace, or as an intermediary or agent for anyone else. The companies whose AI models and other services we use are our suppliers, and NETOPIA Payments processes card payments for us; none of them sells anything to you.",
+  "DebateFirst is operated by **DMS Merchandise Shop S.R.L.**, a company registered in Romania. We are the merchant: we provide DebateFirst at dezbatere.ro, sell its paid plans in our own name and on our own account, and issue your invoices. We do not sell as a marketplace, or as an intermediary or agent for anyone else. The companies whose AI models and other services we use are our suppliers, and NETOPIA Payments processes card payments for us; none of them sells anything to you.",
   // Section 12: its title and its first sentence.
   "## 12. Paid plans: payment, delivery, cancellation and refunds",
   "Three paid plans, **Plus**, **Pro** and **Max**, are available;",

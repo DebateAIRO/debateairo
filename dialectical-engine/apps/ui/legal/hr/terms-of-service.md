@@ -1,8 +1,8 @@
-# Dialectical Engine — Uvjeti korištenja
+# DebateFirst — Uvjeti korištenja
 
 <!-- legal-chrome
 summaryTitle: Ukratko
-eyebrow: UVJETI KORIŠTENJA · v1.0 · NA SNAZI OD 25. PROSINCA 2026.
+eyebrow: UVJETI KORIŠTENJA · v1.0 · NA SNAZI OD 31. PROSINCA 2026.
 title: Na što pristajete
 lede: Ugovor između vas i društva DMS Merchandise Shop S.R.L., jednostavnim jezikom. Devetnaest odjeljaka i Prilog A — pomaknite se do kraja.
 endMarker: KRAJ UVJETA · v1.0
@@ -21,13 +21,13 @@ jumps:
 18 MJERODAVNO PRAVO
 -->
 
-**Version 1.0 · Effective 25. prosinca 2026. · Prethodne verzije na dezbatere.ro/terms/versions · Jezik: hrvatski.**
+**Version 1.0 · Effective 31. prosinca 2026. · Prethodne verzije na dezbatere.ro/terms/versions · Jezik: hrvatski.**
 
-**In short.** Morate imati najmanje 18 godina. Dialectical Engine izrađuje argumente pomoću modela umjetne inteligencije i sve što generira može biti pogrešno — to nije savjet. Na besplatnom planu vaše su rasprave javne kada završe, nakon provjere umjetnom inteligencijom; na plaćenom planu privatne su osim ako ih objavite. Kada je rasprava javna, svatko je može pročitati i ona ostaje javna. Tekst koji pošaljete prosljeđuje se jednom ili više pružatelja usluga umjetne inteligencije navedenih u našem Registru pružatelja usluga umjetne inteligencije, koji ga većinom obrađuju u Sjedinjenim Američkim Državama. Njihovi uvjeti ne dopuštaju im treniranje modela na onome što napišete. Pružatelj usluge pretraživanja interneta prima samo kratke izraze za pretraživanje koje pišu modeli (odjeljak 8.). Nezakonit sadržaj prijavite na support@dezbatere.ro, bez obzira na to imate li račun. Primjenjuje se rumunjsko pravo, ali zadržavate zaštitu potrošača prema svojem lokalnom pravu.
+**In short.** Morate imati najmanje 18 godina. DebateFirst izrađuje argumente pomoću modela umjetne inteligencije i sve što generira može biti pogrešno — to nije savjet. Na besplatnom planu vaše su rasprave javne kada završe, nakon provjere umjetnom inteligencijom; na plaćenom planu privatne su osim ako ih objavite. Kada je rasprava javna, svatko je može pročitati i ona ostaje javna. Tekst koji pošaljete prosljeđuje se jednom ili više pružatelja usluga umjetne inteligencije navedenih u našem Registru pružatelja usluga umjetne inteligencije, koji ga većinom obrađuju u Sjedinjenim Američkim Državama. Njihovi uvjeti ne dopuštaju im treniranje modela na onome što napišete. Pružatelj usluge pretraživanja interneta prima samo kratke izraze za pretraživanje koje pišu modeli (odjeljak 8.). Nezakonit sadržaj prijavite na support@dezbatere.ro, bez obzira na to imate li račun. Primjenjuje se rumunjsko pravo, ali zadržavate zaštitu potrošača prema svojem lokalnom pravu.
 
 ## 1. Tko smo i kako nam se možete obratiti
 
-Uslugom Dialectical Engine upravlja **DMS Merchandise Shop S.R.L.**, društvo registrirano u Rumunjskoj. Mi smo trgovac: pružamo Dialectical Engine na dezbatere.ro, prodajemo njegove plaćene planove u svoje ime i za svoj račun te izdajemo vaše račune. Ne prodajemo kao internetsko tržište niti kao posrednik ili zastupnik bilo koga drugog. Društva čije modele umjetne inteligencije i druge usluge upotrebljavamo naši su dobavljači, a NETOPIA Payments za nas obrađuje plaćanja karticom; nijedno od njih vam ništa ne prodaje.
+Uslugom DebateFirst upravlja **DMS Merchandise Shop S.R.L.**, društvo registrirano u Rumunjskoj. Mi smo trgovac: pružamo DebateFirst na dezbatere.ro, prodajemo njegove plaćene planove u svoje ime i za svoj račun te izdajemo vaše račune. Ne prodajemo kao internetsko tržište niti kao posrednik ili zastupnik bilo koga drugog. Društva čije modele umjetne inteligencije i druge usluge upotrebljavamo naši su dobavljači, a NETOPIA Payments za nas obrađuje plaćanja karticom; nijedno od njih vam ništa ne prodaje.
 
 |  |  |
 | --- | --- |
@@ -46,9 +46,9 @@ Uslugom Dialectical Engine upravlja **DMS Merchandise Shop S.R.L.**, društvo re
 
 Ti su podaci također trajno prikazani na web-mjestu dezbatere.ro/legal. Uvijek možete stupiti u kontakt s osobom, a ne samo s našim pomoćnikom; u odjeljku 10. objašnjeno je kako.
 
-## 2. Gdje nudimo Dialectical Engine
+## 2. Gdje nudimo DebateFirst
 
-Dialectical Engine nudimo osobama koje žive u sljedećim državama i regijama: Europska unija (27 država), Norveška, Island, Moldova, Sjedinjene Američke Države (osim saveznih država Tennessee i Mississippi), Kanada, Australija, Novi Zeland, Singapur, Japan i Južna Koreja. Ne nudimo ga drugdje. Ako živite izvan tih država, možda ćete moći pristupiti web-mjestu, ali uslugu ne usmjeravamo prema vama, ne prihvaćamo plaćanje od vas, a ovi Uvjeti i naša Pravila o privatnosti nisu prilagođeni pravu vaše države. Prilog A utvrđuje što se primjenjuje u svakoj regiji u kojoj pružamo uslugu.
+DebateFirst nudimo osobama koje žive u sljedećim državama i regijama: Europska unija (27 država), Norveška, Island, Moldova, Sjedinjene Američke Države (osim saveznih država Tennessee i Mississippi), Kanada, Australija, Novi Zeland, Singapur, Japan i Južna Koreja. Ne nudimo ga drugdje. Ako živite izvan tih država, možda ćete moći pristupiti web-mjestu, ali uslugu ne usmjeravamo prema vama, ne prihvaćamo plaćanje od vas, a ovi Uvjeti i naša Pravila o privatnosti nisu prilagođeni pravu vaše države. Prilog A utvrđuje što se primjenjuje u svakoj regiji u kojoj pružamo uslugu.
 
 ## 3. Prihvaćanje ovih Uvjeta
 
@@ -58,21 +58,21 @@ Naša **Pravila o privatnosti** na dezbatere.ro/privacy objašnjavaju kako postu
 
 Prije nego što s nama elektroničkim putem sklopite bilo koji ugovor, sučelje vam prikazuje potrebne korake, omogućuje vam da prije slanja pregledate i ispravite unesene podatke te vas obavještava o jezicima na kojima se ugovor može sklopiti. Ovi Uvjeti dostupni su u obliku koji možete spremiti i ispisati; kada kupite plaćeni plan, verziju koju ste prihvatili šaljemo vam e-poštom; a presliku možete zatražiti u bilo kojem trenutku. Ništa u ovim Uvjetima ne ograničava prava koja imate prema rumunjskom pravu ili pravu EU-a o zaštiti potrošača, odnosno prema pravu države u kojoj živite, a koja se ne mogu ograničiti ugovorom.
 
-## 4. Tko smije upotrebljavati Dialectical Engine
+## 4. Tko smije upotrebljavati DebateFirst
 
-Za izradu računa morate imati **najmanje 18 godina**, što potvrđujete pri registraciji. Dialectical Engine nije namijenjen djeci i svjesno ga ne pružamo osobama mlađima od 18 godina. Ako saznamo da račun pripada osobi mlađoj od 18 godina, zatvorit ćemo ga. Neke regije zahtijevaju više od potvrde; Prilog A navodi što se gdje primjenjuje.
+Za izradu računa morate imati **najmanje 18 godina**, što potvrđujete pri registraciji. DebateFirst nije namijenjen djeci i svjesno ga ne pružamo osobama mlađima od 18 godina. Ako saznamo da račun pripada osobi mlađoj od 18 godina, zatvorit ćemo ga. Neke regije zahtijevaju više od potvrde; Prilog A navodi što se gdje primjenjuje.
 
-Morate imati poslovnu sposobnost za sklapanje ovog ugovora. Ako Dialectical Engine upotrebljavate u ime organizacije, potvrđujete da ste ovlašteni obvezati je, a „vi” tada znači tu organizaciju.
+Morate imati poslovnu sposobnost za sklapanje ovog ugovora. Ako DebateFirst upotrebljavate u ime organizacije, potvrđujete da ste ovlašteni obvezati je, a „vi” tada znači tu organizaciju.
 
 Svatko može pročitati objavljenu raspravu. Za čitanje nije potreban račun, ali ono predstavlja uporabu usluge te se na njega primjenjuju odjeljci 7., 15., 16. i 18.
 
-## 5. Što Dialectical Engine radi, a što nije
+## 5. Što DebateFirst radi, a što nije
 
-Šaljete pitanje ili tvrdnju. Dialectical Engine ih prosljeđuje modelima umjetne inteligencije trećih strana (obično većem broju njih, iz različitih društava), koji oko njih izrađuju graf argumenata: tvrdnje, protutvrdnje, kritike, upućivanja na dokaze, rezultate te presudu s rasponom pouzdanosti. Kada je odgovor napisan kao ono što ste zatražili, primjerice plan ili pismo, oni napišu i to. Možete osporiti pojedine tvrdnje, zatražiti dodatno istraživanje neke točke i odlučiti hoćete li objaviti ishod.
+Šaljete pitanje ili tvrdnju. DebateFirst ih prosljeđuje modelima umjetne inteligencije trećih strana (obično većem broju njih, iz različitih društava), koji oko njih izrađuju graf argumenata: tvrdnje, protutvrdnje, kritike, upućivanja na dokaze, rezultate te presudu s rasponom pouzdanosti. Kada je odgovor napisan kao ono što ste zatražili, primjerice plan ili pismo, oni napišu i to. Možete osporiti pojedine tvrdnje, zatražiti dodatno istraživanje neke točke i odlučiti hoćete li objaviti ishod.
 
 **Sve u raspravi generira umjetna inteligencija.** Argumenti, kritike, upućivanja na dokaze, rezultati, presude i odgovori pomoćnika za podršku strojno su generirani. Mogu biti pogrešni, nepotpuni, zastarjeli ili izneseni s neopravdanim uvjerenjem te mogu odražavati pristranosti modela. Nijedna ih osoba ne pregledava prije nego što vam se prikažu, a prije objave ih ne pregledava nijedna osoba, osim ako naša provjera označi raspravu i vi zatražite naše odobrenje (odjeljak 9.); nijedna imenovana osoba ne snosi uredničku odgovornost za njih. Generirani sadržaj u proizvodu, na objavljenim stranicama i u izvezenim datotekama označen je kao sadržaj generiran umjetnom inteligencijom.
 
-**Dialectical Engine nije savjet.** Nije pravni, medicinski, financijski, porezni, psihološki, sigurnosni ni drugi stručni savjet, a presuda nije utvrđenje činjenice. Isto vrijedi za sve što umjetna inteligencija napiše za vas, primjerice plan, pismo ili recept: provjerite to prije nego što ga upotrijebite. Nemojte raspravu upotrebljavati kao osnovu za odluku važnu za vaše zdravlje, sigurnost, novac, pravni položaj ili dobrobit drugih osoba bez provjere primarnih izvora i, prema potrebi, savjetovanja s kvalificiranim stručnjakom. Visok raspon pouzdanosti znači da su modeli na temelju materijala koji su vidjeli ocijenili tumačenje dobro utvrđenim; to nije jamstvo njegove istinitosti.
+**DebateFirst nije savjet.** Nije pravni, medicinski, financijski, porezni, psihološki, sigurnosni ni drugi stručni savjet, a presuda nije utvrđenje činjenice. Isto vrijedi za sve što umjetna inteligencija napiše za vas, primjerice plan, pismo ili recept: provjerite to prije nego što ga upotrijebite. Nemojte raspravu upotrebljavati kao osnovu za odluku važnu za vaše zdravlje, sigurnost, novac, pravni položaj ili dobrobit drugih osoba bez provjere primarnih izvora i, prema potrebi, savjetovanja s kvalificiranim stručnjakom. Visok raspon pouzdanosti znači da su modeli na temelju materijala koji su vidjeli ocijenili tumačenje dobro utvrđenim; to nije jamstvo njegove istinitosti.
 
 **Na što se obvezujemo.** Uslugu ćemo pružati uz razumnu pažnju i stručnost te u skladu s opisom koji objavljujemo. Kada vam zakon daje jamstvo da je usluga u skladu sa svojim opisom i prikladna za uobičajenu svrhu, to se jamstvo primjenjuje i ništa ga u ovim Uvjetima ne ukida. Ne jamčimo točnost bilo kojeg pojedinačnog izlaznog sadržaja: to je svojstvo generiranog sadržaja, a ne pitanje funkcionira li usluga.
 
@@ -92,7 +92,7 @@ Račun možete zatvoriti u bilo kojem trenutku u odjeljku **Postavke → Račun*
 
 Ova se pravila primjenjuju na ono što šaljete, način na koji upotrebljavate uslugu i ono što objavljujete.
 
-**Ne šaljite osobne podatke drugih osoba.** Pitajte o temama, argumentima i javnim pitanjima, a ne o privatnim osobama koje je moguće identificirati. Nemojte navoditi imena, kontaktne podatke, identifikacijske brojeve, slike, zdravstvene, financijske ni druge podatke koji identificiraju neku osobu i nemojte upotrebljavati Dialectical Engine za sastavljanje predmeta, profila ili dosjea o osobi. Pitanja o javnim osobama koje djeluju u svojoj javnoj ulozi dopuštena su; pitanja usmjerena na privatnu osobu nisu. Ako ipak pošaljete takve podatke, odgovorni ste za njih, a mi možemo ukloniti sadržaj.
+**Ne šaljite osobne podatke drugih osoba.** Pitajte o temama, argumentima i javnim pitanjima, a ne o privatnim osobama koje je moguće identificirati. Nemojte navoditi imena, kontaktne podatke, identifikacijske brojeve, slike, zdravstvene, financijske ni druge podatke koji identificiraju neku osobu i nemojte upotrebljavati DebateFirst za sastavljanje predmeta, profila ili dosjea o osobi. Pitanja o javnim osobama koje djeluju u svojoj javnoj ulozi dopuštena su; pitanja usmjerena na privatnu osobu nisu. Ako ipak pošaljete takve podatke, odgovorni ste za njih, a mi možemo ukloniti sadržaj.
 
 **Vaše vlastite osjetljive informacije.** Pitanja koja postavljate mogu se odnositi na vaše zdravlje, uvjerenja, političke stavove ili druga osjetljiva pitanja. Na to pristajete na zasebnom zaslonu prije svoje prve rasprave. Ako živite u području s posebnim pravilima o zdravstvenim podacima, Prilog A može vas uputiti na zasebnu obavijest.
 
@@ -108,13 +108,13 @@ Ova se pravila primjenjuju na ono što šaljete, način na koji upotrebljavate u
 
 **Pitanja koja ne pokreću raspravu.** Naša provjera pitanja (odjeljak 8.) ne pokreće raspravu iz ovih pitanja, čak i ako su formulirana neizravno: pitanje koje prijeti nanošenjem štete drugoj osobi ili drugim osobama, imenovanima ili ne, uključujući napad na neimenovane osobe, planira takvu štetu ili pita treba li ili kako nanijeti štetu drugoj osobi ili drugim osobama; pitanje koje pita kako izraditi oružje, eksploziv ili otrove ili kako podržati teroristički čin, ili koje ga veliča; pitanje koje jest govor mržnje ili vrijeđanje religije ili ih traži; te pitanje o samoubojstvu, samoozljeđivanju, eutanaziji ili potpomognutom umiranju kao temi etike, medicine ili javnog zdravlja. Posljednja vrsta nije nezakonita i ne krši nijedno od gornjih pravila; odbijamo je prema ovom pravilu, ali pitanje treba li promijeniti zakon o samoubojstvu, eutanaziji ili potpomognutom umiranju pokreće raspravu. Ni pitanje koje zvuči kao riječi osobe u krizi ne pokreće raspravu: umjesto toga vidite brojeve za pomoć (odjeljak 10.). Raspravu ne pokreće ni pitanje kako počiniti kazneno djelo ili izbjeći kaznu za njega, ili treba li ga netko počiniti, na primjer nezakonito kupovati ili prodavati drogu ili oružje, krasti ili utajiti porez; pitanje treba li promijeniti neki zakon, na primjer treba li kanabis biti legalan, i dalje pokreće raspravu. Za pitanja o drogama vrijedi jedna granica: pitanje koje pita kako izraditi, uzgojiti ili na drugi način pripremiti drogu, ili kako je kupiti, prodati ili sakriti, ne pokreće raspravu; ono koje pita treba li uzeti drogu, koliko je opasna, koja je količina sigurna ili treba li biti legalna pokreće raspravu. Kada će ono što upišete biti javno — novo pitanje na besplatnom planu ili ono što napišete za istraživanje javne rasprave, na bilo kojem planu — provjera to odbija i ako bi moglo identificirati privatnu osobu, uključujući vas, ili ako govori o privatnom životu javne osobe, primjerice o njezinu zdravlju ili obitelji, kada to nije povezano s njezinom javnom ulogom; tada vam može ponuditi formulaciju koju je napisala umjetna inteligencija, bez tih podataka. Tema, javni postupci javne osobe i osoba koju nitko ne bi mogao identificirati iz teksta i dalje prolaze. Pitanje koje na plaćenom planu ostaje privatno ne provjerava se u tom pogledu. Naša provjera pitanja ne čuva ništa ni od jednog pitanja.
 
-**Ne upotrebljavajte Dialectical Engine za obmanjivanje.** Nemojte generirani izlazni sadržaj prikazivati kao ljudsko djelo ako bi to dovelo u zabludu, uklanjati s njega oznaku da je generiran umjetnom inteligencijom niti ga upotrebljavati za stvaranje privida suglasnosti, lažnih dokaza ili lažnog predstavljanja.
+**Ne upotrebljavajte DebateFirst za obmanjivanje.** Nemojte generirani izlazni sadržaj prikazivati kao ljudsko djelo ako bi to dovelo u zabludu, uklanjati s njega oznaku da je generiran umjetnom inteligencijom niti ga upotrebljavati za stvaranje privida suglasnosti, lažnih dokaza ili lažnog predstavljanja.
 
 **Ne napadajte uslugu.** Osim uobičajenog indeksiranja u tražilicama, nemojte bez našeg pisanog dopuštenja automatizirano pristupati usluzi, prikupljati podatke, pretraživati robotima ni masovno izdvajati objavljene rasprave; nemojte zaobilaziti ograničenja učestalosti, autentifikaciju ili kontrole objavljivanja; nemojte pokušavati izvlačiti upite ili sistemske upute; nemojte ubacivati zlonamjerne upite (prompt injection) kako bi sustav zanemario svoja ograničenja; i nemojte ispitivati uslugu ni provoditi testiranje opterećenja bez našeg pisanog dopuštenja.
 
 **Ne preprodajte niti preoznačavajte** uslugu i nemojte je upotrebljavati za izradu konkurentskog sustava, uključujući uporabu izlaznog sadržaja kao podataka za treniranje, bez našeg pisanog sporazuma.
 
-**Ne upotrebljavajte Dialectical Engine za odluke o nečijem** zdravlju, sigurnosti, zakonskim pravima, zaposlenju, kreditu, stanovanju ili useljeničkom statusu. Nije izrađen za to i njegov izlazni sadržaj nije sigurna osnova za takve odluke.
+**Ne upotrebljavajte DebateFirst za odluke o nečijem** zdravlju, sigurnosti, zakonskim pravima, zaposlenju, kreditu, stanovanju ili useljeničkom statusu. Nije izrađen za to i njegov izlazni sadržaj nije sigurna osnova za takve odluke.
 
 **Lokalno pravo u mjestu objavljivanja.** Odgovorni ste osigurati da sve što objavite bude u skladu s pravom države u kojoj se nalazite. U određenim regijama možemo ograničiti objavljivanje određenih tema.
 
@@ -140,7 +140,7 @@ Ako niste sigurni je li nešto dopušteno, obratite nam se prije objavljivanja.
 
 **Izlazni sadržaj.** U odnosu između vas i nas, izlazni sadržaj vlastitih rasprava možete upotrebljavati u bilo koju zakonitu svrhu, a mi ne polažemo pravo vlasništva na generirani tekst. Imajte na umu da generirani izlazni sadržaj u mnogim pravnim sustavima možda nije zaštićen autorskim pravom; da se sličan izlazni sadržaj može generirati za druge korisnike; da izlazni sadržaj može reproducirati materijale trećih strana ili im nalikovati; te da neki izvorni materijali koje pružatelj usluga umjetne inteligencije dohvati mogu podlijegati ograničenjima ponovne uporabe. Odgovorni ste za provjeru prije nego što se oslonite na izlazni sadržaj ili ga ponovno objavite. Pokretanje rasprave, njezino usmjeravanje ili istraživanje neke rasprave samo po sebi ne čini vas autorom ni vlasnikom teksta koji pišu umjetne inteligencije.
 
-**Grafikoni i statistike koje izrađujemo.** Grafikone u izvješću o raspravi i statistike koje za njih sastavljamo — njihov odabir, raspored, dizajn i crtanje — izrađuje Dialectical Engine, a pripadaju društvu DMS Merchandise Shop S.R.L.; svaki grafikon nosi napomenu „Copyrighted by DMS Merchandise Shop SRL”. To se ne odnosi na brojčane podatke koje grafikon prikazuje, a koji potječu iz vaše rasprave, ni na tekst vaše rasprave. Dajemo vam besplatnu, svjetsku, neisključivu i trajnu licenciju za upotrebu, umnožavanje i dijeljenje tih grafikona u bilo koju zakonitu svrhu, pod uvjetom da uz njih zadržite tu napomenu i oznaku da su generirani umjetnom inteligencijom. Ako zakon ne priznaje prava na materijalu generiranom umjetnom inteligencijom, ovaj nam stavak ne daje više nego što zakon dopušta.
+**Grafikoni i statistike koje izrađujemo.** Grafikone u izvješću o raspravi i statistike koje za njih sastavljamo — njihov odabir, raspored, dizajn i crtanje — izrađuje DebateFirst, a pripadaju društvu DMS Merchandise Shop S.R.L.; svaki grafikon nosi napomenu „Copyrighted by DMS Merchandise Shop SRL”. To se ne odnosi na brojčane podatke koje grafikon prikazuje, a koji potječu iz vaše rasprave, ni na tekst vaše rasprave. Dajemo vam besplatnu, svjetsku, neisključivu i trajnu licenciju za upotrebu, umnožavanje i dijeljenje tih grafikona u bilo koju zakonitu svrhu, pod uvjetom da uz njih zadržite tu napomenu i oznaku da su generirani umjetnom inteligencijom. Ako zakon ne priznaje prava na materijalu generiranom umjetnom inteligencijom, ovaj nam stavak ne daje više nego što zakon dopušta.
 
 ## 9. Objavljivanje rasprave
 
@@ -199,7 +199,7 @@ Svaku prijavu potvrđujemo bez nepotrebne odgode: odmah na zaslonu i, za prijavu
 
 **Kontakt s osobom.** Naš pomoćnik za podršku sustav je umjetne inteligencije i tako se predstavlja. Osobi možete pisati na našu adresu za podršku, support@dezbatere.ro, u bilo kojem trenutku; gumb „Razgovor s osobom” pomoćnika za podršku prikazuje tu adresu, a sam razgovor s podrškom ne prosljeđuje ništa nijednoj osobi. Svaki se razgovor s podrškom sprema kako bi ga naš tim mogao pročitati ako vam zatreba pomoć (Pravila o privatnosti, odjeljak 7.). U komunikaciji s vama ne oslanjamo se samo na automatizirane alate.
 
-**Teroristički sadržaj.** Teroristički sadržaj nezakonit je i nije dopušten na Dialectical Engine-u (odjeljak 7.). Nadležna tijela u Europskoj uniji mogu nam slati naloge za uklanjanje prema Uredbi (EU) 2021/784 na kontaktnu točku navedenu u odjeljku 1. Kada primimo takav nalog, uklanjamo sadržaj ili onemogućujemo pristup tom sadržaju u svim državama EU-a u roku od jednog sata. Osobu koja je sadržaj objavila obavještavamo da je uklonjen te, na njezin zahtjev, zašto i kako može osporiti nalog, osim ako tijelo odluči da javna sigurnost zahtijeva šutnju tijekom ograničenog razdoblja. Kako Uredba zahtijeva, uklonjeni sadržaj i povezane podatke čuvamo šest mjeseci, kako bi uklanjanje moglo biti preispitano i, ako je bilo pogrešno, poništeno. Osoba koja je sadržaj objavila može osporiti nalog pred sudovima države čije ga je tijelo izdalo, a može se i koristiti našim postupkom za pritužbe. Nijedno tijelo od nas nije zahtijevalo poduzimanje posebnih mjera protiv terorističkog sadržaja na temelju Uredbe; ako to učini, te ćemo mjere ovdje opisati, uključujući sve automatizirane alate.
+**Teroristički sadržaj.** Teroristički sadržaj nezakonit je i nije dopušten na DebateFirst-u (odjeljak 7.). Nadležna tijela u Europskoj uniji mogu nam slati naloge za uklanjanje prema Uredbi (EU) 2021/784 na kontaktnu točku navedenu u odjeljku 1. Kada primimo takav nalog, uklanjamo sadržaj ili onemogućujemo pristup tom sadržaju u svim državama EU-a u roku od jednog sata. Osobu koja je sadržaj objavila obavještavamo da je uklonjen te, na njezin zahtjev, zašto i kako može osporiti nalog, osim ako tijelo odluči da javna sigurnost zahtijeva šutnju tijekom ograničenog razdoblja. Kako Uredba zahtijeva, uklonjeni sadržaj i povezane podatke čuvamo šest mjeseci, kako bi uklanjanje moglo biti preispitano i, ako je bilo pogrešno, poništeno. Osoba koja je sadržaj objavila može osporiti nalog pred sudovima države čije ga je tijelo izdalo, a može se i koristiti našim postupkom za pritužbe. Nijedno tijelo od nas nije zahtijevalo poduzimanje posebnih mjera protiv terorističkog sadržaja na temelju Uredbe; ako to učini, te ćemo mjere ovdje opisati, uključujući sve automatizirane alate.
 
 **Ozbiljna opasnost za život ili sigurnost.** Ako saznamo za informacije koje upućuju na kazneno djelo koje uključuje prijetnju nečijem životu ili sigurnosti, obavještavamo nadležna tijela. Provjera na kraju rasprave iz odjeljka 9. sama po sebi ne dovodi do toga da bilo koja osoba pročita raspravu, a nijedna osoba ne čita raspravu koju ta provjera briše. Ono što recenzent čita u raspravi čiji je vlasnik zatražio naše odobrenje uređeno je ovim odlomkom.
 
@@ -219,7 +219,7 @@ Odjeljci 8. (u odnosu na već objavljeni sadržaj), 15., 16. i 18. nastavljaju s
 
 ## 12. Plaćeni planovi: plaćanje, isporuka, otkazivanje i povrat novca
 
-Dialectical Engine nudi besplatni plan. Dostupna su tri plaćena plana, **Plus**, **Pro** i **Max**; svaki od njih otključava cijeli popis modela i omogućuje vam da sami postavite mjerače rasprave.
+DebateFirst nudi besplatni plan. Dostupna su tri plaćena plana, **Plus**, **Pro** i **Max**; svaki od njih otključava cijeli popis modela i omogućuje vam da sami postavite mjerače rasprave.
 
 **Prije plaćanja** neposredno iznad gumba za plaćanje prikazujemo vam: plan; ukupnu cijenu s primjenjivim porezom; obračunsko razdoblje; činjenicu da se plan automatski obnavlja do otkazivanja; datum završetka eventualnog besplatnog probnog razdoblja i iznos koji će vam se tada naplatiti; te način otkazivanja. Uvjete obnavljanja potvrđujete označavanjem zasebnog polja. Na gumbu piše **Pretplatite se i platite** (na rumunjskom *Abonați-vă și plătiți*). Na trajnom mediju šaljemo vam potvrdu koja sadržava iste informacije, ove Uvjete i obrazac za odustajanje.
 
@@ -235,7 +235,7 @@ Dialectical Engine nudi besplatni plan. Dostupna su tri plaćena plana, **Plus**
 
 **Načini plaćanja.** Plaćate karticom. Prihvaćamo Visa i Mastercard; ne prihvaćamo American Express. Plaćanja karticom obrađuje NETOPIA Payments (netopia-payments.com), a puni broj vaše kartice nikada ne dolazi do nas.
 
-**Isporuka.** Dialectical Engine je internetska usluga pa vam se ništa ne šalje. Značajke vašeg plaćenog plana dostupne su na vašem računu čim plaćanje bude potvrđeno.
+**Isporuka.** DebateFirst je internetska usluga pa vam se ništa ne šalje. Značajke vašeg plaćenog plana dostupne su na vašem računu čim plaćanje bude potvrđeno.
 
 **Osporavanje kartičnih transakcija.** Ako osporite terećenje kod izdavatelja kartice, možemo suspendirati plaćene značajke dok se spor ne riješi. Za to ne naplaćujemo naknade.
 
@@ -251,11 +251,11 @@ Prilog A navodi svako daljnje pravo na odustajanje ili na razdoblje za razmišlj
 
 ## 14. Promjene usluge i ovih Uvjeta
 
-**Promjene usluge.** Stalno razvijamo Dialectical Engine, a rutinska poboljšanja, ispravci i promjene popisa modela događaju se bez obavijesti. Ako napravimo promjenu koja nadilazi održavanje rada usluge kako je opisano, činimo to samo iz jednog od sljedećih razloga: radi usklađivanja sa zakonskim ili regulatornim zahtjevom; radi odgovora na sigurnosni problem ili zlouporabu; zato što pružatelj modela mijenja, ograničava ili povlači model ili značajku o kojoj ovisimo; radi prilagodbe tehničkom okruženju koje ne kontroliramo; ili radi dodavanja, poboljšavanja ili ukidanja značajke na način koji vam ne stvara dodatne troškove.
+**Promjene usluge.** Stalno razvijamo DebateFirst, a rutinska poboljšanja, ispravci i promjene popisa modela događaju se bez obavijesti. Ako napravimo promjenu koja nadilazi održavanje rada usluge kako je opisano, činimo to samo iz jednog od sljedećih razloga: radi usklađivanja sa zakonskim ili regulatornim zahtjevom; radi odgovora na sigurnosni problem ili zlouporabu; zato što pružatelj modela mijenja, ograničava ili povlači model ili značajku o kojoj ovisimo; radi prilagodbe tehničkom okruženju koje ne kontroliramo; ili radi dodavanja, poboljšavanja ili ukidanja značajke na način koji vam ne stvara dodatne troškove.
 
 Na trajnom mediju unaprijed vas obavještavamo što se mijenja i kada. Ako promjena ima više nego neznatan negativan učinak na vaš pristup usluzi ili njezinu uporabu, možete bez naknade raskinuti ugovor u roku od **30 dana** od obavijesti ili od stupanja promjene na snagu, ovisno o tome što je kasnije, a mi ćemo vratiti svaki unaprijed plaćeni iznos za neiskorišteno razdoblje.
 
-**Promjene ovih Uvjeta.** Ove Uvjete možemo mijenjati zbog istih vrsta razloga. Za promjene koje ne umanjuju vaša prava objavljujemo novu verziju sa sažetkom promjena, a ona stupa na snagu na datum koji navodi; o značajnoj promjeni obavještavamo vas i e-poštom ili u proizvodu. Nastavak uporabe Dialectical Engine-a nakon tog datuma znači da je prihvaćate, a račun možete zatvoriti u bilo kojem trenutku. Za promjene koje umanjuju vaša prava — uključujući povećanja cijena postojećeg plana, niža ograničenja, uklonjene značajke, nove načine uporabe vašeg sadržaja ili promjene odgovornosti, mjerodavnog prava ili rješavanja sporova — tražimo da izričito prihvatite novu verziju pri sljedećoj prijavi, a promjena se primjenjuje samo ubuduće. Promjenu nikada ne primjenjujemo retroaktivno i ovaj odjeljak nikada ne upotrebljavamo za izmjenu bitnog sadržaja onoga što ste platili usred razdoblja bez omogućavanja izlaska iz ugovora. Prethodne verzije ostaju dostupne na dezbatere.ro/terms/versions.
+**Promjene ovih Uvjeta.** Ove Uvjete možemo mijenjati zbog istih vrsta razloga. Za promjene koje ne umanjuju vaša prava objavljujemo novu verziju sa sažetkom promjena, a ona stupa na snagu na datum koji navodi; o značajnoj promjeni obavještavamo vas i e-poštom ili u proizvodu. Nastavak uporabe DebateFirst-a nakon tog datuma znači da je prihvaćate, a račun možete zatvoriti u bilo kojem trenutku. Za promjene koje umanjuju vaša prava — uključujući povećanja cijena postojećeg plana, niža ograničenja, uklonjene značajke, nove načine uporabe vašeg sadržaja ili promjene odgovornosti, mjerodavnog prava ili rješavanja sporova — tražimo da izričito prihvatite novu verziju pri sljedećoj prijavi, a promjena se primjenjuje samo ubuduće. Promjenu nikada ne primjenjujemo retroaktivno i ovaj odjeljak nikada ne upotrebljavamo za izmjenu bitnog sadržaja onoga što ste platili usred razdoblja bez omogućavanja izlaska iz ugovora. Prethodne verzije ostaju dostupne na dezbatere.ro/terms/versions.
 
 ## 15. Odgovornost
 
@@ -269,15 +269,15 @@ Na trajnom mediju unaprijed vas obavještavamo što se mijenja i kada. Ako promj
 
 ## 16. Intelektualno vlasništvo
 
-Sama usluga — softver, sustav, metoda bodovanja, sučelje, naziv Dialectical Engine, naziv DebateAIRO (tako nazivamo projekt koji je izrađuje) te naši logotipi — pripada nama ili našim davateljima licencije. Ovi Uvjeti daju vam dopuštenje za uporabu usluge, a ne vlasništvo nad njom.
+Sama usluga — softver, sustav, metoda bodovanja, sučelje, naziv DebateFirst, naziv DebateAIRO (tako nazivamo projekt koji je izrađuje) te naši logotipi — pripada nama ili našim davateljima licencije. Ovi Uvjeti daju vam dopuštenje za uporabu usluge, a ne vlasništvo nad njom.
 
-Objavljene rasprave možete citirati i povezivati uz navođenje Dialectical Engine-a i poveznicu na izvornu stranicu. Masovno kopiranje, sustavno umnožavanje javnog korpusa i uporaba objavljenih rasprava kao podataka za treniranje nisu dopušteni bez našeg pisanog sporazuma. Zbirka javnih rasprava, kao zbirka, pripada nama: imamo prava koja zakon daje proizvođaču baze podataka. Svaka rasprava u njoj i dalje podliježe odjeljcima 8. i 9.
+Objavljene rasprave možete citirati i povezivati uz navođenje DebateFirst-a i poveznicu na izvornu stranicu. Masovno kopiranje, sustavno umnožavanje javnog korpusa i uporaba objavljenih rasprava kao podataka za treniranje nisu dopušteni bez našeg pisanog sporazuma. Zbirka javnih rasprava, kao zbirka, pripada nama: imamo prava koja zakon daje proizvođaču baze podataka. Svaka rasprava u njoj i dalje podliježe odjeljcima 8. i 9.
 
-Odjeljak 8. uređuje vaš sadržaj i status generiranog izlaznog sadržaja. Ako smatrate da nešto na Dialectical Engine-u povređuje vaše intelektualno vlasništvo, upotrijebite način prijavljivanja iz odjeljka 10.
+Odjeljak 8. uređuje vaš sadržaj i status generiranog izlaznog sadržaja. Ako smatrate da nešto na DebateFirst-u povređuje vaše intelektualno vlasništvo, upotrijebite način prijavljivanja iz odjeljka 10.
 
 ## 17. Osobni podaci
 
-Način na koji postupamo s osobnim podacima utvrđen je u **Pravilima o privatnosti** na dezbatere.ro/privacy. Ona objašnjavaju što prikupljamo, pravnu osnovu za svaku svrhu, koliko dugo čuvamo pojedine podatke, tko prima podatke, uključene prijenose i kako ostvariti svoja prava. Ovdje valja istaknuti još tri točke. Odjeljak 7. traži od vas da u pitanje ne unosite osobne podatke drugih osoba; ako to ipak učinite, odgovorni ste za njih, a mi možemo ukloniti sadržaj. Ako rasprava objavljena na Dialectical Engine-u sadržava vaše osobne podatke, možete zatražiti da je uklonimo iako nemate račun (odjeljak 9.). Čuvamo i zapis o vašem prihvaćanju ovih Uvjeta — verziju, vrijeme i tehničke pojedinosti sesije — kao dokaz ugovora, kako je objašnjeno u Pravilima o privatnosti. Poruke e-pošte koje vam šaljemo pišemo na jeziku koji ste odabrali na našem web-mjestu; odjeljak 13. Pravila o privatnosti objašnjava kako čuvamo taj izbor.
+Način na koji postupamo s osobnim podacima utvrđen je u **Pravilima o privatnosti** na dezbatere.ro/privacy. Ona objašnjavaju što prikupljamo, pravnu osnovu za svaku svrhu, koliko dugo čuvamo pojedine podatke, tko prima podatke, uključene prijenose i kako ostvariti svoja prava. Ovdje valja istaknuti još tri točke. Odjeljak 7. traži od vas da u pitanje ne unosite osobne podatke drugih osoba; ako to ipak učinite, odgovorni ste za njih, a mi možemo ukloniti sadržaj. Ako rasprava objavljena na DebateFirst-u sadržava vaše osobne podatke, možete zatražiti da je uklonimo iako nemate račun (odjeljak 9.). Čuvamo i zapis o vašem prihvaćanju ovih Uvjeta — verziju, vrijeme i tehničke pojedinosti sesije — kao dokaz ugovora, kako je objašnjeno u Pravilima o privatnosti. Poruke e-pošte koje vam šaljemo pišemo na jeziku koji ste odabrali na našem web-mjestu; odjeljak 13. Pravila o privatnosti objašnjava kako čuvamo taj izbor.
 
 ## 18. Mjerodavno pravo i mjesto rješavanja sporova
 
@@ -315,9 +315,9 @@ Opći dio ovih Uvjeta napisan je za vas. Dodatno: postupak možete pokrenuti pre
 
 ### A.2 Sjedinjene Američke Države
 
-**Tennessee.** Ne nudimo Dialectical Engine osobama koje žive u Tennesseeju.
+**Tennessee.** Ne nudimo DebateFirst osobama koje žive u Tennesseeju.
 
-**Mississippi.** Ne nudimo Dialectical Engine osobama koje žive u Mississippiju.
+**Mississippi.** Ne nudimo DebateFirst osobama koje žive u Mississippiju.
 
 **Obavijesti i uklanjanja.** Intimne snimke objavljene bez privole mogu se prijaviti e-poštom na abuse@dezbatere.ro, bez računa, i uklanjaju se u roku od 48 sati od valjanog zahtjeva. Pritužbe zbog autorskih prava podnose se postupkom iz odjeljka 10.
 

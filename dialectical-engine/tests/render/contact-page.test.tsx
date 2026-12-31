@@ -38,7 +38,7 @@ describe("/contact: every way to reach us and the company's details", () => {
     expect(view.querySelector("header.ct-head .lead")?.textContent).toBe("A person reads every email, and we answer in Romanian and English.");
     expect(view.querySelectorAll("h1")).toHaveLength(1);
     expect(view.querySelector("footer.siteFooterFull a[href=\"/contact\"]")?.textContent).toBe("Contact");
-    expect((await generateMetadata()).title).toBe("Contact · Dialectical Engine");
+    expect((await generateMetadata()).title).toBe("Contact · DebateFirst");
   });
 
   it("offers three ways as living cards: an email, a call, and the help page while the help chat is offered", async () => {

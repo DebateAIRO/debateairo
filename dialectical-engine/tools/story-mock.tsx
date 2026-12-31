@@ -210,7 +210,7 @@ function PreviewPage({ status, offer, variant }: { status: AnswerStory["status"]
           <span className="brand">
             <span className="brandDiamond" aria-hidden="true"><span className="brandDiamondCore" /></span>
             <span className="brandText">
-              <span className="brandName">Dialectical Engine</span>
+              <span className="brandName">DebateFirst</span>
               <span className="brandDomain">dezbatere.ro</span>
             </span>
           </span>

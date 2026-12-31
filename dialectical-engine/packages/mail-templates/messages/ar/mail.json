@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "نموذج الانسحاب",
   "mail.withdrawalForm.instruction": "املأ هذا النموذج وأعده فقط إذا كنت ترغب في الانسحاب من العقد.",
   "mail.withdrawalForm.to": "إلى: {merchantName}، {merchantAddress}، {merchantEmail}",
-  "mail.withdrawalForm.notice": "أُخطركم بموجب هذا بأنني أنسحب من عقدي الخاص بتقديم الخدمة التالية: اشتراك Dialectical Engine.",
+  "mail.withdrawalForm.notice": "أُخطركم بموجب هذا بأنني أنسحب من عقدي الخاص بتقديم الخدمة التالية: اشتراك DebateFirst.",
   "mail.withdrawalForm.orderedOn": "تاريخ الطلب: ____________",
   "mail.withdrawalForm.name": "الاسم: ____________",
   "mail.withdrawalForm.address": "العنوان: ____________",

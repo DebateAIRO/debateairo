@@ -74,6 +74,7 @@ import { questionLanguageRouteFor } from "../../apps/api/src/question-language/b
 import { questionLanguageSiteRoute } from "../../apps/api/src/question-language/boot.js";
 import { newQuestionLanguageReferenceKey } from "../../apps/api/src/question-language/reference.js";
 import { PostgresAskAdmissionGate, settingsVersionPassed } from "../../apps/api/src/release-state.js";
+import { failedRunContinueStoreOf } from "../../apps/api/src/run-continue.js";
 import { RepositoryAnswerStoryApplication, RepositoryPublicationStoryReader } from "../../apps/api/src/stories.js";
 import { createBeforeStartLinks } from "../../apps/api/src/start-step/before-start.js";
 import { createCheckCharges } from "../../apps/api/src/check-charge.js";
@@ -610,6 +611,8 @@ export async function startR22World(options: R22WorldOptions = {}) {
     // (a test calls `world.api.carryOnTick()` where main.ts ticks every whole minute).
     carryOn: startPaths, carryOnRoom: askRoom,
     continuedRunWake: continuedRunWake({ claimableWorkItemOf: (runId) => new WorkItemRepository(apiPool).claimableWorkItemOfRun(runId), dispatch: (job) => dispatcher.dispatch(job) }),
+    // As main.ts: a failed debate continues where it stopped, read on the API's own login.
+    failedRunContinue: { store: failedRunContinueStoreOf(new PostgresDigModelRepository(apiPool)) },
     runHandover: runHandoverOf({ ownReleaseKey: environment.RELEASE_KEY, readRunReleaseNow: (runId) => new PostgresDigModelRepository(apiPool).readRunReleaseNow(runId),
       versionPassed: (version) => settingsVersionPassed(apiPool, environment.RELEASE_KEY, version), activeVersion: () => readActiveSettingsVersionOn(apiPool, nextVersion),
       resumeInRelease: (ownerRef, runId, releaseKey, registerVersion) => new PostgresDigModelRepository(apiPool).resumeInRelease(ownerRef, runId, releaseKey, registerVersion) }),
@@ -724,6 +727,8 @@ export async function startR22World(options: R22WorldOptions = {}) {
   return {
     base, database, fixtureSuperuserPool: fixturePool, runtimePool: apiPool, runnerPool, stubs, search, queue, content, flag, account, signedIn, stranger, settle, composed, askRoom, publications, nextVersion, environment, withReviewKey, api, identities,
     setScript: (next: R22Script | null) => { script = next; },
+    /** The accounts that may ask: every account the world makes joins it. A test that takes one out closes the site to that person. */
+    previewTeamUserIds,
     /** Task 86: the key the step signs with (a test signs or verifies a reference with it). */
     startStepKey,
     /** Task 86: how long the doubles hold each request, in ms (a slow seat; 0 or null: answered at once). */

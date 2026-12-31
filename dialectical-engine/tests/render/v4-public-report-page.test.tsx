@@ -292,7 +292,8 @@ describe("a report whose answer is the thing the person asked for", () => {
     const markup = renderToStaticMarkup(<V4PublicReportPage debate={seeded()} version={null} pdfOffered catalog={V4} publicCatalog={PUBLIC} storyLocale="en" locale="en" />)
       .replace(/«[^»]*»|:R[0-9a-zA-Z_]*:|:r[0-9a-zA-Z_]*:|_R_[0-9a-zA-Z_]*_/gu, "ID");
     // TODAY: this page's digest from the code before the thing asked for was drawn on it.
-    expect(createHash("sha256").update(markup, "utf8").digest("hex")).toBe("e1a79ebf4073e3e8961150312e68c2a357d436adb8b4ea4dabfa751c195b3df2");
+    // 31 Dec 2026: the product's name on the page became DebateFirst (owner's order); nothing else moved.
+    expect(createHash("sha256").update(markup, "utf8").digest("hex")).toBe("4ca13d7be77d7efbd9311271131247d84343abf511c7cb1dd89dec9d54adf5f9");
   });
 });
 

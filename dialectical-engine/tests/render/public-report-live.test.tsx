@@ -296,7 +296,7 @@ describe("a report whose answer is the thing the person asked for", () => {
   };
   const showTitle = async (): Promise<void> => {
     host.id = "main-content";
-    await act(async () => titled.render(<DocumentTitle brand="Dialectical Engine" />));
+    await act(async () => titled.render(<DocumentTitle brand="DebateFirst" />));
   };
   beforeEach(() => { titled = createRoot(document.createElement("div")); });
   afterEach(async () => { watcher?.disconnect(); await act(async () => titled.unmount()); document.title = ""; });
@@ -336,7 +336,7 @@ describe("a report whose answer is the thing the person asked for", () => {
     await showTitle();
     await fires("pagehide");
     expect(hidden()).toBe(true);
-    expect(document.title).toBe("Dialectical Engine");
+    expect(document.title).toBe("DebateFirst");
     reads(why);
     watch();
     await fires("pageshow");

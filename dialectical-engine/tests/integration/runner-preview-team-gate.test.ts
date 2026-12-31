@@ -179,6 +179,57 @@ describe("the runner's start-up team gate, as the runner principal", () => {
     await expect(gate([team.userId], [], ["r2", "bbbbbbbbbbbb"].join("-"))).rejects.toMatchObject({ code: "RUNNER_STARTUP_BACKLOG_SATURATED" });
   });
 
+  /** A debate of `ownerRef` stopped at the month's limit, as the runner leaves it: its job let go, or its claim still running out (`claimEnds`). */
+  async function pausedAtTheMonth(ownerRef: string, claimEnds: string | null = null) {
+    const job = await runWithJob(ownerRef);
+    if (claimEnds !== null) {
+      await database.pool.query(
+        "UPDATE core.work_item SET state='CLAIMED', claimed_by='old-runner', claim_deadline=clock_timestamp()+$2::interval WHERE work_item_id=$1",
+        [job.workItemId, claimEnds]
+      );
+    }
+    await database.pool.query(
+      `INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind,reason,resumable_at,planned_calls,planned_searches,planned_micros)
+       VALUES ($1,1,$2,'PAUSED','MONTH_WALL',now()+interval '20 days',1,0,1)`, [job.runId, ownerRef]
+    );
+    return job;
+  }
+
+  it("debates paused at the month's limit fill no place under the 100-job cap, however many there are; open ones still do", async () => {
+    const team = await activeUser();
+    for (let no = 0; no < 100; no += 1) await pausedAtTheMonth(team.ownerRef, no % 2 === 0 ? null : "-1 day");
+    expect(await gate([team.userId], [])).toMatchObject({ refused: 0 });
+    await pausedAtTheMonth(team.ownerRef);
+    expect(await gate([team.userId], [])).toEqual({ checked: 0, refused: 0 });
+    // 100 open ones beside the 101 paused: the cap holds exactly those, and the 101st open one is refused.
+    const open = await runWithJob(team.ownerRef);
+    const work = new WorkItemRepository(database.pool);
+    const another = (no: number) => work.enqueue({ runId: open.runId, batteryRowId: "Q1", nodeSet: [], commandKey: `S00:${open.runId}:Q1:${no}` });
+    for (let no = 2; no <= 100; no += 1) await another(no);
+    expect(await gate([team.userId], [])).toEqual({ checked: 100, refused: 0 });
+    await another(101);
+    await expect(gate([team.userId], [])).rejects.toMatchObject({ code: "RUNNER_STARTUP_BACKLOG_SATURATED" });
+  }, 120_000);
+
+  it("an outsider's paused debate is kept with its work; while a runner still holds it, and once it goes on, it is work of the start", async () => {
+    const team = await activeUser(), outsider = await activeUser();
+    const kept = await pausedAtTheMonth(outsider.ownerRef);
+    const held = await pausedAtTheMonth(outsider.ownerRef, "10 minutes");
+    // Its last calls are still out: that runner is found first, as for any live claim, and nothing is written.
+    await expect(gate([team.userId], [])).rejects.toMatchObject({ code: "RUNNER_PREVIEW_OUTSIDER_CLAIM_LIVE" });
+    await database.pool.query("UPDATE core.work_item SET claim_deadline=clock_timestamp()-interval '1 second' WHERE work_item_id=$1", [held.workItemId]);
+    const lines: unknown[] = [];
+    expect(await gate([team.userId], lines)).toEqual({ checked: 0, refused: 0 });
+    expect(await jobRow(kept.workItemId)).toEqual({ state: "READY", terminal_reason: null, claimed_by: null });
+    expect(await jobRow(held.workItemId)).toEqual({ state: "CLAIMED", terminal_reason: null, claimed_by: "old-runner" });
+    expect(lines).toEqual([]);
+    // Continued: any runner could take it now, so the rule on who may ask is asked of it again.
+    await database.pool.query("INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind) VALUES ($1,2,$2,'RESUMED')", [kept.runId, outsider.ownerRef]);
+    expect(await gate([team.userId], [])).toEqual({ checked: 1, refused: 1 });
+    expect(await jobRow(kept.workItemId)).toMatchObject({ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:PREVIEW_TEAM_ONLY" });
+    expect(await jobRow(held.workItemId)).toMatchObject({ state: "CLAIMED", terminal_reason: null });
+  });
+
   it("failClaimable never fails another release's job", async () => {
     const outsider = await activeUser();
     const other = await runWithJob(outsider.ownerRef, ["r2", "bbbbbbbbbbbb"].join("-"));

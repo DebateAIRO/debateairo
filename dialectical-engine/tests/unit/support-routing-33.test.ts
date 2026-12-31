@@ -50,6 +50,11 @@ const PROVIDER_NAMES = resolve(process.cwd(), "tests/support/fixtures/support-ro
 // app-navigation third; actions, recovery sources and source policy stay as they were. The two Italian rows found app-navigation only
 // because its old text said "informational"; they find no article now.
 const NAVIGATION_SETTINGS = resolve(process.cwd(), "tests/support/fixtures/support-routing-navigation-settings-overlay.json");
+// The site's name became DebateFirst, which holds the word "debate". The Home action's label carries the name ("DebateFirst – Startseite",
+// "DebateFirst — startpagina", "DebateFirst — startsida"), so on the German, Dutch and Swedish rows the English query 31 ("Create a debate
+// with plan controls create start topic risk budget depth plan?") now also offers Home, before Start a debate. 6 rows: the same articles in
+// the same order, recovery sources and source policy unchanged.
+const BRAND_NAME = resolve(process.cwd(), "tests/support/fixtures/support-routing-brand-name-overlay.json");
 const QUERY_KEYS = [
   "chrome:chrome.aiTransparency", "chrome:chrome.legal.notice", "chrome:chrome.legal.terms", "chrome:chrome.legal.versions",
   "chrome:chrome.legal.privacy", "chrome:chrome.legal.health", "chrome:chrome.legal.cookies", "chrome:chrome.legal.providers",
@@ -193,6 +198,17 @@ describe("S05 33-locale routing pin (SPEC-v5 R10, R13)", () => {
       if (key === "it|in|12" || key === "it|out|12") expect(current[0], key).toBe("");
       else expect(current[0]!.split(","), key).toContain(prior[0]!.split(",")[0]);
     }
-    expect(now).toEqual({...beforeNavigationSettings,...navigationSettings});
+    const brandName = JSON.parse(readFileSync(BRAND_NAME, "utf8")) as Record<string,string>;
+    const beforeBrandName = {...beforeNavigationSettings,...navigationSettings};
+    const homeRows = ["de", "nl", "sv"].flatMap((language) => [`${language}|in|en31`, `${language}|out|en31`]);
+    expect(Object.keys(brandName).sort()).toEqual([...homeRows].sort());
+    for (const key of homeRows) {
+      const prior = beforeBrandName[key]!.split("|");
+      const current = brandName[key]!.split("|");
+      expect(current[0], key).toBe(prior[0]);
+      expect(current[1], key).toBe(`home,${prior[1]}`);
+      expect(current.slice(2), key).toEqual(prior.slice(2));
+    }
+    expect(now).toEqual({...beforeBrandName,...brandName});
   });
 });

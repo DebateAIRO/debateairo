@@ -1,5 +1,5 @@
 {
-  "order.planDescription": "Dialectical Engine {plan} maandabonnement",
-  "order.cardCheck": "Dialectical Engine kaartcontrole",
-  "invoice.line": "Dialectical Engine {plan}-abonnement, {from} tot {to}"
+  "order.planDescription": "DebateFirst {plan} maandabonnement",
+  "order.cardCheck": "DebateFirst kaartcontrole",
+  "invoice.line": "DebateFirst {plan}-abonnement, {from} tot {to}"
 }

@@ -1,8 +1,8 @@
-# Dialectical Engine — Política de Privacidade
+# DebateFirst — Política de Privacidade
 
 <!-- legal-chrome
 summaryTitle: Em resumo
-eyebrow: POLÍTICA DE PRIVACIDADE · v1.0 · EM VIGOR DESDE 25 DE DEZEMBRO DE 2026
+eyebrow: POLÍTICA DE PRIVACIDADE · v1.0 · EM VIGOR DESDE 31 DE DEZEMBRO DE 2026
 title: O que armazenamos e porquê
 lede: Os seus direitos e as nossas obrigações ao abrigo do GDPR (EU) 2016/679, em linguagem clara. Catorze secções e o Anexo B — desloque-se até ao fim.
 endMarker: FIM DA POLÍTICA · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 COOKIES
 -->
 
-**Version 1.0 · Effective 25 de dezembro de 2026 · Versões anteriores em dezbatere.ro/privacy/versions · Responsável pelo tratamento: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 31 de dezembro de 2026 · Versões anteriores em dezbatere.ro/privacy/versions · Responsável pelo tratamento: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Recolhemos o que é necessário para uma conta e o que escreve nos seus debates. O que escreve ao assistente de apoio é enviado ao respetivo modelo de IA para que lhe possa responder, e nós guardamos a conversa, cifrada, durante 12 meses para que a nossa equipa a possa ler se precisar de ajuda. As suas perguntas são enviadas a um ou mais dos fornecedores de IA indicados no nosso Registo, que as tratam sobretudo nos Estados Unidos. As respetivas condições não lhes permitem treinar modelos com o que escreve. O fornecedor de pesquisa na web recebe apenas as expressões de pesquisa curtas que os modelos redigem (secção 5). O nosso fornecedor de alojamento, a OVHcloud, armazena a sua conta e os seus debates em Londres, no Reino Unido; a secção 5 indica para onde mais vão os seus dados. No plano Gratuito, os debates são públicos quando terminam, após uma verificação por IA; num plano pago, são privados, salvo se os publicar. A eliminação da conta destrói as chaves dos seus dados privados no serviço em funcionamento, mas não elimina as nossas cópias de segurança, e algumas delas contêm essas chaves (secção 7); os debates públicos continuam públicos, e o seu pseudónimo é removido deles. Pode contactar-nos através de privacy@dezbatere.ro, e as pessoas mencionadas num debate podem escrever-nos sem terem uma conta.
 
@@ -251,7 +251,7 @@ Nunca cobramos por um pedido nem lhe damos um tratamento menos favorável por o 
 
 ## 11. Pessoas mencionadas em debates que não são nossos utilizadores
 
-Se alguém fizer à Dialectical Engine uma pergunta que o mencione, poderemos deter dados pessoais a seu respeito embora nunca tenha utilizado o serviço. Os Termos proíbem os utilizadores de o fazer e minimizamos o que enviamos aos fornecedores de IA, mas acontece.
+Se alguém fizer à DebateFirst uma pergunta que o mencione, poderemos deter dados pessoais a seu respeito embora nunca tenha utilizado o serviço. Os Termos proíbem os utilizadores de o fazer e minimizamos o que enviamos aos fornecedores de IA, mas acontece.
 
 Esta secção constitui a informação que lhe devemos ao abrigo do artigo 14.º do RGPD. Os dados são aquilo que o utilizador escreveu e aquilo que o motor gerou como resposta; a fonte é esse utilizador; as finalidades e o fundamento jurídico são os indicados na secção 4; os destinatários são os fornecedores de IA constantes do Registo; a conservação segue a secção 7. Tem todos os direitos previstos na secção 10, e pode pedir-nos que lhe comuniquemos o que detemos. Não necessita de uma conta para o fazer. Escreva para **privacy@dezbatere.ro**, ou utilize o botão **Denunciar** em qualquer debate público, se tiver uma conta. Um debate público mantém-se público, mas, se o texto do debate contiver dados pessoais a seu respeito ou violar os nossos Termos, escreva-nos ou, se tiver uma conta, utilize o botão Denunciar: podemos ocultá-lo enquanto o revemos, e remover ou corrigir a parte em causa. Respondemos a cada pedido sem demora injustificada e dizemos-lhe o que fizemos. Não podemos notificá-lo individualmente quando os seus dados aparecem num debate, porque não sabemos quem é nem como contactá-lo; este aviso público é a medida que adotamos em alternativa.
 
@@ -259,12 +259,12 @@ O mesmo se aplica às informações sensíveis a seu respeito — política, sa�
 
 ## 12. Crianças
 
-A Dialectical Engine destina-se a adultos. Confirma que tem pelo menos 18 anos ao registar-se, e não tratamos conscientemente os dados de qualquer pessoa com menos de 18 anos. Se soubermos que uma conta pertence a alguém com menos de 18 anos, encerramo-la e eliminamos os dados conforme descrito na secção 7. Alguns países consideram que uma confirmação é insuficiente ou exigem mais; o Anexo B indica o que é aplicável em cada local, e os Termos explicam o que fazemos a esse respeito.
+A DebateFirst destina-se a adultos. Confirma que tem pelo menos 18 anos ao registar-se, e não tratamos conscientemente os dados de qualquer pessoa com menos de 18 anos. Se soubermos que uma conta pertence a alguém com menos de 18 anos, encerramo-la e eliminamos os dados conforme descrito na secção 7. Alguns países consideram que uma confirmação é insuficiente ou exigem mais; o Anexo B indica o que é aplicável em cada local, e os Termos explicam o que fazemos a esse respeito.
 
 ## 13. Cookies
 
 
-A Dialectical Engine utiliza 22 elementos, todos estritamente necessários para o serviço que pediu e todos definidos apenas pela Dialectical Engine: 13 cookies e 9 entradas no armazenamento do seu navegador. Não instalamos cookies de análise, publicidade ou rastreio. A **Política de Cookies** em dezbatere.ro/cookies enumera-os, indicando o que cada um faz e quem o recebe, e será alterada antes de ser adicionada qualquer outra coisa.
+A DebateFirst utiliza 22 elementos, todos estritamente necessários para o serviço que pediu e todos definidos apenas pela DebateFirst: 13 cookies e 9 entradas no armazenamento do seu navegador. Não instalamos cookies de análise, publicidade ou rastreio. A **Política de Cookies** em dezbatere.ro/cookies enumera-os, indicando o que cada um faz e quem o recebe, e será alterada antes de ser adicionada qualquer outra coisa.
 
 | Nome | Tipo | Finalidade | Duração |
 |---|---|---|---|
@@ -293,9 +293,9 @@ A Dialectical Engine utiliza 22 elementos, todos estritamente necessários para 
 
 Cada e-mail que colocamos em fila para si mantém o idioma que tinha escolhido até o enviarmos.
 
-Não utilizamos rastreadores de publicidade nem de análise, e não permitimos que nenhuma outra parte utilize a Dialectical Engine para recolher informações sobre as suas atividades online ao longo do tempo e em diferentes sítios Web para esses fins. Duas outras empresas recebem, de facto, pedidos do seu navegador através das nossas páginas: a NETOPIA, quando uma página mostra o seu logótipo (secção 5), e a Cloudflare (secções 2 e 5).
+Não utilizamos rastreadores de publicidade nem de análise, e não permitimos que nenhuma outra parte utilize a DebateFirst para recolher informações sobre as suas atividades online ao longo do tempo e em diferentes sítios Web para esses fins. Duas outras empresas recebem, de facto, pedidos do seu navegador através das nossas páginas: a NETOPIA, quando uma página mostra o seu logótipo (secção 5), e a Cloudflare (secções 2 e 5).
 
-Os navegadores podem enviar um sinal «Do Not Track» ou um sinal semelhante. A Dialectical Engine não o rastreia, pelo que não há nada que esse sinal possa desativar: o serviço funciona da mesma forma com ou sem ele.
+Os navegadores podem enviar um sinal «Do Not Track» ou um sinal semelhante. A DebateFirst não o rastreia, pelo que não há nada que esse sinal possa desativar: o serviço funciona da mesma forma com ou sem ele.
 
 Para recusar estes elementos, bloqueie ou elimine os cookies e os dados do sítio para este sítio nas definições do seu navegador. O que deixa então de funcionar: o início de sessão e a memorização das suas escolhas de idioma e de apresentação; o aviso de cookies também voltará a ser apresentado.
 
@@ -303,7 +303,7 @@ Para recusar estes elementos, bloqueie ou elimine os cookies e os dados do síti
 
 Quando alteramos esta política, publicamos a nova versão com um resumo das alterações e uma nova data de produção de efeitos, e mantemos as versões anteriores em dezbatere.ro/privacy/versions. Se uma alteração acrescentar uma nova finalidade, informamo-lo antes do início do novo tratamento, por correio eletrónico e no produto, e damos-lhe tempo para se opor. Uma mudança de fornecedores de IA é diferente: podemos acrescentar, substituir ou retirar um fornecedor de IA para uma finalidade que esta política já descreve (secção 5) sem o informar com antecedência. Essa mudança produz efeitos no dia em que o Registo de Fornecedores de IA em dezbatere.ro/providers a mostra, e o Registo guarda a data de cada mudança. Um novo tipo de destinatário que esta política não descreve é anunciado como uma nova finalidade. Quando uma nova finalidade depender do seu consentimento — por exemplo, se alguma vez pretendêssemos utilizar conteúdo para melhorar modelos — pedimos esse consentimento de forma separada e específica; nunca tratamos a aceitação de Termos atualizados como consentimento para novo tratamento. Para esclarecimentos que nada alterem no que fazemos, limitamo-nos a publicar a nova versão.
 
-Esta política foi atualizada pela última vez em 25 de dezembro de 2026.
+Esta política foi atualizada pela última vez em 31 de dezembro de 2026.
 
 ## Annex B — Termos regionais de privacidade
 

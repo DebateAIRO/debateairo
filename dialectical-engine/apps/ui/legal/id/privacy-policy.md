@@ -1,8 +1,8 @@
-# Dialectical Engine — Kebijakan Privasi
+# DebateFirst — Kebijakan Privasi
 
 <!-- legal-chrome
 summaryTitle: Ringkasnya
-eyebrow: KEBIJAKAN PRIVASI · v1.0 · BERLAKU 25 DESEMBER 2026
+eyebrow: KEBIJAKAN PRIVASI · v1.0 · BERLAKU 31 DESEMBER 2026
 title: Apa yang kami simpan, dan alasannya
 lede: Hak Anda dan kewajiban kami berdasarkan GDPR (EU) 2016/679, dalam bahasa yang mudah dipahami. Empat belas bagian dan Lampiran B — gulir hingga akhir.
 endMarker: AKHIR KEBIJAKAN · GDPR (EU) 2016/679 · v1.0
@@ -19,7 +19,7 @@ jumps:
 13 KUKI
 -->
 
-**Version 1.0 · Effective 25 Desember 2026 · Versi sebelumnya di dezbatere.ro/privacy/versions · Pengendali: DMS Merchandise Shop S.R.L., Piatra Neamț**
+**Version 1.0 · Effective 31 Desember 2026 · Versi sebelumnya di dezbatere.ro/privacy/versions · Pengendali: DMS Merchandise Shop S.R.L., Piatra Neamț**
 
 **In short.** Kami mengumpulkan apa yang diperlukan akun dan apa yang Anda ketik ke dalam debat Anda. Apa yang Anda tulis kepada asisten dukungan dikirim ke model AI-nya agar dapat menjawab Anda, dan kami menyimpan percakapan itu, dalam bentuk terenkripsi, selama 12 bulan agar tim kami dapat membacanya jika Anda memerlukan bantuan. Pertanyaan Anda dikirim kepada satu atau lebih penyedia AI yang tercantum dalam Daftar kami, yang memprosesnya sebagian besar di Amerika Serikat. Ketentuan mereka tidak mengizinkan mereka melatih model dengan apa yang Anda tulis. Penyedia pencarian web hanya menerima frasa pencarian singkat yang ditulis model (bagian 5). Penyedia hos kami, OVHcloud, menyimpan akun dan debat Anda di London, Britania Raya; bagian 5 menjelaskan ke mana lagi data Anda dikirim. Di paket Gratis, debat menjadi publik setelah selesai, setelah pemeriksaan AI; di paket berbayar, debat bersifat privat kecuali Anda memublikasikannya. Penghapusan akun memusnahkan kunci data privat Anda di layanan yang sedang berjalan, tetapi tidak menghapus cadangan kami, dan sebagian cadangan itu menyimpan kunci tersebut (bagian 7); debat publik tetap publik, dan nama samaran Anda dihapus darinya. Anda dapat menghubungi kami di privacy@dezbatere.ro, dan orang yang disebut dalam debat dapat menulis kepada kami tanpa memiliki akun.
 
@@ -251,7 +251,7 @@ Kami tidak pernah mengenakan biaya atas permintaan dan tidak pernah memperlakuka
 
 ## 11. Orang yang disebut dalam debat dan bukan pengguna kami
 
-Jika seseorang mengajukan pertanyaan kepada Dialectical Engine yang menyebut Anda, kami mungkin menyimpan data pribadi tentang Anda meskipun Anda belum pernah menggunakan layanan ini. Ketentuan melarang pengguna melakukan hal ini, dan kami meminimalkan apa yang dikirim kepada penyedia AI, tetapi hal ini dapat terjadi.
+Jika seseorang mengajukan pertanyaan kepada DebateFirst yang menyebut Anda, kami mungkin menyimpan data pribadi tentang Anda meskipun Anda belum pernah menggunakan layanan ini. Ketentuan melarang pengguna melakukan hal ini, dan kami meminimalkan apa yang dikirim kepada penyedia AI, tetapi hal ini dapat terjadi.
 
 Bagian ini adalah pemberitahuan yang wajib kami berikan kepada Anda berdasarkan Pasal 14 GDPR. Datanya adalah apa pun yang diketik pengguna dan yang dihasilkan mesin sebagai jawaban; sumbernya adalah pengguna tersebut; tujuan dan dasar hukumnya terdapat dalam bagian 4; penerimanya adalah penyedia AI dalam Daftar; retensi mengikuti bagian 7. Anda memiliki setiap hak dalam bagian 10, dan Anda dapat meminta kami memberi tahu apa yang kami simpan. Anda tidak memerlukan akun untuk melakukannya. Hubungi **privacy@dezbatere.ro** atau gunakan tombol **Laporkan** pada debat publik mana pun jika Anda memiliki akun. Debat publik tetap publik, tetapi jika teksnya berisi detail pribadi tentang Anda atau melanggar Ketentuan kami, hubungi kami secara tertulis atau gunakan tombol Laporkan jika Anda memiliki akun: kami dapat menyembunyikannya selama kami meninjaunya, dan menghapus atau memperbaiki bagian yang bersangkutan. Kami menjawab setiap permintaan tanpa penundaan yang tidak semestinya dan memberi tahu Anda apa yang telah kami lakukan. Kami tidak dapat memberi tahu Anda secara individual ketika data Anda muncul dalam debat karena kami tidak mengetahui siapa Anda atau cara menghubungi Anda; pemberitahuan publik ini merupakan langkah yang kami ambil sebagai gantinya.
 
@@ -259,12 +259,12 @@ Hal yang sama berlaku untuk informasi sensitif tentang Anda — politik, kesehat
 
 ## 12. Anak-anak
 
-Dialectical Engine ditujukan untuk orang dewasa. Anda mengonfirmasi bahwa Anda berusia 18 tahun atau lebih saat mendaftar, dan kami tidak dengan sengaja memproses data siapa pun yang berusia di bawah 18 tahun. Jika kami mengetahui bahwa suatu akun dimiliki oleh orang berusia di bawah 18 tahun, kami menutupnya dan menghapus data sebagaimana dijelaskan bagian 7. Beberapa negara menganggap konfirmasi tidak memadai atau mensyaratkan lebih banyak; Lampiran B menyatakan apa yang berlaku dan di mana, dan Ketentuan menjelaskan tindakan kami mengenainya.
+DebateFirst ditujukan untuk orang dewasa. Anda mengonfirmasi bahwa Anda berusia 18 tahun atau lebih saat mendaftar, dan kami tidak dengan sengaja memproses data siapa pun yang berusia di bawah 18 tahun. Jika kami mengetahui bahwa suatu akun dimiliki oleh orang berusia di bawah 18 tahun, kami menutupnya dan menghapus data sebagaimana dijelaskan bagian 7. Beberapa negara menganggap konfirmasi tidak memadai atau mensyaratkan lebih banyak; Lampiran B menyatakan apa yang berlaku dan di mana, dan Ketentuan menjelaskan tindakan kami mengenainya.
 
 ## 13. Kuki
 
 
-Dialectical Engine menggunakan 22 item, semuanya mutlak diperlukan untuk layanan yang Anda minta dan semuanya hanya dipasang oleh Dialectical Engine: 13 kuki dan 9 entri di penyimpanan peramban Anda. Kami tidak memasang kuki analitik, iklan, atau pelacakan. **Kebijakan Kuki** di dezbatere.ro/cookies mencantumkannya beserta fungsi masing-masing dan pihak yang menerimanya, dan akan berubah sebelum apa pun ditambahkan.
+DebateFirst menggunakan 22 item, semuanya mutlak diperlukan untuk layanan yang Anda minta dan semuanya hanya dipasang oleh DebateFirst: 13 kuki dan 9 entri di penyimpanan peramban Anda. Kami tidak memasang kuki analitik, iklan, atau pelacakan. **Kebijakan Kuki** di dezbatere.ro/cookies mencantumkannya beserta fungsi masing-masing dan pihak yang menerimanya, dan akan berubah sebelum apa pun ditambahkan.
 
 | Nama | Jenis | Tujuan | Masa berlaku |
 |---|---|---|---|
@@ -293,9 +293,9 @@ Dialectical Engine menggunakan 22 item, semuanya mutlak diperlukan untuk layanan
 
 Setiap email yang kami masukkan ke antrean untuk Anda tetap menggunakan bahasa yang sudah Anda pilih hingga kami mengirimkannya.
 
-Kami tidak menggunakan pelacak iklan atau analitik, dan kami tidak mengizinkan pihak lain mana pun menggunakan Dialectical Engine untuk mengumpulkan informasi tentang aktivitas online Anda dari waktu ke waktu dan di berbagai situs web untuk tujuan tersebut. Dua perusahaan lain memang menerima permintaan dari peramban Anda melalui halaman kami: NETOPIA, ketika suatu halaman menampilkan logonya (bagian 5), dan Cloudflare (bagian 2 dan 5).
+Kami tidak menggunakan pelacak iklan atau analitik, dan kami tidak mengizinkan pihak lain mana pun menggunakan DebateFirst untuk mengumpulkan informasi tentang aktivitas online Anda dari waktu ke waktu dan di berbagai situs web untuk tujuan tersebut. Dua perusahaan lain memang menerima permintaan dari peramban Anda melalui halaman kami: NETOPIA, ketika suatu halaman menampilkan logonya (bagian 5), dan Cloudflare (bagian 2 dan 5).
 
-Peramban dapat mengirim sinyal “Do Not Track” atau sinyal serupa. Dialectical Engine tidak melacak Anda, sehingga tidak ada yang perlu dimatikan oleh sinyal tersebut: layanan berfungsi sama dengan atau tanpa sinyal itu.
+Peramban dapat mengirim sinyal “Do Not Track” atau sinyal serupa. DebateFirst tidak melacak Anda, sehingga tidak ada yang perlu dimatikan oleh sinyal tersebut: layanan berfungsi sama dengan atau tanpa sinyal itu.
 
 Untuk menolak item ini, blokir atau hapus kuki dan data situs untuk situs ini di pengaturan peramban Anda. Yang kemudian berhenti berfungsi: masuk ke akun, dan pengingatan pilihan bahasa serta tampilan Anda; pemberitahuan kuki juga akan muncul lagi.
 
@@ -303,7 +303,7 @@ Untuk menolak item ini, blokir atau hapus kuki dan data situs untuk situs ini di
 
 Ketika mengubah kebijakan ini, kami menerbitkan versi baru beserta ringkasan perubahan dan tanggal berlaku baru, serta menyimpan versi sebelumnya di dezbatere.ro/privacy/versions. Untuk perubahan yang menambahkan tujuan baru, kami memberi tahu Anda sebelum pemrosesan baru dimulai, melalui email dan di dalam produk, serta memberi waktu untuk mengajukan keberatan. Perubahan penyedia AI berbeda: kami dapat menambahkan, mengganti, atau menghapus penyedia AI untuk tujuan yang sudah dijelaskan dalam kebijakan ini (bagian 5) tanpa memberi tahu Anda terlebih dahulu. Perubahan semacam itu berlaku pada hari Daftar Penyedia AI di dezbatere.ro/providers menampilkannya, dan Daftar menyimpan tanggal setiap perubahan. Jenis penerima baru yang tidak dijelaskan dalam kebijakan ini diumumkan seperti tujuan baru. Jika tujuan baru bergantung pada persetujuan Anda — misalnya jika kami suatu saat ingin menggunakan konten untuk meningkatkan model — kami meminta persetujuan tersebut secara terpisah dan spesifik; kami tidak pernah menganggap penerimaan Ketentuan yang diperbarui sebagai persetujuan atas pemrosesan baru. Untuk klarifikasi yang tidak mengubah apa pun tentang tindakan kami, kami hanya menerbitkan versi baru.
 
-Kebijakan ini terakhir diperbarui pada 25 Desember 2026.
+Kebijakan ini terakhir diperbarui pada 31 Desember 2026.
 
 ## Annex B — Ketentuan privasi regional
 

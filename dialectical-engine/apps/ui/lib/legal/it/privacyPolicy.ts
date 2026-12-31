@@ -409,7 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Persone nominate nei dibattiti che non sono nostri utenti",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Se qualcuno pone a Dialectical Engine una domanda in cui ti nomina, potremmo detenere dati personali che ti riguardano anche se non hai mai utilizzato il servizio. Le Condizioni vietano agli utenti di farlo e riduciamo al minimo ciò che inviamo ai fornitori di IA, ma può accadere." },
+      { kind: "p", text: "Se qualcuno pone a DebateFirst una domanda in cui ti nomina, potremmo detenere dati personali che ti riguardano anche se non hai mai utilizzato il servizio. Le Condizioni vietano agli utenti di farlo e riduciamo al minimo ciò che inviamo ai fornitori di IA, ma può accadere." },
       { kind: "p", text: "La presente sezione costituisce l'informativa che siamo tenuti a fornirti ai sensi dell'Articolo 14 GDPR. I dati sono costituiti da ciò che l'utente ha digitato e da quanto generato dal motore in risposta; la fonte è tale utente; le finalità e la base giuridica sono quelle indicate nella sezione 4; i destinatari sono i fornitori di IA elencati nel Registro; la conservazione segue la sezione 7. Ti spettano tutti i diritti indicati nella sezione 10 e puoi chiederci di comunicarti quali dati deteniamo. Non devi disporre di un account per farlo. Scrivi a privacy@dezbatere.ro, o utilizza il pulsante Segnala su qualsiasi dibattito pubblico, se hai un account. Un dibattito pubblico resta pubblico, ma se il suo testo contiene dati personali che ti riguardano o viola le nostre Condizioni, scrivici oppure, se hai un account, utilizza il pulsante Segnala: possiamo nascondere il dibattito mentre lo esaminiamo, e rimuovere o correggere la parte interessata. Rispondiamo a ogni richiesta senza ingiustificato ritardo e ti indichiamo cosa abbiamo fatto. Non possiamo informarti individualmente quando i tuoi dati compaiono in un dibattito, perché non sappiamo chi sei né come contattarti; la presente informativa pubblica è la misura che adottiamo in alternativa." },
       { kind: "p", text: "Lo stesso vale per le informazioni sensibili che ti riguardano — politica, salute, religione — contenute nella domanda di un'altra persona. Dopo la tua opposizione smettiamo di trattarle, salvo che la legge ci obblighi a conservarle." }
     ]
@@ -419,7 +419,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Minori",
     accent: "--ok-dot",
     blocks: [
-      { kind: "p", text: "Dialectical Engine è destinato agli adulti. Al momento della registrazione confermi di avere almeno 18 anni e non trattiamo consapevolmente i dati di persone di età inferiore ai 18 anni. Se veniamo a sapere che un account appartiene a una persona minore di 18 anni, lo chiudiamo e cancelliamo i dati come descritto nella sezione 7. Alcuni Paesi considerano insufficiente una conferma o richiedono ulteriori misure; l'Allegato B indica quanto applicabile nei vari casi e le Condizioni spiegano come procediamo." }
+      { kind: "p", text: "DebateFirst è destinato agli adulti. Al momento della registrazione confermi di avere almeno 18 anni e non trattiamo consapevolmente i dati di persone di età inferiore ai 18 anni. Se veniamo a sapere che un account appartiene a una persona minore di 18 anni, lo chiudiamo e cancelliamo i dati come descritto nella sezione 7. Alcuni Paesi considerano insufficiente una conferma o richiedono ulteriori misure; l'Allegato B indica quanto applicabile nei vari casi e le Condizioni spiegano come procediamo." }
     ]
   },
   {
@@ -427,7 +427,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookie",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine utilizza 22 elementi, tutti strettamente necessari per il servizio che hai richiesto e tutti impostati esclusivamente da Dialectical Engine: 13 cookie e 9 voci nella memoria del tuo browser. Non impostiamo cookie analitici, pubblicitari o di tracciamento. L'Informativa sui cookie disponibile su dezbatere.ro/cookies li elenca indicando a cosa serve ciascuno e chi lo riceve, e sarà modificata prima di qualsiasi altra aggiunta." },
+      { kind: "p", text: "DebateFirst utilizza 22 elementi, tutti strettamente necessari per il servizio che hai richiesto e tutti impostati esclusivamente da DebateFirst: 13 cookie e 9 voci nella memoria del tuo browser. Non impostiamo cookie analitici, pubblicitari o di tracciamento. L'Informativa sui cookie disponibile su dezbatere.ro/cookies li elenca indicando a cosa serve ciascuno e chi lo riceve, e sarà modificata prima di qualsiasi altra aggiunta." },
       {
         kind: "list",
         items: [
@@ -483,8 +483,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "Ogni e-mail che mettiamo in coda per te conserva la lingua che avevi selezionato finché non la inviamo." },
-      { kind: "p", text: "Non utilizziamo tracker pubblicitari o analitici e non consentiamo ad alcun altro soggetto di utilizzare Dialectical Engine per raccogliere informazioni sulle tue attività online nel tempo e su siti web diversi per tali finalità. Due altre società ricevono comunque richieste dal tuo browser tramite le nostre pagine: NETOPIA, quando una pagina mostra il suo logo (sezione 5), e Cloudflare (sezioni 2 e 5)." },
-      { kind: "p", text: "I browser possono inviare un segnale «Do Not Track» o un segnale simile. Dialectical Engine non ti traccia, quindi un tale segnale non ha nulla da disattivare: il servizio funziona allo stesso modo con o senza di esso." },
+      { kind: "p", text: "Non utilizziamo tracker pubblicitari o analitici e non consentiamo ad alcun altro soggetto di utilizzare DebateFirst per raccogliere informazioni sulle tue attività online nel tempo e su siti web diversi per tali finalità. Due altre società ricevono comunque richieste dal tuo browser tramite le nostre pagine: NETOPIA, quando una pagina mostra il suo logo (sezione 5), e Cloudflare (sezioni 2 e 5)." },
+      { kind: "p", text: "I browser possono inviare un segnale «Do Not Track» o un segnale simile. DebateFirst non ti traccia, quindi un tale segnale non ha nulla da disattivare: il servizio funziona allo stesso modo con o senza di esso." },
       { kind: "p", text: "Per rifiutare questi elementi, blocca o elimina i cookie e i dati di questo sito nelle impostazioni del tuo browser. Cosa smette allora di funzionare: l'accesso e la memorizzazione delle tue scelte di lingua e di visualizzazione; anche l'avviso sui cookie verrà mostrato di nuovo." }
     ]
   },
@@ -494,7 +494,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Quando modifichiamo la presente informativa, pubblichiamo la nuova versione insieme a una sintesi delle modifiche e a una nuova data di entrata in vigore e conserviamo le versioni precedenti su dezbatere.ro/privacy/versions. Per una modifica che aggiunga una nuova finalità, ti informiamo per email e all'interno del prodotto prima dell'inizio del nuovo trattamento e ti concediamo il tempo necessario per opporti. Un cambiamento dei fornitori di IA è diverso: possiamo aggiungere, sostituire o rimuovere un fornitore di IA per una finalità che la presente informativa già descrive (sezione 5) senza informarti in anticipo. Tale cambiamento ha effetto dal giorno in cui il Registro dei fornitori di IA all'indirizzo dezbatere.ro/providers lo riporta, e il Registro conserva la data di ogni cambiamento. Un nuovo tipo di destinatario che la presente informativa non descrive viene annunciato come una nuova finalità. Laddove una nuova finalità dipenda dal tuo consenso — ad esempio, se in futuro volessimo utilizzare i contenuti per migliorare i modelli — chiediamo tale consenso separatamente e in modo specifico; non consideriamo mai l'accettazione di Condizioni aggiornate come consenso a un nuovo trattamento. Per chiarimenti che non modificano in alcun modo le nostre attività, ci limitiamo a pubblicare la nuova versione." },
-      { kind: "p", text: "La presente informativa è stata aggiornata da ultimo il 25 dicembre 2026." }
+      { kind: "p", text: "La presente informativa è stata aggiornata da ultimo il 31 dicembre 2026." }
     ]
   },
   {
@@ -559,8 +559,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "39279015aafe272422e478aa34333dea3ead346f083083b2d5ef603d392b0222",
-  eyebrow: "INFORMATIVA SULLA PRIVACY · v1.0 · IN VIGORE DAL 25 DICEMBRE 2026",
+  sha256: "059e0e80a9554502b4b4e94d6c95fecbc2a90108218143776492fcf29332fa62",
+  eyebrow: "INFORMATIVA SULLA PRIVACY · v1.0 · IN VIGORE DAL 31 DICEMBRE 2026",
   title: "Cosa conserviamo e perché",
   lede: "I tuoi diritti e i nostri obblighi ai sensi del GDPR (EU) 2016/679, in un linguaggio chiaro. Quattordici sezioni e Allegato B — scorri fino alla fine.",
   endMarker: "FINE DELL'INFORMATIVA · GDPR (EU) 2016/679 · v1.0",

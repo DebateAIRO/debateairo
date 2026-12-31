@@ -193,7 +193,7 @@ export const SUPPORT_CAPABILITIES: readonly SupportCapability[] = Object.freeze(
   capability({
     id: "product-identity",
     route: "/",
-    labels: labels("About Dialectical Engine", "Despre Dialectical Engine"),
+    labels: labels("About DebateFirst", "Despre DebateFirst"),
     audience: "any",
     availability: "public",
     disposition: "action",

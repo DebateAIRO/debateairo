@@ -123,7 +123,7 @@ async function requestLocale(): Promise<LocaleCode> {
 export async function generateMetadata(): Promise<Metadata> {
   const chrome = await loadNamespace(await requestLocale(), "chrome");
   return {
-    title: "Dialectical Engine",
+    title: "DebateFirst",
     description: t(chrome, "chrome.metaDescription")
   };
 }
@@ -220,7 +220,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                   {/* The "You have no recovery codes" card after a sign-in made there (components/auth/CodesCardLater.tsx). */}
                   <CodesCardLater />
                 </AuthCatalogProvider>
-                <DocumentTitle brand="Dialectical Engine" />
+                <DocumentTitle brand="DebateFirst" />
                 {/* Keyboard audit, 12 Nov: a control switched off or removed under focus never drops focus to the page. */}
                 <FocusGuard />
                 {/* The question behind Back and Forward is still there after a reload in between (components/v4/V4AskPlace.tsx). */}

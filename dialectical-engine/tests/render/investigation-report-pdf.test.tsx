@@ -455,8 +455,8 @@ const NOTES = Object.freeze({
   ownKnowledge: "Written from the AIs' own knowledge. No sources were checked.",
   amounts: "Some amounts come from the AI that wrote the answer and were not argued in the debate."
 });
-/** The digest of today's model, taken from the code before this change. */
-const TODAY_MODEL = "cb9ce8b844d104d10c85c8c395fb0afee5675aea8c1c686dcad37029f73752da";
+/** The digest of today's model, taken from the code before this change. 31 Dec 2026: the product's name in it became DebateFirst (owner's order); nothing else moved. */
+const TODAY_MODEL = "10e67db7e14f6021321b94575cc5fcef8f2f70c6c36b51e00ccfe52d7c53297d";
 const PRINTED_LANGUAGES = Object.freeze(["en", "ro", "he"] as const);
 
 /** What a report's own faces cannot print of its model's words: each face the report sets text in, asked for every character of it. */

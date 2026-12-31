@@ -147,7 +147,7 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
       contents={<ReportToc items={versionToc(asFinishedReport(shown), catalog)} label={t(catalog, "v4.report.onThisPage")} />}>
       <article className="rp-doc" aria-labelledby="v4-report-title" id="page-content" tabIndex={-1} data-public-report-page={isNewest ? "NEWEST" : "EARLIER"}>
         {/* On paper the document opens with the brand line. */}
-        <p className="rp-printBrand" aria-hidden="true">Dialectical Engine</p>
+        <p className="rp-printBrand" aria-hidden="true">DebateFirst</p>
         {notes}
         <ReportVersion key={shown.report_version} version={asFinishedReport(shown)} isCurrent={isNewest} webNote={webChecked ? null : "FREE"} question={question}
           // Only AIs from one company took part (the public read's `one_company`): its cover says so, as the owner's report does.

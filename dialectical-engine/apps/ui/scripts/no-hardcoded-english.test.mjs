@@ -12,7 +12,7 @@ const allowed = (path) => allowlist.some((entry) =>
   entry.endsWith("/**") ? path.startsWith(entry.slice(0, -3)) : path === entry
 );
 // Design Document v2: the wordmark sets "Engine" in its own span, so the brand name also arrives as its two halves.
-const brandOrToken = new Set(["Dialectical Engine", "dezbatere.ro", "Dialectical Engine", "AI", "Dialectical", "Engine"]);
+const brandOrToken = new Set(["DebateFirst", "dezbatere.ro", "AI"]);
 const visibleAttributes = new Set(["alt", "aria-label", "placeholder", "title"]);
 const labelTableName = /(?:label|copy|message|title|text|hint|placeholder)/i;
 

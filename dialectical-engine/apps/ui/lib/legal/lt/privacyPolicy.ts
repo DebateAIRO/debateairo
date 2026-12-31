@@ -409,7 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Debatuose įvardyti asmenys, kurie nėra mūsų naudotojai",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Jei kas nors pateikia Dialectical Engine klausimą, kuriame jus įvardija, galime turėti jūsų asmens duomenų, nors paslauga niekada nesinaudojote. Sąlygos draudžia naudotojams taip elgtis, o mes kuo labiau ribojame DI paslaugų teikėjams siunčiamus duomenis, tačiau taip nutinka." },
+      { kind: "p", text: "Jei kas nors pateikia DebateFirst klausimą, kuriame jus įvardija, galime turėti jūsų asmens duomenų, nors paslauga niekada nesinaudojote. Sąlygos draudžia naudotojams taip elgtis, o mes kuo labiau ribojame DI paslaugų teikėjams siunčiamus duomenis, tačiau taip nutinka." },
       { kind: "p", text: "Šis skyrius yra pranešimas, kurį privalome jums pateikti pagal GDPR 14 straipsnį. Duomenys yra tai, ką įvedė naudotojas ir ką atsakydamas sugeneravo variklis; šaltinis yra tas naudotojas; tikslai ir teisinis pagrindas nurodyti 4 skyriuje; gavėjai yra Registre nurodyti DI paslaugų teikėjai; saugojimo terminai nustatyti 7 skyriuje. Turite visas 10 skyriuje nurodytas teises, taip pat galite prašyti pranešti, ką apie jus turime. Tam jums nereikia paskyros. Rašykite privacy@dezbatere.ro arba, jei turite paskyrą, naudokite mygtuką Pranešti bet kuriame viešame debate. Viešas debatas lieka viešas, tačiau jei jo tekste yra jūsų asmens duomenų arba jis pažeidžia mūsų Sąlygas, rašykite mums arba, jei turite paskyrą, naudokite mygtuką „Pranešti“: tuomet galime laikinai paslėpti debatą, kol jį peržiūrime, ir pašalinti arba ištaisyti atitinkamą dalį. Į kiekvieną prašymą atsakome nepagrįstai nedelsdami ir pasakome, ką padarėme. Negalime jums pranešti asmeniškai, kai jūsų duomenys pasirodo debate, nes nežinome, kas esate ar kaip su jumis susisiekti; vietoje to imamės šio viešo pranešimo." },
       { kind: "p", text: "Tas pats taikoma neskelbtinai informacijai apie jus — politinėms pažiūroms, sveikatai, religijai — kuri pateikiama kito asmens klausime. Jums paprieštaravus, nustojame ją tvarkyti, nebent įstatymas įpareigoja mus ją saugoti." }
     ]
@@ -419,7 +419,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Vaikai",
     accent: "--ok-dot",
     blocks: [
-      { kind: "p", text: "Dialectical Engine skirta suaugusiesiems. Registruodamiesi patvirtinate, kad jums yra 18 metų ar daugiau, ir mes sąmoningai netvarkome jaunesnių nei 18 metų asmenų duomenų. Sužinoję, kad paskyra priklauso jaunesniam nei 18 metų asmeniui, ją uždarome ir duomenis ištriname, kaip aprašyta 7 skyriuje. Kai kuriose šalyse patvirtinimas laikomas nepakankamu arba reikalaujama daugiau; B priede nurodyta, kas taikoma konkrečioje vietoje, o Sąlygose paaiškinta, ką dėl to darome." }
+      { kind: "p", text: "DebateFirst skirta suaugusiesiems. Registruodamiesi patvirtinate, kad jums yra 18 metų ar daugiau, ir mes sąmoningai netvarkome jaunesnių nei 18 metų asmenų duomenų. Sužinoję, kad paskyra priklauso jaunesniam nei 18 metų asmeniui, ją uždarome ir duomenis ištriname, kaip aprašyta 7 skyriuje. Kai kuriose šalyse patvirtinimas laikomas nepakankamu arba reikalaujama daugiau; B priede nurodyta, kas taikoma konkrečioje vietoje, o Sąlygose paaiškinta, ką dėl to darome." }
     ]
   },
   {
@@ -427,7 +427,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Slapukai",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine naudoja 22 elementus – visi jie yra griežtai būtini jūsų užsakytai paslaugai ir visus juos nustato tik Dialectical Engine: 13 slapukų ir 9 įrašus jūsų naršyklės saugykloje. Nenustatome analitikos, reklamos ar sekimo slapukų. Slapukų politikoje adresu dezbatere.ro/cookies jie išvardyti nurodant, ką kiekvienas iš jų daro ir kas jį gauna, ir ši politika bus pakeista prieš pridedant ką nors kita." },
+      { kind: "p", text: "DebateFirst naudoja 22 elementus – visi jie yra griežtai būtini jūsų užsakytai paslaugai ir visus juos nustato tik DebateFirst: 13 slapukų ir 9 įrašus jūsų naršyklės saugykloje. Nenustatome analitikos, reklamos ar sekimo slapukų. Slapukų politikoje adresu dezbatere.ro/cookies jie išvardyti nurodant, ką kiekvienas iš jų daro ir kas jį gauna, ir ši politika bus pakeista prieš pridedant ką nors kita." },
       {
         kind: "list",
         items: [
@@ -483,8 +483,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "Kiekvienas jums eilėje laukiantis el. laiškas išlaiko kalbą, kurią buvote pasirinkę, kol jį išsiųsime." },
-      { kind: "p", text: "Nenaudojame jokių reklamos ar analitikos sekimo priemonių ir neleidžiame jokiai kitai šaliai naudotis Dialectical Engine, kad tokiais tikslais rinktų informaciją apie jūsų veiklą internete laikui bėgant ir įvairiose svetainėse. Vis dėlto per mūsų puslapius užklausas iš jūsų naršyklės gauna dvi kitos bendrovės: NETOPIA, kai puslapyje rodomas jos logotipas (5 skyrius), ir Cloudflare (2 ir 5 skyriai)." },
-      { kind: "p", text: "Naršyklės gali siųsti signalą „Do Not Track“ arba panašų signalą. Dialectical Engine jūsų neseka, todėl tokiam signalui nėra ko išjungti: paslauga veikia vienodai su juo arba be jo." },
+      { kind: "p", text: "Nenaudojame jokių reklamos ar analitikos sekimo priemonių ir neleidžiame jokiai kitai šaliai naudotis DebateFirst, kad tokiais tikslais rinktų informaciją apie jūsų veiklą internete laikui bėgant ir įvairiose svetainėse. Vis dėlto per mūsų puslapius užklausas iš jūsų naršyklės gauna dvi kitos bendrovės: NETOPIA, kai puslapyje rodomas jos logotipas (5 skyrius), ir Cloudflare (2 ir 5 skyriai)." },
+      { kind: "p", text: "Naršyklės gali siųsti signalą „Do Not Track“ arba panašų signalą. DebateFirst jūsų neseka, todėl tokiam signalui nėra ko išjungti: paslauga veikia vienodai su juo arba be jo." },
       { kind: "p", text: "Norėdami atsisakyti šių elementų, naršyklės nustatymuose užblokuokite arba ištrinkite šios svetainės slapukus ir svetainės duomenis. Kas tada nustoja veikti: prisijungimas ir jūsų kalbos bei rodymo pasirinkimų įsiminimas; slapukų pranešimas taip pat bus rodomas vėl." }
     ]
   },
@@ -494,7 +494,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Pakeitę šią politiką paskelbiame naują versiją kartu su pakeitimų santrauka ir nauja įsigaliojimo data, o ankstesnes versijas saugome adresu dezbatere.ro/privacy/versions. Jei pakeitimu pridedamas naujas tikslas, prieš pradėdami naują tvarkymą informuojame jus el. paštu ir produkte bei suteikiame laiko nesutikti. DI paslaugų teikėjų pakeitimas yra kitoks: galime pridėti, pakeisti arba pašalinti DI paslaugų teikėją tikslui, kurį ši politika jau aprašo (5 skyrius), iš anksto jūsų neinformavę. Toks pakeitimas įsigalioja tą dieną, kai jį parodo DI paslaugų teikėjų registras adresu dezbatere.ro/providers, o Registras išsaugo kiekvieno pakeitimo datą. Apie naujos rūšies gavėją, kurio ši politika neaprašo, pranešama taip pat kaip apie naują tikslą. Jei naujas tikslas priklauso nuo jūsų sutikimo — pavyzdžiui, jei kada nors norėtume naudoti turinį modeliams tobulinti — tokio sutikimo prašome atskirai ir konkrečiai; atnaujintų Sąlygų priėmimo niekada nelaikome sutikimu su nauju duomenų tvarkymu. Jei paaiškinimai nieko nekeičia mūsų veikloje, tiesiog paskelbiame naują versiją." },
-      { kind: "p", text: "Ši politika paskutinį kartą atnaujinta 2026 m. gruodžio 25 d." }
+      { kind: "p", text: "Ši politika paskutinį kartą atnaujinta 2026 m. gruodžio 31 d." }
     ]
   },
   {
@@ -559,8 +559,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "3368431d768f644ffa487bdab7fa8ae60b72aa3b9ab8c90421e1980c20c1b78c",
-  eyebrow: "PRIVATUMO POLITIKA · v1.0 · ĮSIGALIOJA 2026 M. GRUODŽIO 25 D.",
+  sha256: "122c9c5ee51a03a32af58ef7a3adcbfe93e14d5b4d5eca2f31cf7549af61342a",
+  eyebrow: "PRIVATUMO POLITIKA · v1.0 · ĮSIGALIOJA 2026 M. GRUODŽIO 31 D.",
   title: "Ką saugome ir kodėl",
   lede: "Jūsų teisės ir mūsų pareigos pagal GDPR (EU) 2016/679, paaiškintos paprastai. Keturiolika skyrių ir B priedas — slinkite iki pabaigos.",
   endMarker: "POLITIKOS PABAIGA · GDPR (EU) 2016/679 · v1.0",

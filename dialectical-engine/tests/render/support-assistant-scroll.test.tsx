@@ -16,7 +16,7 @@ function client(): SupportAssistantClient {
     createSession:vi.fn().mockResolvedValue(SESSION),
     sendMessage:vi.fn().mockResolvedValue({
       messageId:"latest-answer",outcome:"ANSWER_GROUNDED",text:"Latest grounded reply.",
-      sources:[{ id:"app-navigation",label:"Navigate Dialectical Engine" }],actions:[]
+      sources:[{ id:"app-navigation",label:"Navigate DebateFirst" }],actions:[]
     }),
     rate:vi.fn().mockResolvedValue(null),
     escalate:vi.fn().mockResolvedValue({ token:"case",text:"Case opened." })

@@ -33,7 +33,7 @@ const ACCOUNT_MAIL_SHAPE = Object.freeze({
 // The templates whose headline is a sentence of its own (.headline); the others open with their subject.
 const OWN_HEADLINE = Object.freeze(['verification-v1', 'email-change-confirm-v1', 'email-change-unavailable-v1', 'consumer-recovery-v1', 'security-codes-regenerated-v1', 'security-new-sign-in-v1']);
 // The name an inbox shows as the sender: the product's, as on every other mail (mail-mime.ts MAIL_SENDER_NAME).
-const ACCOUNT_MAIL_SENDER_NAME = 'Dialectical Engine';
+const ACCOUNT_MAIL_SENDER_NAME = 'DebateFirst';
 const invalid = () => { throw new TypeError('MAIL_INPUT_INVALID'); };
 export function singleRecipient(value) {
   return typeof value === 'string' && value.length <= 254 && /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(value) && !/[,;\u0000-\u001f\u007f]/.test(value);

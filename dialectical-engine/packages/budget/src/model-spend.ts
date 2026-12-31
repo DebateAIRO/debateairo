@@ -2127,6 +2127,8 @@ export class PostgresModelSpendStore implements ModelSpendStore {
    * measure, NV-47's language-check room) it reads on the pool's cross-account target, not the asker's rows only.
    * Every account's (X23, as `readDaySpentMicros`): inside a request the request
    * login's row rule would count the requester's own holds alone (0171).
+   * A debate paused at its person's month limit keeps nothing of the day: it spends nothing until its person continues it, which may be
+   * weeks away. Its hold is the same one row, so it counts again, once, from the moment it goes on.
    */
   async readSiteCountedHoldsMicros(day: string): Promise<number> {
     return crossAccount("X23", async () => {
@@ -2135,6 +2137,7 @@ export class PostgresModelSpendStore implements ModelSpendStore {
          FROM (
            SELECT DISTINCT work.run_id FROM core.work_item AS work
            WHERE work.run_id IS NOT NULL AND work.state IN ('READY','CLAIMED')
+             AND NOT identity.run_work_is_parked(work.run_id, work.state, work.claim_deadline)
          ) AS live
          JOIN ledger.model_spend_hold AS hold ON hold.run_id = live.run_id
          LEFT JOIN LATERAL (

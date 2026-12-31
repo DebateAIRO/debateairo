@@ -105,7 +105,7 @@ export class ConsumerRecoveryService implements ConsumerRecoveryApplication {
             const begun = await this.repository.beginEnrollment({ ...seed, challengeHash: digest(challenge), rpId: this.rpId, origin: this.origin, userHandle: random() }, source);
             if (begun.userHandle === null)
                 throw new Error('CONSUMER_RECOVERY_INVALID');
-            const { extensions: _extensions, ...options } = await generateRegistrationOptions({ rpName: 'Dialectical Engine', rpID: this.rpId, challenge: new Uint8Array(Buffer.from(challenge, 'base64url')), userID: new Uint8Array(Buffer.from(begun.userHandle, 'base64url')), userName: begun.userHandle, userDisplayName: 'Dialectical Engine account', timeout: 300000, attestationType: 'none', supportedAlgorithmIDs: [-7, -257], authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' } });
+            const { extensions: _extensions, ...options } = await generateRegistrationOptions({ rpName: 'DebateFirst', rpID: this.rpId, challenge: new Uint8Array(Buffer.from(challenge, 'base64url')), userID: new Uint8Array(Buffer.from(begun.userHandle, 'base64url')), userName: begun.userHandle, userDisplayName: 'DebateFirst account', timeout: 300000, attestationType: 'none', supportedAlgorithmIDs: [-7, -257], authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' } });
             return RecoveryEnrollmentOptionsResponseSchema.parse({ method: 'passkey', challenge_handle: handle, expires_at: new Date(begun.expiresAt).toISOString(), options });
         }
         const passwordUsable = consumerPasswordUsable(identity.passwordHash, this.d.authPolicy);

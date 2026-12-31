@@ -44,7 +44,7 @@ function records(section: object): number {
 }
 
 export function archiveFilename(requestedAt: Date): string {
-  return `dialectical-engine-export-${requestedAt.toISOString().slice(0, 10)}.zip`;
+  return `debatefirst-export-${requestedAt.toISOString().slice(0, 10)}.zip`;
 }
 
 export function buildArchive(snapshot: ExportSnapshot, catalog: ArchiveCatalog, siteAddress = ""): { zip: Buffer; sha256: string; bytes: number; filename: string } {

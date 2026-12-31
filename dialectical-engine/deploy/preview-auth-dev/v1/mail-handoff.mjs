@@ -28,7 +28,7 @@ const FROM='noreply@dezbatere.ro';
 // (SELLER_COMPANY.emails.authorities) and the support address on every other mail to a user (emails.general).
 const REPLY_TOS=Object.freeze(['office@dezbatere.ro','support@dezbatere.ro']);
 // The sender line of a templated mail: the product's name before the fixed address (mail-mime.ts MAIL_SENDER_NAME).
-const TEMPLATED_FROM=`From: Dialectical Engine <${FROM}>`;
+const TEMPLATED_FROM=`From: DebateFirst <${FROM}>`;
 /** One base64 body: 76-character lines of the base64 alphabet, the last one possibly shorter. */
 function base64Body(lines){
  if(lines.length<1||lines.some((line,index)=>!/^[A-Za-z0-9+/=]{1,76}$/.test(line)||(index<lines.length-1&&line.length!==76)))refuse();
@@ -159,7 +159,7 @@ function selectExternalMail(message,text,end,headers,lines,options){
  const origin=options.publicAppUrl,host=new URL(origin).hostname.replaceAll('.','\\.');
  // The producer's header names only; every one but the instant is required. The byte-equality re-render below is the authority.
  const producerNames=['from','to','subject','reply-to','message-id','content-language','x-mail-instant','mime-version','content-type'];
- if([...headers.keys()].some(name=>!producerNames.includes(name))||!producerNames.every(name=>name==='x-mail-instant'||headers.has(name))||lines[0]!==`From: Dialectical Engine <${options.from}>`
+ if([...headers.keys()].some(name=>!producerNames.includes(name))||!producerNames.every(name=>name==='x-mail-instant'||headers.has(name))||lines[0]!==`From: DebateFirst <${options.from}>`
   ||headers.get('content-type')!==`multipart/alternative; boundary="${SECURITY_BOUNDARY}"`)refuse();
  const id=new RegExp(`^<(password-reset|backup-email|mfa-recovery|recovery-permit)-([0-9a-f-]{36})@${host}>$`,'i').exec(headers.get('message-id')??'');if(!id||!Object.hasOwn(EXTERNAL_FAMILIES,id[1]))refuse();
  const family=EXTERNAL_FAMILIES[id[1]];
@@ -215,7 +215,7 @@ const ACCOUNT_LINKS=Object.freeze({
  */
 function selectAccountMail(message,text,end,headers,lines,options){
  const template=headers.get('x-account-template'),boundary=/^multipart\/alternative; boundary="([A-Za-z0-9-]{1,70})"$/.exec(headers.get('content-type')??'')?.[1];
- if(lines[0]!==`From: Dialectical Engine <${options.from}>`||!lines[1]?.startsWith('To: ')||!/^[a-z0-9-]{1,64}$/.test(template)||!boundary)refuse();
+ if(lines[0]!==`From: DebateFirst <${options.from}>`||!lines[1]?.startsWith('To: ')||!/^[a-z0-9-]{1,64}$/.test(template)||!boundary)refuse();
  // Only the plain part is read here, for the one link; the re-render below covers every byte of both parts.
  const head=`--${boundary}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n`,body=text.slice(end+4),stop=body.indexOf(`\r\n--${boundary}\r\n`);
  if(!body.startsWith(head)||stop<head.length)refuse();

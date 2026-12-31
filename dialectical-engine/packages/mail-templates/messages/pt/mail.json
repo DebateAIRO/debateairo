@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Modelo de formulário de livre resolução",
   "mail.withdrawalForm.instruction": "Preencha e devolva este formulário apenas se quiser resolver o contrato.",
   "mail.withdrawalForm.to": "Para: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Pela presente comunico que resolvo o meu contrato de prestação do seguinte serviço: a subscrição Dialectical Engine.",
+  "mail.withdrawalForm.notice": "Pela presente comunico que resolvo o meu contrato de prestação do seguinte serviço: a subscrição DebateFirst.",
   "mail.withdrawalForm.orderedOn": "Encomendado em: ____________",
   "mail.withdrawalForm.name": "Nome: ____________",
   "mail.withdrawalForm.address": "Endereço: ____________",

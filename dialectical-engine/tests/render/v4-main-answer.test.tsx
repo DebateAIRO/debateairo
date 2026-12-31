@@ -183,4 +183,5 @@ describe("an ordinary debate's page", () => {
   });
 });
 
-const TODAY_NO_RESULT_DIGEST = "158a0352cb8e05a03939a39f169d269725b991e55c8495e600f7a371457b1613";
+// 31 Dec 2026: the product's name on the page became DebateFirst (owner's order).
+const TODAY_NO_RESULT_DIGEST = "652e542f99a5586084a4f397f65fbd7344759a607b7e379fdd699988bb92b3fa";

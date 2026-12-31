@@ -22,7 +22,7 @@ const labelTableName = /(?:label|copy|message|title|text|hint|placeholder)/i;
 const brandOrMachineText = new Set([
   "AI",
   "Codex",
-  "Dialectical Engine",
+  "DebateFirst",
   "UTC",
   "no scoring judge outputs are available for this debate."
 ]);

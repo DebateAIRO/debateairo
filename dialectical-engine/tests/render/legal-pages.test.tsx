@@ -446,7 +446,7 @@ describe("the cookie policy describes the cookies the product really sets", () =
   const INV_STORAGE = ["debateai.consent", "debateai.mode", "debateai.languageOffer.dismissed", "debateai.support.conversation.v2", "debateai.support.offered.v1", "debateai.phone-completion-draft.v1", "debateai.exportPending", "debateai.exportLinkOutcome", "debateai.v4.kept"];
   const EN_KIND = ["Cookie (HttpOnly)", "Cookie", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie", "Cookie (HttpOnly)", "Cookie (HttpOnly)", "Cookie (HttpOnly)", "Cookie", "Local storage", "Local storage", "Session storage", "Session storage", "Session storage", "Session storage", "Session storage", "Session storage", "Session storage"];
   const EN_LIFE = ["14 days", "14 days", "1 year", "Up to 8 hours; 15-minute idle expiry", "Up to 8 hours; 15-minute idle expiry", "Up to 30 minutes", "Up to 30 minutes", "Up to 299 seconds", "Up to 299 seconds", "Up to 5 minutes", "Up to 5 minutes", "30 days", "1 year", "Until you clear it", "Until you clear it", "Until you close the tab", "Until you close the tab", "Until you close the tab", "15 minutes or until earlier clearing", "Until tab close, sign-out, a new link, the first successful download, or an invalid or wrong-account result", "Until tab close, sign-out, or a new link", "Until you close the tab or sign out"];
-  const EN_RECIPIENT = [...Array(13).fill("Dialectical Engine's server only"), ...Array(6).fill("stays in your browser"), "Dialectical Engine's server only", ...Array(2).fill("stays in your browser")];
+  const EN_RECIPIENT = [...Array(13).fill("DebateFirst's server only"), ...Array(6).fill("stays in your browser"), "DebateFirst's server only", ...Array(2).fill("stays in your browser")];
   const english = legalEnglish as Record<string, string>;
   const INV_IDS = ["session", "csrf", "locale", "staff", "staff", "passwordReset", "passwordReset", "mfaRecovery", "mfaRecovery", "social", "social", "rememberedDevice", "locale", "consent", "mode", "languageOffer", "supportConversation", "supportConversation", "phoneDraft", "exportPending", "exportLinkOutcome", "v4Kept"];
 
@@ -538,7 +538,7 @@ describe("the cookie policy describes the cookies the product really sets", () =
     expect(typeof refuse).toBe("string");
     expect(typeof effect).toBe("string");
     expect(view.textContent).not.toMatch(/two choices/i);
-    // REV-S01 p1 SD-N1: help-chat text is posted to Dialectical Engine's help (Assistant.tsx sendMessage), so the storage intro
+    // REV-S01 p1 SD-N1: help-chat text is posted to DebateFirst's help (Assistant.tsx sendMessage), so the storage intro
     // makes no claim that nothing in the browser's storage was ever sent.
     expect(english["legal.cookies.storageIntro"]).not.toMatch(/none of them is sent/i);
     expect(view.textContent).toContain(refuse);
@@ -574,7 +574,7 @@ describe("the cookie policy describes the cookies the product really sets", () =
     // to download the export), so the storage intro may not say the items are never sent.
     const exportRow = LEGAL_INVENTORY.find((item) => item.name === "debateai.exportPending");
     expect(exportRow?.recipientKey).toBe("legal.cookies.recipient.server");
-    expect(english["legal.cookies.storageIntro"]).toMatch(/export-link item is sent to Dialectical Engine/);
+    expect(english["legal.cookies.storageIntro"]).toMatch(/export-link item is sent to DebateFirst/);
     // The meta line promises what holds for every cookie, that it is first-party; it makes no promise about cross-site
     // sending.
     expect(english["legal.cookies.meta"]).not.toMatch(/cross-site/i);
@@ -820,7 +820,7 @@ describe("the footers (15a full, 15b one line)", () => {
     // Owner, 29 Nov 2026: the wordmark left the footer (the top bar carries the name); its home link went with it.
     expect(hrefs).not.toContain("/");
     expect(footer?.querySelector(".fWord")).toBeNull();
-    expect(footer?.textContent).not.toContain("Dialectical Engine");
+    expect(footer?.textContent).not.toContain("DebateFirst");
     // The design's PRODUCT column (kit.fullFoot): Help, Contact, Pricing (while billing is on), Report a problem; no Settings.
     // Owner, 4 Dec 2026: About us leads it.
     expect(hrefs).not.toContain("/settings");

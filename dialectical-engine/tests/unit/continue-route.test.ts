@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
 import { RunContinuedSchema, RunContinueRefusedSchema, createContractClient } from "@debateai/contract";
+import { parsePreviewProviderTestConfig } from "@debateai/providers";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
 /**
@@ -16,7 +17,17 @@ const OTHER = testHttpIdentity("continue-route-other");
 const RUN = "44444444-4444-4444-8444-444444444444";
 const NEVER_PAUSED = "55555555-5555-4555-8555-555555555555";
 
-function apiWith(untilMs: number, monthHasRoom = true) {
+const MODELS = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"];
+const PREVIEW = parsePreviewProviderTestConfig(JSON.stringify({
+  deployment: "v3-preview", free_model_ids: MODELS, premium_model_ids: MODELS, requested_thinking_level: "high",
+  budget_socket: "/run/debateai-v3-preview/provider-budget.sock", scope_id: "fixture"
+}))!;
+/** Who may ask on the site, as buildApi is told it; absent: no rule. */
+type WhoMayAsk = Readonly<{ previewProviderTestConfig?: typeof PREVIEW; previewTeamUserIds?: readonly string[]; previewAsksOpen?: true }>;
+const ONLY_TEAM = (...userIds: string[]): WhoMayAsk => ({ previewProviderTestConfig: PREVIEW, previewTeamUserIds: userIds });
+const EVERYBODY: WhoMayAsk = { previewProviderTestConfig: PREVIEW, previewAsksOpen: true };
+
+function apiWith(untilMs: number, monthHasRoom = true, whoMayAsk: WhoMayAsk = {}) {
   let state: "PAUSED" | "RESUMED" = "PAUSED";
   const until = new Date(untilMs).toISOString();
   const resume = vi.fn(async (ownerRef: string, runId: string) => {
@@ -39,7 +50,8 @@ function apiWith(untilMs: number, monthHasRoom = true) {
       resume
     },
     monthRoom: { monthHasRoom: async () => monthHasRoom },
-    continuedRunWake: { wake }
+    continuedRunWake: { wake },
+    ...whoMayAsk
   });
   return { api, resume, wake, until };
 }
@@ -116,6 +128,36 @@ describe("POST /v1/runs/{id}/continue", () => {
     await api.close();
   });
 
+  it("while only the team may ask: a person outside it is refused as a new question is, the pause stays as it was; a team member goes on; open to everybody, she goes on", async () => {
+    const closed = apiWith(Date.now() - 60_000, true, ONLY_TEAM(OTHER.authenticated.userId));
+    const refused = await press(closed.api, OWNER);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toEqual({ error: "PREVIEW_TEAM_ONLY", message: "PREVIEW_TEAM_ONLY" });
+    expect(closed.resume).not.toHaveBeenCalled();
+    expect(closed.wake).not.toHaveBeenCalled();
+    await closed.api.close();
+    for (const whoMayAsk of [ONLY_TEAM(OWNER.authenticated.userId), EVERYBODY]) {
+      const { api, resume, wake } = apiWith(Date.now() - 60_000, true, whoMayAsk);
+      const response = await press(api, OWNER);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ state: "CONTINUING" });
+      expect(resume).toHaveBeenCalledTimes(1);
+      expect(wake).toHaveBeenCalledWith(RUN);
+      await api.close();
+    }
+  });
+
+  it("while only the team may ask, a person outside it hears the same of any debate: whether another account's exists is not told", async () => {
+    const { api, resume } = apiWith(Date.now() - 60_000, true, ONLY_TEAM());
+    const answers = await Promise.all([press(api, OTHER), press(api, OTHER, NEVER_PAUSED), press(api, OTHER, "77777777-7777-4777-8777-777777777777")]);
+    for (const answer of answers) {
+      expect(answer.statusCode).toBe(403);
+      expect(answer.json()).toEqual({ error: "PREVIEW_TEAM_ONLY", message: "PREVIEW_TEAM_ONLY" });
+    }
+    expect(resume).not.toHaveBeenCalled();
+    await api.close();
+  });
+
   it("a wake that fails is only logged: the press still answers CONTINUING", async () => {
     const { api } = apiWith(Date.now() - 60_000);
     const failing = buildApi({
@@ -182,7 +224,7 @@ describe("POST /v1/runs/{id}/continue on a FAILED debate (Task 57f)", () => {
     waived: false, settled: false, paused: false, reopened: false, failed_continues: 0 });
 
   function failedApi(facts: Facts, options: Readonly<{ room?: boolean; pause?: "NONE" | "PAUSED" | "RESUMED"; untilMs?: number;
-    monthHasRoom?: boolean }> = {}) {
+    monthHasRoom?: boolean; whoMayAsk?: WhoMayAsk }> = {}) {
     let current = facts;
     const reopen = vi.fn(async (ownerRef: string, runId: string) => {
       if (ownerRef !== OWNER.authenticated.ownerRef || runId !== FAILED_RUN) return "NOT_OWNED" as const;
@@ -213,7 +255,8 @@ describe("POST /v1/runs/{id}/continue on a FAILED debate (Task 57f)", () => {
           reopen
         },
         room: { continueHasRoom: async () => options.room ?? true }
-      }
+      },
+      ...options.whoMayAsk
     });
     return { api, reopen, resume, wake, until };
   }
@@ -230,6 +273,26 @@ describe("POST /v1/runs/{id}/continue on a FAILED debate (Task 57f)", () => {
     expect(wake).toHaveBeenCalledWith(FAILED_RUN);
     expect(resume).not.toHaveBeenCalled();
     await api.close();
+  });
+
+  it("while only the team may ask: a person outside it is refused and her failed debate stays as it was; a team member goes on; open to everybody, she goes on", async () => {
+    const closed = failedApi(STOPPED, { whoMayAsk: ONLY_TEAM(OTHER.authenticated.userId) });
+    const refused = await pressFailed(closed.api, OWNER);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toEqual({ error: "PREVIEW_TEAM_ONLY", message: "PREVIEW_TEAM_ONLY" });
+    expect(closed.reopen).not.toHaveBeenCalled();
+    expect(closed.resume).not.toHaveBeenCalled();
+    expect(closed.wake).not.toHaveBeenCalled();
+    await closed.api.close();
+    for (const whoMayAsk of [ONLY_TEAM(OWNER.authenticated.userId), EVERYBODY]) {
+      const { api, reopen, wake } = failedApi(STOPPED, { whoMayAsk });
+      const response = await pressFailed(api, OWNER);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ state: "CONTINUING" });
+      expect(reopen).toHaveBeenCalledTimes(1);
+      expect(wake).toHaveBeenCalledWith(FAILED_RUN);
+      await api.close();
+    }
   });
 
   it("a second press while it continues: CONTINUING again, nothing re-opened twice", async () => {

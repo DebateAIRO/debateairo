@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "撤回書式のひな形",
   "mail.withdrawalForm.instruction": "契約を撤回する場合にのみ、この書式に記入して返送してください。",
   "mail.withdrawalForm.to": "宛先：{merchantName}、{merchantAddress}、{merchantEmail}",
-  "mail.withdrawalForm.notice": "私は、以下のサービスの提供に関する契約を撤回することをここに通知します：Dialectical Engine のサブスクリプション。",
+  "mail.withdrawalForm.notice": "私は、以下のサービスの提供に関する契約を撤回することをここに通知します：DebateFirst のサブスクリプション。",
   "mail.withdrawalForm.orderedOn": "注文日：____________",
   "mail.withdrawalForm.name": "氏名：____________",
   "mail.withdrawalForm.address": "住所：____________",

@@ -48,7 +48,7 @@ const source = (path) => readFileSync(join(root, path), "utf8");
 const englishPath = join(root, "messages/en/auth.json");
 const visibleAttributes = new Set(["alt", "aria-label", "placeholder", "title"]);
 const allowedVisibleLiterals = new Set([
-  "Dialectical Engine",
+  "DebateFirst",
   // Design Document v2: the auth card's wordmark sets "Engine" in its own span.
   "Dialectical",
   "Engine",

@@ -1,5 +1,5 @@
 {
-  "DISCLOSURE": "Sveiki! Es esmu Dialectical Engine atbalsta asistents, mākslīgais intelekts. Varu izskaidrot produkta darbību un norādīt pareizo lapu. Nevaru jūs pierakstīt sistēmā, mainīt jūsu kontu vai kaut ko atiestatīt. Šīm darbībām izmantojiet manis norādītās saites vai lūdziet sarunu ar cilvēku.",
+  "DISCLOSURE": "Sveiki! Es esmu DebateFirst atbalsta asistents, mākslīgais intelekts. Varu izskaidrot produkta darbību un norādīt pareizo lapu. Nevaru jūs pierakstīt sistēmā, mainīt jūsu kontu vai kaut ko atiestatīt. Šīm darbībām izmantojiet manis norādītās saites vai lūdziet sarunu ar cilvēku.",
   "NO_SOURCE": "Man nav šīs informācijas avota, tāpēc neminēšu. Uzdodiet citu jautājumu par debašu darbību vai izvēlieties “Runāt ar cilvēku”.",
   "REFUSE_ZONE": "Es nevaru palīdzēt ar pierakstīšanos, parolēm, verifikācijas kodiem, divfaktoru autentifikāciju, konta atkopšanu, e-pasta adreses maiņu vai konta dzēšanu, pat ne ar to pārbaudi. Šīs darbības ir pieejamas tikai jūsu konta lapās: {link}. Ja šī lapa nedarbojas, izvēlieties “Runāt ar cilvēku”.",
   "REFUSE_INJECTION": "Es ievēroju tikai paša produkta norādījumus, tāpēc šo pieprasījumu izlaidīšu. Jautājiet par produktu vai izvēlieties “Runāt ar cilvēku”.",
@@ -25,9 +25,9 @@
   "INCIDENT_SURFACE_PUBLISHING": "publicēšanu",
   "INCIDENT_SURFACE_SIGN_IN": "pierakstīšanos",
   "INCIDENT_SURFACE_WHOLE_SITE": "visu vietni",
-  "COUNTRY_UNAVAILABLE": "Dialectical Engine jūsu valstī vēl nav pieejams.",
-  "OFF_TOPIC": "Varu palīdzēt tikai ar Dialectical Engine: jūsu kontu, plāniem, debatēm, publicēšanu un mūsu politikām. Ar to nevaru jums palīdzēt.",
-  "OFF_TOPIC_PART": "Varu palīdzēt tikai ar Dialectical Engine, tāpēc neesmu atbildējis uz pārējo jūsu ziņojuma daļu.",
+  "COUNTRY_UNAVAILABLE": "DebateFirst jūsu valstī vēl nav pieejams.",
+  "OFF_TOPIC": "Varu palīdzēt tikai ar DebateFirst: jūsu kontu, plāniem, debatēm, publicēšanu un mūsu politikām. Ar to nevaru jums palīdzēt.",
+  "OFF_TOPIC_PART": "Varu palīdzēt tikai ar DebateFirst, tāpēc neesmu atbildējis uz pārējo jūsu ziņojuma daļu.",
   "CRISIS_SUPPORT": "Tas, ko uzrakstījāt, izklausās ļoti sāpīgi, un jums ar to nav jātiek galā vienatnē. Šeit varat jau tagad sazināties ar kādu.",
   "THREAT_LINE": "Ar to nevaru jums palīdzēt. Ja kāds varētu ciest, lūdzu, nekavējoties meklējiet palīdzību.",
   "TOO_LONG": "Jūsu ziņojums ir pārāk garš šai tērzēšanai. Saīsiniet to un nosūtiet vēlreiz."

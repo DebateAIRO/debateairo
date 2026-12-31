@@ -18,7 +18,7 @@ import { storyPositionIds } from "../v3/storyWords.js";
 export const REPORT_CHART_COPYRIGHT = "Copyrighted by DMS Merchandise Shop SRL";
 
 /** The corner mark of every chart until the logo file exists (apps/ui/assets/brand/report-logo.png). */
-export const REPORT_CHART_WORDMARK = "Dialectical Engine";
+export const REPORT_CHART_WORDMARK = "DebateFirst";
 
 export interface ReportChartAxis {
   readonly label: string;

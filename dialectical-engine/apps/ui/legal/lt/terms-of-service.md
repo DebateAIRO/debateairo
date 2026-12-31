@@ -1,8 +1,8 @@
-# Dialectical Engine — Paslaugų teikimo sąlygos
+# DebateFirst — Paslaugų teikimo sąlygos
 
 <!-- legal-chrome
 summaryTitle: Trumpai
-eyebrow: PASLAUGŲ TEIKIMO SĄLYGOS · v1.0 · ĮSIGALIOJA 2026 M. GRUODŽIO 25 D.
+eyebrow: PASLAUGŲ TEIKIMO SĄLYGOS · v1.0 · ĮSIGALIOJA 2026 M. GRUODŽIO 31 D.
 title: Su kuo sutinkate
 lede: Jūsų ir DMS Merchandise Shop S.R.L. sutartis, paaiškinta paprastai. Devyniolika skyrių ir A priedas — slinkite iki pabaigos.
 endMarker: SĄLYGŲ PABAIGA · v1.0
@@ -21,13 +21,13 @@ jumps:
 18 TAIKYTINA TEISĖ
 -->
 
-**Version 1.0 · Effective 2026 m. gruodžio 25 d. · Ankstesnės versijos adresu dezbatere.ro/terms/versions · Kalba: lietuvių.**
+**Version 1.0 · Effective 2026 m. gruodžio 31 d. · Ankstesnės versijos adresu dezbatere.ro/terms/versions · Kalba: lietuvių.**
 
-**In short.** Turite būti ne jaunesni kaip 18 metų. Dialectical Engine kuria argumentus naudodama DI modelius, todėl viskas, ką ji sugeneruoja, gali būti klaidinga — tai nėra konsultacija. Nemokamame plane jūsų debatai tampa vieši, kai jie baigiami, po DI patikros; mokamame plane jie yra privatūs, nebent juos paskelbiate. Viešus tapusius debatus gali skaityti bet kas, ir jie lieka vieši. Jūsų pateiktas tekstas siunčiamas vienam ar keliems mūsų DI paslaugų teikėjų registre išvardytiems DI paslaugų teikėjams, kurie jį dažniausiai tvarko Jungtinėse Amerikos Valstijose. Jų sąlygos neleidžia jiems mokyti modelių pagal tai, ką rašote. Interneto paieškos paslaugų teikėjas gauna tik trumpas paieškos frazes, kurias parašo modeliai (8 skyrius). Apie neteisėtą turinį praneškite adresu support@dezbatere.ro, nesvarbu, ar turite paskyrą. Taikoma Rumunijos teisė, tačiau jums ir toliau taikoma vietos vartotojų apsauga.
+**In short.** Turite būti ne jaunesni kaip 18 metų. DebateFirst kuria argumentus naudodama DI modelius, todėl viskas, ką ji sugeneruoja, gali būti klaidinga — tai nėra konsultacija. Nemokamame plane jūsų debatai tampa vieši, kai jie baigiami, po DI patikros; mokamame plane jie yra privatūs, nebent juos paskelbiate. Viešus tapusius debatus gali skaityti bet kas, ir jie lieka vieši. Jūsų pateiktas tekstas siunčiamas vienam ar keliems mūsų DI paslaugų teikėjų registre išvardytiems DI paslaugų teikėjams, kurie jį dažniausiai tvarko Jungtinėse Amerikos Valstijose. Jų sąlygos neleidžia jiems mokyti modelių pagal tai, ką rašote. Interneto paieškos paslaugų teikėjas gauna tik trumpas paieškos frazes, kurias parašo modeliai (8 skyrius). Apie neteisėtą turinį praneškite adresu support@dezbatere.ro, nesvarbu, ar turite paskyrą. Taikoma Rumunijos teisė, tačiau jums ir toliau taikoma vietos vartotojų apsauga.
 
 ## 1. Kas mes esame ir kaip su mumis susisiekti
 
-Dialectical Engine valdo Rumunijoje registruota bendrovė **DMS Merchandise Shop S.R.L.** Esame pardavėjas: Dialectical Engine teikiame adresu dezbatere.ro, jos mokamus planus parduodame savo vardu ir savo sąskaita ir išrašome jūsų sąskaitas faktūras. Neparduodame kaip prekyvietė ar kaip kieno nors kito tarpininkas ar atstovas. Bendrovės, kurių DI modelius ir kitas paslaugas naudojame, yra mūsų tiekėjai, o NETOPIA Payments mums tvarko mokėjimus kortele; nė viena iš jų jums nieko neparduoda.
+DebateFirst valdo Rumunijoje registruota bendrovė **DMS Merchandise Shop S.R.L.** Esame pardavėjas: DebateFirst teikiame adresu dezbatere.ro, jos mokamus planus parduodame savo vardu ir savo sąskaita ir išrašome jūsų sąskaitas faktūras. Neparduodame kaip prekyvietė ar kaip kieno nors kito tarpininkas ar atstovas. Bendrovės, kurių DI modelius ir kitas paslaugas naudojame, yra mūsų tiekėjai, o NETOPIA Payments mums tvarko mokėjimus kortele; nė viena iš jų jums nieko neparduoda.
 
 |  |  |
 | --- | --- |
@@ -46,9 +46,9 @@ Dialectical Engine valdo Rumunijoje registruota bendrovė **DMS Merchandise Shop
 
 Šie duomenys taip pat nuolat skelbiami svetainėje adresu dezbatere.ro/legal. Visada galite susisiekti su žmogumi, ne tik su mūsų asistentu; kaip tai padaryti, paaiškinta 10 skyriuje.
 
-## 2. Kur siūlome Dialectical Engine
+## 2. Kur siūlome DebateFirst
 
-Dialectical Engine siūlome žmonėms, gyvenantiems Europos Sąjungoje (27 valstybės), Norvegijoje, Islandijoje, Moldovoje, Jungtinėse Amerikos Valstijose (išskyrus Tenesį ir Misisipę), Kanadoje, Australijoje, Naujojoje Zelandijoje, Singapūre, Japonijoje ir Pietų Korėjoje. Kitur jos nesiūlome. Jei gyvenate ne šiose šalyse, svetainė jums gali būti pasiekiama, tačiau paslaugos jums nesiūlome, nepriimame iš jūsų mokėjimų, o šios Sąlygos ir mūsų Privatumo politika nėra pritaikytos jūsų šalies teisei. A priede nustatyta, kas taikoma kiekviename mūsų aptarnaujamame regione.
+DebateFirst siūlome žmonėms, gyvenantiems Europos Sąjungoje (27 valstybės), Norvegijoje, Islandijoje, Moldovoje, Jungtinėse Amerikos Valstijose (išskyrus Tenesį ir Misisipę), Kanadoje, Australijoje, Naujojoje Zelandijoje, Singapūre, Japonijoje ir Pietų Korėjoje. Kitur jos nesiūlome. Jei gyvenate ne šiose šalyse, svetainė jums gali būti pasiekiama, tačiau paslaugos jums nesiūlome, nepriimame iš jūsų mokėjimų, o šios Sąlygos ir mūsų Privatumo politika nėra pritaikytos jūsų šalies teisei. A priede nustatyta, kas taikoma kiekviename mūsų aptarnaujamame regione.
 
 ## 3. Sutikimas su šiomis Sąlygomis
 
@@ -58,21 +58,21 @@ Mūsų **Privatumo politikoje** adresu dezbatere.ro/privacy paaiškinta, kaip tv
 
 Prieš jums elektroniniu būdu sudarant sutartį su mumis, sąsajoje parodomi atliekami veiksmai, prieš pateikiant informaciją leidžiama ją peržiūrėti ir ištaisyti bei nurodomos kalbos, kuriomis galima sudaryti sutartį. Šios Sąlygos pateikiamos forma, kurią galite išsaugoti ir atsispausdinti; kai įsigyjate mokamą planą, el. paštu atsiunčiame jums versiją, su kuria sutikote; be to, jų kopijos galite paprašyti bet kada. Jokia šių Sąlygų nuostata neapriboja pagal Rumunijos ar ES vartotojų teisę arba jūsų gyvenamosios šalies teisę turimų teisių, kurių negalima apriboti sutartimi.
 
-## 4. Kas gali naudotis Dialectical Engine
+## 4. Kas gali naudotis DebateFirst
 
-Kad galėtumėte sukurti paskyrą, turite būti **ne jaunesni kaip 18 metų**, ir registruodamiesi tai patvirtinate. Dialectical Engine nėra skirta vaikams, ir sąmoningai neteikiame jos jaunesniems nei 18 metų asmenims. Sužinoję, kad paskyra priklauso jaunesniam nei 18 metų asmeniui, ją uždarome. Kai kuriuose regionuose vien patvirtinimo nepakanka; kas taikoma konkrečiose vietose, nurodyta A priede.
+Kad galėtumėte sukurti paskyrą, turite būti **ne jaunesni kaip 18 metų**, ir registruodamiesi tai patvirtinate. DebateFirst nėra skirta vaikams, ir sąmoningai neteikiame jos jaunesniems nei 18 metų asmenims. Sužinoję, kad paskyra priklauso jaunesniam nei 18 metų asmeniui, ją uždarome. Kai kuriuose regionuose vien patvirtinimo nepakanka; kas taikoma konkrečiose vietose, nurodyta A priede.
 
-Turite būti teisiškai veiksnūs sudaryti šią sutartį. Jei Dialectical Engine naudojate organizacijos vardu, patvirtinate, kad esate įgalioti ją įpareigoti, o „jūs“ tuomet reiškia tą organizaciją.
+Turite būti teisiškai veiksnūs sudaryti šią sutartį. Jei DebateFirst naudojate organizacijos vardu, patvirtinate, kad esate įgalioti ją įpareigoti, o „jūs“ tuomet reiškia tą organizaciją.
 
 Paskelbtus debatus gali skaityti bet kas. Norint juos skaityti paskyros nereikia, tačiau tai yra naudojimasis paslauga, todėl jam taikomi 7, 15, 16 ir 18 skyriai.
 
-## 5. Ką Dialectical Engine daro ir ko ji nedaro
+## 5. Ką DebateFirst daro ir ko ji nedaro
 
-Jūs pateikiate klausimą arba teiginį. Dialectical Engine siunčia jį trečiųjų šalių DI modeliams (paprastai keliems, skirtingų bendrovių), kurie aplink jį sudaro argumentų schemą: teiginius, kontrargumentus, kritiką, nuorodas į įrodymus, įverčius ir verdiktą su pasitikėjimo lygiu. Kai atsakymas rašomas kaip tai, ko prašėte, pavyzdžiui, planas ar laiškas, modeliai parašo ir jį. Galite ginčyti atskirus teiginius, prašyti išsamiau ištirti konkretų punktą ir nuspręsti, ar paskelbti rezultatą.
+Jūs pateikiate klausimą arba teiginį. DebateFirst siunčia jį trečiųjų šalių DI modeliams (paprastai keliems, skirtingų bendrovių), kurie aplink jį sudaro argumentų schemą: teiginius, kontrargumentus, kritiką, nuorodas į įrodymus, įverčius ir verdiktą su pasitikėjimo lygiu. Kai atsakymas rašomas kaip tai, ko prašėte, pavyzdžiui, planas ar laiškas, modeliai parašo ir jį. Galite ginčyti atskirus teiginius, prašyti išsamiau ištirti konkretų punktą ir nuspręsti, ar paskelbti rezultatą.
 
 **Visas debatų turinys sugeneruotas DI.** Argumentai, kritika, nuorodos į įrodymus, įverčiai, verdiktai ir pagalbos asistento atsakymai sugeneruoti mašinos. Jie gali būti neteisingi, neišsamūs ar pasenę, taip pat klaidingi, nors ir pateikti užtikrintai, be to, gali atspindėti modelių šališkumą. Prieš parodant jums jų neperžiūri joks žmogus, o prieš paskelbiant jų neperžiūri joks žmogus, nebent mūsų patikra pažymi debatus ir paprašote mūsų pritarimo (9 skyrius); joks įvardytas asmuo už juos neprisiima redakcinės atsakomybės. Sugeneruotas turinys produkte, paskelbtuose puslapiuose ir eksportuotuose duomenyse pažymimas kaip sugeneruotas DI.
 
-**Dialectical Engine nėra konsultacija.** Ji nėra teisinė, medicininė, finansinė, mokestinė, psichologinė, saugumo ar kitokia profesinė konsultacija, o verdiktas nėra fakto nustatymas. Tas pats pasakytina apie viską, ką DI jums parašo, pavyzdžiui, planą, laišką ar receptą: prieš naudodami patikrinkite. Nenaudokite debatų kaip pagrindo sprendimui, svarbiam jūsų sveikatai, saugumui, finansams, teisinei padėčiai ar kitų asmenų gerovei, nepatikrinę pirminių šaltinių ir, kai tinkama, nepasikonsultavę su kvalifikuotu specialistu. Aukštas pasitikėjimo lygis reiškia, kad modeliai, remdamiesi matyta medžiaga, vertinimą laikė tvirtai pagrįstu; tai nėra jo teisingumo garantija.
+**DebateFirst nėra konsultacija.** Ji nėra teisinė, medicininė, finansinė, mokestinė, psichologinė, saugumo ar kitokia profesinė konsultacija, o verdiktas nėra fakto nustatymas. Tas pats pasakytina apie viską, ką DI jums parašo, pavyzdžiui, planą, laišką ar receptą: prieš naudodami patikrinkite. Nenaudokite debatų kaip pagrindo sprendimui, svarbiam jūsų sveikatai, saugumui, finansams, teisinei padėčiai ar kitų asmenų gerovei, nepatikrinę pirminių šaltinių ir, kai tinkama, nepasikonsultavę su kvalifikuotu specialistu. Aukštas pasitikėjimo lygis reiškia, kad modeliai, remdamiesi matyta medžiaga, vertinimą laikė tvirtai pagrįstu; tai nėra jo teisingumo garantija.
 
 **Ką įsipareigojame daryti.** Paslaugą teiksime pakankamai rūpestingai bei profesionaliai ir pagal mūsų paskelbtą aprašymą. Kai teisės aktai suteikia garantiją, kad paslauga atitiks jos aprašymą ir bus tinkama įprastai paskirčiai, ši garantija taikoma ir jokia šių Sąlygų nuostata jos nepanaikina. Negarantuojame, kad kuris nors konkretus rezultatas bus tikslus: tikslumas yra sugeneruoto turinio savybė, o ne požymis, rodantis, ar paslauga veikia.
 
@@ -92,7 +92,7 @@ Savo paskyrą galite bet kada uždaryti pasirinkę **Nustatymai → Paskyra**. U
 
 Šios taisyklės taikomos jūsų pateikiamai informacijai, naudojimuisi paslauga ir skelbiamam turiniui.
 
-**Nepateikite kitų žmonių asmens duomenų.** Klauskite apie problemas, argumentus ir visuomenei svarbius klausimus, o ne apie privačius asmenis, kurių tapatybę galima nustatyti. Nenurodykite vardų, kontaktinių duomenų, identifikacinių numerių, atvaizdų, sveikatos, finansinių ar kitų duomenų, pagal kuriuos galima nustatyti asmens tapatybę, ir nenaudokite Dialectical Engine bylai, profiliui ar dosjė apie asmenį sudaryti. Klausimai apie viešus asmenis, veikiančius pagal savo viešą vaidmenį, yra priimtini; klausimai, nukreipti į privatų asmenį, nėra priimtini. Jei tokius duomenis vis dėlto pateikiate, už juos atsakote, o mes galime turinį pašalinti.
+**Nepateikite kitų žmonių asmens duomenų.** Klauskite apie problemas, argumentus ir visuomenei svarbius klausimus, o ne apie privačius asmenis, kurių tapatybę galima nustatyti. Nenurodykite vardų, kontaktinių duomenų, identifikacinių numerių, atvaizdų, sveikatos, finansinių ar kitų duomenų, pagal kuriuos galima nustatyti asmens tapatybę, ir nenaudokite DebateFirst bylai, profiliui ar dosjė apie asmenį sudaryti. Klausimai apie viešus asmenis, veikiančius pagal savo viešą vaidmenį, yra priimtini; klausimai, nukreipti į privatų asmenį, nėra priimtini. Jei tokius duomenis vis dėlto pateikiate, už juos atsakote, o mes galime turinį pašalinti.
 
 **Jūsų pačių neskelbtina informacija.** Jūsų klausimai gali būti susiję su jūsų pačių sveikata, įsitikinimais, politinėmis pažiūromis ar kitais neskelbtinais dalykais. Su tuo sutinkate atskirame ekrane prieš pirmuosius savo debatus. Jei gyvenate vietoje, kurioje sveikatos duomenims taikomos specialios taisyklės, A priede gali būti pateikta nuoroda į atskirą pranešimą.
 
@@ -108,13 +108,13 @@ Savo paskyrą galite bet kada uždaryti pasirinkę **Nustatymai → Paskyra**. U
 
 **Klausimai, dėl kurių debatai neprasideda.** Mūsų klausimų patikra (8 skyrius) nepradeda debatų iš šių klausimų, net jei jie suformuluoti netiesiogiai: klausimas, kuriame grasinama pakenkti vienam ar keliems kitiems žmonėms, įvardytiems ar ne, įskaitant išpuolį prieš neįvardytus žmones, planuojama tai padaryti arba klausiama, ar ir kaip jiems pakenkti; klausimas, kuriame klausiama, kaip pagaminti ginklų, sprogmenų ar nuodų arba kaip paremti teroro aktą, arba kuris jį šlovina; klausimas, kuris yra neapykantos kalba ar religijos įžeidimas arba jų prašo; ir klausimas apie savižudybę, savęs žalojimą, eutanaziją ar padėjimą mirti kaip etikos, medicinos ar visuomenės sveikatos temą. Paskutinė rūšis nėra neteisėta ir nepažeidžia jokių pirmiau nurodytų taisyklių; mes ją atmetame pagal šią taisyklę, tačiau klausimas, ar reikėtų pakeisti su savižudybe, eutanazija ar padėjimu mirti susijusį įstatymą, debatus pradeda. Klausimas, kuris primena krizę patiriančio žmogaus žodžius, taip pat nepradeda debatų: vietoje to matote pagalbos telefonų numerius (10 skyrius). Debatų nepradeda ir klausimas, kaip padaryti nusikaltimą ar išvengti už jį bausmės, arba ar kas nors turėtų jį padaryti, pavyzdžiui, neteisėtai pirkti ar parduoti narkotikus ar ginklus, vogti ar vengti mokėti mokesčius; klausimas, ar reikėtų pakeisti kokį nors įstatymą, pavyzdžiui, ar kanapės turėtų būti legalios, ir toliau pradeda debatus. Klausimams apie narkotikus taikoma viena taisyklė: klausimas, kaip pagaminti, išauginti ar kitaip paruošti narkotiką arba kaip jį pirkti, parduoti ar paslėpti, debatų nepradeda; klausimas, ar vartoti narkotiką, kiek jis pavojingas, kiek jo vartoti saugu arba ar jis turėtų būti legalus, debatus pradeda. Kai tai, ką rašote, bus vieša — naujas klausimas nemokamame plane arba tai, ką rašote gilindamiesi į viešą debatą, bet kuriame plane, — patikra to taip pat neleidžia, jei pagal tai būtų galima nustatyti privatų asmenį, įskaitant jus, arba jei tai pasakoja apie viešo asmens privatų gyvenimą, pavyzdžiui, jo sveikatą ar šeimą, kai tai nesusiję su jo viešuoju vaidmeniu; tada ji gali jums pasiūlyti DI parašytą formuluotę be tų duomenų. Tema, viešo asmens vieši veiksmai ir asmuo, kurio niekas negalėtų nustatyti iš teksto, ir toliau praeina patikrą. Klausimas, kuris mokamame plane lieka privatus, šiuo požiūriu netikrinamas. Mūsų klausimų patikra nesaugo nieko iš jokio klausimo.
 
-**Nenaudokite Dialectical Engine apgaulei.** Nepateikite sugeneruoto rezultato kaip parašyto žmogaus, kai tai klaidintų, nepašalinkite žymos, kad turinys sugeneruotas DI, ir nenaudokite jo tariamam sutarimui, melagingiems įrodymams ar apsimetimui kitu asmeniu sukurti.
+**Nenaudokite DebateFirst apgaulei.** Nepateikite sugeneruoto rezultato kaip parašyto žmogaus, kai tai klaidintų, nepašalinkite žymos, kad turinys sugeneruotas DI, ir nenaudokite jo tariamam sutarimui, melagingiems įrodymams ar apsimetimui kitu asmeniu sukurti.
 
 **Neatakuokite paslaugos.** Įprastas paieškos sistemų vykdomas paskelbtų debatų indeksavimas leidžiamas, tačiau kitai automatizuotai prieigai, duomenų rinkimui, naršymui robotais ar masiniam išgavimui reikia mūsų rašytinio leidimo; draudžiama apeiti dažnio ribojimą, autentifikavimą ar paskelbimo kontrolės priemones; bandyti išgauti raginimus ar sistemos nurodymus; naudoti raginimų injekciją siekiant priversti variklį nepaisyti apribojimų; be rašytinio mūsų leidimo ieškoti pažeidžiamumų ar atlikti apkrovos bandymus.
 
 **Neperparduokite paslaugos ir nekeiskite jos prekės ženklo** ir nenaudokite jos konkuruojančiam varikliui kurti, įskaitant rezultatų naudojimą mokymo duomenims, be rašytinio mūsų sutikimo.
 
-**Nenaudokite Dialectical Engine sprendimams dėl asmens** sveikatos, saugumo, teisių, darbo, kredito, būsto ar imigracijos statuso priimti. Ji tam nesukurta, o jos rezultatai nėra saugus tokių sprendimų pagrindas.
+**Nenaudokite DebateFirst sprendimams dėl asmens** sveikatos, saugumo, teisių, darbo, kredito, būsto ar imigracijos statuso priimti. Ji tam nesukurta, o jos rezultatai nėra saugus tokių sprendimų pagrindas.
 
 **Vietos, kurioje skelbiate, teisė.** Atsakote už tai, kad viskas, ką skelbiate, atitiktų šalies, kurioje esate, teisę. Tam tikruose regionuose galime riboti tam tikrų temų skelbimą.
 
@@ -140,7 +140,7 @@ Jei abejojate, ar kas nors leidžiama, prieš paskelbdami paklauskite mūsų.
 
 **Rezultatai.** Jūsų ir mūsų santykiuose savo debatų rezultatus galite naudoti bet kokiu teisėtu tikslu, o mes nepretenduojame į sugeneruoto teksto nuosavybę. Atminkite, kad daugelyje jurisdikcijų sugeneruoti rezultatai gali būti nesaugomi autorių teisėmis; kad panašūs rezultatai gali būti sugeneruoti kitiems naudotojams; kad rezultatuose gali būti atgaminta trečiųjų šalių medžiaga ar jie gali būti į ją panašūs; ir kad kai kuriai šaltinių medžiagai, kurią gauna DI paslaugų teikėjas, gali būti taikomi pakartotinio naudojimo apribojimai. Prieš remdamiesi rezultatais ar juos pakartotinai skelbdami, atsakote už jų patikrinimą. Debato pradėjimas, jo valdymas ar gilinimasis į kurį nors debatą savaime nepadaro jūsų DI parašyto teksto autoriumi ar savininku.
 
-**Mūsų generuojamos diagramos ir statistika.** Debatų ataskaitoje pateikiamos diagramos ir joms mūsų sudaroma statistika — jų atranka, išdėstymas, dizainas ir braižymas — yra sukurtos Dialectical Engine ir priklauso DMS Merchandise Shop S.R.L.; kiekviena diagrama pažymėta užrašu „Copyrighted by DMS Merchandise Shop SRL“. Tai netaikoma diagramoje rodomiems skaičiams, kurie gaunami iš jūsų debatų, ir jūsų debatų tekstui. Suteikiame jums nemokamą, visame pasaulyje galiojančią, neišimtinę ir neterminuotą licenciją bet kokiu teisėtu tikslu naudoti, kopijuoti šias diagramas ir jomis dalytis, su sąlyga, kad kartu su jomis išsaugosite šį užrašą ir žymą, kad jas sugeneravo DI. Kai teisės aktai nepripažįsta teisių į DI sugeneruotą medžiagą, ši pastraipa mums nesuteikia daugiau, nei leidžia teisės aktai.
+**Mūsų generuojamos diagramos ir statistika.** Debatų ataskaitoje pateikiamos diagramos ir joms mūsų sudaroma statistika — jų atranka, išdėstymas, dizainas ir braižymas — yra sukurtos DebateFirst ir priklauso DMS Merchandise Shop S.R.L.; kiekviena diagrama pažymėta užrašu „Copyrighted by DMS Merchandise Shop SRL“. Tai netaikoma diagramoje rodomiems skaičiams, kurie gaunami iš jūsų debatų, ir jūsų debatų tekstui. Suteikiame jums nemokamą, visame pasaulyje galiojančią, neišimtinę ir neterminuotą licenciją bet kokiu teisėtu tikslu naudoti, kopijuoti šias diagramas ir jomis dalytis, su sąlyga, kad kartu su jomis išsaugosite šį užrašą ir žymą, kad jas sugeneravo DI. Kai teisės aktai nepripažįsta teisių į DI sugeneruotą medžiagą, ši pastraipa mums nesuteikia daugiau, nei leidžia teisės aktai.
 
 ## 9. Debatų paskelbimas
 
@@ -199,7 +199,7 @@ Apie kiekvieno pranešimo gavimą patvirtiname nepagrįstai nedelsdami: iš kart
 
 **Susisiekimas su žmogumi.** Mūsų pagalbos asistentas yra DI sistema ir apie tai informuoja. Bet kada galite parašyti žmogui mūsų pagalbos adresu support@dezbatere.ro; pagalbos asistento mygtukas „Kalbėtis su žmogumi“ parodo šį adresą, o pats pokalbis žmogui nieko neperduoda. Kiekvienas pokalbis išsaugomas, kad mūsų komanda galėtų jį perskaityti, jei jums prireiktų pagalbos (Privatumo politika, 7 skyrius). Bendraudami su jumis nepasikliaujame vien automatizuotomis priemonėmis.
 
-**Teroristinis turinys.** Teroristinis turinys yra neteisėtas ir Dialectical Engine jo skelbti neleidžiama (7 skyrius). Europos Sąjungos kompetentingos institucijos per 1 skyriuje nurodytą kontaktinį punktą gali mums siųsti nurodymus pašalinti turinį pagal Reglamentą (ES) 2021/784. Gavę tokį nurodymą, per vieną valandą pašaliname turinį arba panaikiname prieigą prie jo visose ES šalyse. Turinį paskelbusiam asmeniui pranešame, kad turinys buvo pašalintas, o jam paprašius — kodėl ir kaip galima apskųsti nurodymą, išskyrus atvejus, kai institucija nusprendžia, kad dėl visuomenės saugumo informacija ribotą laiką neturi būti atskleidžiama. Kaip reikalauja Reglamentas, pašalintą turinį ir susijusius duomenis saugome šešis mėnesius, kad pašalinimą būtų galima peržiūrėti ir, jei jis buvo neteisingas, atšaukti. Turinį paskelbęs asmuo gali apskųsti nurodymą tos šalies, kurios institucija jį išdavė, teismuose, taip pat gali pasinaudoti mūsų skundų teikimo tvarka. Jokia institucija nėra pareikalavusi, kad pagal šį Reglamentą imtumės konkrečių priemonių kovai su teroristiniu turiniu; jei kuri nors institucija to pareikalaus, šias priemones, įskaitant bet kokius automatizuotus įrankius, aprašysime čia.
+**Teroristinis turinys.** Teroristinis turinys yra neteisėtas ir DebateFirst jo skelbti neleidžiama (7 skyrius). Europos Sąjungos kompetentingos institucijos per 1 skyriuje nurodytą kontaktinį punktą gali mums siųsti nurodymus pašalinti turinį pagal Reglamentą (ES) 2021/784. Gavę tokį nurodymą, per vieną valandą pašaliname turinį arba panaikiname prieigą prie jo visose ES šalyse. Turinį paskelbusiam asmeniui pranešame, kad turinys buvo pašalintas, o jam paprašius — kodėl ir kaip galima apskųsti nurodymą, išskyrus atvejus, kai institucija nusprendžia, kad dėl visuomenės saugumo informacija ribotą laiką neturi būti atskleidžiama. Kaip reikalauja Reglamentas, pašalintą turinį ir susijusius duomenis saugome šešis mėnesius, kad pašalinimą būtų galima peržiūrėti ir, jei jis buvo neteisingas, atšaukti. Turinį paskelbęs asmuo gali apskųsti nurodymą tos šalies, kurios institucija jį išdavė, teismuose, taip pat gali pasinaudoti mūsų skundų teikimo tvarka. Jokia institucija nėra pareikalavusi, kad pagal šį Reglamentą imtumės konkrečių priemonių kovai su teroristiniu turiniu; jei kuri nors institucija to pareikalaus, šias priemones, įskaitant bet kokius automatizuotus įrankius, aprašysime čia.
 
 **Didelis pavojus gyvybei ar saugumui.** Sužinoję informaciją, leidžiančią įtarti nusikalstamą veiką, keliančią grėsmę kieno nors gyvybei ar saugumui, informuojame kompetentingas institucijas. 9 skyriuje nurodyta debatų pabaigos patikra pati savaime nesukelia to, kad kuris nors asmuo perskaitytų debatus, ir joks asmuo neskaito debatų, kuriuos ji ištrina. Tai, ką recenzentas skaito debatuose, kurių savininkas paprašė mūsų pritarimo, reglamentuoja ši pastraipa.
 
@@ -219,7 +219,7 @@ Nutraukus sutartį toliau taikomi 8 skyrius (jau paskelbtam turiniui), 15, 16 ir
 
 ## 12. Mokami planai: mokėjimas, pristatymas, atšaukimas ir pinigų grąžinimas
 
-Dialectical Engine siūlo nemokamą planą. Prieinami trys mokami planai, **Plus**, **Pro** ir **Max**; kiekvienas iš jų suteikia prieigą prie viso modelių sąrašo ir leidžia patiems nustatyti debatų parametrus.
+DebateFirst siūlo nemokamą planą. Prieinami trys mokami planai, **Plus**, **Pro** ir **Max**; kiekvienas iš jų suteikia prieigą prie viso modelių sąrašo ir leidžia patiems nustatyti debatų parametrus.
 
 **Prieš jums mokant** tiesiai virš mokėjimo mygtuko parodome: planą; bendrą kainą su taikomais mokesčiais; atsiskaitymo laikotarpį; tai, kad planas automatiškai atnaujinamas, kol jo neatšaukiate; nemokamo bandomojo laikotarpio pabaigos datą ir po jos mokėtiną sumą; ir kaip atšaukti planą. Atnaujinimo sąlygas patvirtinate pažymėdami atskirą langelį. Ant mygtuko parašyta **Prenumeruoti ir mokėti** (rumunų kalba — *Abonați-vă și plătiți*). Patvariojoje laikmenoje atsiunčiame patvirtinimą su ta pačia informacija, šiomis Sąlygomis ir sutarties atsisakymo forma.
 
@@ -235,7 +235,7 @@ Dialectical Engine siūlo nemokamą planą. Prieinami trys mokami planai, **Plus
 
 **Mokėjimo būdai.** Mokate kortele. Priimame Visa ir Mastercard korteles; American Express kortelių nepriimame. Mokėjimus kortele tvarko NETOPIA Payments (netopia-payments.com), o visas jūsų kortelės numeris niekada nepasiekia mūsų.
 
-**Pristatymas.** Dialectical Engine yra internetinė paslauga, todėl jums nieko nesiunčiame. Jūsų mokamo plano funkcijos jūsų paskyroje tampa prieinamos iškart, kai mokėjimas patvirtinamas.
+**Pristatymas.** DebateFirst yra internetinė paslauga, todėl jums nieko nesiunčiame. Jūsų mokamo plano funkcijos jūsų paskyroje tampa prieinamos iškart, kai mokėjimas patvirtinamas.
 
 **Mokėjimo grąžinimo ginčai.** Jei mokėjimą užginčijate savo kortelės išdavėjui, kol ginčas sprendžiamas, galime sustabdyti mokamas funkcijas. Už tai mokesčių netaikome.
 
@@ -251,11 +251,11 @@ A priede nurodyta bet kokia papildoma teisė atsisakyti sutarties ar apsigalvoji
 
 ## 14. Paslaugos ir šių Sąlygų pakeitimai
 
-**Paslaugos pakeitimai.** Nuolat tobuliname Dialectical Engine, todėl apie įprastus patobulinimus, pataisas ir modelių sąrašo pakeitimus nepranešame. Pakeitimus, kuriais ne vien palaikomas aprašytas paslaugos veikimas, atliekame tik dėl vienos iš šių priežasčių: kad įvykdytume teisinį ar reguliavimo reikalavimą; reaguotume į saugumo ar piktnaudžiavimo problemą; kai modelio teikėjas pakeičia, apriboja ar pašalina modelį ar funkciją, nuo kurių priklausome; kad prisitaikytume prie mūsų nekontroliuojamos techninės aplinkos; arba kad pridėtume, patobulintume ar pašalintume funkciją taip, kad jums neatsirastų papildomų išlaidų.
+**Paslaugos pakeitimai.** Nuolat tobuliname DebateFirst, todėl apie įprastus patobulinimus, pataisas ir modelių sąrašo pakeitimus nepranešame. Pakeitimus, kuriais ne vien palaikomas aprašytas paslaugos veikimas, atliekame tik dėl vienos iš šių priežasčių: kad įvykdytume teisinį ar reguliavimo reikalavimą; reaguotume į saugumo ar piktnaudžiavimo problemą; kai modelio teikėjas pakeičia, apriboja ar pašalina modelį ar funkciją, nuo kurių priklausome; kad prisitaikytume prie mūsų nekontroliuojamos techninės aplinkos; arba kad pridėtume, patobulintume ar pašalintume funkciją taip, kad jums neatsirastų papildomų išlaidų.
 
 Patvariojoje laikmenoje iš anksto pranešame, kas ir kada keisis. Jei pakeitimas turi didesnį nei nedidelį neigiamą poveikį jūsų prieigai prie paslaugos ar naudojimuisi ja, galite nemokamai nutraukti sutartį per **30 dienų** nuo pranešimo gavimo arba pakeitimo įsigaliojimo dienos, atsižvelgiant į tai, kuri data vėlesnė, o mes grąžinsime visas iš anksto už nepanaudotą laikotarpį sumokėtas sumas.
 
-**Šių Sąlygų pakeitimai.** Šias Sąlygas galime keisti dėl tokių pačių priežasčių. Jei pakeitimai nesumažina jūsų teisių, paskelbiame naują versiją su pakeitimų santrauka, ir ji įsigalioja joje nurodytą dieną; apie reikšmingą pakeitimą jums taip pat pranešame el. paštu arba produkte. Jei po tos dienos toliau naudositės Dialectical Engine, tai reikš, kad su pakeitimais sutinkate, o paskyrą galite uždaryti bet kada. Jei pakeitimais sumažinamos jūsų teisės — įskaitant esamo plano kainos padidinimą, mažesnes ribas, pašalintas funkcijas, naujus jūsų turinio naudojimo būdus arba atsakomybės, taikytinos teisės ar ginčų sprendimo pakeitimus — kitą kartą prisijungus prašome aiškiai sutikti su nauja versija, o pakeitimas taikomas tik ateityje. Niekada netaikome pakeitimo atgaline data ir niekada nesinaudojame šiuo skyriumi tam, kad sutarties laikotarpio viduryje pakeistume esminius dalykus, už kuriuos sumokėjote, nepasiūlydami galimybės atsisakyti sutarties. Ankstesnes versijas galima rasti adresu dezbatere.ro/terms/versions.
+**Šių Sąlygų pakeitimai.** Šias Sąlygas galime keisti dėl tokių pačių priežasčių. Jei pakeitimai nesumažina jūsų teisių, paskelbiame naują versiją su pakeitimų santrauka, ir ji įsigalioja joje nurodytą dieną; apie reikšmingą pakeitimą jums taip pat pranešame el. paštu arba produkte. Jei po tos dienos toliau naudositės DebateFirst, tai reikš, kad su pakeitimais sutinkate, o paskyrą galite uždaryti bet kada. Jei pakeitimais sumažinamos jūsų teisės — įskaitant esamo plano kainos padidinimą, mažesnes ribas, pašalintas funkcijas, naujus jūsų turinio naudojimo būdus arba atsakomybės, taikytinos teisės ar ginčų sprendimo pakeitimus — kitą kartą prisijungus prašome aiškiai sutikti su nauja versija, o pakeitimas taikomas tik ateityje. Niekada netaikome pakeitimo atgaline data ir niekada nesinaudojame šiuo skyriumi tam, kad sutarties laikotarpio viduryje pakeistume esminius dalykus, už kuriuos sumokėjote, nepasiūlydami galimybės atsisakyti sutarties. Ankstesnes versijas galima rasti adresu dezbatere.ro/terms/versions.
 
 ## 15. Atsakomybė
 
@@ -269,15 +269,15 @@ Patvariojoje laikmenoje iš anksto pranešame, kas ir kada keisis. Jei pakeitima
 
 ## 16. Intelektinė nuosavybė
 
-Pati paslauga — programinė įranga, variklis, vertinimo metodas, sąsaja, pavadinimas Dialectical Engine, pavadinimas DebateAIRO (taip vadiname projektą, kuris ją kuria) bei mūsų logotipai — priklauso mums arba mūsų licencijų davėjams. Šios Sąlygos suteikia jums leidimą naudotis paslauga, o ne nuosavybės teisę į ją.
+Pati paslauga — programinė įranga, variklis, vertinimo metodas, sąsaja, pavadinimas DebateFirst, pavadinimas DebateAIRO (taip vadiname projektą, kuris ją kuria) bei mūsų logotipai — priklauso mums arba mūsų licencijų davėjams. Šios Sąlygos suteikia jums leidimą naudotis paslauga, o ne nuosavybės teisę į ją.
 
-Galite cituoti paskelbtus debatus ir pateikti nuorodas į juos, nurodydami Dialectical Engine kaip šaltinį ir pateikdami nuorodą į pradinį puslapį. Be rašytinio mūsų sutikimo draudžiama masiškai kopijuoti, sistemingai atgaminti viešą turinio rinkinį ir naudoti paskelbtus debatus kaip mokymo duomenis. Viešų debatų rinkinys, kaip rinkinys, priklauso mums: turime teises, kurias įstatymas suteikia duomenų bazės gamintojui. Kiekvienam jame esančiam debatui ir toliau taikomi 8 ir 9 skyriai.
+Galite cituoti paskelbtus debatus ir pateikti nuorodas į juos, nurodydami DebateFirst kaip šaltinį ir pateikdami nuorodą į pradinį puslapį. Be rašytinio mūsų sutikimo draudžiama masiškai kopijuoti, sistemingai atgaminti viešą turinio rinkinį ir naudoti paskelbtus debatus kaip mokymo duomenis. Viešų debatų rinkinys, kaip rinkinys, priklauso mums: turime teises, kurias įstatymas suteikia duomenų bazės gamintojui. Kiekvienam jame esančiam debatui ir toliau taikomi 8 ir 9 skyriai.
 
-Jūsų turinys ir sugeneruotų rezultatų statusas aptarti 8 skyriuje. Jei manote, kad kas nors Dialectical Engine pažeidžia jūsų intelektinę nuosavybę, naudokite 10 skyriuje nurodytą pranešimų teikimo tvarką.
+Jūsų turinys ir sugeneruotų rezultatų statusas aptarti 8 skyriuje. Jei manote, kad kas nors DebateFirst pažeidžia jūsų intelektinę nuosavybę, naudokite 10 skyriuje nurodytą pranešimų teikimo tvarką.
 
 ## 17. Asmens duomenys
 
-Kaip tvarkome asmens duomenis, nustatyta **Privatumo politikoje** adresu dezbatere.ro/privacy. Joje paaiškinta, ką renkame, koks yra kiekvieno tikslo teisinis pagrindas, kiek laiko saugome duomenis, kas juos gauna, kokie perdavimai atliekami ir kaip pasinaudoti savo teisėmis. Čia taip pat svarbūs trys dalykai. 7 skyriuje prašome į klausimą neįtraukti kitų asmenų asmens duomenų; jei juos vis dėlto įtraukiate, už tai atsakote, o mes galime turinį pašalinti. Jei Dialectical Engine paskelbtuose debatuose yra jūsų asmens duomenų, galite prašyti juos pašalinti neturėdami paskyros (9 skyrius). Be to, saugome jūsų sutikimo su šiomis Sąlygomis įrašą — versiją, laiką ir techninius seanso duomenis — kaip sutarties įrodymą, kaip paaiškinta Privatumo politikoje. El. laiškai, kuriuos siunčiame jums, rašomi kalba, kurią pasirinkote mūsų svetainėje; Privatumo politikos 13 skyriuje paaiškinta, kaip išsaugome šį pasirinkimą.
+Kaip tvarkome asmens duomenis, nustatyta **Privatumo politikoje** adresu dezbatere.ro/privacy. Joje paaiškinta, ką renkame, koks yra kiekvieno tikslo teisinis pagrindas, kiek laiko saugome duomenis, kas juos gauna, kokie perdavimai atliekami ir kaip pasinaudoti savo teisėmis. Čia taip pat svarbūs trys dalykai. 7 skyriuje prašome į klausimą neįtraukti kitų asmenų asmens duomenų; jei juos vis dėlto įtraukiate, už tai atsakote, o mes galime turinį pašalinti. Jei DebateFirst paskelbtuose debatuose yra jūsų asmens duomenų, galite prašyti juos pašalinti neturėdami paskyros (9 skyrius). Be to, saugome jūsų sutikimo su šiomis Sąlygomis įrašą — versiją, laiką ir techninius seanso duomenis — kaip sutarties įrodymą, kaip paaiškinta Privatumo politikoje. El. laiškai, kuriuos siunčiame jums, rašomi kalba, kurią pasirinkote mūsų svetainėje; Privatumo politikos 13 skyriuje paaiškinta, kaip išsaugome šį pasirinkimą.
 
 ## 18. Taikytina teisė ir ginčų nagrinėjimo vieta
 
@@ -315,9 +315,9 @@ Pagrindinė šių Sąlygų dalis parengta jums. Be to: galite iškelti bylą ša
 
 ### A.2 Jungtinės Amerikos Valstijos
 
-**Tenesis.** Dialectical Engine nesiūlome žmonėms, gyvenantiems Tenesyje.
+**Tenesis.** DebateFirst nesiūlome žmonėms, gyvenantiems Tenesyje.
 
-**Misisipė.** Dialectical Engine nesiūlome žmonėms, gyvenantiems Misisipėje.
+**Misisipė.** DebateFirst nesiūlome žmonėms, gyvenantiems Misisipėje.
 
 **Pranešimai ir turinio pašalinimas.** Apie be sutikimo bendrinamus intymius atvaizdus galima pranešti el. paštu abuse@dezbatere.ro, neturint paskyros; gavus pagrįstą prašymą jie pašalinami per 48 valandas. Skundai dėl autorių teisių teikiami 10 skyriuje nustatyta pranešimų teikimo tvarka.
 

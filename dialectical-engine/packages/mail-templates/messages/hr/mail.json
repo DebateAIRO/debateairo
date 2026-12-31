@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Obrazac za jednostrani raskid ugovora",
   "mail.withdrawalForm.instruction": "Ispunite i pošaljite ovaj obrazac samo ako želite raskinuti ugovor.",
   "mail.withdrawalForm.to": "Prima: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Ovime izjavljujem da jednostrano raskidam svoj ugovor o pružanju sljedeće usluge: pretplata Dialectical Engine.",
+  "mail.withdrawalForm.notice": "Ovime izjavljujem da jednostrano raskidam svoj ugovor o pružanju sljedeće usluge: pretplata DebateFirst.",
   "mail.withdrawalForm.orderedOn": "Naručeno dana: ____________",
   "mail.withdrawalForm.name": "Ime i prezime: ____________",
   "mail.withdrawalForm.address": "Adresa: ____________",

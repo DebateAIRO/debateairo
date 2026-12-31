@@ -19,5 +19,5 @@ export type RegisterChange = Readonly<{
 }>;
 
 export const REGISTER_CHANGES: readonly RegisterChange[] = Object.freeze([
-  { date: "2026-12-25", kind: "started", companies: Object.freeze(["Anthropic", "DeepInfra", "OpenAI", "Perplexity", "NETOPIA Payments"]) }
+  { date: "2026-12-31", kind: "started", companies: Object.freeze(["Anthropic", "DeepInfra", "OpenAI", "Perplexity", "NETOPIA Payments"]) }
 ]);

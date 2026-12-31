@@ -1,5 +1,5 @@
 {
-  "order.planDescription": "Dialectical Engine {plan} aylık planı",
-  "order.cardCheck": "Dialectical Engine kart doğrulaması",
-  "invoice.line": "Dialectical Engine {plan} planı, {from} – {to}"
+  "order.planDescription": "DebateFirst {plan} aylık planı",
+  "order.cardCheck": "DebateFirst kart doğrulaması",
+  "invoice.line": "DebateFirst {plan} planı, {from} – {to}"
 }

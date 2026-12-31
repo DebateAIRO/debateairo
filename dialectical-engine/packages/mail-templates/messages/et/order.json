@@ -1,5 +1,5 @@
 {
-  "order.planDescription": "Dialectical Engine {plan} kuupakett",
-  "order.cardCheck": "Dialectical Engine kaardi kontroll",
-  "invoice.line": "Dialectical Engine pakett {plan}, {from} – {to}"
+  "order.planDescription": "DebateFirst {plan} kuupakett",
+  "order.cardCheck": "DebateFirst kaardi kontroll",
+  "invoice.line": "DebateFirst pakett {plan}, {from} – {to}"
 }

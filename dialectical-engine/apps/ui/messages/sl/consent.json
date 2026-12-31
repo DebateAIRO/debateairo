@@ -1,10 +1,10 @@
 {
   "consent.settings.title": "Zasebnost",
-  "consent.settings.hint": "Ta brskalnik hrani le tisto, kar Dialectical Engine potrebuje za delovanje. Celoten seznam si lahko tukaj ogledate kadar koli.",
+  "consent.settings.hint": "Ta brskalnik hrani le tisto, kar DebateFirst potrebuje za delovanje. Celoten seznam si lahko tukaj ogledate kadar koli.",
   "consent.settings.button": "Kaj shranjujemo",
   "consent.bar.label": "Obvestilo o piškotkih",
   "consent.bar.title": "Shranjujemo le tisto, kar omogoča delovanje razsodniškega senata.",
-  "consent.bar.body": "13 piškotkov in 9 elementov v shrambi vašega brskalnika, vsak potreben za delovanje Dialectical Engine. Nič neobveznega in nobeden od njih se ne deli z nikomer drugim.",
+  "consent.bar.body": "13 piškotkov in 9 elementov v shrambi vašega brskalnika, vsak potreben za delovanje DebateFirst. Nič neobveznega in nobeden od njih se ne deli z nikomer drugim.",
   "consent.bar.acknowledge": "Razumem",
   "consent.bar.whatWeStore": "Kaj shranjujemo",
   "consent.link.cookiePolicy": "Pravilnik o piškotkih",

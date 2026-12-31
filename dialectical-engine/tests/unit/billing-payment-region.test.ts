@@ -291,7 +291,7 @@ describe("quoteUpgrade refuses a subscriber whose stored INITIAL quote is in a c
 });
 
 /**
- * Tennessee (Terms §2 and Annex A.2, the owner's amendment of 8 October 2026: "We do not offer Dialectical Engine to
+ * Tennessee (Terms §2 and Annex A.2, the owner's amendment of 8 October 2026: "We do not offer DebateFirst to
  * people who live in Tennessee"). Sign-up closes it by the declared state; payment must close it by the billing
  * address too, for every buyer, at the quote, at checkout start and at the upgrade. A region the Terms exclude has its
  * own code, REGION_TERMS_EXCLUDED (the owner's choice of 3 November 2026), read from the rule's reason, so the register
@@ -369,7 +369,7 @@ describe("a Tennessee billing address is refused payment, consumer or company, w
 });
 
 /**
- * Mississippi (Terms §2 and Annex A.2, the owner's decision of 18 November 2026: "We do not offer Dialectical Engine to
+ * Mississippi (Terms §2 and Annex A.2, the owner's decision of 18 November 2026: "We do not offer DebateFirst to
  * people who live in Mississippi"). The same treatment as Tennessee: refused by ZIP (386-397) or typed state, for every
  * buyer, with REGION_TERMS_EXCLUDED, and open again under a register version without the US-MS entry.
  */

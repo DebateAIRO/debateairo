@@ -27,7 +27,7 @@ function Bar({ canAsk }: Readonly<{ canAsk: boolean }>) {
   });
   return (
     <header className="v4Hdr">
-      <a className="v4HdrBrand" href="/debates">Dialectical Engine</a>
+      <a className="v4HdrBrand" href="/debates">DebateFirst</a>
       <div className="v4HdrRight">
         <button ref={opener} type="button" className="m4DebReportLink" onClick={() => start.open("top")}>{CATALOG["v4.rail.writeReport"]}</button>
       </div>

@@ -409,7 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Persuni msemmija fid-dibattiti li mhumiex utenti tagħna",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Jekk xi ħadd jistaqsi lil Dialectical Engine mistoqsija li ssemmik, jista’ jkollna data personali dwarek minkejja li qatt ma tkun użajt is-servizz. It-Termini jipprojbixxu lill-utenti milli jagħmlu dan, u nimminimizzaw dak li nibagħtu lill-fornituri tal-IA, iżda xorta jiġri." },
+      { kind: "p", text: "Jekk xi ħadd jistaqsi lil DebateFirst mistoqsija li ssemmik, jista’ jkollna data personali dwarek minkejja li qatt ma tkun użajt is-servizz. It-Termini jipprojbixxu lill-utenti milli jagħmlu dan, u nimminimizzaw dak li nibagħtu lill-fornituri tal-IA, iżda xorta jiġri." },
       { kind: "p", text: "Din it-taqsima hija l-avviż li għandna nagħtuk skont l-Artikolu 14 tal-GDPR. Id-data hija dak kollu li ttajpja l-utent u dak kollu li ġġenerat il-magna bħala tweġiba; is-sors huwa dak l-utent; l-iskopijiet u l-bażi legali huma dawk fit-taqsima 4; ir-riċevituri huma l-fornituri tal-IA fir-Reġistru; iż-żamma ssegwi t-taqsima 7. Għandek kull dritt fit-taqsima 10, u tista’ titlobna ngħidulek x’inżommu. Ma għandekx bżonn kont biex tagħmel dan. Ikteb lil privacy@dezbatere.ro, jew uża l-buttuna Irrapporta fuq kwalunkwe dibattitu pubbliku jekk għandek kont. Dibattitu pubbliku jibqa’ pubbliku, iżda jekk it-test tiegħu fih data personali dwarek jew jikser it-Termini tagħna, ikteb lilna, jew uża l-buttuna Irrapporta jekk għandek kont: nistgħu naħbu d-dibattitu waqt li nirrieżaminawh, u nneħħu jew nikkoreġu l-parti kkonċernata. Inwieġbu kull talba mingħajr dewmien żejjed u ngħidulek x’għamilna. Ma nistgħux navżawk individwalment meta d-data tiegħek tidher f’dibattitu, għax ma nafux min int jew kif nikkuntattjawk; minflok dan l-avviż pubbliku huwa l-miżura li nieħdu." },
       { kind: "p", text: "L-istess japplika għal informazzjoni sensittiva dwarek — il-politika, is-saħħa, ir-reliġjon — li tidher fil-mistoqsija ta’ xi ħadd ieħor. Ladarba toġġezzjona, nieqfu nipproċessawha, ħlief jekk il-liġi tobbligana nżommuha." }
     ]
@@ -419,7 +419,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Tfal",
     accent: "--ok-dot",
     blocks: [
-      { kind: "p", text: "Dialectical Engine hija għall-adulti. Tikkonferma li għandek 18-il sena jew aktar meta tirreġistra, u ma nipproċessawx konxjament id-data ta’ persuni taħt it-18-il sena. Jekk insiru nafu li kont jappartjeni lil xi ħadd taħt it-18-il sena, nagħlquh u nħassru d-data kif deskritt fit-taqsima 7. Xi pajjiżi jqisu konferma bħala insuffiċjenti jew jitolbu aktar; l-Anness B jgħid x’japplika fejn, u t-Termini jispjegaw x’nagħmlu dwar dan." }
+      { kind: "p", text: "DebateFirst hija għall-adulti. Tikkonferma li għandek 18-il sena jew aktar meta tirreġistra, u ma nipproċessawx konxjament id-data ta’ persuni taħt it-18-il sena. Jekk insiru nafu li kont jappartjeni lil xi ħadd taħt it-18-il sena, nagħlquh u nħassru d-data kif deskritt fit-taqsima 7. Xi pajjiżi jqisu konferma bħala insuffiċjenti jew jitolbu aktar; l-Anness B jgħid x’japplika fejn, u t-Termini jispjegaw x’nagħmlu dwar dan." }
     ]
   },
   {
@@ -427,7 +427,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookies",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine juża 22 element, ilkoll strettament meħtieġa għas-servizz li tlabt u ilkoll issettjati biss minn Dialectical Engine: 13-il cookie u 9 entrati fil-ħażna tal-browser tiegħek. Ma nużaw ebda cookies tal-analitika, tar-reklamar jew tat-traċċar. Il-Politika dwar il-Cookies fuq dezbatere.ro/cookies telenkahom flimkien ma’ x’jagħmel kull wieħed u min jirċevih, u tinbidel qabel ma tiżdied kwalunkwe ħaġa oħra." },
+      { kind: "p", text: "DebateFirst juża 22 element, ilkoll strettament meħtieġa għas-servizz li tlabt u ilkoll issettjati biss minn DebateFirst: 13-il cookie u 9 entrati fil-ħażna tal-browser tiegħek. Ma nużaw ebda cookies tal-analitika, tar-reklamar jew tat-traċċar. Il-Politika dwar il-Cookies fuq dezbatere.ro/cookies telenkahom flimkien ma’ x’jagħmel kull wieħed u min jirċevih, u tinbidel qabel ma tiżdied kwalunkwe ħaġa oħra." },
       {
         kind: "list",
         items: [
@@ -483,8 +483,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "Kull email li nqiegħdu fil-kju għalik iżżomm il-lingwa li kont għażilt sakemm nibagħtuha." },
-      { kind: "p", text: "Ma nużaw ebda traċċatur tar-reklamar jew tal-analitika, u ma nħallu lil ebda parti oħra tuża Dialectical Engine biex tiġbor informazzjoni dwar l-attivitajiet tiegħek online matul iż-żmien u fuq diversi siti web għal dawn il-finijiet. Żewġ kumpaniji oħra jirċievu talbiet mill-browser tiegħek permezz tal-paġni tagħna: NETOPIA, meta paġna turi l-logo tagħha (taqsima 5), u Cloudflare (it-taqsimiet 2 u 5)." },
-      { kind: "p", text: "Il-browsers jistgħu jibagħtu sinjal “Do Not Track” jew sinjal simili. Dialectical Engine ma jsegwikx, għalhekk m’hemm xejn x’jitfi sinjal bħal dan: is-servizz jaħdem bl-istess mod bih jew mingħajru." },
+      { kind: "p", text: "Ma nużaw ebda traċċatur tar-reklamar jew tal-analitika, u ma nħallu lil ebda parti oħra tuża DebateFirst biex tiġbor informazzjoni dwar l-attivitajiet tiegħek online matul iż-żmien u fuq diversi siti web għal dawn il-finijiet. Żewġ kumpaniji oħra jirċievu talbiet mill-browser tiegħek permezz tal-paġni tagħna: NETOPIA, meta paġna turi l-logo tagħha (taqsima 5), u Cloudflare (it-taqsimiet 2 u 5)." },
+      { kind: "p", text: "Il-browsers jistgħu jibagħtu sinjal “Do Not Track” jew sinjal simili. DebateFirst ma jsegwikx, għalhekk m’hemm xejn x’jitfi sinjal bħal dan: is-servizz jaħdem bl-istess mod bih jew mingħajru." },
       { kind: "p", text: "Biex tirrifjuta dawn l-elementi, imblokka jew ħassar il-cookies u d-data tas-sit għal dan is-sit fis-settings tal-browser tiegħek. X’jieqaf jaħdem imbagħad: id-dħul fil-kont, u t-tfakkir tal-għażliet tiegħek tal-lingwa u tal-wiri; l-avviż dwar il-cookies jerġa’ jidher ukoll." }
     ]
   },
@@ -494,7 +494,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Meta nibdlu din il-politika nippubblikaw il-verżjoni l-ġdida b’sommarju ta’ dak li nbidel u data effettiva ġdida, u nżommu l-verżjonijiet preċedenti fuq dezbatere.ro/privacy/versions. Għal bidla li żżid skop ġdid, ngħarrfuk qabel jibda l-ipproċessar il-ġdid, bil-posta elettronika u fil-prodott, u nagħtuk żmien biex toġġezzjona. Bidla fil-fornituri tal-IA hija differenti: nistgħu nżidu, nissostitwixxu jew inneħħu fornitur tal-IA għal skop li din il-politika diġà tiddeskrivi (it-taqsima 5) mingħajr ma ngħarrfuk minn qabel. Bidla bħal din tidħol fis-seħħ fil-jum li fih ir-Reġistru tal-Fornituri tal-IA fuq dezbatere.ro/providers jurih, u r-Reġistru jżomm id-data ta’ kull bidla. Tip ġdid ta’ riċevitur li din il-politika ma tiddeskrivix jitħabbar bħal skop ġdid. Fejn skop ġdid jiddependi mill-kunsens tiegħek — pereżempju jekk xi darba nkunu rridu nużaw il-kontenut biex intejbu l-mudelli — nitolbu dak il-kunsens separatament u b’mod speċifiku; qatt ma nqisu l-aċċettazzjoni ta’ Termini aġġornati bħala kunsens għal ipproċessar ġdid. Għal kjarifiki li ma jbiddlu xejn dwar dak li nagħmlu, sempliċement nippubblikaw il-verżjoni l-ġdida." },
-      { kind: "p", text: "Din il-politika ġiet aġġornata l-aħħar fil-25 ta’ Diċembru 2026." }
+      { kind: "p", text: "Din il-politika ġiet aġġornata l-aħħar fil-31 ta’ Diċembru 2026." }
     ]
   },
   {
@@ -559,8 +559,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "4aea929ed51dfe87b7942388b4b58719a189afd37e33918b4353d5c82f102350",
-  eyebrow: "POLITIKA DWAR IL-PRIVATEZZA · v1.0 · EFFETTIVA 25 TA’ DIĊEMBRU 2026",
+  sha256: "64ee4f3b2ad7210194cde6adf54502b22ab04701905be22812664b4a8eaee1f3",
+  eyebrow: "POLITIKA DWAR IL-PRIVATEZZA · v1.0 · EFFETTIVA 31 TA’ DIĊEMBRU 2026",
   title: "X’naħżnu, u għaliex",
   lede: "Id-drittijiet tiegħek u l-obbligi tagħna skont il-GDPR (EU) 2016/679, b’lingwaġġ ċar. Erbatax-il taqsima u l-Anness B — niżżel sal-aħħar.",
   endMarker: "TMIEM IL-POLITIKA · GDPR (EU) 2016/679 · v1.0",

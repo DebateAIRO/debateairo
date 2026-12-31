@@ -367,7 +367,7 @@ describe("data export application", () => {
     if (first.kind !== "OK" || second.kind !== "OK") return;
     expect(first.bytes.equals(second.bytes)).toBe(true);
     expect(sha256(first.bytes)).toBe(f.latest().archiveSha256);
-    expect(first.filename).toBe("dialectical-engine-export-2026-10-08.zip");
+    expect(first.filename).toBe("debatefirst-export-2026-10-08.zip");
     expect(f.repository.calls.filter((call) => call.method === "recordDownload")).toHaveLength(2);
   });
 

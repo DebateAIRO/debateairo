@@ -409,7 +409,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Osebe, navedene v razpravah, ki niso naši uporabniki",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Če nekdo storitvi Dialectical Engine postavi vprašanje, v katerem vas navede, lahko hranimo vaše osebne podatke, čeprav storitve še nikoli niste uporabili. Pogoji uporabnikom to prepovedujejo in zmanjšujemo količino podatkov, ki jih pošiljamo ponudnikom umetne inteligence, vendar se to kljub temu dogaja." },
+      { kind: "p", text: "Če nekdo storitvi DebateFirst postavi vprašanje, v katerem vas navede, lahko hranimo vaše osebne podatke, čeprav storitve še nikoli niste uporabili. Pogoji uporabnikom to prepovedujejo in zmanjšujemo količino podatkov, ki jih pošiljamo ponudnikom umetne inteligence, vendar se to kljub temu dogaja." },
       { kind: "p", text: "Ta razdelek je obvestilo, ki vam ga dolgujemo po členu 14 GDPR. Podatki so vse, kar je uporabnik vnesel, in vse, kar je sistem ustvaril v odgovor; vir je ta uporabnik; nameni in pravna podlaga so navedeni v razdelku 4; prejemniki so ponudniki umetne inteligence v Registru; hramba sledi razdelku 7. Imate vse pravice iz razdelka 10 in nas lahko prosite, naj vam povemo, katere podatke hranimo. Za to ne potrebujete računa. Pišite na privacy@dezbatere.ro ali uporabite gumb Prijavi pri kateri koli javni razpravi, če imate račun. Javna razprava ostane javna, vendar če njeno besedilo vsebuje osebne podatke o vas ali krši naše Pogoje, nam pišite ali uporabite gumb Prijavi, če imate račun: lahko jo začasno skrijemo, medtem ko jo pregledujemo, ter odstranimo ali popravimo zadevni del. Na vsako zahtevo odgovorimo brez nepotrebnega odlašanja in povemo, kaj smo storili. Ko se vaši podatki pojavijo v razpravi, vas ne moremo obvestiti posamično, ker ne vemo, kdo ste ali kako naj stopimo v stik z vami; namesto tega sprejmemo ta javni način obveščanja." },
       { kind: "p", text: "Enako velja za občutljive podatke o vas — politiko, zdravje, vero — ki se pojavijo v vprašanju druge osebe. Ko ugovarjate, jih prenehamo obdelovati, razen če nas zakon zavezuje, da jih hranimo." }
     ]
@@ -419,7 +419,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Otroci",
     accent: "--ok-dot",
     blocks: [
-      { kind: "p", text: "Dialectical Engine je namenjen odraslim. Ob registraciji potrdite, da ste stari najmanj 18 let, in zavestno ne obdelujemo podatkov nikogar, mlajšega od 18 let. Če izvemo, da račun pripada osebi, mlajši od 18 let, ga zapremo in podatke izbrišemo, kot je opisano v razdelku 7. Nekatere države potrditev štejejo za nezadostno ali zahtevajo več; Priloga B navaja pravila, ki veljajo v posameznih državah, Pogoji pa pojasnjujejo naše ravnanje." }
+      { kind: "p", text: "DebateFirst je namenjen odraslim. Ob registraciji potrdite, da ste stari najmanj 18 let, in zavestno ne obdelujemo podatkov nikogar, mlajšega od 18 let. Če izvemo, da račun pripada osebi, mlajši od 18 let, ga zapremo in podatke izbrišemo, kot je opisano v razdelku 7. Nekatere države potrditev štejejo za nezadostno ali zahtevajo več; Priloga B navaja pravila, ki veljajo v posameznih državah, Pogoji pa pojasnjujejo naše ravnanje." }
     ]
   },
   {
@@ -427,7 +427,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Piškotki",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine uporablja 22 elementov, ki so vsi nujno potrebni za storitev, ki ste jo zahtevali, in jih vse nastavlja izključno Dialectical Engine: 13 piškotkov in 9 vnosov v shrambi vašega brskalnika. Ne nastavljamo analitičnih, oglaševalskih ali sledilnih piškotkov. Pravilnik o piškotkih na dezbatere.ro/cookies jih navaja skupaj s tem, kaj vsak od njih počne in kdo ga prejme, in bo spremenjen, preden bo dodano karkoli drugega." },
+      { kind: "p", text: "DebateFirst uporablja 22 elementov, ki so vsi nujno potrebni za storitev, ki ste jo zahtevali, in jih vse nastavlja izključno DebateFirst: 13 piškotkov in 9 vnosov v shrambi vašega brskalnika. Ne nastavljamo analitičnih, oglaševalskih ali sledilnih piškotkov. Pravilnik o piškotkih na dezbatere.ro/cookies jih navaja skupaj s tem, kaj vsak od njih počne in kdo ga prejme, in bo spremenjen, preden bo dodano karkoli drugega." },
       {
         kind: "list",
         items: [
@@ -483,8 +483,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "Vsako e-poštno sporočilo, ki ga za vas postavimo v čakalno vrsto, ohrani jezik, ki ste ga izbrali, dokler ga ne pošljemo." },
-      { kind: "p", text: "Ne uporabljamo nobenih oglaševalskih ali analitičnih sledilnikov in nobeni drugi strani ne dovolimo, da bi prek Dialectical Engine za take namene zbirala informacije o vaših spletnih dejavnostih skozi čas in na različnih spletnih mestih. Dve drugi družbi pa prek naših strani vendarle prejemata zahteve vašega brskalnika: NETOPIA, kadar stran prikazuje njen logotip (razdelek 5), in Cloudflare (razdelka 2 in 5)." },
-      { kind: "p", text: "Brskalniki lahko pošiljajo signal »Do Not Track« ali podoben signal. Dialectical Engine vam ne sledi, zato takšen signal nima česa izklopiti: storitev deluje enako z njim ali brez njega." },
+      { kind: "p", text: "Ne uporabljamo nobenih oglaševalskih ali analitičnih sledilnikov in nobeni drugi strani ne dovolimo, da bi prek DebateFirst za take namene zbirala informacije o vaših spletnih dejavnostih skozi čas in na različnih spletnih mestih. Dve drugi družbi pa prek naših strani vendarle prejemata zahteve vašega brskalnika: NETOPIA, kadar stran prikazuje njen logotip (razdelek 5), in Cloudflare (razdelka 2 in 5)." },
+      { kind: "p", text: "Brskalniki lahko pošiljajo signal »Do Not Track« ali podoben signal. DebateFirst vam ne sledi, zato takšen signal nima česa izklopiti: storitev deluje enako z njim ali brez njega." },
       { kind: "p", text: "Če želite te elemente zavrniti, v nastavitvah brskalnika blokirajte ali izbrišite piškotke in podatke spletnega mesta za to spletno mesto. Kaj takrat preneha delovati: prijava ter pomnjenje vaše izbire jezika in načina prikaza; obvestilo o piškotkih se bo prav tako znova prikazalo." }
     ]
   },
@@ -494,7 +494,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Ko ta pravilnik spremenimo, objavimo novo različico s povzetkom sprememb in novim datumom začetka veljavnosti, prejšnje različice pa ohranimo na dezbatere.ro/privacy/versions. O spremembi, ki dodaja nov namen, vas obvestimo po e-pošti in v izdelku pred začetkom nove obdelave ter vam damo čas za ugovor. Sprememba ponudnikov umetne inteligence je drugačna: ponudnika umetne inteligence lahko za namen, ki ga ta pravilnik že opisuje (razdelek 5), dodamo, zamenjamo ali odstranimo, ne da bi vas o tem vnaprej obvestili. Taka sprememba začne veljati na dan, ko jo prikaže Register ponudnikov umetne inteligence na dezbatere.ro/providers, Register pa hrani datum vsake spremembe. Nova vrsta prejemnika, ki je ta pravilnik ne opisuje, se napove tako kot nov namen. Kadar je nov namen odvisen od vaše privolitve — na primer, če bi kadar koli želeli uporabiti vsebino za izboljševanje modelov — vas za to privolitev zaprosimo ločeno in posebej; sprejetja posodobljenih Pogojev nikoli ne obravnavamo kot privolitev za novo obdelavo. Pri pojasnilih, ki ničesar ne spremenijo glede našega ravnanja, preprosto objavimo novo različico." },
-      { kind: "p", text: "Ta pravilnik je bil nazadnje posodobljen 25. decembra 2026." }
+      { kind: "p", text: "Ta pravilnik je bil nazadnje posodobljen 31. decembra 2026." }
     ]
   },
   {
@@ -559,8 +559,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "8d7981901c3d2abf0efdceedb66a8a16ea2bcc43bb1ab79103555eaace841b78",
-  eyebrow: "PRAVILNIK O ZASEBNOSTI · v1.0 · VELJA OD 25. DECEMBRA 2026",
+  sha256: "e1f29dcedc79c45514374ece080a6dbfe247f87efc7321181523556d79837433",
+  eyebrow: "PRAVILNIK O ZASEBNOSTI · v1.0 · VELJA OD 31. DECEMBRA 2026",
   title: "Kaj hranimo in zakaj",
   lede: "Vaše pravice in naše obveznosti po GDPR (EU) 2016/679 v razumljivem jeziku. Štirinajst razdelkov in Priloga B — pomaknite se do konca.",
   endMarker: "KONEC PRAVILNIKA · GDPR (EU) 2016/679 · v1.0",

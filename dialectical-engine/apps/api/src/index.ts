@@ -5102,6 +5102,10 @@ export function buildApi(given: ApiOptions): FastifyInstance {
       credentialRoutePolicy("POST /v1/account/private-copies/{id}/digs/{run_id}/retry"), async (request, reply) => {
         const authenticated = request.authenticatedSession;
         if (authenticated === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+        // As a new question and Continue: on the preview only who may ask may set a dig going again; anyone else's stays as it is, uncounted.
+        if (!previewAskAdmits(previewConfig, options.previewTeamUserIds, options.previewAsksOpen, authenticated.userId)) {
+          return reply.status(403).send({ error: PREVIEW_TEAM_ONLY, message: PREVIEW_TEAM_ONLY });
+        }
         if (!admitOrRefuse(reply, "asks", "POST /v1/account/private-copies/{id}/digs/{run_id}/retry", authenticated.ownerRef)) return reply;
         reply.header("Cache-Control", "no-store");
         const publicationRef = ResourceIdSchema.safeParse(request.params.id);
@@ -8025,6 +8029,10 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     if (target === null || options.digModel === undefined) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
     if (!RunContinueRequestSchema.safeParse(request.body ?? {}).success) {
       return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    }
+    // On the preview only who may ask may continue: anyone else's stopped debate stays as it is, with its work, until asks are open to them.
+    if (!previewAskAdmits(previewConfig, options.previewTeamUserIds, options.previewAsksOpen, request.authenticatedSession?.userId)) {
+      return reply.status(403).send({ error: PREVIEW_TEAM_ONLY, message: PREVIEW_TEAM_ONLY });
     }
     // V4 start step, Task 57f (./run-continue.ts): the person's own FAILED debate continues where it stopped (re-opened once, then woken), and a
     // second press while it runs is CONTINUING. A debate neither failed nor re-opened goes on to the month wall's Continue below, unchanged.

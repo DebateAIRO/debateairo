@@ -10,7 +10,7 @@ import { loadNamespace } from "@/lib/i18n/server";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { COMPANY } from "@/lib/legal/pages";
 
-const PRODUCT_NAME = "Dialectical Engine";
+const PRODUCT_NAME = "DebateFirst";
 
 /** How we got here, in order: each step's time, its name and its line. */
 const STORY = [
