@@ -32,6 +32,12 @@ import { PREVIEW_ACCOUNT_RUNS_SQL, PREVIEW_TEAM_ONLY, PREVIEW_TEAM_RUNS_SQL } fr
  * refuses on and counts only jobs of runs stamped with that key. Another release's jobs are that release's runner's
  * business: an outsider's live claim there never refuses this start, its claimable job is never failed here (its own
  * runner's gate fails it), and its backlog never fills this release's 100-job cap.
+ *
+ * A debate paused at its person's month limit is left out once no runner holds it (identity.run_work_is_parked, the rule the
+ * site's places use): nothing can claim it until the person continues it, so it is no work of this start. It fills no place under
+ * the cap, however many weeks and however many debates that is, or enough paused people would keep the runner from starting at
+ * all; and an outsider's stays as it is, with its paid work kept. While a runner still holds it, its last calls may be out: it is
+ * read like any other claim. Continued, it is ordinary open work again.
  */
 export const PREVIEW_TEAM_ONLY_REASON = `RUN_SETUP_FAILED:${PREVIEW_TEAM_ONLY}` as const;
 /** The same bound as the start-up re-dispatch (`runner-startup-reconciliation.ts`). */
@@ -109,16 +115,19 @@ export function postgresRunnerPreviewTeamGateStore(
   return Object.freeze({
     work: Object.freeze({
       async listOpenRunWork(limit: number): Promise<readonly OpenRunWork[]> {
-        const result = await pool.query<{ work_item_id: string; run_id: string; claim_live: boolean }>(
+        const list = (left = "") => pool.query<{ work_item_id: string; run_id: string; claim_live: boolean }>(
           `SELECT item.work_item_id, item.run_id,
                   (item.state = 'CLAIMED' AND item.claim_deadline > clock_timestamp()) AS claim_live
            FROM core.work_item AS item
            JOIN core.run AS run ON run.run_id = item.run_id AND identity.run_release_now(run.run_id) = $2
-           WHERE item.run_id IS NOT NULL AND item.state IN ('READY', 'CLAIMED')
+           WHERE item.run_id IS NOT NULL AND item.state IN ('READY', 'CLAIMED')${left}
            ORDER BY item.created_at_seq, item.work_item_id
            LIMIT $1`,
           [limit, releaseKey]
         );
+        // With nothing open nothing more is asked: only a login that sees every account's jobs may ask which of them are paused.
+        const result = (await list()).rows.length === 0 ? { rows: [] } : await list(`
+             AND NOT identity.run_work_is_parked(item.run_id, item.state, item.claim_deadline)`);
         return Object.freeze(result.rows.map((row) => Object.freeze({
           runId: row.run_id, workItemId: row.work_item_id, claimLive: row.claim_live === true
         })));
