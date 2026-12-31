@@ -45,15 +45,6 @@ minimumReleaseAge: 10080
 # cooldown), under a `drop after YYYY-MM-DD` comment, and
 # tests/architecture/dependency-floors.test.ts fails when that comment is missing and on the day
 # after that date.
-auditConfig:
-  ignoreGhsas:
-    # picomatch <=4.0.7, a slow regular expression on a crafted glob pattern. The patched version,
-    # 4.0.8, was still unpublished on 2026-12-30, so there is no floor to raise yet. picomatch reaches
-    # this project only through vitest, the test runner, which matches patterns written in this
-    # repository. When 4.0.8 is out and seven days old, add the floor `picomatch@<4.0.8` to the
-    # overrides below and delete this entry.
-    # drop after 2027-01-13
-    - GHSA-fc5q-39xc-vjpf
 
 # F-02 (2026-09-01 security hardening, task B1): dependency floors for the advisories
 # reachable through next (postcss, sharp, nanoid) and any transitive esbuild (0.24.3 was never

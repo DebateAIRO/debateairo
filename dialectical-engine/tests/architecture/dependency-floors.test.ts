@@ -292,10 +292,8 @@ const ADVISORY_ID = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/;
 // Passing over it is allowed only while that lasts: by its id, under a date, so the exception cannot outlive its
 // reason without this file going red.
 describe("advisories the dependency audit passes over", () => {
-  it("passes over one advisory today: picomatch's, with no patched version yet", () => {
-    expect(auditExceptions(workspace).map(({ entry }) => entry)).toEqual(["GHSA-fc5q-39xc-vjpf"]);
-    // The exception goes when its version does: a lockfile that has moved past 4.0.7 fails here.
-    expect(resolvedVersions("picomatch")).toEqual(["4.0.7"]);
+  it("passes over no advisory today", () => {
+    expect(auditExceptions(workspace)).toEqual([]);
   });
 
   it("names each one by its GitHub advisory id, under an unexpired `drop after YYYY-MM-DD` comment", () => {
