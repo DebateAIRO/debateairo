@@ -48,7 +48,7 @@ const ENGLISH_SENTENCES = [
   "| **Payments** | Plan, price, billing period,",
   "| Meeting tax, accounting and legal obligations; taking payment for your plan, and at each renewal | Payments, acceptance records | **Legal obligation** — Art. 6(1)(c); for taking payment, **contract** — Art. 6(1)(b) |",
   // Section 5: the Register, the other recipients, NETOPIA, the invoices, the backups and Article 28.
-  "The Register applies to every user, wherever you live. It also lists our payment provider, which is not an AI provider: its entry says what it receives for card payments, as \"Other recipients\" below does. For each provider",
+  "The Register applies to every user, wherever you live. It also lists our payment provider, which is not an AI provider: its entry says what it receives for card payments, as \"Other recipients\" below does. What our AI providers receive, and for what purpose, it says once for all of them,",
   "Besides the AI providers, these companies also handle your data.",
   "Cloudflare runs the bot check (section 2); it is a US company",
   NETOPIA,

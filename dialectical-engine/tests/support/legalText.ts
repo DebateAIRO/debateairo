@@ -109,6 +109,20 @@ const APPROVED: Readonly<Record<WordForWord, ApprovedPlaces>> = {
     digMayGoUnchecked: "(o aprofundare în care nu s-a scris nimic și nu s-a citit nicio pagină web poate rămâne neverificată, dar răspunsul pe care îl schimbă este totuși verificat atunci când este scris chiar sub forma lucrului cerut)"
   }
 };
+/**
+ * The words that say who runs the four checks at the end of the Privacy Policy's paragraph on what is sent: the same letters
+ * in all four places and nowhere else in that paragraph, so a test can find each check in every language. A language without
+ * its words here has not been given its translation of that paragraph yet.
+ */
+const CHECK_PROVIDER_WORDS: Readonly<Record<string, string>> = {
+  en: "one of our AI providers",
+  ro: "unul dintre furnizorii noștri de IA"
+};
+export const checkProviderWords = (code: string): string => {
+  const words = CHECK_PROVIDER_WORDS[code];
+  if (words === undefined) throw new Error(`${code}: its words for "one of our AI providers" are missing in CHECK_PROVIDER_WORDS`);
+  return words;
+};
 export const approvedPlaces = (code: WordForWord): ApprovedPlaces => APPROVED[code];
 export const whatTheCheckReads = (code: WordForWord): string => APPROVED[code].whatTheCheckReads;
 

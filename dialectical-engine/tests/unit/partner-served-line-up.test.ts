@@ -116,7 +116,6 @@ describe("the Provider Register follows the mark", () => {
       expect(text, file).not.toMatch(/partner/iu);
       expect(text, file).not.toContain("which it does not name");
       expect(text, file).not.toContain("for which company we have not confirmed");
-      expect(text, file).toContain("DeepInfra runs these models on its own servers in the United States");
     }
     // The French and Romanian texts carry no partner either.
     for (const code of ["fr", "ro"]) {
