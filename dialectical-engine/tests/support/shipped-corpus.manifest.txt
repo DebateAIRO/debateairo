@@ -1907,6 +1907,7 @@ packages/db/src/restore-fence.ts
 packages/db/src/right-now-rows.ts
 packages/db/src/run-cost-substitution.ts
 packages/db/src/run-failures.ts
+packages/db/src/run-key-owner.ts
 packages/db/src/run-supersession.ts
 packages/db/src/run-wait.ts
 packages/db/src/schema.ts
