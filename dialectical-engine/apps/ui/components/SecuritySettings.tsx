@@ -383,7 +383,7 @@ export function SecuritySettings({ catalog, authCatalog, publicCatalog, deleteEn
     const [codesBefore = '', codesAfter = ''] = t(catalog, 'settings.security.codesRemaining', { count: '\u0000' }).split('\u0000');
     const off = (base: string, disabled: boolean) => disabled ? `${base} off` : base;
     const enrolling = selected?.action === 'ADD_TOTP' ? 'totp' : 'passkey';
-    return <SettingsPage title={t(catalog, 'settings.security.title')} titleRef={pageTitle} titleFocusable nav={<SettingsNav page="security" secs={secs} labels={labels} card={nav?.card ?? false}/>}>
+    return <SettingsPage title={t(catalog, 'settings.security.title')} titleRef={pageTitle} titleFocusable nav={<SettingsNav page="security" secs={secs} labels={labels} card={nav?.card ?? false}/>} pages={{ page: 'security', labels, card: nav?.card ?? false }}>
         {announcer.region}
         {pendingRecovery ? <section className="panel lg crest lit st-sec" data-pending-recovery aria-labelledby="h-replacing">
             <div className="st-head"><StTile icon="warn" kind="ask"/><h2 className="h-sec" id="h-replacing">{t(catalog, 'settings.security.pendingRecovery.title')}</h2></div>

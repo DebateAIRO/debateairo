@@ -322,7 +322,21 @@ export type StaffProjectionRead = Readonly<{
     limit: number;
     cursor?: string;
 }>;
+/** The account an address names: its id, and whether it is active. */
+export type AccountByAddress = Readonly<{
+    userId: string;
+    active: boolean;
+}>;
+/** The account whose address has this blind index; null when none has it. `accounts` must be a login that sees every account: the API hands
+ * its system login, and asks only after it checked that the person asking may know. */
+export async function accountByAddressIndex(accounts: Pick<Pool, 'query'>, emailBlindIndex: Buffer): Promise<AccountByAddress | null> {
+    const row = (await accounts.query<{ user_id: string; state: string }>(
+        'SELECT user_id,state FROM identity."user" WHERE email_blind_index=$1', [emailBlindIndex])).rows[0];
+    return row === undefined ? null : Object.freeze({ userId: row.user_id, active: row.state === 'active' });
+}
 export interface StaffManagementRepository extends Pick<StaffRepository, 'invite' | 'accept' | 'grant' | 'disable'> {
+    /** The account an invitation may go to, by its address's blind index; null when none has it. */
+    findAccount(emailBlindIndex: Buffer): Promise<AccountByAddress | null>;
     readEnrollment(input: StaffOrdinarySession & Readonly<{
         ordinaryTokenHash: string;
     }>): Promise<StaffEnrollmentRecord | null>;
@@ -469,6 +483,9 @@ export class PostgresStaffRepository implements StaffRepository, StaffWebAuthnRe
     }
     async readEnrollment(input: Parameters<StaffManagementRepository['readEnrollment']>[0]): Promise<StaffEnrollmentRecord | null> {
         return this.guarded('SELECT staff.read_enrollment($1,$2,$3) AS value', [input.userId, input.ordinarySessionId, input.ordinaryTokenHash]);
+    }
+    async findAccount(emailBlindIndex: Buffer): Promise<AccountByAddress | null> {
+        return accountByAddressIndex(this.pool, emailBlindIndex);
     }
     async readTeamPage(input: StaffProjectionRead): Promise<StaffTeamPageRecord> {
         const [afterTime, afterId] = cursorPosition(input.cursor);

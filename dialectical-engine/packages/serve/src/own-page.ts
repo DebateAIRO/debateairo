@@ -304,6 +304,12 @@ export const unshownReadBy = (content: unknown): UnshownRead => (!isFromUnshown(
 export const isFromShown = (content: unknown): boolean => unshownReadBy(content)?.length === 0;
 /** Whether a row tells nothing of what it was written on: neither sign, or a mark that names none. */
 export const saysNothing = (content: unknown): boolean => unshownReadBy(content) === null;
+/**
+ * Whether a path's text was written item by item (`settles`): a form a later release writes, whose rows this one meets when the site goes back to it or while
+ * both serve. That release lets no such text out without a check, whatever its signs say, so here too it never counts as one with nothing new to check, and
+ * what is written on it counts as written on words the page does not show until the page has taken it.
+ */
+export const isInItems = (content: unknown): boolean => typeof content === "object" && content !== null && (content as Readonly<{ settles?: unknown }>).settles !== undefined;
 /** The same content without either sign, for a person's own copy of it. */
 export function withoutUnshownMark(content: unknown): unknown {
   return isFromUnshown(content) || markOf(content).from_shown !== undefined

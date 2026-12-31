@@ -68,7 +68,7 @@ import { PrivateCopyStartRefusedSchema, OwnPrivateCopySchema, PrivateCopyDeleteR
   WEB_CONTRACT_LIMITS, AnswerDigSchema, AnswerPathRewritesSchema, DigTooDeepSchema, DigPicksOnePathSchema, DigFreePicksMaxSchema, MonthPauseSchema, PathRewriteSchema,
   PathRewritesSchema, PointOfViewVerdictSchema, RoomNewStartsSchema, RunContinueRefusedSchema, RunContinueRequestSchema,
   RunCancelRequestSchema, RunCancelledSchema, RunContinuedSchema, RunNotCancelledSchema, RunNotContinuedSchema, UsageBorrowSchema, UsageBorrowsSchema,
-  OtherCompanyCheckedSchema, OwnPublicVotesSchema, OwnPublicDebateSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema, OwnerPublicChangesSchema,
+  OtherCompanyCheckedSchema, OwnPublicVotesSchema, OwnPublicDebateSchema, PublicFlagToTeamSchema, PublicFlagToTeamRequestSchema, PublicFlagToTeamAnswerSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema, OwnerPublicChangesSchema,
   PublicCardsFields } from "./web.js";
 export * from "./web.js";
 // What a dig gave back: its result word (decided by code), what it settled and what it left open, and what would change the answer now.
@@ -2848,6 +2848,9 @@ export const contractInventory = Object.freeze({
     "GET /v1/live",
     // Decision 13: a report on a public debate.
     "POST /v1/public/debates/{id}/report",
+    // A report the automatic check stopped, sent straight to the team (0304): what is left today, and the press.
+    "GET /v1/public/debates/{id}/flag/team",
+    "POST /v1/public/debates/{id}/flag/team",
     "POST /v1/public/debates/{id}/flag",
     // Upvotes on public debates: cast, take back, and the signed-in person's own votes among a page's debates.
     "PUT /v1/public/debates/{id}/vote",
@@ -3008,7 +3011,7 @@ export const contractInventory = Object.freeze({
     PurposeLinesSchema, MainAnswerVersionSchema, AnswerMainAnswerSchema, PublicDigParentSchema, AnswerContributionSchema,
     PublicContributionSchema, PublicMainAnswerSchema, PublicReportVersionSchema, PublicReportRequestSchema, PublicReportAcceptedSchema, PublicDebateRefusedSchema,
     // Upvotes on public debates (./web.ts): the press's request and answer, and the own-votes read.
-    PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema,
+    PublicFlagToTeamSchema, PublicFlagToTeamRequestSchema, PublicFlagToTeamAnswerSchema, PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema,
     // Whether a public debate is the signed-in person's own.
     OwnPublicDebateSchema,
     // A private copy of a public debate (./web.ts): Start's refusals for a dig asked to be kept private, the copy's state for its owner,

@@ -85,10 +85,11 @@ export function RegionField({
       setOpen(false);
       queueMicrotask(() => triggerRef.current?.focus());
     };
-    document.addEventListener("mousedown", onOutsidePress);
+    // The press, not its mousedown: an iPhone sends no mousedown for a tap on plain text or empty page.
+    document.addEventListener("pointerdown", onOutsidePress);
     document.addEventListener("keydown", onDocumentKeyDown);
     return () => {
-      document.removeEventListener("mousedown", onOutsidePress);
+      document.removeEventListener("pointerdown", onOutsidePress);
       document.removeEventListener("keydown", onDocumentKeyDown);
     };
   }, [open]);

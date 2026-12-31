@@ -206,9 +206,9 @@ describe("RegionField artboard states", () => {
     expect(host.querySelector(".regionPopover")).toBeNull();
     expect(document.activeElement).toBe(query("#signup-region-trigger"));
     await click("#signup-region-trigger");
-    await act(async () => query(".regionPopover").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    await act(async () => query(".regionPopover").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })));
     expect(host.querySelector(".regionPopover")).not.toBeNull();
-    await act(async () => document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    await act(async () => document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })));
     expect(host.querySelector(".regionPopover")).toBeNull();
     expect(query(".regionName").textContent).toBe("Romania");
   });

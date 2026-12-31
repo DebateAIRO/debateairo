@@ -9,7 +9,7 @@ import chrome from '../../apps/ui/messages/en/chrome.json';
 let root: Root;
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); document.body.innerHTML = '<div id="root"></div><button id="outside">outside</button>'; root = createRoot(document.getElementById('root')!); });
 afterEach(async () => { await act(async () => root.unmount()); vi.unstubAllGlobals(); });
-async function mount() { const { AccountMenu } = await import(/* @vite-ignore */ '../../apps/ui/components/' + 'AccountMenu.tsx'); await act(async () => root.render(<AccountMenu authenticated catalog={chrome} client={{ logout: vi.fn(), revokeAllSessions: vi.fn() }} redirectTo={null}/>)); }
+async function mount(logout: () => Promise<unknown> = vi.fn()) { const { AccountMenu } = await import(/* @vite-ignore */ '../../apps/ui/components/' + 'AccountMenu.tsx'); await act(async () => root.render(<AccountMenu authenticated catalog={chrome} client={{ logout, revokeAllSessions: vi.fn() }} redirectTo={null}/>)); }
 const trigger = () => document.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
 const menu = () => document.querySelector('[role="menu"]');
 const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
@@ -66,4 +66,30 @@ it('Tabbing or clicking to another control keeps that control focused', async ()
     await act(async () => { outside.focus(); await Promise.resolve(); });
     expect(menu()).toBeNull();
     expect(document.activeElement).toBe(outside);
+});
+
+
+// iPhone (28 Dec 2026): every iPhone browser runs on WebKit, which sends a tap's mousedown only after its pointerup and
+// gives no focus to the link or button tapped, so the first item blurs to nowhere in the middle of the person's own tap.
+// That blur closed the menu before the click came, and nothing in the menu could be used. The order is WebKit's own.
+it('a tap on an item in an iPhone browser reaches the item', async () => {
+    const logout = vi.fn(async () => undefined);
+    await mount(logout); await open();
+    const item = document.querySelector<HTMLElement>('[data-account-logout]')!;
+    const send = (type: string) => act(async () => { item.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })); await Promise.resolve(); });
+    await send('pointerdown'); await send('pointerup');
+    await send('mousedown');
+    await act(async () => { (document.activeElement as HTMLElement).blur(); await Promise.resolve(); });
+    expect(menu()).not.toBeNull();
+    await send('mouseup'); await send('click');
+    expect(logout).toHaveBeenCalledTimes(1);
+});
+
+it('once a tap is over, focus leaving for nowhere closes the menu onto the trigger again', async () => {
+    await mount(); await open();
+    const send = (type: string) => act(async () => { menu()!.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })); });
+    for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup']) await send(type);
+    await act(async () => { (document.activeElement as HTMLElement).blur(); await Promise.resolve(); });
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(trigger());
 });

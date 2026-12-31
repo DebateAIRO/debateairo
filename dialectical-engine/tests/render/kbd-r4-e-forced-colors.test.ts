@@ -51,7 +51,7 @@ describe("a focus mark that survives forced colours", () => {
       ".cl-head:focus", ".cl-delDlg:focus", ".cl-step .authSecurityConfirmation:focus",
       // a public path's heading button: its ring is drawn round the whole card (.pd-pathH:focus-visible::after)
       ".pd-pathH:focus-visible",
-      // an answer teaser's button: its ring is drawn round the whole paragraph (.m4Tz:has(> .m4TzHead:focus-visible))
+      // an answer teaser's button: its ring is drawn round the whole paragraph (.m4Tz:has(button.m4TzHead:focus-visible))
       "button.m4TzHead:focus-visible",
       // a point teaser's ring (V 2026-12-13): its ring is drawn round the whole point (.m4Tz:has(> .m4TzHead > .m4TzGo:focus-visible))
       ".m4TzGo:focus-visible",
@@ -64,6 +64,8 @@ describe("a focus mark that survives forced colours", () => {
       ".gt-dlg .h-sec:focus",
       // the sign-in pages' alert and the parts focus is moved to (the keyboard still sees the ring)
       '.au-flow .note.bad[tabindex="-1"]:focus:not([data-focus-parked])', '.au-flow [tabindex="-1"]:focus:not(:focus-visible)',
+      // what a stopped report's dialog says, a region focus is moved to
+      ".pdT-words:focus",
       // the staff ask line: ringed on :focus-visible
       ".sf-askLine:focus",
       // the help widget's message field: ringed on its rounded line round it and Send (.sw-send:focus-within)
@@ -77,7 +79,7 @@ describe("a focus mark that survives forced colours", () => {
     const all = DESIGN.map((file) => stylesheet(file)).join("\n");
     expect(all).toMatch(/\.sf-askLine:focus-visible\{outline:2px solid var\(--pro\)/);
     expect(all).toMatch(/\.pd-pathH:focus-visible::after\{outline:2px solid var\(--pro\)/);
-    expect(all).toMatch(/\.m4Tz:has\(> \.m4TzHead:focus-visible\)\{outline:2px solid var\(--pro\)/);
+    expect(all).toMatch(/\.m4Tz:has\(button\.m4TzHead:focus-visible\)\{outline:2px solid var\(--pro\)/);
     expect(all).toMatch(/\.m4Tz:has\(> \.m4TzHead > \.m4TzGo:focus-visible\)\{outline:2px solid var\(--pro\)/);
     expect(all).toMatch(/\.m4LineToggle:focus-visible \.m4LineTab\{outline:2px solid var\(--pro\)/);
     expect(all).toMatch(/:is\(\.m4MapCanvas,\.m4OutTree\) \.m4LineToggle:focus-visible \.m4LineTab\{outline:3px solid var\(--ink\)/);

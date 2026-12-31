@@ -19,6 +19,11 @@ V's answers on 2026-12-11:
 - **Where it shows.** On the Debates library (`/`) public tab, a row of chips sits between the tabs and the cards.
 - **The reader's own chip.** The first chip is the reader's site language: the language picked in the language menu, held in
   the `debateai.locale` cookie, with en-US and en-GB counted as English. This chip is always on and has no remove button.
+  - **Changed on 2026-12-30 (V).** The chip is on at first and can be taken off like any other, so a reader can look at one
+    language that is not theirs, or take every language off and choose again. Off, it stays first in the row, outlined, and one
+    press puts it back. The cookie then starts with that language after a hyphen (`-en.de`, or `-en` alone); the mark counts only
+    while that language is the reader's site language. With no language on, the list shows no debates and one line asks the
+    reader to choose a language.
 - **Added chips.** Each language the reader adds is a chip with a remove button.
   - "Add a language" opens a small searchable list.
   - The list shows first the languages that have public debates, with their counts, then the other site languages.

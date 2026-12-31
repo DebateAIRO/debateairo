@@ -12,7 +12,6 @@
 .ak-boxFoot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px 14px 24px}
 .ak-level{margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:10px;min-width:0}
 .ak-level legend{padding:0;margin-bottom:10px}
-.ak-level .tabs{align-self:flex-start}
 .ak-head{display:flex;align-items:center;gap:12px}
 /* a question that was typed but never started is an open slot (.card.dash): the card picks it up, Delete stays its own button */
 .ak-ns .cardLink{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
@@ -122,13 +121,19 @@ a.ap-as:hover,a.ap-ch:hover{background-color:var(--raised)}
    (round left end) holding a fill (round right end), each moved by transform only. Its parts sit at the row's start and
    are as wide as the row, so they lie the same in either writing direction; the script measures from the left. Expert is gold: the pricing Max tick's
    gradient under dark ink, with the Max glint (landing.css .tile-max) as it lands and when pointed at again. Not picked,
-   its word is gold too, in golds that keep 4.5:1 on the row. */
+   its word is gold too, in golds that keep 4.5:1 on the row.
+   Since 28 Dec 2026 (owner, draft A) the pill is one flat key: three equal columns (a longer name takes what it needs), 56px tall,
+   the picked one in ink. The pointer (.lvTip) belongs to the plate under the row (.a4LvPlate) and glides with the key. */
+.ak-level .a4AskLevelRow{display:grid;grid-template-columns:repeat(3,minmax(min-content,1fr));gap:0;width:100%;max-width:600px;padding:6px;border-radius:20px}
+.ak-level .a4AskLevelChip{justify-content:center;height:auto;min-height:56px;padding:6px 10px;border-radius:14px;font-size:1.125rem;font-weight:600;line-height:1.15;color:var(--ink);text-align:center;white-space:normal}
+.ak-level .a4AskLevelChip.on{background:var(--ink);color:var(--bg);box-shadow:none}
+@media (max-width:520px){.ak-level .a4AskLevelChip{padding:6px 3px;font-size:1rem}}
+/* the longest single words (Latvian) on the narrowest phones */
+@media (max-width:359px){.ak-level .a4AskLevelChip{font-size:.875rem}}
 .a4AskLevelRow{position:relative;isolation:isolate}
 .a4AskLevelChip{position:relative;z-index:1;overflow:hidden;isolation:isolate;transition:color .2s var(--ease),transform .18s var(--ease)}
-.a4AskLevelChip .lvWord{position:relative;z-index:2;display:inline-flex;flex-direction:column;align-items:center;transition:transform .3s var(--ease)}
-/* the word's bold width, kept so a pick moves no tab; its alt text is empty, so it is never read out */
-.a4AskLevelChip .lvWord::after{content:attr(data-word);content:attr(data-word) / "";height:0;overflow:hidden;visibility:hidden;font-weight:600;user-select:none}
-.a4AskLevelRow[data-glide] .a4AskLevelChip.on{background:transparent;box-shadow:none}
+.a4AskLevelChip .lvWord{position:relative;z-index:2;display:inline-block;transition:transform .3s var(--ease)}
+.ak-level .a4AskLevelRow[data-glide] .a4AskLevelChip.on{background:transparent}
 /* pointed at: a soft pill grows in under the word, the word lifts 1px, and a press sinks the tab a little */
 .a4AskLevelChip::before{content:"";position:absolute;inset:0;z-index:0;border-radius:inherit;background:color-mix(in srgb,var(--ink) 7%,transparent);opacity:0;transform:scale(.86);transition:opacity .22s var(--ease),transform .32s var(--ease);pointer-events:none}
 @media (hover:hover){
@@ -137,15 +142,20 @@ a.ap-as:hover,a.ap-ch:hover{background-color:var(--raised)}
   .a4AskLevelChip[data-gold]:not(.on):hover::before{background:color-mix(in srgb,var(--gold-pill-2) 14%,transparent)}
 }
 .a4AskLevelChip:not(.on):active{transform:scale(.96)}
+.a4AskLevelChip.on:active ~ .lvThumb{scale:.97}
 /* the pill */
-.lvThumb{position:absolute;z-index:0;inset-block:4px;inset-inline:0;pointer-events:none;visibility:hidden;filter:drop-shadow(0 1px 1px var(--pill-shadow));transition:transform .3s var(--ease)}
-.a4AskLevelRow[data-glide] .lvThumb{visibility:inherit}
-.lvClip,.lvGold{position:absolute;inset-block:0;inset-inline-start:0;border-radius:999px;overflow:hidden}
-.lvFill{position:absolute;inset-block:0;inset-inline-start:0;border-radius:999px;background:var(--surface)}
+.lvThumb{position:absolute;z-index:0;inset-block:6px;inset-inline:0;pointer-events:none;visibility:hidden;transition:transform .3s var(--ease),scale .18s var(--ease)}
+.a4AskLevelRow[data-glide] :is(.lvThumb,.lvTip){visibility:inherit}
+.lvClip,.lvGold{position:absolute;inset-block:0;inset-inline-start:0;border-radius:14px;overflow:hidden}
+.lvFill{position:absolute;inset-block:0;inset-inline-start:0;border-radius:14px;background:var(--ink)}
 /* the gold coat lies on the gold tab and comes as the pill arrives, not while it still covers the other words */
 .lvGold{background:linear-gradient(135deg,var(--gold-pill-1),var(--gold-pill-2) 45%,var(--gold-pill-3));opacity:0;transition:opacity .15s var(--ease)}
 .a4AskLevelRow[data-gold-on] .lvGold{opacity:1;transition:opacity .32s var(--ease) .16s}
-.a4AskLevelRow[data-gold-on] .a4AskLevelChip.on{color:var(--gold-ink)}
+.ak-level .a4AskLevelRow[data-gold-on] .a4AskLevelChip.on{color:var(--gold-ink)}
+.ak-level .a4AskLevelRow[data-gold-on]:not([data-glide]) .a4AskLevelChip.on{background:var(--gold-pill-2)}
+/* the pointer: a corner of the plate, 14px under the row, placed under the key by script */
+.lvTip{position:absolute;top:calc(100% + 7px);inset-inline-start:0;width:0;height:0;visibility:hidden;pointer-events:none}
+.lvTip::before{content:"";position:absolute;top:0;inset-inline-start:-7px;width:14px;height:14px;box-sizing:border-box;border:1px solid var(--line-strong);border-right-color:transparent;border-bottom-color:transparent;border-radius:3px 0 0;background:linear-gradient(135deg,var(--surface) 52%,transparent 52%);transform:rotate(45deg)}
 .a4AskLevelChip[data-gold]:not(.on) .lvWord{background:linear-gradient(135deg,var(--gold-word-1),var(--gold-word-2));-webkit-background-clip:text;background-clip:text;color:transparent}
 /* the glints: the one a pick plays (.lvGlint, by script), and the ones pointing plays, picked and not picked */
 .lvGlint,.lvGold::after,.a4AskLevelChip[data-gold]:not(.on)::after{content:"";position:absolute;inset-block:0;inset-inline-start:0;width:60%;transform:translateX(-130%) skewX(-20deg);pointer-events:none}
@@ -160,6 +170,27 @@ a.ap-as:hover,a.ap-ch:hover{background-color:var(--raised)}
 @media (prefers-reduced-motion: reduce){
   .a4AskLevelChip,.a4AskLevelChip::before,.a4AskLevelChip .lvWord,.lvThumb,.lvGold,.a4AskLevelRow[data-gold-on] .lvGold{transition:none}
   .a4AskLevelChip[data-gold]:not(.on):hover::after,.a4AskLevelChip.on[data-gold]:hover ~ .lvThumb .lvGold::after{animation:none}
+}
+/* the plate with the picked level's sentence (components/v4/V4LevelText.tsx). Every sentence lies in one cell, so the plate keeps the
+   longest one's height; a word leaves fast and arrives in reading order, 17ms after the one before it */
+.a4LvPlate{max-width:600px;margin-block-start:4px;border:1px solid var(--line-strong);border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
+.a4LvSays{display:grid;padding:17px 20px 18px;font-size:1.125rem;font-weight:500;line-height:1.5;color:var(--ink);text-wrap:balance}
+.a4LvSays > span{grid-area:1/1;min-width:0}
+.a4LvHold,.a4LvGone{pointer-events:none;user-select:none}
+.a4LvHold{visibility:hidden}
+.a4LvHold::before,.a4LvGone::before{content:attr(data-text);content:attr(data-text) / ""}
+.a4LvW{display:inline-block}
+.a4LvGone{opacity:0;animation:a4LvLeave .12s linear}
+.a4LvPlate[data-moved] .a4LvSay{animation:a4LvIn .34s var(--ease) .11s backwards}
+.a4LvPlate[data-moved] .a4LvSay:has(> .a4LvW){animation:none}
+.a4LvPlate[data-moved] .a4LvW{animation:a4LvSettle .46s var(--ease) calc(.11s + var(--i) * 17ms) backwards}
+@keyframes a4LvLeave{from{opacity:1}}
+@keyframes a4LvIn{from{opacity:0}}
+@keyframes a4LvSettle{from{opacity:0;transform:translateY(7px);filter:blur(3px)}}
+@media (max-width:520px){.a4LvSays{padding:15px 16px 16px}}
+@media (prefers-reduced-motion: reduce){
+  .a4LvPlate[data-moved] .a4LvSay,.a4LvPlate[data-moved] .a4LvW{animation:none}
+  .a4LvGone{display:none}
 }
 .ak-fig{margin:0}
 .ak-seed .q:empty{display:none}
@@ -529,25 +560,40 @@ span.ap-vp{min-height:36px}
 .ap-phone p{margin:0}
 .ap-phoneShort > .a4StartBarReady{align-self:flex-start}
 .ap-phoneLine .pk-said{gap:4px}
-/* The Help button stands at the end of these first lines (95-help-widget.css): they keep its room. */
-.ap-phone:not([data-open]) :is(.ap-startLink,.ap-phoneShort:first-child > .ap-phoneLine,.ap-phoneShort:first-child > p.a4StartBarGet){min-height:46px;padding-inline-end:56px}
+.ap-phoneBrief{font-size:.875rem;line-height:1.35}
+.ap-phoneBrief .a4StartBarShare{color:var(--slab-2)}
 .ap-phoneLine .a4StartBarGet{white-space:nowrap;overflow:hidden}
 .ap-phoneLine[data-cut] .a4StartBarGet{-webkit-mask-image:linear-gradient(90deg,black 72%,transparent 99%);mask-image:linear-gradient(90deg,black 72%,transparent 99%)}
 html[dir="rtl"] .ap-phoneLine[data-cut] .a4StartBarGet{-webkit-mask-image:linear-gradient(270deg,black 72%,transparent 99%);mask-image:linear-gradient(270deg,black 72%,transparent 99%)}
-.ap-phoneGo{display:grid;grid-template-columns:minmax(0,max-content) minmax(min-content,1fr);gap:8px;align-items:stretch}
-.ap-phone .btn.a4StartBarStart{width:100%;height:auto;min-height:52px;margin-bottom:5px;padding:6px 8px;white-space:normal;text-align:center}
+.ap-phoneGo{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:stretch}
+.ap-phone .btn.a4StartBarStart{flex-direction:column;gap:2px;width:100%;height:auto;min-height:52px;margin-bottom:5px;padding:6px 8px;white-space:normal;text-align:center}
 .ap-phone .btn.a4StartBarStart:disabled{opacity:.42;cursor:default;transform:none}
-.ap-phoneOpt{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:118px;max-width:46vw;min-height:52px;margin-bottom:5px;padding:4px 12px 4px 14px;border:1px solid var(--slab-line);border-radius:18px;background:var(--slab-tile);color:var(--slab-ink);text-align:start}
-.ap-phoneOpt:focus-visible{border-radius:18px;outline-offset:2px}
-.ap-phoneOptWords{display:flex;flex-direction:column;min-width:0;line-height:1.2}
-.ap-phoneOptWords small{font-size:.75rem;color:var(--slab-2)}
-.ap-phoneOptWords b,.ap-phoneOptWords small:only-child{font-size:.875rem;font-weight:600;color:var(--slab-ink)}
+/* the two ways on (draft B): the main press wider and raised, "Let us decide" a quiet blue tint; each says under its words what it does */
+.ap-phoneGo[data-two]{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+.ap-phone .btn.a4StartBarDecide{--ap-decide:var(--slab-blue);flex-direction:column;gap:2px;width:100%;height:auto;min-height:52px;margin-bottom:5px;padding:6px 8px;border-radius:18px;background:color-mix(in srgb,var(--ap-decide) 18%,var(--slab));color:color-mix(in srgb,var(--ap-decide) 45%,var(--slab-ink));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ap-decide) 55%,transparent);white-space:normal;text-align:center;transition:background-color .2s var(--ease),opacity .2s var(--ease)}
+.ap-phone .btn.a4StartBarDecide:focus-visible{border-radius:18px}
+.ap-phone .btn.a4StartBarDecide:not([aria-disabled="true"]):active{background:color-mix(in srgb,var(--ap-decide) 30%,var(--slab))}
+.ap-phone .btn.a4StartBarDecide[aria-disabled="true"]{cursor:default}
+.ap-phoneGo .btn{overflow-wrap:anywhere;line-height:1.2}
+.ap-phoneGo[data-two] .a4StartBarDecide .ap-keyWord{font-size:.875rem}
+.ap-keyCap{display:block;font-size:.75rem;font-weight:400;line-height:1.25;opacity:.88}
+/* on the dark slab the page's blue focus ring is too faint: the slab's own ink */
+.ap-phone .ap-phoneSlab :focus-visible{outline-color:var(--slab-ink)}
+/* under the presses: what the debate will hold on one line, and "Options" in words at its end */
+.ap-phoneFoot{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;margin-top:-4px}
+.ap-phoneFoot > :first-child{flex:1;min-width:0}
+/* Start says how many paths; the line under it keeps their names only (the room left is in the drawer and on the list) */
+.ap-phoneFoot .pk-pips{display:none}
+.ap-phoneOpt{display:flex;flex:none;align-items:center;gap:4px;max-width:52vw;min-height:44px;margin-block:-8px;padding:0;border:0;background:none;color:var(--slab-ink);text-align:end}
+.ap-phoneOpt:focus-visible{border-radius:8px;outline-offset:2px}
+.ap-phoneOptWords{min-width:0;font-size:.875rem;line-height:1.2}
+.ap-phoneOptWords small{font-size:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.ap-phoneOptWords b{font-weight:400;color:var(--slab-2)}
 .ap-phoneChev{display:grid;flex:none;transform:rotate(180deg);transition:transform .25s var(--ease)}
 .ap-phoneChev svg{width:16px;height:16px}
 .ap-phone[data-open] .ap-phoneChev{transform:none}
-.ap-phoneSlab > .a4AskJust{align-self:center}
 /* the Free notice inside the slab, right before the press */
-.ap-phone .a4AskPublicNotice{grid-template-columns:18px minmax(0,1fr);gap:8px;padding:0;border:0;background:none;color:var(--slab-ink);font-size:.875rem}
+.ap-phone .a4AskPublicNotice{grid-template-columns:18px minmax(0,1fr);gap:8px;padding:0;border:0;background:none;color:var(--slab-ink);font-size:.875rem;line-height:1.35}
 .ap-phone .a4AskPublicNotice > svg{width:18px;height:18px;color:var(--slab-2)}
 .ap-phone .a4AskPublicNotice p{display:inline}
 .ap-phone .a4AskPublicNotice .t2{color:var(--slab-ink)}
@@ -558,7 +604,7 @@ html[dir="rtl"] .ap-phoneLine[data-cut] .a4StartBarGet{-webkit-mask-image:linear
 .ap-phoneMore .ap-opt{align-items:flex-start}
 .ap-phoneMore .ap-seg{max-width:100%}
 .ap-phoneMore .ap-seg button{height:auto;min-height:32px;padding-block:4px;white-space:normal;text-align:start;line-height:1.2}
-.ap-phoneNames,.ap-phoneMore + .ap-phoneShort{padding-top:12px;border-top:1px solid var(--slab-line)}
+.ap-phoneNames,.ap-phoneMore + :is(.ap-phoneShort,.a4AskPublicNotice,.ap-phoneGo){padding-top:12px;border-top:1px solid var(--slab-line)}
 .ap-phoneNames .pk-saidNote,.ap-phone:has(.ap-startLink) .pk-saidNote,.ap-phone[data-open] .ap-phoneLine :is(.pk-pips,.a4StartBarGet){display:none}
 /* the kit's scrim, over the whole window and only behind a drawer that is pinned */
 .ap-phoneScrim{display:none}

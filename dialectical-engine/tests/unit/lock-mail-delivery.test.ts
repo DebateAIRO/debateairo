@@ -8,6 +8,7 @@ import { renderPasswordResetMail } from "../../apps/api/src/password-reset-mail.
 import { renderEmailRecoveryMail } from "../../apps/api/src/email-mfa-mail.js";
 import { buildTemplatedMessage } from "../../apps/api/src/mail-mime.js";
 import { MemoryTemplatedMailSender, isSingleDeliverableRecipient, renderAccountMailMessage } from "../../apps/api/src/mail-channel.js";
+import { templatedInvitationDelivery } from "../../apps/api/src/staff/invitation-mail.js";
 
 const mail = await import("../../deploy/" + "preview-auth-dev/v1/mail-handoff.mjs");
 const check = await import("../../deploy/" + "preview-auth-dev/v1/start-check-mail.mjs");
@@ -233,6 +234,17 @@ describe("one mail, dispatched by its plan", () => {
       }
     });
   }
+
+  it("a team invitation as the API writes it reaches an address on no list, on either site address", async () => {
+    for (const origin of [PREVIEW, MAIN]) {
+      const sender = new MemoryTemplatedMailSender(FROM);
+      await templatedInvitationDelivery(sender).send({ deliveryId: `${ID}:TARGET_INVITATION`, recipient: STRANGER, invitationUrl: `${origin}/admin/invitation#${"I".repeat(43)}` });
+      const message = Buffer.from(sender.messages[0]!.raw, "utf8"), run = await deliver(openFile(origin), message);
+      await run.outcome;
+      expect(run.starts.map(({ command, args }) => [command, args])).toEqual([["/usr/sbin/sendmail", ["-i", "-f", FROM, "--", STRANGER]]]);
+      expect(run.starts[0]!.stdin.equals(message)).toBe(true);
+    }
+  });
 
   it("an address with ' ` or $ that sign-up accepts is delivered in open mode, and refused by the allow-list and by v1", async () => {
     for (const to of ["o'neil@example.com", "a$b@example.com", "a`b@example.com"]) {

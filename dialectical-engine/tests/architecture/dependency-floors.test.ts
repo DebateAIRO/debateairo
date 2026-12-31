@@ -293,14 +293,15 @@ describe("the cooldown-exclusion reader (V-18, the mechanism)", () => {
 const auditExceptions = (text: string): CooldownExclusion[] => datedEntries(text, "auditConfig");
 const ADVISORY_ID = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/;
 
-// An advisory with no patched version turns the audit red on every pull request, with nothing to upgrade to.
+// An advisory with no patched version, or with one still inside the cooldown, turns the audit red on every pull request, with nothing to upgrade to.
 // Passing over it is allowed only while that lasts: by its id, under a date, so the exception cannot outlive its
 // reason without this file going red.
 describe("advisories the dependency audit passes over", () => {
-  it("passes over one advisory today: picomatch's, whose patched version does not exist yet", () => {
-    expect(auditExceptions(workspace).map(({ entry }) => entry)).toEqual(["GHSA-fc5q-39xc-vjpf"]);
-    // The exception goes when the version does: a lockfile that has moved past 4.0.7 fails here.
+  it("passes over two advisories today: picomatch's, with no patched version yet, and minimatch's, whose patched version is still in the cooldown", () => {
+    expect(auditExceptions(workspace).map(({ entry }) => entry)).toEqual(["GHSA-fc5q-39xc-vjpf", "GHSA-p9q2-3w37-w9wr"]);
+    // Each exception goes when its version does: a lockfile that has moved past 4.0.7 or 11.0.9 fails here.
     expect(resolvedVersions("picomatch")).toEqual(["4.0.7"]);
+    expect(resolvedVersions("minimatch")).toEqual(["11.0.9"]);
   });
 
   it("names each one by its GitHub advisory id, under an unexpired `drop after YYYY-MM-DD` comment", () => {

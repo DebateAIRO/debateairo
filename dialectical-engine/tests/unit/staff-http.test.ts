@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { authorizationPolicyInventory, buildApi, type AskApplication } from "@debateai/api";
 import { contractInventory, staffContractInventory } from "@debateai/contract";
 import { StaffAccessService, staffTokenHash } from "../../apps/api/src/staff/access.js";
@@ -69,7 +69,7 @@ describe("minimal scoped staff HTTP boundary", () => {
 describe("staff second CSRF token on privileged mutations", () => {
   const staffToken = randomBytes(32).toString("base64url"), staffCsrf = randomBytes(32).toString("base64url");
   const otherToken = randomBytes(32).toString("base64url"), targetStaffId = "66666666-6666-4666-8666-666666666666";
-  function staffServerAccess(sessions: ReturnType<typeof testSessionApplication>) {
+  function staffServerAccess(sessions: ReturnType<typeof testSessionApplication>, allows: (capability: string) => boolean = () => true) {
     const record = Object.freeze({
       context: Object.freeze({
         staffId: randomUUID(), userId: account.authenticated.userId, ordinarySessionId: account.authenticated.session.session_id,
@@ -80,7 +80,7 @@ describe("staff second CSRF token on privileged mutations", () => {
     });
     const repository = {
       readAuthentication: async (input: { staffTokenHash: string }) => input.staffTokenHash === staffTokenHash(staffToken) ? record : null,
-      readCurrentContext: async () => record, authorize: async () => true,
+      readCurrentContext: async () => record, authorize: async (input: { capability: string }) => allows(input.capability),
       readActionProof: async () => null, readInvitationContext: async () => null, readOwnerPossessionContext: async () => null
     };
     return new StaffAccessService(repository as never, sessions);
@@ -147,6 +147,94 @@ describe("staff second CSRF token on privileged mutations", () => {
     } finally {
       await server.close();
     }
+  });
+
+  // An invitation may name the person by their address: the look-up answers the account's id and nothing else, to a person who may
+  // invite and to nobody else, and never says why there is no account to invite.
+  describe("the look-up of the account an address names, for an invitation", () => {
+    const FIND = "/v1/admin/team/invitations/find", found = "88888888-8888-4888-8888-888888888888", closed = "99999999-9999-4999-8999-999999999999";
+    const accounts = new Map([["person@example.test", { userId: found, active: true }], ["closed@example.test", { userId: closed, active: false }]]);
+    function lookUp(allows: (capability: string) => boolean = () => true) {
+      const asked: string[] = [], reads: string[] = [];
+      const sessions = testSessionApplication([account]);
+      const access = staffServerAccess(sessions, (capability) => { asked.push(capability); return allows(capability); });
+      const server = buildApi({ application, sessions, allowedOrigin: TEST_APP_ORIGIN, staffPolicyVersion: 2, staffAccess: access,
+        staff: { access, sessions,
+          emailBlindIndex: (address: string) => { if (address.startsWith("refused@")) throw new Error("CRYPTO_EMAIL_INVALID"); return Buffer.from(address.trim().toLowerCase()); },
+          repository: { findAccount: async (index: Buffer) => { reads.push(index.toString()); return accounts.get(index.toString()) ?? null; } } } } as never);
+      const find = (payload: unknown, url = FIND, sent = headers({ header: staffCsrf, cookie: staffCsrf })) =>
+        server.inject({ method: "POST", url, headers: sent, payload: payload as Record<string, unknown> });
+      return { server, asked, reads, find };
+    }
+
+    it("answers the account's id alone, not stored by any cache, to a person who may invite", async () => {
+      const { server, asked, reads, find } = lookUp();
+      try {
+        const answer = await find({ address: " Person@example.test " });
+        expect([answer.statusCode, answer.json()]).toEqual([200, { user_id: found }]);
+        expect(answer.headers["cache-control"]).toBe("no-store");
+        expect(new Set(asked)).toEqual(new Set(["TEAM_INVITE"]));
+        expect(reads).toEqual(["person@example.test"]);
+      } finally { await server.close(); }
+    });
+
+    it("answers alike for an address with no account and for an account that is not active", async () => {
+      const { server, find } = lookUp();
+      try {
+        for (const address of ["nobody@example.test", "closed@example.test"]) {
+          const answer = await find({ address });
+          expect([answer.statusCode, answer.json()], address).toEqual([404, { error: "STAFF_INVITE_ACCOUNT_UNKNOWN" }]);
+          expect(answer.body).not.toContain(closed);
+        }
+      } finally { await server.close(); }
+    });
+
+    it("refuses a malformed address before any account is read, and an address carried in the request's URL", async () => {
+      const { server, reads, find } = lookUp();
+      try {
+        for (const payload of [{}, { address: "" }, { address: "person" }, { address: found }, { address: "a b@example.test" }, { address: "refused@example.test" },
+          { address: "person@example.test", target_user_id: found }]) {
+          const answer = await find(payload);
+          expect([answer.statusCode, answer.json()], JSON.stringify(payload)).toEqual([422, { error: "STAFF_INPUT_INVALID" }]);
+        }
+        expect((await find({ address: "person@example.test" }, `${FIND}?address=person%40example.test`)).statusCode).toBe(422);
+        expect(reads).toEqual([]);
+      } finally { await server.close(); }
+    });
+
+    it("refuses a member who may do everything but invite, alike for every address, before any account is read", async () => {
+      const { server, reads, find } = lookUp((capability) => capability !== "TEAM_INVITE");
+      try {
+        for (const address of ["person@example.test", "nobody@example.test"]) {
+          const refused = await find({ address });
+          expect([refused.statusCode, refused.json()], address).toEqual([403, { error: "STAFF_AUTHORITY_INVALID" }]);
+        }
+        expect(reads).toEqual([]);
+      } finally { await server.close(); }
+    });
+
+    it("refuses a person who may invite without the staff CSRF token, and without a team session, before any account is read", async () => {
+      const { server, reads, find } = lookUp();
+      try {
+        const unsigned = await find({ address: "person@example.test" }, FIND, headers());
+        expect([unsigned.statusCode, unsigned.json()]).toEqual([403, { error: "CSRF_VALIDATION_FAILED" }]);
+        expect((await find({ address: "person@example.test" }, FIND, testSessionHeaders(account, true) as never)).statusCode).toBe(401);
+        expect(reads).toEqual([]);
+      } finally { await server.close(); }
+    });
+
+    it("writes neither the address nor the account to the console", async () => {
+      const lines: string[] = [];
+      const spies = (["log", "info", "warn", "error", "debug"] as const).map((level) => vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); }));
+      const { server, find } = lookUp();
+      try {
+        for (const address of ["person@example.test", "nobody@example.test", "closed@example.test", "refused@example.test"]) await find({ address });
+      } finally {
+        await server.close();
+        for (const spy of spies) spy.mockRestore();
+      }
+      for (const hidden of ["@", found, closed]) expect(lines.join("\n")).not.toContain(hidden);
+    });
   });
 
   it.each([

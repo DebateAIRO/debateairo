@@ -35,7 +35,7 @@ import { requireTurnstileProof, TurnstileGateError, type TurnstileVerifier } fro
 import { AccountProfileError, type AccountProfileService } from "./account-profile.js";
 import { RecoveryEmailError, type RecoveryEmailService } from "./recovery-email.js";
 import { moderationStatementsOf, type ModerationStatementPorts } from "./moderation-statements.js";
-import { pressPublicFlag, type PublicFlagPorts } from "./public-flag.js";
+import { pressPublicFlag, sendPublicFlagToTeam, type PublicFlagPorts } from "./public-flag.js";
 import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
 import type { OwnDigRefusal, OwnReportRefusal, PublicCardTaken, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead, PublicPageMark } from "@debateai/db";
 import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
@@ -134,6 +134,9 @@ import {
   PublicReportAcceptedSchema,
   PublicFlagAnswerSchema,
   PublicFlagRequestSchema,
+  PublicFlagToTeamAnswerSchema,
+  PublicFlagToTeamRequestSchema,
+  PublicFlagToTeamSchema,
   PublicVoteAnswerSchema,
   PublicVoteRequestSchema,
   OwnPublicVotesSchema,
@@ -1709,6 +1712,9 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "GET /v1/live", auth: "user", session: "unextended", resource: "session-self", action: "watch" },
   // Decision 13: a report on a public debate, by a signed-in person with credit.
   { route: "POST /v1/public/debates/{id}/report", auth: "user", resource: "public-debate", action: "write-report" },
+  // 0304: a report the automatic check stopped, sent straight to the team: what is left of the day's three, and the press.
+  { route: "GET /v1/public/debates/{id}/flag/team", auth: "user", resource: "public-debate", action: "read-flags-left" },
+  { route: "POST /v1/public/debates/{id}/flag/team", auth: "user", resource: "public-debate", action: "flag-to-team" },
   { route: "POST /v1/public/debates/{id}/flag", auth: "user", resource: "public-debate", action: "flag" },
   // Upvotes on public debates: a signed-in account's own vote; a write carries the CSRF pair like any user route.
   { route: "PUT /v1/public/debates/{id}/vote", auth: "user", resource: "public-debate", action: "vote" },
@@ -4908,6 +4914,31 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     if (!publicationRef.success) return reply.send(PublicFlagAnswerSchema.parse({ state: "NOT_FOUND" }));
     const state = await pressPublicFlag({ ownerRef, publicationRef: publicationRef.data, flagId: randomUUID(), where: body.data.where, claim: body.data.claim }, options.publicFlags);
     return reply.send(PublicFlagAnswerSchema.parse({ state }));
+  });
+  // 0304: a report the check stopped, sent straight to the team. The read says only what the person's own reports say, so it answers alike for any id.
+  api.get<{ Params: { id: string } }>("/v1/public/debates/:id/flag/team", credentialRoutePolicy("GET /v1/public/debates/{id}/flag/team"), async (request, reply) => {
+    const ownerRef = request.authenticatedSession?.ownerRef;
+    const publicationRef = ResourceIdSchema.safeParse(request.params.id);
+    const repository = options.publicFlags?.repository;
+    if (ownerRef === undefined || !publicationRef.success || repository?.readToTeam === undefined) return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
+    reply.header("Cache-Control", "no-store");
+    const read = await repository.readToTeam(ownerRef, publicationRef.data);
+    return read === null ? reply.status(404).send({ error: "DEBATE_NOT_FOUND" }) : reply.send(PublicFlagToTeamSchema.parse(read));
+  });
+  api.post<{ Params: { id: string } }>("/v1/public/debates/:id/flag/team", credentialRoutePolicy("POST /v1/public/debates/{id}/flag/team"), async (request, reply) => {
+    const ownerRef = request.authenticatedSession?.ownerRef;
+    const flags = options.publicFlags;
+    const sendToTeam = flags?.repository.sendToTeam?.bind(flags.repository);
+    if (ownerRef === undefined || flags === undefined || sendToTeam === undefined) return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
+    const body = PublicFlagToTeamRequestSchema.safeParse(request.body ?? {});
+    if (!body.success) return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    if (!admitOrRefuse(reply, "asks", "POST /v1/public/debates/{id}/flag/team", ownerRef)) return reply;
+    reply.header("Cache-Control", "no-store");
+    const publicationRef = ResourceIdSchema.safeParse(request.params.id);
+    const answer = !publicationRef.success ? null : await sendPublicFlagToTeam({ ownerRef, publicationRef: publicationRef.data, flagId: randomUUID(), requestId: body.data.request_id, readReport: body.data.read_report,
+      where: body.data.where, claim: body.data.claim }, { repository: { readTarget: (ref) => flags.repository.readTarget(ref), sendToTeam }, seal: flags.seal });
+    if (answer === null) return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
+    return reply.send(PublicFlagToTeamAnswerSchema.parse(answer));
   });
   // Upvotes on public debates (0194): one vote per account per debate; a repeat PUT changes nothing and DELETE takes it back. Every absence is the one 404,
   // only the count leaves the server, and the account is the session's, never the request's. The three share the publicVotes budget, charged before the id is looked at.

@@ -35,6 +35,8 @@ const client = vi.hoisted(() => ({
   readOwnDigCheck: async () => { throw new Error("not read"); },
   digBrief: () => lane.digBrief(),
   flagPublicDebate: () => lane.flag(),
+  // What is left of the day's three: unread here, so a stopped report says its one line.
+  readFlagToTeam: async () => { throw new Error("not read"); },
   readReadingLevel: async () => ({ reading_level: "plain" }),
   saveReadingLevel: async () => ({ reading_level: "plain" })
 }));

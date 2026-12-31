@@ -1683,9 +1683,10 @@ export type AnswerContribution = z.infer<typeof AnswerContributionSchema>;
  * rewritten, a text taken out where the page can do without it, or a web source dropped whole (a source's quote is never changed). The
  * person may send a version: each named text as offered, in their own words, or taken out where that is allowed; the same check judges it
  * again, fresh. Three versions with their own words may be refused; after that only the offer as it was may be sent. Pointers name the
- * dig's texts as `PUBLIC_DIG_TEXT_POINTER` does, and a source as `dig_paths/<i>/sources/<k>`.
+ * dig's texts as `PUBLIC_DIG_TEXT_POINTER` does, and a source as `dig_paths/<i>/sources/<k>`. Of a path written item by item it also names an item
+ * and its other side, what was not taken and why, and `nothing_settled`: texts the public page does not draw.
  */
-export const DIG_CHECK_POINTER = /^(?:line|summary|settled|still_open\/(?:text|would_settle)|what_changed\/\d{1,3}|dig_paths\/\d{1,3}\/(?:line|points\/\d{1,3}|sources\/\d{1,3}))$/u;
+export const DIG_CHECK_POINTER = /^(?:line|summary|settled|items\/\d{1,3}\/(?:item|other)|not_taken\/\d{1,3}\/(?:what|why)|nothing_settled|still_open\/(?:text|would_settle)|what_changed\/\d{1,3}|dig_paths\/\d{1,3}\/(?:line|points\/\d{1,3}|sources\/\d{1,3}))$/u;
 /**
  * `textsMax`: the most texts one version sends; `namedMax`: the most texts and sources one refusal names; `editedMax`: the most marks of who changed a text one row keeps;
  * `textMaxChars`: the longest text at any pointer (each pointer's own limit is the page's, held by the server); `requestTextChars`: the
@@ -1982,6 +1983,22 @@ export type PublicFlagRequest = z.infer<typeof PublicFlagRequestSchema>;
 /** NOT_FOUND is every refusal alike. No more than these three leave the server. */
 export const PublicFlagAnswerSchema = z.object({ state: z.enum(["NOT_FOUND", "HIDDEN", "WITH_A_PERSON"]) }).strict();
 export type PublicFlagAnswer = z.infer<typeof PublicFlagAnswerSchema>;
+/**
+ * A report the automatic check stopped, sent straight to the team (migration 0304): how many are left to a person today. How many a day is the database's own number, and
+ * travels as `a_day`: the dialog draws one stamp for each.
+ * An address of its own beside the report's: a page of the release before reads the report's answer strictly, so that answer gains no member.
+ */
+const flagsToTeamLeft = z.number().int().min(0).max(9);
+/** GET /v1/public/debates/{id}/flag/team. `read_report`: this person's report on this debate that the automatic check has just read and found nothing in; null: it did not run. 404: the debate is not public. */
+export const PublicFlagToTeamSchema = z.object({ left: flagsToTeamLeft, a_day: z.number().int().min(1).max(9), read_report: z.uuid().nullable() }).strict();
+export type PublicFlagToTeam = z.infer<typeof PublicFlagToTeamSchema>;
+/** POST …/flag/team: the report's own words again (the server keeps no words of a report it did not take), and the id of the press, so one that arrives twice counts once.
+ * `read_report` is the read's own: the report the check read first, so the emails and the author's statement of reasons say so. */
+export const PublicFlagToTeamRequestSchema = PublicFlagRequestSchema.extend({ request_id: z.uuid(), read_report: z.uuid().nullable() }).strict();
+export type PublicFlagToTeamRequest = z.infer<typeof PublicFlagToTeamRequestSchema>;
+/** `left`: after this press. NONE_LEFT: the day's are used, and nothing was sent. */
+export const PublicFlagToTeamAnswerSchema = z.object({ state: z.enum(["SENT", "NONE_LEFT"]), left: flagsToTeamLeft }).strict();
+export type PublicFlagToTeamAnswer = z.infer<typeof PublicFlagToTeamAnswerSchema>;
 export const PublicReportRequestSchema = z.object({}).strict();
 export const PublicReportAcceptedSchema = z.object({ state: z.literal("WRITING"), report_version: z.number().int().min(1) }).strict();
 export type PublicReportAccepted = z.infer<typeof PublicReportAcceptedSchema>;
