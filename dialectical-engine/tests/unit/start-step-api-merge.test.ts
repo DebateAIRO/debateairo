@@ -419,8 +419,11 @@ describe("the merge: the signed lists into the signed menu", () => {
     await expect(h.step.merge(h.mergeInput({ lists: [h.list(LIST_1, { settingsVersion: 31 })] }), live())).rejects.toThrow("START_PATHS_STALE");
     await expect(h.step.merge(h.mergeInput({ question_line: "Should the town close the old pier?" }), live())).rejects.toThrow("START_PATHS_STALE");
     const spoiled = h.mergeInput();
-    await expect(h.step.merge({ ...spoiled, check_ref: `${spoiled.check_ref.slice(0, -4)}AAAA` }, live())).rejects.toBeInstanceOf(TypedDomainError);
-    await expect(h.step.merge({ ...spoiled, check_ref: `${spoiled.check_ref.slice(0, -4)}AAAA` }, live())).rejects.toThrow("START_PATHS_INVALID");
+    // One character of the signature changed, never to the one it had: a fixed ending may read as the real one's.
+    const ref = spoiled.check_ref;
+    const forged = { ...spoiled, check_ref: `${ref.slice(0, -2)}${ref.at(-2) === "A" ? "B" : "A"}${ref.at(-1)!}` };
+    await expect(h.step.merge(forged, live())).rejects.toBeInstanceOf(TypedDomainError);
+    await expect(h.step.merge(forged, live())).rejects.toThrow("START_PATHS_INVALID");
     expect(h.requests).toEqual([]);
     expect(h.versions).toEqual([]);
   });
