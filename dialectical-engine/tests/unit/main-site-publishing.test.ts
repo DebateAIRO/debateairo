@@ -791,15 +791,14 @@ describe('the words of 5.9, and where the rest of the guide points to it', () =>
   it('quotes the website\'s own words for what the owner sees', () => {
     const say = (language: string, file: string, key: string) => (JSON.parse(read(`apps/ui/messages/${language}/${file}.json`)) as Record<string, string>)[key]!;
     for (const [file, key] of [['newDebate', 'newDebate.freePublicNotice'], ['v4', 'v4.publicMark.KEPT_PRIVATE'], ['home', 'home.publishedUnavailable'],
-      ['public', 'public.publication.privateStatus'], ['public', 'public.publication.acknowledgePublish'], ['public', 'public.publication.approvalRequired']] as const) {
+      ['v4', 'v4.makePublic.private'], ['v4', 'v4.makePublic.open'], ['v4', 'v4.makePublic.confirm'], ['v4', 'v4.makePublic.published'], ['v4', 'v4.makePublic.approval']] as const) {
       expect(section, key).toContain(say('en', file, key));
     }
     for (const [file, key] of [['newDebate', 'newDebate.freePublicNotice'], ['v4', 'v4.publicMark.KEPT_PRIVATE'], ['home', 'home.publishedUnavailable'],
-      ['public', 'public.publication.privateStatus'], ['public', 'public.publication.acknowledgePublish'], ['public', 'public.publication.publishEllipsis'],
-      ['public', 'public.publication.publishPublicly'], ['home', 'home.publicDebates'], ['v4', 'v4.publicMark.public'], ['v4', 'v4.publicMark.seePage']] as const) {
+      ['v4', 'v4.makePublic.private'], ['v4', 'v4.makePublic.open'], ['v4', 'v4.makePublic.confirm'], ['v4', 'v4.makePublic.published'], ['v4', 'v4.makePublic.approval'],
+      ['home', 'home.publicDebates'], ['v4', 'v4.publicMark.public'], ['v4', 'v4.publicMark.seePage']] as const) {
       expect(section, key).toContain(say('ro', file, key));
     }
-    expect(section).toContain(say('en', 'public', 'public.publication.publishedSuccess'));
   });
 
   it('puts 5.9 in the order, and the guide\'s other parts point to it where they depend on publishing', () => {

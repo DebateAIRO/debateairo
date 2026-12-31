@@ -13,6 +13,7 @@
     "./context": "./src/context.ts",
     "./control-names": "./src/control-names.ts",
     "./navigation": "./src/navigation.ts",
+    "./provider-questions": "./src/provider-questions.ts",
     "./templates": "./src/templates.ts"
   },
   "dependencies": {

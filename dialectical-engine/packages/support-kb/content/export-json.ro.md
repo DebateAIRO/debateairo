@@ -1,15 +1,19 @@
 ---
 id: export-json
 lang: ro
-title: "Exportă o dezbatere ca JSON"
+title: "Exportați-vă datele"
 status: shipped
 sources:
-  - apps/ui/lib/v3/answerExport.ts:46
-  - apps/ui/lib/v3/publicAnswerExport.ts:9
-  - apps/ui/app/debate/[id]/DebatePageClient.tsx:1174
-verified_against: "b7ca2c41"
+  - apps/ui/messages/en/settings.json:47
+  - apps/ui/messages/en/settings.json:48
+  - apps/ui/messages/en/settings.json:65
+  - apps/ui/messages/en/settings.json:213
+  - apps/ui/messages/en/settings.json:215
+  - apps/ui/messages/en/v4.json:37
+  - apps/ui/messages/en/v4.json:1322
+verified_against: "f99ef695"
 ratified_by: ""
 ratified_on: ""
 ---
 
-Pentru dezbaterea proprietarului, **Export** apare numai după ce există un răspuns servit și poate fi citit rezumatul registrului de execuție. Descărcarea JSON conține răspunsul, rezumatul registrului și înregistrările curente de onestitate. O dezbatere publică își poate exporta copia JSON publicată. Produsul nu oferă aici export Markdown, nu exportă un răspuns neterminat al proprietarului și nu include datele private ale proprietarului într-o descărcare publică.
+O singură dezbatere nu poate fi descărcată ca fișier JSON. Ca să păstrați o dezbatere, deschideți raportul ei și alegeți „Descărcați PDF” sau „Imprimați”. Ca să primiți o copie a tuturor datelor pe care le păstrăm despre dumneavoastră, inclusiv dezbaterile, autentificați-vă, deschideți „Setări” și alegeți „Exportați datele”. Contul dumneavoastră trebuie să aibă o cheie de acces sau o aplicație de autentificare. Trimitem un link de descărcare la adresa dumneavoastră de e-mail verificată, pentru un fișier ZIP cu fișiere JSON și o pagină pe care o puteți deschide în orice browser. Linkul este valabil 24 de ore și funcționează numai cât timp sunteți autentificat în contul dumneavoastră. Asistența nu poate porni un export sau o descărcare în locul dumneavoastră.

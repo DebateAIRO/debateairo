@@ -135,7 +135,7 @@ describe('the step in the runbook', () => {
   it('comes right after the new release serves (2.3), before the upload is called done, and says what it spends and how to go on', () => {
     const part = runbook.slice(runbook.indexOf('### 2.3 After DR6'), runbook.indexOf('## 3. After the upload'));
     const at = part.indexOf('**33. CHECKTRIALLOOK, then your yes, then CHECKTRIAL');
-    expect(at).toBeGreaterThan(part.indexOf('**32. One classic PDF report.**'));
+    expect(at).toBeGreaterThan(part.indexOf('**32. The older address, once.**'));
     expect(part.indexOf('**34. The step is proven on.** The upload is done.')).toBeGreaterThan(at);
     // The 268 calls it names are the trial's own count, and a continued run's are what the look prints.
     const publication = readPublicationTrialCases();
