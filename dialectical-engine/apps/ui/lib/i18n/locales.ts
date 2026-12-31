@@ -96,9 +96,16 @@ export function isLocale(value: unknown): value is LocaleCode {
   return isCatalogLocale(value) && OFFERED_LOCALE_CODES.includes(catalogLocale(value));
 }
 
-/** The rows of the language list: the offered languages, with English as its two regional choices. */
+const MENU_ORDER = new Intl.Collator("en");
+
+/**
+ * The rows of the language list: the offered languages, with English as its two regional choices, in alphabetical order of
+ * the names shown (accents aside, so Čeština is under C). The Latin names come first, then each other alphabet in turn. The
+ * order is the same whatever language the page is in, so a language keeps its place in the list.
+ */
 export const OFFERED_LOCALE_PREFERENCES: readonly LocaleDefinition[] = Object.freeze(
   LOCALE_PREFERENCES.filter(({ code }) => isLocale(code))
+    .sort((a, b) => MENU_ORDER.compare(a.nativeName, b.nativeName))
 );
 
 /** A language's definition (name, direction); any catalogue language is known here, so Arabic and Hebrew text stays right to left. */
@@ -108,11 +115,34 @@ export function getLocale(value: unknown): LocaleDefinition {
     ?? LOCALES.find((candidate) => candidate.code === code) ?? LOCALES[5];
 }
 
+/** Text as the language search compares it: case and accents aside (`Română` and `romana` are the same). */
+function foldForSearch(text: string): string {
+  return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+}
+
+/** Each language's English name, folded; none where the browser has no names for languages. */
+const ENGLISH_NAMES: ReadonlyMap<string, string> = (() => {
+  try {
+    const english = new Intl.DisplayNames(["en"], { type: "language" });
+    return new Map(LOCALE_PREFERENCES.map(({ code }) => [code, foldForSearch(english.of(code) ?? "")]));
+  } catch {
+    return new Map();
+  }
+})();
+
+/**
+ * The languages a search finds, in the order of `choices`: by the language's own name, its English name or its code, case and
+ * accents aside, and by no other language's word for it, whatever language the page is in (owner's word, 28 December 2026).
+ * The list still shows each language by its own name only: "German" finds the row that says Deutsch. One or two letters find
+ * an English name only from the start of a word, so "ro" is Română and not Croatian.
+ */
 export function filterLocales(query: string, choices: readonly LocaleDefinition[] = LOCALE_PREFERENCES): readonly LocaleDefinition[] {
-  const normalized = query.trim().toLowerCase();
-  if (normalized.length === 0) return choices;
-  return choices.filter(({ code, nativeName }) =>
-    code.toLowerCase().includes(normalized) ||
-    nativeName.toLowerCase().includes(normalized)
-  );
+  const asked = foldForSearch(query.trim());
+  if (asked.length === 0) return choices;
+  return choices.filter(({ code, nativeName }) => {
+    const english = ENGLISH_NAMES.get(code) ?? "";
+    return code.toLowerCase().includes(asked) ||
+      foldForSearch(nativeName).includes(asked) ||
+      (asked.length > 2 ? english.includes(asked) : english.split(" ").some((word) => word.startsWith(asked)));
+  });
 }

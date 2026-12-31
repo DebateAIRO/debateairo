@@ -132,6 +132,19 @@ describe("strict staff wire boundary", () => {
     expect(schema("StaffActionProofResponseSchema").safeParse({ proof_handle: handle, expires_at: time, ...ownFields }).success).toBe(false);
   });
 
+  it("finds an invitation's account by its address, and tells its id and nothing else about it", () => {
+    const find = schema("StaffInviteFindRequestSchema"), found = schema("StaffInviteFindResponseSchema");
+    expect(find.parse({ address: " person@example.test " })).toEqual({ address: "person@example.test" });
+    for (const address of ["", "person", id, "@example.test", "person@", "two@at@example.test", "a b@example.test", `${"a".repeat(320)}@example.test`]) {
+      expect(find.safeParse({ address }).success, address.slice(0, 40)).toBe(false);
+    }
+    expect(find.safeParse({ address: "person@example.test", target_user_id: id }).success).toBe(false);
+    expect(found.parse({ user_id: id })).toEqual({ user_id: id });
+    for (const extra of [{ address: "person@example.test" }, { masked_address: "p•••n@example.test" }, { pseudonym: "person" }, { state: "active" }]) {
+      expect(found.safeParse({ user_id: id, ...extra }).success).toBe(false);
+    }
+  });
+
   it("never returns an invitation token to the issuer", () => {
     const receipt = { operation_id: id, outcome: "COMPLETED", recorded_at: time };
     const response = { receipt, invitation_id: id, expires_at: time };
@@ -170,7 +183,7 @@ describe("strict staff wire boundary", () => {
       "POST /v1/admin/webauthn/registration/options", "POST /v1/admin/webauthn/registration/verify",
       "POST /v1/admin/webauthn/elevation/options", "POST /v1/admin/webauthn/elevation/verify",
       "POST /v1/admin/webauthn/action/options", "POST /v1/admin/webauthn/action/verify",
-      "POST /v1/admin/team/invitations", "PATCH /v1/admin/team/{staffId}/grants", "POST /v1/admin/team/{staffId}/disable",
+      "POST /v1/admin/team/invitations", "POST /v1/admin/team/invitations/find", "PATCH /v1/admin/team/{staffId}/grants", "POST /v1/admin/team/{staffId}/disable",
       "GET /v1/admin/team-limit", "POST /v1/admin/team-limit", "POST /v1/admin/team-limit/partner/{staffId}",
       "DELETE /v1/admin/team-limit/partner/{staffId}", "POST /v1/admin/team-limit/practice",
       "GET /v1/admin/public-review", "GET /v1/admin/public-review/{id}", "POST /v1/admin/public-review/{id}/hide", "POST /v1/admin/public-review/{id}/step",

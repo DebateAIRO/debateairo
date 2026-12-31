@@ -109,6 +109,18 @@ describe("public page short story (spec §10, R2 §14.2-§14.3; public-d1 A)", (
     expect(container.querySelector(".storyFate, .publicStory")).toBeNull();
   });
 
+  it("V 2026-12-28: a long short answer shows its first sentence, as on the owner's card; the rest is a press away, whole", async () => {
+    const summary = "Mutarea treptată este răspunsul care a rezistat cel mai bine. Ea păstrează legătura cu echipa și lasă timp pentru o probă. "
+      + "Costul ei este o perioadă în care se plătesc două drumuri, iar dezbaterea nu a arătat cât ține acea perioadă.";
+    const container = await render({ ...STORY, summary });
+    const item = container.querySelector("[data-public-answer] [data-public-story] .m4ShortAnswer .m4Tz")!;
+    expect(item.textContent).toBe(summary);
+    const head = item.querySelector<HTMLButtonElement>("button.m4TzHead")!;
+    expect(head.textContent).toBe("Mutarea treptată este răspunsul care a rezistat cel mai bine.");
+    await act(async () => { head.click(); });
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("shows no outcome tags: a path that fell says \"Didn't hold\", the others carry no word without a published tree", async () => {
     const container = await render(STORY);
     const text = container.textContent ?? "";

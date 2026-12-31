@@ -109,7 +109,7 @@ const HELP_TOPICS = Object.freeze([
 
 const HELP_SUGGESTIONS = Object.freeze([
   "support.suggestion.bug",
-  "support.suggestion.condition",
+  "support.suggestion.conversation",
   "support.suggestion.unpublish"
 ]);
 

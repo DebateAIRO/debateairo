@@ -50,8 +50,8 @@ describe("the offered interface languages", () => {
 
   it("the language list shows 36 rows: every catalogue language, English as English (United States) and English (United Kingdom)", () => {
     expect(OFFERED_LOCALE_PREFERENCES).toHaveLength(36);
-    expect(codes(OFFERED_LOCALE_PREFERENCES)).toEqual(codes(LOCALE_PREFERENCES));
-    expect(codes(OFFERED_LOCALE_PREFERENCES)).toEqual(CATALOGUE_CODES.flatMap((code) => code === "en" ? ["en-US", "en-GB"] : [code]));
+    expect(codes(OFFERED_LOCALE_PREFERENCES).sort()).toEqual(codes(LOCALE_PREFERENCES).sort());
+    expect(codes(OFFERED_LOCALE_PREFERENCES).sort()).toEqual(CATALOGUE_CODES.flatMap((code) => code === "en" ? ["en-US", "en-GB"] : [code]).sort());
     expect(codes(OFFERED_LOCALE_PREFERENCES)).not.toContain("en");
     const names = OFFERED_LOCALE_PREFERENCES.map(({ nativeName }) => nativeName);
     for (const name of ["English (United States)", "English (United Kingdom)", "Română", "Deutsch", "Français", "العربية", "עברית", "中文"]) {
@@ -60,10 +60,19 @@ describe("the offered interface languages", () => {
     expect(codes(filterLocales("", OFFERED_LOCALE_PREFERENCES))).toEqual(codes(OFFERED_LOCALE_PREFERENCES));
     expect(codes(filterLocales("rom", OFFERED_LOCALE_PREFERENCES))).toEqual(["ro"]);
     expect(codes(filterLocales("Deutsch", OFFERED_LOCALE_PREFERENCES))).toEqual(["de"]);
-    expect(codes(filterLocales("english", OFFERED_LOCALE_PREFERENCES))).toEqual(["en-US", "en-GB"]);
+    expect(codes(filterLocales("english", OFFERED_LOCALE_PREFERENCES))).toEqual(["en-GB", "en-US"]);
     expect(codes(filterLocales("Klingon", OFFERED_LOCALE_PREFERENCES))).toEqual([]);
     expect(LOCALES).toHaveLength(35);
     expect(LOCALE_PREFERENCES).toHaveLength(36);
+  });
+
+  it("the language list is in alphabetical order of the names it shows, Latin names first", () => {
+    expect(OFFERED_LOCALE_PREFERENCES.map(({ nativeName }) => nativeName)).toEqual([
+      "Bahasa Indonesia", "Čeština", "Dansk", "Deutsch", "Eesti", "English (United Kingdom)", "English (United States)",
+      "Español", "Français", "Gaeilge", "Hrvatski", "Italiano", "Latviešu", "Lietuvių", "Magyar", "Malti", "Nederlands",
+      "Polski", "Português", "Română", "Slovenčina", "Slovenščina", "Suomi", "Svenska", "Tiếng Việt", "Türkçe",
+      "Ελληνικά", "Български", "Русский", "Українська", "עברית", "العربية", "हिन्दी", "한국어", "中文", "日本語"
+    ]);
   });
 
   it("every offered language has its own interface catalogues; the team-only catalogue stays English and Romanian", () => {

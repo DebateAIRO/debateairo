@@ -403,7 +403,9 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // Make public as a request the site keeps (0296): where it stands, GET /v1/runs/{id}/publish-request.
     // How far a person's Delete is, and Undo of a kept question's Delete (GET /v1/debates/{id}/deletion, POST /v1/account/saved-questions/{id}/keep): 286.
     // The version of a debate that can go public (0301): GET /v1/runs/{id}/cleaned-version, POST …/cleaned-version/answer: 288.
-    expect(contractInventory.routes).toHaveLength(288);
+    // An invitation may name its person by their address: the look-up of the account it names, POST /v1/admin/team/invitations/find: 289.
+    // A stopped report straight to the team (0304): GET and POST /v1/public/debates/{id}/flag/team: 291.
+    expect(contractInventory.routes).toHaveLength(291);
   });
 });
 

@@ -167,11 +167,12 @@ export function V4QuotaPill({ catalog, wanted = true, hold = false }: Readonly<{
     const onDown = (event: MouseEvent): void => {
       if (root.current !== null && event.target instanceof Node && !root.current.contains(event.target)) setOpen(false);
     };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    // The press, not its mousedown: an iPhone sends no mousedown for a tap on plain text or empty page.
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
   }, [open]);
   // UI-11: keyboard focus moving outside closes the bars, as a click outside does. A blur with no new target is left to the
-  // mousedown handler (Safari blurs without focusing what is clicked).
+  // press-outside handler (Safari blurs without focusing what is clicked).
   function onBlur(event: FocusEvent<HTMLDivElement>): void {
     const next = event.relatedTarget;
     if (open && next instanceof Node && root.current !== null && !root.current.contains(next)) setOpen(false);

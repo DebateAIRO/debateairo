@@ -21,7 +21,9 @@ import { ContractHttpError } from "@debateai/contract";
 import type { BillingPlansPlace, ContractClient } from "@debateai/contract";
 import type { DebateSummary } from "@/lib/types";
 import { catalogLocale, isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
-import { DEBATE_LANGUAGES_COOKIE, debateLanguageName, parseDebateLanguages, readerDebateLanguages } from "@/lib/i18n/debateLanguages";
+import {
+  DEBATE_LANGUAGES_COOKIE, debateLanguageName, parseDebateLanguageTakenOff, parseDebateLanguages, readerDebateLanguages
+} from "@/lib/i18n/debateLanguages";
 import { loadNamespace } from "@/lib/i18n/server";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { isBillingPlanId } from "@/lib/billing/plans";
@@ -194,8 +196,14 @@ export default async function HomePage({
   // asked for one row, since there it only confirms the session.
   // The Debates library's languages (V's design of 11 Dec 2026): the public tab lists the debates in the reader's site language and
   // in the languages they added (their own cookie), by the language saved with each debate. Each language has its own debates.
+  // V, 30 Dec 2026: the reader's own language is on at first and can be taken off like any other, so the list may be asked for
+  // other languages alone, or for none. With none on, the list is still read once, in the reader's own language, for the chips'
+  // counts: its rows are shown only to a session that could not be confirmed, which has no chips to put a language back with.
   const ownLanguage = catalogLocale(locale);
-  const languages = readerDebateLanguages(ownLanguage, parseDebateLanguages(cookieStore.get(DEBATE_LANGUAGES_COOKIE)?.value));
+  const languagesCookie = cookieStore.get(DEBATE_LANGUAGES_COOKIE)?.value;
+  const ownLanguageOn = parseDebateLanguageTakenOff(languagesCookie) !== ownLanguage;
+  const addedLanguages = parseDebateLanguages(languagesCookie).filter((code) => code !== ownLanguage);
+  const chosenLanguages = readerDebateLanguages(ownLanguage, addedLanguages, ownLanguageOn);
   const settled = async <T,>(read: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false }> => {
     try {
       return { ok: true, value: await read() };
@@ -205,7 +213,7 @@ export default async function HomePage({
   };
   const [publishedRead, ownRead, ageRead] = await Promise.all([
     tab === "public"
-      ? settled(() => createServerContractClient(fetch, undefined, userAgent, clientIp).readPublicDebates(50, 0, languages)) : null,
+      ? settled(() => createServerContractClient(fetch, undefined, userAgent, clientIp).readPublicDebates(50, 0, chosenLanguages.length > 0 ? chosenLanguages : [ownLanguage])) : null,
     settled(() => tab === "yours"
       ? listDebatesPageServer(token, undefined, userAgent, clientIp)
       : listDebatesPageServer(token, undefined, userAgent, clientIp, 1)),
@@ -213,10 +221,14 @@ export default async function HomePage({
     // one-time check here, before anything else. A failed read falls through to the home page.
     settled(() => createServerContractClient(fetch, token, userAgent, clientIp).readAgeConfirmation())
   ]);
-  const published: Awaited<ReturnType<ContractClient["readPublicDebates"]>> =
-    publishedRead !== null && publishedRead.ok ? publishedRead.value : { items: [], total: 0 };
-  const publishedError = publishedRead !== null && !publishedRead.ok ? t(catalog, "home.publishedUnavailable") : null;
   const sessionConfirmed = ownRead.ok;
+  // No language on: a signed-in reader, who has the chips, sees no debates until they choose one.
+  const noLanguageOn = chosenLanguages.length === 0 && sessionConfirmed;
+  const languages = chosenLanguages.length > 0 || noLanguageOn ? chosenLanguages : [ownLanguage];
+  const publishedValue: Awaited<ReturnType<ContractClient["readPublicDebates"]>> =
+    publishedRead !== null && publishedRead.ok ? publishedRead.value : { items: [], total: 0 };
+  const published: typeof publishedValue = noLanguageOn ? { ...publishedValue, items: [], total: 0 } : publishedValue;
+  const publishedError = publishedRead !== null && !publishedRead.ok ? t(catalog, "home.publishedUnavailable") : null;
   const error = sessionConfirmed ? null : t(catalog, "home.sessionUnconfirmed");
   // Laid out as "My questions" is: digs under their question's card, a dig on someone else's public page a card of its own.
   // The digs of a private copy have no card here (the copy is listed in My questions): a page of only those reads on to the next one, and a
@@ -267,7 +279,7 @@ export default async function HomePage({
   const unknownLanguage = t(catalog, "home.languages.unknown");
   const languageNames: Readonly<Record<string, string>> = Object.fromEntries([...new Set(published.items.flatMap((debate) =>
     debate.language === undefined ? [] : [debate.language]))].map((code) => [code, debateLanguageName(code, unknownLanguage)]));
-  const languagesEmpty = t(catalog, "home.languages.empty", {
+  const languagesEmpty = noLanguageOn ? t(catalog, "home.languages.none") : t(catalog, "home.languages.empty", {
     languages: new Intl.ListFormat(locale, { type: "disjunction" }).format(languages.map((code) => debateLanguageName(code, unknownLanguage)))
   });
   const v4Catalog = await loadNamespace(locale, "v4");
@@ -311,7 +323,7 @@ export default async function HomePage({
         count={tab === "yours" ? <OwnHomeCount>{t(catalog, "home.totalCount", { count })}</OwnHomeCount> : t(catalog, "home.totalCount", { count })}
         loadingLabel={t(v4Catalog, "v4.common.loading")}
         tools={tab === "public" && sessionConfirmed
-          ? <DebateLanguages own={ownLanguage} added={languages.slice(1)} counts={published.languages ?? []} catalog={languageWords} locale={locale} />
+          ? <DebateLanguages own={ownLanguage} ownOn={ownLanguageOn} added={addedLanguages} counts={published.languages ?? []} catalog={languageWords} locale={locale} />
           : null}>
         {tab === "yours" ? (
           sessionConfirmed ? (

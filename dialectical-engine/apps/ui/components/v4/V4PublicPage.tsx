@@ -19,7 +19,7 @@ import { glowOnPage, PublicOneCompanyContext, PublicPathLeadContext } from "./V4
 import { shortText, V4MapTree, type MapPiecesProps, type V4SubPath } from "./V4MapTree";
 import { V4Outline } from "./V4Outline";
 import { answerPathName, V4AnswerCard, V4AnswerHistory, type OpenNowPlace } from "./V4AnswerCard";
-import { V4AnswerTeasers } from "./V4AnswerTeasers";
+import { V4AnswerTeasers, V4ShortAnswer } from "./V4AnswerTeasers";
 import { openNowSelection, stillOpenSelection } from "@/lib/v4/openNow";
 import { V4PaidPlanBand } from "./V4PaidPlanBand";
 import { V4Totals } from "./V4Totals";
@@ -207,7 +207,7 @@ function AnswerWords({ debate, map, catalog, storyCatalog, storyLocale, place }:
     ? (
       <div className="pd-contents" {...aiText(storyLocale)} data-public-story>
         {headline.length > 0 ? lead(headline, 0) : null}
-        {summary.length > 0 ? rest(summary, 1) : null}
+        {summary.length === 0 ? null : place === "slab" ? <V4ShortAnswer text={summary} className="lead t2" /> : rest(summary, 1)}
       </div>
     )
     : floorView !== null

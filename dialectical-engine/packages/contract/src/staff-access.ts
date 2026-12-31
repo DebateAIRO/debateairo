@@ -151,13 +151,14 @@ const PublicReviewStepShape = { ...PublicReviewHideShape, step: PublicReviewStep
 /** 0157 (D4): a close of a report: NO_BREACH (nothing to act on) or ACTED (a person acted on it). The reporter is told which. */
 export const PublicFlagOutcomeSchema = z.enum(["NO_BREACH", "ACTED"]);
 export type PublicFlagOutcome = z.infer<typeof PublicFlagOutcomeSchema>;
+/** An account's address as a person types it on the Team page, so that the server finds the account: only its rough shape is asked. */
+const TypedAccountAddressSchema = z.string().trim().min(3).max(320).regex(/^[^@\s]+@[^@\s]+$/u);
 /**
  * The preview's approved buyers (migration 0186): the Owner allows an account to buy while the site is open with test
  * payments, or stops it. The address is typed on the Owner's page and travels only in a POST body; the server turns it
  * into the account and binds the proof to the account, never to the address. A removal names the row by its ref.
  */
-const PreviewBuyerAddressSchema = z.string().trim().min(3).max(320).regex(/^[^@\s]+@[^@\s]+$/u);
-const PreviewBuyerAddShape = { address: PreviewBuyerAddressSchema, expected_revision: RevisionSchema, operation_id: z.uuid() };
+const PreviewBuyerAddShape = { address: TypedAccountAddressSchema, expected_revision: RevisionSchema, operation_id: z.uuid() };
 const PreviewBuyerRemoveShape = { buyer_ref: z.uuid(), expected_revision: RevisionSchema, operation_id: z.uuid() };
 /**
  * The Owner's permit for a locked-out account (migration 0188): the Owner approves or refuses one ask, named by its ref.
@@ -264,7 +265,7 @@ export const PublicFlagQueueSchema = z.object({ reports: z.array(z.object({
 export type PublicFlagQueue = z.infer<typeof PublicFlagQueueSchema>;
 export const PublicFlagDismissRequestSchema = z.object({ operation_id: z.uuid(), outcome: PublicFlagOutcomeSchema, proof_handle: OpaqueHandleSchema }).strict();
 /** 0186: the Owner's look-up before the key is touched. The answer is the shortened address the page shows, or a refusal by name. */
-export const PreviewBuyerFindRequestSchema = z.object({ address: PreviewBuyerAddressSchema }).strict();
+export const PreviewBuyerFindRequestSchema = z.object({ address: TypedAccountAddressSchema }).strict();
 const PreviewBuyerMaskedAddressSchema = z.string().min(4).max(400).regex(/^[^@\s]+@[^@\s]+$/u);
 export const PreviewBuyerFindResponseSchema = z.object({ masked_address: PreviewBuyerMaskedAddressSchema }).strict();
 export const PreviewBuyerAddRequestSchema = z.object({ ...PreviewBuyerAddShape, proof_handle: OpaqueHandleSchema }).strict();
@@ -344,6 +345,10 @@ export const OwnerPossessionVerifyRequestSchema = z.object({
 export const OwnerPossessionResponseSchema = z.object({ receipt_id: z.uuid(), expires_at: z.iso.datetime() }).strict();
 const MutationShape = { expected_revision: RevisionSchema, operation_id: z.uuid(), proof_handle: OpaqueHandleSchema, reason: ReasonSchema };
 export const StaffInviteRequestSchema = z.object({ target_user_id: z.uuid(), capabilities: DelegatedStaffCapabilitiesSchema, ...MutationShape }).strict();
+/** The look-up before an invitation, for a person who knows the address and not the account's id: the answer is the id the invitation and
+ * its proof are bound to, or a refusal by name. The address travels only in this body. */
+export const StaffInviteFindRequestSchema = z.object({ address: TypedAccountAddressSchema }).strict();
+export const StaffInviteFindResponseSchema = z.object({ user_id: z.uuid() }).strict();
 /** Raw invitation handles are delivered only to the verified target through the protected outbox. */
 export const StaffInviteResponseSchema = z.object({ receipt: SecurityReceiptSchema, invitation_id: z.uuid(), expires_at: z.iso.datetime() }).strict();
 export const StaffInvitationOptionsRequestSchema = z.object({ invitation_handle: OpaqueHandleSchema }).strict();
@@ -943,7 +948,7 @@ export const staffContractInventory = Object.freeze({
         "POST /v1/admin/webauthn/registration/options", "POST /v1/admin/webauthn/registration/verify",
         "POST /v1/admin/webauthn/elevation/options", "POST /v1/admin/webauthn/elevation/verify",
         "POST /v1/admin/webauthn/action/options", "POST /v1/admin/webauthn/action/verify",
-        "GET /v1/admin/team", "POST /v1/admin/team/invitations",
+        "GET /v1/admin/team", "POST /v1/admin/team/invitations", "POST /v1/admin/team/invitations/find",
         "POST /v1/admin/team/invitations/accept/options", "POST /v1/admin/team/invitations/accept/verify", "POST /v1/admin/team/invitations/accept",
         "POST /v1/admin/owner-possession/options", "POST /v1/admin/owner-possession/verify",
         "PATCH /v1/admin/team/{staffId}/grants", "POST /v1/admin/team/{staffId}/disable", "GET /v1/admin/audit",
@@ -975,7 +980,7 @@ export const staffContractInventory = Object.freeze({
         StaffElevationOptionsRequestSchema, StaffAuthenticationVerifyRequestSchema, StaffElevationResponseSchema,
         StaffActionIntentSchema, StaffActionOptionsRequestSchema, StaffActionVerifyRequestSchema, StaffActionProofResponseSchema, StaffRegistrationOptionsResponseSchema, StaffAuthenticationOptionsResponseSchema,
         OwnerPossessionOptionsRequestSchema, OwnerPossessionVerifyRequestSchema, OwnerPossessionResponseSchema,
-        StaffInviteRequestSchema, StaffInviteResponseSchema, StaffInvitationOptionsRequestSchema, StaffInvitationOptionsResponseSchema, StaffInvitationVerifyRequestSchema,
+        StaffInviteFindRequestSchema, StaffInviteFindResponseSchema, StaffInviteRequestSchema, StaffInviteResponseSchema, StaffInvitationOptionsRequestSchema, StaffInvitationOptionsResponseSchema, StaffInvitationVerifyRequestSchema,
         StaffInvitationAcceptRequestSchema, StaffTargetParamsSchema, StaffGrantRequestSchema, StaffDisableModeSchema, StaffDisableRequestSchema,
         StaffPageQuerySchema, StaffTeamQuerySchema, StaffAuditQuerySchema, StaffTeamMemberSchema, StaffTeamPageSchema, StaffAuditEventSchema, ThreatReportAuditEventSchema, StaffAuditPageSchema,
         TeamLimitSetRequestSchema, TeamLimitPartnerRequestSchema, TeamPracticeRequestSchema, TeamLimitPageSchema,

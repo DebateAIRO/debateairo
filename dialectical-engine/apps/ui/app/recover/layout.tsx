@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { cookies } from "next/headers";
 import { AuthCatalogProvider } from "@/components/AuthShell";
-import { MfaRecoveryCatalogProvider, PASSWORD_RESET_LINK_KEY } from "@/components/MfaRecoveryCatalog";
+import { MfaRecoveryCatalogProvider } from "@/components/MfaRecoveryCatalog";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
+import { PASSWORD_RESET_LINK_KEY } from "@/lib/i18n/translate";
 
 /* Serves the reader's `auth` catalogue with the render of the client-only MFA
    enrolment page (and of /verify-email, which re-exports this layout), the way

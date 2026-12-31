@@ -206,6 +206,7 @@
   "settings.security.pendingRecovery.failed": "取り消せませんでした。ページを再読み込みしてもう一度お試しください。",
   "settings.nav.usage": "利用状況",
   "settings.nav.card": "カードを更新",
+  "settings.nav.noticesLine": "あなたのテキストを削除または訂正した場合",
   "settings.sessions.hintLogIn": "端末を確認し、個別のセッションを無効にするか、すべての端末からログアウトできます。",
   "settings.sessions.loggedIn": "ログイン日時：{date}",
   "settings.sessions.loginCode": "ログインコード：{code}。このログインをほかのログインと区別するためのもので、パスワードではありません。",
