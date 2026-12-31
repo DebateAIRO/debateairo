@@ -411,7 +411,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Người được nêu tên trong các cuộc tranh luận nhưng không phải người dùng của chúng tôi",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Nếu ai đó đặt cho Dialectical Engine một câu hỏi có nêu tên bạn, chúng tôi có thể lưu giữ dữ liệu cá nhân về bạn mặc dù bạn chưa từng sử dụng dịch vụ. Điều khoản cấm người dùng làm việc này và chúng tôi giảm thiểu dữ liệu gửi đến các nhà cung cấp AI, nhưng việc đó vẫn xảy ra." },
+      { kind: "p", text: "Nếu ai đó đặt cho DebateFirst một câu hỏi có nêu tên bạn, chúng tôi có thể lưu giữ dữ liệu cá nhân về bạn mặc dù bạn chưa từng sử dụng dịch vụ. Điều khoản cấm người dùng làm việc này và chúng tôi giảm thiểu dữ liệu gửi đến các nhà cung cấp AI, nhưng việc đó vẫn xảy ra." },
       { kind: "p", text: "Mục này là thông báo mà chúng tôi phải cung cấp cho bạn theo Điều 14 GDPR. Dữ liệu là bất kỳ nội dung nào người dùng đã nhập và công cụ tạo ra để trả lời; nguồn là người dùng đó; mục đích và cơ sở pháp lý được nêu tại mục 4; bên nhận là các nhà cung cấp AI trong Sổ đăng ký; thời hạn lưu giữ tuân theo mục 7. Bạn có mọi quyền trong mục 10 và có thể yêu cầu chúng tôi cho bạn biết chúng tôi lưu giữ những gì. Bạn không cần tài khoản để thực hiện. Hãy viết đến privacy@dezbatere.ro, hoặc sử dụng nút Báo cáo trên bất kỳ cuộc tranh luận công khai nào nếu bạn có tài khoản. Cuộc tranh luận công khai vẫn công khai, nhưng nếu văn bản của nó chứa thông tin cá nhân về bạn hoặc vi phạm Điều khoản của chúng tôi, hãy viết đến chúng tôi, hoặc sử dụng nút Báo cáo nếu bạn có tài khoản: chúng tôi có thể tạm ẩn cuộc tranh luận trong khi rà soát, đồng thời gỡ bỏ hoặc sửa phần liên quan. Chúng tôi trả lời từng yêu cầu mà không chậm trễ quá mức và cho bạn biết những gì chúng tôi đã làm. Chúng tôi không thể thông báo riêng cho bạn khi dữ liệu của bạn xuất hiện trong một cuộc tranh luận vì không biết bạn là ai hoặc cách liên hệ; thay vào đó, biện pháp chúng tôi áp dụng là thông báo công khai này." },
       { kind: "p", text: "Điều tương tự áp dụng đối với thông tin nhạy cảm về bạn — chính trị, sức khỏe, tôn giáo — xuất hiện trong câu hỏi của người khác. Sau khi bạn phản đối, chúng tôi ngừng xử lý, trừ khi pháp luật buộc chúng tôi phải lưu giữ." }
     ]
@@ -421,7 +421,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Trẻ em",
     accent: "--ok-dot",
     blocks: [
-      { kind: "p", text: "Dialectical Engine dành cho người trưởng thành. Khi đăng ký, bạn xác nhận mình từ 18 tuổi trở lên và chúng tôi không cố ý xử lý dữ liệu của bất kỳ ai dưới 18 tuổi. Nếu biết một tài khoản thuộc về người dưới 18 tuổi, chúng tôi đóng tài khoản và xóa dữ liệu như mô tả tại mục 7. Một số quốc gia coi việc xác nhận là chưa đủ hoặc yêu cầu thêm; Phụ lục B nêu quy định áp dụng tại từng nơi và Điều khoản giải thích cách chúng tôi xử lý." }
+      { kind: "p", text: "DebateFirst dành cho người trưởng thành. Khi đăng ký, bạn xác nhận mình từ 18 tuổi trở lên và chúng tôi không cố ý xử lý dữ liệu của bất kỳ ai dưới 18 tuổi. Nếu biết một tài khoản thuộc về người dưới 18 tuổi, chúng tôi đóng tài khoản và xóa dữ liệu như mô tả tại mục 7. Một số quốc gia coi việc xác nhận là chưa đủ hoặc yêu cầu thêm; Phụ lục B nêu quy định áp dụng tại từng nơi và Điều khoản giải thích cách chúng tôi xử lý." }
     ]
   },
   {
@@ -429,7 +429,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookie",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine sử dụng 22 mục, tất cả đều thực sự cần thiết cho dịch vụ bạn đã yêu cầu và tất cả chỉ do Dialectical Engine đặt: 13 cookie và 9 mục nhập trong bộ nhớ trình duyệt của bạn. Chúng tôi không đặt cookie phân tích, quảng cáo hoặc theo dõi. Chính sách cookie tại dezbatere.ro/cookies liệt kê chúng cùng với chức năng của từng mục và bên nhận mục đó, và sẽ được thay đổi trước khi bất kỳ thứ gì khác được thêm vào." },
+      { kind: "p", text: "DebateFirst sử dụng 22 mục, tất cả đều thực sự cần thiết cho dịch vụ bạn đã yêu cầu và tất cả chỉ do DebateFirst đặt: 13 cookie và 9 mục nhập trong bộ nhớ trình duyệt của bạn. Chúng tôi không đặt cookie phân tích, quảng cáo hoặc theo dõi. Chính sách cookie tại dezbatere.ro/cookies liệt kê chúng cùng với chức năng của từng mục và bên nhận mục đó, và sẽ được thay đổi trước khi bất kỳ thứ gì khác được thêm vào." },
       {
         kind: "list",
         items: [
@@ -485,8 +485,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "Mỗi email chúng tôi đưa vào hàng đợi để gửi cho bạn giữ nguyên ngôn ngữ bạn đã chọn cho đến khi chúng tôi gửi email đó." },
-      { kind: "p", text: "Chúng tôi không sử dụng công cụ theo dõi quảng cáo hoặc phân tích nào, và chúng tôi không để bất kỳ bên nào khác sử dụng Dialectical Engine để thu thập thông tin về các hoạt động trực tuyến của bạn theo thời gian và trên nhiều trang web khác nhau cho các mục đích đó. Tuy nhiên, có hai công ty khác nhận được yêu cầu từ trình duyệt của bạn thông qua các trang của chúng tôi: NETOPIA, khi một trang hiển thị biểu trưng của công ty này (mục 5), và Cloudflare (mục 2 và 5)." },
-      { kind: "p", text: "Trình duyệt có thể gửi tín hiệu “Do Not Track” hoặc một tín hiệu tương tự. Dialectical Engine không theo dõi bạn, vì vậy không có gì để tín hiệu đó tắt đi: dịch vụ hoạt động như nhau dù có hay không có tín hiệu đó." },
+      { kind: "p", text: "Chúng tôi không sử dụng công cụ theo dõi quảng cáo hoặc phân tích nào, và chúng tôi không để bất kỳ bên nào khác sử dụng DebateFirst để thu thập thông tin về các hoạt động trực tuyến của bạn theo thời gian và trên nhiều trang web khác nhau cho các mục đích đó. Tuy nhiên, có hai công ty khác nhận được yêu cầu từ trình duyệt của bạn thông qua các trang của chúng tôi: NETOPIA, khi một trang hiển thị biểu trưng của công ty này (mục 5), và Cloudflare (mục 2 và 5)." },
+      { kind: "p", text: "Trình duyệt có thể gửi tín hiệu “Do Not Track” hoặc một tín hiệu tương tự. DebateFirst không theo dõi bạn, vì vậy không có gì để tín hiệu đó tắt đi: dịch vụ hoạt động như nhau dù có hay không có tín hiệu đó." },
       { kind: "p", text: "Để từ chối các mục này, hãy chặn hoặc xóa cookie và dữ liệu trang web của trang này trong phần cài đặt trình duyệt. Khi đó, những gì ngừng hoạt động: việc đăng nhập và việc ghi nhớ lựa chọn ngôn ngữ và chế độ hiển thị của bạn; thông báo cookie cũng sẽ hiển thị lại." }
     ]
   },
@@ -561,7 +561,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "59640e84f1540174a5dbf2231fe52c2ff52bc79073a657630e256367c78d4ef1",
+  sha256: "61d7273be5df9fae3c1ab393a67843676b8200cbf52ebab5843f0a945e66faed",
   eyebrow: "CHÍNH SÁCH QUYỀN RIÊNG TƯ · v1.0 · CÓ HIỆU LỰC 25 THÁNG 12 NĂM 2026",
   title: "Dữ liệu chúng tôi lưu trữ và lý do",
   lede: "Các quyền của bạn và nghĩa vụ của chúng tôi theo GDPR (EU) 2016/679, được trình bày bằng ngôn ngữ dễ hiểu. Mười bốn mục và Phụ lục B — cuộn đến cuối.",

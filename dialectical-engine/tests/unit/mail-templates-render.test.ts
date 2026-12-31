@@ -655,7 +655,7 @@ describe("P17 renderMail", () => {
 
   it("renders the owner's summary in English whatever locale is asked", () => {
     const owner = renderMail("O1", "ro", paramsFor("O1"));
-    expect(owner.subject).toBe("Dialectical Engine tax summary for 2026-Q4");
+    expect(owner.subject).toBe("DebateFirst tax summary for 2026-Q4");
     expect(owner.text).toContain("RO  net 100.00  tax 21.00\nDE  net 50.00  tax 9.50");
     expect(owner.html).toContain("<pre");
   });

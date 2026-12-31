@@ -1,4 +1,4 @@
-# Dialectical Engine — Datenschutzerklärung
+# DebateFirst — Datenschutzerklärung
 
 <!-- legal-chrome
 summaryTitle: Kurz gesagt
@@ -255,7 +255,7 @@ Wir erheben niemals Gebühren für einen Antrag und benachteiligen Sie niemals, 
 
 ## 11. In Debatten genannte Personen, die unseren Dienst nicht nutzen
 
-Wenn jemand Dialectical Engine eine Frage stellt, in der Sie genannt werden, können wir personenbezogene Daten über Sie speichern, obwohl Sie den Dienst nie genutzt haben. Die Nutzungsbedingungen untersagen dies allen nutzenden Personen, und wir minimieren die an KI-Anbieter übermittelten Daten; dennoch kommt es vor.
+Wenn jemand DebateFirst eine Frage stellt, in der Sie genannt werden, können wir personenbezogene Daten über Sie speichern, obwohl Sie den Dienst nie genutzt haben. Die Nutzungsbedingungen untersagen dies allen nutzenden Personen, und wir minimieren die an KI-Anbieter übermittelten Daten; dennoch kommt es vor.
 
 Dieser Abschnitt ist die Information, die wir Ihnen gemäß Artikel 14 DSGVO schulden. Die Daten bestehen aus den Eingaben der nutzenden Person und den vom System als Antwort erzeugten Inhalten; die Quelle ist diese Person; Zwecke und Rechtsgrundlage ergeben sich aus Abschnitt 4; Empfänger sind die KI-Anbieter im Verzeichnis; die Speicherung richtet sich nach Abschnitt 7. Ihnen stehen alle Rechte aus Abschnitt 10 zu; Sie können von uns verlangen, Ihnen mitzuteilen, welche Daten wir speichern. Hierfür benötigen Sie kein Konto. Schreiben Sie an **privacy@dezbatere.ro**, oder verwenden Sie die Schaltfläche **Melden** bei einer öffentlichen Debatte, wenn Sie ein Konto haben. Eine öffentliche Debatte bleibt öffentlich, aber wenn ihr Text personenbezogene Daten über Sie enthält oder gegen unsere Nutzungsbedingungen verstößt, schreiben Sie uns oder nutzen Sie die Schaltfläche „Melden“, wenn Sie ein Konto haben: Wir können die Debatte während der Prüfung ausblenden und den betreffenden Teil entfernen oder korrigieren. Wir beantworten jede Anfrage unverzüglich und teilen Ihnen mit, was wir getan haben. Wir können Sie nicht einzeln benachrichtigen, wenn Ihre Daten in einer Debatte erscheinen, weil wir weder wissen, wer Sie sind, noch, wie wir Sie erreichen können; diese öffentliche Information ist die Maßnahme, die wir stattdessen ergreifen.
 
@@ -263,12 +263,12 @@ Dasselbe gilt für sensible Informationen über Sie – Politik, Gesundheit, Rel
 
 ## 12. Kinder
 
-Dialectical Engine ist für Erwachsene bestimmt. Bei der Registrierung bestätigen Sie, mindestens 18 Jahre alt zu sein; wir verarbeiten nicht wissentlich Daten von Personen unter 18 Jahren. Erfahren wir, dass ein Konto einer Person unter 18 Jahren gehört, schließen wir es und löschen die Daten wie in Abschnitt 7 beschrieben. In einigen Ländern gilt eine Bestätigung als unzureichend oder es gelten weitergehende Anforderungen; Anhang B erläutert die jeweils geltenden Regeln, die Nutzungsbedingungen unser Vorgehen.
+DebateFirst ist für Erwachsene bestimmt. Bei der Registrierung bestätigen Sie, mindestens 18 Jahre alt zu sein; wir verarbeiten nicht wissentlich Daten von Personen unter 18 Jahren. Erfahren wir, dass ein Konto einer Person unter 18 Jahren gehört, schließen wir es und löschen die Daten wie in Abschnitt 7 beschrieben. In einigen Ländern gilt eine Bestätigung als unzureichend oder es gelten weitergehende Anforderungen; Anhang B erläutert die jeweils geltenden Regeln, die Nutzungsbedingungen unser Vorgehen.
 
 ## 13. Cookies
 
 
-Dialectical Engine verwendet 22 Elemente, die alle für den von Ihnen angeforderten Dienst unbedingt erforderlich sind und alle ausschließlich von Dialectical Engine gesetzt werden: 13 Cookies und 9 Einträge im Speicher Ihres Browsers. Wir setzen keine Analyse-, Werbe- oder Tracking-Cookies. Die **Cookie-Richtlinie** unter dezbatere.ro/cookies führt sie auf, mit dem Zweck jedes Elements und seinem Empfänger, und wird geändert, bevor irgendetwas anderes hinzukommt.
+DebateFirst verwendet 22 Elemente, die alle für den von Ihnen angeforderten Dienst unbedingt erforderlich sind und alle ausschließlich von DebateFirst gesetzt werden: 13 Cookies und 9 Einträge im Speicher Ihres Browsers. Wir setzen keine Analyse-, Werbe- oder Tracking-Cookies. Die **Cookie-Richtlinie** unter dezbatere.ro/cookies führt sie auf, mit dem Zweck jedes Elements und seinem Empfänger, und wird geändert, bevor irgendetwas anderes hinzukommt.
 
 | Name | Art | Zweck | Laufzeit |
 |---|---|---|---|
@@ -297,9 +297,9 @@ Dialectical Engine verwendet 22 Elemente, die alle für den von Ihnen angeforder
 
 Jede E-Mail, die wir für Sie in die Warteschlange stellen, behält die Sprache, die Sie ausgewählt hatten, bis wir sie senden.
 
-Wir verwenden keine Werbe- oder Analyse-Tracker, und wir gestatten keiner anderen Partei, Dialectical Engine zu nutzen, um zu solchen Zwecken Informationen über Ihre Online-Aktivitäten im Zeitverlauf und über verschiedene Websites hinweg zu erheben. Zwei andere Unternehmen erhalten über unsere Seiten allerdings Anfragen von Ihrem Browser: NETOPIA, wenn eine Seite sein Logo anzeigt (Abschnitt 5), und Cloudflare (Abschnitte 2 und 5).
+Wir verwenden keine Werbe- oder Analyse-Tracker, und wir gestatten keiner anderen Partei, DebateFirst zu nutzen, um zu solchen Zwecken Informationen über Ihre Online-Aktivitäten im Zeitverlauf und über verschiedene Websites hinweg zu erheben. Zwei andere Unternehmen erhalten über unsere Seiten allerdings Anfragen von Ihrem Browser: NETOPIA, wenn eine Seite sein Logo anzeigt (Abschnitt 5), und Cloudflare (Abschnitte 2 und 5).
 
-Browser können ein „Do Not Track“-Signal oder ein ähnliches Signal senden. Dialectical Engine verfolgt Sie nicht, daher gibt es nichts, was ein solches Signal abschalten könnte: Der Dienst funktioniert mit und ohne dieses Signal gleich.
+Browser können ein „Do Not Track“-Signal oder ein ähnliches Signal senden. DebateFirst verfolgt Sie nicht, daher gibt es nichts, was ein solches Signal abschalten könnte: Der Dienst funktioniert mit und ohne dieses Signal gleich.
 
 Um diese Elemente abzulehnen, blockieren oder löschen Sie Cookies und Websitedaten für diese Website in Ihren Browsereinstellungen. Was dann nicht mehr funktioniert: die Anmeldung und das Merken Ihrer Sprach- und Darstellungswahl; auch der Cookie-Hinweis erscheint erneut.
 

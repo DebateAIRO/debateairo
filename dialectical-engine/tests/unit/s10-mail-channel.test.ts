@@ -42,7 +42,7 @@ describe("S10 own-sendmail security notification adapter", () => {
         });
         const message = readFileSync(capture, "utf8");
         // The product's name before the no-reply address; a reply reaches a person at the support address.
-        expect(message).toContain("From: Dialectical Engine <noreply@debateai.test>\r\n");
+        expect(message).toContain("From: DebateFirst <noreply@debateai.test>\r\n");
         expect(message).toContain("To: person@example.test\r\n");
         expect(message).toMatch(/\r\nSubject: [^\r]+\r\nReply-To: support@dezbatere\.ro\r\n/u);
         expect(message).toContain(`Message-ID: <${messageId}@debateai.local>\r\n`);

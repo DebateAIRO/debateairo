@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Modèle de formulaire de rétractation",
   "mail.withdrawalForm.instruction": "Veuillez compléter et renvoyer le présent formulaire uniquement si vous souhaitez vous rétracter du contrat.",
   "mail.withdrawalForm.to": "À l’attention de : {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Je vous notifie par la présente ma rétractation du contrat portant sur la prestation du service ci-dessous : l’abonnement Dialectical Engine.",
+  "mail.withdrawalForm.notice": "Je vous notifie par la présente ma rétractation du contrat portant sur la prestation du service ci-dessous : l’abonnement DebateFirst.",
   "mail.withdrawalForm.orderedOn": "Commandé le : ____________",
   "mail.withdrawalForm.name": "Nom : ____________",
   "mail.withdrawalForm.address": "Adresse : ____________",

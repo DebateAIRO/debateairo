@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Wzór formularza odstąpienia od umowy",
   "mail.withdrawalForm.instruction": "Formularz ten należy wypełnić i odesłać tylko w przypadku chęci odstąpienia od umowy.",
   "mail.withdrawalForm.to": "Adresat: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Niniejszym informuję o moim odstąpieniu od umowy o świadczenie następującej usługi: subskrypcja Dialectical Engine.",
+  "mail.withdrawalForm.notice": "Niniejszym informuję o moim odstąpieniu od umowy o świadczenie następującej usługi: subskrypcja DebateFirst.",
   "mail.withdrawalForm.orderedOn": "Data zamówienia: ____________",
   "mail.withdrawalForm.name": "Imię i nazwisko: ____________",
   "mail.withdrawalForm.address": "Adres: ____________",

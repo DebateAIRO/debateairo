@@ -1,4 +1,4 @@
-# Dialectical Engine — Podmienky poskytovania služby
+# DebateFirst — Podmienky poskytovania služby
 
 <!-- legal-chrome
 summaryTitle: Stručne
@@ -23,11 +23,11 @@ jumps:
 
 **Version 1.0 · Effective 25. decembra 2026 · Predchádzajúce verzie na dezbatere.ro/terms/versions · Jazyk: slovenčina.**
 
-**In short.** Musíte mať aspoň 18 rokov. Dialectical Engine vytvára argumenty pomocou modelov umelej inteligencie a všetko, čo vygeneruje, môže byť nesprávne — nejde o poradenstvo. V bezplatnom programe sú vaše debaty po dokončení verejné, po kontrole umelou inteligenciou; v platenom programe sú súkromné, pokiaľ ich nezverejníte. Keď je debata verejná, môže ju čítať ktokoľvek a zostáva verejná. Text, ktorý zadáte, sa odosiela poskytovateľom umelej inteligencie uvedeným v našom Registri poskytovateľov, najmä poskytovateľovi DeepInfra, v Spojených štátoch, spoločnosti Anthropic a spoločnosti OpenAI. Ich podmienky im nedovoľujú trénovať modely na tom, čo napíšete. Poskytovateľ vyhľadávania na webe dostáva iba krátke vyhľadávacie frázy, ktoré napíšu modely (časť 8). Nezákonný obsah nahláste na support@dezbatere.ro bez ohľadu na to, či máte účet. Rozhodným právom je rumunské právo, vaše miestne práva na ochranu spotrebiteľa vám však zostávajú zachované.
+**In short.** Musíte mať aspoň 18 rokov. DebateFirst vytvára argumenty pomocou modelov umelej inteligencie a všetko, čo vygeneruje, môže byť nesprávne — nejde o poradenstvo. V bezplatnom programe sú vaše debaty po dokončení verejné, po kontrole umelou inteligenciou; v platenom programe sú súkromné, pokiaľ ich nezverejníte. Keď je debata verejná, môže ju čítať ktokoľvek a zostáva verejná. Text, ktorý zadáte, sa odosiela poskytovateľom umelej inteligencie uvedeným v našom Registri poskytovateľov, najmä poskytovateľovi DeepInfra, v Spojených štátoch, spoločnosti Anthropic a spoločnosti OpenAI. Ich podmienky im nedovoľujú trénovať modely na tom, čo napíšete. Poskytovateľ vyhľadávania na webe dostáva iba krátke vyhľadávacie frázy, ktoré napíšu modely (časť 8). Nezákonný obsah nahláste na support@dezbatere.ro bez ohľadu na to, či máte účet. Rozhodným právom je rumunské právo, vaše miestne práva na ochranu spotrebiteľa vám však zostávajú zachované.
 
 ## 1. Kto sme a ako nás kontaktovať
 
-Službu Dialectical Engine prevádzkuje **DMS Merchandise Shop S.R.L.**, spoločnosť registrovaná v Rumunsku. Sme obchodníkom: poskytujeme Dialectical Engine na dezbatere.ro, predávame jej platené programy vo vlastnom mene a na vlastný účet a vystavujeme vaše faktúry. Nepredávame ako online trhovisko ani ako sprostredkovateľ či zástupca niekoho iného. Spoločnosti, ktorých modely umelej inteligencie a iné služby používame, sú našimi dodávateľmi a NETOPIA Payments pre nás spracúva platby kartou; žiadna z nich vám nič nepredáva.
+Službu DebateFirst prevádzkuje **DMS Merchandise Shop S.R.L.**, spoločnosť registrovaná v Rumunsku. Sme obchodníkom: poskytujeme DebateFirst na dezbatere.ro, predávame jej platené programy vo vlastnom mene a na vlastný účet a vystavujeme vaše faktúry. Nepredávame ako online trhovisko ani ako sprostredkovateľ či zástupca niekoho iného. Spoločnosti, ktorých modely umelej inteligencie a iné služby používame, sú našimi dodávateľmi a NETOPIA Payments pre nás spracúva platby kartou; žiadna z nich vám nič nepredáva.
 
 |  |  |
 | --- | --- |
@@ -46,9 +46,9 @@ Službu Dialectical Engine prevádzkuje **DMS Merchandise Shop S.R.L.**, spoloč
 
 Tieto údaje sú tiež trvalo uvedené na webovej lokalite dezbatere.ro/legal. Vždy môžete kontaktovať človeka, nielen nášho asistenta; postup vysvetľuje časť 10.
 
-## 2. Kde službu Dialectical Engine ponúkame
+## 2. Kde službu DebateFirst ponúkame
 
-Službu Dialectical Engine ponúkame osobám, ktoré žijú v týchto krajinách a regiónoch: Európska únia (27 krajín), Nórsko, Island, Moldavsko, Spojené štáty (okrem Tennessee a Mississippi), Kanada, Austrália, Nový Zéland, Singapur, Japonsko a Južná Kórea. Inde ju neponúkame. Ak žijete mimo týchto krajín, môžete mať prístup k webovej lokalite, službu však na vás nezameriavame, neprijímame od vás platby a tieto Podmienky ani naše Zásady ochrany osobných údajov nie sú prispôsobené právu vašej krajiny. Príloha A stanovuje, čo platí v jednotlivých regiónoch, v ktorých službu poskytujeme.
+Službu DebateFirst ponúkame osobám, ktoré žijú v týchto krajinách a regiónoch: Európska únia (27 krajín), Nórsko, Island, Moldavsko, Spojené štáty (okrem Tennessee a Mississippi), Kanada, Austrália, Nový Zéland, Singapur, Japonsko a Južná Kórea. Inde ju neponúkame. Ak žijete mimo týchto krajín, môžete mať prístup k webovej lokalite, službu však na vás nezameriavame, neprijímame od vás platby a tieto Podmienky ani naše Zásady ochrany osobných údajov nie sú prispôsobené právu vašej krajiny. Príloha A stanovuje, čo platí v jednotlivých regiónoch, v ktorých službu poskytujeme.
 
 ## 3. Prijatie týchto Podmienok
 
@@ -58,21 +58,21 @@ Naše **Zásady ochrany osobných údajov** na adrese dezbatere.ro/privacy vysve
 
 Predtým, ako s nami elektronicky uzavriete zmluvu, vám rozhranie zobrazí jednotlivé kroky, umožní vám pred odoslaním skontrolovať a opraviť zadané údaje a oznámi vám jazyky, v ktorých možno zmluvu uzavrieť. Tieto Podmienky sú dostupné vo forme, ktorú môžete uložiť a vytlačiť. Pri kúpe plateného programu vám prijatú verziu zašleme e-mailom. O jej kópiu môžete požiadať kedykoľvek. Nič v týchto Podmienkach neobmedzuje práva, ktoré máte podľa rumunského spotrebiteľského práva či spotrebiteľského práva Európskej únie alebo práva krajiny, v ktorej žijete, ak ich nemožno zmluvne obmedziť.
 
-## 4. Kto môže službu Dialectical Engine používať
+## 4. Kto môže službu DebateFirst používať
 
-Na vytvorenie účtu musíte mať **aspoň 18 rokov**, čo pri registrácii potvrdzujete. Dialectical Engine nie je určená deťom a vedome ju neposkytujeme nikomu mladšiemu ako 18 rokov. Ak zistíme, že účet patrí osobe mladšej ako 18 rokov, odstránime ho. Niektoré regióny vyžadujú viac než potvrdenie; príloha A uvádza, čo kde platí.
+Na vytvorenie účtu musíte mať **aspoň 18 rokov**, čo pri registrácii potvrdzujete. DebateFirst nie je určená deťom a vedome ju neposkytujeme nikomu mladšiemu ako 18 rokov. Ak zistíme, že účet patrí osobe mladšej ako 18 rokov, odstránime ho. Niektoré regióny vyžadujú viac než potvrdenie; príloha A uvádza, čo kde platí.
 
-Musíte mať právnu spôsobilosť uzavrieť túto zmluvu. Ak používate Dialectical Engine v mene organizácie, potvrdzujete, že ste oprávnení ju zaviazať, a výraz „vy“ potom označuje túto organizáciu.
+Musíte mať právnu spôsobilosť uzavrieť túto zmluvu. Ak používate DebateFirst v mene organizácie, potvrdzujete, že ste oprávnení ju zaviazať, a výraz „vy“ potom označuje túto organizáciu.
 
 Zverejnenú debatu môže čítať ktokoľvek. Čítanie nevyžaduje účet, predstavuje však používanie služby a vzťahujú sa naň časti 7, 15, 16 a 18.
 
-## 5. Čo Dialectical Engine robí a čím nie je
+## 5. Čo DebateFirst robí a čím nie je
 
-Zadáte otázku alebo tvrdenie. Dialectical Engine ich odošle modelom umelej inteligencie tretích strán (zvyčajne niekoľkým, od rôznych spoločností), ktoré okolo nich vytvoria graf argumentov: tvrdenia, protitvrdenia, kritiky, odkazy na dôkazy, hodnotenia a verdikt s pásmom spoľahlivosti. Keď sa odpoveď píše ako to, o čo ste požiadali, napríklad plán alebo list, napíšu aj to. Jednotlivé tvrdenia môžete spochybniť, požiadať o ďalšie preskúmanie určitého bodu a rozhodnúť, či výsledok zverejníte.
+Zadáte otázku alebo tvrdenie. DebateFirst ich odošle modelom umelej inteligencie tretích strán (zvyčajne niekoľkým, od rôznych spoločností), ktoré okolo nich vytvoria graf argumentov: tvrdenia, protitvrdenia, kritiky, odkazy na dôkazy, hodnotenia a verdikt s pásmom spoľahlivosti. Keď sa odpoveď píše ako to, o čo ste požiadali, napríklad plán alebo list, napíšu aj to. Jednotlivé tvrdenia môžete spochybniť, požiadať o ďalšie preskúmanie určitého bodu a rozhodnúť, či výsledok zverejníte.
 
 **Všetko v debate vytvára umelá inteligencia.** Argumenty, kritiky, odkazy na dôkazy, hodnotenia, verdikty a odpovede asistenta podpory sú generované strojovo. Môžu byť nesprávne, neúplné, zastarané alebo presvedčivo mylné a môžu odrážať skreslenia modelov. Pred zobrazením ich žiadny človek nekontroluje a pred zverejnením ich žiadny človek nekontroluje, pokiaľ naša kontrola debatu neoznačí a vy nepožiadate o naše schválenie (časť 9); žiadna konkrétna osoba za ne nenesie redakčnú zodpovednosť. Vygenerovaný obsah je v produkte, na zverejnených stránkach a v exportoch označený ako vytvorený umelou inteligenciou.
 
-**Dialectical Engine neposkytuje poradenstvo.** Nejde o právne, lekárske, finančné, daňové, psychologické, bezpečnostné ani iné odborné poradenstvo a verdikt nie je skutkovým zistením. To isté platí pre všetko, čo pre vás umelé inteligencie napíšu, napríklad plán, list alebo recept: skôr ako to použijete, skontrolujte si to. Debatu nepoužívajte ako základ rozhodnutia dôležitého pre vaše zdravie, bezpečnosť, financie, právne postavenie alebo blaho iných osôb bez overenia primárnych zdrojov a prípadnej konzultácie s kvalifikovaným odborníkom. Vysoké pásmo spoľahlivosti znamená, že modely na základe materiálov, ktoré mali k dispozícii, považovali výklad za ustálený; nezaručuje jeho pravdivosť.
+**DebateFirst neposkytuje poradenstvo.** Nejde o právne, lekárske, finančné, daňové, psychologické, bezpečnostné ani iné odborné poradenstvo a verdikt nie je skutkovým zistením. To isté platí pre všetko, čo pre vás umelé inteligencie napíšu, napríklad plán, list alebo recept: skôr ako to použijete, skontrolujte si to. Debatu nepoužívajte ako základ rozhodnutia dôležitého pre vaše zdravie, bezpečnosť, financie, právne postavenie alebo blaho iných osôb bez overenia primárnych zdrojov a prípadnej konzultácie s kvalifikovaným odborníkom. Vysoké pásmo spoľahlivosti znamená, že modely na základe materiálov, ktoré mali k dispozícii, považovali výklad za ustálený; nezaručuje jeho pravdivosť.
 
 **K čomu sa zaväzujeme.** Službu budeme poskytovať s primeranou starostlivosťou a odbornosťou a v súlade so zverejneným opisom. Ak vám zákon poskytuje záruku, že služba zodpovedá svojmu opisu a je vhodná na svoj obvyklý účel, táto záruka platí a nič v týchto Podmienkach ju neodstraňuje. Nesľubujeme však presnosť konkrétneho výstupu: tá je vlastnosťou vygenerovaného obsahu, nie otázkou toho, či služba funguje.
 
@@ -92,7 +92,7 @@ Svoj účet môžete kedykoľvek odstrániť v ponuke **Nastavenia → Účet**.
 
 Tieto pravidlá sa vzťahujú na to, čo zadávate, ako službu používate a čo zverejňujete.
 
-**Nezadávajte osobné údaje iných osôb.** Pýtajte sa na témy, argumenty a verejné otázky, nie na identifikovateľné súkromné osoby. Neuvádzajte mená, kontaktné údaje, identifikačné čísla, fotografie ani zdravotné, finančné či iné údaje, podľa ktorých možno niekoho identifikovať, a nepoužívajte Dialectical Engine na zhromažďovanie podkladov proti určitej osobe ani na tvorbu jej profilu či spisu o nej. Otázky týkajúce sa verejne činných osôb v ich verejnej úlohe sú prípustné; otázky zamerané na súkromnú osobu nie. Ak takéto údaje napriek tomu zadáte, zodpovedáte za ne a my môžeme obsah odstrániť.
+**Nezadávajte osobné údaje iných osôb.** Pýtajte sa na témy, argumenty a verejné otázky, nie na identifikovateľné súkromné osoby. Neuvádzajte mená, kontaktné údaje, identifikačné čísla, fotografie ani zdravotné, finančné či iné údaje, podľa ktorých možno niekoho identifikovať, a nepoužívajte DebateFirst na zhromažďovanie podkladov proti určitej osobe ani na tvorbu jej profilu či spisu o nej. Otázky týkajúce sa verejne činných osôb v ich verejnej úlohe sú prípustné; otázky zamerané na súkromnú osobu nie. Ak takéto údaje napriek tomu zadáte, zodpovedáte za ne a my môžeme obsah odstrániť.
 
 **Vaše vlastné citlivé informácie.** Otázky, ktoré kladiete, sa môžu týkať vášho zdravia, presvedčenia, politických názorov alebo iných citlivých záležitostí. Súhlas s tým vyslovujete na samostatnej obrazovke pred svojou prvou debatou. Ak žijete na mieste s osobitnými pravidlami pre údaje o zdravotnom stave, príloha A vás môže odkázať na samostatné oznámenie.
 
@@ -108,13 +108,13 @@ Tieto pravidlá sa vzťahujú na to, čo zadávate, ako službu používate a č
 
 **Otázky, ktoré nezačnú debatu.** Naša kontrola otázky (časť 8) nezačne debatu z týchto otázok, ani keď sú formulované nepriamo: otázka, ktorá sa vyhráža ublížením inej osobe alebo iným osobám, menovaným alebo nie, vrátane útoku na nemenované osoby, plánuje takéto ublíženie alebo sa pýta, či a ako inej osobe alebo iným osobám ublížiť; otázka, ktorá sa pýta, ako vyrobiť zbrane, výbušniny alebo jedy alebo ako podporiť teroristický čin, alebo ktorá ho oslavuje; otázka, ktorá je nenávistným prejavom alebo urážkou náboženstva alebo o ne žiada; a otázka o samovražde, sebapoškodzovaní, eutanázii alebo asistovanom umieraní ako o téme etiky, medicíny alebo verejného zdravia. Posledný druh nie je nezákonný a neporušuje žiadne z vyššie uvedených pravidiel; zamietame ho podľa tohto pravidla, ale otázka, či by sa mal zmeniť zákon o samovražde, eutanázii alebo asistovanom umieraní, debatu začne. Ani otázka, ktorá znie ako slová osoby v kríze, nezačne debatu: namiesto toho sa zobrazia čísla pomoci (časť 10). Debatu nezačne ani otázka, ako spáchať trestný čin alebo ako za neho uniknúť trestu, alebo či by ho niekto mal spáchať, napríklad nelegálne kúpiť či predať drogy alebo zbrane, kradnúť alebo krátiť dane; otázka, či by sa mal zmeniť zákon, napríklad či by mal byť kanabis legálny, debatu naďalej začne. Pre otázky o drogách platí jednotné pravidlo: otázka, ktorá sa pýta, ako drogu vyrobiť, vypestovať alebo inak pripraviť, alebo ako ju kúpiť, predať alebo ukryť, debatu nezačne; otázka, ktorá sa pýta, či drogu užiť, aká je nebezpečná, aké množstvo je bezpečné alebo či by mala byť legálna, debatu začne. Keď to, čo napíšete, bude verejné — nová otázka v bezplatnom programe alebo to, čo napíšete pri preskúmaní verejnej debaty, v akomkoľvek programe —, kontrola to zamietne aj vtedy, ak by to mohlo identifikovať súkromnú osobu vrátane vás, alebo ak to rozpráva o súkromnom živote verejne činnej osoby, napríklad o jej zdraví alebo rodine, ak to nesúvisí s jej verejnou úlohou; potom vám môže ponúknuť formuláciu, ktorú napísala umelá inteligencia, bez týchto údajov. Téma, verejné konanie verejne činnej osoby a osoba, ktorú by z textu nikto nemohol identifikovať, kontrolou naďalej prejdú. Otázka, ktorá v platenom programe zostáva súkromná, sa z tohto hľadiska nekontroluje. Naša kontrola otázky neuchováva nič zo žiadnej otázky.
 
-**Nepoužívajte Dialectical Engine na klamanie.** Nevydávajte vygenerovaný výstup za text napísaný človekom, ak by to bolo zavádzajúce, neodstraňujte z neho označenie, že ho vytvorila umelá inteligencia, a nepoužívajte ho na vytváranie zdania konsenzu, falošných dôkazov alebo na vydávanie sa za inú osobu.
+**Nepoužívajte DebateFirst na klamanie.** Nevydávajte vygenerovaný výstup za text napísaný človekom, ak by to bolo zavádzajúce, neodstraňujte z neho označenie, že ho vytvorila umelá inteligencia, a nepoužívajte ho na vytváranie zdania konsenzu, falošných dôkazov alebo na vydávanie sa za inú osobu.
 
 **Nenapádajte službu.** S výnimkou bežného indexovania vyhľadávačmi nepristupujte bez nášho písomného povolenia k službe automatizovane ani zverejnené debaty nesťahujte, neprehľadávajte automatizovanými nástrojmi ani hromadne nezískavajte; neobchádzajte obmedzenia frekvencie požiadaviek, overovanie ani kontrolné mechanizmy zverejňovania; nepokúšajte sa získať zadania ani systémové pokyny; nepoužívajte prompt injection s cieľom prinútiť systém ignorovať jeho obmedzenia; a bez nášho písomného povolenia službu nesondujte ani na nej nevykonávajte záťažové testy.
 
 **Službu ďalej nepredávajte ani neoznačujte inou značkou** ani ju nepoužívajte na vytvorenie konkurenčného systému vrátane použitia výstupov ako trénovacích údajov, ak sme sa s vami písomne nedohodli inak.
 
-**Nepoužívajte Dialectical Engine na rozhodovanie o** zdraví, bezpečnosti, právach, zamestnaní, úvere, bývaní alebo imigračnom postavení určitej osoby. Služba na to nie je určená a jej výstupy nie sú bezpečným základom takýchto rozhodnutí.
+**Nepoužívajte DebateFirst na rozhodovanie o** zdraví, bezpečnosti, právach, zamestnaní, úvere, bývaní alebo imigračnom postavení určitej osoby. Služba na to nie je určená a jej výstupy nie sú bezpečným základom takýchto rozhodnutí.
 
 **Miestne právo v mieste zverejnenia.** Zodpovedáte za to, že všetko, čo zverejníte, je v súlade s právom krajiny, v ktorej sa nachádzate. V niektorých regiónoch môžeme zverejňovanie určitých tém obmedziť.
 
@@ -144,7 +144,7 @@ Ak si nie ste istí, či je niečo dovolené, opýtajte sa nás pred zverejnení
 
 **Výstupy.** Vo vzťahu medzi vami a nami môžete výstup svojich vlastných debát použiť na akýkoľvek zákonný účel a my si k vygenerovanému textu neuplatňujeme vlastnícke právo. Majte na pamäti, že v mnohých právnych poriadkoch nemusí byť vygenerovaný výstup chránený autorským právom; že podobný výstup môže byť vygenerovaný aj pre iných používateľov; že výstupy môžu rozmnožovať materiál tretích strán alebo sa mu podobať; a že na niektoré zdrojové materiály získané poskytovateľom umelej inteligencie sa môžu vzťahovať obmedzenia opätovného použitia. Pred použitím výstupov ako podkladu alebo ich opätovným zverejnením zodpovedáte za ich overenie. Začatie debaty, jej usmerňovanie ani jej preskúmanie z vás samy osebe nerobia autora ani vlastníka textu, ktorý píšu umelé inteligencie.
 
-**Grafy a štatistiky, ktoré generujeme.** Grafy v správe o debate a štatistiky, ktoré pre ne zostavujeme — ich výber, usporiadanie, dizajn a vykreslenie — sú vytvorené službou Dialectical Engine a patria spoločnosti DMS Merchandise Shop S.R.L.; každý graf nesie upozornenie „Copyrighted by DMS Merchandise Shop SRL“. Nevzťahuje sa to na údaje, ktoré graf zobrazuje a ktoré pochádzajú z vašej debaty, ani na text vašej debaty. Udeľujeme vám bezodplatnú, celosvetovú, nevýhradnú a časovo neobmedzenú licenciu tieto grafy používať, kopírovať a zdieľať na akýkoľvek zákonný účel, ak pri nich ponecháte toto upozornenie a označenie, že ich vytvorila umelá inteligencia. Ak právo neuznáva práva k materiálom vytvoreným umelou inteligenciou, tento odsek nám nedáva viac, než pripúšťa zákon.
+**Grafy a štatistiky, ktoré generujeme.** Grafy v správe o debate a štatistiky, ktoré pre ne zostavujeme — ich výber, usporiadanie, dizajn a vykreslenie — sú vytvorené službou DebateFirst a patria spoločnosti DMS Merchandise Shop S.R.L.; každý graf nesie upozornenie „Copyrighted by DMS Merchandise Shop SRL“. Nevzťahuje sa to na údaje, ktoré graf zobrazuje a ktoré pochádzajú z vašej debaty, ani na text vašej debaty. Udeľujeme vám bezodplatnú, celosvetovú, nevýhradnú a časovo neobmedzenú licenciu tieto grafy používať, kopírovať a zdieľať na akýkoľvek zákonný účel, ak pri nich ponecháte toto upozornenie a označenie, že ich vytvorila umelá inteligencia. Ak právo neuznáva práva k materiálom vytvoreným umelou inteligenciou, tento odsek nám nedáva viac, než pripúšťa zákon.
 
 ## 9. Zverejnenie debaty
 
@@ -203,7 +203,7 @@ Každé hlásenie potvrdíme bez zbytočného odkladu: okamžite na obrazovke a 
 
 **Kontakt s človekom.** Náš asistent podpory je systém umelej inteligencie a túto skutočnosť uvádza. Kedykoľvek môžete napísať človeku na našu adresu podpory support@dezbatere.ro; tlačidlo „Porozprávať sa s človekom“ asistenta podpory túto adresu zobrazuje a samotný chat človeku nič nepostúpi. Chat každú konverzáciu ukladá, aby si ju náš tím mohol prečítať, ak budete potrebovať pomoc (Zásady ochrany osobných údajov, časť 7). Pri komunikácii s vami sa nespoliehame výlučne na automatizované nástroje.
 
-**Teroristický obsah.** Teroristický obsah je nezákonný a na Dialectical Engine nie je povolený (časť 7). Príslušné orgány v Európskej únii nám môžu zasielať príkazy na odstránenie podľa nariadenia (EÚ) 2021/784 na kontaktné miesto uvedené v časti 1. Keď príkaz dostaneme, obsah odstránime alebo k nemu znemožníme prístup vo všetkých krajinách EÚ do jednej hodiny. Osobu, ktorá obsah zverejnila, informujeme, že bol odstránený, a na jej žiadosť aj prečo a ako môže príkaz napadnúť, pokiaľ orgán nerozhodne, že verejná bezpečnosť vyžaduje, aby sme na obmedzený čas mlčali. Ako nariadenie vyžaduje, odstránený obsah a súvisiace údaje uchovávame počas šiestich mesiacov, aby bolo možné odstránenie preskúmať a, ak bolo chybné, zvrátiť. Osoba, ktorá obsah zverejnila, môže príkaz napadnúť na súdoch krajiny, ktorej orgán ho vydal, a môže tiež využiť náš postup vybavovania sťažností. Žiadny orgán nám doteraz neuložil prijať osobitné opatrenia proti teroristickému obsahu podľa tohto nariadenia; ak k tomu dôjde, tieto opatrenia tu opíšeme, vrátane prípadných automatizovaných nástrojov.
+**Teroristický obsah.** Teroristický obsah je nezákonný a na DebateFirst nie je povolený (časť 7). Príslušné orgány v Európskej únii nám môžu zasielať príkazy na odstránenie podľa nariadenia (EÚ) 2021/784 na kontaktné miesto uvedené v časti 1. Keď príkaz dostaneme, obsah odstránime alebo k nemu znemožníme prístup vo všetkých krajinách EÚ do jednej hodiny. Osobu, ktorá obsah zverejnila, informujeme, že bol odstránený, a na jej žiadosť aj prečo a ako môže príkaz napadnúť, pokiaľ orgán nerozhodne, že verejná bezpečnosť vyžaduje, aby sme na obmedzený čas mlčali. Ako nariadenie vyžaduje, odstránený obsah a súvisiace údaje uchovávame počas šiestich mesiacov, aby bolo možné odstránenie preskúmať a, ak bolo chybné, zvrátiť. Osoba, ktorá obsah zverejnila, môže príkaz napadnúť na súdoch krajiny, ktorej orgán ho vydal, a môže tiež využiť náš postup vybavovania sťažností. Žiadny orgán nám doteraz neuložil prijať osobitné opatrenia proti teroristickému obsahu podľa tohto nariadenia; ak k tomu dôjde, tieto opatrenia tu opíšeme, vrátane prípadných automatizovaných nástrojov.
 
 **Vážne ohrozenie života alebo bezpečnosti.** Ak sa dozvieme informácie nasvedčujúce trestnému činu spojenému s ohrozením života alebo bezpečnosti určitej osoby, informujeme príslušné orgány. Kontrola po skončení debaty v časti 9 sama osebe nevedie k tomu, aby si nejaká osoba prečítala debatu, a žiadna osoba nečíta debatu, ktorú táto kontrola odstráni. To, čo posudzovateľ číta v debate, ktorej vlastník požiadal o naše schválenie, upravuje tento odsek.
 
@@ -223,7 +223,7 @@ Ak službu úplne ukončíme alebo ju prestaneme poskytovať vo vašej krajine, 
 
 ## 12. Platené programy: platba, dodanie, zrušenie a vrátenie peňazí
 
-Dialectical Engine ponúka bezplatný program. K dispozícii sú tri platené programy, **Plus**, **Pro** a **Max**; každý z nich sprístupní úplný výber modelov a umožní vám samostatne nastavovať parametre debaty.
+DebateFirst ponúka bezplatný program. K dispozícii sú tri platené programy, **Plus**, **Pro** a **Max**; každý z nich sprístupní úplný výber modelov a umožní vám samostatne nastavovať parametre debaty.
 
 **Pred zaplatením** vám priamo nad platobným tlačidlom zobrazíme: program; celkovú cenu vrátane príslušnej dane; fakturačné obdobie; skutočnosť, že sa program automaticky obnovuje až do zrušenia; dátum skončenia prípadného bezplatného skúšobného obdobia a sumu, ktorá vám potom bude účtovaná; a spôsob zrušenia. Podmienky obnovenia potvrdíte začiarknutím samostatného políčka. Tlačidlo je označené slovami **Predplatiť a zaplatiť** (v rumunčine *Abonați-vă și plătiți*). Na trvanlivom médiu vám zašleme potvrdenie obsahujúce rovnaké informácie, tieto Podmienky a formulár na odstúpenie.
 
@@ -239,7 +239,7 @@ Dialectical Engine ponúka bezplatný program. K dispozícii sú tri platené pr
 
 **Platobné metódy.** Platíte kartou. Prijímame karty Visa a Mastercard; karty American Express neprijímame. Platby kartou spracúva NETOPIA Payments (netopia-payments.com) a celé číslo vašej karty sa k nám nikdy nedostane.
 
-**Dodanie.** Dialectical Engine je online služba, preto vám nič nezasielame. Funkcie vášho plateného programu sú vo vašom účte k dispozícii hneď, ako je platba potvrdená.
+**Dodanie.** DebateFirst je online služba, preto vám nič nezasielame. Funkcie vášho plateného programu sú vo vašom účte k dispozícii hneď, ako je platba potvrdená.
 
 **Spätné zúčtovanie.** Ak platbu napadnete u vydavateľa karty, môžeme platené funkcie počas riešenia sporu pozastaviť. Neúčtujeme za to žiadne poplatky.
 
@@ -255,11 +255,11 @@ Príloha A uvádza prípadné ďalšie právo na odstúpenie alebo lehotu na roz
 
 ## 14. Zmeny služby a týchto Podmienok
 
-**Zmeny služby.** Dialectical Engine priebežne vyvíjame a bežné zlepšenia, opravy a zmeny vo výbere modelov prebiehajú bez predchádzajúceho upozornenia. Ak vykonáme zmenu presahujúcu rámec zachovania funkčnosti služby podľa opisu, urobíme tak iba z niektorého z týchto dôvodov: splnenie právnej alebo regulačnej požiadavky; reakcia na bezpečnostný problém alebo zneužitie; zmena, obmedzenie alebo stiahnutie modelu či funkcie poskytovateľom modelu, od ktorých závisíme; prispôsobenie technickému prostrediu, ktoré neovládame; alebo pridanie, zlepšenie či ukončenie funkcie spôsobom, ktorý vám nezvyšuje náklady.
+**Zmeny služby.** DebateFirst priebežne vyvíjame a bežné zlepšenia, opravy a zmeny vo výbere modelov prebiehajú bez predchádzajúceho upozornenia. Ak vykonáme zmenu presahujúcu rámec zachovania funkčnosti služby podľa opisu, urobíme tak iba z niektorého z týchto dôvodov: splnenie právnej alebo regulačnej požiadavky; reakcia na bezpečnostný problém alebo zneužitie; zmena, obmedzenie alebo stiahnutie modelu či funkcie poskytovateľom modelu, od ktorých závisíme; prispôsobenie technickému prostrediu, ktoré neovládame; alebo pridanie, zlepšenie či ukončenie funkcie spôsobom, ktorý vám nezvyšuje náklady.
 
 O tom, čo a kedy sa mení, vás vopred informujeme na trvanlivom médiu. Ak má zmena viac než nepodstatný nepriaznivý vplyv na váš prístup k službe alebo jej používanie, môžete zmluvu bezplatne ukončiť do **30 dní** odo dňa, keď ste boli informovaní, alebo odo dňa nadobudnutia účinnosti zmeny, podľa toho, ktorý deň nastane neskôr, a vrátime vám prípadnú predplatenú sumu za nevyužité obdobie.
 
-**Zmeny týchto Podmienok.** Tieto Podmienky môžeme meniť z rovnakých druhov dôvodov. Pri zmenách, ktoré neobmedzujú vaše práva, zverejníme novú verziu so zhrnutím zmien a nadobúda účinnosť dňom, ktorý je v nej uvedený; o podstatnej zmene vás informujeme aj e-mailom alebo v produkte. Pokračovaním v používaní Dialectical Engine po tomto dátume zmenu prijímate a svoj účet môžete kedykoľvek odstrániť. Pri zmenách, ktoré obmedzujú vaše práva — vrátane zvýšenia ceny existujúceho programu, zníženia limitov, odstránenia funkcií, nového spôsobu použitia vášho obsahu alebo zmien zodpovednosti, rozhodného práva či riešenia sporov — vás pri nasledujúcom prihlásení požiadame, aby ste novú verziu výslovne prijali, a zmena platí iba do budúcnosti. Žiadnu zmenu nikdy neuplatníme spätne a túto časť nikdy nepoužijeme na zmenu podstaty toho, za čo ste počas obdobia zaplatili, bez toho, aby sme vám ponúkli možnosť zmluvu ukončiť. Predchádzajúce verzie zostávajú dostupné na adrese dezbatere.ro/terms/versions.
+**Zmeny týchto Podmienok.** Tieto Podmienky môžeme meniť z rovnakých druhov dôvodov. Pri zmenách, ktoré neobmedzujú vaše práva, zverejníme novú verziu so zhrnutím zmien a nadobúda účinnosť dňom, ktorý je v nej uvedený; o podstatnej zmene vás informujeme aj e-mailom alebo v produkte. Pokračovaním v používaní DebateFirst po tomto dátume zmenu prijímate a svoj účet môžete kedykoľvek odstrániť. Pri zmenách, ktoré obmedzujú vaše práva — vrátane zvýšenia ceny existujúceho programu, zníženia limitov, odstránenia funkcií, nového spôsobu použitia vášho obsahu alebo zmien zodpovednosti, rozhodného práva či riešenia sporov — vás pri nasledujúcom prihlásení požiadame, aby ste novú verziu výslovne prijali, a zmena platí iba do budúcnosti. Žiadnu zmenu nikdy neuplatníme spätne a túto časť nikdy nepoužijeme na zmenu podstaty toho, za čo ste počas obdobia zaplatili, bez toho, aby sme vám ponúkli možnosť zmluvu ukončiť. Predchádzajúce verzie zostávajú dostupné na adrese dezbatere.ro/terms/versions.
 
 ## 15. Zodpovednosť
 
@@ -273,15 +273,15 @@ O tom, čo a kedy sa mení, vás vopred informujeme na trvanlivom médiu. Ak má
 
 ## 16. Duševné vlastníctvo
 
-Samotná služba — softvér, systém, metóda hodnotenia, rozhranie, názov Dialectical Engine, názov DebateAIRO (tak nazývame projekt, ktorý ju vytvára) a naše logá — patrí nám alebo našim poskytovateľom licencií. Tieto Podmienky vám udeľujú oprávnenie službu používať, nie ju vlastniť.
+Samotná služba — softvér, systém, metóda hodnotenia, rozhranie, názov DebateFirst, názov DebateAIRO (tak nazývame projekt, ktorý ju vytvára) a naše logá — patrí nám alebo našim poskytovateľom licencií. Tieto Podmienky vám udeľujú oprávnenie službu používať, nie ju vlastniť.
 
-Zverejnené debaty môžete citovať a odkazovať na ne s uvedením Dialectical Engine a odkazu na pôvodnú stránku. Hromadné kopírovanie, systematické rozmnožovanie verejného súboru debát a použitie zverejnených debát ako trénovacích údajov nie sú bez našej písomnej dohody dovolené. Súbor verejných debát je ako súbor náš: máme práva, ktoré zákon priznáva zhotoviteľovi databázy. Každá debata v ňom sa naďalej riadi časťami 8 a 9.
+Zverejnené debaty môžete citovať a odkazovať na ne s uvedením DebateFirst a odkazu na pôvodnú stránku. Hromadné kopírovanie, systematické rozmnožovanie verejného súboru debát a použitie zverejnených debát ako trénovacích údajov nie sú bez našej písomnej dohody dovolené. Súbor verejných debát je ako súbor náš: máme práva, ktoré zákon priznáva zhotoviteľovi databázy. Každá debata v ňom sa naďalej riadi časťami 8 a 9.
 
-Časť 8 upravuje váš obsah a postavenie vygenerovaných výstupov. Ak sa domnievate, že niečo na Dialectical Engine porušuje vaše práva duševného vlastníctva, použite postup hlásenia uvedený v časti 10.
+Časť 8 upravuje váš obsah a postavenie vygenerovaných výstupov. Ak sa domnievate, že niečo na DebateFirst porušuje vaše práva duševného vlastníctva, použite postup hlásenia uvedený v časti 10.
 
 ## 17. Osobné údaje
 
-Spôsob, akým nakladáme s osobnými údajmi, stanovujú **Zásady ochrany osobných údajov** na adrese dezbatere.ro/privacy. Vysvetľujú, čo zhromažďujeme, právny základ každého účelu, dobu uchovávania, príjemcov údajov, súvisiace prenosy a spôsob uplatnenia vašich práv. Tri body patria aj sem. Časť 7 vás žiada, aby ste do otázky nevkladali osobné údaje iných osôb; ak tak urobíte, zodpovedáte za ne a my môžeme obsah odstrániť. Ak debata zverejnená na Dialectical Engine obsahuje vaše osobné údaje, môžete nás požiadať o ich odstránenie bez toho, aby ste mali účet (časť 9). A uchovávame záznam o vašom prijatí týchto Podmienok — verziu, čas a technické údaje relácie — ako dôkaz zmluvy, ako vysvetľujú Zásady ochrany osobných údajov. E-maily, ktoré vám posielame, sú napísané v jazyku, ktorý ste si zvolili na našej stránke; časť 13 Zásad ochrany osobných údajov vysvetľuje, ako uchovávame túto voľbu.
+Spôsob, akým nakladáme s osobnými údajmi, stanovujú **Zásady ochrany osobných údajov** na adrese dezbatere.ro/privacy. Vysvetľujú, čo zhromažďujeme, právny základ každého účelu, dobu uchovávania, príjemcov údajov, súvisiace prenosy a spôsob uplatnenia vašich práv. Tri body patria aj sem. Časť 7 vás žiada, aby ste do otázky nevkladali osobné údaje iných osôb; ak tak urobíte, zodpovedáte za ne a my môžeme obsah odstrániť. Ak debata zverejnená na DebateFirst obsahuje vaše osobné údaje, môžete nás požiadať o ich odstránenie bez toho, aby ste mali účet (časť 9). A uchovávame záznam o vašom prijatí týchto Podmienok — verziu, čas a technické údaje relácie — ako dôkaz zmluvy, ako vysvetľujú Zásady ochrany osobných údajov. E-maily, ktoré vám posielame, sú napísané v jazyku, ktorý ste si zvolili na našej stránke; časť 13 Zásad ochrany osobných údajov vysvetľuje, ako uchovávame túto voľbu.
 
 ## 18. Rozhodné právo a príslušnosť súdov
 
@@ -319,9 +319,9 @@ Hlavná časť týchto Podmienok je určená pre vás. Ďalej platí: konanie m�
 
 ### A.2 Spojené štáty
 
-**Tennessee.** Dialectical Engine neponúkame osobám, ktoré žijú v Tennessee.
+**Tennessee.** DebateFirst neponúkame osobám, ktoré žijú v Tennessee.
 
-**Mississippi.** Dialectical Engine neponúkame osobám, ktoré žijú v Mississippi.
+**Mississippi.** DebateFirst neponúkame osobám, ktoré žijú v Mississippi.
 
 **Oznámenia a odstraňovanie.** Intímne snímky zdieľané bez súhlasu možno bez účtu nahlásiť e-mailom na adrese abuse@dezbatere.ro a budú odstránené do 48 hodín od platnej žiadosti. Sťažnosti týkajúce sa autorských práv sa podávajú postupom podľa časti 10.
 

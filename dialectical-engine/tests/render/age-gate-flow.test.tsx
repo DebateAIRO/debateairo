@@ -169,7 +169,7 @@ describe("the existing-account check", () => {
   it("shows the heading, what is kept, the empty age box and one Confirm button", async () => {
     const client = fakeClient();
     await act(async () => root.render(<AgeConfirmationFlow client={client} onConfirmed={vi.fn()} onSignedOut={vi.fn()} />));
-    expect(host.querySelector("h1")!.textContent).toBe("Confirm your age to keep using Dialectical Engine");
+    expect(host.querySelector("h1")!.textContent).toBe("Confirm your age to keep using DebateFirst");
     expect(host.querySelector(".note.tell")!.textContent).toBe("We ask once and keep only your answer.");
     expect(host.querySelector("fieldset")).toBeNull();
     const box = field("age-confirmed");

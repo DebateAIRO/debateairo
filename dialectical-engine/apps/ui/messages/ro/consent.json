@@ -1,10 +1,10 @@
 {
   "consent.settings.title": "Confidențialitate",
-  "consent.settings.hint": "Acest browser păstrează doar ce îi trebuie lui Dialectical Engine ca să funcționeze. Lista completă o găsiți aici oricând.",
+  "consent.settings.hint": "Acest browser păstrează doar ce îi trebuie lui DebateFirst ca să funcționeze. Lista completă o găsiți aici oricând.",
   "consent.settings.button": "Ce stocăm",
   "consent.bar.label": "Notificare privind modulele cookie",
   "consent.bar.title": "Stocăm doar ceea ce menține platforma în funcțiune.",
-  "consent.bar.body": "13 module cookie și 9 elemente în spațiul de stocare al browserului dvs., fiecare necesar pentru funcționarea Dialectical Engine. Nimic opțional și niciunul dintre ele nu este partajat cu altcineva.",
+  "consent.bar.body": "13 module cookie și 9 elemente în spațiul de stocare al browserului dvs., fiecare necesar pentru funcționarea DebateFirst. Nimic opțional și niciunul dintre ele nu este partajat cu altcineva.",
   "consent.bar.acknowledge": "Am înțeles",
   "consent.bar.whatWeStore": "Ce stocăm",
   "consent.link.cookiePolicy": "Politica privind modulele cookie",

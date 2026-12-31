@@ -54,7 +54,7 @@ describe("N19 the card pages' top bar is the site's own", () => {
       const [brand, ask, questions, settings] = topBarLinks(document);
 
       expect(document.querySelectorAll("header.topbar").length).toBe(1);
-      expect(brand?.getAttribute("aria-label")).toBe("Dialectical Engine — home");
+      expect(brand?.getAttribute("aria-label")).toBe("DebateFirst — home");
       // The wordmark leads home (the header has no Library link); Ask leads to the ask page.
       expect(brand?.getAttribute("href")).toBe("/");
       expect(ask?.getAttribute("href")).toBe("/debates");

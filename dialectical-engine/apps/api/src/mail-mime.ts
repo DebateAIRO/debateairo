@@ -10,7 +10,7 @@ export type MailAttachment = Readonly<{
 }>;
 
 /** The name an inbox shows as the sender: the product's own, before the no-reply address. */
-export const MAIL_SENDER_NAME = "Dialectical Engine";
+export const MAIL_SENDER_NAME = "DebateFirst";
 
 const FILENAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const BOUNDARY = /^[A-Za-z0-9]{16,64}$/;

@@ -287,7 +287,7 @@ describe("the report prints the stored tables", () => {
     "public.report.table.won": "Chosen answer",
     "public.report.table.close": "Close to the chosen answer",
     "public.report.chart.points": "From points {points}",
-    "public.report.chart.strengthNote": "Strengths were calculated by Dialectical Engine."
+    "public.report.chart.strengthNote": "Strengths were calculated by DebateFirst."
   };
   const story = storyTablesSample();
   const numbers = new Map(Object.entries(story.point_numbers ?? {}));

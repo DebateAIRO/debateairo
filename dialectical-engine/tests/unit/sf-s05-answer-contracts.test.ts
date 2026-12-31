@@ -43,7 +43,7 @@ describe("S05 answer contracts", () => {
 
   it.each(["en", "ro", "ja"] as const)("A8 %s states the app-only rule", (language) => {
     const value = structuredInstruction(language);
-    expect(value).toContain(language === "ro" ? "Răspunde numai la întrebări despre folosirea Dialectical Engine" : "Answer only questions about using Dialectical Engine");
+    expect(value).toContain(language === "ro" ? "Răspunde numai la întrebări despre folosirea DebateFirst" : "Answer only questions about using DebateFirst");
   });
 
   it("A9 accepts a safe answer and returns only the v2 draft fields", () => {

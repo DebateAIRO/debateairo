@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Model withdrawal form",
   "mail.withdrawalForm.instruction": "Complete and return this form only if you wish to withdraw from the contract.",
   "mail.withdrawalForm.to": "To: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "I hereby give notice that I withdraw from my contract for the provision of the following service: the Dialectical Engine subscription.",
+  "mail.withdrawalForm.notice": "I hereby give notice that I withdraw from my contract for the provision of the following service: the DebateFirst subscription.",
   "mail.withdrawalForm.orderedOn": "Ordered on: ____________",
   "mail.withdrawalForm.name": "Name: ____________",
   "mail.withdrawalForm.address": "Address: ____________",

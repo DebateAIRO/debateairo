@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Peruuttamislomakkeen malli",
   "mail.withdrawalForm.instruction": "Täytä ja palauta tämä lomake vain, jos haluat peruuttaa sopimuksen.",
   "mail.withdrawalForm.to": "Vastaanottaja: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Ilmoitan täten, että peruutan seuraavaa palvelua koskevan sopimukseni: Dialectical Engine -tilaus.",
+  "mail.withdrawalForm.notice": "Ilmoitan täten, että peruutan seuraavaa palvelua koskevan sopimukseni: DebateFirst -tilaus.",
   "mail.withdrawalForm.orderedOn": "Tilattu: ____________",
   "mail.withdrawalForm.name": "Nimi: ____________",
   "mail.withdrawalForm.address": "Osoite: ____________",

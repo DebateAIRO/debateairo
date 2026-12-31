@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Υπόδειγμα εντύπου υπαναχώρησης",
   "mail.withdrawalForm.instruction": "Συμπληρώστε και επιστρέψτε το παρόν έντυπο μόνο εάν επιθυμείτε να υπαναχωρήσετε από τη σύμβαση.",
   "mail.withdrawalForm.to": "Προς: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Με το παρόν δηλώνω ότι υπαναχωρώ από τη σύμβασή μου για την παροχή της ακόλουθης υπηρεσίας: τη συνδρομή Dialectical Engine.",
+  "mail.withdrawalForm.notice": "Με το παρόν δηλώνω ότι υπαναχωρώ από τη σύμβασή μου για την παροχή της ακόλουθης υπηρεσίας: τη συνδρομή DebateFirst.",
   "mail.withdrawalForm.orderedOn": "Ημερομηνία παραγγελίας: ____________",
   "mail.withdrawalForm.name": "Όνομα: ____________",
   "mail.withdrawalForm.address": "Διεύθυνση: ____________",

@@ -1,5 +1,5 @@
 {
-  "order.planDescription": "Paket bulanan Dialectical Engine {plan}",
-  "order.cardCheck": "Pemeriksaan kartu Dialectical Engine",
-  "invoice.line": "Paket Dialectical Engine {plan}, {from} sampai {to}"
+  "order.planDescription": "Paket bulanan DebateFirst {plan}",
+  "order.cardCheck": "Pemeriksaan kartu DebateFirst",
+  "invoice.line": "Paket DebateFirst {plan}, {from} sampai {to}"
 }

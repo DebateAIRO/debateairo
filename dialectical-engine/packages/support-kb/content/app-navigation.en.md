@@ -1,7 +1,7 @@
 ---
 id: app-navigation
 lang: en
-title: "Navigate Dialectical Engine"
+title: "Navigate DebateFirst"
 status: shipped
 sources:
   - apps/ui/components/landing/LandingChrome.tsx:37

@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Mẫu đơn rút lại",
   "mail.withdrawalForm.instruction": "Chỉ điền và gửi lại mẫu đơn này nếu quý vị muốn rút lại khỏi hợp đồng.",
   "mail.withdrawalForm.to": "Gửi: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Tôi xin thông báo rằng tôi rút lại khỏi hợp đồng của tôi về việc cung cấp dịch vụ sau: gói đăng ký Dialectical Engine.",
+  "mail.withdrawalForm.notice": "Tôi xin thông báo rằng tôi rút lại khỏi hợp đồng của tôi về việc cung cấp dịch vụ sau: gói đăng ký DebateFirst.",
   "mail.withdrawalForm.orderedOn": "Ngày đặt: ____________",
   "mail.withdrawalForm.name": "Họ tên: ____________",
   "mail.withdrawalForm.address": "Địa chỉ: ____________",

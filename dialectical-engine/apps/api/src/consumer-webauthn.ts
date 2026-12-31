@@ -143,8 +143,8 @@ export class ConsumerWebAuthnService implements ConsumerWebAuthnApplication {
     }
     /** Runs inside the authoritative repository transaction, before any result becomes durable. */
     private async enrollmentOptions(handle: string, challenge: string, candidate: ConsumerEnrollmentOptions): Promise<PasskeyRegistrationOptionsResponse> {
-        const options = await generateRegistrationOptions({ rpName: 'Dialectical Engine', rpID: this.rpId, challenge: new Uint8Array(Buffer.from(challenge, 'base64url')),
-            userID: new Uint8Array(Buffer.from(candidate.userHandle, 'base64url')), userName: candidate.userHandle, userDisplayName: 'Dialectical Engine account',
+        const options = await generateRegistrationOptions({ rpName: 'DebateFirst', rpID: this.rpId, challenge: new Uint8Array(Buffer.from(challenge, 'base64url')),
+            userID: new Uint8Array(Buffer.from(candidate.userHandle, 'base64url')), userName: candidate.userHandle, userDisplayName: 'DebateFirst account',
             timeout: 300000, attestationType: 'none', supportedAlgorithmIDs: [-7, -257], authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
             excludeCredentials: candidate.excludeCredentials.map(c => ({ id: c.id })), extensions: { credProps: true } });
         const result = PasskeyRegistrationOptionsResponseSchema.safeParse({ challenge_handle: handle, expires_at: new Date(candidate.expiresAt).toISOString(), options });

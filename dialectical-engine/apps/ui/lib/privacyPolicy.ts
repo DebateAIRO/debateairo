@@ -411,7 +411,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "People named in debates who are not our users",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "If someone asks Dialectical Engine a question that names you, we may hold personal data about you although you have never used the service. The Terms prohibit users from doing this, and we minimise what we send to AI providers, but it happens." },
+      { kind: "p", text: "If someone asks DebateFirst a question that names you, we may hold personal data about you although you have never used the service. The Terms prohibit users from doing this, and we minimise what we send to AI providers, but it happens." },
       { kind: "p", text: "This section is the notice we owe you under Article 14 GDPR. The data is whatever the user typed and whatever the engine generated in answer; the source is that user; the purposes and legal basis are those in section 4; the recipients are the AI providers in the Register; retention follows section 7. You have every right in section 10, and you can ask us to tell you what we hold. You do not need an account to do so. Write to privacy@dezbatere.ro, or use the Report button on any public debate if you have an account. A public debate stays public, but if its text contains personal details about you or breaks our Terms, write to us, or use the Report button if you have an account: we can hide it while we review it, and remove or correct the part concerned. We answer each request without undue delay and tell you what we did. We cannot notify you individually when your data appears in a debate, because we do not know who you are or how to reach you; this public notice is the measure we take instead." },
       { kind: "p", text: "The same applies to sensitive information about you — politics, health, religion — that appears in someone else's question. Once you object, we stop processing it, unless the law obliges us to keep it." }
     ]
@@ -421,7 +421,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Children",
     accent: "--ok-dot",
     blocks: [
-      { kind: "p", text: "Dialectical Engine is for adults. You confirm that you are 18 or over when you register, and we do not knowingly process the data of anyone under 18. If we learn that an account belongs to someone under 18, we close it and delete the data as section 7 describes. Some countries treat a confirmation as insufficient or require more; Annex B says what applies where, and the Terms explain what we do about it." }
+      { kind: "p", text: "DebateFirst is for adults. You confirm that you are 18 or over when you register, and we do not knowingly process the data of anyone under 18. If we learn that an account belongs to someone under 18, we close it and delete the data as section 7 describes. Some countries treat a confirmation as insufficient or require more; Annex B says what applies where, and the Terms explain what we do about it." }
     ]
   },
   {
@@ -429,7 +429,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookies",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine uses 22 items, all strictly necessary for the service you asked for and all set only by Dialectical Engine: 13 cookies and 9 entries in your browser's storage. We set no analytics, advertising or tracking cookies. The Cookie Policy at dezbatere.ro/cookies lists them with what each one does and who receives it, and will change before anything else is added." },
+      { kind: "p", text: "DebateFirst uses 22 items, all strictly necessary for the service you asked for and all set only by DebateFirst: 13 cookies and 9 entries in your browser's storage. We set no analytics, advertising or tracking cookies. The Cookie Policy at dezbatere.ro/cookies lists them with what each one does and who receives it, and will change before anything else is added." },
       {
         kind: "list",
         items: [
@@ -485,8 +485,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "Each email we queue for you keeps the language you had selected until we send it." },
-      { kind: "p", text: "We use no advertising or analytics trackers, and we let no other party use Dialectical Engine to collect information about your online activities over time and across websites for such purposes. Two other companies do receive requests from your browser through our pages: NETOPIA, when a page shows its logo (section 5), and Cloudflare (sections 2 and 5)." },
-      { kind: "p", text: "Browsers can send a “Do Not Track” signal or a similar signal. Dialectical Engine does not track you, so there is nothing for such a signal to switch off: the service works the same with or without it." },
+      { kind: "p", text: "We use no advertising or analytics trackers, and we let no other party use DebateFirst to collect information about your online activities over time and across websites for such purposes. Two other companies do receive requests from your browser through our pages: NETOPIA, when a page shows its logo (section 5), and Cloudflare (sections 2 and 5)." },
+      { kind: "p", text: "Browsers can send a “Do Not Track” signal or a similar signal. DebateFirst does not track you, so there is nothing for such a signal to switch off: the service works the same with or without it." },
       { kind: "p", text: "To refuse these items, block or delete cookies and site data for this site in your browser settings. What then stops working: signing in, and the remembering of your language and display choices; the cookie notice will also show again." }
     ]
   },
@@ -561,7 +561,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "c49cec87dba882136810c9acd4c5d1792e2f1e22624c36006da376167a6eb35a",
+  sha256: "e4bf7522ea53846a6e8d9b5ab47a4cdaecb3cf37f5e218950b4b6383e731a74a",
   eyebrow: "PRIVACY POLICY · v1.0 · EFFECTIVE 25 DECEMBER 2026",
   title: "What we store, and why",
   lede: "Your rights and our obligations under the GDPR (EU) 2016/679, in plain language. Fourteen sections and Annex B — scroll to the end.",

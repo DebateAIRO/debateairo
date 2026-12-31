@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Типова форма відмови від договору",
   "mail.withdrawalForm.instruction": "Заповніть і надішліть цю форму, лише якщо ви бажаєте відмовитися від договору.",
   "mail.withdrawalForm.to": "Кому: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Цим повідомляю про відмову від мого договору про надання такої послуги: підписка Dialectical Engine.",
+  "mail.withdrawalForm.notice": "Цим повідомляю про відмову від мого договору про надання такої послуги: підписка DebateFirst.",
   "mail.withdrawalForm.orderedOn": "Дата замовлення: ____________",
   "mail.withdrawalForm.name": "Ім’я: ____________",
   "mail.withdrawalForm.address": "Адреса: ____________",

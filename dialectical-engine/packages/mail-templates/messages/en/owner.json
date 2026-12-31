@@ -1,5 +1,5 @@
 {
-  "owner.O1.subject": "Dialectical Engine tax summary for {quarter}",
+  "owner.O1.subject": "DebateFirst tax summary for {quarter}",
   "owner.O1.intro": "Here is the tax summary for {quarter}, built from our own charge records. Each line shows the country or state, net sales, tax collected, whether we are registered there, and where and by when to pay.",
   "owner.O2.subject": "A refund could not be completed and needs your attention",
   "owner.O2.intro": "A refund we asked for could not be completed: NETOPIA refused it, or its outcome stayed unknown after every retry. No more tries are made by themselves.",
@@ -86,9 +86,9 @@
   "owner.teamAllowance.yoursSubject": "Your quota from the team changed",
   "owner.teamAllowance.yours": "The quota the Owner gave you for your debates has changed.",
   "owner.teamAllowance.yoursNext": "Sign in to see what you can use now. If you did not expect this, tell the Owner.",
-  "owner.teamInvitation.subject": "Your invitation to the Dialectical Engine team",
+  "owner.teamInvitation.subject": "Your invitation to the DebateFirst team",
   "owner.teamInvitation.headline": "You're invited to the team",
-  "owner.teamInvitation.invited": "You've been invited to join the team behind Dialectical Engine. To accept, open the invitation while signed in to your account and confirm it with your security key.",
+  "owner.teamInvitation.invited": "You've been invited to join the team behind DebateFirst. To accept, open the invitation while signed in to your account and confirm it with your security key.",
   "owner.teamInvitation.open": "Open your invitation",
   "owner.teamInvitation.noKey": "No security key on your account yet? Add one on the Team page first, then open this link again.",
   "owner.teamInvitation.validity": "The invitation works for 24 hours.",

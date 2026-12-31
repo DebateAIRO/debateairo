@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Стандартен формуляр за отказ",
   "mail.withdrawalForm.instruction": "Попълнете и изпратете този формуляр само ако желаете да се откажете от договора.",
   "mail.withdrawalForm.to": "До: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "С настоящото уведомявам, че се отказвам от сключения от мен договор за предоставяне на следната услуга: абонаментът Dialectical Engine.",
+  "mail.withdrawalForm.notice": "С настоящото уведомявам, че се отказвам от сключения от мен договор за предоставяне на следната услуга: абонаментът DebateFirst.",
   "mail.withdrawalForm.orderedOn": "Поръчано на: ____________",
   "mail.withdrawalForm.name": "Име: ____________",
   "mail.withdrawalForm.address": "Адрес: ____________",

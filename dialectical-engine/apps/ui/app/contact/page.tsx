@@ -10,7 +10,7 @@ import { loadNamespace } from "@/lib/i18n/server";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { ADR_URL, COMPANY, isUnverified } from "@/lib/legal/pages";
 
-const PRODUCT_NAME = "Dialectical Engine";
+const PRODUCT_NAME = "DebateFirst";
 
 async function pageCatalogs(): Promise<{ chrome: MessageCatalog; legal: MessageCatalog }> {
   const requested = (await cookies()).get(LOCALE_COOKIE)?.value;

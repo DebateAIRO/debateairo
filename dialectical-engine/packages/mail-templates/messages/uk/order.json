@@ -1,5 +1,5 @@
 {
-  "order.planDescription": "Місячний план Dialectical Engine {plan}",
-  "order.cardCheck": "Перевірка картки Dialectical Engine",
-  "invoice.line": "План Dialectical Engine {plan}, з {from} по {to}"
+  "order.planDescription": "Місячний план DebateFirst {plan}",
+  "order.cardCheck": "Перевірка картки DebateFirst",
+  "invoice.line": "План DebateFirst {plan}, з {from} по {to}"
 }

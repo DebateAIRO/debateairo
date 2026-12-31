@@ -1,4 +1,4 @@
-# Dialectical Engine — Pravilnik o zasebnosti
+# DebateFirst — Pravilnik o zasebnosti
 
 <!-- legal-chrome
 summaryTitle: Na kratko
@@ -255,7 +255,7 @@ Za zahtevo nikoli ne zaračunamo in vas zaradi njene vložitve nikoli ne obravna
 
 ## 11. Osebe, navedene v razpravah, ki niso naši uporabniki
 
-Če nekdo storitvi Dialectical Engine postavi vprašanje, v katerem vas navede, lahko hranimo vaše osebne podatke, čeprav storitve še nikoli niste uporabili. Pogoji uporabnikom to prepovedujejo in zmanjšujemo količino podatkov, ki jih pošiljamo ponudnikom umetne inteligence, vendar se to kljub temu dogaja.
+Če nekdo storitvi DebateFirst postavi vprašanje, v katerem vas navede, lahko hranimo vaše osebne podatke, čeprav storitve še nikoli niste uporabili. Pogoji uporabnikom to prepovedujejo in zmanjšujemo količino podatkov, ki jih pošiljamo ponudnikom umetne inteligence, vendar se to kljub temu dogaja.
 
 Ta razdelek je obvestilo, ki vam ga dolgujemo po členu 14 GDPR. Podatki so vse, kar je uporabnik vnesel, in vse, kar je sistem ustvaril v odgovor; vir je ta uporabnik; nameni in pravna podlaga so navedeni v razdelku 4; prejemniki so ponudniki umetne inteligence v Registru; hramba sledi razdelku 7. Imate vse pravice iz razdelka 10 in nas lahko prosite, naj vam povemo, katere podatke hranimo. Za to ne potrebujete računa. Pišite na **privacy@dezbatere.ro** ali uporabite gumb **Prijavi** pri kateri koli javni razpravi, če imate račun. Javna razprava ostane javna, vendar če njeno besedilo vsebuje osebne podatke o vas ali krši naše Pogoje, nam pišite ali uporabite gumb Prijavi, če imate račun: lahko jo začasno skrijemo, medtem ko jo pregledujemo, ter odstranimo ali popravimo zadevni del. Na vsako zahtevo odgovorimo brez nepotrebnega odlašanja in povemo, kaj smo storili. Ko se vaši podatki pojavijo v razpravi, vas ne moremo obvestiti posamično, ker ne vemo, kdo ste ali kako naj stopimo v stik z vami; namesto tega sprejmemo ta javni način obveščanja.
 
@@ -263,12 +263,12 @@ Enako velja za občutljive podatke o vas — politiko, zdravje, vero — ki se p
 
 ## 12. Otroci
 
-Dialectical Engine je namenjen odraslim. Ob registraciji potrdite, da ste stari najmanj 18 let, in zavestno ne obdelujemo podatkov nikogar, mlajšega od 18 let. Če izvemo, da račun pripada osebi, mlajši od 18 let, ga zapremo in podatke izbrišemo, kot je opisano v razdelku 7. Nekatere države potrditev štejejo za nezadostno ali zahtevajo več; Priloga B navaja pravila, ki veljajo v posameznih državah, Pogoji pa pojasnjujejo naše ravnanje.
+DebateFirst je namenjen odraslim. Ob registraciji potrdite, da ste stari najmanj 18 let, in zavestno ne obdelujemo podatkov nikogar, mlajšega od 18 let. Če izvemo, da račun pripada osebi, mlajši od 18 let, ga zapremo in podatke izbrišemo, kot je opisano v razdelku 7. Nekatere države potrditev štejejo za nezadostno ali zahtevajo več; Priloga B navaja pravila, ki veljajo v posameznih državah, Pogoji pa pojasnjujejo naše ravnanje.
 
 ## 13. Piškotki
 
 
-Dialectical Engine uporablja 22 elementov, ki so vsi nujno potrebni za storitev, ki ste jo zahtevali, in jih vse nastavlja izključno Dialectical Engine: 13 piškotkov in 9 vnosov v shrambi vašega brskalnika. Ne nastavljamo analitičnih, oglaševalskih ali sledilnih piškotkov. **Pravilnik o piškotkih** na dezbatere.ro/cookies jih navaja skupaj s tem, kaj vsak od njih počne in kdo ga prejme, in bo spremenjen, preden bo dodano karkoli drugega.
+DebateFirst uporablja 22 elementov, ki so vsi nujno potrebni za storitev, ki ste jo zahtevali, in jih vse nastavlja izključno DebateFirst: 13 piškotkov in 9 vnosov v shrambi vašega brskalnika. Ne nastavljamo analitičnih, oglaševalskih ali sledilnih piškotkov. **Pravilnik o piškotkih** na dezbatere.ro/cookies jih navaja skupaj s tem, kaj vsak od njih počne in kdo ga prejme, in bo spremenjen, preden bo dodano karkoli drugega.
 
 | Ime | Vrsta | Namen | Trajanje |
 |---|---|---|---|
@@ -297,9 +297,9 @@ Dialectical Engine uporablja 22 elementov, ki so vsi nujno potrebni za storitev,
 
 Vsako e-poštno sporočilo, ki ga za vas postavimo v čakalno vrsto, ohrani jezik, ki ste ga izbrali, dokler ga ne pošljemo.
 
-Ne uporabljamo nobenih oglaševalskih ali analitičnih sledilnikov in nobeni drugi strani ne dovolimo, da bi prek Dialectical Engine za take namene zbirala informacije o vaših spletnih dejavnostih skozi čas in na različnih spletnih mestih. Dve drugi družbi pa prek naših strani vendarle prejemata zahteve vašega brskalnika: NETOPIA, kadar stran prikazuje njen logotip (razdelek 5), in Cloudflare (razdelka 2 in 5).
+Ne uporabljamo nobenih oglaševalskih ali analitičnih sledilnikov in nobeni drugi strani ne dovolimo, da bi prek DebateFirst za take namene zbirala informacije o vaših spletnih dejavnostih skozi čas in na različnih spletnih mestih. Dve drugi družbi pa prek naših strani vendarle prejemata zahteve vašega brskalnika: NETOPIA, kadar stran prikazuje njen logotip (razdelek 5), in Cloudflare (razdelka 2 in 5).
 
-Brskalniki lahko pošiljajo signal »Do Not Track« ali podoben signal. Dialectical Engine vam ne sledi, zato takšen signal nima česa izklopiti: storitev deluje enako z njim ali brez njega.
+Brskalniki lahko pošiljajo signal »Do Not Track« ali podoben signal. DebateFirst vam ne sledi, zato takšen signal nima česa izklopiti: storitev deluje enako z njim ali brez njega.
 
 Če želite te elemente zavrniti, v nastavitvah brskalnika blokirajte ali izbrišite piškotke in podatke spletnega mesta za to spletno mesto. Kaj takrat preneha delovati: prijava ter pomnjenje vaše izbire jezika in načina prikaza; obvestilo o piškotkih se bo prav tako znova prikazalo.
 

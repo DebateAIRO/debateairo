@@ -1,5 +1,5 @@
 {
-  "order.planDescription": "Piano mensile Dialectical Engine {plan}",
-  "order.cardCheck": "Verifica carta Dialectical Engine",
-  "invoice.line": "Piano Dialectical Engine {plan}, dal {from} al {to}"
+  "order.planDescription": "Piano mensile DebateFirst {plan}",
+  "order.cardCheck": "Verifica carta DebateFirst",
+  "invoice.line": "Piano DebateFirst {plan}, dal {from} al {to}"
 }

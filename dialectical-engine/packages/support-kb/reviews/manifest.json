@@ -1,13 +1,13 @@
 {
   "schemaVersion": 2,
   "catalog": {
-    "sha256": "97ebc6f3cfcef958acf380ced6c4e05ce2750f79e17dc998dfd72b26a8ae8ac3",
+    "sha256": "8fe28e75468bef55334d4328b40339d0d7ef72a85b9553db702e1d9fc96a009a",
     "reviewedBy": "OWNER",
-    "reviewerSession": "f43657c1-25f1-4ea5-94dd-fd90bc3b599f",
-    "reviewedOn": "2026-10-23",
-    "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md",
+    "reviewerSession": "debatefirst-rename-2026-12-31 (Claude Code desktop; the owner ordered on 2026-12-31 that the product's name become DebateFirst everywhere; the name is the only change since the owner's earlier signature of this text, and the owner was not shown the text again)",
+    "reviewedOn": "2026-12-31",
+    "evidence": "docs/missions/debatefirst-rename/OWNER-SIGNOFF-support-kb.md",
     "ratifiedBy": "V",
-    "ratifiedOn": "2026-10-23"
+    "ratifiedOn": "2026-12-31"
   },
   "articles": [
     {
@@ -71,20 +71,20 @@
     {
       "id": "app-navigation",
       "lang": "en",
-      "sha256": "5abaed35b884dad5f2e6347b97e47bc00852c2703becf4b431d62e8feaf99482",
+      "sha256": "b00e373cc32d65cf5030284ceb2b26944d6b59e804cdeb133b837b7e8b1a9110",
       "reviewedBy": "SOL",
-      "reviewerSession": "release-wording-2026-11-19 (the landing's Transcripts link was removed and Start a round became Ask a question; the owner has not read this text)",
-      "reviewedOn": "2026-11-19",
-      "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md"
+      "reviewerSession": "debatefirst-rename-2026-12-31 (the product's name became DebateFirst on the owner's order of 2026-12-31; nothing else changed, no separate editor read it and the owner has not read this text)",
+      "reviewedOn": "2026-12-31",
+      "evidence": "docs/missions/debatefirst-rename/OWNER-SIGNOFF-support-kb.md"
     },
     {
       "id": "app-navigation",
       "lang": "ro",
-      "sha256": "5eb00657e74fc590e0356cebbe24b0edad965ef7b8c8887896bc3d45bc2b9f75",
+      "sha256": "d961c01e8e5af0af35ffa7c0df8fddbb617998fe6b31b34cc65ca457ae5fcb47",
       "reviewedBy": "SOL",
-      "reviewerSession": "release-wording-2026-11-19 (the landing's Transcripts link was removed and Start a round became Ask a question; the owner has not read this text)",
-      "reviewedOn": "2026-11-19",
-      "evidence": "docs/missions/synthesis-flag/OWNER-SIGNOFF-S05-support-kb.md"
+      "reviewerSession": "debatefirst-rename-2026-12-31 (the product's name became DebateFirst on the owner's order of 2026-12-31; nothing else changed, no separate editor read it and the owner has not read this text)",
+      "reviewedOn": "2026-12-31",
+      "evidence": "docs/missions/debatefirst-rename/OWNER-SIGNOFF-support-kb.md"
     },
     {
       "id": "budget-tier-choice",
@@ -229,44 +229,44 @@
     {
       "id": "privacy-consent",
       "lang": "en",
-      "sha256": "aa6f47584d51cff49379028e1efd2ba198a3a844f18cce048286c8055bd1b512",
+      "sha256": "ef7789c77b0d1c8a93a69072f391ca79ef3274e6d5c84417d8b8cd8af507790d",
       "reviewedBy": "OWNER",
-      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-24; the question named the one change, 8 to 9, without showing the texts)",
-      "reviewedOn": "2026-12-24",
-      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-9-storage-items.md",
+      "reviewerSession": "debatefirst-rename-2026-12-31 (Claude Code desktop; the owner ordered on 2026-12-31 that the product's name become DebateFirst everywhere; the name is the only change since the owner's earlier signature of this text, and the owner was not shown the text again)",
+      "reviewedOn": "2026-12-31",
+      "evidence": "docs/missions/debatefirst-rename/OWNER-SIGNOFF-support-kb.md",
       "ratifiedBy": "V",
-      "ratifiedOn": "2026-12-24"
+      "ratifiedOn": "2026-12-31"
     },
     {
       "id": "privacy-consent",
       "lang": "ro",
-      "sha256": "ce6c6f2ae163083b816fd15afcecd80dad5d34868c117067e77ac6ff8bb5d96a",
+      "sha256": "f8cf35d1d4434295e82d0b8206bed4aed4ea86ce6a77bb4d66278a0c6356b490",
       "reviewedBy": "OWNER",
-      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-24; the question named the one change, 8 to 9, without showing the texts)",
-      "reviewedOn": "2026-12-24",
-      "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-9-storage-items.md",
+      "reviewerSession": "debatefirst-rename-2026-12-31 (Claude Code desktop; the owner ordered on 2026-12-31 that the product's name become DebateFirst everywhere; the name is the only change since the owner's earlier signature of this text, and the owner was not shown the text again)",
+      "reviewedOn": "2026-12-31",
+      "evidence": "docs/missions/debatefirst-rename/OWNER-SIGNOFF-support-kb.md",
       "ratifiedBy": "V",
-      "ratifiedOn": "2026-12-24"
+      "ratifiedOn": "2026-12-31"
     },
     {
       "id": "product-identity",
       "lang": "en",
-      "sha256": "3841870d3e2310a8fbee6325e59b4c25e92437b644b6a311910ade1e304ef4aa",
+      "sha256": "9052fe5d14c37f5507667bc3ec524837455722d8ae440d0c0bb20b49684dd022",
       "reviewedBy": "SOL",
-      "reviewerSession": "01a09ef7-e096-7c31-9b35-806840028cf0",
-      "reviewedOn": "2026-09-17",
-      "evidence": "docs/missions/support-conversation-20260914/reviews/PRODUCT-IDENTITY-EDITORIAL.md"
+      "reviewerSession": "debatefirst-rename-2026-12-31 (the product's name became DebateFirst on the owner's order of 2026-12-31; nothing else changed, no separate editor read it and the owner has not read this text)",
+      "reviewedOn": "2026-12-31",
+      "evidence": "docs/missions/debatefirst-rename/OWNER-SIGNOFF-support-kb.md"
     },
     {
       "id": "product-identity",
       "lang": "ro",
-      "sha256": "b9a8b79cab22d3e8195022abb13df7361fca41fd7922a0b4196f471d2f473e0c",
+      "sha256": "034c2442a4480f0a4262f06397441070c0fd1fe508efccc22d9494774f4d18ae",
       "reviewedBy": "OWNER",
-      "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-22)",
-      "reviewedOn": "2026-12-22",
-      "evidence": "docs/missions/translation/OWNER-SIGNOFF-support-kb-ro-ia.md",
+      "reviewerSession": "debatefirst-rename-2026-12-31 (Claude Code desktop; the owner ordered on 2026-12-31 that the product's name become DebateFirst everywhere; the name is the only change since the owner's earlier signature of this text, and the owner was not shown the text again)",
+      "reviewedOn": "2026-12-31",
+      "evidence": "docs/missions/debatefirst-rename/OWNER-SIGNOFF-support-kb.md",
       "ratifiedBy": "V",
-      "ratifiedOn": "2026-12-22"
+      "ratifiedOn": "2026-12-31"
     },
     {
       "id": "public-answer-disclosure",
@@ -428,7 +428,7 @@
     }
   ],
   "recovery": {
-    "componentFileSha256": "eb4b3e456b9ca4cd8e91016ccfdabc9c60fd5decff98254e143ee8043f7fad2f",
+    "componentFileSha256": "63ca3558810eb4ca4337ac8dcdcdcd95278d6c906aa1ab18779871d820c46847",
     "components": [
       {
         "id": "account-access",
@@ -511,7 +511,7 @@
       {
         "id": "app-navigation",
         "lang": "en",
-        "articleSha256": "5abaed35b884dad5f2e6347b97e47bc00852c2703becf4b431d62e8feaf99482",
+        "articleSha256": "b00e373cc32d65cf5030284ceb2b26944d6b59e804cdeb133b837b7e8b1a9110",
         "modelProjectionSha256": "b01d868a22a45b301634464e927371f41dd3856ebe6f943d3c39df9e34ca5c30",
         "fallbackSha256": "5f72d0d447cb61481951585f2bc42d3a0c5450ab504c1c8204a0c1a78505360a",
         "reviewedBy": "SOL",
@@ -524,7 +524,7 @@
       {
         "id": "app-navigation",
         "lang": "ro",
-        "articleSha256": "5eb00657e74fc590e0356cebbe24b0edad965ef7b8c8887896bc3d45bc2b9f75",
+        "articleSha256": "d961c01e8e5af0af35ffa7c0df8fddbb617998fe6b31b34cc65ca457ae5fcb47",
         "modelProjectionSha256": "1b38d0bba1e67870e7fcb1862b6cc3dc7731f4ffc338f897115e78b14c9b906e",
         "fallbackSha256": "ce9355e41bd2e02b7197e69b09391bc44c4e3f5dfd57859ae54aca289df630c1",
         "reviewedBy": "SOL",
@@ -745,54 +745,54 @@
       {
         "id": "privacy-consent",
         "lang": "en",
-        "articleSha256": "aa6f47584d51cff49379028e1efd2ba198a3a844f18cce048286c8055bd1b512",
-        "modelProjectionSha256": "6b83068dbf26380cb3c58372ed956787ffd91fb5be7f08a99675488bc667ae9e",
-        "fallbackSha256": "c62e60c481f3778ee0d3fd9ed524dd73941ee140f853ae2965c673666c32940f",
+        "articleSha256": "ef7789c77b0d1c8a93a69072f391ca79ef3274e6d5c84417d8b8cd8af507790d",
+        "modelProjectionSha256": "84049e4db4f1404b4a1e265522fcf1aa7d77c4cb2d99fd51e5bd0ea158944e73",
+        "fallbackSha256": "7dec4e531a38f501f7703d13c8b42a2cf502c97b5a1d8a2daae52d73bcdd5a59",
         "reviewedBy": "OWNER",
-        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-24; the question named the one change, 8 to 9, without showing the texts)",
-        "reviewedOn": "2026-12-24",
-        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-9-storage-items.md",
+        "reviewerSession": "debatefirst-rename-2026-12-31 (Claude Code desktop; the owner ordered on 2026-12-31 that the product's name become DebateFirst everywhere; the name is the only change since the owner's earlier signature of this text, and the owner was not shown the text again)",
+        "reviewedOn": "2026-12-31",
+        "evidence": "docs/missions/debatefirst-rename/OWNER-SIGNOFF-support-kb.md",
         "ratifiedBy": "V",
-        "ratifiedOn": "2026-12-24"
+        "ratifiedOn": "2026-12-31"
       },
       {
         "id": "privacy-consent",
         "lang": "ro",
-        "articleSha256": "ce6c6f2ae163083b816fd15afcecd80dad5d34868c117067e77ac6ff8bb5d96a",
-        "modelProjectionSha256": "d177fc77e71e204bfa548e8778738297ea99db6b35cc17b639040c95c878af1b",
-        "fallbackSha256": "d6d22b404cce7642cfd077e22b549023d1d99952b56b2e0c5efc26cc5fdd18a4",
+        "articleSha256": "f8cf35d1d4434295e82d0b8206bed4aed4ea86ce6a77bb4d66278a0c6356b490",
+        "modelProjectionSha256": "cd2a0a382aa2d9dc6052fb2ec648535410adb08e5e792be6976ef9092fa056b0",
+        "fallbackSha256": "56493b72dcf62a722e7e80bf4ce1ad647b01e28d9d74e505f659b38fc8045057",
         "reviewedBy": "OWNER",
-        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-24; the question named the one change, 8 to 9, without showing the texts)",
-        "reviewedOn": "2026-12-24",
-        "evidence": "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-9-storage-items.md",
+        "reviewerSession": "debatefirst-rename-2026-12-31 (Claude Code desktop; the owner ordered on 2026-12-31 that the product's name become DebateFirst everywhere; the name is the only change since the owner's earlier signature of this text, and the owner was not shown the text again)",
+        "reviewedOn": "2026-12-31",
+        "evidence": "docs/missions/debatefirst-rename/OWNER-SIGNOFF-support-kb.md",
         "ratifiedBy": "V",
-        "ratifiedOn": "2026-12-24"
+        "ratifiedOn": "2026-12-31"
       },
       {
         "id": "product-identity",
         "lang": "en",
-        "articleSha256": "3841870d3e2310a8fbee6325e59b4c25e92437b644b6a311910ade1e304ef4aa",
-        "modelProjectionSha256": "797d3ca04d545f868a633dd67d7f52a9758ddb86fa26aaf87d3d87ee5ff32d64",
-        "fallbackSha256": "0f08312a2f6fcd13a67f7694dfefe1ac084bbda210df900eda65ec589cc4c032",
+        "articleSha256": "9052fe5d14c37f5507667bc3ec524837455722d8ae440d0c0bb20b49684dd022",
+        "modelProjectionSha256": "45ef3286815bc6b42a91a89125851a2a84cd8a8e19515473799ff37b4999b4fe",
+        "fallbackSha256": "9f6e1021574fe6d27116b437573019f1ec68f14a50873b10f1c10567ad106513",
         "reviewedBy": "SOL",
-        "reviewerSession": "01a09ef7-e096-7c31-9b35-806840028cf0",
-        "reviewedOn": "2026-09-17",
-        "evidence": "docs/missions/support-conversation-20260914/reviews/PRODUCT-IDENTITY-EDITORIAL.md",
+        "reviewerSession": "debatefirst-rename-2026-12-31 (the product's name became DebateFirst on the owner's order of 2026-12-31; nothing else changed, no separate editor read it and the owner has not read this text)",
+        "reviewedOn": "2026-12-31",
+        "evidence": "docs/missions/debatefirst-rename/OWNER-SIGNOFF-support-kb.md",
         "ratifiedBy": "",
         "ratifiedOn": ""
       },
       {
         "id": "product-identity",
         "lang": "ro",
-        "articleSha256": "b9a8b79cab22d3e8195022abb13df7361fca41fd7922a0b4196f471d2f473e0c",
-        "modelProjectionSha256": "67f94d878035b81a592d1ca09bcd40ccf1487283ec6ef0daa5e9198852c66bea",
-        "fallbackSha256": "b903b5ce7f9b0a8787c99236980de5590d2007e93afc9a85902013d10460f418",
+        "articleSha256": "034c2442a4480f0a4262f06397441070c0fd1fe508efccc22d9494774f4d18ae",
+        "modelProjectionSha256": "599cd894098a207d776519c6eb23749b22c45a52020520671c925ebe66366752",
+        "fallbackSha256": "cc4d1252dea2679fa791ba8f9f2cb8b2a56de634875e4172fa1598f9cdcd6698",
         "reviewedBy": "OWNER",
-        "reviewerSession": "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-22; the question showed the article in full and named the one change in these two chat texts, without showing them)",
-        "reviewedOn": "2026-12-22",
-        "evidence": "docs/missions/translation/OWNER-SIGNOFF-support-kb-ro-ia.md",
+        "reviewerSession": "debatefirst-rename-2026-12-31 (Claude Code desktop; the owner ordered on 2026-12-31 that the product's name become DebateFirst everywhere; the name is the only change since the owner's earlier signature of this text, and the owner was not shown the text again)",
+        "reviewedOn": "2026-12-31",
+        "evidence": "docs/missions/debatefirst-rename/OWNER-SIGNOFF-support-kb.md",
         "ratifiedBy": "V",
-        "ratifiedOn": "2026-12-22"
+        "ratifiedOn": "2026-12-31"
       },
       {
         "id": "public-answer-disclosure",

@@ -61,7 +61,7 @@ const REFUSE = ["N/A", "N / A", "n.a.", "N.A.", "NA", "N/D", "n.d.", "N.V.", "x"
   "Account security settings", "Support (TBD)", "lorem ipsum", "MFA"];
 const ACCEPT = ["IT-Support-Gespräche mit menschlicher Betreuung", "ET-tugi ja inimeste käsitletud juhtumid",
   "Support-Gespräche für DE-Nutzer", "Spás oibre úinéir na díospóireachta", "Comhráite tacaíochta agus cásanna le duine",
-  "O Dialectical Engine", "Om Dialectical Engine", "Acerca de Dialectical Engine", "Estado da verificação do e-mail",
+  "O DebateFirst", "Om DebateFirst", "Acerca de DebateFirst", "Estado da verificação do e-mail",
   "Debatte mit Tarifoptionen erstellen (Entwurf)"];
 const words = (text: string): string[] => text.split(/[^\p{L}]+/u).filter((word) => word !== "");
 const ENGLISH = new Set([

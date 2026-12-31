@@ -1,4 +1,4 @@
-# Dialectical Engine — Privātuma politika
+# DebateFirst — Privātuma politika
 
 <!-- legal-chrome
 summaryTitle: Īsumā
@@ -255,7 +255,7 @@ Mēs nekad neprasām maksu par pieprasījumu un nekad neizturamies pret jums nel
 
 ## 11. Debatēs minētas personas, kuras nav mūsu lietotāji
 
-Ja kāds pakalpojumam Dialectical Engine uzdod jautājumu, kurā esat minēts, mūsu rīcībā var būt jūsu personas dati, lai gan jūs nekad neesat izmantojis pakalpojumu. Noteikumi aizliedz lietotājiem tā rīkoties, un mēs samazinām MI pakalpojumu sniedzējiem nosūtāmās informācijas apjomu, tomēr tas notiek.
+Ja kāds pakalpojumam DebateFirst uzdod jautājumu, kurā esat minēts, mūsu rīcībā var būt jūsu personas dati, lai gan jūs nekad neesat izmantojis pakalpojumu. Noteikumi aizliedz lietotājiem tā rīkoties, un mēs samazinām MI pakalpojumu sniedzējiem nosūtāmās informācijas apjomu, tomēr tas notiek.
 
 Šī sadaļa ir paziņojums, kas mums jums jāsniedz saskaņā ar GDPR 14. pantu. Dati ir lietotāja ievadītais un dzinēja atbildē ģenerētais saturs; avots ir šis lietotājs; nolūki un tiesiskais pamats ir norādīti 4. sadaļā; saņēmēji ir Reģistrā minētie MI pakalpojumu sniedzēji; glabāšana notiek saskaņā ar 7. sadaļu. Jums ir visas 10. sadaļā minētās tiesības, un jūs varat lūgt mums paziņot, kādi dati ir mūsu rīcībā. Lai to darītu, jums nav vajadzīgs konts. Rakstiet uz **privacy@dezbatere.ro** vai izmantojiet pogu **Ziņot** jebkurā publiskā debatē, ja jums ir konts. Publiska debate paliek publiska, bet, ja tās tekstā ir jūsu personas dati vai tā pārkāpj mūsu Noteikumus, rakstiet mums vai izmantojiet pogu „Ziņot”, ja jums ir konts: mēs varam uz laiku paslēpt debati, kamēr to pārskatām, un noņemt vai labot attiecīgo daļu. Mēs atbildam uz katru pieprasījumu bez nepamatotas kavēšanās un paziņojam, ko esam izdarījuši. Mēs nevaram jūs individuāli informēt, kad jūsu dati parādās debatē, jo nezinām, kas jūs esat vai kā ar jums sazināties; tā vietā mēs nodrošinām šo publisko paziņojumu.
 
@@ -263,12 +263,12 @@ Tas pats attiecas uz sensitīvu informāciju par jums — politiku, veselību, r
 
 ## 12. Bērni
 
-Dialectical Engine ir paredzēts pieaugušajiem. Reģistrējoties jūs apstiprināt, ka esat vismaz 18 gadus vecs, un mēs apzināti neapstrādājam nevienas personas, kas jaunāka par 18 gadiem, datus. Ja uzzinām, ka konts pieder personai, kura ir jaunāka par 18 gadiem, mēs to slēdzam un dzēšam datus, kā aprakstīts 7. sadaļā. Dažās valstīs apstiprinājums tiek uzskatīts par nepietiekamu vai tiek prasīts vairāk; B pielikumā ir norādīts, kas ir piemērojams katrā vietā, un Noteikumos ir paskaidrota mūsu rīcība.
+DebateFirst ir paredzēts pieaugušajiem. Reģistrējoties jūs apstiprināt, ka esat vismaz 18 gadus vecs, un mēs apzināti neapstrādājam nevienas personas, kas jaunāka par 18 gadiem, datus. Ja uzzinām, ka konts pieder personai, kura ir jaunāka par 18 gadiem, mēs to slēdzam un dzēšam datus, kā aprakstīts 7. sadaļā. Dažās valstīs apstiprinājums tiek uzskatīts par nepietiekamu vai tiek prasīts vairāk; B pielikumā ir norādīts, kas ir piemērojams katrā vietā, un Noteikumos ir paskaidrota mūsu rīcība.
 
 ## 13. Sīkdatnes
 
 
-Dialectical Engine izmanto 22 elementus, kas visi ir absolūti nepieciešami jūsu pieprasītajam pakalpojumam un kurus visus iestata tikai Dialectical Engine: 13 sīkdatnes un 9 ierakstus jūsu pārlūkprogrammas krātuvē. Mēs neiestatām analītikas, reklāmas vai izsekošanas sīkdatnes. **Sīkdatņu politikā** vietnē dezbatere.ro/cookies tie ir uzskaitīti kopā ar to, ko katrs dara un kas to saņem, un Sīkdatņu politika tiks mainīta, pirms tiek pievienots jebkas cits.
+DebateFirst izmanto 22 elementus, kas visi ir absolūti nepieciešami jūsu pieprasītajam pakalpojumam un kurus visus iestata tikai DebateFirst: 13 sīkdatnes un 9 ierakstus jūsu pārlūkprogrammas krātuvē. Mēs neiestatām analītikas, reklāmas vai izsekošanas sīkdatnes. **Sīkdatņu politikā** vietnē dezbatere.ro/cookies tie ir uzskaitīti kopā ar to, ko katrs dara un kas to saņem, un Sīkdatņu politika tiks mainīta, pirms tiek pievienots jebkas cits.
 
 | Nosaukums | Veids | Nolūks | Ilgums |
 |---|---|---|---|
@@ -297,9 +297,9 @@ Dialectical Engine izmanto 22 elementus, kas visi ir absolūti nepieciešami jū
 
 Katrs e-pasta ziņojums, ko mēs jums sagatavojam, saglabā valodu, kuru izvēlējāties, līdz mēs to nosūtām.
 
-Mēs neizmantojam reklāmas vai analītikas izsekotājus un neļaujam nevienai citai pusei izmantot Dialectical Engine, lai šādiem nolūkiem vāktu informāciju par jūsu darbībām tiešsaistē laika gaitā un dažādās tīmekļa vietnēs. Divi citi uzņēmumi tomēr saņem pieprasījumus no jūsu pārlūkprogrammas, izmantojot mūsu lapas: NETOPIA, kad lapā tiek rādīts tā logotips (5. sadaļa), un Cloudflare (2. un 5. sadaļa).
+Mēs neizmantojam reklāmas vai analītikas izsekotājus un neļaujam nevienai citai pusei izmantot DebateFirst, lai šādiem nolūkiem vāktu informāciju par jūsu darbībām tiešsaistē laika gaitā un dažādās tīmekļa vietnēs. Divi citi uzņēmumi tomēr saņem pieprasījumus no jūsu pārlūkprogrammas, izmantojot mūsu lapas: NETOPIA, kad lapā tiek rādīts tā logotips (5. sadaļa), un Cloudflare (2. un 5. sadaļa).
 
-Pārlūkprogrammas var sūtīt signālu „Do Not Track” vai līdzīgu signālu. Dialectical Engine jūs neizseko, tāpēc šādam signālam nav ko izslēgt: pakalpojums darbojas vienādi gan ar to, gan bez tā.
+Pārlūkprogrammas var sūtīt signālu „Do Not Track” vai līdzīgu signālu. DebateFirst jūs neizseko, tāpēc šādam signālam nav ko izslēgt: pakalpojums darbojas vienādi gan ar to, gan bez tā.
 
 Lai atteiktos no šiem elementiem, pārlūkprogrammas iestatījumos bloķējiet vai dzēsiet šīs vietnes sīkdatnes un vietnes datus. Kas tad pārstāj darboties: pierakstīšanās un jūsu valodas un attēlojuma izvēles atcerēšanās; arī paziņojums par sīkdatnēm tiks parādīts atkārtoti.
 

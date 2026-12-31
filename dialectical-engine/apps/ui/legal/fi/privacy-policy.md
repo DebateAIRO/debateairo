@@ -1,4 +1,4 @@
-# Dialectical Engine — Tietosuojakäytäntö
+# DebateFirst — Tietosuojakäytäntö
 
 <!-- legal-chrome
 summaryTitle: Lyhyesti
@@ -255,7 +255,7 @@ Emme koskaan veloita pyynnöstä emmekä kohtele sinua epäedullisemmin pyynnön
 
 ## 11. Väittelyissä nimetyt henkilöt, jotka eivät ole käyttäjiämme
 
-Jos joku esittää Dialectical Engine -palvelussa sinut nimeävän kysymyksen, hallussamme voi olla sinua koskevia henkilötietoja, vaikka et olisi koskaan käyttänyt palvelua. Ehdot kieltävät käyttäjiä tekemästä näin, ja minimoimme tekoälypalveluntarjoajille lähettämämme tiedot, mutta näin tapahtuu.
+Jos joku esittää DebateFirst -palvelussa sinut nimeävän kysymyksen, hallussamme voi olla sinua koskevia henkilötietoja, vaikka et olisi koskaan käyttänyt palvelua. Ehdot kieltävät käyttäjiä tekemästä näin, ja minimoimme tekoälypalveluntarjoajille lähettämämme tiedot, mutta näin tapahtuu.
 
 Tämä osio on GDPR:n 14 artiklan nojalla sinulle annettava ilmoitus. Tiedot ovat sitä, mitä käyttäjä kirjoitti ja mitä järjestelmä tuotti vastaukseksi; lähde on kyseinen käyttäjä; tarkoitukset ja oikeusperusteet ovat osiossa 4; vastaanottajat ovat Rekisterissä luetellut tekoälypalveluntarjoajat; säilytykseen sovelletaan osiota 7. Sinulla on kaikki osiossa 10 tarkoitetut oikeudet, ja voit pyytää meitä kertomaan, mitä tietoja meillä on. Et tarvitse siihen tiliä. Kirjoita osoitteeseen **privacy@dezbatere.ro** tai käytä minkä tahansa julkisen väittelyn **Ilmoita**-painiketta, jos sinulla on tili. Julkinen väittely pysyy julkisena, mutta jos sen tekstissä on sinua koskevia henkilötietoja tai se rikkoo Ehtojamme, kirjoita meille tai käytä Ilmoita-painiketta, jos sinulla on tili: voimme piilottaa väittelyn sen tarkistamisen ajaksi sekä poistaa tai korjata siihen liittyvän osan. Käsittelemme jokaisen pyynnön ilman aiheetonta viivytystä ja kerromme, mitä olemme tehneet. Emme voi ilmoittaa sinulle erikseen, kun tietosi ilmestyvät väittelyyn, koska emme tiedä, kuka olet tai miten tavoittaisimme sinut; tämän sijasta toteutamme toimenpiteenä tämän julkisen ilmoituksen.
 
@@ -263,12 +263,12 @@ Sama koskee sinua koskevia arkaluonteisia tietoja — politiikkaa, terveyttä ja
 
 ## 12. Lapset
 
-Dialectical Engine on tarkoitettu aikuisille. Vahvistat rekisteröityessäsi olevasi vähintään 18-vuotias, emmekä tietoisesti käsittele alle 18-vuotiaiden tietoja. Jos saamme tietää tilin kuuluvan alle 18-vuotiaalle, suljemme sen ja poistamme tiedot osiossa 7 kuvatulla tavalla. Joissakin maissa pelkkää vahvistusta ei pidetä riittävänä tai niissä vaaditaan enemmän; liitteessä B kerrotaan alueellisesti sovellettavat säännöt, ja Ehdoissa selitetään, mitä teemme asian suhteen.
+DebateFirst on tarkoitettu aikuisille. Vahvistat rekisteröityessäsi olevasi vähintään 18-vuotias, emmekä tietoisesti käsittele alle 18-vuotiaiden tietoja. Jos saamme tietää tilin kuuluvan alle 18-vuotiaalle, suljemme sen ja poistamme tiedot osiossa 7 kuvatulla tavalla. Joissakin maissa pelkkää vahvistusta ei pidetä riittävänä tai niissä vaaditaan enemmän; liitteessä B kerrotaan alueellisesti sovellettavat säännöt, ja Ehdoissa selitetään, mitä teemme asian suhteen.
 
 ## 13. Evästeet
 
 
-Dialectical Engine käyttää 22 kohdetta, jotka kaikki ovat ehdottoman välttämättömiä pyytämällesi palvelulle ja jotka kaikki asettaa vain Dialectical Engine: 13 evästettä ja 9 merkintää selaimesi tallennustilassa. Emme aseta analytiikka-, mainonta- tai seurantaevästeitä. Osoitteessa dezbatere.ro/cookies oleva **Evästekäytäntö** luettelee ne ja kertoo, mitä kukin tekee ja kuka sen vastaanottaa, ja sitä muutetaan ennen kuin mitään muuta lisätään.
+DebateFirst käyttää 22 kohdetta, jotka kaikki ovat ehdottoman välttämättömiä pyytämällesi palvelulle ja jotka kaikki asettaa vain DebateFirst: 13 evästettä ja 9 merkintää selaimesi tallennustilassa. Emme aseta analytiikka-, mainonta- tai seurantaevästeitä. Osoitteessa dezbatere.ro/cookies oleva **Evästekäytäntö** luettelee ne ja kertoo, mitä kukin tekee ja kuka sen vastaanottaa, ja sitä muutetaan ennen kuin mitään muuta lisätään.
 
 | Nimi | Tyyppi | Käyttötarkoitus | Voimassaolo |
 |---|---|---|---|
@@ -297,9 +297,9 @@ Dialectical Engine käyttää 22 kohdetta, jotka kaikki ovat ehdottoman välttä
 
 Jokainen sinulle jonoon asettamamme sähköposti säilyttää kielen, jonka olit valinnut, kunnes lähetämme sen.
 
-Emme käytä mainonta- tai analytiikkaseurantaa, emmekä anna minkään muun osapuolen käyttää Dialectical Engine -palvelua keräämään tällaisia tarkoituksia varten tietoja verkkotoiminnastasi ajan mittaan ja eri verkkosivustoilla. Kaksi muuta yritystä saa kuitenkin sivujemme kautta pyyntöjä selaimestasi: NETOPIA, kun sivulla näkyy sen logo (osio 5), ja Cloudflare (osiot 2 ja 5).
+Emme käytä mainonta- tai analytiikkaseurantaa, emmekä anna minkään muun osapuolen käyttää DebateFirst -palvelua keräämään tällaisia tarkoituksia varten tietoja verkkotoiminnastasi ajan mittaan ja eri verkkosivustoilla. Kaksi muuta yritystä saa kuitenkin sivujemme kautta pyyntöjä selaimestasi: NETOPIA, kun sivulla näkyy sen logo (osio 5), ja Cloudflare (osiot 2 ja 5).
 
-Selaimet voivat lähettää ”Do Not Track” -signaalin tai muun vastaavan signaalin. Dialectical Engine ei seuraa sinua, joten tällaisella signaalilla ei ole mitään kytkettävää pois päältä: palvelu toimii samalla tavalla signaalin kanssa tai ilman sitä.
+Selaimet voivat lähettää ”Do Not Track” -signaalin tai muun vastaavan signaalin. DebateFirst ei seuraa sinua, joten tällaisella signaalilla ei ole mitään kytkettävää pois päältä: palvelu toimii samalla tavalla signaalin kanssa tai ilman sitä.
 
 Voit kieltäytyä näistä kohteista estämällä tai poistamalla tämän sivuston evästeet ja sivustotiedot selaimesi asetuksista. Mikä silloin lakkaa toimimasta: sisäänkirjautuminen sekä kieli- ja näyttövalintojesi muistaminen; myös evästeilmoitus näytetään uudelleen.
 

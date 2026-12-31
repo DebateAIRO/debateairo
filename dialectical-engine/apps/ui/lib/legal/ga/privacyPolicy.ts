@@ -411,7 +411,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Daoine a ainmnítear i ndíospóireachtaí nach úsáideoirí dár gcuid iad",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Má chuireann duine ceist ar Dialectical Engine ina n-ainmnítear thú, d'fhéadfaimis sonraí pearsanta fút a choinneáil cé nár úsáid tú an tseirbhís riamh. Cuireann na Téarmaí cosc ar úsáideoirí é seo a dhéanamh, agus íoslaghdaímid an méid a sheolaimid chuig soláthraithe IS, ach tarlaíonn sé." },
+      { kind: "p", text: "Má chuireann duine ceist ar DebateFirst ina n-ainmnítear thú, d'fhéadfaimis sonraí pearsanta fút a choinneáil cé nár úsáid tú an tseirbhís riamh. Cuireann na Téarmaí cosc ar úsáideoirí é seo a dhéanamh, agus íoslaghdaímid an méid a sheolaimid chuig soláthraithe IS, ach tarlaíonn sé." },
       { kind: "p", text: "Is é an rannán seo an fógra atá dlite duit faoi Airteagal 14 GDPR. Is iad na sonraí cibé rud a chlóscríobh an t-úsáideoir agus cibé rud a ghin an t-inneall mar fhreagra; is é an t-úsáideoir sin an fhoinse; is iad na cuspóirí agus an bunús dlíthiúil na cinn i rannán 4; is iad na soláthraithe IS sa Chlár na faighteoirí; leanann an choinneáil rannán 7. Tá gach ceart i rannán 10 agat, agus is féidir leat iarraidh orainn a insint duit cad atá againn. Ní gá cuntas a bheith agat chun é sin a dhéanamh. Scríobh chuig privacy@dezbatere.ro, nó úsáid an cnaipe Tuairiscigh ar aon díospóireacht phoiblí má tá cuntas agat. Fanann díospóireacht phoiblí poiblí, ach má tá sonraí pearsanta fút ina téacs nó má sháraíonn sí ár dTéarmaí, scríobh chugainn nó úsáid an cnaipe Tuairiscigh má tá cuntas agat: is féidir linn í a cheilt agus í á hathbhreithniú againn, agus an chuid lena mbaineann a bhaint nó a cheartú. Freagraímid gach iarratas gan moill mhíchuí agus insímid duit cad a rinneamar. Ní féidir linn fógra aonair a thabhairt duit nuair a bhíonn do shonraí i ndíospóireacht, mar níl a fhios againn cé thú ná conas teagmháil a dhéanamh leat; is é an fógra poiblí seo an beart a dhéanaimid ina ionad." },
       { kind: "p", text: "Baineann an rud céanna le faisnéis íogair fút — polaitíocht, sláinte, reiligiún — a thagann chun cinn i gceist a chuir duine eile. Tar éis duit agóid a dhéanamh, scoirimid dá próiseáil, mura gceanglaíonn an dlí orainn í a choinneáil." }
     ]
@@ -421,7 +421,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Leanaí",
     accent: "--ok-dot",
     blocks: [
-      { kind: "p", text: "Is do dhaoine fásta é Dialectical Engine. Deimhníonn tú go bhfuil tú 18 mbliana d'aois nó os a chionn nuair a chláraíonn tú, agus ní phróiseálaimid go feasach sonraí aon duine faoi 18 mbliana d'aois. Má fhaighimid amach go bhfuil cuntas ag duine faoi 18 mbliana d'aois, dúnfaimid é agus scriosfaimid na sonraí mar a thuairiscítear i rannán 7. Measann roinnt tíortha nach leor deimhniú nó éilíonn siad níos mó; deir Iarscríbhinn B cad atá i bhfeidhm agus cén áit, agus mínítear sna Téarmaí an méid a dhéanaimid faoi." }
+      { kind: "p", text: "Is do dhaoine fásta é DebateFirst. Deimhníonn tú go bhfuil tú 18 mbliana d'aois nó os a chionn nuair a chláraíonn tú, agus ní phróiseálaimid go feasach sonraí aon duine faoi 18 mbliana d'aois. Má fhaighimid amach go bhfuil cuntas ag duine faoi 18 mbliana d'aois, dúnfaimid é agus scriosfaimid na sonraí mar a thuairiscítear i rannán 7. Measann roinnt tíortha nach leor deimhniú nó éilíonn siad níos mó; deir Iarscríbhinn B cad atá i bhfeidhm agus cén áit, agus mínítear sna Téarmaí an méid a dhéanaimid faoi." }
     ]
   },
   {
@@ -429,7 +429,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Fianáin",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Úsáideann Dialectical Engine 22 mír, agus tá géarghá le gach ceann acu don tseirbhís a d'iarr tú agus ní shocraíonn ach Dialectical Engine iad: 13 fhianán agus 9 n-iontráil i stóras do bhrabhsálaí. Ní shocraímid aon fhianán anailísíochta, fógraíochta ná rianaithe. Liostaítear iad sa Bheartas Fianán ag dezbatere.ro/cookies, mar aon leis an méid a dhéanann gach ceann acu agus cé a fhaigheann é, agus athrófar é sula gcuirfear aon rud eile leis." },
+      { kind: "p", text: "Úsáideann DebateFirst 22 mír, agus tá géarghá le gach ceann acu don tseirbhís a d'iarr tú agus ní shocraíonn ach DebateFirst iad: 13 fhianán agus 9 n-iontráil i stóras do bhrabhsálaí. Ní shocraímid aon fhianán anailísíochta, fógraíochta ná rianaithe. Liostaítear iad sa Bheartas Fianán ag dezbatere.ro/cookies, mar aon leis an méid a dhéanann gach ceann acu agus cé a fhaigheann é, agus athrófar é sula gcuirfear aon rud eile leis." },
       {
         kind: "list",
         items: [
@@ -485,8 +485,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "Coinníonn gach ríomhphost a chuirimid i scuaine duit an teanga a roghnaigh tú go dtí go seoltar é." },
-      { kind: "p", text: "Ní úsáidimid aon rianairí fógraíochta ná anailísíochta, agus ní ligimid d'aon pháirtí eile Dialectical Engine a úsáid chun faisnéis a bhailiú faoi do ghníomhaíochtaí ar líne le himeacht ama agus thar shuímh ghréasáin éagsúla chun na gcríoch sin. Faigheann dhá chuideachta eile iarratais ó do bhrabhsálaí trínár leathanaigh, áfach: NETOPIA, nuair a thaispeánann leathanach a lógó (rannán 5), agus Cloudflare (rannáin 2 agus 5)." },
-      { kind: "p", text: "Is féidir le brabhsálaithe comhartha “Do Not Track” nó comhartha cosúil leis a sheoladh. Ní rianaíonn Dialectical Engine thú, mar sin níl aon rud ann le múchadh ag comhartha den sórt sin: oibríonn an tseirbhís ar an mbealach céanna leis nó gan é." },
+      { kind: "p", text: "Ní úsáidimid aon rianairí fógraíochta ná anailísíochta, agus ní ligimid d'aon pháirtí eile DebateFirst a úsáid chun faisnéis a bhailiú faoi do ghníomhaíochtaí ar líne le himeacht ama agus thar shuímh ghréasáin éagsúla chun na gcríoch sin. Faigheann dhá chuideachta eile iarratais ó do bhrabhsálaí trínár leathanaigh, áfach: NETOPIA, nuair a thaispeánann leathanach a lógó (rannán 5), agus Cloudflare (rannáin 2 agus 5)." },
+      { kind: "p", text: "Is féidir le brabhsálaithe comhartha “Do Not Track” nó comhartha cosúil leis a sheoladh. Ní rianaíonn DebateFirst thú, mar sin níl aon rud ann le múchadh ag comhartha den sórt sin: oibríonn an tseirbhís ar an mbealach céanna leis nó gan é." },
       { kind: "p", text: "Chun na míreanna seo a dhiúltú, cuir bac ar fhianáin agus ar shonraí suímh an tsuímh seo, nó scrios iad, i socruithe do bhrabhsálaí. Cad a stopann ag obair ansin: síniú isteach, agus cuimhneamh ar do roghanna teanga agus taispeána; taispeánfar an fógra fianán arís freisin." }
     ]
   },
@@ -561,7 +561,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "d1192439f70f05716d82e1acd86695ede5e7460c874608e5d1bc9e6ebd9b1d18",
+  sha256: "d7626efe354ccafff30462ff2565af4f11cde23fa109cf702b5b21e590712bba",
   eyebrow: "BEARTAS PRÍOBHÁIDEACHAIS · v1.0 · I bhFEIDHM 25 NOLLAIG 2026",
   title: "An méid a stórálaimid, agus an fáth",
   lede: "Do chearta agus ár n-oibleagáidí faoin GDPR (EU) 2016/679, i bhfriotal soiléir. Ceithre rannán déag agus Iarscríbhinn B — scrollaigh go dtí an deireadh.",

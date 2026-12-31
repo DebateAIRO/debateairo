@@ -411,7 +411,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Osoby uvedené v debatách, ktoré nie sú našimi používateľmi",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Ak niekto položí službe Dialectical Engine otázku, v ktorej vás uvedie, môžeme uchovávať vaše osobné údaje, hoci ste službu nikdy nepoužili. Podmienky používateľom takéto konanie zakazujú a minimalizujeme údaje odosielané poskytovateľom umelej inteligencie, napriek tomu k tomu dochádza." },
+      { kind: "p", text: "Ak niekto položí službe DebateFirst otázku, v ktorej vás uvedie, môžeme uchovávať vaše osobné údaje, hoci ste službu nikdy nepoužili. Podmienky používateľom takéto konanie zakazujú a minimalizujeme údaje odosielané poskytovateľom umelej inteligencie, napriek tomu k tomu dochádza." },
       { kind: "p", text: "Táto časť predstavuje oznámenie, ktoré vám musíme poskytnúť podľa článku 14 GDPR. Údaje zahŕňajú všetko, čo používateľ napísal, a všetko, čo systém vytvoril v odpovedi; zdrojom je daný používateľ; účely a právny základ sú uvedené v časti 4; príjemcami sú poskytovatelia umelej inteligencie v registri; doba uchovávania sa riadi časťou 7. Máte všetky práva uvedené v časti 10 a môžete nás požiadať o oznámenie údajov, ktoré uchovávame. Nepotrebujete na to účet. Napíšte na privacy@dezbatere.ro alebo použite tlačidlo Nahlásiť pri ktorejkoľvek verejnej debate, ak máte účet. Verejná debata zostáva verejná, ale ak jej text obsahuje osobné údaje o vás alebo porušuje naše Podmienky, napíšte nám alebo použite tlačidlo Nahlásiť, ak máte účet: môžeme ju dočasne skryť, kým ju posudzujeme, a odstrániť alebo opraviť dotknutú časť. Na každú žiadosť odpovedáme bez zbytočného odkladu a oznámime vám, čo sme urobili. Nemôžeme vás individuálne informovať, keď sa vaše údaje objavia v debate, pretože nevieme, kto ste ani ako sa s vami spojiť; namiesto toho zverejňujeme toto oznámenie." },
       { kind: "p", text: "To isté platí pre citlivé informácie o vás — politické názory, zdravie, náboženstvo — uvedené v otázke inej osoby. Po vznesení námietky ich prestaneme spracúvať, pokiaľ nám zákon neukladá ich uchovať." }
     ]
@@ -421,7 +421,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Deti",
     accent: "--ok-dot",
     blocks: [
-      { kind: "p", text: "Dialectical Engine je určená dospelým. Pri registrácii potvrdzujete, že máte aspoň 18 rokov, a vedome nespracúvame údaje žiadnej osoby mladšej ako 18 rokov. Ak zistíme, že účet patrí osobe mladšej ako 18 rokov, odstránime ho a údaje vymažeme spôsobom opísaným v časti 7. Niektoré krajiny považujú potvrdenie za nedostatočné alebo vyžadujú viac; príloha B uvádza pravidlá platné v daných krajinách a Podmienky vysvetľujú náš postup." }
+      { kind: "p", text: "DebateFirst je určená dospelým. Pri registrácii potvrdzujete, že máte aspoň 18 rokov, a vedome nespracúvame údaje žiadnej osoby mladšej ako 18 rokov. Ak zistíme, že účet patrí osobe mladšej ako 18 rokov, odstránime ho a údaje vymažeme spôsobom opísaným v časti 7. Niektoré krajiny považujú potvrdenie za nedostatočné alebo vyžadujú viac; príloha B uvádza pravidlá platné v daných krajinách a Podmienky vysvetľujú náš postup." }
     ]
   },
   {
@@ -429,7 +429,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Súbory cookie",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine používa 22 položiek, pričom všetky sú nevyhnutne potrebné pre službu, o ktorú ste požiadali, a všetky nastavuje výlučne Dialectical Engine: 13 súborov cookie a 9 záznamov v úložisku vášho prehliadača. Nenastavujeme analytické, reklamné ani sledovacie súbory cookie. Zásady používania súborov cookie na dezbatere.ro/cookies ich uvádzajú spolu s tým, na čo každá položka slúži a kto ju dostáva, a zmenia sa skôr, než sa pridá čokoľvek ďalšie." },
+      { kind: "p", text: "DebateFirst používa 22 položiek, pričom všetky sú nevyhnutne potrebné pre službu, o ktorú ste požiadali, a všetky nastavuje výlučne DebateFirst: 13 súborov cookie a 9 záznamov v úložisku vášho prehliadača. Nenastavujeme analytické, reklamné ani sledovacie súbory cookie. Zásady používania súborov cookie na dezbatere.ro/cookies ich uvádzajú spolu s tým, na čo každá položka slúži a kto ju dostáva, a zmenia sa skôr, než sa pridá čokoľvek ďalšie." },
       {
         kind: "list",
         items: [
@@ -485,8 +485,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "Každý e-mail, ktorý pre vás čaká na odoslanie, si až do odoslania zachová jazyk, ktorý ste mali zvolený." },
-      { kind: "p", text: "Nepoužívame žiadne reklamné ani analytické sledovacie nástroje a žiadnej inej strane nedovoľujeme používať Dialectical Engine na zhromažďovanie informácií o vašich online aktivitách v priebehu času a naprieč webovými stránkami na takéto účely. Požiadavky z vášho prehliadača prostredníctvom našich stránok však dostávajú dve iné spoločnosti: NETOPIA, keď stránka zobrazuje jej logo (časť 5), a Cloudflare (časti 2 a 5)." },
-      { kind: "p", text: "Prehliadače môžu odosielať signál „Do Not Track“ alebo podobný signál. Dialectical Engine vás nesleduje, takže takýto signál nemá čo vypnúť: služba funguje rovnako s ním aj bez neho." },
+      { kind: "p", text: "Nepoužívame žiadne reklamné ani analytické sledovacie nástroje a žiadnej inej strane nedovoľujeme používať DebateFirst na zhromažďovanie informácií o vašich online aktivitách v priebehu času a naprieč webovými stránkami na takéto účely. Požiadavky z vášho prehliadača prostredníctvom našich stránok však dostávajú dve iné spoločnosti: NETOPIA, keď stránka zobrazuje jej logo (časť 5), a Cloudflare (časti 2 a 5)." },
+      { kind: "p", text: "Prehliadače môžu odosielať signál „Do Not Track“ alebo podobný signál. DebateFirst vás nesleduje, takže takýto signál nemá čo vypnúť: služba funguje rovnako s ním aj bez neho." },
       { kind: "p", text: "Ak chcete tieto položky odmietnuť, zablokujte alebo vymažte súbory cookie a údaje stránky pre túto stránku v nastaveniach prehliadača. Čo potom prestane fungovať: prihlásenie a zapamätanie vašej voľby jazyka a režimu zobrazenia; oznámenie o súboroch cookie sa tiež znova zobrazí." }
     ]
   },
@@ -561,7 +561,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "3ecdaaf31ee55640e47b6148303af771514c3bede97060c82b3584892b09771f",
+  sha256: "a3df2f2bee784d8401e04111aa03b7d2801ef41f18fae294fa2db01d08189f87",
   eyebrow: "ZÁSADY OCHRANY OSOBNÝCH ÚDAJOV · v1.0 · ÚČINNÉ OD 25. DECEMBRA 2026",
   title: "Čo uchovávame a prečo",
   lede: "Vaše práva a naše povinnosti podľa GDPR (EU) 2016/679 zrozumiteľne. Štrnásť častí a príloha B — prejdite až na koniec.",

@@ -10,7 +10,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { CookieTile } from "./CookieTile";
 
 /**
- * 10b — the storage card: a read-only list of every item Dialectical Engine stores (`LEGAL_INVENTORY`),
+ * 10b — the storage card: a read-only list of every item DebateFirst stores (`LEGAL_INVENTORY`),
  * drawn as the design's CookieCard (build/app/screens/70-consent.js): a dialog with the crest, the two lights and a
  * blue cookie tile; its two sentences as two fact cards; the 21 rows as a plain scrolling list.
  *

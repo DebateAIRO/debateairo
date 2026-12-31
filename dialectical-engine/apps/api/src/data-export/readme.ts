@@ -19,7 +19,7 @@ export const README_EXCLUSION_LINES = [
 
 export function renderReadme(): string {
   return [
-    "Dialectical Engine data export",
+    "DebateFirst data export",
     "",
     "README.txt — this guide and the exclusion notes.",
     "manifest.json — size, SHA-256 and record count for each other entry.",

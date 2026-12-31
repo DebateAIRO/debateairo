@@ -411,7 +411,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Personas mencionadas en debates que no son usuarias nuestras",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Si alguien formula a Dialectical Engine una pregunta en la que le menciona, podemos conservar datos personales sobre usted aunque nunca haya utilizado el servicio. Los Términos prohíben a los usuarios hacerlo y reducimos al mínimo lo que enviamos a los proveedores de IA, pero puede ocurrir." },
+      { kind: "p", text: "Si alguien formula a DebateFirst una pregunta en la que le menciona, podemos conservar datos personales sobre usted aunque nunca haya utilizado el servicio. Los Términos prohíben a los usuarios hacerlo y reducimos al mínimo lo que enviamos a los proveedores de IA, pero puede ocurrir." },
       { kind: "p", text: "Esta sección es la información que debemos proporcionarle conforme al artículo 14 del RGPD. Los datos son lo que haya escrito el usuario y lo que haya generado el motor como respuesta; la fuente es dicho usuario; las finalidades y la base jurídica son las indicadas en la sección 4; los destinatarios son los proveedores de IA del Registro; la conservación se ajusta a la sección 7. Le asisten todos los derechos de la sección 10 y puede pedirnos que le informemos de lo que conservamos. No necesita una cuenta para hacerlo. Escriba a privacy@dezbatere.ro, o utilice el botón Denunciar de cualquier debate público si tiene una cuenta. Un debate público sigue siendo público, pero si su texto contiene datos personales sobre usted o incumple nuestros Términos, escríbanos o, si tiene una cuenta, utilice el botón Denunciar: podemos ocultarlo mientras lo revisamos, y eliminar o corregir la parte afectada. Atendemos cada solicitud sin dilación indebida y le indicamos lo que hemos hecho. No podemos notificarle individualmente cuando sus datos aparecen en un debate, porque no sabemos quién es ni cómo contactar con usted; esta información pública es la medida que adoptamos en su lugar." },
       { kind: "p", text: "Lo mismo se aplica a la información sensible sobre usted —política, salud o religión— que aparezca en la pregunta de otra persona. Una vez que usted se oponga, dejamos de tratarla, salvo que la ley nos obligue a conservarla." }
     ]
@@ -421,7 +421,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Menores",
     accent: "--ok-dot",
     blocks: [
-      { kind: "p", text: "Dialectical Engine está destinado a adultos. Al registrarse, confirma que tiene 18 años o más, y no tratamos a sabiendas datos de ninguna persona menor de 18 años. Si averiguamos que una cuenta pertenece a una persona menor de 18 años, la cerramos y eliminamos los datos como se describe en la sección 7. Algunos países consideran insuficiente una confirmación o exigen otras medidas; el anexo B indica qué se aplica en cada lugar, y los Términos explican qué hacemos al respecto." }
+      { kind: "p", text: "DebateFirst está destinado a adultos. Al registrarse, confirma que tiene 18 años o más, y no tratamos a sabiendas datos de ninguna persona menor de 18 años. Si averiguamos que una cuenta pertenece a una persona menor de 18 años, la cerramos y eliminamos los datos como se describe en la sección 7. Algunos países consideran insuficiente una confirmación o exigen otras medidas; el anexo B indica qué se aplica en cada lugar, y los Términos explican qué hacemos al respecto." }
     ]
   },
   {
@@ -429,7 +429,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Cookies",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine utiliza 22 elementos, todos estrictamente necesarios para el servicio que ha solicitado y todos establecidos únicamente por Dialectical Engine: 13 cookies y 9 entradas en el almacenamiento de su navegador. No instalamos cookies analíticas, publicitarias ni de seguimiento. La Política de cookies, disponible en dezbatere.ro/cookies, los enumera indicando qué hace cada uno y quién lo recibe, y se modificará antes de añadir cualquier otra cosa." },
+      { kind: "p", text: "DebateFirst utiliza 22 elementos, todos estrictamente necesarios para el servicio que ha solicitado y todos establecidos únicamente por DebateFirst: 13 cookies y 9 entradas en el almacenamiento de su navegador. No instalamos cookies analíticas, publicitarias ni de seguimiento. La Política de cookies, disponible en dezbatere.ro/cookies, los enumera indicando qué hace cada uno y quién lo recibe, y se modificará antes de añadir cualquier otra cosa." },
       {
         kind: "list",
         items: [
@@ -485,8 +485,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "Cada correo que ponemos en cola para usted conserva el idioma que había seleccionado hasta que lo enviamos." },
-      { kind: "p", text: "No utilizamos rastreadores publicitarios ni analíticos, y no permitimos que ningún tercero utilice Dialectical Engine para recopilar información sobre sus actividades en línea a lo largo del tiempo y en distintos sitios web con esos fines. Otras dos empresas sí reciben solicitudes de su navegador a través de nuestras páginas: NETOPIA, cuando una página muestra su logotipo (sección 5), y Cloudflare (secciones 2 y 5)." },
-      { kind: "p", text: "Los navegadores pueden enviar una señal «Do Not Track» u otra señal similar. Dialectical Engine no le rastrea, por lo que no hay nada que dicha señal pueda desactivar: el servicio funciona igual con ella o sin ella." },
+      { kind: "p", text: "No utilizamos rastreadores publicitarios ni analíticos, y no permitimos que ningún tercero utilice DebateFirst para recopilar información sobre sus actividades en línea a lo largo del tiempo y en distintos sitios web con esos fines. Otras dos empresas sí reciben solicitudes de su navegador a través de nuestras páginas: NETOPIA, cuando una página muestra su logotipo (sección 5), y Cloudflare (secciones 2 y 5)." },
+      { kind: "p", text: "Los navegadores pueden enviar una señal «Do Not Track» u otra señal similar. DebateFirst no le rastrea, por lo que no hay nada que dicha señal pueda desactivar: el servicio funciona igual con ella o sin ella." },
       { kind: "p", text: "Para rechazar estos elementos, bloquee o elimine las cookies y los datos de este sitio en la configuración de su navegador. Qué deja de funcionar entonces: el inicio de sesión y el recuerdo de sus opciones de idioma y de visualización; el aviso de cookies también volverá a mostrarse." }
     ]
   },
@@ -561,7 +561,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "ee747a2afa447ea80e6cf009473485c2b78c6fc2d4b3abf22b3a7f7100b2d3f5",
+  sha256: "6f37b8b1f8f7db9d5904eda742a81572c9957393644f9e07711876fdc45240a1",
   eyebrow: "POLÍTICA DE PRIVACIDAD · v1.0 · EN VIGOR DESDE 25 DE DICIEMBRE DE 2026",
   title: "Qué almacenamos y por qué",
   lede: "Sus derechos y nuestras obligaciones conforme al RGPD – GDPR (EU) 2016/679, en lenguaje claro. Catorce secciones y el anexo B — desplácese hasta el final.",

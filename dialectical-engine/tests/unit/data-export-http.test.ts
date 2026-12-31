@@ -194,14 +194,14 @@ describe("data export HTTP boundary", () => {
 
   it("H-13 sends ZIP bytes with download and no-store headers", async () => {
     const bytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 255, 1, 2]);
-    const dataExport = exportStub({ download: { kind: "OK", bytes, filename: "dialectical-engine-export-2026-10-08.zip" } });
+    const dataExport = exportStub({ download: { kind: "OK", bytes, filename: "debatefirst-export-2026-10-08.zip" } });
     const api = buildApi({ application: application(), sessions: sessions(), dataExport, allowedOrigin: ORIGIN });
     const sourceIds: string[] = [];
     api.addHook("onRequest", async request => { sourceIds.push(request.id); });
     const response = await api.inject({ method: "POST", url: "/v1/account/export/download", headers, payload: downloadBody });
     expect(response.statusCode).toBe(200);
     expect(response.headers["content-type"]).toBe("application/zip");
-    expect(response.headers["content-disposition"]).toBe('attachment; filename="dialectical-engine-export-2026-10-08.zip"');
+    expect(response.headers["content-disposition"]).toBe('attachment; filename="debatefirst-export-2026-10-08.zip"');
     expect(response.headers["cache-control"]).toBe("no-store");
     expect(response.rawPayload).toEqual(bytes);
     expect(dataExport.download).toHaveBeenCalledWith(authenticated.userId, LINK_TOKEN, {
@@ -237,7 +237,7 @@ describe("data export HTTP boundary", () => {
       vi.spyOn(console, method).mockImplementation((...args: unknown[]) => { emitted.push(args.map(String).join(" ")); }));
     const dataExport = exportStub({ download: {
       kind: "OK", bytes: Buffer.from([0x50, 0x4b, 0x03, 0x04]),
-      filename: "dialectical-engine-export-2026-10-08.zip"
+      filename: "debatefirst-export-2026-10-08.zip"
     } });
     const api = buildApi({ application: application(), sessions: sessions(), dataExport, allowedOrigin: ORIGIN });
     const sourceIds: string[] = [];

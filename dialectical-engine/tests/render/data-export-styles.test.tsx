@@ -96,7 +96,7 @@ it("Y-4 computes DONE title and message declarations in L1 and L6", async () => 
   onTestFinished(() => cookies.drop());
   for (const unavailable of [false, true]) {
     sessionStorage.setItem("debateai.exportPending", token);
-    const client = { downloadDataExport: vi.fn(unavailable ? async () => { throw new ContractHttpError("HTTP_ERROR", 503, "unavailable", "EXPORT_UNAVAILABLE"); } : async () => ({ bytes: new Uint8Array([80, 75]).buffer, filename: "dialectical-engine-export-2026-10-08.zip" })) };
+    const client = { downloadDataExport: vi.fn(unavailable ? async () => { throw new ContractHttpError("HTTP_ERROR", 503, "unavailable", "EXPORT_UNAVAILABLE"); } : async () => ({ bytes: new Uint8Array([80, 75]).buffer, filename: "debatefirst-export-2026-10-08.zip" })) };
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:fixture") });
     await mount(<ExportDownloadClient catalog={settings} client={client as never} />);

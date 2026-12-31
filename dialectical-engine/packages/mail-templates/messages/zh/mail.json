@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "撤回示范表格",
   "mail.withdrawalForm.instruction": "仅当您希望撤回合同时，才需填写并寄回本表格。",
   "mail.withdrawalForm.to": "致：{merchantName}，{merchantAddress}，{merchantEmail}",
-  "mail.withdrawalForm.notice": "本人特此通知，撤回本人关于提供以下服务的合同：Dialectical Engine 订阅。",
+  "mail.withdrawalForm.notice": "本人特此通知，撤回本人关于提供以下服务的合同：DebateFirst 订阅。",
   "mail.withdrawalForm.orderedOn": "订购日期：____________",
   "mail.withdrawalForm.name": "姓名：____________",
   "mail.withdrawalForm.address": "地址：____________",

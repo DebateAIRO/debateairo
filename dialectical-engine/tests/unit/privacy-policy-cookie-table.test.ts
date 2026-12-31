@@ -144,7 +144,7 @@ describe("Privacy Policy §13 — the twenty-two actual stored items in every lo
     const found = blocks(section);
     expect(found.map(({ kind }) => kind)).toEqual(["p", "table", "p", "p", "p", "p"]);
     const phrases: Record<number, readonly string[]> = {
-      0: ["22 items", "13 cookies", "9 entries", "strictly necessary", "only by Dialectical Engine", "Cookie Policy", "dezbatere.ro/cookies"],
+      0: ["22 items", "13 cookies", "9 entries", "strictly necessary", "only by DebateFirst", "Cookie Policy", "dezbatere.ro/cookies"],
       2: ["keeps the language you had selected until we send it"],
       3: ["no other party", "across websites"],
       4: ["Do Not Track", "with or without"],

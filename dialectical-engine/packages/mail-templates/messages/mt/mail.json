@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Formola mudell għall-irtirar",
   "mail.withdrawalForm.instruction": "Imla u rritorna din il-formola biss jekk tixtieq tirtira mill-kuntratt.",
   "mail.withdrawalForm.to": "Lil: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Jien b’dan nagħti avviż li qed nirtira mill-kuntratt tiegħi għall-provvista tas-servizz li ġej: l-abbonament Dialectical Engine.",
+  "mail.withdrawalForm.notice": "Jien b’dan nagħti avviż li qed nirtira mill-kuntratt tiegħi għall-provvista tas-servizz li ġej: l-abbonament DebateFirst.",
   "mail.withdrawalForm.orderedOn": "Ordnat fil-: ____________",
   "mail.withdrawalForm.name": "Isem: ____________",
   "mail.withdrawalForm.address": "Indirizz: ____________",

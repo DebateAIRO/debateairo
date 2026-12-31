@@ -415,10 +415,10 @@ export function InvestigationReportDocument({ model }: { model: InvestigationRep
   return (
     <Document
       title={model.documentTitle}
-      author="Dialectical Engine"
+      author="DebateFirst"
       subject={model.metadataSubject}
-      creator="Dialectical Engine"
-      producer="Dialectical Engine"
+      creator="DebateFirst"
+      producer="DebateFirst"
       keywords={AI_GENERATED_KEYWORD}
       language={model.language}
       pdfVersion={REPORT_PDF_VERSION}

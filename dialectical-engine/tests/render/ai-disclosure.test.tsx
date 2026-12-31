@@ -102,7 +102,7 @@ describe("AI disclosure at the point of use", () => {
     // text. The band under the hero says the content is AI-made. The hero's example of an answer is written by hand
     // and labelled "Example", so it is not marked as generated.
     const transparency = container.querySelector("#ai-transparency");
-    expect(transparency?.textContent).toContain("Dialectical Engine is an AI system.");
+    expect(transparency?.textContent).toContain("DebateFirst is an AI system.");
     expect(transparency?.textContent).toContain("machine-readably marked");
     expect(transparency?.textContent).toContain("may be inaccurate");
     expect(transparency?.querySelector('a[href="/ai-transparency"]')).not.toBeNull();

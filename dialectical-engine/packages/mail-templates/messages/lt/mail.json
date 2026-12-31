@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Sutarties atsisakymo formos pavyzdys",
   "mail.withdrawalForm.instruction": "Užpildykite ir grąžinkite šią formą tik tuo atveju, jei norite atsisakyti sutarties.",
   "mail.withdrawalForm.to": "Kam: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Šiuo pranešu, kad atsisakau savo sutarties dėl šios paslaugos teikimo: Dialectical Engine prenumerata.",
+  "mail.withdrawalForm.notice": "Šiuo pranešu, kad atsisakau savo sutarties dėl šios paslaugos teikimo: DebateFirst prenumerata.",
   "mail.withdrawalForm.orderedOn": "Užsakyta: ____________",
   "mail.withdrawalForm.name": "Vardas, pavardė: ____________",
   "mail.withdrawalForm.address": "Adresas: ____________",

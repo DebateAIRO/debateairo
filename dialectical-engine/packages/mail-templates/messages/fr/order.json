@@ -1,5 +1,5 @@
 {
-  "order.planDescription": "Formule mensuelle Dialectical Engine {plan}",
-  "order.cardCheck": "Vérification de carte Dialectical Engine",
-  "invoice.line": "Formule Dialectical Engine {plan}, du {from} au {to}"
+  "order.planDescription": "Formule mensuelle DebateFirst {plan}",
+  "order.cardCheck": "Vérification de carte DebateFirst",
+  "invoice.line": "Formule DebateFirst {plan}, du {from} au {to}"
 }

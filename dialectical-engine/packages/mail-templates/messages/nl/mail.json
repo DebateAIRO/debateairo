@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "Modelformulier voor herroeping",
   "mail.withdrawalForm.instruction": "Dit formulier alleen invullen en terugzenden als u de overeenkomst wilt herroepen.",
   "mail.withdrawalForm.to": "Aan: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "Hierbij deel ik mee dat ik mijn overeenkomst betreffende de verrichting van de volgende dienst herroep: het Dialectical Engine-abonnement.",
+  "mail.withdrawalForm.notice": "Hierbij deel ik mee dat ik mijn overeenkomst betreffende de verrichting van de volgende dienst herroep: het DebateFirst-abonnement.",
   "mail.withdrawalForm.orderedOn": "Besteld op: ____________",
   "mail.withdrawalForm.name": "Naam: ____________",
   "mail.withdrawalForm.address": "Adres: ____________",

@@ -411,7 +411,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Väitlustes nimetatud inimesed, kes ei ole meie kasutajad",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Kui keegi esitab Dialectical Engine-le küsimuse, milles teid nimetatakse, võime säilitada teie isikuandmeid, kuigi te pole teenust kunagi kasutanud. Tingimused keelavad kasutajatel seda teha ja me minimeerime tehisintellekti pakkujatele saadetavaid andmeid, kuid seda juhtub." },
+      { kind: "p", text: "Kui keegi esitab DebateFirst-ile küsimuse, milles teid nimetatakse, võime säilitada teie isikuandmeid, kuigi te pole teenust kunagi kasutanud. Tingimused keelavad kasutajatel seda teha ja me minimeerime tehisintellekti pakkujatele saadetavaid andmeid, kuid seda juhtub." },
       { kind: "p", text: "See jaotis on teade, mille peame teile GDPR-i artikli 14 kohaselt esitama. Andmed on kasutaja sisestatud teave ja mootori loodud vastus; allikas on see kasutaja; eesmärgid ja õiguslikud alused on esitatud jaotises 4; vastuvõtjad on registris olevad tehisintellekti pakkujad; säilitamine toimub jaotise 7 kohaselt. Teil on kõik jaotises 10 nimetatud õigused ning võite paluda meil selgitada, milliseid andmeid säilitame. Selleks ei ole kontot vaja. Kirjutage aadressil privacy@dezbatere.ro või kui teil on konto, kasutage mis tahes avaliku väitluse juures nuppu Teatage. Avalik väitlus jääb avalikuks, kuid kui selle tekst sisaldab teie kohta isikuandmeid või rikub meie Tingimusi, kirjutage meile või kui teil on konto, kasutage nuppu Teatage: võime väitluse läbivaatamise ajaks peita ning eemaldada või parandada asjaomase osa. Vastame igale taotlusele põhjendamatu viivituseta ja teatame teile, mida oleme teinud. Me ei saa teid isiklikult teavitada, kui teie andmed ilmuvad väitlusse, sest me ei tea, kes te olete või kuidas teiega ühendust saada; selle asemel võtame meetmena kasutusele käesoleva avaliku teate." },
       { kind: "p", text: "Sama kehtib tundliku teabe kohta — poliitika, tervis, religioon — mis esineb kellegi teise küsimuses. Pärast teie vastuväidet lõpetame selle töötlemise, välja arvatud juhul, kui seadus kohustab meid seda säilitama." }
     ]
@@ -421,7 +421,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Lapsed",
     accent: "--ok-dot",
     blocks: [
-      { kind: "p", text: "Dialectical Engine on mõeldud täiskasvanutele. Registreerumisel kinnitate, et olete vähemalt 18-aastane, ning me ei töötle teadlikult alla 18-aastaste andmeid. Kui saame teada, et konto kuulub alla 18-aastasele, sulgeme selle ja kustutame andmed jaotises 7 kirjeldatud viisil. Mõni riik peab kinnitust ebapiisavaks või nõuab enamat; lisas B on märgitud, mida kus kohaldatakse, ja Tingimustes selgitatakse, mida me selle suhtes teeme." }
+      { kind: "p", text: "DebateFirst on mõeldud täiskasvanutele. Registreerumisel kinnitate, et olete vähemalt 18-aastane, ning me ei töötle teadlikult alla 18-aastaste andmeid. Kui saame teada, et konto kuulub alla 18-aastasele, sulgeme selle ja kustutame andmed jaotises 7 kirjeldatud viisil. Mõni riik peab kinnitust ebapiisavaks või nõuab enamat; lisas B on märgitud, mida kus kohaldatakse, ja Tingimustes selgitatakse, mida me selle suhtes teeme." }
     ]
   },
   {
@@ -429,7 +429,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Küpsised",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine kasutab 22 üksust, mis kõik on teie tellitud teenuse jaoks rangelt vajalikud ja mida kõiki paigaldab ainult Dialectical Engine: 13 küpsist ja 9 kirjet teie brauseri salvestusruumis. Me ei paigalda analüüsi-, reklaami- ega jälgimisküpsiseid. Küpsisepoliitikas aadressil dezbatere.ro/cookies on need loetletud koos sellega, mida igaüks teeb ja kes selle saab, ning seda muudetakse enne, kui midagi muud lisatakse." },
+      { kind: "p", text: "DebateFirst kasutab 22 üksust, mis kõik on teie tellitud teenuse jaoks rangelt vajalikud ja mida kõiki paigaldab ainult DebateFirst: 13 küpsist ja 9 kirjet teie brauseri salvestusruumis. Me ei paigalda analüüsi-, reklaami- ega jälgimisküpsiseid. Küpsisepoliitikas aadressil dezbatere.ro/cookies on need loetletud koos sellega, mida igaüks teeb ja kes selle saab, ning seda muudetakse enne, kui midagi muud lisatakse." },
       {
         kind: "list",
         items: [
@@ -485,8 +485,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "Iga e-kiri, mille teie jaoks järjekorda paneme, säilitab keele, mille te valisite, kuni me selle saadame." },
-      { kind: "p", text: "Me ei kasuta reklaami- ega analüüsijälgijaid ega luba ühelgi teisel osapoolel kasutada Dialectical Engine’i, et koguda sellistel eesmärkidel teavet teie võrgutegevuse kohta aja jooksul ja eri veebisaitidel. Kaks teist ettevõtet saavad siiski meie lehtede kaudu teie brauserilt päringuid: NETOPIA, kui lehel kuvatakse tema logo (jaotis 5), ja Cloudflare (jaotised 2 ja 5)." },
-      { kind: "p", text: "Brauserid võivad saata signaali „Do Not Track“ või muu sarnase signaali. Dialectical Engine ei jälgi teid, seega pole sellisel signaalil midagi välja lülitada: teenus töötab samamoodi nii signaaliga kui ka ilma." },
+      { kind: "p", text: "Me ei kasuta reklaami- ega analüüsijälgijaid ega luba ühelgi teisel osapoolel kasutada DebateFirst’i, et koguda sellistel eesmärkidel teavet teie võrgutegevuse kohta aja jooksul ja eri veebisaitidel. Kaks teist ettevõtet saavad siiski meie lehtede kaudu teie brauserilt päringuid: NETOPIA, kui lehel kuvatakse tema logo (jaotis 5), ja Cloudflare (jaotised 2 ja 5)." },
+      { kind: "p", text: "Brauserid võivad saata signaali „Do Not Track“ või muu sarnase signaali. DebateFirst ei jälgi teid, seega pole sellisel signaalil midagi välja lülitada: teenus töötab samamoodi nii signaaliga kui ka ilma." },
       { kind: "p", text: "Nende üksuste keelamiseks blokeerige või kustutage selle saidi küpsised ja saidiandmed oma brauseri seadetes. Mis siis enam ei tööta: sisselogimine ning teie keele- ja kuvavaliku meelespidamine; ka küpsiseteade kuvatakse uuesti." }
     ]
   },
@@ -561,7 +561,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "ee6cad73ef1b96ee4dc8a0072b436fb96002e2028eb10b6e0f591714a08dbae0",
+  sha256: "8c2f03e2001fcead83ab3e785a04d2676d3da5f8d0bde3b56168b615a6e9f016",
   eyebrow: "PRIVAATSUSPOLIITIKA · v1.0 · KEHTIB ALATES 25. DETSEMBRIST 2026",
   title: "Mida ja miks me talletame",
   lede: "Teie õigused ja meie kohustused GDPR (EU) 2016/679 alusel lihtsas keeles. Neliteist jaotist ja lisa B — kerige lõpuni.",

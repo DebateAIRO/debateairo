@@ -1,5 +1,5 @@
 {
-  "order.planDescription": "Dialectical Engine {plan} Monatstarif",
-  "order.cardCheck": "Dialectical Engine Kartenprüfung",
-  "invoice.line": "Dialectical Engine Tarif {plan}, {from} bis {to}"
+  "order.planDescription": "DebateFirst {plan} Monatstarif",
+  "order.cardCheck": "DebateFirst Kartenprüfung",
+  "invoice.line": "DebateFirst Tarif {plan}, {from} bis {to}"
 }

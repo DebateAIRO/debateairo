@@ -708,7 +708,7 @@ export const SUPPORT_UI_LABELS = {
 export const SUPPORT_UI_LABEL_ALIASES = {
   "ar": {
     "home": [
-      "Dialectical Engine — الصفحة الرئيسية"
+      "DebateFirst — الصفحة الرئيسية"
     ],
     "start-debate": [
       "بدء مناظرة",
@@ -767,7 +767,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "bg": {
     "home": [
-      "Dialectical Engine — начална страница"
+      "DebateFirst — начална страница"
     ],
     "start-debate": [
       "Започнете дебат",
@@ -826,7 +826,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "cs": {
     "home": [
-      "Dialectical Engine — domů"
+      "DebateFirst — domů"
     ],
     "start-debate": [
       "Začněte debatu",
@@ -885,7 +885,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "da": {
     "home": [
-      "Dialectical Engine — hjem"
+      "DebateFirst — hjem"
     ],
     "start-debate": [
       "Start en debat",
@@ -944,7 +944,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "de": {
     "home": [
-      "Dialectical Engine – Startseite"
+      "DebateFirst – Startseite"
     ],
     "start-debate": [
       "Debatte beginnen",
@@ -1003,7 +1003,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "el": {
     "home": [
-      "Dialectical Engine — αρχική σελίδα"
+      "DebateFirst — αρχική σελίδα"
     ],
     "start-debate": [
       "Έναρξη αντιπαράθεσης",
@@ -1062,7 +1062,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "en": {
     "home": [
-      "Dialectical Engine — home"
+      "DebateFirst — home"
     ],
     "start-debate": [
       "Start a debate",
@@ -1121,7 +1121,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "es": {
     "home": [
-      "Dialectical Engine — inicio"
+      "DebateFirst — inicio"
     ],
     "start-debate": [
       "Iniciar un debate",
@@ -1180,7 +1180,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "et": {
     "home": [
-      "Dialectical Engine — avaleht"
+      "DebateFirst — avaleht"
     ],
     "start-debate": [
       "Alustage väitlust",
@@ -1239,7 +1239,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "fi": {
     "home": [
-      "Dialectical Engine — etusivu"
+      "DebateFirst — etusivu"
     ],
     "start-debate": [
       "Aloita väittely",
@@ -1298,7 +1298,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "fr": {
     "home": [
-      "Dialectical Engine — accueil"
+      "DebateFirst — accueil"
     ],
     "start-debate": [
       "Lancer un débat",
@@ -1357,7 +1357,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "ga": {
     "home": [
-      "Dialectical Engine — baile"
+      "DebateFirst — baile"
     ],
     "start-debate": [
       "Tosaigh díospóireacht",
@@ -1416,7 +1416,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "he": {
     "home": [
-      "Dialectical Engine — דף הבית"
+      "DebateFirst — דף הבית"
     ],
     "start-debate": [
       "התחלת דיון",
@@ -1475,7 +1475,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "hi": {
     "home": [
-      "Dialectical Engine — मुख्य पृष्ठ"
+      "DebateFirst — मुख्य पृष्ठ"
     ],
     "start-debate": [
       "वाद-विवाद शुरू करें",
@@ -1534,7 +1534,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "hr": {
     "home": [
-      "Dialectical Engine — početna stranica"
+      "DebateFirst — početna stranica"
     ],
     "start-debate": [
       "Započnite raspravu",
@@ -1593,7 +1593,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "hu": {
     "home": [
-      "Dialectical Engine — kezdőlap"
+      "DebateFirst — kezdőlap"
     ],
     "start-debate": [
       "Vita indítása",
@@ -1652,7 +1652,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "id": {
     "home": [
-      "Dialectical Engine — beranda"
+      "DebateFirst — beranda"
     ],
     "start-debate": [
       "Mulai debat",
@@ -1711,7 +1711,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "it": {
     "home": [
-      "Dialectical Engine — pagina iniziale"
+      "DebateFirst — pagina iniziale"
     ],
     "start-debate": [
       "Avvia un dibattito",
@@ -1770,7 +1770,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "ja": {
     "home": [
-      "Dialectical Engine — ホーム"
+      "DebateFirst — ホーム"
     ],
     "start-debate": [
       "ディベートを開始",
@@ -1829,7 +1829,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "ko": {
     "home": [
-      "Dialectical Engine — 홈"
+      "DebateFirst — 홈"
     ],
     "start-debate": [
       "토론 시작",
@@ -1888,7 +1888,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "lt": {
     "home": [
-      "Dialectical Engine — pradžia"
+      "DebateFirst — pradžia"
     ],
     "start-debate": [
       "Pradėti debatus",
@@ -1947,7 +1947,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "lv": {
     "home": [
-      "Dialectical Engine — sākums"
+      "DebateFirst — sākums"
     ],
     "start-debate": [
       "Sākt debates",
@@ -2006,7 +2006,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "mt": {
     "home": [
-      "Dialectical Engine — paġna ewlenija"
+      "DebateFirst — paġna ewlenija"
     ],
     "start-debate": [
       "Ibda dibattitu",
@@ -2065,7 +2065,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "nl": {
     "home": [
-      "Dialectical Engine — startpagina"
+      "DebateFirst — startpagina"
     ],
     "start-debate": [
       "Een debat starten",
@@ -2124,7 +2124,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "pl": {
     "home": [
-      "Dialectical Engine — strona główna"
+      "DebateFirst — strona główna"
     ],
     "start-debate": [
       "Rozpocznij debatę",
@@ -2183,7 +2183,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "pt": {
     "home": [
-      "Dialectical Engine — início"
+      "DebateFirst — início"
     ],
     "start-debate": [
       "Iniciar um debate",
@@ -2242,7 +2242,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "ro": {
     "home": [
-      "Dialectical Engine — pagina principală"
+      "DebateFirst — pagina principală"
     ],
     "start-debate": [
       "Începeți o dezbatere",
@@ -2301,7 +2301,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "ru": {
     "home": [
-      "Dialectical Engine — главная"
+      "DebateFirst — главная"
     ],
     "start-debate": [
       "Начать дебаты",
@@ -2360,7 +2360,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "sk": {
     "home": [
-      "Dialectical Engine — domovská stránka"
+      "DebateFirst — domovská stránka"
     ],
     "start-debate": [
       "Začať debatu",
@@ -2419,7 +2419,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "sl": {
     "home": [
-      "Dialectical Engine — domača stran"
+      "DebateFirst — domača stran"
     ],
     "start-debate": [
       "Začni razpravo",
@@ -2478,7 +2478,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "sv": {
     "home": [
-      "Dialectical Engine — startsida"
+      "DebateFirst — startsida"
     ],
     "start-debate": [
       "Starta en debatt",
@@ -2537,7 +2537,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "tr": {
     "home": [
-      "Dialectical Engine — ana sayfa"
+      "DebateFirst — ana sayfa"
     ],
     "start-debate": [
       "Tartışma başlat",
@@ -2596,7 +2596,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "uk": {
     "home": [
-      "Dialectical Engine — головна"
+      "DebateFirst — головна"
     ],
     "start-debate": [
       "Почати дебати",
@@ -2655,7 +2655,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "vi": {
     "home": [
-      "Dialectical Engine — trang chủ"
+      "DebateFirst — trang chủ"
     ],
     "start-debate": [
       "Bắt đầu một cuộc tranh luận",
@@ -2714,7 +2714,7 @@ export const SUPPORT_UI_LABEL_ALIASES = {
   },
   "zh": {
     "home": [
-      "Dialectical Engine — 首页"
+      "DebateFirst — 首页"
     ],
     "start-debate": [
       "开始辩论",

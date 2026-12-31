@@ -411,7 +411,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Väittelyissä nimetyt henkilöt, jotka eivät ole käyttäjiämme",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Jos joku esittää Dialectical Engine -palvelussa sinut nimeävän kysymyksen, hallussamme voi olla sinua koskevia henkilötietoja, vaikka et olisi koskaan käyttänyt palvelua. Ehdot kieltävät käyttäjiä tekemästä näin, ja minimoimme tekoälypalveluntarjoajille lähettämämme tiedot, mutta näin tapahtuu." },
+      { kind: "p", text: "Jos joku esittää DebateFirst -palvelussa sinut nimeävän kysymyksen, hallussamme voi olla sinua koskevia henkilötietoja, vaikka et olisi koskaan käyttänyt palvelua. Ehdot kieltävät käyttäjiä tekemästä näin, ja minimoimme tekoälypalveluntarjoajille lähettämämme tiedot, mutta näin tapahtuu." },
       { kind: "p", text: "Tämä osio on GDPR:n 14 artiklan nojalla sinulle annettava ilmoitus. Tiedot ovat sitä, mitä käyttäjä kirjoitti ja mitä järjestelmä tuotti vastaukseksi; lähde on kyseinen käyttäjä; tarkoitukset ja oikeusperusteet ovat osiossa 4; vastaanottajat ovat Rekisterissä luetellut tekoälypalveluntarjoajat; säilytykseen sovelletaan osiota 7. Sinulla on kaikki osiossa 10 tarkoitetut oikeudet, ja voit pyytää meitä kertomaan, mitä tietoja meillä on. Et tarvitse siihen tiliä. Kirjoita osoitteeseen privacy@dezbatere.ro tai käytä minkä tahansa julkisen väittelyn Ilmoita-painiketta, jos sinulla on tili. Julkinen väittely pysyy julkisena, mutta jos sen tekstissä on sinua koskevia henkilötietoja tai se rikkoo Ehtojamme, kirjoita meille tai käytä Ilmoita-painiketta, jos sinulla on tili: voimme piilottaa väittelyn sen tarkistamisen ajaksi sekä poistaa tai korjata siihen liittyvän osan. Käsittelemme jokaisen pyynnön ilman aiheetonta viivytystä ja kerromme, mitä olemme tehneet. Emme voi ilmoittaa sinulle erikseen, kun tietosi ilmestyvät väittelyyn, koska emme tiedä, kuka olet tai miten tavoittaisimme sinut; tämän sijasta toteutamme toimenpiteenä tämän julkisen ilmoituksen." },
       { kind: "p", text: "Sama koskee sinua koskevia arkaluonteisia tietoja — politiikkaa, terveyttä ja uskontoa — jotka esiintyvät jonkun muun kysymyksessä. Kun vastustat käsittelyä, lopetamme sen, ellei laki velvoita meitä säilyttämään tietoja." }
     ]
@@ -421,7 +421,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Lapset",
     accent: "--ok-dot",
     blocks: [
-      { kind: "p", text: "Dialectical Engine on tarkoitettu aikuisille. Vahvistat rekisteröityessäsi olevasi vähintään 18-vuotias, emmekä tietoisesti käsittele alle 18-vuotiaiden tietoja. Jos saamme tietää tilin kuuluvan alle 18-vuotiaalle, suljemme sen ja poistamme tiedot osiossa 7 kuvatulla tavalla. Joissakin maissa pelkkää vahvistusta ei pidetä riittävänä tai niissä vaaditaan enemmän; liitteessä B kerrotaan alueellisesti sovellettavat säännöt, ja Ehdoissa selitetään, mitä teemme asian suhteen." }
+      { kind: "p", text: "DebateFirst on tarkoitettu aikuisille. Vahvistat rekisteröityessäsi olevasi vähintään 18-vuotias, emmekä tietoisesti käsittele alle 18-vuotiaiden tietoja. Jos saamme tietää tilin kuuluvan alle 18-vuotiaalle, suljemme sen ja poistamme tiedot osiossa 7 kuvatulla tavalla. Joissakin maissa pelkkää vahvistusta ei pidetä riittävänä tai niissä vaaditaan enemmän; liitteessä B kerrotaan alueellisesti sovellettavat säännöt, ja Ehdoissa selitetään, mitä teemme asian suhteen." }
     ]
   },
   {
@@ -429,7 +429,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Evästeet",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "Dialectical Engine käyttää 22 kohdetta, jotka kaikki ovat ehdottoman välttämättömiä pyytämällesi palvelulle ja jotka kaikki asettaa vain Dialectical Engine: 13 evästettä ja 9 merkintää selaimesi tallennustilassa. Emme aseta analytiikka-, mainonta- tai seurantaevästeitä. Osoitteessa dezbatere.ro/cookies oleva Evästekäytäntö luettelee ne ja kertoo, mitä kukin tekee ja kuka sen vastaanottaa, ja sitä muutetaan ennen kuin mitään muuta lisätään." },
+      { kind: "p", text: "DebateFirst käyttää 22 kohdetta, jotka kaikki ovat ehdottoman välttämättömiä pyytämällesi palvelulle ja jotka kaikki asettaa vain DebateFirst: 13 evästettä ja 9 merkintää selaimesi tallennustilassa. Emme aseta analytiikka-, mainonta- tai seurantaevästeitä. Osoitteessa dezbatere.ro/cookies oleva Evästekäytäntö luettelee ne ja kertoo, mitä kukin tekee ja kuka sen vastaanottaa, ja sitä muutetaan ennen kuin mitään muuta lisätään." },
       {
         kind: "list",
         items: [
@@ -485,8 +485,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "Jokainen sinulle jonoon asettamamme sähköposti säilyttää kielen, jonka olit valinnut, kunnes lähetämme sen." },
-      { kind: "p", text: "Emme käytä mainonta- tai analytiikkaseurantaa, emmekä anna minkään muun osapuolen käyttää Dialectical Engine -palvelua keräämään tällaisia tarkoituksia varten tietoja verkkotoiminnastasi ajan mittaan ja eri verkkosivustoilla. Kaksi muuta yritystä saa kuitenkin sivujemme kautta pyyntöjä selaimestasi: NETOPIA, kun sivulla näkyy sen logo (osio 5), ja Cloudflare (osiot 2 ja 5)." },
-      { kind: "p", text: "Selaimet voivat lähettää ”Do Not Track” -signaalin tai muun vastaavan signaalin. Dialectical Engine ei seuraa sinua, joten tällaisella signaalilla ei ole mitään kytkettävää pois päältä: palvelu toimii samalla tavalla signaalin kanssa tai ilman sitä." },
+      { kind: "p", text: "Emme käytä mainonta- tai analytiikkaseurantaa, emmekä anna minkään muun osapuolen käyttää DebateFirst -palvelua keräämään tällaisia tarkoituksia varten tietoja verkkotoiminnastasi ajan mittaan ja eri verkkosivustoilla. Kaksi muuta yritystä saa kuitenkin sivujemme kautta pyyntöjä selaimestasi: NETOPIA, kun sivulla näkyy sen logo (osio 5), ja Cloudflare (osiot 2 ja 5)." },
+      { kind: "p", text: "Selaimet voivat lähettää ”Do Not Track” -signaalin tai muun vastaavan signaalin. DebateFirst ei seuraa sinua, joten tällaisella signaalilla ei ole mitään kytkettävää pois päältä: palvelu toimii samalla tavalla signaalin kanssa tai ilman sitä." },
       { kind: "p", text: "Voit kieltäytyä näistä kohteista estämällä tai poistamalla tämän sivuston evästeet ja sivustotiedot selaimesi asetuksista. Mikä silloin lakkaa toimimasta: sisäänkirjautuminen sekä kieli- ja näyttövalintojesi muistaminen; myös evästeilmoitus näytetään uudelleen." }
     ]
   },
@@ -561,7 +561,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "f1cb5cae0bd0cf7a60b90a10c44af3090cfc2e9ac8e0ffcf24089479ff7dd71d",
+  sha256: "a24b33d821adbf2dc3da1eeadd587103cf0283a067c7419366bdd0dd27d0aef2",
   eyebrow: "TIETOSUOJAKÄYTÄNTÖ · v1.0 · VOIMASSA 25. JOULUKUUTA 2026 ALKAEN",
   title: "Mitä säilytämme ja miksi",
   lede: "Oikeutesi ja velvollisuutemme GDPR (EU) 2016/679 -asetuksen nojalla selkeällä kielellä. Neljätoista osiota ja liite B — vieritä loppuun asti.",

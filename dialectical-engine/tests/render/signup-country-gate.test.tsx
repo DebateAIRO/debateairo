@@ -29,8 +29,8 @@ vi.mock("next/headers", () => ({
 
 import SignUpPage from "../../apps/ui/app/sign-up/page.js";
 
-const G1 = "Dialectical Engine isn't available in your country yet.";
-const STATE_REFUSED = "Dialectical Engine isn't available in the state where you live.";
+const G1 = "DebateFirst isn't available in your country yet.";
+const STATE_REFUSED = "DebateFirst isn't available in the state where you live.";
 let root: Root | null = null;
 
 async function mount(element: ReactElement): Promise<void> {

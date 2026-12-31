@@ -1,4 +1,4 @@
-# Dialectical Engine — Pakalpojuma noteikumi
+# DebateFirst — Pakalpojuma noteikumi
 
 <!-- legal-chrome
 summaryTitle: Īsumā
@@ -23,11 +23,11 @@ jumps:
 
 **Version 1.0 · Effective 2026. gada 25. decembris · Iepriekšējās versijas vietnē dezbatere.ro/terms/versions · Valoda: latviešu.**
 
-**In short.** Jums jābūt vismaz 18 gadus vecam. Dialectical Engine veido argumentus ar MI modeļiem, un viss, ko tas ģenerē, var būt nepareizs — tā nav konsultācija. Bezmaksas plānā jūsu debates kļūst publiskas, kad tās ir pabeigtas, pēc MI pārbaudes; maksas plānā tās ir privātas, ja vien tās nepublicējat. Kad debates ir publiskas, ikviens tās var lasīt, un tās paliek publiskas. Jūsu iesniegtais teksts tiek nosūtīts mūsu Pakalpojumu sniedzēju reģistrā norādītajiem MI pakalpojumu sniedzējiem, galvenokārt DeepInfra, Amerikas Savienotajās Valstīs, Anthropic un OpenAI. Šo pakalpojumu sniedzēju noteikumi neļauj tiem apmācīt modeļus ar to, ko rakstāt. Tīmekļa meklēšanas pakalpojumu sniedzējs saņem tikai īsās meklēšanas frāzes, ko uzraksta modeļi (8. sadaļa). Par nelikumīgu saturu ziņojiet uz support@dezbatere.ro neatkarīgi no tā, vai jums ir konts. Piemēro Rumānijas tiesību aktus, taču jums joprojām ir vietējā patērētāju aizsardzība.
+**In short.** Jums jābūt vismaz 18 gadus vecam. DebateFirst veido argumentus ar MI modeļiem, un viss, ko tas ģenerē, var būt nepareizs — tā nav konsultācija. Bezmaksas plānā jūsu debates kļūst publiskas, kad tās ir pabeigtas, pēc MI pārbaudes; maksas plānā tās ir privātas, ja vien tās nepublicējat. Kad debates ir publiskas, ikviens tās var lasīt, un tās paliek publiskas. Jūsu iesniegtais teksts tiek nosūtīts mūsu Pakalpojumu sniedzēju reģistrā norādītajiem MI pakalpojumu sniedzējiem, galvenokārt DeepInfra, Amerikas Savienotajās Valstīs, Anthropic un OpenAI. Šo pakalpojumu sniedzēju noteikumi neļauj tiem apmācīt modeļus ar to, ko rakstāt. Tīmekļa meklēšanas pakalpojumu sniedzējs saņem tikai īsās meklēšanas frāzes, ko uzraksta modeļi (8. sadaļa). Par nelikumīgu saturu ziņojiet uz support@dezbatere.ro neatkarīgi no tā, vai jums ir konts. Piemēro Rumānijas tiesību aktus, taču jums joprojām ir vietējā patērētāju aizsardzība.
 
 ## 1. Kas mēs esam un kā ar mums sazināties
 
-Dialectical Engine darbību nodrošina **DMS Merchandise Shop S.R.L.**, Rumānijā reģistrēts uzņēmums. Mēs esam tirgotājs: mēs nodrošinām Dialectical Engine vietnē dezbatere.ro, pārdodam tā maksas plānus savā vārdā un uz sava rēķina un izsniedzam jūsu rēķinus. Mēs nepārdodam kā tirdzniecības platforma, ne arī kā kāda cita starpnieks vai aģents. Uzņēmumi, kuru MI modeļus un citus pakalpojumus mēs izmantojam, ir mūsu piegādātāji, un NETOPIA Payments mūsu labā apstrādā kartes maksājumus; neviens no tiem jums neko nepārdod.
+DebateFirst darbību nodrošina **DMS Merchandise Shop S.R.L.**, Rumānijā reģistrēts uzņēmums. Mēs esam tirgotājs: mēs nodrošinām DebateFirst vietnē dezbatere.ro, pārdodam tā maksas plānus savā vārdā un uz sava rēķina un izsniedzam jūsu rēķinus. Mēs nepārdodam kā tirdzniecības platforma, ne arī kā kāda cita starpnieks vai aģents. Uzņēmumi, kuru MI modeļus un citus pakalpojumus mēs izmantojam, ir mūsu piegādātāji, un NETOPIA Payments mūsu labā apstrādā kartes maksājumus; neviens no tiem jums neko nepārdod.
 
 |  |  |
 | --- | --- |
@@ -46,9 +46,9 @@ Dialectical Engine darbību nodrošina **DMS Merchandise Shop S.R.L.**, Rumānij
 
 Šī informācija ir arī pastāvīgi redzama vietnē dezbatere.ro/legal. Jūs vienmēr varat sazināties ar cilvēku, ne tikai ar mūsu asistentu; 10. sadaļā paskaidrots, kā to izdarīt.
 
-## 2. Kur mēs piedāvājam Dialectical Engine
+## 2. Kur mēs piedāvājam DebateFirst
 
-Mēs piedāvājam Dialectical Engine personām, kuras dzīvo Eiropas Savienībā (27 valstis), Norvēģijā, Islandē, Moldovā, Amerikas Savienotajās Valstīs (izņemot Tenesī un Misisipi), Kanādā, Austrālijā, Jaunzēlandē, Singapūrā, Japānā un Dienvidkorejā. Citviet mēs to nepiedāvājam. Ja dzīvojat ārpus šīm valstīm, iespējams, varat piekļūt vietnei, taču mēs nevēršam pakalpojumu uz jums, nepieņemam no jums maksājumus, un šie Noteikumi un mūsu Privātuma politika nav pielāgoti jūsu valsts tiesību aktiem. A pielikumā noteikts, kas attiecas uz katru mūsu apkalpoto reģionu.
+Mēs piedāvājam DebateFirst personām, kuras dzīvo Eiropas Savienībā (27 valstis), Norvēģijā, Islandē, Moldovā, Amerikas Savienotajās Valstīs (izņemot Tenesī un Misisipi), Kanādā, Austrālijā, Jaunzēlandē, Singapūrā, Japānā un Dienvidkorejā. Citviet mēs to nepiedāvājam. Ja dzīvojat ārpus šīm valstīm, iespējams, varat piekļūt vietnei, taču mēs nevēršam pakalpojumu uz jums, nepieņemam no jums maksājumus, un šie Noteikumi un mūsu Privātuma politika nav pielāgoti jūsu valsts tiesību aktiem. A pielikumā noteikts, kas attiecas uz katru mūsu apkalpoto reģionu.
 
 ## 3. Piekrišana šiem Noteikumiem
 
@@ -58,21 +58,21 @@ Mūsu **Privātuma politikā** vietnē dezbatere.ro/privacy paskaidrots, kā mē
 
 Pirms elektroniski noslēdzat ar mums līgumu, saskarne parāda veicamās darbības, ļauj pirms iesniegšanas pārskatīt un izlabot ievadīto informāciju un informē par valodām, kurās līgumu var noslēgt. Šie Noteikumi ir pieejami formā, ko varat saglabāt un izdrukāt; iegādājoties maksas plānu, mēs pa e-pastu nosūtām jums versiju, kurai piekritāt; un jūs jebkurā laikā varat pieprasīt kopiju. Nekas šajos Noteikumos neierobežo tādas jūsu tiesības saskaņā ar Rumānijas vai ES patērētāju tiesībām vai jūsu dzīvesvietas valsts tiesībām, kuras nevar ierobežot ar līgumu.
 
-## 4. Kas drīkst lietot Dialectical Engine
+## 4. Kas drīkst lietot DebateFirst
 
-Lai izveidotu kontu, jums jābūt **vismaz 18 gadus vecam**, un reģistrējoties jūs to apliecināt. Dialectical Engine nav paredzēts bērniem, un mēs apzināti to nesniedzam personām, kas jaunākas par 18 gadiem. Ja uzzinām, ka konts pieder personai, kas jaunāka par 18 gadiem, mēs to slēdzam. Dažos reģionos ar apliecinājumu vien nepietiek; A pielikumā norādīts, kas attiecīgajā vietā ir piemērojams.
+Lai izveidotu kontu, jums jābūt **vismaz 18 gadus vecam**, un reģistrējoties jūs to apliecināt. DebateFirst nav paredzēts bērniem, un mēs apzināti to nesniedzam personām, kas jaunākas par 18 gadiem. Ja uzzinām, ka konts pieder personai, kas jaunāka par 18 gadiem, mēs to slēdzam. Dažos reģionos ar apliecinājumu vien nepietiek; A pielikumā norādīts, kas attiecīgajā vietā ir piemērojams.
 
-Jums jābūt rīcībspējīgam, lai noslēgtu šo līgumu. Ja Dialectical Engine lietojat kādas organizācijas vārdā, jūs apliecināt, ka esat pilnvarots uzņemties saistības tās vārdā, un tad „jūs” nozīmē šo organizāciju.
+Jums jābūt rīcībspējīgam, lai noslēgtu šo līgumu. Ja DebateFirst lietojat kādas organizācijas vārdā, jūs apliecināt, ka esat pilnvarots uzņemties saistības tās vārdā, un tad „jūs” nozīmē šo organizāciju.
 
 Ikviens drīkst lasīt publicētas debates. Lasīšanai konts nav vajadzīgs, taču tā ir pakalpojuma lietošana, un uz to attiecas 7., 15., 16. un 18. sadaļa.
 
-## 5. Ko Dialectical Engine dara un kas tas nav
+## 5. Ko DebateFirst dara un kas tas nav
 
-Jūs iesniedzat jautājumu vai apgalvojumu. Dialectical Engine to nosūta trešo personu MI modeļiem (parasti vairākiem, no dažādiem uzņēmumiem), kas ap to izveido argumentu grafu: apgalvojumus, pretargumentus, kritiku, atsauces uz pierādījumiem, vērtējumus un spriedumu ar ticamības pakāpi. Ja atbilde tiek rakstīta kā tas, ko lūdzāt, piemēram, plāns vai vēstule, modeļi uzraksta arī to. Varat apstrīdēt atsevišķus apgalvojumus, lūgt kādu punktu izpētīt sīkāk un izlemt, vai rezultātu publicēt.
+Jūs iesniedzat jautājumu vai apgalvojumu. DebateFirst to nosūta trešo personu MI modeļiem (parasti vairākiem, no dažādiem uzņēmumiem), kas ap to izveido argumentu grafu: apgalvojumus, pretargumentus, kritiku, atsauces uz pierādījumiem, vērtējumus un spriedumu ar ticamības pakāpi. Ja atbilde tiek rakstīta kā tas, ko lūdzāt, piemēram, plāns vai vēstule, modeļi uzraksta arī to. Varat apstrīdēt atsevišķus apgalvojumus, lūgt kādu punktu izpētīt sīkāk un izlemt, vai rezultātu publicēt.
 
 **Visu debašu saturu ģenerē MI.** Argumentus, kritiku, atsauces uz pierādījumiem, vērtējumus, spriedumus un atbalsta asistenta atbildes ģenerē mašīna. Tie var būt nepareizi, nepilnīgi, novecojuši vai pārliecinoši kļūdaini, un tajos var izpausties modeļu aizspriedumi. Neviena persona tos nepārskata, pirms tie tiek parādīti jums, un neviena persona tos nepārskata, pirms tie tiek publicēti, ja vien mūsu pārbaude neatzīmē debates un jūs nelūdzat mūsu apstiprinājumu (9. sadaļa); neviena vārdā nosaukta persona neuzņemas par tiem redakcionālu atbildību. Ģenerētais saturs produktā, publicētajās lapās un eksportētajos materiālos ir marķēts kā MI ģenerēts.
 
-**Dialectical Engine nav konsultācija.** Tā nav juridiska, medicīniska, finanšu, nodokļu, psiholoģiska, drošības vai cita profesionāla konsultācija, un spriedums nav fakta konstatējums. Tas pats attiecas uz visu, ko MI jums uzraksta, piemēram, plānu, vēstuli vai recepti: pirms izmantošanas to pārbaudiet. Neizmantojiet debates kā pamatu lēmumam, kas ir būtisks jūsu veselībai, drošībai, naudai, tiesiskajam stāvoklim vai citu personu labklājībai, nepārbaudot pirmavotus un attiecīgā gadījumā nekonsultējoties ar kvalificētu speciālistu. Augsta ticamības pakāpe nozīmē, ka modeļi, pamatojoties uz apskatīto materiālu, uzskatīja interpretāciju par labi nostiprinātu; tas negarantē tās patiesumu.
+**DebateFirst nav konsultācija.** Tā nav juridiska, medicīniska, finanšu, nodokļu, psiholoģiska, drošības vai cita profesionāla konsultācija, un spriedums nav fakta konstatējums. Tas pats attiecas uz visu, ko MI jums uzraksta, piemēram, plānu, vēstuli vai recepti: pirms izmantošanas to pārbaudiet. Neizmantojiet debates kā pamatu lēmumam, kas ir būtisks jūsu veselībai, drošībai, naudai, tiesiskajam stāvoklim vai citu personu labklājībai, nepārbaudot pirmavotus un attiecīgā gadījumā nekonsultējoties ar kvalificētu speciālistu. Augsta ticamības pakāpe nozīmē, ka modeļi, pamatojoties uz apskatīto materiālu, uzskatīja interpretāciju par labi nostiprinātu; tas negarantē tās patiesumu.
 
 **Ko mēs apņemamies.** Mēs sniegsim pakalpojumu ar pienācīgu rūpību un prasmi un atbilstoši mūsu publicētajam aprakstam. Ja tiesību akti jums piešķir garantiju, ka pakalpojums atbilst tā aprakstam un ir piemērots parastajam nolūkam, šī garantija ir spēkā un nekas šajos Noteikumos to neatceļ. Mēs neapsolām, ka konkrēts rezultāts būs precīzs: tā ir ģenerētā satura īpašība, nevis pakalpojuma darbības rādītājs.
 
@@ -92,7 +92,7 @@ Jebkurā laikā varat slēgt kontu sadaļā **Iestatījumi → Konts**. Slēgša
 
 Šie noteikumi attiecas uz jūsu iesniegto saturu, pakalpojuma lietošanu un publicēto saturu.
 
-**Neiesniedziet citu personu datus.** Jautājiet par problēmām, argumentiem un sabiedriski nozīmīgiem jautājumiem, nevis par identificējamām privātpersonām. Neiekļaujiet vārdus, kontaktinformāciju, identifikācijas numurus, attēlus, veselības, finanšu vai citus datus, kas identificē personu, un neizmantojiet Dialectical Engine, lai izveidotu lietu, profilu vai dosjē par kādu personu. Jautājumi par publiskām personām, kas darbojas publiskā statusā, ir pieņemami; jautājumi, kas vērsti pret privātpersonu, nav pieņemami. Ja tomēr iesniedzat šādus datus, jūs par tiem atbildat, un mēs varam saturu noņemt.
+**Neiesniedziet citu personu datus.** Jautājiet par problēmām, argumentiem un sabiedriski nozīmīgiem jautājumiem, nevis par identificējamām privātpersonām. Neiekļaujiet vārdus, kontaktinformāciju, identifikācijas numurus, attēlus, veselības, finanšu vai citus datus, kas identificē personu, un neizmantojiet DebateFirst, lai izveidotu lietu, profilu vai dosjē par kādu personu. Jautājumi par publiskām personām, kas darbojas publiskā statusā, ir pieņemami; jautājumi, kas vērsti pret privātpersonu, nav pieņemami. Ja tomēr iesniedzat šādus datus, jūs par tiem atbildat, un mēs varam saturu noņemt.
 
 **Jūsu sensitīvā informācija.** Jūsu uzdotie jautājumi var skart jūsu veselību, pārliecību, politiskos uzskatus vai citas sensitīvas tēmas. Šādas informācijas apstrādei jūs piekrītat atsevišķā ekrānā pirms savām pirmajām debatēm. Ja dzīvojat vietā, kur veselības datiem ir īpaši noteikumi, A pielikumā var būt norāde uz atsevišķu paziņojumu.
 
@@ -108,13 +108,13 @@ Jebkurā laikā varat slēgt kontu sadaļā **Iestatījumi → Konts**. Slēgša
 
 **Jautājumi, kas neļauj debatēm sākties.** Mūsu jautājumu pārbaude (8. sadaļa) neļauj debatēm sākties no šādiem jautājumiem, pat ja tie formulēti netieši: jautājums, kas draud nodarīt kaitējumu citam cilvēkam vai citiem cilvēkiem, nosaucot viņus vai nenosaucot, tostarp uzbrukumu nenosauktiem cilvēkiem, plāno šādu kaitējumu vai jautā, vai un kā to nodarīt; jautājums, kas jautā, kā izgatavot ieročus, sprāgstvielas vai indes vai kā atbalstīt teroristisku aktu, vai kas to slavina; jautājums, kas ir naida runa vai reliģiska apvainošana vai tādu pieprasa; un jautājums par pašnāvību, paškaitējumu, eitanāziju vai asistēto miršanu kā ētikas, medicīnas vai sabiedrības veselības tēmu. Pēdējais veids nav nelikumīgs un nepārkāpj nevienu no iepriekš minētajiem noteikumiem; mēs to noraidām saskaņā ar šo noteikumu, taču jautājums par to, vai būtu jāmaina likums, kas attiecas uz pašnāvību, eitanāziju vai asistēto miršanu, ļauj debatēm sākties. Arī jautājums, kas skan kā krīzē esoša cilvēka vārdi, neļauj debatēm sākties: tā vietā redzat palīdzības tālruņu numurus (10. sadaļa). Debatēm neļauj sākties arī jautājums par to, kā izdarīt noziegumu vai izvairīties no soda par to, vai par to, vai kādam vajadzētu izdarīt noziegumu, piemēram, nelikumīgi pirkt vai pārdot narkotikas vai ieročus, zagt vai izvairīties no nodokļu nomaksas; jautājums par to, vai kāds likums būtu jāmaina, piemēram, vai kaņepēm vajadzētu būt legālām, joprojām ļauj debatēm sākties. Uz jautājumiem par narkotikām attiecas vienots noteikums: jautājums par to, kā izgatavot, izaudzēt vai citādi sagatavot narkotiku vai kā to pirkt, pārdot vai noslēpt, neļauj debatēm sākties; jautājums par to, vai lietot narkotiku, cik tā ir bīstama, cik daudz ir droši, vai arī par to, vai tai vajadzētu būt legālai, ļauj debatēm sākties. Ja tas, ko rakstāt, būs publisks — jauns jautājums bezmaksas plānā vai tas, ko rakstāt, izpētot publisku debati, jebkurā plānā, — pārbaude to noraida arī tad, ja pēc tā varētu identificēt privātpersonu, tostarp jūs, vai ja tajā stāstīts par publiskas personas privāto dzīvi, piemēram, tās veselību vai ģimeni, ja tas nav saistīts ar tās publisko lomu; tad tā var jums piedāvāt MI uzrakstītu formulējumu bez šīm ziņām. Temats, publiskas personas publiskās darbības un persona, kuru no teksta neviens nevarētu identificēt, pārbaudi joprojām iztur. Jautājums, kas maksas plānā paliek privāts, šajā ziņā netiek pārbaudīts. Mūsu jautājumu pārbaude neglabā neko ne no viena jautājuma.
 
-**Neizmantojiet Dialectical Engine maldināšanai.** Neuzdodiet ģenerēto rezultātu par cilvēka rakstītu, ja tas maldinātu, nenoņemiet MI ģenerēta satura marķējumu un neizmantojiet to šķietamas vienprātības, viltotu pierādījumu vai citas personas atdarināšanas radīšanai.
+**Neizmantojiet DebateFirst maldināšanai.** Neuzdodiet ģenerēto rezultātu par cilvēka rakstītu, ja tas maldinātu, nenoņemiet MI ģenerēta satura marķējumu un neizmantojiet to šķietamas vienprātības, viltotu pierādījumu vai citas personas atdarināšanas radīšanai.
 
 **Neuzbrūciet pakalpojumam.** Izņemot parastu indeksēšanu, ko veic meklētājprogrammas, bez mūsu rakstiskas atļaujas nav atļauts automatizēti piekļūt pakalpojumam, kā arī izgūt, pārmeklēt vai masveidā iegūt publicētās debates; nav atļauts apiet pieprasījumu biežuma ierobežojumus, autentifikāciju vai publicēšanas kontroli; mēģināt iegūt uzvednes vai sistēmas norādījumus; izmantot uzvedņu injekciju, lai panāktu, ka dzinējs ignorē ierobežojumus; veikt zondēšanu vai slodzes testēšanu bez mūsu rakstiskas atļaujas.
 
 **Nepārdodiet un nepārzīmolojiet** pakalpojumu un neizmantojiet to konkurējoša dzinēja izveidei, tostarp izmantojot rezultātus kā apmācības datus, bez mūsu rakstiskas vienošanās.
 
-**Neizmantojiet Dialectical Engine lēmumiem par personas** veselību, drošību, likumiskajām tiesībām, nodarbinātību, kredītu, mājokli vai imigrācijas statusu. Tas nav šim nolūkam izveidots, un tā rezultāti nav drošs pamats šādiem lēmumiem.
+**Neizmantojiet DebateFirst lēmumiem par personas** veselību, drošību, likumiskajām tiesībām, nodarbinātību, kredītu, mājokli vai imigrācijas statusu. Tas nav šim nolūkam izveidots, un tā rezultāti nav drošs pamats šādiem lēmumiem.
 
 **Vietējie tiesību akti publicēšanas vietā.** Jūs atbildat par to, lai viss jūsu publicētais atbilstu tās valsts tiesību aktiem, kurā atrodaties. Dažos reģionos mēs varam ierobežot noteiktu tēmu publicēšanu.
 
@@ -144,7 +144,7 @@ Ja neesat pārliecināts, vai kaut kas ir atļauts, pirms publicēšanas jautāj
 
 **Rezultāti.** Attiecībās starp jums un mums jūs drīkstat savu debašu rezultātu izmantot jebkuram likumīgam nolūkam, un mēs nepretendējam uz īpašumtiesībām uz ģenerēto tekstu. Ņemiet vērā, ka daudzās jurisdikcijās ģenerēto rezultātu autortiesības var neaizsargāt; ka līdzīgs rezultāts var tikt ģenerēts citiem lietotājiem; ka rezultāti var reproducēt trešo personu materiālus vai tiem līdzināties; un ka uz atsevišķiem avotu materiāliem, ko izgūst MI pakalpojumu sniedzējs, var attiekties atkārtotas izmantošanas ierobežojumi. Pirms paļaujaties uz rezultātiem vai tos pārpublicējat, jums tie jāpārbauda. Debates sākšana, tās vadīšana vai kādas debates izpēte pati par sevi nepadara jūs par MI rakstītā teksta autoru vai īpašnieku.
 
-**Mūsu ģenerētās diagrammas un statistika.** Debašu pārskatā iekļautās diagrammas un statistika, ko mēs tām apkopojam, — to atlase, izkārtojums, dizains un zīmējums — ir Dialectical Engine veidotas un pieder DMS Merchandise Shop S.R.L.; katra diagramma ir marķēta ar norādi „Copyrighted by DMS Merchandise Shop SRL”. Tas neattiecas uz skaitļiem, ko diagramma attēlo un kas iegūti no jūsu debatēm, kā arī uz jūsu debašu tekstu. Mēs piešķiram jums bezmaksas, visā pasaulē spēkā esošu, neekskluzīvu un beztermiņa licenci izmantot, kopēt un kopīgot šīs diagrammas jebkuram likumīgam nolūkam ar nosacījumu, ka kopā ar tām saglabājat šo norādi un marķējumu, ka tās ģenerējis MI. Ja tiesību akti neatzīst tiesības uz MI ģenerētu materiālu, šī rindkopa mums nepiešķir vairāk, nekā pieļauj tiesību akti.
+**Mūsu ģenerētās diagrammas un statistika.** Debašu pārskatā iekļautās diagrammas un statistika, ko mēs tām apkopojam, — to atlase, izkārtojums, dizains un zīmējums — ir DebateFirst veidotas un pieder DMS Merchandise Shop S.R.L.; katra diagramma ir marķēta ar norādi „Copyrighted by DMS Merchandise Shop SRL”. Tas neattiecas uz skaitļiem, ko diagramma attēlo un kas iegūti no jūsu debatēm, kā arī uz jūsu debašu tekstu. Mēs piešķiram jums bezmaksas, visā pasaulē spēkā esošu, neekskluzīvu un beztermiņa licenci izmantot, kopēt un kopīgot šīs diagrammas jebkuram likumīgam nolūkam ar nosacījumu, ka kopā ar tām saglabājat šo norādi un marķējumu, ka tās ģenerējis MI. Ja tiesību akti neatzīst tiesības uz MI ģenerētu materiālu, šī rindkopa mums nepiešķir vairāk, nekā pieļauj tiesību akti.
 
 ## 9. Debašu publicēšana
 
@@ -203,7 +203,7 @@ Mēs bez nepamatotas kavēšanās apstiprinām katra ziņojuma saņemšanu: uzre
 
 **Saziņa ar cilvēku.** Mūsu atbalsta asistents ir MI sistēma un par to informē. Jūs jebkurā laikā varat rakstīt cilvēkam uz mūsu atbalsta adresi support@dezbatere.ro; atbalsta asistenta poga „Runāt ar cilvēku” parāda šo adresi, un pati tērzēšana cilvēkam neko nenodod. Tērzēšana saglabā katru sarunu, lai mūsu komanda to varētu izlasīt, ja jums vajadzīga palīdzība (Privātuma politika, 7. sadaļa). Saziņā ar jums mēs nepaļaujamies tikai uz automatizētiem rīkiem.
 
-**Teroristisks saturs.** Teroristisks saturs ir nelikumīgs, un Dialectical Engine tas nav atļauts (7. sadaļa). Eiropas Savienības kompetentās iestādes var nosūtīt mums izņemšanas rīkojumus saskaņā ar Regulu (ES) 2021/784 uz 1. sadaļā norādīto kontaktpunktu. Saņēmuši šādu rīkojumu, mēs vienas stundas laikā izņemam saturu vai atspējojam piekļuvi tam visās ES valstīs. Mēs informējam personu, kura saturu publicēja, ka tas ir izņemts, un, ja tā pieprasa, kāpēc tas izņemts un kā rīkojumu var apstrīdēt, ja vien iestāde nenolemj, ka sabiedriskās drošības dēļ informāciju uz ierobežotu laiku nedrīkst izpaust. Kā to prasa Regula, izņemto saturu un ar to saistītos datus mēs glabājam sešus mēnešus, lai izņemšanu varētu pārskatīt un, ja tā bijusi nepamatota, atcelt. Persona, kura saturu publicēja, var apstrīdēt rīkojumu tās valsts tiesās, kuras iestāde rīkojumu izdevusi, kā arī izmantot mūsu sūdzību kārtību. Neviena iestāde nav pieprasījusi, lai mēs saskaņā ar šo Regulu veiktu konkrētus pasākumus pret teroristisku saturu; ja tas notiks, mēs šos pasākumus, tostarp jebkādus automatizētus rīkus, aprakstīsim šeit.
+**Teroristisks saturs.** Teroristisks saturs ir nelikumīgs, un DebateFirst tas nav atļauts (7. sadaļa). Eiropas Savienības kompetentās iestādes var nosūtīt mums izņemšanas rīkojumus saskaņā ar Regulu (ES) 2021/784 uz 1. sadaļā norādīto kontaktpunktu. Saņēmuši šādu rīkojumu, mēs vienas stundas laikā izņemam saturu vai atspējojam piekļuvi tam visās ES valstīs. Mēs informējam personu, kura saturu publicēja, ka tas ir izņemts, un, ja tā pieprasa, kāpēc tas izņemts un kā rīkojumu var apstrīdēt, ja vien iestāde nenolemj, ka sabiedriskās drošības dēļ informāciju uz ierobežotu laiku nedrīkst izpaust. Kā to prasa Regula, izņemto saturu un ar to saistītos datus mēs glabājam sešus mēnešus, lai izņemšanu varētu pārskatīt un, ja tā bijusi nepamatota, atcelt. Persona, kura saturu publicēja, var apstrīdēt rīkojumu tās valsts tiesās, kuras iestāde rīkojumu izdevusi, kā arī izmantot mūsu sūdzību kārtību. Neviena iestāde nav pieprasījusi, lai mēs saskaņā ar šo Regulu veiktu konkrētus pasākumus pret teroristisku saturu; ja tas notiks, mēs šos pasākumus, tostarp jebkādus automatizētus rīkus, aprakstīsim šeit.
 
 **Nopietns dzīvības vai drošības apdraudējums.** Ja uzzinām informāciju, kas liecina par noziedzīgu nodarījumu, kurš apdraud kādas personas dzīvību vai drošību, mēs informējam kompetentās iestādes. 9. sadaļā minētā debašu beigu pārbaude pati par sevi neizraisa to, ka kāds cilvēks izlasa debates, un neviens cilvēks nelasa debates, ko tā izdzēš. To, ko recenzents lasa debatēs, kuru īpašnieks ir lūdzis mūsu apstiprinājumu, regulē šī rindkopa.
 
@@ -223,7 +223,7 @@ Pēc līguma izbeigšanas spēkā paliek 8. sadaļa (attiecībā uz jau publicē
 
 ## 12. Maksas plāni: maksājums, piegāde, atcelšana un atmaksa
 
-Dialectical Engine piedāvā bezmaksas plānu. Ir pieejami trīs maksas plāni, **Plus**, **Pro** un **Max**; katrs no tiem nodrošina piekļuvi pilnam modeļu klāstam un ļauj jums pašam iestatīt debašu parametrus.
+DebateFirst piedāvā bezmaksas plānu. Ir pieejami trīs maksas plāni, **Plus**, **Pro** un **Max**; katrs no tiem nodrošina piekļuvi pilnam modeļu klāstam un ļauj jums pašam iestatīt debašu parametrus.
 
 **Pirms maksājuma veikšanas** tieši virs maksājuma pogas mēs parādām: plānu; kopējo cenu ar piemērojamiem nodokļiem; norēķinu periodu; to, ka plāns tiek automātiski atjaunots līdz atcelšanai; datumu, kad beidzas bezmaksas izmēģinājums, un pēc tam iekasējamo summu; un atcelšanas kārtību. Jūs apstiprināt atjaunošanas noteikumus, atzīmējot atsevišķu izvēles rūtiņu. Uz pogas ir teksts **Abonēt un maksāt** (rumāņu valodā *Abonați-vă și plătiți*). Mēs nosūtām jums apstiprinājumu pastāvīgā informācijas nesējā, kurā ietverta tā pati informācija, šie Noteikumi un atteikuma veidlapa.
 
@@ -239,7 +239,7 @@ Dialectical Engine piedāvā bezmaksas plānu. Ir pieejami trīs maksas plāni, 
 
 **Maksājumu veidi.** Jūs maksājat ar karti. Mēs pieņemam Visa un Mastercard kartes; American Express kartes mēs nepieņemam. Kartes maksājumus apstrādā NETOPIA Payments (netopia-payments.com), un pilns jūsu kartes numurs nekad nenonāk pie mums.
 
-**Piegāde.** Dialectical Engine ir tiešsaistes pakalpojums, tāpēc jums nekas netiek nosūtīts. Jūsu maksas plāna funkcijas jūsu kontā ir pieejamas, tiklīdz maksājums ir apstiprināts.
+**Piegāde.** DebateFirst ir tiešsaistes pakalpojums, tāpēc jums nekas netiek nosūtīts. Jūsu maksas plāna funkcijas jūsu kontā ir pieejamas, tiklīdz maksājums ir apstiprināts.
 
 **Maksājumu apstrīdēšana.** Ja apstrīdat maksājumu pie savas kartes izdevēja, mēs varam apturēt maksas funkcijas, kamēr strīds tiek atrisināts. Par to mēs neiekasējam maksu.
 
@@ -255,11 +255,11 @@ A pielikumā norādītas jebkādas papildu atteikuma vai pārdomu perioda tiesī
 
 ## 14. Pakalpojuma un šo Noteikumu izmaiņas
 
-**Pakalpojuma izmaiņas.** Mēs nepārtraukti attīstām Dialectical Engine, un kārtējie uzlabojumi, labojumi un modeļu klāsta izmaiņas notiek bez iepriekšēja paziņojuma. Ja veicam izmaiņas, kas pārsniedz pakalpojuma darbības uzturēšanu atbilstoši aprakstam, mēs to darām tikai kāda no šiem iemesliem dēļ: lai izpildītu juridisku vai regulatīvu prasību; reaģētu uz drošības vai ļaunprātīgas izmantošanas problēmu; jo modeļa pakalpojumu sniedzējs maina, ierobežo vai atsauc modeli vai funkciju, no kuras esam atkarīgi; lai pielāgotos tehniskai videi, kuru nekontrolējam; vai lai pievienotu, uzlabotu vai izbeigtu funkciju tādā veidā, kas jums nerada izmaksas.
+**Pakalpojuma izmaiņas.** Mēs nepārtraukti attīstām DebateFirst, un kārtējie uzlabojumi, labojumi un modeļu klāsta izmaiņas notiek bez iepriekšēja paziņojuma. Ja veicam izmaiņas, kas pārsniedz pakalpojuma darbības uzturēšanu atbilstoši aprakstam, mēs to darām tikai kāda no šiem iemesliem dēļ: lai izpildītu juridisku vai regulatīvu prasību; reaģētu uz drošības vai ļaunprātīgas izmantošanas problēmu; jo modeļa pakalpojumu sniedzējs maina, ierobežo vai atsauc modeli vai funkciju, no kuras esam atkarīgi; lai pielāgotos tehniskai videi, kuru nekontrolējam; vai lai pievienotu, uzlabotu vai izbeigtu funkciju tādā veidā, kas jums nerada izmaksas.
 
 Mēs pastāvīgā informācijas nesējā iepriekš paziņojam, kas un kad mainīsies. Ja izmaiņas vairāk nekā nebūtiski nelabvēlīgi ietekmē jūsu piekļuvi pakalpojumam vai tā lietošanu, varat bez maksas izbeigt līgumu **30 dienu laikā** pēc paziņojuma saņemšanas vai izmaiņu stāšanās spēkā atkarībā no tā, kurš datums ir vēlāks, un mēs atmaksājam iepriekš samaksāto summu par neizmantoto periodu.
 
-**Šo Noteikumu izmaiņas.** Mēs varam mainīt šos Noteikumus tādu pašu iemeslu dēļ. Attiecībā uz izmaiņām, kas nesamazina jūsu tiesības, mēs publicējam jauno versiju kopā ar izmaiņu kopsavilkumu, un tā stājas spēkā tajā norādītajā datumā; par būtiskām izmaiņām mēs jūs informējam arī pa e-pastu vai produktā. Turpinot lietot Dialectical Engine pēc šī datuma, jūs izmaiņām piekrītat, un jūs jebkurā laikā varat slēgt kontu. Attiecībā uz izmaiņām, kas samazina jūsu tiesības, — tostarp esoša plāna cenas paaugstinājumu, zemākiem ierobežojumiem, noņemtām funkcijām, jauniem jūsu satura lietošanas veidiem vai izmaiņām atbildībā, piemērojamajos tiesību aktos vai strīdu izšķiršanā — mēs lūdzam nākamajā pierakstīšanās reizē skaidri piekrist jaunajai versijai, un izmaiņas attiecas tikai uz turpmāko laiku. Mēs nekad neveicam izmaiņas ar atpakaļejošu spēku un nekad neizmantojam šo sadaļu, lai termiņa vidū mainītu jums apmaksātā pakalpojuma būtību, nepiedāvājot iespēju izstāties. Iepriekšējās versijas ir pieejamas vietnē dezbatere.ro/terms/versions.
+**Šo Noteikumu izmaiņas.** Mēs varam mainīt šos Noteikumus tādu pašu iemeslu dēļ. Attiecībā uz izmaiņām, kas nesamazina jūsu tiesības, mēs publicējam jauno versiju kopā ar izmaiņu kopsavilkumu, un tā stājas spēkā tajā norādītajā datumā; par būtiskām izmaiņām mēs jūs informējam arī pa e-pastu vai produktā. Turpinot lietot DebateFirst pēc šī datuma, jūs izmaiņām piekrītat, un jūs jebkurā laikā varat slēgt kontu. Attiecībā uz izmaiņām, kas samazina jūsu tiesības, — tostarp esoša plāna cenas paaugstinājumu, zemākiem ierobežojumiem, noņemtām funkcijām, jauniem jūsu satura lietošanas veidiem vai izmaiņām atbildībā, piemērojamajos tiesību aktos vai strīdu izšķiršanā — mēs lūdzam nākamajā pierakstīšanās reizē skaidri piekrist jaunajai versijai, un izmaiņas attiecas tikai uz turpmāko laiku. Mēs nekad neveicam izmaiņas ar atpakaļejošu spēku un nekad neizmantojam šo sadaļu, lai termiņa vidū mainītu jums apmaksātā pakalpojuma būtību, nepiedāvājot iespēju izstāties. Iepriekšējās versijas ir pieejamas vietnē dezbatere.ro/terms/versions.
 
 ## 15. Atbildība
 
@@ -273,15 +273,15 @@ Mēs pastāvīgā informācijas nesējā iepriekš paziņojam, kas un kad mainī
 
 ## 16. Intelektuālais īpašums
 
-Pats pakalpojums — programmatūra, dzinējs, vērtēšanas metode, saskarne, nosaukums Dialectical Engine, nosaukums DebateAIRO (mūsu nosaukums projektam, kas to veido) un mūsu logotipi — pieder mums vai mūsu licences devējiem. Šie Noteikumi piešķir jums atļauju lietot pakalpojumu, nevis īpašumtiesības uz to.
+Pats pakalpojums — programmatūra, dzinējs, vērtēšanas metode, saskarne, nosaukums DebateFirst, nosaukums DebateAIRO (mūsu nosaukums projektam, kas to veido) un mūsu logotipi — pieder mums vai mūsu licences devējiem. Šie Noteikumi piešķir jums atļauju lietot pakalpojumu, nevis īpašumtiesības uz to.
 
-Jūs drīkstat citēt publicētas debates un ievietot saites uz tām, norādot Dialectical Engine kā avotu un pievienojot saiti uz sākotnējo lapu. Publiskā kopuma masveida kopēšana, sistemātiska reproducēšana un publicēto debašu izmantošana kā apmācības dati bez mūsu rakstiskas vienošanās nav atļautas. Publisko debašu krājums kā krājums pieder mums: mums ir tiesības, ko likums piešķir datubāzes izgatavotājam. Uz katru tajā iekļauto debati joprojām attiecas 8. un 9. sadaļa.
+Jūs drīkstat citēt publicētas debates un ievietot saites uz tām, norādot DebateFirst kā avotu un pievienojot saiti uz sākotnējo lapu. Publiskā kopuma masveida kopēšana, sistemātiska reproducēšana un publicēto debašu izmantošana kā apmācības dati bez mūsu rakstiskas vienošanās nav atļautas. Publisko debašu krājums kā krājums pieder mums: mums ir tiesības, ko likums piešķir datubāzes izgatavotājam. Uz katru tajā iekļauto debati joprojām attiecas 8. un 9. sadaļa.
 
-Jūsu saturs un ģenerēto rezultātu statuss ir aplūkots 8. sadaļā. Ja uzskatāt, ka kaut kas pakalpojumā Dialectical Engine pārkāpj jūsu intelektuālā īpašuma tiesības, izmantojiet 10. sadaļā noteikto ziņošanas kārtību.
+Jūsu saturs un ģenerēto rezultātu statuss ir aplūkots 8. sadaļā. Ja uzskatāt, ka kaut kas pakalpojumā DebateFirst pārkāpj jūsu intelektuālā īpašuma tiesības, izmantojiet 10. sadaļā noteikto ziņošanas kārtību.
 
 ## 17. Personas dati
 
-Tas, kā mēs rīkojamies ar personas datiem, ir noteikts **Privātuma politikā** vietnē dezbatere.ro/privacy. Tajā paskaidrots, ko vācam, katra nolūka juridiskais pamats, cik ilgi glabājam datus, kas tos saņem, kāda nosūtīšana notiek un kā īstenot savas tiesības. Arī šeit jānorāda trīs aspekti. 7. sadaļā lūdzam neiekļaut jautājumā citu personu datus; ja tos tomēr iekļaujat, jūs par to atbildat, un mēs varam saturu noņemt. Ja pakalpojumā Dialectical Engine publicētās debatēs ir jūsu personas dati, varat lūgt mums tos noņemt bez konta (9. sadaļa). Turklāt mēs glabājam ierakstu par jūsu piekrišanu šiem Noteikumiem — versiju, laiku un sesijas tehnisko informāciju — kā līguma pierādījumu, kā paskaidrots Privātuma politikā. E-pasta ziņojumi, ko mēs jums sūtām, ir rakstīti valodā, kuru izvēlējāties mūsu vietnē; Privātuma politikas 13. sadaļā paskaidrots, kā mēs saglabājam šo izvēli.
+Tas, kā mēs rīkojamies ar personas datiem, ir noteikts **Privātuma politikā** vietnē dezbatere.ro/privacy. Tajā paskaidrots, ko vācam, katra nolūka juridiskais pamats, cik ilgi glabājam datus, kas tos saņem, kāda nosūtīšana notiek un kā īstenot savas tiesības. Arī šeit jānorāda trīs aspekti. 7. sadaļā lūdzam neiekļaut jautājumā citu personu datus; ja tos tomēr iekļaujat, jūs par to atbildat, un mēs varam saturu noņemt. Ja pakalpojumā DebateFirst publicētās debatēs ir jūsu personas dati, varat lūgt mums tos noņemt bez konta (9. sadaļa). Turklāt mēs glabājam ierakstu par jūsu piekrišanu šiem Noteikumiem — versiju, laiku un sesijas tehnisko informāciju — kā līguma pierādījumu, kā paskaidrots Privātuma politikā. E-pasta ziņojumi, ko mēs jums sūtām, ir rakstīti valodā, kuru izvēlējāties mūsu vietnē; Privātuma politikas 13. sadaļā paskaidrots, kā mēs saglabājam šo izvēli.
 
 ## 18. Piemērojamie tiesību akti un strīdu izskatīšanas vieta
 
@@ -319,9 +319,9 @@ Katrs ieraksts ir piemērojams personām, kuras dzīvo attiecīgajā reģionā, 
 
 ### A.2 Amerikas Savienotās Valstis
 
-**Tenesī.** Mēs nepiedāvājam Dialectical Engine personām, kuras dzīvo Tenesī.
+**Tenesī.** Mēs nepiedāvājam DebateFirst personām, kuras dzīvo Tenesī.
 
-**Misisipi.** Mēs nepiedāvājam Dialectical Engine personām, kuras dzīvo Misisipi.
+**Misisipi.** Mēs nepiedāvājam DebateFirst personām, kuras dzīvo Misisipi.
 
 **Paziņojumi un noņemšana.** Par bez piekrišanas kopīgotiem intīmiem attēliem var ziņot, nosūtot e-pastu uz abuse@dezbatere.ro, bez konta, un pēc derīga pieprasījuma tie tiek noņemti 48 stundu laikā. Autortiesību sūdzības tiek iesniegtas, izmantojot 10. sadaļā noteikto ziņošanas kārtību.
 

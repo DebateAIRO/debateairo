@@ -1,4 +1,4 @@
-# Dialectical Engine — Privacy Policy
+# DebateFirst — Privacy Policy
 
 <!-- legal-chrome
 summaryTitle: In short
@@ -255,7 +255,7 @@ We never charge for a request and never treat you less favourably for making one
 
 ## 11. People named in debates who are not our users
 
-If someone asks Dialectical Engine a question that names you, we may hold personal data about you although you have never used the service. The Terms prohibit users from doing this, and we minimise what we send to AI providers, but it happens.
+If someone asks DebateFirst a question that names you, we may hold personal data about you although you have never used the service. The Terms prohibit users from doing this, and we minimise what we send to AI providers, but it happens.
 
 This section is the notice we owe you under Article 14 GDPR. The data is whatever the user typed and whatever the engine generated in answer; the source is that user; the purposes and legal basis are those in section 4; the recipients are the AI providers in the Register; retention follows section 7. You have every right in section 10, and you can ask us to tell you what we hold. You do not need an account to do so. Write to **privacy@dezbatere.ro**, or use the **Report** button on any public debate if you have an account. A public debate stays public, but if its text contains personal details about you or breaks our Terms, write to us, or use the Report button if you have an account: we can hide it while we review it, and remove or correct the part concerned. We answer each request without undue delay and tell you what we did. We cannot notify you individually when your data appears in a debate, because we do not know who you are or how to reach you; this public notice is the measure we take instead.
 
@@ -263,12 +263,12 @@ The same applies to sensitive information about you — politics, health, religi
 
 ## 12. Children
 
-Dialectical Engine is for adults. You confirm that you are 18 or over when you register, and we do not knowingly process the data of anyone under 18. If we learn that an account belongs to someone under 18, we close it and delete the data as section 7 describes. Some countries treat a confirmation as insufficient or require more; Annex B says what applies where, and the Terms explain what we do about it.
+DebateFirst is for adults. You confirm that you are 18 or over when you register, and we do not knowingly process the data of anyone under 18. If we learn that an account belongs to someone under 18, we close it and delete the data as section 7 describes. Some countries treat a confirmation as insufficient or require more; Annex B says what applies where, and the Terms explain what we do about it.
 
 ## 13. Cookies
 
 
-Dialectical Engine uses 22 items, all strictly necessary for the service you asked for and all set only by Dialectical Engine: 13 cookies and 9 entries in your browser's storage. We set no analytics, advertising or tracking cookies. The **Cookie Policy** at dezbatere.ro/cookies lists them with what each one does and who receives it, and will change before anything else is added.
+DebateFirst uses 22 items, all strictly necessary for the service you asked for and all set only by DebateFirst: 13 cookies and 9 entries in your browser's storage. We set no analytics, advertising or tracking cookies. The **Cookie Policy** at dezbatere.ro/cookies lists them with what each one does and who receives it, and will change before anything else is added.
 
 | Name | Type | Purpose | Lasts |
 |---|---|---|---|
@@ -297,9 +297,9 @@ Dialectical Engine uses 22 items, all strictly necessary for the service you ask
 
 Each email we queue for you keeps the language you had selected until we send it.
 
-We use no advertising or analytics trackers, and we let no other party use Dialectical Engine to collect information about your online activities over time and across websites for such purposes. Two other companies do receive requests from your browser through our pages: NETOPIA, when a page shows its logo (section 5), and Cloudflare (sections 2 and 5).
+We use no advertising or analytics trackers, and we let no other party use DebateFirst to collect information about your online activities over time and across websites for such purposes. Two other companies do receive requests from your browser through our pages: NETOPIA, when a page shows its logo (section 5), and Cloudflare (sections 2 and 5).
 
-Browsers can send a “Do Not Track” signal or a similar signal. Dialectical Engine does not track you, so there is nothing for such a signal to switch off: the service works the same with or without it.
+Browsers can send a “Do Not Track” signal or a similar signal. DebateFirst does not track you, so there is nothing for such a signal to switch off: the service works the same with or without it.
 
 To refuse these items, block or delete cookies and site data for this site in your browser settings. What then stops working: signing in, and the remembering of your language and display choices; the cookie notice will also show again.
 

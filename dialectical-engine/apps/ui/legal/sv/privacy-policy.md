@@ -1,4 +1,4 @@
-# Dialectical Engine — Integritetspolicy
+# DebateFirst — Integritetspolicy
 
 <!-- legal-chrome
 summaryTitle: Kort sagt
@@ -255,7 +255,7 @@ Vi tar aldrig ut någon avgift för en begäran och behandlar dig aldrig mindre 
 
 ## 11. Personer som nämns i debatter men inte är våra användare
 
-Om någon ställer en fråga till Dialectical Engine där du namnges kan vi inneha personuppgifter om dig trots att du aldrig har använt tjänsten. Villkoren förbjuder användare att göra detta och vi minimerar det vi skickar till AI-leverantörer, men det förekommer.
+Om någon ställer en fråga till DebateFirst där du namnges kan vi inneha personuppgifter om dig trots att du aldrig har använt tjänsten. Villkoren förbjuder användare att göra detta och vi minimerar det vi skickar till AI-leverantörer, men det förekommer.
 
 Detta avsnitt är den information som vi är skyldiga att lämna till dig enligt artikel 14 i GDPR. Uppgifterna är det som användaren skrev och det som motorn genererade som svar; källan är den användaren; ändamålen och den rättsliga grunden anges i avsnitt 4; mottagarna är AI-leverantörerna i registret; lagringen följer avsnitt 7. Du har samtliga rättigheter i avsnitt 10 och kan be oss att berätta vilka uppgifter vi har. Du behöver inget konto för att göra detta. Skriv till **privacy@dezbatere.ro** eller använd knappen **Rapportera** i en offentlig debatt om du har ett konto. En offentlig debatt förblir offentlig, men om dess text innehåller personuppgifter om dig eller bryter mot våra villkor, skriv till oss, eller använd knappen Rapportera om du har ett konto: vi kan dölja debatten medan vi granskar den, och ta bort eller rätta den berörda delen. Vi besvarar varje begäran utan onödigt dröjsmål och berättar vad vi har gjort. Vi kan inte underrätta dig individuellt när dina uppgifter förekommer i en debatt, eftersom vi inte vet vem du är eller hur vi kan nå dig; denna offentliga information är i stället den åtgärd vi vidtar.
 
@@ -263,12 +263,12 @@ Detsamma gäller känsliga uppgifter om dig — politik, hälsa eller religion �
 
 ## 12. Barn
 
-Dialectical Engine är avsett för vuxna. När du registrerar dig bekräftar du att du är minst 18 år, och vi behandlar inte medvetet uppgifter om någon under 18 år. Om vi får kännedom om att ett konto tillhör någon under 18 år avslutar vi det och raderar uppgifterna enligt beskrivningen i avsnitt 7. Vissa länder anser inte att en bekräftelse är tillräcklig eller ställer ytterligare krav; bilaga B anger vad som gäller på olika platser, och villkoren förklarar vad vi gör åt detta.
+DebateFirst är avsett för vuxna. När du registrerar dig bekräftar du att du är minst 18 år, och vi behandlar inte medvetet uppgifter om någon under 18 år. Om vi får kännedom om att ett konto tillhör någon under 18 år avslutar vi det och raderar uppgifterna enligt beskrivningen i avsnitt 7. Vissa länder anser inte att en bekräftelse är tillräcklig eller ställer ytterligare krav; bilaga B anger vad som gäller på olika platser, och villkoren förklarar vad vi gör åt detta.
 
 ## 13. Cookies
 
 
-Dialectical Engine använder 22 objekt, som alla är strikt nödvändiga för den tjänst du har bett om och som alla placeras endast av Dialectical Engine: 13 cookies och 9 poster i din webbläsares lagring. Vi placerar inga cookies för analys, reklam eller spårning. **Cookiepolicyn** på dezbatere.ro/cookies listar dem med vad vart och ett gör och vem som tar emot det, och kommer att ändras innan något annat läggs till.
+DebateFirst använder 22 objekt, som alla är strikt nödvändiga för den tjänst du har bett om och som alla placeras endast av DebateFirst: 13 cookies och 9 poster i din webbläsares lagring. Vi placerar inga cookies för analys, reklam eller spårning. **Cookiepolicyn** på dezbatere.ro/cookies listar dem med vad vart och ett gör och vem som tar emot det, och kommer att ändras innan något annat läggs till.
 
 | Namn | Typ | Ändamål | Lagringstid |
 |---|---|---|---|
@@ -297,9 +297,9 @@ Dialectical Engine använder 22 objekt, som alla är strikt nödvändiga för de
 
 Varje e-postmeddelande vi köar åt dig behåller det språk du hade valt tills vi skickar det.
 
-Vi använder inga spårare för reklam eller analys, och vi låter ingen annan part använda Dialectical Engine för att för sådana ändamål samla in information om dina aktiviteter på nätet över tid och på olika webbplatser. Två andra företag tar dock emot förfrågningar från din webbläsare via våra sidor: NETOPIA, när en sida visar dess logotyp (avsnitt 5), och Cloudflare (avsnitt 2 och 5).
+Vi använder inga spårare för reklam eller analys, och vi låter ingen annan part använda DebateFirst för att för sådana ändamål samla in information om dina aktiviteter på nätet över tid och på olika webbplatser. Två andra företag tar dock emot förfrågningar från din webbläsare via våra sidor: NETOPIA, när en sida visar dess logotyp (avsnitt 5), och Cloudflare (avsnitt 2 och 5).
 
-Webbläsare kan skicka en ”Do Not Track”-signal eller en liknande signal. Dialectical Engine spårar dig inte, så det finns inget för en sådan signal att stänga av: tjänsten fungerar likadant med eller utan den.
+Webbläsare kan skicka en ”Do Not Track”-signal eller en liknande signal. DebateFirst spårar dig inte, så det finns inget för en sådan signal att stänga av: tjänsten fungerar likadant med eller utan den.
 
 För att vägra dessa objekt blockerar eller raderar du cookies och webbplatsdata för den här webbplatsen i webbläsarens inställningar. Det som då slutar fungera: inloggningen och att komma ihåg dina val av språk och visningsläge; cookiemeddelandet visas också igen.
 

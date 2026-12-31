@@ -1,10 +1,10 @@
 {
   "consent.settings.title": "Privacy",
-  "consent.settings.hint": "Deze browser bewaart alleen wat Dialectical Engine nodig heeft om te werken. Bekijk hier op elk moment de volledige lijst.",
+  "consent.settings.hint": "Deze browser bewaart alleen wat DebateFirst nodig heeft om te werken. Bekijk hier op elk moment de volledige lijst.",
   "consent.settings.button": "Wat we opslaan",
   "consent.bar.label": "Cookiemelding",
   "consent.bar.title": "Wij slaan alleen op wat nodig is om het panel te laten werken.",
-  "consent.bar.body": "13 cookies en 9 items in de opslag van uw browser, elk nodig om Dialectical Engine te laten werken. Niets optioneel, en geen ervan wordt met anderen gedeeld.",
+  "consent.bar.body": "13 cookies en 9 items in de opslag van uw browser, elk nodig om DebateFirst te laten werken. Niets optioneel, en geen ervan wordt met anderen gedeeld.",
   "consent.bar.acknowledge": "Begrepen",
   "consent.bar.whatWeStore": "Wat we opslaan",
   "consent.link.cookiePolicy": "Cookiebeleid",

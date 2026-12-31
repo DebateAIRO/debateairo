@@ -362,7 +362,7 @@ describe("S4 MFA enrolment service", () => {
 
 it("keeps sealed historical issuer bytes and publishes only the current display issuer separately",()=>{
   expect(MFA_POLICY_REGISTER_ROW.value.issuer).toBe("DebateAIRO");
-  expect(MFA_POLICY_DEPLOYMENT_REGISTER_ROW.value).toEqual({...MFA_POLICY_REGISTER_ROW.value,issuer:"Dialectical Engine"});
+  expect(MFA_POLICY_DEPLOYMENT_REGISTER_ROW.value).toEqual({...MFA_POLICY_REGISTER_ROW.value,issuer:"DebateFirst"});
   expect(MFA_POLICY_DEPLOYMENT_REGISTER_ROW.sourceRef).toContain(MFA_POLICY_REGISTER_ROW.sourceRef);
   for(const row of [MFA_POLICY_REGISTER_ROW,MFA_POLICY_DEPLOYMENT_REGISTER_ROW]) {
     const policy=mfaPolicyFromValue(row.value),uri=new URL(totpProvisioningUri(Buffer.alloc(20,7),{issuer:policy.issuer,accountLabel:"synthetic account"}));

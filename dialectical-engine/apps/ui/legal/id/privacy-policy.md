@@ -1,4 +1,4 @@
-# Dialectical Engine — Kebijakan Privasi
+# DebateFirst — Kebijakan Privasi
 
 <!-- legal-chrome
 summaryTitle: Ringkasnya
@@ -255,7 +255,7 @@ Kami tidak pernah mengenakan biaya atas permintaan dan tidak pernah memperlakuka
 
 ## 11. Orang yang disebut dalam debat dan bukan pengguna kami
 
-Jika seseorang mengajukan pertanyaan kepada Dialectical Engine yang menyebut Anda, kami mungkin menyimpan data pribadi tentang Anda meskipun Anda belum pernah menggunakan layanan ini. Ketentuan melarang pengguna melakukan hal ini, dan kami meminimalkan apa yang dikirim kepada penyedia AI, tetapi hal ini dapat terjadi.
+Jika seseorang mengajukan pertanyaan kepada DebateFirst yang menyebut Anda, kami mungkin menyimpan data pribadi tentang Anda meskipun Anda belum pernah menggunakan layanan ini. Ketentuan melarang pengguna melakukan hal ini, dan kami meminimalkan apa yang dikirim kepada penyedia AI, tetapi hal ini dapat terjadi.
 
 Bagian ini adalah pemberitahuan yang wajib kami berikan kepada Anda berdasarkan Pasal 14 GDPR. Datanya adalah apa pun yang diketik pengguna dan yang dihasilkan mesin sebagai jawaban; sumbernya adalah pengguna tersebut; tujuan dan dasar hukumnya terdapat dalam bagian 4; penerimanya adalah penyedia AI dalam Daftar; retensi mengikuti bagian 7. Anda memiliki setiap hak dalam bagian 10, dan Anda dapat meminta kami memberi tahu apa yang kami simpan. Anda tidak memerlukan akun untuk melakukannya. Hubungi **privacy@dezbatere.ro** atau gunakan tombol **Laporkan** pada debat publik mana pun jika Anda memiliki akun. Debat publik tetap publik, tetapi jika teksnya berisi detail pribadi tentang Anda atau melanggar Ketentuan kami, hubungi kami secara tertulis atau gunakan tombol Laporkan jika Anda memiliki akun: kami dapat menyembunyikannya selama kami meninjaunya, dan menghapus atau memperbaiki bagian yang bersangkutan. Kami menjawab setiap permintaan tanpa penundaan yang tidak semestinya dan memberi tahu Anda apa yang telah kami lakukan. Kami tidak dapat memberi tahu Anda secara individual ketika data Anda muncul dalam debat karena kami tidak mengetahui siapa Anda atau cara menghubungi Anda; pemberitahuan publik ini merupakan langkah yang kami ambil sebagai gantinya.
 
@@ -263,12 +263,12 @@ Hal yang sama berlaku untuk informasi sensitif tentang Anda — politik, kesehat
 
 ## 12. Anak-anak
 
-Dialectical Engine ditujukan untuk orang dewasa. Anda mengonfirmasi bahwa Anda berusia 18 tahun atau lebih saat mendaftar, dan kami tidak dengan sengaja memproses data siapa pun yang berusia di bawah 18 tahun. Jika kami mengetahui bahwa suatu akun dimiliki oleh orang berusia di bawah 18 tahun, kami menutupnya dan menghapus data sebagaimana dijelaskan bagian 7. Beberapa negara menganggap konfirmasi tidak memadai atau mensyaratkan lebih banyak; Lampiran B menyatakan apa yang berlaku dan di mana, dan Ketentuan menjelaskan tindakan kami mengenainya.
+DebateFirst ditujukan untuk orang dewasa. Anda mengonfirmasi bahwa Anda berusia 18 tahun atau lebih saat mendaftar, dan kami tidak dengan sengaja memproses data siapa pun yang berusia di bawah 18 tahun. Jika kami mengetahui bahwa suatu akun dimiliki oleh orang berusia di bawah 18 tahun, kami menutupnya dan menghapus data sebagaimana dijelaskan bagian 7. Beberapa negara menganggap konfirmasi tidak memadai atau mensyaratkan lebih banyak; Lampiran B menyatakan apa yang berlaku dan di mana, dan Ketentuan menjelaskan tindakan kami mengenainya.
 
 ## 13. Kuki
 
 
-Dialectical Engine menggunakan 22 item, semuanya mutlak diperlukan untuk layanan yang Anda minta dan semuanya hanya dipasang oleh Dialectical Engine: 13 kuki dan 9 entri di penyimpanan peramban Anda. Kami tidak memasang kuki analitik, iklan, atau pelacakan. **Kebijakan Kuki** di dezbatere.ro/cookies mencantumkannya beserta fungsi masing-masing dan pihak yang menerimanya, dan akan berubah sebelum apa pun ditambahkan.
+DebateFirst menggunakan 22 item, semuanya mutlak diperlukan untuk layanan yang Anda minta dan semuanya hanya dipasang oleh DebateFirst: 13 kuki dan 9 entri di penyimpanan peramban Anda. Kami tidak memasang kuki analitik, iklan, atau pelacakan. **Kebijakan Kuki** di dezbatere.ro/cookies mencantumkannya beserta fungsi masing-masing dan pihak yang menerimanya, dan akan berubah sebelum apa pun ditambahkan.
 
 | Nama | Jenis | Tujuan | Masa berlaku |
 |---|---|---|---|
@@ -297,9 +297,9 @@ Dialectical Engine menggunakan 22 item, semuanya mutlak diperlukan untuk layanan
 
 Setiap email yang kami masukkan ke antrean untuk Anda tetap menggunakan bahasa yang sudah Anda pilih hingga kami mengirimkannya.
 
-Kami tidak menggunakan pelacak iklan atau analitik, dan kami tidak mengizinkan pihak lain mana pun menggunakan Dialectical Engine untuk mengumpulkan informasi tentang aktivitas online Anda dari waktu ke waktu dan di berbagai situs web untuk tujuan tersebut. Dua perusahaan lain memang menerima permintaan dari peramban Anda melalui halaman kami: NETOPIA, ketika suatu halaman menampilkan logonya (bagian 5), dan Cloudflare (bagian 2 dan 5).
+Kami tidak menggunakan pelacak iklan atau analitik, dan kami tidak mengizinkan pihak lain mana pun menggunakan DebateFirst untuk mengumpulkan informasi tentang aktivitas online Anda dari waktu ke waktu dan di berbagai situs web untuk tujuan tersebut. Dua perusahaan lain memang menerima permintaan dari peramban Anda melalui halaman kami: NETOPIA, ketika suatu halaman menampilkan logonya (bagian 5), dan Cloudflare (bagian 2 dan 5).
 
-Peramban dapat mengirim sinyal “Do Not Track” atau sinyal serupa. Dialectical Engine tidak melacak Anda, sehingga tidak ada yang perlu dimatikan oleh sinyal tersebut: layanan berfungsi sama dengan atau tanpa sinyal itu.
+Peramban dapat mengirim sinyal “Do Not Track” atau sinyal serupa. DebateFirst tidak melacak Anda, sehingga tidak ada yang perlu dimatikan oleh sinyal tersebut: layanan berfungsi sama dengan atau tanpa sinyal itu.
 
 Untuk menolak item ini, blokir atau hapus kuki dan data situs untuk situs ini di pengaturan peramban Anda. Yang kemudian berhenti berfungsi: masuk ke akun, dan pengingatan pilihan bahasa serta tampilan Anda; pemberitahuan kuki juga akan muncul lagi.
 

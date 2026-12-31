@@ -733,7 +733,7 @@ describe("a page the router kept, on the screen again by Back", () => {
 
   describe("the tab's title", () => {
     let titled: Root;
-    const show = async (): Promise<void> => { await act(async () => titled.render(<DocumentTitle brand="Dialectical Engine" />)); };
+    const show = async (): Promise<void> => { await act(async () => titled.render(<DocumentTitle brand="DebateFirst" />)); };
     beforeEach(() => { titled = createRoot(document.createElement("div")); });
     afterEach(async () => { await act(async () => titled.unmount()); document.title = ""; });
 
@@ -741,17 +741,17 @@ describe("a page the router kept, on the screen again by Back", () => {
       await mount(token, drawn);
       host.id = "main-content";
       await show();
-      expect(document.title).toBe(`${drawn.question} — Dialectical Engine`);
+      expect(document.title).toBe(`${drawn.question} — DebateFirst`);
       const read = waiting();
       lane.readPublicDebate.mockImplementation(() => read.answer);
       // Put away by the browser: no timer runs there.
       await act(async () => { window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })); });
-      expect(document.title).toBe("Dialectical Engine");
+      expect(document.title).toBe("DebateFirst");
       await act(async () => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })); });
       await flush();
-      expect(document.title).toBe("Dialectical Engine");
+      expect(document.title).toBe("DebateFirst");
       await read.says(page(NEW));
-      expect(document.title).toBe(`${NEW} — Dialectical Engine`);
+      expect(document.title).toBe(`${NEW} — DebateFirst`);
     });
 
     it("nor on a page the router kept, whether the read is on its way or did not come through", async () => {
@@ -761,10 +761,10 @@ describe("a page the router kept, on the screen again by Back", () => {
       await back(read.answer);
       host.id = "main-content";
       await show();
-      expect(document.title).toBe("Dialectical Engine");
+      expect(document.title).toBe("DebateFirst");
       await read.fails(new ContractHttpError("SERVER_FAILURE", 503, "x"));
       expect(note()).toBe("could-not-load");
-      expect(document.title).toBe(`${V4["v4.public.couldNotLoad"]} — Dialectical Engine`);
+      expect(document.title).toBe(`${V4["v4.public.couldNotLoad"]} — DebateFirst`);
     });
   });
 
@@ -1525,7 +1525,7 @@ describe("a debate whose answer is the thing the person asked for", () => {
   };
   const showTitle = async (): Promise<void> => {
     host.id = "main-content";
-    await act(async () => titled.render(<DocumentTitle brand="Dialectical Engine" />));
+    await act(async () => titled.render(<DocumentTitle brand="DebateFirst" />));
   };
   /** The page with every line of the thing in the open, and the first path's panel beside it. */
   const open = async (): Promise<void> => {
@@ -1585,7 +1585,7 @@ describe("a debate whose answer is the thing the person asked for", () => {
     await fires("pagehide");
     // As it is put away: what the browser keeps to show first is this.
     expect(concealed()).toBe(true);
-    expect(document.title).toBe("Dialectical Engine");
+    expect(document.title).toBe("DebateFirst");
     await goes(why);
     watch();
     await fires("pageshow");

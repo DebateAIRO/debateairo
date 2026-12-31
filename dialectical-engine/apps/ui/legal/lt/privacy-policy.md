@@ -1,4 +1,4 @@
-# Dialectical Engine — Privatumo politika
+# DebateFirst — Privatumo politika
 
 <!-- legal-chrome
 summaryTitle: Trumpai
@@ -255,7 +255,7 @@ Už prašymą niekada neimame mokesčio ir dėl jo pateikimo niekada nesielgiame
 
 ## 11. Debatuose įvardyti asmenys, kurie nėra mūsų naudotojai
 
-Jei kas nors pateikia Dialectical Engine klausimą, kuriame jus įvardija, galime turėti jūsų asmens duomenų, nors paslauga niekada nesinaudojote. Sąlygos draudžia naudotojams taip elgtis, o mes kuo labiau ribojame DI paslaugų teikėjams siunčiamus duomenis, tačiau taip nutinka.
+Jei kas nors pateikia DebateFirst klausimą, kuriame jus įvardija, galime turėti jūsų asmens duomenų, nors paslauga niekada nesinaudojote. Sąlygos draudžia naudotojams taip elgtis, o mes kuo labiau ribojame DI paslaugų teikėjams siunčiamus duomenis, tačiau taip nutinka.
 
 Šis skyrius yra pranešimas, kurį privalome jums pateikti pagal GDPR 14 straipsnį. Duomenys yra tai, ką įvedė naudotojas ir ką atsakydamas sugeneravo variklis; šaltinis yra tas naudotojas; tikslai ir teisinis pagrindas nurodyti 4 skyriuje; gavėjai yra Registre nurodyti DI paslaugų teikėjai; saugojimo terminai nustatyti 7 skyriuje. Turite visas 10 skyriuje nurodytas teises, taip pat galite prašyti pranešti, ką apie jus turime. Tam jums nereikia paskyros. Rašykite **privacy@dezbatere.ro** arba, jei turite paskyrą, naudokite mygtuką **Pranešti** bet kuriame viešame debate. Viešas debatas lieka viešas, tačiau jei jo tekste yra jūsų asmens duomenų arba jis pažeidžia mūsų Sąlygas, rašykite mums arba, jei turite paskyrą, naudokite mygtuką „Pranešti“: tuomet galime laikinai paslėpti debatą, kol jį peržiūrime, ir pašalinti arba ištaisyti atitinkamą dalį. Į kiekvieną prašymą atsakome nepagrįstai nedelsdami ir pasakome, ką padarėme. Negalime jums pranešti asmeniškai, kai jūsų duomenys pasirodo debate, nes nežinome, kas esate ar kaip su jumis susisiekti; vietoje to imamės šio viešo pranešimo.
 
@@ -263,12 +263,12 @@ Tas pats taikoma neskelbtinai informacijai apie jus — politinėms pažiūroms,
 
 ## 12. Vaikai
 
-Dialectical Engine skirta suaugusiesiems. Registruodamiesi patvirtinate, kad jums yra 18 metų ar daugiau, ir mes sąmoningai netvarkome jaunesnių nei 18 metų asmenų duomenų. Sužinoję, kad paskyra priklauso jaunesniam nei 18 metų asmeniui, ją uždarome ir duomenis ištriname, kaip aprašyta 7 skyriuje. Kai kuriose šalyse patvirtinimas laikomas nepakankamu arba reikalaujama daugiau; B priede nurodyta, kas taikoma konkrečioje vietoje, o Sąlygose paaiškinta, ką dėl to darome.
+DebateFirst skirta suaugusiesiems. Registruodamiesi patvirtinate, kad jums yra 18 metų ar daugiau, ir mes sąmoningai netvarkome jaunesnių nei 18 metų asmenų duomenų. Sužinoję, kad paskyra priklauso jaunesniam nei 18 metų asmeniui, ją uždarome ir duomenis ištriname, kaip aprašyta 7 skyriuje. Kai kuriose šalyse patvirtinimas laikomas nepakankamu arba reikalaujama daugiau; B priede nurodyta, kas taikoma konkrečioje vietoje, o Sąlygose paaiškinta, ką dėl to darome.
 
 ## 13. Slapukai
 
 
-Dialectical Engine naudoja 22 elementus – visi jie yra griežtai būtini jūsų užsakytai paslaugai ir visus juos nustato tik Dialectical Engine: 13 slapukų ir 9 įrašus jūsų naršyklės saugykloje. Nenustatome analitikos, reklamos ar sekimo slapukų. **Slapukų politikoje** adresu dezbatere.ro/cookies jie išvardyti nurodant, ką kiekvienas iš jų daro ir kas jį gauna, ir ši politika bus pakeista prieš pridedant ką nors kita.
+DebateFirst naudoja 22 elementus – visi jie yra griežtai būtini jūsų užsakytai paslaugai ir visus juos nustato tik DebateFirst: 13 slapukų ir 9 įrašus jūsų naršyklės saugykloje. Nenustatome analitikos, reklamos ar sekimo slapukų. **Slapukų politikoje** adresu dezbatere.ro/cookies jie išvardyti nurodant, ką kiekvienas iš jų daro ir kas jį gauna, ir ši politika bus pakeista prieš pridedant ką nors kita.
 
 | Pavadinimas | Tipas | Paskirtis | Trukmė |
 |---|---|---|---|
@@ -297,9 +297,9 @@ Dialectical Engine naudoja 22 elementus – visi jie yra griežtai būtini jūs�
 
 Kiekvienas jums eilėje laukiantis el. laiškas išlaiko kalbą, kurią buvote pasirinkę, kol jį išsiųsime.
 
-Nenaudojame jokių reklamos ar analitikos sekimo priemonių ir neleidžiame jokiai kitai šaliai naudotis Dialectical Engine, kad tokiais tikslais rinktų informaciją apie jūsų veiklą internete laikui bėgant ir įvairiose svetainėse. Vis dėlto per mūsų puslapius užklausas iš jūsų naršyklės gauna dvi kitos bendrovės: NETOPIA, kai puslapyje rodomas jos logotipas (5 skyrius), ir Cloudflare (2 ir 5 skyriai).
+Nenaudojame jokių reklamos ar analitikos sekimo priemonių ir neleidžiame jokiai kitai šaliai naudotis DebateFirst, kad tokiais tikslais rinktų informaciją apie jūsų veiklą internete laikui bėgant ir įvairiose svetainėse. Vis dėlto per mūsų puslapius užklausas iš jūsų naršyklės gauna dvi kitos bendrovės: NETOPIA, kai puslapyje rodomas jos logotipas (5 skyrius), ir Cloudflare (2 ir 5 skyriai).
 
-Naršyklės gali siųsti signalą „Do Not Track“ arba panašų signalą. Dialectical Engine jūsų neseka, todėl tokiam signalui nėra ko išjungti: paslauga veikia vienodai su juo arba be jo.
+Naršyklės gali siųsti signalą „Do Not Track“ arba panašų signalą. DebateFirst jūsų neseka, todėl tokiam signalui nėra ko išjungti: paslauga veikia vienodai su juo arba be jo.
 
 Norėdami atsisakyti šių elementų, naršyklės nustatymuose užblokuokite arba ištrinkite šios svetainės slapukus ir svetainės duomenis. Kas tada nustoja veikti: prisijungimas ir jūsų kalbos bei rodymo pasirinkimų įsiminimas; slapukų pranešimas taip pat bus rodomas vėl.
 

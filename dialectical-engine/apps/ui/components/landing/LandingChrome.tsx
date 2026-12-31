@@ -1,5 +1,6 @@
 import { AccountMenu } from "@/components/AccountMenu";
 import { BetaBadge } from "@/components/BetaNotice";
+import { BrandBird } from "./BrandBird";
 import type { JSX } from "react";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { I } from "@/components/ui/kit";
@@ -8,7 +9,7 @@ import { replayCopy } from "./replayCopy";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
 /*
- * The landing's own top bar (build/landing/gen.js, the nav): the wordmark and its Beta mark, Method, Pricing, the
+ * The landing's own top bar (build/landing/gen.js, the nav): the bird logo, the wordmark and its Beta mark, Method, Pricing, the
  * language and the theme, Log in, and "Ask a question". It sticks to the top of the window: clear over the hero, the
  * page's ground once the page has scrolled (motion.mjs startNav). On phones the links move to the bottom dock.
  * Language and theme remain in the header at every width. Only desktop repeats the hero's signup link here.
@@ -20,7 +21,9 @@ export function LandingChrome({ catalog, pricingHref = "#pricing" }: { catalog: 
     <header className="navBar" id="navBar" data-landing-section="chrome">
       <div className="wrap nav">
         <a className="brand" href="#top">
-          <span className="wm">Dialectical Engine</span>
+          {/* owner, 16 Dec 2026: the bird logo beside the name, black on the light page and white on the dark one. */}
+          <BrandBird />
+          <span className="wm">DebateFirst</span>
           {/* A visitor learns before signing up that the site is in Beta; "Report a problem" is under the hero and in the footer. */}
           <BetaBadge />
         </a>

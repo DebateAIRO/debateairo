@@ -36,12 +36,26 @@ const REVIEW = Object.freeze({
   ratifiedOn: "",
 });
 
+// DebateFirst (31 December 2026): the product's name changed on the owner's order. A record names the owner only where the
+// owner had already signed the text and the name is the one thing that moved (the catalog, the privacy-consent pair, the
+// Romanian product-identity pair); every other renamed text stays SOL and says the owner has not read it.
+// docs/missions/debatefirst-rename/OWNER-SIGNOFF-support-kb.md holds the bytes and the earlier signatures.
+const BRAND_NAME_EVIDENCE = "docs/missions/debatefirst-rename/OWNER-SIGNOFF-support-kb.md";
+const BRAND_NAME_SOL_SESSION = "debatefirst-rename-2026-12-31 (the product's name became DebateFirst on the owner's order of 2026-12-31; nothing else changed, no separate editor read it and the owner has not read this text)";
+const BRAND_NAME_OWNER_REVIEW = Object.freeze({
+  reviewedBy: "OWNER",
+  reviewerSession: "debatefirst-rename-2026-12-31 (Claude Code desktop; the owner ordered on 2026-12-31 that the product's name become DebateFirst everywhere; the name is the only change since the owner's earlier signature of this text, and the owner was not shown the text again)",
+  reviewedOn: "2026-12-31",
+  evidence: BRAND_NAME_EVIDENCE,
+  ratifiedBy: "V",
+  ratifiedOn: "2026-12-31",
+});
+// The English product-identity pair: SOL since 17 September 2026, never signed by the owner.
 const IDENTITY_REVIEW = Object.freeze({
   reviewedBy: "SOL",
-  reviewerSession: "01a09ef7-e096-7c31-9b35-806840028cf0",
-  reviewedOn: "2026-09-17",
-  evidence:
-    "docs/missions/support-conversation-20260914/reviews/PRODUCT-IDENTITY-EDITORIAL.md",
+  reviewerSession: BRAND_NAME_SOL_SESSION,
+  reviewedOn: "2026-12-31",
+  evidence: BRAND_NAME_EVIDENCE,
   ratifiedBy: "",
   ratifiedOn: "",
 });
@@ -102,17 +116,8 @@ const S05_R2_OWNER_REVIEW = Object.freeze({"reviewedBy": "OWNER", "reviewerSessi
 const S05_KEYS = new Set(["account-access.en", "account-access.ro", "ai-transparency.ro", "budget-tier-choice.ro",
   "debate-topic-and-description.ro", "debate-workspace-menus.ro", "getting-started-debate.ro", "guide-how-it-works.ro",
   "risk-tier-choice.ro", "support-cases.ro", "support-status-limits.en", "support-status-limits.ro", "unsupported-capabilities.ro"]);
-// 24 December 2026: the privacy-consent pair says 13 cookies and 9 storage items (what a tab keeps of a question and a dig's
-// box is the ninth), by the owner's answer in docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-9-storage-items.md.
-// It follows the signature of 16 December 2026 (8 storage items), docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-13-cookies.md.
-const COOKIE_COPY_OWNER_REVIEW = Object.freeze({
-  reviewedBy: "OWNER",
-  reviewerSession: "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-24; the question named the one change, 8 to 9, without showing the texts)",
-  reviewedOn: "2026-12-24",
-  evidence: "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-9-storage-items.md",
-  ratifiedBy: "V",
-  ratifiedOn: "2026-12-24",
-});
+// The privacy-consent pair (13 cookies and 9 storage items, signed by the owner on 24 December 2026,
+// docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-9-storage-items.md) carries BRAND_NAME_OWNER_REVIEW since the rename.
 // 22 December 2026: the Romanian texts of these two articles say „IA" instead of "AI", signed by the owner
 // (docs/missions/translation/OWNER-SIGNOFF-support-kb-ro-ia.md). The English texts keep their records.
 const RO_IA_OWNER_REVIEW = Object.freeze({
@@ -123,10 +128,7 @@ const RO_IA_OWNER_REVIEW = Object.freeze({
   ratifiedBy: "V",
   ratifiedOn: "2026-12-22",
 });
-const RO_IA_IDENTITY_CHAT_REVIEW = Object.freeze({
-  ...RO_IA_OWNER_REVIEW,
-  reviewerSession: "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-22; the question showed the article in full and named the one change in these two chat texts, without showing them)",
-});
+// The Romanian product-identity pair, signed with them on 22 December 2026, carries BRAND_NAME_OWNER_REVIEW since the rename.
 const S02_IDS = new Set(["privacy-consent", "settings-help-menus", "app-navigation", "account-settings"]);
 
 const QUALITY_REVIEW = Object.freeze({
@@ -205,8 +207,8 @@ const EXPECTED = [
   ["account-settings", "ro", "f887ccbfcc05fb99a095a451e6b2b872cdc3d85135a3e3eadd0496d80d10b21c", "5b8a424ec1749c7578a92aa44165d41f4d100a743375395dd201ad4a82ba8958", "5b8a424ec1749c7578a92aa44165d41f4d100a743375395dd201ad4a82ba8958"],
   ["ai-transparency", "en", "b2d3c4dc1ee4d40d46a30861aede89faf2bf092e2800e6b978cdf0c66acc6388", "a84af8cfaea76ce84a29bd9f8d8fffbcd37457c61ffdca349af0dfaf18f1ae9e", "a116a35102a2208d4713e6df95e77148543f90cc5128e7374c869c4a2d2e32bd"],
   ["ai-transparency", "ro", "266457a205f0364d138e4654ca4bdee07a9b0962edda657d1545c052e97ac184", "c8f4e1805a200f593e528e18866f506712c8d4ce57fe9d5a0feee5d7d3ae61ad", "1ed5b299185d47f438cc1eddf41b3f3838a2abc9ac9bb907d1460844d3520b0f"],
-  ["app-navigation", "en", "5abaed35b884dad5f2e6347b97e47bc00852c2703becf4b431d62e8feaf99482", "b01d868a22a45b301634464e927371f41dd3856ebe6f943d3c39df9e34ca5c30", "5f72d0d447cb61481951585f2bc42d3a0c5450ab504c1c8204a0c1a78505360a"],
-  ["app-navigation", "ro", "5eb00657e74fc590e0356cebbe24b0edad965ef7b8c8887896bc3d45bc2b9f75", "1b38d0bba1e67870e7fcb1862b6cc3dc7731f4ffc338f897115e78b14c9b906e", "ce9355e41bd2e02b7197e69b09391bc44c4e3f5dfd57859ae54aca289df630c1"],
+  ["app-navigation", "en", "b00e373cc32d65cf5030284ceb2b26944d6b59e804cdeb133b837b7e8b1a9110", "b01d868a22a45b301634464e927371f41dd3856ebe6f943d3c39df9e34ca5c30", "5f72d0d447cb61481951585f2bc42d3a0c5450ab504c1c8204a0c1a78505360a"],
+  ["app-navigation", "ro", "d961c01e8e5af0af35ffa7c0df8fddbb617998fe6b31b34cc65ca457ae5fcb47", "1b38d0bba1e67870e7fcb1862b6cc3dc7731f4ffc338f897115e78b14c9b906e", "ce9355e41bd2e02b7197e69b09391bc44c4e3f5dfd57859ae54aca289df630c1"],
   ["browse-public-debates", "en", "8059a2e46af231765a80f61854752aa5a9ec49e60c95dc715eb3e82a39618fad", "c5c6d262a33abda6c4cf76024cfaa5f42c2b51f2e3242ae3ed3d3bf157ba1034", "c5294a4cae6fc88b300ec64634fbbb2531e7eef783bed814f387834804f21bb6"],
   ["browse-public-debates", "ro", "0fb2aa501c0980af4afb52520c10e51ca0814266bd2258b1f727fa52d16e0241", "87cb63222b2a74f1c75e4d25c28e69e35de0673049d4be055f7de201459e0897", "37bd679ea02946cbdcf7948c7d1345376592335f4e8bde3b2e78adf339e0f40d"],
   ["budget-tier-choice", "en", "a49d563ef7bfec75ed179a70adb54c25947aa9cbe4db557698eacc84d1d3c683", "e6d5adf85f44c3fd1aaa2c70d095f6f2474723a5b72393d4a006f0206fa64104", "cb920483c56311f42b1adf89c581320a4a5344dcc90028fa458ad6028867d601"],
@@ -223,10 +225,10 @@ const EXPECTED = [
   ["getting-started-debate", "ro", "1edec9fe3ae21b3f1f4ea59e6be3e4124be7b5332bf5b29e1e2d31977cd4deca", "33a8fc6a0bd1dd38de5e0bdea12600a422f00d7d0d4819c7bc182554e0d9d734", "a5d2d9f051896716213aabe9f48c97257778ded6cb054dec0d7b32d615549c4a"],
   ["guide-how-it-works", "en", "05316f05e559cd866948ab7f464a681d6875fe8aad5143e956eeb20077bc46c5", "758085d81051393bd3520c43c84a23689a652c5dc6b15e0154a46a1fcf7cd528", "c1ed3a89b00d46ac7f1710280ef768f9d66adec20d20aaa18815596e6a5c2265"],
   ["guide-how-it-works", "ro", "c396a00502bb96aaf7e981d20482a4068ba14f4d796fb1f8079162d3aa5b0568", "f34118491cc1fdfd73f1a810c00e6acd298928a51cb906710179ec8e644599b7", "cbf7d875d34bbb3a6a9ae338cb47a622340ddb3de3f6c1278336b1515d52a872"],
-  ["privacy-consent", "en", "aa6f47584d51cff49379028e1efd2ba198a3a844f18cce048286c8055bd1b512", "6b83068dbf26380cb3c58372ed956787ffd91fb5be7f08a99675488bc667ae9e", "c62e60c481f3778ee0d3fd9ed524dd73941ee140f853ae2965c673666c32940f"],
-  ["privacy-consent", "ro", "ce6c6f2ae163083b816fd15afcecd80dad5d34868c117067e77ac6ff8bb5d96a", "d177fc77e71e204bfa548e8778738297ea99db6b35cc17b639040c95c878af1b", "d6d22b404cce7642cfd077e22b549023d1d99952b56b2e0c5efc26cc5fdd18a4"],
-  ["product-identity", "en", "3841870d3e2310a8fbee6325e59b4c25e92437b644b6a311910ade1e304ef4aa", "797d3ca04d545f868a633dd67d7f52a9758ddb86fa26aaf87d3d87ee5ff32d64", "0f08312a2f6fcd13a67f7694dfefe1ac084bbda210df900eda65ec589cc4c032"],
-  ["product-identity", "ro", "b9a8b79cab22d3e8195022abb13df7361fca41fd7922a0b4196f471d2f473e0c", "67f94d878035b81a592d1ca09bcd40ccf1487283ec6ef0daa5e9198852c66bea", "b903b5ce7f9b0a8787c99236980de5590d2007e93afc9a85902013d10460f418"],
+  ["privacy-consent", "en", "ef7789c77b0d1c8a93a69072f391ca79ef3274e6d5c84417d8b8cd8af507790d", "84049e4db4f1404b4a1e265522fcf1aa7d77c4cb2d99fd51e5bd0ea158944e73", "7dec4e531a38f501f7703d13c8b42a2cf502c97b5a1d8a2daae52d73bcdd5a59"],
+  ["privacy-consent", "ro", "f8cf35d1d4434295e82d0b8206bed4aed4ea86ce6a77bb4d66278a0c6356b490", "cd2a0a382aa2d9dc6052fb2ec648535410adb08e5e792be6976ef9092fa056b0", "56493b72dcf62a722e7e80bf4ce1ad647b01e28d9d74e505f659b38fc8045057"],
+  ["product-identity", "en", "9052fe5d14c37f5507667bc3ec524837455722d8ae440d0c0bb20b49684dd022", "45ef3286815bc6b42a91a89125851a2a84cd8a8e19515473799ff37b4999b4fe", "9f6e1021574fe6d27116b437573019f1ec68f14a50873b10f1c10567ad106513"],
+  ["product-identity", "ro", "034c2442a4480f0a4262f06397441070c0fd1fe508efccc22d9494774f4d18ae", "599cd894098a207d776519c6eb23749b22c45a52020520671c925ebe66366752", "cc4d1252dea2679fa791ba8f9f2cb8b2a56de634875e4172fa1598f9cdcd6698"],
   ["public-answer-disclosure", "en", "61d56f01ff035362e1f914c60421fe1c782a3056ade12614b149f05ee76a13af", "60a27bba95e78ac17fc1216c033643bbe1d72f65165b52c11e648dbdc269edf5", "97aacd2bedecdd8d85d11d40e5d50f19133b40f208c19fe5596a275310ed2449"],
   ["public-answer-disclosure", "ro", "30008ba74a9957ef8ae51bd1fdf9c9e42b556dfd3d6ef21e0fbf02326304cca4", "1383cecd46eeada55d783e65e39f8d8d2717e7c46de79165153fc04a81e9ae64", "4963b641418c33acf975d910260a45c20ae29efed8d802ea7a02ff767501f02d"],
   ["publish-a-debate", "en", "de9b228a97db85a2d698261244fd673b59f901e528353e48b3d7f517b20cec72", "7b5a96bd61e669dc0251d91c0c34bd7dbe1913b33f0cec72ca35eabd1c2eb39a", "e4a1f1ff700c9ed6fe6ddb8351ede30de6e8d8b6f0e9145a9a0ccd30e3aecc1a"],
@@ -274,10 +276,10 @@ describe("production Support recovery attestation", () => {
         articleSha256,
         modelProjectionSha256,
         fallbackSha256,
-        ...(HELP_CHAT_SAVES_KEYS.has(`${id}.${lang}`) ? HELP_CHAT_SAVES_CHAT_REVIEW : id === "ai-transparency" && lang === "ro" ? RO_IA_OWNER_REVIEW : id === "product-identity" && lang === "ro" ? RO_IA_IDENTITY_CHAT_REVIEW : id === "unpublish-a-debate" ? R22_UNPUBLISH_CHAT_REVIEW : id === "app-navigation" ? APP_NAVIGATION_CHAT_REVIEW : R22_CHAT_IDS.has(id) ? R22_CHAT_REVIEW : ["support-cases","settings-help-menus","ai-transparency"].includes(id) ? S05_R2_OWNER_REVIEW : ["account-access","account-settings"].includes(id) ? ACCOUNT_FLOW_REVIEW : S05_KEYS.has(`${id}.${lang}`)
+        ...(HELP_CHAT_SAVES_KEYS.has(`${id}.${lang}`) ? HELP_CHAT_SAVES_CHAT_REVIEW : id === "ai-transparency" && lang === "ro" ? RO_IA_OWNER_REVIEW : id === "product-identity" && lang === "ro" ? BRAND_NAME_OWNER_REVIEW : id === "unpublish-a-debate" ? R22_UNPUBLISH_CHAT_REVIEW : id === "app-navigation" ? APP_NAVIGATION_CHAT_REVIEW : R22_CHAT_IDS.has(id) ? R22_CHAT_REVIEW : ["support-cases","settings-help-menus","ai-transparency"].includes(id) ? S05_R2_OWNER_REVIEW : ["account-access","account-settings"].includes(id) ? ACCOUNT_FLOW_REVIEW : S05_KEYS.has(`${id}.${lang}`)
           ? S05_OWNER_REVIEW
           : id === "privacy-consent"
-          ? COOKIE_COPY_OWNER_REVIEW
+          ? BRAND_NAME_OWNER_REVIEW
           : S02_IDS.has(id)
           ? S02_OWNER_REVIEW
           : id === "ai-transparency"
@@ -297,12 +299,13 @@ describe("production Support recovery attestation", () => {
       schemaVersion: 2,
       catalog: {
         sha256:
-          "97ebc6f3cfcef958acf380ced6c4e05ce2750f79e17dc998dfd72b26a8ae8ac3",
-        ...S05_R2_OWNER_REVIEW,
+          "8fe28e75468bef55334d4328b40339d0d7ef72a85b9553db702e1d9fc96a009a",
+        // The owner signed the catalog on 23 October 2026; the product-identity area's label is the only change since.
+        ...BRAND_NAME_OWNER_REVIEW,
       },
       recovery: {
         componentFileSha256:
-          "eb4b3e456b9ca4cd8e91016ccfdabc9c60fd5decff98254e143ee8043f7fad2f",
+          "63ca3558810eb4ca4337ac8dcdcdcd95278d6c906aa1ab18779871d820c46847",
         components: expectedRows,
       },
     });
@@ -328,9 +331,9 @@ describe("production Support recovery attestation", () => {
         lang,
         sha256: sha256(readFileSync(join(corpusDirectory, `app-navigation.${lang}.md`))),
         reviewedBy: "SOL",
-        reviewerSession: "release-wording-2026-11-19 (the landing's Transcripts link was removed and Start a round became Ask a question; the owner has not read this text)",
-        reviewedOn: "2026-11-19",
-        evidence: APP_NAVIGATION_EVIDENCE,
+        reviewerSession: BRAND_NAME_SOL_SESSION,
+        reviewedOn: "2026-12-31",
+        evidence: BRAND_NAME_EVIDENCE,
       });
     }
     for (const id of R22_CHAT_IDS) {

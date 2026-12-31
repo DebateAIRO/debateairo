@@ -1,4 +1,4 @@
-# Dialectical Engine — Politique de confidentialité
+# DebateFirst — Politique de confidentialité
 
 <!-- legal-chrome
 summaryTitle: En bref
@@ -255,7 +255,7 @@ Nous ne facturons jamais une demande et ne vous traitons jamais moins favorablem
 
 ## 11. Personnes nommées dans les débats qui ne sont pas nos utilisateurs
 
-Si une personne pose à Dialectical Engine une question qui vous nomme, nous pouvons détenir des données à caractère personnel vous concernant alors même que vous n'avez jamais utilisé le service. Les Conditions interdisent aux utilisateurs de le faire, et nous réduisons au minimum ce que nous envoyons aux fournisseurs d'IA, mais cela arrive.
+Si une personne pose à DebateFirst une question qui vous nomme, nous pouvons détenir des données à caractère personnel vous concernant alors même que vous n'avez jamais utilisé le service. Les Conditions interdisent aux utilisateurs de le faire, et nous réduisons au minimum ce que nous envoyons aux fournisseurs d'IA, mais cela arrive.
 
 La présente section constitue l'information que nous vous devons au titre de l'article 14 du RGPD. Les données correspondent à ce que l'utilisateur a saisi et à ce que le moteur a produit en réponse ; leur source est cet utilisateur ; les finalités et la base juridique figurent à la section 4 ; les destinataires sont les fournisseurs d'IA inscrits au Registre ; la conservation suit la section 7. Vous disposez de tous les droits énoncés à la section 10 et vous pouvez nous demander de vous indiquer ce que nous détenons. Vous n'avez pas besoin d'un compte pour cela. Écrivez à **privacy@dezbatere.ro**, ou utilisez le bouton **Signaler** sur tout débat public si vous avez un compte. Un débat public reste public, mais si son texte contient des données à caractère personnel vous concernant ou enfreint nos Conditions, écrivez-nous ou, si vous avez un compte, utilisez le bouton Signaler : nous pouvons le masquer pendant que nous l’examinons, et supprimer ou corriger la partie concernée. Nous répondons à chaque demande sans retard injustifié et vous indiquons ce que nous avons fait. Nous ne pouvons pas vous avertir individuellement lorsque vos données apparaissent dans un débat, car nous ignorons qui vous êtes et comment vous joindre ; la présente information publique constitue la mesure que nous prenons à la place.
 
@@ -263,12 +263,12 @@ Il en va de même pour les informations sensibles vous concernant — politique,
 
 ## 12. Enfants
 
-Dialectical Engine est réservé aux adultes. Vous confirmez avoir 18 ans ou plus lors de votre inscription et nous ne traitons pas sciemment les données de personnes de moins de 18 ans. Si nous apprenons qu'un compte appartient à une personne de moins de 18 ans, nous le clôturons et supprimons les données comme indiqué à la section 7. Certains pays considèrent qu'une confirmation est insuffisante ou imposent davantage de mesures ; l'annexe B indique les règles applicables selon la région, et les Conditions expliquent les mesures que nous prenons.
+DebateFirst est réservé aux adultes. Vous confirmez avoir 18 ans ou plus lors de votre inscription et nous ne traitons pas sciemment les données de personnes de moins de 18 ans. Si nous apprenons qu'un compte appartient à une personne de moins de 18 ans, nous le clôturons et supprimons les données comme indiqué à la section 7. Certains pays considèrent qu'une confirmation est insuffisante ou imposent davantage de mesures ; l'annexe B indique les règles applicables selon la région, et les Conditions expliquent les mesures que nous prenons.
 
 ## 13. Cookies
 
 
-Dialectical Engine utilise 22 éléments, tous strictement nécessaires au service que vous avez demandé et tous déposés uniquement par Dialectical Engine : 13 cookies et 9 entrées dans le stockage de votre navigateur. Nous ne déposons aucun cookie d'analyse, de publicité ou de suivi. La **Politique relative aux cookies** disponible à l'adresse dezbatere.ro/cookies les énumère en indiquant le rôle de chacun et qui le reçoit, et sera modifiée avant tout autre ajout.
+DebateFirst utilise 22 éléments, tous strictement nécessaires au service que vous avez demandé et tous déposés uniquement par DebateFirst : 13 cookies et 9 entrées dans le stockage de votre navigateur. Nous ne déposons aucun cookie d'analyse, de publicité ou de suivi. La **Politique relative aux cookies** disponible à l'adresse dezbatere.ro/cookies les énumère en indiquant le rôle de chacun et qui le reçoit, et sera modifiée avant tout autre ajout.
 
 | Nom | Type | Finalité | Durée |
 |---|---|---|---|
@@ -297,9 +297,9 @@ Dialectical Engine utilise 22 éléments, tous strictement nécessaires au servi
 
 Chaque e-mail que nous mettons en file d’attente pour vous conserve la langue que vous aviez sélectionnée jusqu’à son envoi.
 
-Nous n'utilisons aucun traceur de publicité ou d'analyse, et nous ne permettons à aucun autre tiers d'utiliser Dialectical Engine pour collecter, à de telles fins, des informations sur vos activités en ligne au fil du temps et sur différents sites web. Deux autres sociétés reçoivent toutefois des requêtes de votre navigateur par l'intermédiaire de nos pages : NETOPIA, lorsqu'une page affiche son logo (section 5), et Cloudflare (sections 2 et 5).
+Nous n'utilisons aucun traceur de publicité ou d'analyse, et nous ne permettons à aucun autre tiers d'utiliser DebateFirst pour collecter, à de telles fins, des informations sur vos activités en ligne au fil du temps et sur différents sites web. Deux autres sociétés reçoivent toutefois des requêtes de votre navigateur par l'intermédiaire de nos pages : NETOPIA, lorsqu'une page affiche son logo (section 5), et Cloudflare (sections 2 et 5).
 
-Les navigateurs peuvent envoyer un signal « Do Not Track » ou un signal similaire. Dialectical Engine ne vous suit pas : un tel signal n'a donc rien à désactiver, et le service fonctionne de la même manière avec ou sans lui.
+Les navigateurs peuvent envoyer un signal « Do Not Track » ou un signal similaire. DebateFirst ne vous suit pas : un tel signal n'a donc rien à désactiver, et le service fonctionne de la même manière avec ou sans lui.
 
 Pour refuser ces éléments, bloquez ou supprimez les cookies et les données de ce site dans les paramètres de votre navigateur. Ce qui cesse alors de fonctionner : la connexion, ainsi que la mémorisation de vos choix de langue et d'affichage ; le bandeau d'information sur les cookies s'affichera aussi de nouveau.
 

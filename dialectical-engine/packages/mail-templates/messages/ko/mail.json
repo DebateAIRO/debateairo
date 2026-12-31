@@ -241,7 +241,7 @@
   "mail.withdrawalForm.title": "철회 양식 견본",
   "mail.withdrawalForm.instruction": "계약을 철회하려는 경우에만 이 양식을 작성하여 보내 주십시오.",
   "mail.withdrawalForm.to": "수신: {merchantName}, {merchantAddress}, {merchantEmail}",
-  "mail.withdrawalForm.notice": "본인은 다음 서비스 제공에 관한 계약을 철회함을 이에 통지합니다: Dialectical Engine 구독.",
+  "mail.withdrawalForm.notice": "본인은 다음 서비스 제공에 관한 계약을 철회함을 이에 통지합니다: DebateFirst 구독.",
   "mail.withdrawalForm.orderedOn": "주문일: ____________",
   "mail.withdrawalForm.name": "성명: ____________",
   "mail.withdrawalForm.address": "주소: ____________",

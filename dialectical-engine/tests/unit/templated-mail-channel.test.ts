@@ -71,7 +71,7 @@ describe("P17 TemplatedMailSender over the dev sendmail capture", { concurrent: 
       expect(message).toContain("To: person@example.test\r\n");
       expect(message).toContain("Subject: Your Plus plan is active. Thank you\r\n");
       // The inbox shows the product as the sender; replies reach the support address, not the no-reply one.
-      expect(message.startsWith("From: Dialectical Engine <noreply@localhost.test>\r\n")).toBe(true);
+      expect(message.startsWith("From: DebateFirst <noreply@localhost.test>\r\n")).toBe(true);
       expect(message).toMatch(/\r\nSubject: [^\r]*\r\nReply-To: support@dezbatere\.ro\r\n/u);
       const [text, html, terms, form] = base64Parts(message);
       expect(text).toContain("Price: $24.20 a month, tax included");
@@ -146,7 +146,7 @@ describe("P17 TemplatedMailSender over the dev sendmail capture", { concurrent: 
     await memory.sendTemplated({ ...M1, templateId: "PUBLIC_FLAG_ANSWER_ACTED", params: { happened: "2026-11-05T09:30:00.000Z", itemUrl: "https://dezbatere.ro/public/debate/x" }, attachments: [] });
     await memory.sendTemplated({ ...M1, templateId: "TEAM_LIMIT_CHANGED", params: {}, attachments: [] });
     const [user, decision, team] = memory.messages.map((message) => message.raw.split("\r\n\r\n")[0]!);
-    for (const head of [user, decision, team]) expect(head).toMatch(/^From: Dialectical Engine <[^<>\s]+@[^<>\s]+>\r\n/u);
+    for (const head of [user, decision, team]) expect(head).toMatch(/^From: DebateFirst <[^<>\s]+@[^<>\s]+>\r\n/u);
     // A user mail is answered by support, a decision by the complaints address the Terms name; a team mail by nobody.
     expect(user!.match(/^Reply-To: .*$/gmu)).toEqual(["Reply-To: support@dezbatere.ro"]);
     expect(decision!.match(/^Reply-To: .*$/gmu)).toEqual(["Reply-To: office@dezbatere.ro"]);

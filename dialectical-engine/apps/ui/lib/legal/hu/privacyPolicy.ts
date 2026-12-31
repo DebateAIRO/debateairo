@@ -411,7 +411,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Vitákban megnevezett személyek, akik nem felhasználóink",
     accent: "--muted",
     blocks: [
-      { kind: "p", text: "Ha valaki olyan kérdést tesz fel a Dialectical Engine-nak, amelyben Önt megnevezi, akkor is kezelhetünk Önről személyes adatokat, ha Ön soha nem használta a szolgáltatást. A Feltételek tiltják, hogy a felhasználók ezt tegyék, és minimalizáljuk az MI-szolgáltatóknak továbbított adatokat, de ez megtörténhet." },
+      { kind: "p", text: "Ha valaki olyan kérdést tesz fel a DebateFirst-nek, amelyben Önt megnevezi, akkor is kezelhetünk Önről személyes adatokat, ha Ön soha nem használta a szolgáltatást. A Feltételek tiltják, hogy a felhasználók ezt tegyék, és minimalizáljuk az MI-szolgáltatóknak továbbított adatokat, de ez megtörténhet." },
       { kind: "p", text: "Ez a szakasz a GDPR 14. cikke alapján Önnek nyújtandó tájékoztatás. Az adat mindaz, amit a felhasználó beírt, és amit a motor válaszként létrehozott; a forrás ez a felhasználó; a célok és a jogalap a 4. szakaszban szerepelnek; a címzettek a Nyilvántartásban feltüntetett MI-szolgáltatók; a megőrzés a 7. szakaszt követi. A 10. szakaszban szereplő valamennyi jog megilleti Önt, és kérheti, hogy közöljük, milyen adatokat tárolunk. Ehhez nincs szüksége fiókra. Írjon a privacy@dezbatere.ro címre, vagy ha van fiókja, használja a Bejelentés gombot bármely nyilvános vitánál. A nyilvános vita nyilvános marad, de ha szövege Önre vonatkozó személyes adatokat tartalmaz, vagy megsérti a Feltételeinket, írjon nekünk, vagy használja a Bejelentés gombot, ha van fiókja: a felülvizsgálat idejére elrejthetjük, az érintett részt pedig eltávolíthatjuk vagy kijavíthatjuk. Minden kérésre indokolatlan késedelem nélkül válaszolunk, és elmondjuk, mit tettünk. Ha adatai megjelennek egy vitában, nem tudjuk Önt egyénileg értesíteni, mert nem tudjuk, ki Ön, és hogyan érhetjük el; ehelyett ez a nyilvános tájékoztatás az általunk alkalmazott intézkedés." },
       { kind: "p", text: "Ugyanez vonatkozik az Önre vonatkozó különleges adatokra — politikai véleményre, egészségre, vallásra —, amelyek más személy kérdésében jelennek meg. Tiltakozása után leállítjuk a kezelésüket, kivéve, ha a jog a megőrzésükre kötelez minket." }
     ]
@@ -421,7 +421,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Gyermekek",
     accent: "--ok-dot",
     blocks: [
-      { kind: "p", text: "A Dialectical Engine felnőtteknek készült. Regisztrációkor megerősíti, hogy betöltötte a 18. életévét, és tudatosan nem kezeljük 18 éven aluli személyek adatait. Ha tudomást szerzünk arról, hogy egy fiók 18 éven aluli személyhez tartozik, megszüntetjük azt, és a 7. szakaszban leírtak szerint töröljük az adatokat. Egyes országok a megerősítést elégtelennek tekintik, vagy többet követelnek; a B. melléklet közli, hol mi alkalmazandó, a Feltételek pedig ismertetik, mit teszünk ezzel kapcsolatban." }
+      { kind: "p", text: "A DebateFirst felnőtteknek készült. Regisztrációkor megerősíti, hogy betöltötte a 18. életévét, és tudatosan nem kezeljük 18 éven aluli személyek adatait. Ha tudomást szerzünk arról, hogy egy fiók 18 éven aluli személyhez tartozik, megszüntetjük azt, és a 7. szakaszban leírtak szerint töröljük az adatokat. Egyes országok a megerősítést elégtelennek tekintik, vagy többet követelnek; a B. melléklet közli, hol mi alkalmazandó, a Feltételek pedig ismertetik, mit teszünk ezzel kapcsolatban." }
     ]
   },
   {
@@ -429,7 +429,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     title: "Sütik",
     accent: "--gold",
     blocks: [
-      { kind: "p", text: "A Dialectical Engine 22 elemet használ, amelyek mind feltétlenül szükségesek az Ön által kért szolgáltatáshoz, és mindegyiket kizárólag a Dialectical Engine helyezi el: 13 sütit és 9 bejegyzést a böngészője tárhelyén. Nem helyezünk el analitikai, reklám- vagy nyomkövető sütiket. A dezbatere.ro/cookies címen található Sütiszabályzat felsorolja őket, azzal együtt, hogy mire szolgál mindegyik és ki kapja meg, és bármi más hozzáadása előtt módosulni fog." },
+      { kind: "p", text: "A DebateFirst 22 elemet használ, amelyek mind feltétlenül szükségesek az Ön által kért szolgáltatáshoz, és mindegyiket kizárólag a DebateFirst helyezi el: 13 sütit és 9 bejegyzést a böngészője tárhelyén. Nem helyezünk el analitikai, reklám- vagy nyomkövető sütiket. A dezbatere.ro/cookies címen található Sütiszabályzat felsorolja őket, azzal együtt, hogy mire szolgál mindegyik és ki kapja meg, és bármi más hozzáadása előtt módosulni fog." },
       {
         kind: "list",
         items: [
@@ -485,8 +485,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
         }
       },
       { kind: "p", text: "Minden Önnek sorba állított e-mail megőrzi az Ön által kiválasztott nyelvet, amíg el nem küldjük." },
-      { kind: "p", text: "Nem használunk reklám- vagy analitikai nyomkövetőket, és semmilyen más félnek nem engedjük meg, hogy a Dialectical Engine-t arra használja, hogy ilyen célokból információt gyűjtsön az Ön online tevékenységeiről az idő során és különböző webhelyeken átívelően. Két másik vállalat ugyanakkor kap kéréseket az Ön böngészőjétől oldalainkon keresztül: a NETOPIA, amikor egy oldal a logóját mutatja (5. szakasz), és a Cloudflare (2. és 5. szakasz)." },
-      { kind: "p", text: "A böngészők küldhetnek „Do Not Track” jelzést vagy hasonló jelzést. A Dialectical Engine nem követi Önt, így egy ilyen jelzésnek nincs mit kikapcsolnia: a szolgáltatás a jelzéssel és anélkül is ugyanúgy működik." },
+      { kind: "p", text: "Nem használunk reklám- vagy analitikai nyomkövetőket, és semmilyen más félnek nem engedjük meg, hogy a DebateFirst-öt arra használja, hogy ilyen célokból információt gyűjtsön az Ön online tevékenységeiről az idő során és különböző webhelyeken átívelően. Két másik vállalat ugyanakkor kap kéréseket az Ön böngészőjétől oldalainkon keresztül: a NETOPIA, amikor egy oldal a logóját mutatja (5. szakasz), és a Cloudflare (2. és 5. szakasz)." },
+      { kind: "p", text: "A böngészők küldhetnek „Do Not Track” jelzést vagy hasonló jelzést. A DebateFirst nem követi Önt, így egy ilyen jelzésnek nincs mit kikapcsolnia: a szolgáltatás a jelzéssel és anélkül is ugyanúgy működik." },
       { kind: "p", text: "Ha el szeretné utasítani ezeket az elemeket, böngészője beállításaiban tiltsa le vagy törölje ennek az oldalnak a sütijeit és webhelyadatait. Ami ezután nem működik: a bejelentkezés, valamint a nyelv- és megjelenítési választásának megjegyzése; a sütikről szóló tájékoztatás is ismét megjelenik." }
     ]
   },
@@ -561,7 +561,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "13f1a33665d68443c550768c0e5f43cdcd8857767f73453311c63f8c3b3a1c7a",
+  sha256: "c24002b98c48203acc74d7275100645d88ab4b10c0abc402e63bd874ef9815ec",
   eyebrow: "ADATVÉDELMI SZABÁLYZAT · v1.0 · HATÁLYOS 2026. DECEMBER 25.",
   title: "Mit tárolunk és miért",
   lede: "Az Ön jogai és a GDPR (EU) 2016/679 szerinti kötelezettségeink közérthetően. Tizennégy szakasz és a B. melléklet — görgessen a végéig.",

@@ -1,4 +1,4 @@
-# Dialectical Engine — Política de Privacidade
+# DebateFirst — Política de Privacidade
 
 <!-- legal-chrome
 summaryTitle: Em resumo
@@ -255,7 +255,7 @@ Nunca cobramos por um pedido nem lhe damos um tratamento menos favorável por o 
 
 ## 11. Pessoas mencionadas em debates que não são nossos utilizadores
 
-Se alguém fizer à Dialectical Engine uma pergunta que o mencione, poderemos deter dados pessoais a seu respeito embora nunca tenha utilizado o serviço. Os Termos proíbem os utilizadores de o fazer e minimizamos o que enviamos aos fornecedores de IA, mas acontece.
+Se alguém fizer à DebateFirst uma pergunta que o mencione, poderemos deter dados pessoais a seu respeito embora nunca tenha utilizado o serviço. Os Termos proíbem os utilizadores de o fazer e minimizamos o que enviamos aos fornecedores de IA, mas acontece.
 
 Esta secção constitui a informação que lhe devemos ao abrigo do artigo 14.º do RGPD. Os dados são aquilo que o utilizador escreveu e aquilo que o motor gerou como resposta; a fonte é esse utilizador; as finalidades e o fundamento jurídico são os indicados na secção 4; os destinatários são os fornecedores de IA constantes do Registo; a conservação segue a secção 7. Tem todos os direitos previstos na secção 10, e pode pedir-nos que lhe comuniquemos o que detemos. Não necessita de uma conta para o fazer. Escreva para **privacy@dezbatere.ro**, ou utilize o botão **Denunciar** em qualquer debate público, se tiver uma conta. Um debate público mantém-se público, mas, se o texto do debate contiver dados pessoais a seu respeito ou violar os nossos Termos, escreva-nos ou, se tiver uma conta, utilize o botão Denunciar: podemos ocultá-lo enquanto o revemos, e remover ou corrigir a parte em causa. Respondemos a cada pedido sem demora injustificada e dizemos-lhe o que fizemos. Não podemos notificá-lo individualmente quando os seus dados aparecem num debate, porque não sabemos quem é nem como contactá-lo; este aviso público é a medida que adotamos em alternativa.
 
@@ -263,12 +263,12 @@ O mesmo se aplica às informações sensíveis a seu respeito — política, sa�
 
 ## 12. Crianças
 
-A Dialectical Engine destina-se a adultos. Confirma que tem pelo menos 18 anos ao registar-se, e não tratamos conscientemente os dados de qualquer pessoa com menos de 18 anos. Se soubermos que uma conta pertence a alguém com menos de 18 anos, encerramo-la e eliminamos os dados conforme descrito na secção 7. Alguns países consideram que uma confirmação é insuficiente ou exigem mais; o Anexo B indica o que é aplicável em cada local, e os Termos explicam o que fazemos a esse respeito.
+A DebateFirst destina-se a adultos. Confirma que tem pelo menos 18 anos ao registar-se, e não tratamos conscientemente os dados de qualquer pessoa com menos de 18 anos. Se soubermos que uma conta pertence a alguém com menos de 18 anos, encerramo-la e eliminamos os dados conforme descrito na secção 7. Alguns países consideram que uma confirmação é insuficiente ou exigem mais; o Anexo B indica o que é aplicável em cada local, e os Termos explicam o que fazemos a esse respeito.
 
 ## 13. Cookies
 
 
-A Dialectical Engine utiliza 22 elementos, todos estritamente necessários para o serviço que pediu e todos definidos apenas pela Dialectical Engine: 13 cookies e 9 entradas no armazenamento do seu navegador. Não instalamos cookies de análise, publicidade ou rastreio. A **Política de Cookies** em dezbatere.ro/cookies enumera-os, indicando o que cada um faz e quem o recebe, e será alterada antes de ser adicionada qualquer outra coisa.
+A DebateFirst utiliza 22 elementos, todos estritamente necessários para o serviço que pediu e todos definidos apenas pela DebateFirst: 13 cookies e 9 entradas no armazenamento do seu navegador. Não instalamos cookies de análise, publicidade ou rastreio. A **Política de Cookies** em dezbatere.ro/cookies enumera-os, indicando o que cada um faz e quem o recebe, e será alterada antes de ser adicionada qualquer outra coisa.
 
 | Nome | Tipo | Finalidade | Duração |
 |---|---|---|---|
@@ -297,9 +297,9 @@ A Dialectical Engine utiliza 22 elementos, todos estritamente necessários para 
 
 Cada e-mail que colocamos em fila para si mantém o idioma que tinha escolhido até o enviarmos.
 
-Não utilizamos rastreadores de publicidade nem de análise, e não permitimos que nenhuma outra parte utilize a Dialectical Engine para recolher informações sobre as suas atividades online ao longo do tempo e em diferentes sítios Web para esses fins. Duas outras empresas recebem, de facto, pedidos do seu navegador através das nossas páginas: a NETOPIA, quando uma página mostra o seu logótipo (secção 5), e a Cloudflare (secções 2 e 5).
+Não utilizamos rastreadores de publicidade nem de análise, e não permitimos que nenhuma outra parte utilize a DebateFirst para recolher informações sobre as suas atividades online ao longo do tempo e em diferentes sítios Web para esses fins. Duas outras empresas recebem, de facto, pedidos do seu navegador através das nossas páginas: a NETOPIA, quando uma página mostra o seu logótipo (secção 5), e a Cloudflare (secções 2 e 5).
 
-Os navegadores podem enviar um sinal «Do Not Track» ou um sinal semelhante. A Dialectical Engine não o rastreia, pelo que não há nada que esse sinal possa desativar: o serviço funciona da mesma forma com ou sem ele.
+Os navegadores podem enviar um sinal «Do Not Track» ou um sinal semelhante. A DebateFirst não o rastreia, pelo que não há nada que esse sinal possa desativar: o serviço funciona da mesma forma com ou sem ele.
 
 Para recusar estes elementos, bloqueie ou elimine os cookies e os dados do sítio para este sítio nas definições do seu navegador. O que deixa então de funcionar: o início de sessão e a memorização das suas escolhas de idioma e de apresentação; o aviso de cookies também voltará a ser apresentado.
 
