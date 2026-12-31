@@ -25,8 +25,9 @@ import { createPostgresProviderGateway } from "@debateai/runner";
 import { GraphRepository } from "@debateai/graph";
 import { LedgerRepository } from "@debateai/ledger";
 import { TEAM_ALARM_KIND, TypedDomainError } from "@debateai/kernel";
-import { readPromptFrame, type PromptPacket, type ProviderGateway } from "@debateai/providers";
+import { parsePreviewProviderTestConfig, readPromptFrame, type PromptPacket, type ProviderGateway } from "@debateai/providers";
 import { StoryRepository, type StoryWriteInput } from "@debateai/story";
+import { buildApi, type ApiOptions } from "../../apps/api/src/index.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { privateCopyDebateOf, privateCopyPageOf, privateCopyPortsOf, privateCopyRetry } from "../../apps/api/src/private-copy.js";
@@ -39,6 +40,7 @@ import { pathUpdateIdOf } from "../../apps/runner/src/path-climb.js";
 import { runDigPathRewrite, runFirstDebateSuggestions } from "../../apps/runner/src/path-rewrite.js";
 import { sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
 import { DIG_NODES, SATISFIED, digSnapshot, fittingRewrite, isChecker } from "../support/path-rewrite-world.js";
+import { TEST_APP_ORIGIN, persistLiveSession, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 import { chargedDig, chargesOf as chargedAttemptsOf, quotaOf } from "../support/empty-dig-fixture.js";
 import { inAccountRequest, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
@@ -65,6 +67,12 @@ const POINT = "cccccccc-0000-4000-8000-000000000001";
 const FACTS = { facts: [], residualObjections: [], badges: [], conditionMarks: ["DEFECT"], reversalPoint: "none",
   buildsOnPrevious: { value: false, answerRef: null }, memoryDisclosure: null } as const;
 const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
+/** A site that says who may ask. */
+const MODELS = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017"];
+const PREVIEW = parsePreviewProviderTestConfig(JSON.stringify({
+  deployment: "v3-preview", free_model_ids: MODELS, premium_model_ids: MODELS, requested_thinking_level: "high",
+  budget_socket: "/run/debateai-v3-preview/provider-budget.sock", scope_id: "fixture"
+}))!;
 type Debate = Readonly<{ root: string; ref: string; position: string }>;
 type Logged = Array<readonly [string, Record<string, unknown>]>;
 
@@ -728,6 +736,54 @@ describe("a dig kept private lands on the person's own copy of the public debate
     expect(await spentOf(run, "PATH_CLIMB")).toBeGreaterThan(personBefore);
     // The round the review ended used up none of the person's retries.
     expect((await rowsOf<{ used: number }>("SELECT held_copy.retries_used($1, 2::smallint) AS used", [run]))[0]!.used).toBe(0);
+  }, 300_000);
+
+  it("while only the team may ask, Try again on a private dig is refused to a person outside it, and the dig stays as it is; the team's goes on; open to her again, hers runs", async () => {
+    const team: string[] = [];
+    /** A private dig a review ended, with its owner's Try again pressed through the site's own route. */
+    const stopped = async () => {
+      const [ana, owner] = [await account(), await account()];
+      const debate = await publishedDebate(ana);
+      let hidden = false;
+      const world = vendors({ beforeReply: async (packet) => {
+        if (!hidden && isOwnWriter(packet)) { hidden = true; await reviewStep(debate, 1, "HIDE"); }
+      } });
+      const run = await heldDig(owner, debate, world);
+      await lineCorrected(debate, 2, "Yes: CORRECTED-LINE of the second pier.");
+      await reviewStep(debate, 3, "REPUBLISH");
+      await advanceHeldDig(world.composed.publicTree, run);
+      expect(await endsOf(run)).toEqual([{ round: 0, outcome: "UNWRITTEN", failure_code: "HELD_COPY_PAGE_REVIEWED" }]);
+      const made = testHttpIdentity(`private-copy-closed-${randomUUID()}`);
+      const identity = Object.freeze({ ...made, authenticated: Object.freeze({ ...made.authenticated, userId: owner.userId, ownerRef: owner.ownerRef,
+        session: Object.freeze({ ...made.authenticated.session, asker_id: `owner:${owner.ownerRef}` }) }) });
+      await persistLiveSession(database.pool, identity);
+      const site = buildApi({ application: { readRunAnswer: async () => null } as unknown as ApiOptions["application"], sessions: testSessionApplication([identity]),
+        allowedOrigin: TEST_APP_ORIGIN, privateCopy: copyPorts(), previewProviderTestConfig: PREVIEW, previewTeamUserIds: team });
+      const press = async () => {
+        const answer = await site.inject({ method: "POST", url: `/v1/account/private-copies/${debate.ref}/digs/${run}/retry`, headers: testSessionHeaders(identity, true) });
+        return [answer.statusCode, answer.json() as unknown];
+      };
+      /** The dig's rounds, what it wrote, what its AIs read, and every AI call asked or charged for it. */
+      const kept = async () => ({ asked: world.sent.length, charges: await chargesOf(run), ends: await endsOf(run), lines: await lineRowsOf(run),
+        material: await store().readNewestMaterial(run), reopened: await rowsOf("SELECT * FROM held_copy.reopen WHERE run_id=$1", [run]) });
+      const runsToItsEnd = async () => {
+        const before = await kept();
+        expect(await press()).toEqual([202, { state: "REOPENED" }]);
+        expect(await advanceHeldDig(world.composed.publicTree, run)).toBe("FINISHED");
+        expect((await endsOf(run)).at(-1)).toEqual({ round: 1, outcome: "WRITTEN", failure_code: null });
+        expect(world.sent.length).toBeGreaterThan(before.asked);
+      };
+      return { owner, press, kept, runsToItsEnd, runner: () => advanceHeldDig(world.composed.publicTree, run) };
+    };
+    const [bo, mia] = [await stopped(), await stopped()];
+    team.push(mia.owner.userId);
+    const before = await bo.kept();
+    const answer = await bo.press();
+    await bo.runner();
+    expect({ answer, after: await bo.kept() }).toEqual({ answer: [403, { error: "PREVIEW_TEAM_ONLY", message: "PREVIEW_TEAM_ONLY" }], after: before });
+    await mia.runsToItsEnd();
+    team.push(bo.owner.userId);
+    await bo.runsToItsEnd();
   }, 300_000);
 
   it("a review that changed nothing the dig reads: its Try again finds the page says the same, seals nothing, and replays what was paid", async () => {

@@ -9,7 +9,11 @@ import { digest } from '../support/staffWebAuthnFixtures.js';
 import { createSystemTwin } from '../support/rls-logins.js';
 import { startTestDatabase, type TestDatabase } from '../support/testDatabase.js';
 import { runStaffSecurityJourney } from '../support/staffSecurityJourney.js';
+import { stopAfterATimeout,wholeChainLimit } from '../support/whole-chain-limit.js';
 
+stopAfterATimeout();
+
+/** Every test through here takes a new database through every migration, so its limit is wholeChainLimit(). */
 async function isolated(run:(database:TestDatabase,runtime:Pool)=>Promise<void>) {
  const database=await startTestDatabase();let runtime:Pool|undefined;
  try {
@@ -36,11 +40,13 @@ it('prepares a fixed one-key Owner command against actual SQL without a second e
    expect((await database.pool.query('SELECT count(*)::int AS n FROM staff.owner_designation WHERE active')).rows[0].n).toBe(0);
   }finally{await jit.end();}
  });
-},120000);
+},wholeChainLimit());
 
+// About 26 s of this one is its five sign-ups: each waits until the verification mail's fixed five-second slot has passed, the same for
+// every address so that the time tells nobody whether an account exists. That part does not grow with the migrations; the rest does.
 it('bootstraps, elevates, acts and independently recovers an Owner with one key through genuine signup/MFA and CLI custody',async()=>{
  await isolated(async(database,runtime)=>runStaffSecurityJourney(database,runtime,1));
-},120000);
+},wholeChainLimit());
 
 
 it('rejects malformed fixed credential arrays and unverified, synced, held or unrelated candidate keys in SQL',async()=>{
@@ -66,7 +72,7 @@ it('rejects malformed fixed credential arrays and unverified, synced, held or un
    expect((await database.pool.query('SELECT count(*)::int AS n FROM staff.owner_command')).rows[0].n).toBe(0);
   }finally{await jit.end();}
  });
-},120000);
+},wholeChainLimit());
 
 it('requires both distinct matching current proofs for a fixed two-key command and never consumes an incomplete set',async()=>{
  await isolated(async(database,runtime)=>{
@@ -90,9 +96,10 @@ it('requires both distinct matching current proofs for a fixed two-key command a
    expect((await database.pool.query('SELECT state FROM staff.owner_command WHERE command_id=$1',[commandId])).rows[0].state).toBe('PENDING');
   }finally{await jit.end();}
  });
-},120000);
+},wholeChainLimit());
 
 
+// Only the first 101 migrations, whose number is fixed: about 2 s, so a fixed limit.
 it('upgrades all original migrations with a pending native two-key command without rewriting its evidence or truncating its proof requirement',async()=>{
  const database=await startTestDatabase();let jit:Pool|undefined,runtime:Pool|undefined;
  try {
