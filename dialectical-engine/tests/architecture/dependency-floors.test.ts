@@ -1,6 +1,8 @@
 // tests/architecture/dependency-floors.test.ts
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -286,14 +288,45 @@ describe("the cooldown-exclusion reader (V-18, the mechanism)", () => {
 
 /** The advisories `auditConfig` tells `pnpm audit` to pass over, each with the `drop after` date that governs it. */
 const auditExceptions = (text: string): CooldownExclusion[] => datedEntries(text, "auditConfig");
+/** pnpm takes the list under either name (`audit.ignore`, or the older `auditConfig.ignoreGhsas`) and an id in any letter case, quoted or not. */
+const plainId = (id: string): string => id.replace(/^["']|["']$/g, "").trim().toUpperCase();
+
+/** Settings that keep a finding out of `pnpm audit`'s answer or its exit code; the workspace file takes each as a top-level key. */
+const AUDIT_SOFTENERS = ["auditLevel", "ignore", "ignoreUnfixable", "ignoreRegistryErrors", "fix", "interactive", "dev", "production", "optional", "lockfileDir"];
+/** Settings that load a hook, which may change any setting at the moment the audit runs. `pnpm config` does not show what a hook changes, so none may be there. */
+const HOOK_SETTINGS = ["pnpmfile", "globalPnpmfile", "configDependencies"];
+const HOOK_FILES = [".pnpmfile.mjs", ".pnpmfile.cjs"];
+
+/**
+ * Everything that makes `pnpm audit` in `dir` pass over a finding without a date in force, each with its reason. The settings are pnpm's own
+ * answer, not a reading of the file: YAML has many ways to write one list, and a reader that knows only some of them is green over the others.
+ * The date is a comment, which pnpm does not keep, so it is read from the text, where only one entry per line can carry one.
+ */
+function undatedAuditExceptions(dir: string, today: string): string[] {
+  const settings = JSON.parse(execFileSync("pnpm", ["config", "list", "--json"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })) as
+    Record<string, unknown> & { auditConfig?: { ignoreGhsas?: string[] } };
+  const text = readFileSync(join(dir, "pnpm-workspace.yaml"), "utf8");
+  const dated = [...datedEntries(text, "auditConfig"), ...datedEntries(text, "audit")];
+  return [
+    ...(settings.auditConfig?.ignoreGhsas ?? []).flatMap((id) =>
+      expiredEntries([{ entry: id, dropAfter: dated.find(({ entry }) => plainId(entry) === plainId(id))?.dropAfter }], today)),
+    ...AUDIT_SOFTENERS.filter((key) => settings[key] !== undefined).map((key) => `${key}: it keeps findings out of the audit`),
+    ...HOOK_SETTINGS.filter((key) => settings[key] !== undefined).map((key) => `${key}: a hook may change what the audit passes over`),
+    ...HOOK_FILES.filter((file) => existsSync(join(dir, file))).map((file) => `${file}: a hook may change what the audit passes over`)
+  ];
+}
 const ADVISORY_ID = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/;
 
 // An advisory with no patched version, or with one still inside the cooldown, turns the audit red on every pull request, with nothing to upgrade to.
 // Passing over it is allowed only while that lasts: by its id, under a date, so the exception cannot outlive its
-// reason without this file going red.
+// reason without this file going red, in whatever form it is written.
 describe("advisories the dependency audit passes over", () => {
   it("passes over no advisory today", () => {
     expect(auditExceptions(workspace)).toEqual([]);
+  });
+
+  it("asks pnpm itself: nothing makes the audit pass over a finding without a date in force", () => {
+    expect(undatedAuditExceptions(root, new Date().toISOString().slice(0, 10))).toEqual([]);
   });
 
   it("names each one by its GitHub advisory id, under an unexpired `drop after YYYY-MM-DD` comment", () => {
@@ -310,5 +343,64 @@ describe("advisories the dependency audit passes over", () => {
     const undated = "auditConfig:\n  ignoreGhsas:\n    - GHSA-fc5q-39xc-vjpf\n";
     expect(expiredEntries(auditExceptions(undated), "2026-11-17")).toEqual(['GHSA-fc5q-39xc-vjpf: no "drop after YYYY-MM-DD" comment above it']);
     expect(auditExceptions("overrides:\n  a: 1\n")).toEqual([]);
+  });
+
+  /** `undatedAuditExceptions` over a made-up project with these files, on a day when 2026-12-01 is still ahead. */
+  const inProject = (files: Record<string, string>, today = "2026-11-17"): string[] => {
+    const dir = mkdtempSync(join(tmpdir(), "audit-exceptions-"));
+    try {
+      const all = { "package.json": '{"name":"made-up","version":"1.0.0"}', "pnpm-workspace.yaml": "packages: []\n", ...files };
+      for (const [name, text] of Object.entries(all)) writeFileSync(join(dir, name), text);
+      return undatedAuditExceptions(dir, today);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const ID = "GHSA-fc5q-39xc-vjpf";
+  const UNDATED = [`${ID}: no "drop after YYYY-MM-DD" comment above it`];
+
+  it.each([
+    ["one entry per line", `auditConfig:\n  ignoreGhsas:\n    - ${ID}\n`],
+    ["a list on one line", `auditConfig:\n  ignoreGhsas: [${ID}]\n`],
+    ["all of it on one line, quoted", `auditConfig: { "ignoreGhsas": ["${ID}"] }\n`],
+    ["on one line under a dated comment, which governs no line of its own", `# drop after 2026-12-01\nauditConfig: { ignoreGhsas: [${ID}] }\n`],
+    ["a list opened on one line and closed on another", `auditConfig:\n  ignoreGhsas: [\n    ${ID}\n  ]\n`],
+    ["quoted keys", `"auditConfig":\n  'ignoreGhsas':\n    - "${ID}"\n`],
+    ["the list's newer name", `audit:\n  ignore:\n    - ${ID}\n`],
+    ["the newer name, on one line", `audit: { ignore: [${ID}] }\n`],
+    ["written elsewhere and referred to", `elsewhere: &list\n  ignoreGhsas:\n    - ${ID}\nauditConfig: *list\n`]
+  ])("names an exception with no date: %s", (_form, text) => {
+    expect(inProject({ "pnpm-workspace.yaml": text })).toEqual(UNDATED);
+  });
+
+  it.each([
+    ["auditConfig:\n  ignoreGhsas:"], ["audit:\n  ignore:"]
+  ])("clears an exception with a date in force and names it the day after, under %j", (key) => {
+    for (const entry of [ID, `"${ID}"`]) {
+      const files = { "pnpm-workspace.yaml": `${key}\n    # drop after 2026-12-01\n    - ${entry}\n` };
+      expect(inProject(files, "2026-12-01")).toEqual([]);
+      expect(inProject(files, "2026-12-02")).toEqual([`${ID}: its exclusion expired on 2026-12-01`]);
+    }
+  });
+
+  it.each([
+    ["auditLevel", "auditLevel: critical"], ["auditLevel", "audit: { level: critical }"], ["ignore", `ignore: [${ID}]`], ["ignoreUnfixable", "ignoreUnfixable: true"],
+    ["ignoreRegistryErrors", "ignoreRegistryErrors: true"], ["fix", "fix: true"], ["interactive", "interactive: true"], ["dev", "dev: false"],
+    ["production", "production: false"], ["optional", "optional: false"], ["lockfileDir", "lockfileDir: elsewhere"]
+  ])("names a setting that keeps findings out of the audit: %s, by `%s`", (key, line) => {
+    expect(inProject({ "pnpm-workspace.yaml": `packages: []\n${line}\n` })).toEqual([`${key}: it keeps findings out of the audit`]);
+  });
+
+  it.each([
+    [".pnpmfile.cjs", { ".pnpmfile.cjs": "module.exports = {}" }], [".pnpmfile.mjs", { ".pnpmfile.mjs": "export const hooks = {}" }],
+    ["pnpmfile", { "hooks.cjs": "module.exports = {}", "pnpm-workspace.yaml": "pnpmfile: hooks.cjs\n" }], ["globalPnpmfile", { "hooks.cjs": "module.exports = {}", "pnpm-workspace.yaml": "globalPnpmfile: hooks.cjs\n" }],
+    ["configDependencies", { "pnpm-workspace.yaml": "configDependencies: { pnpm-plugin-made-up: 1.0.0 }\n" }]
+  ])("names a hook, which could add an exception as the audit runs: %s", (name, files) => {
+    expect(inProject(files)).toEqual([`${name}: a hook may change what the audit passes over`]);
+  });
+
+  it("names nothing where pnpm reads no exception: package.json's own pnpm section and .npmrc", () => {
+    expect(inProject({ "package.json": JSON.stringify({ name: "made-up", version: "1.0.0", pnpm: { auditConfig: { ignoreGhsas: [ID] }, audit: { ignore: [ID] } } }) })).toEqual([]);
+    expect(inProject({ ".npmrc": `audit-config={"ignoreGhsas":["${ID}"]}\naudit-level=critical\nignore-unfixable=true\n` })).toEqual([]);
   });
 });
