@@ -106,7 +106,7 @@ function harness(options: Readonly<{ callMs?: number; checkMs?: number; outcome?
   const requests: { callSiteKey: string; material: Material; contract: PromptContract }[] = [];
   const entries: PreStartChargeEntry[] = [];
   const checks: string[] = [];
-  const charges = createStartCharges({ record: async (entry) => { entries.push(entry); }, priceOf: () => PRICE, clock: () => new Date(),
+  const charges = createStartCharges({ record: async (entry) => { entries.push(entry); }, recordSite: async () => undefined, priceOf: () => PRICE, clock: () => new Date(),
     report: () => undefined });
   const transport: StartTransport = Object.freeze({
     targetOf,

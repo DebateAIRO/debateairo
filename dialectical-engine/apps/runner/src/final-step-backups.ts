@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { receiptIsOneCompany } from "@debateai/budget";
 import type { DiscoveredPanelMember, Pool } from "@debateai/db";
-import type { ProviderGateway } from "@debateai/providers";
+import { modelKeptFromText, type ProviderGateway } from "@debateai/providers";
 import type { StoryBackupCandidate, StoryBackupMaker, StoryCheckerBackups, StoryRoleMaker } from "@debateai/story";
 import { neverAsked, notAskedAsFailed, type OtherCompanyCheckers } from "./other-company-checkers.js";
 import type { PathRewriteRoles } from "./path-rewrite.js";
@@ -52,7 +52,8 @@ export function runSeatedModelsOf(
 
 /**
  * The members whose model is among `seated`, in the members' own order. `modelOf` maps a member's ref to its model (the configured
- * targets); a member with no known model is left out, since it cannot be shown to be seated. `seated` null: every member, unchanged.
+ * targets); a member with no known model is left out, since it cannot be shown to be seated, and so is one that may not be asked, since its
+ * refusal would use up the step's one stand-in. `seated` null: every member, unchanged.
  */
 export function seatedBackupCandidates<M extends Readonly<{ providerRef: string }>>(
   members: readonly M[],
@@ -63,7 +64,7 @@ export function seatedBackupCandidates<M extends Readonly<{ providerRef: string 
   const seats = new Set(seated);
   return Object.freeze(members.filter((member) => {
     const model = modelOf.get(member.providerRef);
-    return model !== undefined && seats.has(model);
+    return model !== undefined && seats.has(model) && !modelKeptFromText(model);
   }));
 }
 

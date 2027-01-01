@@ -374,6 +374,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       "apps/runner/src/paths-main-answer.ts",
       // The public tree (0147): the AI check on a contribution goes through the gateway the settled dig's snapshot hands it, naming the dig's run.
       "apps/runner/src/public-contribution.ts",
+      // Places stay with the AI that filled them: each call is handed on, unchanged, to the member's gateway it wraps, or refused before
+      // anything is sent. It opens no lease and reads no content.
+      "apps/runner/src/recorded-places.ts",
       // L4-F9 repair: the keep-alive hands each runner call, unchanged, to the
       // gateway it wraps (the run-required, leased gateway), or refuses it before
       // anything is sent. It opens no lease and reads no content of its own.

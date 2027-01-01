@@ -11,7 +11,7 @@ import { botCheckRefusal, useBotCheck, withProof } from "@/components/auth/BotCh
 import { useAlertRegion, useDeadlineWarning, useStepFocus } from "@/components/auth/timedStep";
 import { API_BASE, createRecoveryFetch, holdsNoPasswordReset } from "@/lib/contractClient";
 import type { LocaleCode } from "@/lib/i18n/locales";
-import { dateLocale, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { TurnstilePublicConfig } from "@/lib/turnstile";
 import english from "@/messages/en/password-reset.json";
 import mfaEnglish from "@/messages/en/mfa-recovery.json";
@@ -216,7 +216,7 @@ export function PasswordResetFlow({ catalog = english, mfaCatalog = mfaEnglish, 
   const head = headIcon === undefined ? null : { title: text(`${prefix}.title`), lede: phase === "request" ? requestLede : text(`${prefix}.description`), icon: headIcon };
   return <AuthScreen lang={locale} say={t(sayCatalog, "home.closingTitle")} head={head} focusTitle={moved}>
     {announcer.region}{expiry.region}
-    {phase === "password_required" && expiresAt ? <Note kind="ask" icon="clock" title={<>{text("deadline")} <time dateTime={expiresAt}>{new Intl.DateTimeFormat(dateLocale(locale), { hour: "2-digit", minute: "2-digit" }).format(new Date(expiresAt))}</time></>}>{warning ? text("deadline.warning") : undefined}</Note> : null}
+    {phase === "password_required" && expiresAt ? <Note kind="ask" icon="clock" title={<>{text("deadline")} <time dateTime={expiresAt}>{formatDate(locale, expiresAt, { hour: "2-digit", minute: "2-digit" })}</time></>}>{warning ? text("deadline.warning") : undefined}</Note> : null}
     {error ? <AuthAlert id="password-reset-error">{error}</AuthAlert> : null}
     {notice ? <p className="t2" role="status">{notice}</p> : null}
     {/* Opened from the ways, far below: focus moves to it, and Stay returns focus to the row that opened it. */}

@@ -100,7 +100,7 @@ describe("S01 publication refusal", () => {
     try {
       act(() => { node.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click(); });
       await act(async () => { node.querySelector<HTMLButtonElement>("[data-confirm]")?.click(); });
-      expect(assign).toHaveBeenCalledWith("/debate/run-1");
+      expect(assign).toHaveBeenCalledWith("/debates/run-1");
     } finally { vi.unstubAllGlobals(); act(() => root.unmount()); node.remove(); }
   });
 

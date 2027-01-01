@@ -110,6 +110,8 @@
   "chrome.askShort": "Zeptat se",
   "chrome.yourAccount": "Váš účet",
   "v4.common.loading": "Načítání…",
+  "v4.debate.reconnecting": "Na okamžik jsme ztratili spojení. Zkoušíme to znovu…",
+  "v4.signInAgain.text": "Byli jste odhlášeni. Vše na této stránce zůstává, jak je.",
   "v4.header.used.PERSON_DAY": "Dnes: vyčerpáno {percent} % vaší kvóty",
   "v4.header.used.PERSON_WEEK": "Tento týden: vyčerpáno {percent} % vaší kvóty",
   "v4.header.used.PERSON_MONTH": "Tento měsíc: vyčerpáno {percent} % vaší kvóty",

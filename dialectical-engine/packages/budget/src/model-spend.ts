@@ -443,6 +443,11 @@ export interface ModelSpendStore {
    */
   recordSpendBasis?(spendId: string, listMicros: number, basis: ChargeBasis): Promise<boolean>;
   /**
+   * Hands one charge already written to the site (0165's call waiver): the person's month, a funded grant's, the team's and the run's own ceiling
+   * leave it out, the site's day still counts it. Safe to ask twice. Optional: without it the charge stays the person's.
+   */
+  waiveCall?(runId: string, attemptId: string): Promise<void>;
+  /**
    * Everything this ONE run's DEBATE has been charged, across every vendor it
    * touched. STORY charges (and NV-50's STORY_UNANSWERED) are excluded: the story
    * has its own envelope.
@@ -454,8 +459,8 @@ export interface ModelSpendStore {
    */
   readRunStorySpentMicros(runId: string): Promise<number>;
   /**
-   * The worst cases booked on this run for story-lane tries that were sent and never answered (NV-50's STORY_UNANSWERED): the
-   * story's runaway guard counts them, its real spend does not. Optional: a store without it keeps no such rows apart.
+   * The worst cases booked on this run for story-lane tries that were sent and never answered (NV-50's STORY_UNANSWERED), less those
+   * handed to the site (`waiveCall`): the story's runaway guard counts them, its real spend does not. Optional: a store without it keeps no such rows apart.
    */
   readRunStoryUnansweredMicros?(runId: string): Promise<number>;
   /**
@@ -524,6 +529,8 @@ export interface ProviderCostSeam {
     projection: Readonly<{ requestBytes: number; completionTokenCeiling: number }>;
     /** Model scorecard §2.3: the gateway attempt this charge pays for. */
     attemptId?: string;
+    /** The reply was refused by our own fault: once charged, the attempt is handed to the site (`ModelSpendStore.waiveCall`). */
+    sitePays?: true;
   }>): Promise<void>;
   /** I4: the hosted requirement, asked only of a successful completion. */
   assertUsageReported(observed: Readonly<{ providerRef: string; usage: unknown }>): Promise<void>;
@@ -532,7 +539,8 @@ export interface ProviderCostSeam {
    * `recordCall` (a deadline, a dropped connection, a reply that could not be stored), as `RUN_UNANSWERED` or
    * `STORY_UNANSWERED`: at the body's usage when one was read (`usage`), else at `projection`'s maximum. It settles
    * nothing (an INTERNAL admission stays unsettled) and refuses a missing `attemptId`. A throw means the charge could not
-   * be written, and the gateway then stops the call.
+   * be written, and the gateway then stops the call. `sitePays` (the runner's own stop cut the call): once charged, the
+   * attempt is handed to the site (`ModelSpendStore.waiveCall`), so a highest possible bill never refuses later work.
    */
   recordUnanswered?(observed: Readonly<{
     providerRef: string;
@@ -540,6 +548,7 @@ export interface ProviderCostSeam {
     admission?: ProviderCallAdmission;
     projection: Readonly<{ requestBytes: number; completionTokenCeiling: number }>;
     attemptId: string;
+    sitePays?: true;
   }>): Promise<void>;
   /**
    * Parallel AI calls (spec 2026-10-12 §3.5): releases the projection this seam
@@ -1094,6 +1103,17 @@ export class CostEnvelopeGuard {
     }
   }
 
+  /** Asked before the call's next attempt is admitted, which is so measured without this charge. One that fails alarms the team, and never stops the call. */
+  async #handToSite(entry: ModelSpendEntry): Promise<void> {
+    if (this.#store.waiveCall === undefined || entry.runId === null || typeof entry.attemptId !== "string") return;
+    try {
+      await this.#store.waiveCall(entry.runId, entry.attemptId);
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      teamAlarm("CALL_WAIVER_NOT_WRITTEN", { code: typeof code === "string" && /^[0-9A-Z_]{1,64}$/u.test(code) ? code : "UNTYPED", runId: entry.runId, attempts: 1 });
+    }
+  }
+
   providerSeam(input: RunProviderSeamInput): ProviderCostSeam {
     if (!isCostEnvelopePhase(input?.phase)) throw new TypeError("MODEL_SPEND_PHASE_INVALID");
     const application = input.sharedWall ?? "APPLY";
@@ -1321,6 +1341,7 @@ export class CostEnvelopeGuard {
           // An INTERNAL admission's charge is written under its call id (billing.settle_internal_provider_call), the
           // spend id this entry carries, so both ways a charge is written find their row.
           await this.#recordSpendBasis(entry, settled);
+          if (observed.sitePays === true) await this.#handToSite(entry);
         } finally {
           // After the charge is written (or could not be): from here the run's
           // spent total carries it, so it stops counting in flight.
@@ -1378,6 +1399,7 @@ export class CostEnvelopeGuard {
           await this.#store.recordSpend(entry);
           this.#noteListFallback(entry, settled);
           await this.#recordSpendBasis(entry, settled);
+          if (observed.sitePays === true) await this.#handToSite(entry);
         } finally {
           // Written (or not): from here the run's spent total carries it.
           releaseInFlight();
@@ -1861,6 +1883,10 @@ export class PostgresModelSpendStore implements ModelSpendStore {
     return result.rows[0]?.written === true;
   }
 
+  async waiveCall(runId: string, attemptId: string): Promise<void> {
+    await this.pool.query("SELECT ledger.record_call_waiver($1::uuid, $2::uuid[])", [runId, [attemptId]]);
+  }
+
   /**
    * One charge, by a direct INSERT, which since the security review's 0171 only a login that holds the cross-account
    * marker may make: the runner's, and inside a request the API's system login (main.ts's site X33, the synthesis check).
@@ -1941,7 +1967,8 @@ export class PostgresModelSpendStore implements ModelSpendStore {
   async readRunStoryUnansweredMicros(runId: string): Promise<number> {
     const result = await this.pool.query<{ total: string }>(
       `SELECT coalesce(sum(charge_micros),0)::text AS total FROM ledger.model_spend
-       WHERE run_id = $1 AND spend_source = 'STORY_UNANSWERED'`,
+       WHERE run_id = $1 AND spend_source = 'STORY_UNANSWERED'
+         AND (attempt_id IS NULL OR NOT (attempt_id = ANY ((SELECT ledger.call_waived_attempts_of_run($1))::uuid[])))`,
       [runId]
     );
     return this.#total(result.rows[0]?.total);

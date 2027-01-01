@@ -1,4 +1,4 @@
-import { dateLocale } from "../i18n/translate.js";
+import { formatDate } from "../i18n/translate.js";
 
 /**
  * `{time}` in the waiting, room and usage sentences (budget spec §2.11;
@@ -21,13 +21,7 @@ export function formatReset(at: Date, now: Date, locale: string, timeZone?: stri
     return Math.round(Date.UTC(part("year"), part("month") - 1, part("day")) / 86_400_000);
   };
   // English writes the day first on the 24-hour clock ("19 Oct, 03:00"), as every English page does (question 5).
-  const format = (options: Intl.DateTimeFormatOptions): string => {
-    try {
-      return new Intl.DateTimeFormat(dateLocale(locale), { ...zone, ...options }).format(at);
-    } catch {
-      return new Intl.DateTimeFormat(dateLocale("en"), { ...zone, ...options }).format(at);
-    }
-  };
+  const format = (options: Intl.DateTimeFormatOptions): string => formatDate(locale, at, { ...zone, ...options });
   const daysAhead = calendarDay(at) - calendarDay(now);
   if (daysAhead === 0) return format({ hour: "2-digit", minute: "2-digit" });
   if (daysAhead > 0 && daysAhead <= 6) return format({ weekday: "short", hour: "2-digit", minute: "2-digit" });

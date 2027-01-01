@@ -2,7 +2,8 @@
 // (offline), which closes at five undelivered calls in a row: none leaves from a count of two on; one pickup loses two calls at a gate at
 // most, and asks the other AIs of a gate that lost one last; an AI that was not asked is out of the debate with a failure of its own.
 import { afterEach, describe, expect, it } from "vitest";
-import { PERSON_GATE, PreviewGateUnsent, PreviewVendorRefusedUnbilled, PROVIDER_PROBE_UNBILLED_REFUSAL, createPersonGates, previewModelRowForRef, type PreviewGateState } from "@debateai/providers";
+import { PERSON_GATE, PreviewGateUnsent, PreviewVendorRefusedUnbilled, PROVIDER_PROBE_NOT_ON_REGISTER, PROVIDER_PROBE_UNBILLED_REFUSAL, createPersonGates, createPreviewGuardedFetch, observeProviderTarget, previewModelRowForRef, type PreviewGateState } from "@debateai/providers";
+import { GONE_AT_PICKUP } from "../../apps/runner/src/back-in-line.js";
 import { createGateBook } from "../../apps/runner/src/gate-book.js";
 import { createPickupChecks, PICKUP_CHECK_NOT_SENT, type PickupCheck } from "../../apps/runner/src/pickup-checks.js";
 import { gateStateFor, realGates } from "../support/other-company-gates.js";
@@ -10,7 +11,7 @@ import { gateStateFor, realGates } from "../support/other-company-gates.js";
 /** Three AIs behind DeepInfra's gate, one behind Anthropic's. */
 const DEEPSEEK = "preview:deepseek-v4-1-flash-1017";
 const MIMO = "preview:mimo-v2-6-pro";
-const GLM = "preview:qwen-3-8-flash";
+const GLM = "preview:fixture-a";
 const HAIKU = "preview:claude-haiku-5-5";
 const gateOf = (ref: string) => previewModelRowForRef(ref)!.provider as "deepinfra" | "anthropic";
 const subjects = { subjectOf: (ref: string) => ({ model: previewModelRowForRef(ref)!.model, vendor: gateOf(ref), gate: gateOf(ref) }) };
@@ -21,6 +22,15 @@ const THERE = async (): Promise<boolean> => true;
 /** The real gate's answer with its own word that it brings a count back by itself, as the runner's reader asks for it; and a gate from before that. */
 const clearing = async (gate: string): Promise<PreviewGateState> => ({ ...await gates.readGate(gate), trials: { clearsFrom: 1 } } as PreviewGateState);
 const withoutTrials = (gate: string): Promise<PreviewGateState> => gates.readGate(gate);
+/** A reader of a gate, and the moment after its nth answer in which whoever read it has gone on as far as it goes without more news. */
+function told(read: typeof clearing) {
+  const waiting: Array<{ nth: number; go: () => void }> = [];
+  let given = 0;
+  return {
+    readGate: async (gate: string): Promise<PreviewGateState> => { const state = await read(gate); given += 1; for (const one of waiting) if (one.nth === given) one.go(); return state; },
+    after: async (nth: number): Promise<void> => { await new Promise<void>((go) => { if (given >= nth) go(); else waiting.push({ nth, go }); }); await new Promise((resolve) => { setImmediate(resolve); }); }
+  };
+}
 
 let gates: ReturnType<typeof realGates>;
 afterEach(() => { gates?.close(); });
@@ -65,6 +75,29 @@ function world(over: { readGate?: Parameters<typeof createGateBook>[0]["readGate
     [ref, check.state === "HEALTHY" ? "ANSWERED" : check.notAsked === true ? "NOT_ASKED" : "ABSENT"]));
   return { away, busy, asked, waits, minute, runner, book, checks, count, said };
 }
+
+describe("an AI whose company the Provider Register does not list", () => {
+  it("is out of the debate at once by a failure of its own: its gate is not even read, nothing leaves, nobody waits, no gate counts", async () => {
+    const [NANOGPT, QWEN] = ["preview:gpt-6-luna-nanogpt", "preview:qwen-3-8-flash"];
+    const read: string[] = [];
+    const reached: string[] = [];
+    const waits: number[] = [];
+    const port = (gate: string) => ({ execute: async () => { reached.push(gate); return { status: 200, body: "{}" }; } });
+    const guarded = createPreviewGuardedFetch({ deepinfra: port("deepinfra"), nanogpt: port("nanogpt") });
+    // The gates are away altogether, as a stopped one is: reading them would hold the check back and let the debate wait for this AI.
+    const book = createGateBook({ readGate: async (gate) => { read.push(gate); throw new Error("no answer"); } });
+    const checks = createPickupChecks({ subjects, book, sleep: async (ms) => { waits.push(ms); }, fetch: guarded, gates: { deepinfra: PLACES },
+      observe: (ref, through) => { const row = previewModelRowForRef(ref)!;
+        return observeProviderTarget({ target: { providerRef: ref, maker: row.maker, baseUrl: row.baseUrl, model: row.model }, timeoutMs: 1_000,
+          fetchImplementation: through, clock: () => new Date() }); } });
+    const refused = { state: "ABSENT", modelId: null, failureCode: PROVIDER_PROBE_NOT_ON_REGISTER };
+    expect(Object.fromEntries(await checks.panel([NANOGPT, QWEN], THERE))).toEqual({ [NANOGPT]: refused, [QWEN]: refused });
+    expect(await checks.one(NANOGPT, THERE)).toEqual(refused);
+    expect([read, reached, waits]).toEqual([[], [], []]);
+    // It does not come back by waiting, so a debate left with too few others is stopped instead of going back in line for it.
+    expect(GONE_AT_PICKUP.has(refused.failureCode)).toBe(true);
+  });
+});
 
 describe("a debate that is picked up", () => {
   it("all well: each AI is asked once, in the panel's order, with no wait", async () => {
@@ -194,26 +227,36 @@ describe("a debate that is picked up", () => {
   }, 20_000);
 
   it("a debate deleted while its check waits for its turn waits no longer than the next news of the gate", async () => {
-    const { checks, book, asked } = world();
+    const gate = told(clearing);
+    const { checks, book, asked } = world({ readGate: gate.readGate });
+    // The second place is never given back and is young for a minute: only the first one's end can be the news.
     const [first] = [book.take("deepinfra", 60_000), book.take("deepinfra", 60_000)];
     let there = true;
     const heard = checks.panel([DEEPSEEK], async () => there).catch((error: unknown) => (error as { code?: string }).code);
-    await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+    await gate.after(1);
     there = false;
+    const news = Date.now();
     first!();
     expect([await heard, asked]).toEqual(["PRIVATE_CONTENT_ERASED", []]);
-  }, 5_000);
+    // The limit below is for a slow start; the news itself is heard at once.
+    expect(Date.now() - news).toBeLessThan(5_000);
+  }, 20_000);
 
   it("a debate deleted while its check waits as a press does: the check does not leave", async () => {
-    const { checks, book, asked } = world({ readGate: withoutTrials });
+    const gate = told(withoutTrials);
+    const { checks, book, asked } = world({ readGate: gate.readGate });
     const over = book.take("deepinfra", 60_000);
     let there = true;
     const heard = checks.panel([DEEPSEEK], async () => there).catch((error: unknown) => (error as { code?: string }).code);
-    await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+    // Once to see which rule holds at this gate, once by the rule of a press.
+    await gate.after(2);
     there = false;
+    const news = Date.now();
     over();
     expect([await heard, asked]).toEqual(["PRIVATE_CONTENT_ERASED", []]);
-  }, 5_000);
+    // The limit below is for a slow start; the news itself is heard at once.
+    expect(Date.now() - news).toBeLessThan(5_000);
+  }, 20_000);
 
   it("a question two debates share, one of them deleted before it leaves: the other debate asks for itself, once", async () => {
     const { checks, book, asked, said } = world();

@@ -72,7 +72,7 @@ import {
 } from "@debateai/judgement";
 import { TypedDomainError, questionLanguageOf, type QuestionLanguage } from "@debateai/kernel";
 import {
-  PROVIDER_CONTENT_LENGTH_EXCEEDED, ProviderContentUnacceptedError, buildFramedPrompt, decodeModelJson, decodedRepairsOf, packetWithPageTexts,
+  PROVIDER_CONTENT_LENGTH_EXCEEDED, ProviderContentUnacceptedError, buildFramedPrompt, decodeModelJson, decodedRepairsOf, modelKeptFromText, packetWithPageTexts,
   packetWithPassageRefs, parsedWithRepairs, rememberingAcceptedReply, type CallBound, type ContentClassification, type ModelReplyFacts, type FramedMaterialField, type PerplexityPage,
   type PerplexitySearchMode, type PerplexitySearchPort, type PerplexitySearchRequest, type PromptContract, type PromptPacket,
   type ProviderGateway, type ProviderReplyRecord
@@ -83,7 +83,7 @@ import { laneSearchPort } from "./call-lane-gateway.js";
 import { askedFirstThenCheapest, cheapestFirst } from "./cheapest-first.js";
 import type { CallScheduler, CallSubject, DebateCallLane } from "./call-scheduler.js";
 import { readAlreadyInvestigated } from "./investigation-digest.js";
-import { isMonthPausedStop } from "./month-pause.js";
+import { isPlannedStop } from "./planned-stops.js";
 import { callWaiverAlarm, waiveRedoneCalls } from "./run-replay.js";
 import { runWebPageTextDigest, storedWebPageTextsSentForm, type WebPageTextDigestKey } from "./web-page-text-gateway.js";
 import {
@@ -146,7 +146,7 @@ export const WEB_TOP_READER_MODEL_ORDER = Object.freeze([
 ] as const);
 /**
  * The model an earlier release read with in a place of the order, by the model that has that place now: GPT-6 Luna through
- * NanoGPT, before the site called it at OpenAI itself. Only a resumed copy of a run uses it (`webTopReaderCandidates`).
+ * NanoGPT, before the site called it at OpenAI itself. Only a resumed copy of a run names it (`webTopReaderCandidates`).
  */
 const WEB_TOP_READER_EARLIER_MODEL: Readonly<Record<string, string>> = Object.freeze({ "gpt-6-luna": "openai/gpt-6-luna" });
 /** Whether a call-site key is one of readers 2 and 3 in a debate's web step (their backups' included). */
@@ -157,7 +157,9 @@ export function isWebTopReaderCallSiteKey(callSiteKey: string): boolean {
  * Readers 2 and 3's candidates, in WEB_TOP_READER_MODEL_ORDER, at most one member each. A copy of a run resumed after an upload
  * whose record holds an answer of the model an earlier release read with in a place (`answered`: the refs the run's record holds an
  * answer of at readers 2 and 3's sites) keeps that member in the place while the server still has its address, so its recorded
- * answers are handed back; otherwise the place's own model reads. Never both: one place, one member.
+ * answers are handed back; otherwise the place's own model reads. One place, one member, but for this: the Provider Register must list a
+ * company, confirmed, before it is asked. An earlier model of a company it does not list only hands its recorded answers back, and a call
+ * without one is refused unsent; the place's own model comes right behind it and reads those pages in its stead (web-readers-top.ts).
  */
 export function webTopReaderCandidates<T extends Readonly<{ model: string; providerRef: string }>>(members: readonly T[],
   answered: readonly string[] = []): readonly T[] {
@@ -165,8 +167,9 @@ export function webTopReaderCandidates<T extends Readonly<{ model: string; provi
     const earlier = WEB_TOP_READER_EARLIER_MODEL[model];
     const resumed = earlier === undefined ? undefined
       : members.find((member) => member.model === earlier && answered.includes(member.providerRef));
-    const member = resumed ?? members.find((candidate) => candidate.model === model);
-    return member === undefined ? [] : [member];
+    const own = members.find((candidate) => candidate.model === model);
+    const places = resumed === undefined ? [own] : modelKeptFromText(resumed.model) ? [resumed, own] : [resumed];
+    return places.filter((member) => member !== undefined);
   }));
 }
 /**
@@ -577,8 +580,8 @@ type StepPlan = Readonly<{
   pathFailures?: ReadonlyMap<string, string>;
 }>;
 
-/** A month-pause stop (W3-8) always stops the step, as the caller's own stops do. */
-const stopperOf = (input: WebStepInput) => (error: unknown): boolean => isMonthPausedStop(error) || input.abandon?.(error) === true;
+/** A planned stop (W3-8: the month pause) always stops the step, as the caller's own stops do. */
+const stopperOf = (input: WebStepInput) => (error: unknown): boolean => isPlannedStop(error) || input.abandon?.(error) === true;
 
 /** One run's web seats, from its input (`webStepSeatsOf`). */
 const seatsOfStep = (input: WebStepInput) => webStepSeatsOf({ members: input.members, oneCompany: input.oneCompanyMembers ?? null,
@@ -1841,7 +1844,7 @@ export async function runRunnerWebStep(input: Omit<WebStepInput, "planId" | "web
   const stepRefs = stepPathRefsOf(rest);
   if (stepRefs.length === 0) return Object.freeze({ plan: "NO_PATHS", paths: Object.freeze([]) });
   const log = rest.log ?? defaultLog;
-  const stops = (error: unknown): boolean => isMonthPausedStop(error) || rest.abandon?.(error) === true;
+  const stops = (error: unknown): boolean => isPlannedStop(error) || rest.abandon?.(error) === true;
   let planId: PlanId | null = null;
   try {
     planId = await settings.readRunPlan(rest.runId);

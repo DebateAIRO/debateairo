@@ -283,10 +283,28 @@ export function withoutEndMarks(text: string): Readonly<{ text: string; removed:
   return { text: removed === 0 ? text : text.slice(0, end), removed };
 }
 
+/** A text without any mark, wherever one stands, each with the space before it: for a person, who has the state beside the line. */
+export function withoutMarks(text: string): string {
+  const marked = readMarks(text);
+  const end = text.trimEnd().length;
+  const lastFrom = marked.starts.at(-1)?.from ?? 0;
+  let kept = "";
+  let past = 0;
+  for (const start of marked.starts) {
+    if (start.from < past || start.closesBefore === marked.closes.length) continue;
+    kept += text.slice(past, start.from).trimEnd();
+    past = endsWithMark(marked, start, lastFrom, end) ? end : marked.closeOf.get(start.from) ?? start.from;
+  }
+  return past === 0 && kept === "" ? text : `${kept}${text.slice(past)}`;
+}
+
 /** Every break `oneLineText` (packages/contract) refuses. */
 const LINE_BREAK = /[\n\r\u000B\u000C\u0085\u2028\u2029]/u;
 /** A text on one line: a run of white space that holds a line break is one space. */
-const onOneLine = (text: string): string => text.replace(/[\s\u0085]+/gu, (run) => (LINE_BREAK.test(run) ? " " : run));
+export const onOneLine = (text: string): string => text.replace(/[\s\u0085]+/gu, (run) => (LINE_BREAK.test(run) ? " " : run));
+
+/** A line as other AIs read it after its number: its text and its mark. */
+export const markedLineOf = (line: MarkedLine): string => onOneLine(`${line.text}${markOf(line)}`);
 
 /**
  * The answer as other AIs read it: its title; each part's heading and its lines, numbered L1, L2, … over all parts, each with its mark; then
@@ -301,7 +319,7 @@ export function endGameText(answer: EndGame | EndGameDraft | CorrectedEndGame): 
   let count = 0;
   const parts = answer.parts.map((part) => [...(part.heading === null ? [] : [onOneLine(part.heading)]), ...part.lines.map((line) => {
     count += 1;
-    return `L${String(count)} ${onOneLine(`${line.text}${markOf(line)}`)}`;
+    return `L${String(count)} ${markedLineOf(line)}`;
   })].join("\n"));
   return [onOneLine(answer.title), ...parts, ...[why_this_version, ...(stands_against === "" ? [] : [stands_against]), what_next,
     ...answer.choices.map((item) => `${item.choice} — ${item.why}`),

@@ -40,15 +40,20 @@ const TRANSLATIONS = resolve(process.cwd(), "tests/support/fixtures/support-rout
 // in English on every language's rows, and in Portuguese) it now ranks above settings-help-menus. 68 rows: the same three
 // articles answer, only their order moved; actions, recovery sources and source policy are unchanged.
 const HELP_CHAT_SAVES = resolve(process.cwd(), "tests/support/fixtures/support-routing-help-chat-saves-overlay.json");
-// The site's name became DebateFirst (owner, 16 Dec 2026). 15 rows moved, all because the name holds the word "debate":
-// - The Home action's label carries the name ("DebateFirst – Startseite", "DebateFirst — startpagina", "DebateFirst — startsida"),
-//   and on the German, Dutch and Swedish rows the English query 31 ("Create a debate with plan controls create start topic
-//   risk budget depth plan?") now also offers Home, before Start a debate. 6 rows: the same articles in the same order.
-// - The navigation article's title is "Navigate DebateFirst", so it ranks first for "Your debates" (query 23: cs, fr, id, pl,
-//   sk, signed in) and "Public debates" (query 24: cs, sk, signed in). 7 rows: the same three articles, only their order moved.
-// - Signed out, the French and Polish "Public debates" (query 24) now finds the navigation article third, in place of
-//   public-answer-disclosure, and takes its chat text from it. 2 rows.
-// Actions on the 9 article rows, and source policy on all 15, are unchanged.
+// A question about the AI providers now finds the article that answers it, product-identity, in every language (query 13, and the English
+// queries 13, 52 and 53): 264 rows. Five articles describe today's debate page and data export in new words, which moves the articles found
+// for a few other labels: 243 rows, whose actions, recovery sources and source policy stay as they were, but for one Dutch row, which no
+// longer has one article alone to recover with.
+const PROVIDER_NAMES = resolve(process.cwd(), "tests/support/fixtures/support-routing-provider-names-overlay.json");
+// Three articles name today's buttons and menus, and how to reach a person: app-navigation, settings-help-menus and support-cases.
+// 169 rows: "Help?" now finds support-cases, "Subscription confirmation?" the Settings article first, the account questions in English
+// app-navigation third; actions, recovery sources and source policy stay as they were. The two Italian rows found app-navigation only
+// because its old text said "informational"; they find no article now.
+const NAVIGATION_SETTINGS = resolve(process.cwd(), "tests/support/fixtures/support-routing-navigation-settings-overlay.json");
+// The site's name became DebateFirst, which holds the word "debate". The Home action's label carries the name ("DebateFirst – Startseite",
+// "DebateFirst — startpagina", "DebateFirst — startsida"), so on the German, Dutch and Swedish rows the English query 31 ("Create a debate
+// with plan controls create start topic risk budget depth plan?") now also offers Home, before Start a debate. 6 rows: the same articles in
+// the same order, recovery sources and source policy unchanged.
 const BRAND_NAME = resolve(process.cwd(), "tests/support/fixtures/support-routing-brand-name-overlay.json");
 const QUERY_KEYS = [
   "chrome:chrome.aiTransparency", "chrome:chrome.legal.notice", "chrome:chrome.legal.terms", "chrome:chrome.legal.versions",
@@ -166,34 +171,43 @@ describe("S05 33-locale routing pin (SPEC-v5 R10, R13)", () => {
       expect(current.slice(1), key).toEqual(prior.slice(1));
       expect(current[0]!.split(",").sort(), key).toEqual(prior[0]!.split(",").sort());
     }
+    const providerNames = JSON.parse(readFileSync(PROVIDER_NAMES, "utf8")) as Record<string,string>;
+    const beforeProviderNames = {...beforeHelpChatSaves,...helpChatSaves};
+    const asked = Object.entries(providerNames).filter(([key]) => ["13", "en13", "en52", "en53"].includes(key.split("|")[2]!));
+    expect(asked).toHaveLength(33 * 2 * 4);
+    for (const [key,value] of asked) expect(value, key).toBe("product-identity||product-identity|-");
+    expect(Object.keys(providerNames)).toHaveLength(264 + 243);
+    for (const [key,value] of Object.entries(providerNames).filter(([key]) => !asked.some(([other]) => other === key))) {
+      const [, actions, recovery, policy] = value.split("|");
+      const [, actionsBefore, recoveryBefore, policyBefore] = beforeProviderNames[key]!.split("|");
+      expect([actions, recovery, policy], key).toEqual([actionsBefore, key === "nl|out|24" ? "" : recoveryBefore, policyBefore]);
+    }
+    // Whoever asks about signing in, publishing, a debate's privacy, payment or deletion still finds the article that answered best before.
+    const NEEDS = /^(?:account-|settings-|support-cases|privacy-|publish-|unpublish-|delete-|public-|view-public|browse-public)/u;
+    for (const [key,value] of Object.entries(providerNames).filter(([key]) => !asked.some(([other]) => other === key))) {
+      const best = beforeProviderNames[key]!.split("|")[0]!.split(",")[0]!;
+      if (NEEDS.test(best)) expect(value.split("|")[0]!.split(","), key).toContain(best);
+    }
+    const navigationSettings = JSON.parse(readFileSync(NAVIGATION_SETTINGS, "utf8")) as Record<string,string>;
+    const beforeNavigationSettings = {...beforeProviderNames,...providerNames};
+    expect(Object.keys(navigationSettings)).toHaveLength(169);
+    for (const [key,value] of Object.entries(navigationSettings)) {
+      const prior = beforeNavigationSettings[key]!.split("|");
+      const current = value.split("|");
+      expect(current.slice(1), key).toEqual(prior.slice(1));
+      if (key === "it|in|12" || key === "it|out|12") expect(current[0], key).toBe("");
+      else expect(current[0]!.split(","), key).toContain(prior[0]!.split(",")[0]);
+    }
     const brandName = JSON.parse(readFileSync(BRAND_NAME, "utf8")) as Record<string,string>;
-    const beforeBrandName = {...beforeHelpChatSaves,...helpChatSaves};
+    const beforeBrandName = {...beforeNavigationSettings,...navigationSettings};
     const homeRows = ["de", "nl", "sv"].flatMap((language) => [`${language}|in|en31`, `${language}|out|en31`]);
-    const orderRows = ["cs|in|23", "fr|in|23", "id|in|23", "pl|in|23", "sk|in|23", "cs|in|24", "sk|in|24"];
-    const swapRows = ["fr|out|24", "pl|out|24"];
-    expect(Object.keys(brandName).sort()).toEqual([...homeRows, ...orderRows, ...swapRows].sort());
+    expect(Object.keys(brandName).sort()).toEqual([...homeRows].sort());
     for (const key of homeRows) {
       const prior = beforeBrandName[key]!.split("|");
       const current = brandName[key]!.split("|");
       expect(current[0], key).toBe(prior[0]);
       expect(current[1], key).toBe(`home,${prior[1]}`);
       expect(current.slice(2), key).toEqual(prior.slice(2));
-    }
-    for (const key of orderRows) {
-      const prior = beforeBrandName[key]!.split("|");
-      const current = brandName[key]!.split("|");
-      expect(current[0]!.split(",")[0], key).toBe("app-navigation");
-      expect(current[0]!.split(",").sort(), key).toEqual(prior[0]!.split(",").sort());
-      expect(current.slice(1), key).toEqual(prior.slice(1));
-    }
-    for (const key of swapRows) {
-      const prior = beforeBrandName[key]!.split("|");
-      const current = brandName[key]!.split("|");
-      expect(prior[0], key).toBe("view-public-debate,browse-public-debates,public-answer-disclosure");
-      expect(current[0], key).toBe("view-public-debate,browse-public-debates,app-navigation");
-      expect(current[1], key).toBe(prior[1]);
-      expect([prior[2], current[2]], key).toEqual(["", "app-navigation"]);
-      expect(current[3], key).toBe(prior[3]);
     }
     expect(now).toEqual({...beforeBrandName,...brandName});
   });

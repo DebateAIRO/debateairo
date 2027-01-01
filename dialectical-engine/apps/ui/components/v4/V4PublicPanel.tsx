@@ -4,7 +4,8 @@ import { Fragment, useContext, useEffect, useMemo, useState, type ReactNode, typ
 import { cutQuoteAtWordEdge, LINKED_PUBLIC_CARDS_MAX, type PublicDebate, type WebSource } from "@debateai/contract";
 import { cx, I, Mix, TrustWord, HowSure, type Trust } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
-import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { formatDate, formatList, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { useViewerZone } from "@/lib/i18n/viewerZone";
 import { publicDebateLevel } from "@/lib/v4/debateLevel";
 import { cardLabel } from "@/lib/v4/mapLooks";
 import { findOpenQuestion } from "@/lib/v4/mapModel";
@@ -80,12 +81,12 @@ function pageDate(locale: string, day: string): string {
 }
 
 /** The basis line of a point: why it holds as it does (lib/v4/oneCompany pointBasisKey), with the date when it was true as of one. */
-function basisLine(point: V4Point, catalog: MessageCatalog, locale: string): string | null {
+function basisLine(point: V4Point, catalog: MessageCatalog, locale: string, zone: "UTC" | undefined): string | null {
   if (point.basis === null) return null;
   if (point.basis === "AGREED_BUT_DATED") {
     return point.asOf === null
       ? t(catalog, "v4.basis.AGREED_BUT_DATED.noDate")
-      : t(catalog, "v4.basis.AGREED_BUT_DATED", { date: formatDate(locale, point.asOf, { dateStyle: "long" }) });
+      : t(catalog, "v4.basis.AGREED_BUT_DATED", { date: formatDate(locale, point.asOf, { dateStyle: "long", timeZone: zone }) });
   }
   const key = pointBasisKey(point);
   return key === null ? null : t(catalog, key);
@@ -97,26 +98,20 @@ const SECOND_AI_CHECKED: ReadonlySet<TrustBasis> = new Set<TrustBasis>(["LOOKED_
 /** The sites a point's sources come from, every one named (journey-f23: nothing counts sources): "From iea.org and oecd-nea.org". */
 function sourcesLine(sources: readonly WebSource[], catalog: MessageCatalog, locale: string): string {
   const sites = [...new Set(sources.map((source) => source.site.trim()).filter((site) => site.length > 0))];
-  let named: string;
-  try {
-    named = new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(sites);
-  } catch {
-    named = sites.join(", ");
-  }
-  return t(catalog, "v4.web.sourcesFrom", { sites: named });
+  return t(catalog, "v4.web.sourcesFrom", { sites: formatList(locale, sites) });
 }
 
 /**
  * What is listed under one point's words: its basis line, the second AI's reasons (Expert), what answered it (Expert, Didn't hold), and its
  * sources folded, each card with the code the words cite it by (`scope` gives the cards the ids the codes link to). Null when nothing is.
  */
-function publicPointMore({ point, word, level, scope, catalog, locale, oneCompany = false }: Readonly<{
-  point: V4Point; word: TrustWordName | null; level: ReadingLevel; scope: string; catalog: MessageCatalog; locale: string; oneCompany?: boolean;
+function publicPointMore({ point, word, level, scope, catalog, locale, zone, oneCompany = false }: Readonly<{
+  point: V4Point; word: TrustWordName | null; level: ReadingLevel; scope: string; catalog: MessageCatalog; locale: string; zone: "UTC" | undefined; oneCompany?: boolean;
 }>): ReactNode {
-  const basis = level === "plain" ? null : basisLine(point, catalog, locale);
+  const basis = level === "plain" ? null : basisLine(point, catalog, locale, zone);
   const sources = point.sources ?? [];
   const ownKnowledge = level === "plain" && sources.length === 0 && point.basis !== null && SECOND_AI_CHECKED.has(point.basis)
-    ? basisLine(point, catalog, locale)
+    ? basisLine(point, catalog, locale, zone)
     : null;
   // A point with the grey mark has no check line of its own to open: its own-knowledge line stands plain, not folded.
   const greyKnowledge = level === "plain" && sources.length === 0 && point.mark !== undefined;
@@ -171,6 +166,7 @@ export function PublicFound({ points, level, catalog, locale, oneCompany = false
   catalog: MessageCatalog; locale: string;
   /** Only AIs from one company took part in this debate: a quote one AI read says so plainly. */
   oneCompany?: boolean }>) {
+  const zone = useViewerZone();
   const groups = [
     ...TRUST_WORDS.map((word) => ({ key: word as string, word: word as TrustWordName | null, says: `v4.trust.${word}`, points: points.filter((point) => point.trust === word) })),
     { key: "SAME_COMPANY", word: null, says: SAME_COMPANY_MARK_KEY as string, points: points.filter((point) => point.mark === "SAME_COMPANY_AGREED") }
@@ -189,7 +185,7 @@ export function PublicFound({ points, level, catalog, locale, oneCompany = false
               const scope = `pp-${point.id}`;
               return {
                 key: point.id, text: point.text, targets: pointSourceTargets(scope, point.sources),
-                more: publicPointMore({ point, word: group.word, level, scope, catalog, locale, oneCompany }),
+                more: publicPointMore({ point, word: group.word, level, scope, catalog, locale, zone, oneCompany }),
                 marks: { "data-public-point": point.id }
               };
             })} />

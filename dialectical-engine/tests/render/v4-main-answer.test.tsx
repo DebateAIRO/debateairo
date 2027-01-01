@@ -176,11 +176,12 @@ describe("an ordinary debate's page", () => {
     const markup = markupOf(NO_RESULT_RUN);
     expect(markup).not.toContain("m4Result");
     // The digest of this page without a result. Two lines differ from the page as it was before both: "Delete this debate", and that each ticked card is its own path.
+    // So do the report button's words, "Write my report", and the empty place at the top for a version that can go public.
     // 2026-12-28: and the answer card, whose short answer is a teaser and whose whole answer is an index and a page (V4AnswerSections).
     // A page change made on purpose for debates with no result moves it: then read the change, and set the new digest.
     expect(createHash("sha256").update(markup).digest("hex")).toBe(TODAY_NO_RESULT_DIGEST);
   });
 });
 
-// 31 Dec 2026: the product's name on the page became DebateFirst (owner's order); nothing else moved.
-const TODAY_NO_RESULT_DIGEST = "97c74d475a8f4210319e6d045da1caa35ffad68501cf9ab190505b6df897d740";
+// 31 Dec 2026: the product's name on the page became DebateFirst (owner's order).
+const TODAY_NO_RESULT_DIGEST = "652e542f99a5586084a4f397f65fbd7344759a607b7e379fdd699988bb92b3fa";

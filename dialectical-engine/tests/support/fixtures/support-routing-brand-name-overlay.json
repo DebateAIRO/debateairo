@@ -1,17 +1,8 @@
 {
-  "cs|in|23": "app-navigation,browse-public-debates,getting-started-debate|your-debates|app-navigation|-",
-  "cs|in|24": "app-navigation,browse-public-debates,getting-started-debate|public-catalog|app-navigation|-",
   "de|in|en31": "getting-started-debate,debate-topic-and-description,risk-tier-choice|home,start-debate||-",
   "de|out|en31": "getting-started-debate,debate-topic-and-description,risk-tier-choice|home,start-debate||-",
-  "fr|in|23": "app-navigation,browse-public-debates,getting-started-debate|your-debates|app-navigation|-",
-  "fr|out|24": "view-public-debate,browse-public-debates,app-navigation||app-navigation|-",
-  "id|in|23": "app-navigation,browse-public-debates,getting-started-debate|your-debates|app-navigation|-",
   "nl|in|en31": "getting-started-debate,debate-topic-and-description,risk-tier-choice|home,start-debate||-",
   "nl|out|en31": "getting-started-debate,debate-topic-and-description,risk-tier-choice|home,start-debate||-",
-  "pl|in|23": "app-navigation,browse-public-debates,getting-started-debate|your-debates|app-navigation|-",
-  "pl|out|24": "view-public-debate,browse-public-debates,app-navigation||app-navigation|-",
-  "sk|in|23": "app-navigation,browse-public-debates,getting-started-debate|your-debates|app-navigation|-",
-  "sk|in|24": "app-navigation,browse-public-debates,getting-started-debate|public-catalog|app-navigation|-",
   "sv|in|en31": "getting-started-debate,debate-topic-and-description,risk-tier-choice|home,start-debate||-",
   "sv|out|en31": "getting-started-debate,debate-topic-and-description,risk-tier-choice|home,start-debate||-"
 }

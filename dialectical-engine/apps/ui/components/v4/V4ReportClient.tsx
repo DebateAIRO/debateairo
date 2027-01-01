@@ -26,6 +26,7 @@ import { focusIsLost } from "@/lib/focusGuard";
 import { isLocale } from "@/lib/i18n/locales";
 import { questionLocale } from "@/lib/i18n/questionLocale";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { useViewerZone } from "@/lib/i18n/viewerZone";
 import { takenBack } from "@/lib/v4/takenBack";
 import { refusalWhyKey } from "@/lib/v4/refusalWords";
 import { V4RefusalFacts } from "@/components/v4/V4RefusalFacts";
@@ -1369,7 +1370,7 @@ const finishedVersion = (version: InvestigationReportVersion | null | undefined)
 const versionDate = (version: Exclude<InvestigationReportVersion, { state: "WRITING" }>): string => version.written_at;
 
 /** Question 4 A (owner, 5 Nov): a report's dates in the long form with the year ("4 November 2026", report-f13). */
-const LONG_DATE: Intl.DateTimeFormatOptions = { dateStyle: "long" };
+const longDate = (locale: string, at: string, zone: "UTC" | undefined): string => formatDate(locale, at, { dateStyle: "long", timeZone: zone });
 
 type PressKind = "write" | "reopen";
 /**
@@ -1445,6 +1446,7 @@ function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, pu
   points: readonly V4Point[];
 }>) {
   const phone = useReportPhone();
+  const zone = useViewerZone();
   const [chosen, setChosen] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<PressNote | null>(null);
@@ -1696,7 +1698,7 @@ function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, pu
     ? t(catalog, "v4.investigation.versionWriting", { n: version.report_version })
     : t(catalog, version.report_version === current ? "v4.investigation.versionCurrent" : "v4.investigation.version", {
       n: version.report_version,
-      date: formatDate(locale, versionDate(version), LONG_DATE)
+      date: longDate(locale, versionDate(version), zone)
     });
   // report-f13: the list is for the screen.
   const versions = (
@@ -1791,7 +1793,7 @@ function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, pu
                   ? <p className="sm t2 rp-noPrint" role="status">{t(catalog, "v4.investigation.pdfUnavailable")}</p>
                   : null}
                 {take !== null && finished.report_version === current ? take(t(catalog, "v4.investigation.versionWrittenLine", {
-                  n: finished.report_version, date: formatDate(locale, finished.written_at, LONG_DATE)
+                  n: finished.report_version, date: longDate(locale, finished.written_at, zone)
                 })) : null}
                 {keep}
               </>
@@ -2163,6 +2165,7 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
 }>) {
   // A one-company debate's version: its paths' own words withheld as on its map (lib/v4/trust.ts), whatever the stored version says.
   const version: FinishedReportVersion = oneCompany && given.paths !== undefined ? { ...given, paths: oneCompanyReportPaths(given.paths) } : given;
+  const zone = useViewerZone();
   const { story } = version;
   /** Which companies' AIs took part, as the cover says it, and whether nobody of another company checked anything the answer rests on. */
   const company = companyStateOf(oneCompany, otherCheckedOnReport([...points, ...(version.paths ?? []).flatMap((path) => path.points ?? [])], otherChecked));
@@ -2216,7 +2219,7 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
             <div className="rp-covTop">
               <h1 className="q rp-covQ" id="v4-report-title">{question}</h1>
               <p className="sm mut" data-report-version-line="">
-                {t(catalog, "v4.investigation.versionWrittenLine", { n: version.report_version, date: formatDate(locale, version.written_at, LONG_DATE) })}
+                {t(catalog, "v4.investigation.versionWrittenLine", { n: version.report_version, date: longDate(locale, version.written_at, zone) })}
               </p>
               {byline}
             </div>

@@ -115,6 +115,8 @@ export {
   STORY_CHECKER_BACKUP_USED,
   STORY_CHECKER_OVER_LINE,
   pickBackupChecker,
+  correctedByWhoeverCan,
+  otherWritersOf,
   pickBackupStoryteller,
   runWithBackupWriters,
   storyBackupCheckerOf,
@@ -126,7 +128,8 @@ export {
   type StoryBackupRecord,
   type StoryBackupSignal,
   type StoryCheckerBackupSignal,
-  type StoryCheckerBackups
+  type StoryCheckerBackups,
+  type RevisionStandIns
 } from "./backup.js";
 export {
   StoryRepository,
@@ -207,5 +210,6 @@ export * from "./path-outcome.js";
 export * from "./path-outcome-result.js";
 // The end game, stage 1: the answer as its writer gives it, and the kinds of gap code finds in it.
 export * from "./end-game.js";
+export * from "./end-game-payer.js";
 // The end game, stage 1: its approved words, their twelve contracts, and what code writes for the AIs.
 export * from "./end-game-prompts.js";

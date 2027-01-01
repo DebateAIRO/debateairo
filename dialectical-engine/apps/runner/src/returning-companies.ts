@@ -13,6 +13,7 @@ import type { CallScheduler, DebateCallLane } from "./call-scheduler.js";
 import type { RunSeatedModels } from "./final-step-backups.js";
 import { mayStillBeAsked } from "./leaving-stop.js";
 import type { ModelCallCounter } from "./runner-retirement.js";
+import type { RunnerAskedStop } from "./asked-stop.js";
 
 /**
  * NOTICING THAT A MISSING COMPANY IS BACK. A debate admitted on the AIs of one company (its receipt's `one_company` member) could
@@ -327,19 +328,25 @@ export function composeReturningCompanies(input: Readonly<{
   scheduler: CallScheduler;
   fetch: typeof fetch;
   modelCalls?: Pick<ModelCallCounter, "enter">;
+  /**
+   * How a process that is asked to end counts and holds a probe (`RunnerAskedStop.look`): until the probe ended, unlike `modelCalls`, since
+   * one that such a process leaves behind counts at its gate as a call not handed over.
+   */
+  look?: RunnerAskedStop["look"];
   mayAsk?: () => boolean;
   now?: () => number;
   /** How long this process has run, in milliseconds. */
   uptimeMs?: () => number;
 }>): ReturningCompanies {
   const now = input.now ?? Date.now;
+  const look: RunnerAskedStop["look"] = input.look ?? ((send, ask) => ask(send));
   const uptimeMs = input.uptimeMs ?? (() => process.uptime() * 1_000);
   return createReturningCompanies({
     targets: input.targets,
     seatedModelsOf: input.seatedModelsOf,
     probes: new ProviderProbeRepository(input.pool),
-    observe: (target) => countedBriefly(input.modelCalls, () => observeProviderTarget({ target, timeoutMs: PREVIEW_GLM_DEADLINE_MS,
-      ...previewProbeControls(target), fetchImplementation: input.fetch, clock: () => new Date(now()) })),
+    observe: (target) => countedBriefly(input.modelCalls, () => look(input.fetch, (send) => observeProviderTarget({ target, timeoutMs: PREVIEW_GLM_DEADLINE_MS,
+      ...previewProbeControls(target), fetchImplementation: send, clock: () => new Date(now()) }))),
     scheduler: input.scheduler,
     subjects: previewCallSubjects(input.previewGate),
     stays: (runId) => mayStillBeAsked(input.pool, runId),

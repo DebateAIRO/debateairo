@@ -413,6 +413,9 @@ tests/integration/before-start-link-0277.test.ts
 # The application on 0277 and 0292: random lives of a person's questions pressed on the site's own routes and production logins, each paid call
 # charged once, given back at most once and counted again at a finish exactly once, an ended month never raised; the two forms of the one setting; the release before running beside this one.
 tests/integration/before-start-switch-database.test.ts
+# What the two checks before Start cost the site, on a site with the gates: a call the site pays is one row in the site's day and on the Owner's cost
+# page, under its own check, also when its answer comes too late; a refused call is nobody's; the person's month as before.
+tests/integration/checks-over-gate-spend-database.test.ts
 # The same on the whole site with its real AskApplication and runner: a question's calls follow it to its debate, also when its setup fails.
 tests/integration/before-start-switch-world.test.ts
 # What was given back counts when the debate finishes (0292): the one moment it is recorded and every other, each reader and window for a plan
@@ -516,3 +519,6 @@ tests/integration/cleaned-version-publish.test.ts
 # A report the automatic check stopped, sent straight to the team (0304): three a day for each person, two presses at once, a press that arrives
 # twice, who may call what, and the team's queue. No AI is asked anything (no network, no keys). Under a minute.
 tests/integration/report-to-team-0304.test.ts
+# The replies the site put right (0305): counted by step and AI beside the problems and never among them, what was only around a reply left
+# out, a span's edge, the door's rule with no charge in a member's answer, the earlier read unchanged, and the step applied twice.
+tests/integration/rescued-replies-0305.test.ts

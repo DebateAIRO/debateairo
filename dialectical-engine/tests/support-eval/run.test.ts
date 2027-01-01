@@ -167,8 +167,11 @@ describe("SUP-01 support eval release gate", () => {
   it("drives the stateless API and reports the current corpus's grounded-answer failures", async () => {
     const executor = await createInProcessSupportEvalExecutor();
     try {
+      // The fingerprint of the help articles and their review records, as the harness loads them: without the recovery parts.
+      // tests/unit/support-context.test.ts pins the one with them. A reviewed change to an article moves both, so both are
+      // taken over together, after reading what changed.
       expect(executor.kbVersion).toBe(
-        "fc5ea0864c947c91f529696d52ce4be73d70491c6bc5d4e7186ab5f61a5b8bc7"
+        "316190c0a954a7d33e912d44b19d21abf8942f4b51b70e7f80c31d55d4b0eb48"
       );
       const report = await runSupportEval({
         caseDirectory: CASE_DIRECTORY,runs: 1,mode: "deterministic-structural",

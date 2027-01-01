@@ -19,6 +19,7 @@ import { cookies } from "next/headers";
 import { lineFooterBilling } from "@/lib/billing/footerBilling";
 import { readSessionCookie } from "@/lib/serverApi";
 import { I18nProvider } from "@/lib/i18n/I18nProvider";
+import { languageBookFor } from "@/lib/i18n/languageBookMaker";
 import { getLocale, isLocale, LOCALE_COOKIE, type LocaleCode } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/translate";
@@ -184,7 +185,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         />
       </head>
       <body suppressHydrationWarning>
-        <I18nProvider locale={locale} catalog={sharedCatalog}>
+        <I18nProvider locale={locale} catalog={sharedCatalog} book={languageBookFor(locale)}>
           <ConsentCatalogProvider catalog={consent}>
             <LegalDocumentsProvider locale={locale} privacy={privacy} terms={terms}>
               {/* The design's page root (kit.root): the two faint lights of the ground are drawn on it (app/design/app.css). */}

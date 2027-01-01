@@ -1,4 +1,4 @@
-import { dateLocale, formatDate, formatNumber, t, tPlural, type MessageCatalog } from "../../lib/i18n/translate.js";
+import { dateLocale, formatDate, formatList, formatNumber, t, tPlural, type MessageCatalog } from "../../lib/i18n/translate.js";
 import { CLOCK_24H } from "../../lib/v4/clock.js";
 import { RIGHT_NOW_LIMITS, type RightNowChange, type RightNowCompany, type RightNowPage } from "@debateai/contract";
 import { asUsual, carriesMoreSince, gapsOf, isFailing, makersAnswering, verdictOf, waitingCount, type Hint, type LinePoint } from "../../lib/rightNow.js";
@@ -21,7 +21,7 @@ export function rightNowWords(catalog: MessageCatalog, locale: string) {
   const many = (key: string, count: number, vars?: Readonly<Record<string, string | number>>): string => tPlural(catalog, `${K}.${key}`, count, locale, vars);
   const clock = (at: string): string => formatDate(locale, at, { ...CLOCK_24H, timeZone: BUCHAREST });
   const percent = (whole: number): string => formatNumber(locale, whole / 100, { style: "percent" });
-  const list = (items: readonly string[]): string => new Intl.ListFormat(dateLocale(locale), { type: "conjunction" }).format(items);
+  const list = (items: readonly string[]): string => formatList(dateLocale(locale), items);
   const name = (company: RightNowCompany["company"]): string => gateName(catalog, company);
 
   /** "12 min", "2 h", "9 h 50 min". */

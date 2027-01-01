@@ -1,3 +1,4 @@
+import { bookLanguageName } from "./languageBook.js";
 import { catalogLocale, getLocale, isCatalogLocale, isLocale, type LocaleCode, type LocaleDefinition } from "./locales.js";
 
 /**
@@ -54,7 +55,7 @@ export function languageNameIn(
 ): string | null {
   let name: string | undefined;
   try {
-    name = new displayNames([interfaceLocale], { type: "language" }).of(code);
+    name = bookLanguageName(interfaceLocale, code) ?? new displayNames([interfaceLocale], { type: "language" }).of(code);
   } catch {
     return null;
   }

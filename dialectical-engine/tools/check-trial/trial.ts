@@ -24,7 +24,7 @@
  *
  * It starts nothing and stores nothing: no debate, no run, no record of a check, no ledger row and no database at all.
  * The publication check is asked through the judge core (judgeParts), which the API's check wraps with its recorder; the
- * question check's spend recorder, which the gate route never calls, keeps entries in memory only.
+ * question check's spend recorder keeps nothing: the trial's calls are the gate's own book's, never a site cost.
  *
  * It spends only what it says: before any call it prints how many calls it will make and what that asks of the gate's
  * pot, read from the gate's read-only /remaining; it refuses when the worst case is more than what is left, and without
@@ -62,7 +62,6 @@ import {
 } from "../../apps/api/src/publication-check/gate-transport.js";
 import type { PreviewGateFetches } from "../../apps/api/src/preview-gate-fetches.js";
 import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
-import type { QuestionCheckSpendEntry } from "../../apps/api/src/question-check/check.js";
 import { composeQuestionCheck } from "../../apps/api/src/question-check/compose.js";
 import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/contract.js";
 import type { QuestionSubjects } from "../../apps/api/src/question-check/subjects.js";
@@ -322,8 +321,6 @@ export type TrialJudges = Readonly<{
   observer: GateObserver;
   /** The gate's read-only answer about today, on the Anthropic gate's socket. */
   remaining: PreviewRemainingPort;
-  /** What the question check's spend recorder was handed (the gate route hands it nothing). */
-  spendEntries(): readonly QuestionCheckSpendEntry[];
 }>;
 
 export async function trialJudgesThrough(input: Readonly<{
@@ -343,11 +340,9 @@ export async function trialJudgesThrough(input: Readonly<{
   const route = contentCheckRouteFor({ fetch: observer.fetch, anthropicSocket: input.anthropicSocket });
   if (route.kind !== "GATE") throw new CheckTrialRefusal("CHECK_TRIAL_NO_ANTHROPIC_GATE");
   const judge = createPreviewPublicationJudgeTransport({ fetch: route.fetch, reportDiagnostic: () => undefined });
-  const spent: QuestionCheckSpendEntry[] = [];
   const bootReports: string[] = [];
   let booted = false;
-  // As main.ts, with the gate's socket. On the gate the check records no spend and asks no day pot (compose.ts): its spend
-  // recorder keeps whatever it is handed in memory, and it is handed nothing.
+  // As main.ts, with the gate's socket, but no record: the trial's calls are no cost of the site's.
   const question = await composeQuestionCheck({
     mode: "hosted",
     apiPort: 0,
@@ -356,7 +351,7 @@ export async function trialJudgesThrough(input: Readonly<{
     reportDiagnostic: () => undefined,
     policy: input.policies.question,
     subjects: input.subjects,
-    spend: { writerPresent: async () => false, record: async entry => { spent.push(entry); } },
+    spend: { writerPresent: async () => false, record: async () => undefined },
     dayPot: null,
     clock: input.clock ?? (() => new Date()),
     report: line => { if (!booted) bootReports.push(line.code); },
@@ -371,8 +366,7 @@ export async function trialJudgesThrough(input: Readonly<{
     question,
     questionDeadlineMs: input.policies.question.deadlineMs + PREVIEW_GATE_SLOT_WAIT_MS,
     observer,
-    remaining: input.remaining,
-    spendEntries: () => [...spent]
+    remaining: input.remaining
   });
 }
 
@@ -711,8 +705,6 @@ export async function runCheckTrial(run: CheckTrialRun): Promise<number> {
     write(`the gate's day: its pot went down by ${shareOf(before.remainingNanoUsd - after.remainingNanoUsd, before.remainingNanoUsd)} of what was left before the trial, `
       + `its calls left by ${before.remainingCalls - after.remainingCalls} (the site's own calls in that time included)`);
   }
-  const spent = judges.spendEntries().length;
-  if (spent > 0) write(`note: the question check handed its spend recorder ${spent} entries, kept in memory only`);
   const stoppedAt = state.stop?.from;
   const again = state.noAnswerCases.filter(key => stoppedAt === undefined || !isAtOrAfter(key, stoppedAt, selection));
   const askAgain = again.length === 0 ? "" : `; ask again the cases that got no answer: --cases=${again.map(caseKeyText).join(",")}`;

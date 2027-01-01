@@ -88,7 +88,7 @@ function harness(options: Readonly<{ outcome?: (line: string) => QuestionCheckOu
   const entries: PreStartChargeEntry[] = [];
   const checks: string[] = [];
   const decided: string[] = [];
-  const charges = createStartCharges({ record: async (entry) => { entries.push(entry); }, priceOf: () => PRICE, clock: () => new Date(),
+  const charges = createStartCharges({ record: async (entry) => { entries.push(entry); }, recordSite: async () => undefined, priceOf: () => PRICE, clock: () => new Date(),
     report: () => undefined });
   const transport: StartTransport = Object.freeze({
     targetOf,

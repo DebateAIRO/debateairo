@@ -163,9 +163,9 @@ describe("the providers page", () => {
     expect(providerRegister(["amazon"])[0]).toBe(AMAZON_BEDROCK_PROVIDER);
     // With no answer from the API the page lists every reviewed company but Amazon.
     expect(providerRegister(null)).not.toContain(AMAZON_BEDROCK_PROVIDER);
-    expect(AMAZON_BEDROCK_PROVIDER).toMatchObject({ key: "amazon", provider: "Amazon (OpenAI models)",
+    expect(AMAZON_BEDROCK_PROVIDER).toMatchObject({ key: "amazon", provider: "Amazon",
       entity: "Amazon Web Services EMEA SARL", homeCountryKey: "legal.providers.luxembourg", locationKey: "legal.providers.unitedStates",
       retentionKey: "legal.providers.retentionAmazon", zeroRetention: "no", training: "no", basisKey: "legal.providers.basisAmazon",
-      contact: "aws-EU-privacy@amazon.com", checkedOn: "2026-11-20", purposesConfirmed: true });
+      contact: "aws-EU-privacy@amazon.com", checkedOn: "2026-11-20", kind: "ai" });
   });
 });

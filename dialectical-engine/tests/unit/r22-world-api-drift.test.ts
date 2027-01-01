@@ -31,7 +31,7 @@ describe("r22-world composes the step before Start as apps/api/src/main.ts compo
     expect(sorted(step)).toEqual(["charges", "checkCharges", "key", "questionCheck", "report", "route", "settingsFor", "transport"]);
     expect(sorted(objectAfter(R22_WORLD, "createStartStep({"))).toEqual(sorted(step));
     const charges = objectAfter(API_MAIN, "createStartCharges({");
-    expect(sorted(charges)).toEqual(["clock", "making", "priceOf", "record", "report"]);
+    expect(sorted(charges)).toEqual(["clock", "making", "priceOf", "record", "recordSite", "report"]);
     expect(sorted(objectAfter(R22_WORLD, "createStartCharges({"))).toEqual(sorted(charges));
     const checks = objectAfter(API_MAIN, "createCheckCharges({");
     expect(sorted(checks)).toEqual(["clock", "making", "record", "report"]);

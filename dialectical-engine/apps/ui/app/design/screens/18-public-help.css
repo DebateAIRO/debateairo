@@ -13,14 +13,15 @@
 .v4HeadReport > *{min-width:0;max-width:100%}
 .v4HeadReport > .v4Extras{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .v4HeadReport .m4RepStrip-top{max-width:100%}
-/* on a computer the strip "Write a report" opened by that button hangs under it, over the page, so the block keeps its height and
+/* on a computer the strip "Write my report" opened by that button hangs under it, over the page, so the block keeps its height and
    nothing under it moves; on a phone it stays in the block's flow */
 @media (min-width:760px){
   .v4HeadReport .m4RepStrip-top{position:absolute;top:calc(100% + 8px);left:0;z-index:6;max-width:calc(100vw - var(--gut) * 2)}
 }
 /* a place kept for a part whose read has not answered: its room, drawn empty */
 .v4HeadHeld{visibility:hidden}
-[data-debate-owner]:empty{display:none}
+/* the owner's lines, and the place at the top for a version that can go public (V4MakePublic): no room while there are none */
+[data-debate-owner]:empty,.v4VersionPlace:empty{display:none}
 /* "Make public" (V4MakePublic): the dialog's title wraps beside its tile on a phone */
 .v4MakePublicHead{flex-wrap:nowrap}
 .v4MakePublicTitle{min-width:0;white-space:normal;overflow-wrap:anywhere}

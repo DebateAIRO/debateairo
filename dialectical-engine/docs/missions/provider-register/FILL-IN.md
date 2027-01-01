@@ -37,20 +37,19 @@ rows are dated `2026-11-17`.
 ## Where the facts live
 
 All facts are in the catalogue entries in `apps/ui/lib/legal/pages.ts` (`ANTHROPIC_PREVIEW_PROVIDER`,
-`DEEPINFRA_PROVIDER`, `SUPPORT_PROVIDER`, keyed by company in `REVIEWED_PROVIDER_COMPANIES`). Filling a fact there
+`DEEPINFRA_PROVIDER`, keyed by company in `REVIEWED_PROVIDER_COMPANIES`). Filling a fact there
 updates all 35 languages at once. The choice of rows is not edited by hand (side-by-side spec §13 addition D24,
 owner 2026-10-22: providers only, not the models, listed automatically): the page asks the API
-(`GET /v1/public/ai-providers`) which companies its declared provider targets reach, and shows one row per company,
-no models. A company with no catalogue entry yet shows as an unchecked row headed by its host name; adding its entry
+(`GET /v1/public/ai-providers`) which companies the site may send text to (the debates' targets, the support chat's and the checks'), and shows one row per company,
+no models and no jobs: the jobs stand once in the box above the rows (`AI_JOBS` in the same file). A company with no catalogue entry yet shows as an unchecked row headed by its host name; adding its entry
 (and its host in `PROVIDER_COMPANY_HOSTS`, `packages/providers/src/provider-companies.ts`) fills it in.
 A value in square brackets is shown exactly as written and
 means "not confirmed yet". Contact emails become links once the brackets are removed.
 
 | Field | Now | Fill with |
 | --- | --- | --- |
-| `entity` | `[Anthropic …]`, `[OpenAI …]`, `[Google …]`, `[xAI …]`, support `[…]` | the legal entity named in the contract we sign |
-| `homeCountryKey` | United States (cloud), `[to confirm]` (support) | a country key in `legal.json` |
-| `purposes` + `purposesConfirmed` | all three debate jobs, not confirmed | the jobs the production roster gives that provider; then `purposesConfirmed: true` |
+| `entity` | `[Anthropic …]`, `[OpenAI …]`, `[Google …]`, `[xAI …]` | the legal entity named in the contract we sign |
+| `homeCountryKey` | United States (cloud) | a country key in `legal.json` |
 | `locationKey` | `[to confirm]` | the region the endpoint processes in |
 | `retentionKey` | `[to confirm]` | a new `legal.json` key with the period and the reason (all 35 locales) |
 | `zeroRetention` | `"unconfirmed"` | `"yes"` or `"no"` for the endpoint and features we use |

@@ -150,7 +150,12 @@ describe("T9 production entry point wiring", () => {
     const claim = source.indexOf("const claimed = workItemId === undefined");
     const read = source.indexOf("rotationPin = await readRunRoleRotation(this.pool, run.runId);");
     const assignment = source.indexOf("const pinnedRoleAssignment = await readRunRoleAssignment(this.pool, run.runId);");
-    const firstProbe = source.indexOf("const panelChecks = settings.pickupChecks === undefined ? null");
+    // The panel is asked in the look at who is present (apps/runner/src/pickup-look.ts), the one place that asks it.
+    const firstProbe = source.indexOf("const panelLook = await lookAtPanel(");
+    const look = await readFile(new URL("../../apps/runner/src/pickup-look.ts", import.meta.url), "utf8");
+    expect(look).toContain("const panelChecks = settings.pickupChecks === undefined ? null");
+    expect(source.split("lookAtPanel(")).toHaveLength(2);
+    expect(source).not.toMatch(/pickupChecks\.panel\(|claimTimeProbe!?\(/u);
     expect(claim).toBeGreaterThan(-1);
     expect(read).toBeGreaterThan(assignment);
     expect(assignment).toBeGreaterThan(claim);

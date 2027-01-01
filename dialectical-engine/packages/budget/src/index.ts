@@ -226,6 +226,8 @@ export {
   AI_PROBLEM_LINES_SHOWN,
   AI_PROBLEM_NO_CALL_SITE,
   AI_PROBLEM_RULES_SHOWN,
+  AI_RESCUED_CODES_SHOWN,
+  AI_RESCUED_KIND,
   aiProblemStepOf,
   buildAiProblemsPage,
   type AiProblemEnded,
@@ -240,7 +242,9 @@ export {
   type AiProblemsReportAnswer,
   type AiProblemsRowAnswer,
   type AiProblemsSpanAnswer,
-  type AiProblemsStoryAnswer
+  type AiProblemsStoryAnswer,
+  type AiRescuedAnswer,
+  type AiRescuedLine
 } from "./ai-problems.js";
 /** Every AI call of one debate, a page at a time, each named by its step as the AI problems tab names it. */
 export {

@@ -110,6 +110,8 @@
   "chrome.askShort": "Cuir ceist",
   "chrome.yourAccount": "Do chuntas",
   "v4.common.loading": "Á lódáil…",
+  "v4.debate.reconnecting": "Chailleamar an ceangal ar feadh nóiméid. Ag iarraidh arís…",
+  "v4.signInAgain.text": "Síníodh amach thú. Fanann gach rud ar an leathanach seo mar atá sé.",
   "v4.header.used.PERSON_DAY": "Inniu: {percent}% de do chuóta úsáidte",
   "v4.header.used.PERSON_WEEK": "An tseachtain seo: {percent}% de do chuóta úsáidte",
   "v4.header.used.PERSON_MONTH": "An mhí seo: {percent}% de do chuóta úsáidte",

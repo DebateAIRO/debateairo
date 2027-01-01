@@ -2,6 +2,7 @@ import { analyzeSupportCredentialText } from "./support-credentials.js";
 
 export * from "./argument-language.js";
 export * from "./reply-language.js";
+export * from "./reply-language-letters.js";
 export * from "./process-talk.js";
 export * from "./question-language.js";
 export * from "./age-gate.js";

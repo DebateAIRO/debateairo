@@ -178,14 +178,27 @@ export function inventoryCopy(legal: MessageCatalog): MessageCatalog {
 }
 
 /**
- * The jobs a provider can be given, and so why it receives text (PP §5 "what it receives and for what purpose").
- * Privacy 3.12 (V4 start step, owner 3 Nov 2026): `clarifyQuestions` and `suggestPaths` are the two calls made when
- * the person presses Next, before a debate starts.
+ * The jobs the AI providers do on this site, and so why they receive text (PP §5 "what it receives and for what purpose"): one line for
+ * each kind of text a job sends to an AI. The page names them once, for all AI providers together, because any of them may be given any
+ * of them; no company's entry names a job. A new kind of call to an AI needs its line here.
  */
-export type ProviderPurpose = "arguments" | "judging" | "story" | "search" | "readPages" | "synthesisCheck" | "publicationCheck" | "questionCheck" | "reportCheck" | "clarifyQuestions" | "suggestPaths" | "support" | "payments";
+export type AiJob = "clarifyQuestions" | "suggestPaths" | "questionLanguage" | "questionCheck" | "arguments" | "judging" | "searchPhrases"
+  | "readPages" | "story" | "reports" | "digSuggestions" | "workingNotes" | "synthesisCheck" | "publicationCheck" | "cleanedVersion"
+  | "safeWording" | "reportCheck" | "support";
 
-/** Privacy 3.15: `payments` is the payment provider's one job (NETOPIA_PROVIDER), the only row that is not an AI provider. */
-export const PROVIDER_PURPOSES: readonly ProviderPurpose[] = Object.freeze(["arguments", "judging", "story", "search", "readPages", "synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "support", "payments"]);
+/** In the order a debate meets them: before it starts, while it runs, after it, the checks, the support chat. */
+export const AI_JOBS: readonly AiJob[] = Object.freeze(["questionLanguage", "clarifyQuestions", "suggestPaths", "questionCheck", "safeWording",
+  "arguments", "judging", "searchPhrases", "readPages", "workingNotes", "story", "reports", "digSuggestions", "synthesisCheck", "publicationCheck",
+  "cleanedVersion", "reportCheck", "support"]);
+
+/**
+ * What a company on the Register is to the site, and the title its entry stands under. An AI provider may be given any AI job; the web
+ * search provider and the payment provider each do one fixed job, which their entry names.
+ */
+export type ProviderKind = "ai" | "search" | "payments";
+
+/** The titles, in the order the page shows them. */
+export const PROVIDER_KINDS: readonly ProviderKind[] = Object.freeze(["ai", "search", "payments"]);
 
 /**
  * A yes/no fact from the provider's contract, or "unconfirmed" until someone has read that contract. "notApplicable"
@@ -203,11 +216,11 @@ export type ContractFlag = "yes" | "no" | "unconfirmed" | "notApplicable";
  * `checkedOn` date, once someone has checked it against the provider's current terms.
  */
 export type ProviderRegisterEntry = Readonly<{
-  /** The family key in `lib/models.ts`, "support" for the support chat's model, or an unchecked company's key (`host:<hostname>`, ruling R20). */
+  /** The family key in `lib/models.ts`, or an unchecked company's key (`host:<hostname>`, ruling R20). */
   key: string;
-  /** The row heading: a brand name, or null when `nameKey` names the row. */
-  provider: string | null;
-  nameKey: string | null;
+  kind: ProviderKind;
+  /** The row heading: a brand name. */
+  provider: string;
   /** The models this company serves us: a reviewed fact the page no longer shows (addition D24: providers, not models). */
   models: string;
   /** A message key when the value is prose, or null when the models fact is a brand name. */
@@ -215,9 +228,6 @@ export type ProviderRegisterEntry = Readonly<{
   /** The legal entity we contract with — a fact, bracketed until the contract names it. */
   entity: string;
   homeCountryKey: string;
-  /** Every job this provider can be given; `purposesConfirmed` is false until the roster is fixed. */
-  purposes: readonly ProviderPurpose[];
-  purposesConfirmed: boolean;
   locationKey: string;
   retentionKey: string;
   /** Zero data retention for the endpoint and features we use; "notNeeded" when the text never leaves our servers. */
@@ -230,20 +240,11 @@ export type ProviderRegisterEntry = Readonly<{
   checkedOn: string | null;
 }>;
 
-/**
- * The checks DeepInfra and OpenAI run when Anthropic's model gives no answer that can be used: of a finished debate's synthesis, of
- * the text that would be public, and of a question before its debate starts (apps/api CHECK_BACKUP_AIS_CHOSEN). The check behind
- * the Report button asks Anthropic's model alone.
- */
-const BACKUP_CHECKS = Object.freeze<ProviderPurpose[]>(["synthesisCheck", "publicationCheck", "questionCheck"]);
-
 /** The fields a cloud model provider shares until its contract has been checked. */
 const UNCHECKED_CLOUD = Object.freeze({
-  nameKey: null,
+  kind: "ai",
   modelsKey: null,
   homeCountryKey: "legal.providers.unitedStates",
-  purposes: Object.freeze<ProviderPurpose[]>(["arguments", "judging", "story"]),
-  purposesConfirmed: false,
   /** Set by the endpoint and region chosen at hosting time, so unconfirmed until then. */
   locationKey: "legal.providers.unconfirmed",
   retentionKey: "legal.providers.unconfirmed",
@@ -273,13 +274,11 @@ export const MODEL_PROVIDERS: readonly ProviderRegisterEntry[] = Object.freeze([
   {
     key: "qwen",
     provider: "Qwen",
-    nameKey: null,
+    kind: "ai",
     models: "Qwen",
     modelsKey: "legal.providers.ownServers",
     entity: COMPANY.legalName,
     homeCountryKey: "legal.providers.romania",
-    purposes: Object.freeze<ProviderPurpose[]>(["arguments", "judging", "story"]),
-    purposesConfirmed: false,
     locationKey: "legal.providers.ownLocation",
     retentionKey: "legal.providers.retentionAsDebate",
     zeroRetention: "notNeeded",
@@ -289,34 +288,6 @@ export const MODEL_PROVIDERS: readonly ProviderRegisterEntry[] = Object.freeze([
     checkedOn: null
   }
 ]);
-
-/**
- * The support chat calls one model of its own (`apps/api/src/support/model.ts`): Claude Haiku 5.5
- * on Anthropic's API (owner, 12 October 2026). Its facts are the ones checked against Anthropic's
- * published terms on 10 October 2026 for the preview's Anthropic row (`ANTHROPIC_PREVIEW_PROVIDER`
- * below; `docs/legal/2026-10-10-preview-provider-facts.md`): a customer in the EEA contracts with
- * Anthropic Ireland, Limited; API inputs and outputs are deleted within 30 days unless flagged for
- * misuse or the law requires more; zero data retention needs Anthropic's approval, which we do not
- * have; no training on customer content; transfers under standard contractual clauses.
- */
-export const SUPPORT_PROVIDER: ProviderRegisterEntry = Object.freeze({
-  key: "support",
-  provider: null,
-  nameKey: "legal.providers.supportName",
-  models: "Claude Haiku 5.5",
-  modelsKey: null,
-  entity: "Anthropic Ireland, Limited",
-  homeCountryKey: "legal.providers.ireland",
-  purposes: Object.freeze<ProviderPurpose[]>(["support"]),
-  purposesConfirmed: true,
-  locationKey: "legal.providers.locationAnthropic",
-  retentionKey: "legal.providers.retentionAnthropic",
-  zeroRetention: "no",
-  training: "no",
-  basisKey: "legal.providers.sccBasis",
-  contact: "privacy@anthropic.com",
-  checkedOn: "2026-10-10"
-});
 
 /**
  * The open-weight models a debate may be given through DeepInfra, each made by another company (named in brackets),
@@ -334,8 +305,7 @@ export const PREVIEW_DEEPINFRA_MODELS: ReadonlyArray<readonly [id: string, label
 /**
  * Serving company for the private preview's open-weight models, the main recipient of debate text. Listed whenever
  * the API's declared targets reach `api.deepinfra.com` (company `deepinfra`, addition D24), and when the API gives
- * no answer. Its jobs are confirmed: every panel member writes and judges arguments, GLM writes the answer and the
- * verdict story, DeepSeek checks both (the first preview's GLM alone does all three).
+ * no answer. It can be given any AI job (`AI_JOBS`), as can every AI company here.
  *
  * Checked against DeepInfra's Terms of Service (last modified 15 October 2026) and its trust centre on 16 November
  * 2026 (`docs/legal/2026-11-16-deepinfra-perplexity-facts.md`), and against the text of its Data Processing
@@ -355,11 +325,6 @@ export const DEEPINFRA_PROVIDER: ProviderRegisterEntry = Object.freeze({
   provider: "DeepInfra",
   models: PREVIEW_DEEPINFRA_MODELS.map(([, label]) => label).join(", "),
   entity: "Deep Infra Inc.",
-  // Privacy 3.12: its models are among the several companies' AIs that write the lists of what to look into when
-  // the person presses Next, before a debate starts. Privacy 1.6: DeepSeek and GLM read the web pages a search found
-  // (apps/runner/src/web-step.ts, WEB_TOP_READER_MODEL_ORDER). It is the first backup of the checks.
-  purposes: Object.freeze<ProviderPurpose[]>([...UNCHECKED_CLOUD.purposes, ...BACKUP_CHECKS, "suggestPaths", "readPages"]),
-  purposesConfirmed: true,
   locationKey: "legal.providers.locationDeepInfra",
   retentionKey: "legal.providers.retentionDeepInfra",
   zeroRetention: "yes",
@@ -387,15 +352,6 @@ export const ANTHROPIC_PREVIEW_PROVIDER: ProviderRegisterEntry = Object.freeze({
   models: "Claude Haiku 5.5",
   entity: "Anthropic Ireland, Limited",
   homeCountryKey: "legal.providers.ireland",
-  // One of the five launch models (owner, 12 October 2026): role rotation gives it every debate job.
-  // It is also the model of the end-of-debate check of each synthesis (synthesis-flag S01-R9; PP §5)
-  // and of the question check before a debate starts (synthesis-flag S04-R5; PP §5). Privacy 3.12: when the person
-  // presses Next it suggests the clarifying questions (ask.clarify) and merges the lists of what to look into (the
-  // start step's one Haiku merge). It is also the model of the publication check, which reads a debate's public text
-  // before it goes public and what is added to a public debate (PP §5), and of the Report button's check. Privacy 1.6:
-  // it is the first reader of the web pages a search found (apps/runner/src/web-step.ts, WEB_READER_ONE_MODEL).
-  purposes: Object.freeze<ProviderPurpose[]>(["arguments", "judging", "story", "synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "readPages"]),
-  purposesConfirmed: true,
   locationKey: "legal.providers.locationAnthropic",
   retentionKey: "legal.providers.retentionAnthropic",
   zeroRetention: "no",
@@ -420,15 +376,10 @@ export const ANTHROPIC_PREVIEW_PROVIDER: ProviderRegisterEntry = Object.freeze({
 export const AMAZON_BEDROCK_PROVIDER: ProviderRegisterEntry = Object.freeze({
   ...UNCHECKED_CLOUD,
   key: "amazon",
-  // The owner's heading: the company, and whose models it serves us. The page names no model.
-  provider: "Amazon (OpenAI models)",
+  provider: "Amazon",
   models: "GPT-6 Luna (OpenAI)",
   entity: "Amazon Web Services EMEA SARL",
   homeCountryKey: "legal.providers.luxembourg",
-  // A line-up model like DeepInfra's: role rotation gives it every debate job, and it is among the AIs that write the
-  // lists of what to look into before a debate starts.
-  purposes: Object.freeze<ProviderPurpose[]>([...UNCHECKED_CLOUD.purposes, "suggestPaths"]),
-  purposesConfirmed: true,
   locationKey: "legal.providers.unitedStates",
   retentionKey: "legal.providers.retentionAmazon",
   zeroRetention: "no",
@@ -453,15 +404,10 @@ export const AMAZON_BEDROCK_PROVIDER: ProviderRegisterEntry = Object.freeze({
 export const NANOGPT_PROVIDER: ProviderRegisterEntry = Object.freeze({
   ...UNCHECKED_CLOUD,
   key: "nanogpt",
-  // The company, and whose models it serves us. The page names no model.
-  provider: "NanoGPT (OpenAI models)",
+  provider: "NanoGPT",
   models: "GPT-6 Luna (OpenAI)",
   entity: "NanoGPT LLC",
   homeCountryKey: "legal.providers.unitedStates",
-  // A line-up model like Amazon's: the same jobs. Privacy 1.6: it is also one of the models that read the web pages a
-  // search found (apps/runner/src/web-step.ts, WEB_TOP_READER_MODEL_ORDER), wherever its NanoGPT address is set.
-  purposes: Object.freeze<ProviderPurpose[]>([...AMAZON_BEDROCK_PROVIDER.purposes, "readPages"]),
-  purposesConfirmed: true,
   locationKey: "legal.providers.locationNanoGpt",
   retentionKey: "legal.providers.retentionNanoGpt",
   zeroRetention: "unconfirmed",
@@ -479,8 +425,7 @@ export const NANOGPT_PROVIDER: ProviderRegisterEntry = Object.freeze({
  * requires; zero data retention is not switched on. It does not train on them (Services Agreement 4.2; data sharing is off in our
  * account). What OpenAI Ireland passes to other OpenAI companies rests on the EU standard contractual clauses or an adequacy
  * decision (the addendum, section 4.1). The contact is the address OpenAI's privacy policy for Europe and the addendum give.
- * The same jobs as the NanoGPT row it replaces, and second backup of the checks. Listed when the API's declared targets reach OpenAI's address
- * (company `openai`).
+ * Listed when the API names company `openai`.
  */
 export const OPENAI_PROVIDER: ProviderRegisterEntry = Object.freeze({
   ...UNCHECKED_CLOUD,
@@ -489,8 +434,6 @@ export const OPENAI_PROVIDER: ProviderRegisterEntry = Object.freeze({
   models: "GPT-6 Luna",
   entity: "OpenAI Ireland Ltd",
   homeCountryKey: "legal.providers.ireland",
-  purposes: Object.freeze<ProviderPurpose[]>([...UNCHECKED_CLOUD.purposes, ...BACKUP_CHECKS, "suggestPaths", "readPages"]),
-  purposesConfirmed: true,
   locationKey: "legal.providers.locationOpenAi",
   retentionKey: "legal.providers.retentionOpenAi",
   zeroRetention: "no",
@@ -548,11 +491,10 @@ export const GOOGLE_PREVIEW_PROVIDER: ProviderRegisterEntry = Object.freeze({
 export const PERPLEXITY_PROVIDER: ProviderRegisterEntry = Object.freeze({
   ...UNCHECKED_CLOUD,
   key: "perplexity",
+  kind: "search",
   provider: "Perplexity",
   models: "",
   entity: "Perplexity AI, Inc.",
-  purposes: Object.freeze<ProviderPurpose[]>(["search"]),
-  purposesConfirmed: true,
   locationKey: "legal.providers.locationPerplexity",
   retentionKey: "legal.providers.retentionPerplexity",
   zeroRetention: "no",
@@ -579,13 +521,11 @@ export const PERPLEXITY_PROVIDER: ProviderRegisterEntry = Object.freeze({
 export const NETOPIA_PROVIDER: ProviderRegisterEntry = Object.freeze({
   key: "netopia",
   provider: "NETOPIA Payments",
-  nameKey: null,
+  kind: "payments",
   models: "",
   modelsKey: null,
   entity: "NETOPIA Financial Services S.A.",
   homeCountryKey: "legal.providers.romania",
-  purposes: Object.freeze<ProviderPurpose[]>(["payments"]),
-  purposesConfirmed: true,
   locationKey: "legal.providers.locationNetopia",
   retentionKey: "legal.providers.retentionNetopia",
   zeroRetention: "notApplicable",
@@ -637,40 +577,33 @@ function uncheckedCompanyEntry(company: string): ProviderRegisterEntry {
     entity: "[…]",
     homeCountryKey: "legal.providers.unconfirmed",
     basisKey: "legal.providers.unconfirmed",
-    purposesConfirmed: false
   });
 }
 
 /**
  * The AI Provider Register, in the order `/providers` shows it (addition D24, owner 2026-10-22: "providers only,
  * not the models, listed automatically"). `companies` is the API's answer (`readAiProviderCompanies`): the
- * companies its declared provider targets reach. Each reviewed company it names gets its checked row, Anthropic
+ * AI companies the site may send text to, the support chat's and the checks' among them. Each reviewed company it names gets its checked row, Anthropic
  * then DeepInfra then Amazon then NanoGPT then OpenAI; each other company (`host:<hostname>`) one unchecked row headed by its host
- * name, sorted; the support chat's model always last. No answer (`null`) or an empty list lists the whole reviewed
+ * name, sorted. No answer (`null`) or an empty list lists the whole reviewed
  * catalogue but the companies that serve none of the site's models to us (`COMPANIES_NOT_SERVING_US`): a legal page
  * discloses rather than hides, and no text goes to those. No row names a model, so a model or line-up change never
  * changes the page, and the hosted cloud rows (`MODEL_PROVIDERS`: OpenAI, xAI, Google, the own-servers Qwen) never
- * show, since no declared target reaches them. Perplexity (`PERPLEXITY_PROVIDER`) is always listed, just before the
- * support chat's model, and never twice. Never throws.
+ * show, since the site calls none of them. Perplexity (`PERPLEXITY_PROVIDER`) is always last, and never twice. Never throws.
  */
 export function providerRegister(companies: readonly string[] | null): readonly ProviderRegisterEntry[] {
   const named = companies === null || companies.length === 0
     ? null
     : new Set(companies.filter((company) => typeof company === "string" && company.length > 0));
   const reviewed = REVIEWED_PROVIDER_COMPANIES
-    .filter(([company]) => named === null || named.size === 0 ? !COMPANIES_NOT_SERVING_US.has(company) : named.has(company))
+    .filter(([company]) => named === null || named.size === 0
+      ? !COMPANIES_NOT_SERVING_US.has(company)
+      : named.has(company))
     .map(([, entry]) => entry);
   const unchecked = named === null ? [] : [...named]
     .filter((company) => !REVIEWED_COMPANY_KEYS.has(company) && company !== PERPLEXITY_PROVIDER.key).sort()
     .map(uncheckedCompanyEntry);
-  // The checks (of a synthesis, of a debate's public text before it goes public, of a question and of a report) first
-  // call Claude Haiku 5.5 on Anthropic's API, the model and contract the support chat uses. When the Anthropic row is
-  // not shown, the support chat's row names every check, so the Register still names their recipient. The same holds
-  // for the two jobs before a debate starts that run on Claude Haiku 5.5, and for reading the web pages a search found.
-  const support = reviewed.includes(ANTHROPIC_PREVIEW_PROVIDER)
-    ? SUPPORT_PROVIDER
-    : Object.freeze({ ...SUPPORT_PROVIDER, purposes: Object.freeze<ProviderPurpose[]>(["synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "readPages", "support"]) });
-  return Object.freeze([...reviewed, ...unchecked, PERPLEXITY_PROVIDER, support]);
+  return Object.freeze([...reviewed, ...unchecked, PERPLEXITY_PROVIDER]);
 }
 
 /**

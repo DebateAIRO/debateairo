@@ -1,6 +1,6 @@
 import type { DepthParams, Deployment, PlanTier, Session } from "@debateai/contract";
 import { TypedDomainError, type ModelStrength } from "@debateai/kernel";
-import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { numberLocale, t, type MessageCatalog } from "@/lib/i18n/translate";
 
 export type RiskTier = "casual" | "standard" | "high-stakes";
 export type CompositionBudgetTier = "low" | "medium" | "high";
@@ -38,10 +38,11 @@ const ANSWER_LENGTH_HINT_DEFAULTS = Object.freeze({ short: 200, standard: 350, d
 export function answerLengthHintVars(words: Readonly<{ short: number; standard: number; detailed: number }> | null,
   locale: string): Readonly<{ short: string; standard: string; detailed: string }> {
   const chosen = words ?? ANSWER_LENGTH_HINT_DEFAULTS;
+  const tag = numberLocale(locale);
   let known: boolean;
-  try { known = Intl.NumberFormat.supportedLocalesOf(locale).length > 0; } catch { known = false; }
+  try { known = Intl.NumberFormat.supportedLocalesOf(tag).length > 0; } catch { known = false; }
   let format: Intl.NumberFormat;
-  try { format = new Intl.NumberFormat(known ? locale : "en", { numberingSystem: "latn" }); } catch { format = new Intl.NumberFormat("en"); }
+  try { format = new Intl.NumberFormat(known ? tag : "en", { numberingSystem: "latn" }); } catch { format = new Intl.NumberFormat("en"); }
   return Object.freeze({ short: format.format(chosen.short), standard: format.format(chosen.standard), detailed: format.format(chosen.detailed) });
 }
 

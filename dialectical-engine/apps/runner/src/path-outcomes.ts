@@ -14,8 +14,9 @@ import {
 import { PATH_REWRITE_POLICY, pathRunInvestigations, type EngineSettings } from "@debateai/register";
 import {
   PATH_OUTCOME_CHECKER_PROSE, PATH_OUTCOME_PROSE, pathOutcomeContractsFor, pathOutcomeOrdinaryRefWordsOf, writePathOutcome, type PathOutcomeDraft,
-  type PathOutcomeIndex, type StoryCheckerBackups
+  type PathOutcomeIndex, type RevisionStandIns, type StoryCheckerBackups
 } from "@debateai/story";
+import type { CompaniesAway } from "./companies-away.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { closingRandomBytes } from "./investigation-close.js";
 import type { DossierSource } from "./investigation-dossier.js";
@@ -99,6 +100,8 @@ export type PathOutcomesJob = Readonly<{
    * `backupWroteEarlier`). Absent: the writer first.
    */
   backupWroteEarlier?: string;
+  /** Who corrects a path's answer whose writer is away or sits out (packages/story path-outcome.ts `revisionStandIns`). Absent: nobody. */
+  revisionStandIns?: RevisionStandIns;
   /**
    * Intent first, part 2, Task 4 (spec 2026-12-21 §7 wording H): a result debate, one where the person asked to be given a thing. Every
    * path's answer so far is asked with the result contracts (packages/story path-outcome-result.ts) and also says what the path settles
@@ -110,6 +113,8 @@ export type PathOutcomesJob = Readonly<{
    * sealed, so the path has no word (`oneCompanyTrustWord`). Absent: code's word as it is.
    */
   oneCompany?: true;
+  /** Asked before a path is stored without an answer (./companies-away.ts). Absent: it is stored at once. */
+  companiesAway?: CompaniesAway;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>;
 
@@ -331,6 +336,7 @@ async function writtenOutcome(job: PathOutcomesJob, path: PathOutcomesPath, log:
     ...(job.checkerBackups === undefined ? {} : { checkerBackups: job.checkerBackups }),
     ...(job.writerBackups === undefined ? {} : { writerBackups: job.writerBackups }),
     ...(job.backupWroteEarlier === undefined ? {} : { backupWroteEarlier: job.backupWroteEarlier }),
+    ...(job.revisionStandIns === undefined ? {} : { revisionStandIns: job.revisionStandIns }),
     log
   });
   if (written.outcome === "FAILED") {
@@ -365,6 +371,8 @@ export async function runPathOutcomeFor(job: PathOutcomesJob, pathId: PathId): P
     return stored;
   }
   const outcome = await writtenOutcome(job, path, log);
+  const nobodyAnswered = outcome.state === "FAILED" ? job.companiesAway?.ensureEnough("PATH_ANSWER") ?? null : null;
+  if (nobodyAnswered !== null) await nobodyAnswered;
   const recorded = await job.store.recordPathOutcome({ runId: job.runId, pathId, outcome });
   log("PATH_OUTCOME_STORED", { state: outcome.state, recorded });
   if (recorded === "ALREADY") return (await job.store.readPathOutcomes(job.runId)).get(pathId) ?? outcome;

@@ -2,16 +2,17 @@
  * V4 start step, Task 27 (spec 2026-11-03 §4.1 "Allowance"): THE PREVIEW TRANSPORT AND THE PER-PERSON CHARGE. Every
  * call before Start goes through one fresh preview gateway (the gates, the preview call policy), with no debate and
  * nothing written but the money rows. Each call is charged to the person (0158's writer) from the vendor's real counts
- * only: on the preview the gate settles the money, so a call with no readable counts costs the person nothing. A
+ * only: a call with no readable counts costs the person nothing, and is the site's at the most it can come to. A
  * record that cannot be written stops the calls until a restart (never spend unrecorded). A busy model's call ends at
  * once and the model sits out the next two minutes.
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import type { PreStartChargeEntry } from "@debateai/budget";
+import type { LanguageCheckSpendEntry, PreStartChargeEntry } from "@debateai/budget";
 import { START_STEP_TIMING, type MapCallRequest, type MapStepSpec } from "@debateai/map";
 import {
-  PREVIEW_GLM_DEADLINE_MS, PREVIEW_GLM_GENERATION_TOKEN_FLOOR, PREVIEW_REVIEWED_PROVIDER_REFS, PreviewGateUnsent, PreviewVendorRefusedUnbilled, createPreviewGuardedFetch,
-  parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow, type PreviewBudgetExecution, type ProviderDiscoveryTarget
+  PREVIEW_GLM_DEADLINE_MS, PREVIEW_GLM_GENERATION_TOKEN_FLOOR, PREVIEW_REVIEWED_PROVIDER_REFS, PreviewChargeBookedMax, PreviewGateUnsent, PreviewVendorRefusedUnbilled, createPreviewGuardedFetch,
+  PREVIEW_MODEL_ROWS, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow, type PreviewBudgetExecution, type ProviderDiscoveryTarget
 } from "@debateai/providers";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { createPersonGates } from "@debateai/providers";
@@ -19,6 +20,9 @@ import { createStartBusyBook, startSeatsFor } from "../../apps/api/src/start-ste
 import {
   START_STEP_CALL_BOUNDS, createStartTransport, preStartKindOfCallSite, type StartCallEnd
 } from "../../apps/api/src/start-step/transport.js";
+
+// Qwen stands here for any other company's AI, though the Provider Register's list keeps it from text (tests/unit/register-at-the-call.test.ts).
+vi.mock("../../packages/providers/src/register-companies.js", async (original) => ({ ...await original<object>(), previewRowMayBeAsked: () => true, modelKeptFromText: () => false }));
 
 const GLM = "zai-org/GLM-5.3-Flash";
 const QWEN = "Qwen/Qwen3.8-Flash";
@@ -41,16 +45,19 @@ const CONFIG = parsePreviewProviderTestConfig(JSON.stringify({
   free_model_ids: [GLM, "claude-haiku-5-5"], premium_model_ids: [GLM, QWEN, "claude-haiku-5-5"]
 }))!;
 
-function charges(record: (entry: PreStartChargeEntry) => Promise<void> = async () => undefined, priced = true) {
+function charges(record: (entry: PreStartChargeEntry) => Promise<void> = async () => undefined, priced = true,
+  recordSite: (entry: LanguageCheckSpendEntry) => Promise<void> = async () => undefined) {
   const entries: PreStartChargeEntry[] = [];
+  const sites: LanguageCheckSpendEntry[] = [];
   const reports: Readonly<{ event: string; code: string }>[] = [];
   let ids = 0;
   const book = createStartCharges({
     record: async (entry) => { await record(entry); entries.push(entry); },
+    recordSite: async (entry) => { await recordSite(entry); sites.push(entry); },
     priceOf: () => priced ? PRICE : null, clock: () => NOW, report: (line) => { reports.push(line); },
     newId: () => `0000000${String(++ids)}-0000-4000-8000-000000000000`
   });
-  return { book, entries, reports };
+  return { book, entries, sites, reports };
 }
 const PROJECTION = Object.freeze({ requestBytes: 4_000, completionTokenCeiling: 8_192 });
 const codeOf = async (run: () => unknown): Promise<string> => {
@@ -112,10 +119,23 @@ describe("the per-person charge (0158)", () => {
     ["no usage at all", undefined],
     ["an empty usage block", {}],
     ["unreadable counts (the gate settles the projection)", { prompt_tokens: "many", completion_tokens: 3 }]
-  ])("a call with %s charges the person nothing", async (_name, usage) => {
-    const { book, entries } = charges();
+  ])("a call with %s charges the person nothing; it is the site's, once, at the most it can come to", async (_name, usage) => {
+    const { book, entries, sites, reports } = charges();
     const seam = book.seamFor({ ownerRef: OWNER, funding: null, kind: "FIT", target: GLM_TARGET, tryRef: null });
     await seam.recordCall({ providerRef: GLM_TARGET.providerRef, usage, projection: PROJECTION });
+    expect(entries).toEqual([]);
+    // 4,000 bytes at two a token, and the whole room of the answer, at the target's own price.
+    expect(sites).toEqual([{ spendId: "00000001-0000-4000-8000-000000000000", providerRef: "language-check:deepinfra:zai-org/GLM-5.3-Flash", chargedOn: "2026-11-03",
+      chargeMicros: 2_000 + 16_384, inputTokens: 2_000, outputTokens: 8_192 }]);
+    expect(reports).toEqual([]);
+  });
+
+  it("a call that was sent and brought no answer is the site's, once: by its counts when they were read, else at the most it can come to", async () => {
+    const { book, entries, sites } = charges();
+    const seam = book.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: GLM_TARGET, tryRef: null });
+    await seam.recordUnanswered!({ providerRef: GLM_TARGET.providerRef, usage: undefined, projection: PROJECTION, attemptId: "a" });
+    await seam.recordUnanswered!({ providerRef: GLM_TARGET.providerRef, usage: { prompt_tokens: 1_000, completion_tokens: 500 }, projection: PROJECTION, attemptId: "b" });
+    expect(sites.map((entry) => entry.chargeMicros)).toEqual([18_384, 2_000]);
     expect(entries).toEqual([]);
   });
 
@@ -148,6 +168,7 @@ describe("the per-person charge (0158)", () => {
     let pricesThrow = false;
     const book = createStartCharges({
       record: async () => { throw Object.assign(new Error("check violation"), { code: "23514" }); },
+      recordSite: async () => undefined,
       priceOf: () => { if (pricesThrow) throw new Error("price table unreadable"); return PRICE; }, clock: () => NOW,
       report: (line) => { reported.push(line.code); throw new Error("logger down"); }
     });
@@ -160,6 +181,60 @@ describe("the per-person charge (0158)", () => {
     pricesThrow = true;
     await expect(seam.recordCall({ providerRef: GLM_TARGET.providerRef, usage, projection: PROJECTION })).resolves.toBeUndefined();
     expect(reported).toEqual(["RECORD_DOWN", "RECORD_DOWN"]);
+  });
+
+  it("a cost no person pays for is one row of the site's own, at the same price, in the one form its writer takes; it names neither the person nor the call", async () => {
+    const { book, entries, sites } = charges();
+    const seam = book.seamFor({ ownerRef: OWNER, funding: GRANT, kind: "COMBINE", target: GLM_TARGET, tryRef: "b".repeat(64) });
+    const observed = { providerRef: GLM_TARGET.providerRef, usage: { prompt_tokens: 700, completion_tokens: 90 }, projection: PROJECTION };
+    await seam.recordForSite(observed);
+    expect([entries, sites]).toEqual([[], [{ spendId: expect.any(String), providerRef: "language-check:deepinfra:zai-org/GLM-5.3-Flash", chargedOn: "2026-11-03",
+      chargeMicros: expect.any(Number), inputTokens: 700, outputTokens: 90 }]]);
+    await seam.recordCall(observed);
+    expect(sites[0]!.chargeMicros).toBe(entries[0]!.chargeMicros);
+    // The form the site's writer refuses everything else than (0118).
+    const form = /p_provider_ref !~ '([^']+)'/u.exec(readFileSync(new URL("../../migrations/0118_language_check_spend.sql", import.meta.url), "utf8"))![1]!;
+    for (const row of PREVIEW_MODEL_ROWS) expect(`language-check:${row.provider}:${row.model}`).toMatch(new RegExp(form, "u"));
+    // No counts: the most the call can come to, for it was paid all the same.
+    await seam.recordForSite({ ...observed, usage: undefined });
+    expect(sites.slice(1)).toMatchObject([{ providerRef: sites[0]!.providerRef, inputTokens: 2_000, outputTokens: 8_192 }]);
+  });
+
+  it("the site's writer has its own breaker: a refusal every record would meet stops the step at once, any other on the third in a row, whatever the person's writer does", async () => {
+    const observed = { providerRef: GLM_TARGET.providerRef, usage: { prompt_tokens: 1, completion_tokens: 1 }, projection: PROJECTION };
+    const seamOf = (book: ReturnType<typeof charges>["book"]) => book.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: GLM_TARGET, tryRef: null });
+    const refused = charges(undefined, true, async () => { throw Object.assign(new Error("permission denied"), { code: "42501" }); });
+    await expect(seamOf(refused.book).recordForSite(observed)).resolves.toBeUndefined();
+    expect([refused.book.recordDown(), refused.reports]).toEqual([true, [{ event: "api.start_step.charge_unrecorded", code: "RECORD_DOWN" }]]);
+    const away = charges(undefined, true, async () => { throw Object.assign(new Error("timeout"), { code: "57014" }); });
+    for (const down of [false, false, true]) {
+      await seamOf(away.book).recordForSite(observed);
+      expect(away.book.recordDown()).toBe(down);
+      await seamOf(away.book).recordCall(observed);
+    }
+  });
+
+  it("a count that cannot be written stops nobody: a call with no answer or no counts is said and forgotten, and neither its failure nor its success touches the breaker", async () => {
+    const none = { providerRef: GLM_TARGET.providerRef, usage: undefined, projection: PROJECTION };
+    const named = { ...none, usage: { prompt_tokens: 1, completion_tokens: 1 } };
+    const failing = { with: "42501" as string | null };
+    const { book, reports } = charges(undefined, true, async () => { if (failing.with !== null) throw Object.assign(new Error("refused"), { code: failing.with }); });
+    const seam = book.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: GLM_TARGET, tryRef: null });
+    const counted = [() => seam.recordUnanswered!({ ...none, attemptId: "a" }), () => seam.recordUnanswered!({ ...named, attemptId: "b" }),
+      () => seam.recordCall(none), () => seam.recordForSite(none)];
+    for (const write of counted) await write();
+    expect([book.recordDown(), reports]).toEqual([false, counted.map(() => ({ event: "api.start_step.charge_unrecorded", code: "RECORD_DOWN" }))]);
+    expect(await codeOf(() => seam.assertCallAllowed(PROJECTION))).toBe("NO_THROW");
+    // Two failures of a row that was always written, a count that is written in between, and the third stops the step as before.
+    failing.with = "57014";
+    await seam.recordForSite(named);
+    await seam.recordForSite(named);
+    failing.with = null;
+    for (const write of counted) await write();
+    failing.with = "57014";
+    expect(book.recordDown()).toBe(false);
+    await seam.recordForSite(named);
+    expect(book.recordDown()).toBe(true);
   });
 
   it("any other failure latches only on the third in a row; a success resets the count", async () => {
@@ -259,6 +334,20 @@ describe("the preview transport", () => {
       } finally {
         vi.useRealTimers();
       }
+    }
+  });
+
+  it("a call the gate says it charged its most for is the site's, once for each send; one it never sent is nobody's", async () => {
+    for (const [failure, sites] of [[() => new PreviewChargeBookedMax(), true], [() => new PreviewGateUnsent(), false]] as const) {
+      let sent = 0;
+      const money = charges();
+      const caller = createStartTransport({ fetch: createPreviewGuardedFetch({ execute: async () => { sent += 1; throw failure(); } }), targets: TARGETS })
+        .callerFor({ config: CONFIG, busy: createStartBusyBook(), onCallEnd: () => undefined, once: true,
+          seamFor: (kind, target) => money.book.seamFor({ ownerRef: OWNER, funding: null, kind, target, tryRef: null }) });
+      expect((await caller.call(request("START:list:1", GLM, "Z.AI"))).kind).toBe("FAILED");
+      expect(sent).toBeGreaterThan(0);
+      expect([money.entries.length, money.sites.length]).toEqual([0, sites ? sent : 0]);
+      expect(money.sites.every((entry) => entry.providerRef === "language-check:deepinfra:zai-org/GLM-5.3-Flash" && entry.chargeMicros > 0)).toBe(true);
     }
   });
 

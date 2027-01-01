@@ -86,12 +86,14 @@ export function LegalHead({ icon, eyebrow, title, meta }: { icon: IconName; eyeb
 }
 
 /** A heading that is not a numbered section, with a small tile that says what kind of thing follows (kit `h2t`). */
-export function TileHeading({ icon, kind = "tell", id, children }: { icon: IconName; kind?: TileKind; id?: string; children: ReactNode }) {
+export function TileHeading({ icon, kind = "tell", id, level: Heading = "h2", children }: {
+  icon: IconName; kind?: TileKind; id?: string; level?: "h2" | "h3"; children: ReactNode;
+}) {
   return (
-    <h2 className="h-sec lg-h lg-hT" id={id}>
+    <Heading className="h-sec lg-h lg-hT" id={id}>
       <Tile icon={icon} kind={kind} size="sm" />
       <span>{children}</span>
-    </h2>
+    </Heading>
   );
 }
 

@@ -6,7 +6,8 @@ import { backdropCloseHandler, useModalSurface } from "@/components/consent/moda
 import { useHideOutside } from "@/components/dialogSurface";
 import { Tile } from "@/components/ui/kit";
 import { catalogLocale, type LocaleCode } from "@/lib/i18n/locales";
-import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { bookLanguageName } from "@/lib/i18n/languageBook";
+import { formatList, t, type MessageCatalog } from "@/lib/i18n/translate";
 
 /** The person's answer to a real-mix offer. Esc, the backdrop and [Edit] are all "EDIT": nothing is sent. */
 export type QuestionLanguageAnswer = "USE" | "KEEP" | "EDIT";
@@ -19,6 +20,8 @@ type NamedLanguage = QuestionLanguageOffer["main_language"];
  * gives them capitalised ("Αγγλικά"), so for `el` the filled names are lowered (P2L Task 18).
  */
 function languageName(language: NamedLanguage, locale: LocaleCode): string {
+  const booked = bookLanguageName(locale, language.code);
+  if (booked !== null) return booked;
   let name: string | undefined;
   try {
     name = new Intl.DisplayNames([locale], { type: "language", fallback: "none" }).of(language.code);
@@ -29,14 +32,6 @@ function languageName(language: NamedLanguage, locale: LocaleCode): string {
     return language.name;
   }
   return catalogLocale(locale) === "el" ? name.toLocaleLowerCase("el") : name;
-}
-
-function languageList(names: readonly string[], locale: LocaleCode): string {
-  try {
-    return new Intl.ListFormat([locale], { type: "conjunction" }).format(names);
-  } catch {
-    return names.join(", ");
-  }
 }
 
 /**
@@ -101,7 +96,7 @@ function QuestionLanguageChoiceDialog({
   useModalSurface(true, { containerRef: dialogRef, initialFocusRef: primaryRef, onClose: edit });
 
   const body = t(catalog, "newDebate.languageCheck.body", {
-    languages: languageList(offer.languages_seen.map((language) => languageName(language, locale)), locale),
+    languages: formatList(locale, offer.languages_seen.map((language) => languageName(language, locale))),
     language: languageName(offer.main_language, locale)
   });
 

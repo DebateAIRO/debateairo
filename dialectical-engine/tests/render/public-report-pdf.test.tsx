@@ -99,6 +99,20 @@ describe("the report button's state and its addresses", () => {
 });
 
 describe("GET and HEAD /public/debate/{public_ref}/report/pdf", () => {
+  it("the PDF's own guard, whatever the read holds: it is made from nothing that names the AI company or the model of a point, even from a read that names both", async () => {
+    const page = twoReports();
+    const lineage = { maker: "Anthropic", model_id: "claude-haiku-5-5" };
+    const named = PublicDebateSchema.parse({ ...page, answer: { ...page.answer, nodes: page.answer.nodes!.map((node) => ({ ...node,
+      maker_lineage: lineage, review: node.review === null ? null : { ...node.review, reviewer_lineage: lineage } })) } });
+    expect(JSON.stringify(named)).toContain("claude-haiku-5-5");
+    const made: string[] = [];
+    for (const version of [null, 1]) {
+      await handlePublicReportRequest(input({ version, render: async (given) => { made.push(JSON.stringify([given.question, given.version, given.totals])); return Buffer.from("%PDF-"); } }, named));
+    }
+    expect(made).toHaveLength(2);
+    for (const one of made) expect(one).not.toMatch(/anthropic|claude|model_id|maker/iu);
+  });
+
   it("sends the newest report for any visitor, with no session: the debate's question, the totals of now, no web line", async () => {
     let made: Made | null = null;
     const response = await handlePublicReportRequest(input({ render: async (given) => { made = given; return Buffer.from("%PDF-"); } }));
@@ -316,6 +330,38 @@ describe("the kept documents (one drawing per printed words)", () => {
     expect(await ask({ ...page, reports: [reports[0]!, { ...reports[1]!, writer: null }] })).toBe("%PDF-6");
     expect(await ask(holding({ end_game: { ...RECIPE, open: RECIPE.open.map((item) => ({ ...item, would_change: null })) } }))).toBe("%PDF-1");
     expect(render).toHaveBeenCalledTimes(8);
+  });
+
+  it("whichever text of a report a review corrects, the PDF asked for at once is the new file and holds nothing of the old words", async () => {
+    const OLD = "Words a review took out.";
+    const NEW = "Words as the review left them.";
+    const page = twoReports();
+    const report = page.reports![1]!;
+    const story = seeded().reports![0]!.story!;
+    const source = seeded().reports![0]!.sources[0]!;
+    const places: Readonly<Record<string, (words: string) => PublicDebate>> = {
+      question: (words) => ({ ...page, question: words }),
+      ...Object.fromEntries(Object.entries({
+        answer: (words: string) => ({ answer: { segments: [words] } }),
+        "short answer": (words: string) => ({ story: { ...story, short_answer: words } }),
+        "what would change it": (words: string) => ({ story: { ...story, what_would_change: words } }),
+        "how it went": (words: string) => ({ story: { ...story, how_it_went: [{ ...story.how_it_went[0]!, paragraph: words }] } }),
+        "still open": (words: string) => ({ story: { ...story, still_open: [words] } }),
+        "a source's title": (words: string) => ({ sources: [{ ...source, title: words }] }),
+        "a source's note": (words: string) => ({ sources: [{ ...source, line: words }] }),
+        "a source's quote": (words: string) => ({ sources: [{ ...source, quote: words }] })
+      }).map(([name, part]) => [name, (words: string): PublicDebate => ({ ...page, reports: [page.reports![0]!, { ...report, ...part(words) }] })]))
+    };
+    // The file is what the document prints, word for word, so the test can read it.
+    const cache = new PublicReportPdfCache();
+    const render = async (given: Made) => Buffer.from(JSON.stringify(buildInvestigationReportPdfModel(given)));
+    const ask = async (debate: PublicDebate) => Buffer.from(await (await handlePublicReportRequest(input({ cache, render }, debate))).arrayBuffer()).toString();
+    for (const [name, saying] of Object.entries(places)) {
+      expect(await ask(saying(OLD)), name).toContain(OLD);
+      const now = await ask(saying(NEW));
+      expect(now, name).toContain(NEW);
+      expect(now, name).not.toContain(OLD);
+    }
   });
 
   it("two visitors asking at once share one drawing", async () => {

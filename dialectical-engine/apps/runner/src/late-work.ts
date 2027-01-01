@@ -1,4 +1,4 @@
-import type { ProviderGateway } from "@debateai/providers";
+import { modelKeptFromText, previewModelRowForRef, type ProviderGateway } from "@debateai/providers";
 import type { LateStoryDue, LateWorkEndReason, LateWorkKind, LateWorkSealed, LateWorkTry, PostgresLateWorkRunnerRepository } from "@debateai/db";
 import type {
   StoryBackupCandidate, StoryBackupMaker, StoryRecordInput, StoryRoleMaker, StoryStepLease, StoryWriteInput, StoryWriteOptions, StoryWriteOutcome
@@ -237,9 +237,10 @@ export function lateStoryWriteInput(material: LateStoryMaterial, deps: Readonly<
     return member === undefined ? null : Object.freeze({ provider: deps.wrap(member.provider), providerRef: member.providerRef });
   };
   const resolved = new Map(material.resolvedRoles.map(([roleRef, providerRef]) => [roleRef, providerRef] as const));
+  // An AI that may not be asked stands in for nobody: its refusal would use up the step's one stand-in.
   const candidatesOf = (refs: readonly string[]) => Object.freeze(refs.flatMap((ref): StoryBackupCandidate[] => {
     const member = byRef.get(ref);
-    return member === undefined ? [] : [Object.freeze({ provider: deps.wrap(member.provider), providerRef: member.providerRef, maker: member.maker })];
+    return member === undefined || modelKeptFromText(previewModelRowForRef(ref)?.model) ? [] : [Object.freeze({ provider: deps.wrap(member.provider), providerRef: member.providerRef, maker: member.maker })];
   }));
   return Object.freeze({
     ...(material.input as unknown as StoryWriteInput),

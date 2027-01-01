@@ -312,7 +312,7 @@ describe("check-version on the preview: the line-up and every model it can seat 
   });
 
   it("SETTINGS_GATE_PARTNER_SERVED:<model>: a version an older code sealed that seats Qwen, in a list of AIs or in an answer seat; the API half leaves it to the runner half", async () => {
-    // Qwen is a reviewed row its provider forwards to a partner company the legal texts do not name.
+    // Qwen is a reviewed row its provider forwards to a partner company it does not name, which the Register cannot list.
     expect(previewModelRow(QWEN)?.partnerServed).toBe(true);
     const listed = runnerReaders({ readLineUp: async () => sealedPreviewLineUpFromValue(sealed([GLM, DEEPSEEK], [GLM, DEEPSEEK, QWEN])) });
     expect((await checkRunner(listed.readers, previewRunner())).codes).toEqual([`SETTINGS_GATE_PARTNER_SERVED:${QWEN}`]);

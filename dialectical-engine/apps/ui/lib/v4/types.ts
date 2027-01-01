@@ -568,7 +568,9 @@ export type V4DigPick =
   | Readonly<{ kind: "MORE"; key: string; group: null; more: V4MoreItem }>;
 
 /** W3-4: what the person has chosen to dig so far: picks of one group, in the order they were chosen. */
-export type V4DigDraft = Readonly<{ group: string | null; picks: readonly V4DigPick[] }>;
+export type V4DigDraft = Readonly<{ group: string | null; picks: readonly V4DigPick[];
+  /** The box "Keep this dig private" is ticked for these picks (lib/v4/digPrivate.ts): it comes and goes with them. */
+  keepPrivate?: true }>;
 
 /** What a dig button digs into: one path, one or more open questions (the tray), or the person's picks (W3-4). */
 export type DigTarget =

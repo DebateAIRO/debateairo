@@ -1,4 +1,5 @@
-import { SERVED_REGION_COUNTRIES, regionCountryName } from "@debateai/kernel";
+import { SERVED_REGION_COUNTRIES, regionCountryName as browserCountryName } from "@debateai/kernel";
+import { bookCountryName, byCountryName } from "./i18n/languageBook";
 
 /**
  * The country picker's search (components/RegionField.tsx): one flat list of the countries we serve (kernel
@@ -24,6 +25,11 @@ const ALIASES: Readonly<Record<string, readonly string[]>> = {
 
 export type RegionSearchEntry = Readonly<{ code: string; name: string; terms: readonly string[] }>;
 
+/** A country's name in the page's language: from the page's language book where it names countries, else from the browser. */
+export function regionCountryName(code: string, locale: string): string {
+  return bookCountryName(locale, code) ?? browserCountryName(code, locale);
+}
+
 /** A name compared without case or accents. */
 export function plainText(text: string, locale: string): string {
   let lower: string;
@@ -31,21 +37,14 @@ export function plainText(text: string, locale: string): string {
   return lower.normalize("NFD").replace(/\p{M}/gu, "");
 }
 
-function collator(locale: string): Intl.Collator {
-  try { return new Intl.Collator(locale); } catch (error) {
-    if (!(error instanceof RangeError)) throw error;
-    return new Intl.Collator("en");
-  }
-}
-
 /** Every country we serve, alphabetical in the page's language, with the terms a search compares. */
 export function regionSearchEntries(locale: string): readonly RegionSearchEntry[] {
-  const compare = collator(locale);
+  const inOrder = byCountryName(locale);
   return SERVED_REGION_COUNTRIES.map(({ code, englishName }) => {
     const name = regionCountryName(code, locale);
     const terms = [...new Set([name, englishName, ...(ALIASES[code] ?? [])].map((term) => plainText(term, locale)))];
     return { code, name, terms };
-  }).sort((a, b) => compare.compare(a.name, b.name));
+  }).sort((a, b) => inOrder({ code: a.code, label: a.name }, { code: b.code, label: b.name }));
 }
 
 const WORD_BREAK = /[\s\-‐‑'’().,]+/u;

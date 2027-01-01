@@ -110,6 +110,8 @@
   "chrome.askShort": "Klausti",
   "chrome.yourAccount": "Jūsų paskyra",
   "v4.common.loading": "Įkeliama…",
+  "v4.debate.reconnecting": "Trumpam nutrūko ryšys. Bandoma vėl prisijungti…",
+  "v4.signInAgain.text": "Buvote atjungti. Viskas šiame puslapyje lieka taip, kaip yra.",
   "v4.header.used.PERSON_DAY": "Šiandien: išnaudota {percent}% jūsų kvotos",
   "v4.header.used.PERSON_WEEK": "Šią savaitę: išnaudota {percent}% jūsų kvotos",
   "v4.header.used.PERSON_MONTH": "Šį mėnesį: išnaudota {percent}% jūsų kvotos",

@@ -52,6 +52,7 @@ import {
   type ProviderDiscoveryTarget,
   type ProviderGateway
 } from "@debateai/providers";
+import { letKeptModelsPass } from "../../packages/providers/src/kept-model-pass.js";
 import {
   CLAIM_TYPE_COMPOSITION_MAP_ROW_KEY,
   buildStoryRegisterRows,
@@ -91,7 +92,8 @@ import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "../.
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import type { DebateShapeRunnerSettings } from "../../apps/runner/src/debate-shape-boot.js";
 import type { EngineRunnerSettings } from "../../apps/runner/src/engine-boot.js";
-import type { RunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
+import type { RunnerAskedStop } from "../../apps/runner/src/asked-stop.js";
+import { countModelCalls, type ModelCallCounter, type RunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
 import type { WebStepRunnerSettings } from "../../apps/runner/src/web-step.js";
 import { composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
 import {
@@ -287,7 +289,9 @@ export function previewDebateHarness(input: Readonly<{
     /** Side-by-side spec §13 (Task S19): the tokens each answered request reports (default 100 in, 50 out). */
     usage?: (request: GateRequest, chat: string) => StubUsage | null,
     /** What each gate says it serves (the stubs' default: the five reviewed models by their gate). */
-    enabledModels?: Parameters<typeof startPreviewGateStubs>[0]["enabledModels"]
+    enabledModels?: Parameters<typeof startPreviewGateStubs>[0]["enabledModels"],
+    /** The Provider Register's list as the server has it. Otherwise Qwen, which it keeps from text, answers as any fifth company's AI would. */
+    registerList = false
   ) {
     const stubs = await startPreviewGateStubs({
       storyDefaultShape: PACK.defaultShape, probeScripts,
@@ -304,7 +308,7 @@ export function previewDebateHarness(input: Readonly<{
     return {
       requests: stubs.requests, arrivals: stubs.arrivals, remainingReads: stubs.remainingReads, halt: stubs.halt,
       cooling: stubs.cooling, concurrency: stubs.concurrency, sockets: stubs.sockets,
-      deepinfraPort: deepinfra, guardedFetch: createPreviewGuardedFetch({ deepinfra, anthropic })
+      deepinfraPort: deepinfra, guardedFetch: createPreviewGuardedFetch(registerList ? { deepinfra, anthropic } : letKeptModelsPass({ deepinfra, anthropic }))
     };
   }
 
@@ -423,6 +427,8 @@ export function previewDebateHarness(input: Readonly<{
       reword?: (request: ProviderCallRequest) => ProviderCallRequest;
       /** Side-by-side spec §4 (B8): the retirement signal, as main.ts passes it; absent, the runner never retires. */
       retirement?: Pick<RunnerRetirementSignal, "claimsStopped" | "callsStopped">;
+      /** The stop someone asks for, and the calls it waits for, around every recording gateway as main.ts has them; absent, neither. */
+      askedStop?: Readonly<{ stop: Pick<RunnerAskedStop, "asked" | "beforeSend" | "cut" | "sendEnded">; calls: ModelCallCounter }>;
       /** The AIs of other companies that head a one-company debate's list of checkers (`otherCompanyCheckersOf`); absent, none. */
       oneCompanyOtherCheckers?: OtherCompanyCheckers;
       /** What notices that a missing company is back (returning-companies.ts), told of each pickup; absent, nobody is looked for. */
@@ -471,6 +477,8 @@ export function previewDebateHarness(input: Readonly<{
        * main.ts and the practice runner switch it on; absent, off, as this harness has always composed its story writer.
        */
       charts?: boolean;
+      /** The answer writer the settings version names, for a debate without a rotation; absent, SEALED_WRITER_REF. */
+      sealedWriterRef?: string;
       /** Grouped panel scoring: the panelScoringPolicy row's mode, as main.ts passes the version's; absent, PER_ARGUMENT. */
       panelScoring?: "PER_ARGUMENT" | "PER_PATH";
     }> = {}
@@ -552,8 +560,11 @@ export function previewDebateHarness(input: Readonly<{
     };
     const reworded = (gateway: ProviderGateway): ProviderGateway => options.reword === undefined ? gateway
       : Object.freeze({ call: (request: ProviderCallRequest) => gateway.call(options.reword!(request)) });
+    // As main.ts: around the recording gateway itself.
+    const counted = (gateway: ProviderGateway): ProviderGateway => options.askedStop === undefined ? gateway
+      : countModelCalls(gateway, options.askedStop.calls, options.askedStop.stop);
     const targetGateway = (target: ProviderDiscoveryTarget) => reworded(withPreviewProviderCallPolicy(
-      createPostgresProviderGateway(own, {
+      counted(createPostgresProviderGateway(own, {
         fetchImplementation: gates.guardedFetch, endpoint: target.baseUrl, model: target.model, maker: target.maker,
         ...providerTargetGatewayControls(target), ...previewTargetGatewayControls(PREVIEW, target), inFlight: gatewayInFlight,
         ...(options.money === undefined ? {} : {
@@ -566,7 +577,7 @@ export function previewDebateHarness(input: Readonly<{
           })
         }),
         ...versionSeams(target)
-      }),
+      })),
       PREVIEW, target, {
         sleep: async (milliseconds) => { callSleeps.push(milliseconds); }, busy,
         // Addition D17 (SA5): each call at its own debate's table, by its run id (a call of no debate: the site's).
@@ -621,7 +632,7 @@ export function previewDebateHarness(input: Readonly<{
       return { state: observation.state, modelId: observation.modelId, failureCode: observation.failureCode };
     };
     const synthesisRolePolicy = {
-      registerVersion: 11, synthesizerRoleRef: SEALED_WRITER_REF, evaluatorRoleRef: SEALED_CHECKER_REF,
+      registerVersion: 11, synthesizerRoleRef: options.sealedWriterRef ?? SEALED_WRITER_REF, evaluatorRoleRef: SEALED_CHECKER_REF,
       evaluatorLoopMaxRounds: 3, identicalRoleRefs: false,
       synthesizerBound: POLICY.synthesisRolePolicy.synthesizerBound, evaluatorBound: POLICY.synthesisRolePolicy.evaluatorBound,
       sourceRefs: { synthesizerRoleRef: "test-layer:v11", evaluatorRoleRef: "test-layer:v11", evaluatorLoopMaxRounds: "test-layer:v11" }

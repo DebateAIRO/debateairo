@@ -10,6 +10,7 @@ import {
 import { contractClient } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { focusIsLost } from "@/lib/focusGuard";
+import { readingInTime, useQuietReread } from "@/lib/useQuietReread";
 import {SecurityConfirmation,type SecurityConfirmationClient} from '@/components/auth/SecurityConfirmation';
 import {useSelectedAuthCatalog} from '@/components/AuthShell';
 import { isMailAddress } from "@debateai/kernel";
@@ -86,14 +87,18 @@ export function EmailSettingsCard({
     if (account !== null || failed) restore.current = false;
   }, [account, failed]);
 
+  // Settings opened again after a change that was sent (`notice` says so): an address that cannot be read just then is no
+  // failure of the change, so it is read again quietly until it comes. Opened without one, the card says it could not be read.
+  const { again: readQuietly } = useQuietReread(async () => { setAccount(await client.readAccountEmail()); });
+  const changeSent = useRef(notice !== null);
   useEffect(() => {
     let active = true;
-    client.readAccountEmail().then(
+    (changeSent.current ? readingInTime(client.readAccountEmail()) : client.readAccountEmail()).then(
       (current) => { if (active) setAccount(current); },
-      () => { if (active) setFailed(true); }
+      () => { if (!active) return; if (changeSent.current) readQuietly(); else setFailed(true); }
     );
     return () => { active = false; };
-  }, [client]);
+  }, [client, readQuietly]);
 
   async function resend(): Promise<void> {
     if (busy || account === null) return;
@@ -137,6 +142,7 @@ export function EmailSettingsCard({
         <p className="t2" role="status">
           {failed ? t(catalog, "settings.email.unavailable") : t(catalog, "settings.email.loading")}
         </p>
+        {line}
       </Sec>
     );
   }

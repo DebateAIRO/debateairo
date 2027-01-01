@@ -110,6 +110,8 @@
   "chrome.askShort": "Ask",
   "chrome.yourAccount": "Your account",
   "v4.common.loading": "Loading…",
+  "v4.debate.reconnecting": "We lost touch for a moment. Trying again…",
+  "v4.signInAgain.text": "You were signed out. Everything on this page stays as it is.",
   "v4.header.used.PERSON_DAY": "Today: {percent}% of your quota used",
   "v4.header.used.PERSON_WEEK": "This week: {percent}% of your quota used",
   "v4.header.used.PERSON_MONTH": "This month: {percent}% of your quota used",

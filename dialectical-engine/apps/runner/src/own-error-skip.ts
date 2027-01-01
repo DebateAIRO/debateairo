@@ -80,7 +80,7 @@ import { RUN_PATH_SET_REFUSALS, RUN_STOPS_NOT_OURS } from "@debateai/battery";
 import { RUN_BACK_IN_LINE } from "./back-in-line.js";
 import { CALL_LANE_HELD_BACK, CALL_LANE_STOPPED } from "./call-scheduler.js";
 import { failurePlaceOf, typedFailureCodeOf } from "./failure-site.js";
-import { RUN_MONTH_PAUSED } from "./month-pause.js";
+import { PLANNED_STOP_CODES } from "./planned-stops.js";
 import { RUN_HANDOVER_IMPOSSIBLE } from "./run-replay.js";
 
 /** The team alarm of one AI's turn skipped for an error of ours. */
@@ -97,8 +97,8 @@ export type OwnErrorSkipStep = "MAKER_POSITION" | "EXPANSION" | "REVIEW";
  * program already keeps (the run-level spend stops, the stops that are not ours, a path set's final refusals) are read beside it.
  */
 const STAYS_AS_IT_IS: ReadonlySet<string> = new Set([
-  // The month wall's pause, the ceilings, a team grant, a step's tries used up (beside RUN_STOPS_NOT_OURS).
-  RUN_MONTH_PAUSED, "RUN_CEILING_BELOW_ONE_CALL", "STORY_COST_ENVELOPE_REACHED", "STORY_DAILY_CEILING_INSUFFICIENT",
+  // The planned stops (the month wall's pause), the ceilings, a team grant, a step's tries used up (beside RUN_STOPS_NOT_OURS).
+  ...PLANNED_STOP_CODES, "RUN_CEILING_BELOW_ONE_CALL", "STORY_COST_ENVELOPE_REACHED", "STORY_DAILY_CEILING_INSUFFICIENT",
   "INTERNAL_ALLOWANCE_UNAVAILABLE", "INTERNAL_PROVIDER_SETTLEMENT_UNCERTAIN", "INTERNAL_PROVIDER_FRAME_INVALID",
   "RUN_FUNDING_BASIS_CONFLICT", "RUN_FUNDING_BASIS_INVALID",
   // A stop that ends this copy or sets the debate aside.

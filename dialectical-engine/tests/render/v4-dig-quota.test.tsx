@@ -36,11 +36,11 @@ function room(extra: Partial<AskRoom> = {}): AskRoom {
   return { room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS", ...extra } as AskRoom;
 }
 
-/** The report's words to write one: the top bar's one report button ("Write a report") and the bottom bar's and rail's ("Write my report"). */
-const WRITE_WORDS: readonly string[] = [CATALOG["v4.public.report.write"]!, CATALOG["v4.rail.writeReport"]!];
+/** The report's words to write one, the same on the button under the answer and in the phone's bar. */
+const WRITE_WORDS = CATALOG["v4.rail.writeReport"]!;
 
 function reportLinks(): HTMLAnchorElement[] {
-  return [...page().querySelectorAll<HTMLAnchorElement>("a")].filter((link) => WRITE_WORDS.includes(link.textContent?.trim() ?? ""));
+  return [...page().querySelectorAll<HTMLAnchorElement>("a")].filter((link) => link.textContent?.trim() === WRITE_WORDS);
 }
 
 /**
@@ -49,7 +49,7 @@ function reportLinks(): HTMLAnchorElement[] {
  */
 function shownWriteReport(): Element[] {
   return [...page().querySelectorAll("a, button")]
-    .filter((element) => WRITE_WORDS.includes(element.textContent?.trim() ?? "") && !element.classList.contains("m4DebReportAtBottom"));
+    .filter((element) => element.textContent?.trim() === WRITE_WORDS && !element.classList.contains("m4DebReportAtBottom"));
 }
 
 function paused(runId: string, canContinue: boolean): RunProjection {

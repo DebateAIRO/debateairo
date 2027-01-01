@@ -9,7 +9,7 @@ import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setImmediate as soon } from "node:timers/promises";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
-import type { AskClarifyChargeEntry, PreStartChargeEntry } from "@debateai/budget";
+import type { AskClarifyChargeEntry, LanguageCheckSpendEntry, PreStartChargeEntry } from "@debateai/budget";
 import type { FundingBasis } from "@debateai/kernel";
 import type { Answer, AnswerStory, AskRequest, PublicDebate, StartListsEvent } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, generateDek } from "../../packages/crypto/src/index.js";
@@ -135,7 +135,7 @@ export async function beforeStartServer(options: Readonly<{
   oneAtATime?: <T>(pass: (mine: () => boolean) => Promise<T>) => Promise<T | null>;
   /** The money, where a test looks at it: what each paid call records, the giving at Start, and the application that takes the Start. */
   money?: Readonly<{
-    record: (entry: AskClarifyChargeEntry | PreStartChargeEntry) => Promise<void>; beforeStart?: BeforeStartLinks; application?: Partial<AskApplication>;
+    record: (entry: AskClarifyChargeEntry | PreStartChargeEntry) => Promise<void>; recordSite?: (entry: LanguageCheckSpendEntry) => Promise<void>; beforeStart?: BeforeStartLinks; application?: Partial<AskApplication>;
     /** The clarifying call's reservation, made on the person's request before the call. */
     reserve?: Parameters<typeof createAskClarify>[0]["reserve"];
   }>;
@@ -168,6 +168,7 @@ export async function beforeStartServer(options: Readonly<{
   });
   let clarifyCharged = 0;
   let clarifySitePaid = 0;
+  let startSitePaid = 0;
   let briefCharged = 0;
   let briefSitePaid = 0;
   const answered = (kind: AiKind): Promise<void> => {
@@ -177,7 +178,7 @@ export async function beforeStartServer(options: Readonly<{
   const money = options.money;
   const record = async (entry: AskClarifyChargeEntry | PreStartChargeEntry): Promise<void> => { await money?.record(entry); };
   const making = money?.beforeStart === undefined ? {} : { making: money.beforeStart.making };
-  const charges = createStartCharges({ record, ...making, priceOf: () => PRICE, clock: () => new Date(), report: () => undefined });
+  const charges = createStartCharges({ record, recordSite: async (entry) => { startSitePaid += 1; await money?.recordSite?.(entry); }, ...making, priceOf: () => PRICE, clock: () => new Date(), report: () => undefined });
   const targetOf = (model: string): ProviderDiscoveryTarget | null => TARGETS.find((target) => target.model === model) ?? null;
   const transport: StartTransport = Object.freeze({
     targetOf,
@@ -395,6 +396,8 @@ export async function beforeStartServer(options: Readonly<{
     clarifyCharged: (): number => clarifyCharged,
     /** The clarifying calls the site paid for: nobody had their answer. */
     clarifySitePaid: (): number => clarifySitePaid,
+    /** The calls of the start step the site paid for: they answered after their person was told that the time ran out. */
+    startSitePaid: (): number => startSitePaid,
     /** The calls for a dig's brief that were charged to a person, and those the site paid for: nobody had their answer. */
     briefCharged: (): number => briefCharged,
     briefSitePaid: (): number => briefSitePaid,

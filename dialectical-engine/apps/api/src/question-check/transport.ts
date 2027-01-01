@@ -7,7 +7,7 @@ import {
   vendorRefusedRequest, watchForRefusal, type CheckBackupAi
 } from "../publication-check/gate-transport.js";
 import { judgeCallValue } from "../publication-check/verdict.js";
-import { anthropicFastCheckTransport } from "../question-language/transport.js";
+import { anthropicFastCheckTransport, type FastCheckUsage } from "../question-language/transport.js";
 import { type QuestionCheckFailureCode } from "./contract.js";
 import { questionCheckContract } from "./instruction.js";
 import type { QuestionSubjects } from "./subjects.js";
@@ -20,8 +20,8 @@ export const QUESTION_CHECK_MODEL = "claude-haiku-5-5";
  * (publication-check/gate-transport.ts reachableCheckBackups says what an entry must be): CHECK_BACKUP_AIS_CHOSEN, which says why
  * those two. To pick other models, put any order of reviewed rows a line-up may seat here, with a level on each row's menu; to
  * ask the first AI only, leave it empty.
- * The Privacy Policy and the Terms say that DeepInfra can run this check when the first AI does not answer, and the Provider
- * Register gives the job to DeepInfra and OpenAI: a provider added here is named there first.
+ * Any AI provider on the Provider Register may be given a check, and the Register must list a provider, confirmed, before it is
+ * asked: a provider added here is listed there first.
  */
 export const QUESTION_CHECK_BACKUP_AIS: readonly CheckBackupAi[] = CHECK_BACKUP_AIS_CHOSEN;
 // apps/api/src/support/model.ts:38 fixes the hosted max_tokens at 16,000; the preview asks for the same bound.
@@ -36,7 +36,11 @@ export function questionCheckTarget(target: SupportModelTarget | undefined): Sup
 export interface QuestionCheckPort {
   readonly providerRef: string;
   readonly modelId: string;
-  complete(input: { packet: PromptPacket; signal: AbortSignal }): Promise<{
+  /**
+   * `paid` is heard on the gate road alone, once for each call its gate was paid for: also one whose answer was good for nothing, and one that
+   * ends after the check has given up.
+   */
+  complete(input: { packet: PromptPacket; signal: AbortSignal; paid?: (usage: FastCheckUsage) => Promise<void> }): Promise<{
     text: string;
     usage?: { inputTokens: number; outputTokens: number };
   }>;
@@ -122,8 +126,8 @@ export function createQuestionCheckTransport(target: SupportModelTarget, options
  * Ruling L-ROUTE on the preview (R22's first debate, 2026-11-02): the check goes through the Anthropic gate, as the
  * language check and ask-clarify do. `fetch` is the guarded fetch: the gate adds the key, reserves and settles the call,
  * and the API holds no key. The effort is the gate's lowest reviewed one (the hosted adapter sends none, which the gate
- * refuses). The gate settles the site's money, and compose.ts records none of it on this route. The vendor's own counts are returned for the
- * person's quota (check-charge.ts); the projected maximum never is, for it may be of a call the guard refused and nobody was sent.
+ * refuses). The vendor's own counts are returned for the person's quota (check-charge.ts); what the gate was paid is told to `paid`, which the
+ * check records as the site's own cost wherever the person does not pay it.
  */
 export function createPreviewQuestionCheckTransport(options: { fetch: typeof fetch; deadlineMs: number }): QuestionCheckPort {
   const settings: QuestionLanguageFastCheck = Object.freeze({
@@ -139,7 +143,10 @@ export function createPreviewQuestionCheckTransport(options: { fetch: typeof fet
       const watched = watchForRefusal(options.fetch);
       let usage: Readonly<{ inputTokens: number; outputTokens: number }> | undefined;
       const send = anthropicFastCheckTransport({ fetch: watched.fetch, url: PREVIEW_ANTHROPIC_MESSAGES_URL, credential: undefined, settings,
-        onUsage: ({ inputTokens, outputTokens, projected }) => { if (!projected) usage = { inputTokens, outputTokens }; } });
+        onUsage: async (told) => {
+          if (!told.projected) usage = { inputTokens: told.inputTokens, outputTokens: told.outputTokens };
+          await input.paid?.(told);
+        } });
       try {
         const text = await send(input);
         return { text, ...(usage === undefined ? {} : { usage }) };
@@ -163,7 +170,7 @@ export function createPreviewQuestionCheckTransport(options: { fetch: typeof fet
  * wire (publication-check/gate-transport.ts createChatCompletionsCheckGateCall), with the packet the first AI was sent. `fetch`
  * is the question check's guarded fetch, which is never handed the check's time limit (its gate ports tear the line down on an
  * abort): the limit is raced, and a call the gate already took is delivered and dropped, as the first AI's is. As on the first
- * AI's route, the vendor's counts are returned for the person's quota alone: the backup's gate reserves, settles and caps the call.
+ * AI's route, the vendor's counts are returned for the person's quota, and what the backup's gate was paid is told to `paid`.
  */
 export function createPreviewQuestionCheckBackupTransport(options: Readonly<{ fetch: typeof fetch; ai: CheckBackupAi }>): QuestionCheckPort {
   const send = createChatCompletionsCheckGateCall({ fetch: options.fetch, ai: options.ai, handSignalToFetch: false });

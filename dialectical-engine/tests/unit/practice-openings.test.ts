@@ -48,6 +48,9 @@ import { reportMarkdown } from "../../tools/preview-practice/practice-report.js"
 import { PracticeRefusal } from "../../tools/preview-practice/practice-settings.js";
 import { runPractice } from "../../tools/preview-practice/practice.js";
 
+// Qwen stands here for any other company's AI, though the Provider Register's list keeps it from text (tests/unit/register-at-the-call.test.ts).
+vi.mock("../../packages/providers/src/register-companies.js", async (original) => ({ ...await original<object>(), previewRowMayBeAsked: () => true }));
+
 // Fix round 2 (ruling R3-T17a.4): the wording-N wrapper is the real one; one case moves its base for one arm.
 vi.mock("../../tools/preview-practice/practice-map-wording.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../tools/preview-practice/practice-map-wording.js")>();

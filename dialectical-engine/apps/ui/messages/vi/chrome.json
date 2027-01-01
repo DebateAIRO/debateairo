@@ -110,6 +110,8 @@
   "chrome.askShort": "Hỏi",
   "chrome.yourAccount": "Tài khoản của bạn",
   "v4.common.loading": "Đang tải…",
+  "v4.debate.reconnecting": "Kết nối bị gián đoạn một lúc. Đang thử lại…",
+  "v4.signInAgain.text": "Bạn đã bị đăng xuất. Mọi thứ trên trang này vẫn giữ nguyên.",
   "v4.header.used.PERSON_DAY": "Hôm nay: đã dùng {percent}% hạn mức của bạn",
   "v4.header.used.PERSON_WEEK": "Tuần này: đã dùng {percent}% hạn mức của bạn",
   "v4.header.used.PERSON_MONTH": "Tháng này: đã dùng {percent}% hạn mức của bạn",

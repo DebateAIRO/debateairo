@@ -46,7 +46,6 @@ describe("S05 control names for the 33 locales without their own help texts (SPE
     // REV-S05-p1 ct N1: the expectation comes from the source of record, never from the list under test — the context
     // strings of S05's frozen checks/parity-exclusions.json (D-ORCH-S05-3), each still present in the en text it protects.
     const PROTECTED: readonly (readonly [string, string])[] = [
-      ["Export a debate as JSON", "packages/support-kb/content/export-json.en.md"],
       ["The Privacy policy, Terms of service, Cookies and Legal notice pages", "packages/support-kb/recovery/components.json"]
     ];
     expect([...SUPPORT_CONTROL_NAME_PROTECTED_PHRASES].sort()).toEqual(PROTECTED.map(([phrase]) => phrase).sort());

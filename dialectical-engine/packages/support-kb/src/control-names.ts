@@ -9,7 +9,6 @@ import { SUPPORT_CONTROL_NAMES } from "./ui-labels.js";
  * English in every locale. Guard R03-PROTECTED (ARCH-CC-S05 guards-s05.py) compares this list with that file.
  */
 export const SUPPORT_CONTROL_NAME_PROTECTED_PHRASES: readonly string[] = Object.freeze([
-  "Export a debate as JSON",
   "The Privacy policy, Terms of service, Cookies and Legal notice pages",
 ]);
 

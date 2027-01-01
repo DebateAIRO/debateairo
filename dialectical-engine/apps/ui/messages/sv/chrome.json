@@ -110,6 +110,8 @@
   "chrome.askShort": "Fråga",
   "chrome.yourAccount": "Ditt konto",
   "v4.common.loading": "Laddar…",
+  "v4.debate.reconnecting": "Kontakten bröts en stund. Försöker igen…",
+  "v4.signInAgain.text": "Du loggades ut. Allt på den här sidan är kvar som det är.",
   "v4.header.used.PERSON_DAY": "I dag: {percent} % av din kvot använd",
   "v4.header.used.PERSON_WEEK": "Den här veckan: {percent} % av din kvot använd",
   "v4.header.used.PERSON_MONTH": "Den här månaden: {percent} % av din kvot använd",

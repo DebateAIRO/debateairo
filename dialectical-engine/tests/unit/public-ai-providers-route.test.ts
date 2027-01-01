@@ -1,5 +1,5 @@
 // Side-by-side spec §13, addition D24 (owner's answer to Q-L6, 2026-10-22: providers only, not the models, listed
-// automatically): GET /v1/public/ai-providers answers the companies the API's declared targets reach, so the website's
+// automatically): GET /v1/public/ai-providers answers the AI companies this site may send text to, so the website's
 // "AI providers" page lists them at request time. Public, session-free, charged to the per-source public-read budget
 // by the caller's network exactly as GET /v1/billing/plans, and the answer's strict schema leaves no room for a model
 // id, a URL or a price. Modelled on tests/unit/billing-plans-route.test.ts.
@@ -7,6 +7,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { authorizationPolicyInventory, buildApi } from "@debateai/api";
 import { PublicAiProvidersResponseSchema, contractInventory } from "@debateai/contract";
+import { PREVIEW_ANTHROPIC_MESSAGES_URL, PROVIDER_COMPANY_HOSTS } from "@debateai/providers";
+import { aiCompaniesOfSite } from "../../apps/api/src/public-ai-providers.js";
+import { CHECK_BACKUP_AIS_CHOSEN, CONTENT_CHECK_GATE_PROVIDER_REF } from "../../apps/api/src/publication-check/gate-transport.js";
 import type { AdmissionLimiter } from "../../apps/api/src/admission.js";
 import { unusedAskApplication } from "../support/billingFixtures.js";
 
@@ -123,19 +126,55 @@ function topLevelOf(text: string, open: number): string {
   throw new Error("unterminated literal");
 }
 
+describe("the AI companies of a site (aiCompaniesOfSite)", () => {
+  // A reviewed model: DeepInfra passes some models on to other companies, so one nobody reviewed says nothing about who receives the text.
+  const target = (baseUrl: string) => ({ providerRef: "r", maker: "M", baseUrl, model: "zai-org/GLM-5.3-Flash" });
+  const declared = [target("https://api.deepinfra.com/v1/openai")];
+  const luna = { provider: "openai", model: "gpt-6-luna", effort: "low" } as const;
+
+  it("the support chat's company follows from its own address, whichever company that is", () => {
+    const withSupport = (baseUrl: string) => aiCompaniesOfSite({ declared, support: target(baseUrl), gate: null });
+    expect(withSupport("https://api.anthropic.com/v1")).toEqual(["anthropic", "deepinfra"]);
+    expect(withSupport("https://api.openai.com/v1")).toEqual(["deepinfra", "openai"]);
+    expect(withSupport("https://api.acme.example/v1")).toEqual(["deepinfra", "host:api.acme.example"]);
+    // A program on this computer is no company.
+    expect(withSupport("http://127.0.0.1:8787/v1")).toEqual(["deepinfra"]);
+    expect(aiCompaniesOfSite({ declared, support: undefined, gate: null })).toEqual(["deepinfra"]);
+  });
+
+  it("a support chat whose company may get no text is not named: nothing is sent to it", () => {
+    const refused = (baseUrl: string) => aiCompaniesOfSite({ declared, support: { ...target(baseUrl), companyNotListed: true }, gate: null });
+    expect(refused("https://api.acme.example/v1")).toEqual(["deepinfra"]);
+    expect(refused("https://api.nano-gpt.com/api/v1")).toEqual(["deepinfra"]);
+    // DeepInfra itself is still named by the debates' own target, and by nothing else.
+    expect(refused("https://api.deepinfra.com/v1/openai")).toEqual(["deepinfra"]);
+    expect(aiCompaniesOfSite({ declared: [], support: { ...target("https://api.deepinfra.com/v1/openai"), companyNotListed: true }, gate: null })).toEqual([]);
+  });
+
+  it("on a site with the gates, the gate's company and the backups it can reach are named, each once", () => {
+    expect(aiCompaniesOfSite({ declared, support: undefined, gate: { company: CONTENT_CHECK_GATE_PROVIDER_REF, backups: [] } })).toEqual(["anthropic", "deepinfra"]);
+    expect(aiCompaniesOfSite({ declared, support: undefined, gate: { company: CONTENT_CHECK_GATE_PROVIDER_REF, backups: CHECK_BACKUP_AIS_CHOSEN } }))
+      .toEqual(["anthropic", "deepinfra", "openai"]);
+    expect(aiCompaniesOfSite({ declared: [], support: undefined, gate: { company: CONTENT_CHECK_GATE_PROVIDER_REF, backups: [luna] } })).toEqual(["anthropic", "openai"]);
+  });
+
+  it("the gate's own ref is the key the host table gives its vendor's address", () => {
+    expect(PROVIDER_COMPANY_HOSTS[new URL(PREVIEW_ANTHROPIC_MESSAGES_URL).hostname]).toBe(CONTENT_CHECK_GATE_PROVIDER_REF);
+  });
+});
+
 describe("the API root computes the companies after the provider-targets stage and hands them to buildApi", () => {
   const main = readFileSync(new URL("../../apps/api/src/main.ts", import.meta.url), "utf8");
   const blanked = code(main);
 
-  it("computes providerCompaniesOfTargets(declaredProviderTargets) once, after the provider-targets stage", () => {
+  it("computes the site's AI companies once: the debates' targets, the support chat's own target, and the gate the checks take", () => {
     const flat = main.replace(/\s+/gu, " ");
-    const statement = "const aiProviderCompanies = providerCompaniesOfTargets(declaredProviderTargets);";
+    const statement = "const aiProviderCompanies = aiCompaniesOfSite({ declared: declaredProviderTargets, support: supportModelTarget, gate: contentCheckRoute.kind === \"GATE\" ? {";
     expect(flat.split(statement)).toHaveLength(2);
     const stage = flat.indexOf("const declaredProviderTargets = boot.runSync(\"provider-targets\",");
     expect(stage).toBeGreaterThan(-1);
     expect(flat.indexOf(statement)).toBeGreaterThan(stage);
     expect(flat.indexOf(statement)).toBeLessThan(flat.indexOf("const api = buildApi({"));
-    expect(main).toMatch(/import \{[^}]*\bproviderCompaniesOfTargets\b[^}]*\} from "@debateai\/providers";/u);
   });
 
   it("hands buildApi aiProviderCompanies as a top-level member", () => {

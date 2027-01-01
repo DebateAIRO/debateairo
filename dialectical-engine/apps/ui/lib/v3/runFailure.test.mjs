@@ -253,6 +253,7 @@ test("maps only codes their writers still produce", () => {
   const runner = readFileSync(join(appRoot, "..", "runner", "src", "index.ts"), "utf8");
   const api = readFileSync(join(appRoot, "..", "api", "src", "index.ts"), "utf8");
   const battery = readFileSync(join(appRoot, "..", "..", "packages", "battery", "src", "index.ts"), "utf8");
+  const pickupLook = readFileSync(join(appRoot, "..", "runner", "src", "pickup-look.ts"), "utf8");
   const retirement = readFileSync(join(appRoot, "..", "runner", "src", "runner-retirement.ts"), "utf8");
   assert.ok(runner.includes("return `RUNNER_EXECUTION_FAILED:${runnerFailureCodeOf(error)}`;"), "runner wrapper");
   // The Hatchet catch stores a thrown code as RUNNER_EXECUTION_FAILED:<code>
@@ -265,8 +266,11 @@ test("maps only codes their writers still produce", () => {
   const thrown = (code) => new RegExp(`new TypedDomainError\\(\\s*"${code}"`, "u").test(runner);
   const writers = {
     RUN_SETUP_FAILED: () => api.includes("const reason = `RUN_SETUP_FAILED:${step}`;"),
+    // The look at a pickup (pickup-look.ts) has the runner write the reason, then throws the code.
     RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM: (code) =>
-      runner.includes(`reason: "${code}"`) && thrown(code) && inAlphabet(code),
+      new RegExp(`recordNobodyThere: \\(\\) => this\\.#work\\.recordTerminalFailure\\(\\{[^}]*reason: "${code}"`, "u").test(runner)
+      && new RegExp(`await input\\.recordNobodyThere\\(\\);\\s*throw new TypedDomainError\\(\\s*"${code}"`, "u").test(pickupLook)
+      && inAlphabet(code),
     SYNTHESIS_ROLE_PROVIDER_ABSENT_AT_CLAIM: (code) =>
       runner.includes(`reason: \`${code}:\${role}\``) && thrown(code) && inAlphabet(code),
     // P3-M18: the scorecard's claim-time refusal, written as the run's terminal

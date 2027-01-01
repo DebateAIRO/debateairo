@@ -46,6 +46,9 @@ import { OPENINGS_START_LIST_WRITERS, openingsMaxInFlightDefault, runStartStepAr
 import { practiceVerdict } from "../../tools/preview-practice/practice-verdict.js";
 import { parsePracticeArgs, runPractice } from "../../tools/preview-practice/practice.js";
 
+// Qwen stands here for any other company's AI, though the Provider Register's list keeps it from text (tests/unit/register-at-the-call.test.ts).
+vi.mock("../../packages/providers/src/register-companies.js", async (original) => ({ ...await original<object>(), previewRowMayBeAsked: () => true }));
+
 const HAIKU = "claude-haiku-5-5";
 const GLM = "zai-org/GLM-5.3-Flash";
 const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";

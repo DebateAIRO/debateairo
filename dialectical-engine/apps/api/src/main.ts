@@ -1,4 +1,4 @@
-import { previewProbeControls, PREVIEW_GLM_DEADLINE_MS, providerCompaniesOfTargets, previewModelRow, previewProviderSocket, previewTargetChargePrice, providerTargetPrice } from "@debateai/providers";
+import { createRegisterOnlyFetch, previewProbeControls, PREVIEW_GLM_DEADLINE_MS, previewModelRow, previewProviderSocket, previewTargetChargePrice, providerTargetPrice } from "@debateai/providers";
 import { type QuestionLanguagePolicy } from "@debateai/register";
 import { questionLanguageSiteRoute } from "./question-language/boot.js";
 import { questionLanguageReferenceKeyFrom } from "./question-language/reference.js";
@@ -280,9 +280,11 @@ import {
 import { createLocalOffFlagSwitch } from "./publication-check/judge-transport.js";
 import { createPublicationJudgeSwitch, createPublicationJudgeTransport, publicationJudgeOffFlagPath } from "./publication-check/judge-transport.js";
 import {
-  checkBackupGatesOf, ContentCheckGateFailure, contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor,
-  createContentCheckGateCall, createPreviewPublicationJudgeTransport, previewPublicationBackupJudges
+  CHECK_BACKUP_AIS_CHOSEN, checkBackupGatesOf, CONTENT_CHECK_GATE_MODEL, CONTENT_CHECK_GATE_PROVIDER_REF, ContentCheckGateFailure,
+  contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor,
+  createContentCheckGateCall, createPreviewPublicationJudgeTransport, previewPublicationBackupJudges, reachableCheckBackups
 } from "./publication-check/gate-transport.js";
+import { aiCompaniesOfSite } from "./public-ai-providers.js";
 import { createPreviewGateFetches } from "./preview-gate-fetches.js";
 import { RepositoryAnswerStoryApplication, RepositoryPublicationStoryReader } from "./stories.js";
 import { RepositoryAnswerDisclosureApplication } from "./disclosures.js";
@@ -330,7 +332,7 @@ import { createHelpChatConversations, openHelpChatTurns } from "./support/conver
 import { createSupportAnswerService } from "./support/answer.js";
 import { projectSupportDraftReport,type SupportDraftReport } from "./support/response-policy.js";
 import {
-  createSupportModelAdapter,parseSupportModelTargetJson,supportAnthropicMessagesKey,type SupportModelPort
+  createSupportModelAdapter,parseSupportModelTargetJson,supportAnthropicMessagesKey,supportCompanyNotListedLine,type SupportModelPort
 } from "./support/model.js";
 import {
   SupportModelReservationLedger,createReservedSupportModelPort
@@ -700,9 +702,6 @@ const declaredProviderTargets = boot.runSync("provider-targets", () => parseDecl
   targetsJson: providerTargetsJson, configuredProviders: deploymentMakers.configuredProviders,
   mode: environment.DEPLOYMENT_MODE, nodeEnv: environment.NODE_ENV
 }));
-// Side-by-side spec §13, addition D24 (owner 2026-10-22: providers only, not the models, listed automatically): the
-// companies these declared targets reach, once, for GET /v1/public/ai-providers (the "AI providers" legal page).
-const aiProviderCompanies = providerCompaniesOfTargets(declaredProviderTargets);
 // Addition D16: the guarded fetch reaches the gates through the env's gate part (one per process); each settings
 // version's rosters, roles and gate terms are the admission loader's (its stages "preview-line-up",
 // "preview-scorecard-conflict" and "preview-budget-gate"). The pair is built in one shared place
@@ -807,6 +806,8 @@ const supportModelTarget = boot.runSync("support-model-target", () =>
     : parseSupportModelTargetJson(environment.SUPPORT_MODEL_TARGET_JSON,{
       mode: environment.DEPLOYMENT_MODE,nodeEnv: environment.NODE_ENV
     })));
+const supportCompanyLine = supportCompanyNotListedLine(supportModelTarget);
+if (supportCompanyLine !== null) console.error(supportCompanyLine);
 // Task 19 fix round 2 (Minor 6): the support target's key file is read ONCE at boot, through the same custody loader,
 // by whichever reader comes first (the hosted question-language route, else the support adapter); the other gets the
 // same value. Both readers are at boot, so the adapter sees exactly what it read before. Cleared once the support
@@ -820,8 +821,8 @@ const readSupportCredentialOnce = (path: string): string => {
   return value;
 };
 /**
- * The site's own cost of a call no person pays for (0118's writer), built once for its users: the fast language check, and a clarifying call
- * or a dig's brief nobody got an answer from. 0171: the writer is the cross-account marker's alone, so each record runs inside the ask's request on its site (X30),
+ * The site's own cost of a call no person pays for (0118's writer), built once for its users: the fast language check, a clarifying call
+ * or a dig's brief nobody got an answer from, and a call of the start step that answered after its person was told that the time ran out. 0171: the writer is the cross-account marker's alone, so each record runs inside the ask's request on its site (X30),
  * the system login, and the probe asks that login.
  */
 const siteCheckSpend = Object.freeze({
@@ -850,8 +851,8 @@ const admissionSite: AdmissionSiteContext = boot.runSync("admission-site", () =>
      * 0118's one writer (absent = the fast check stays off, HOSTED_BEFORE_SPEND_RECORD: never spend unrecorded) and reads
      * the support target's Anthropic key once, through the same custody loader the support chat uses. Each check is then
      * one run-less cost in the day's pot: the person's when it counts on their quota (./check-charge.ts), else the site's; a failed record is one code-only line. Ruling L-ROUTE:
-     * a configured preview is PREVIEW (the guarded fetch with the Anthropic gate socket) or NONE, never HOSTED (no
-     * onUsage there: the gate settles preview money).
+     * a configured preview is PREVIEW (the guarded fetch with the Anthropic gate socket) or NONE, never HOSTED. There the
+     * gate reserves and settles the money, and each call it was paid for is recorded here once, as on HOSTED.
      */
     // Side-by-side spec §13 (S14, ruling R57): the one route decision (question-language/boot.ts), check-version's too.
     routeFor: async ({ policy, dayCeilingMicros }: Readonly<{ policy: QuestionLanguagePolicy | null; dayCeilingMicros: number | null }>) => questionLanguageSiteRoute({
@@ -1018,7 +1019,8 @@ const resolveProviderPanel = createProviderDiscoveryResolver({
   probeTimeoutMs: previewGate === undefined ? environment.PROVIDER_PROBE_TIMEOUT_MS : PREVIEW_GLM_DEADLINE_MS,
   // Spec 2026-10-11 busy model §1-§3 and §3a: on the preview, one probe per model and no resend at ask
   // time; the round's busy models (an unbilled refusal) may sit out an ask (evaluateAskAdmission).
-  ...(previewGate === undefined ? {} : { probeControlsFor: previewProbeControls, fetchImplementation: pressFetch!, previewRound: true })
+  ...(previewGate !== undefined ? { probeControlsFor: previewProbeControls, fetchImplementation: pressFetch!, previewRound: true }
+    : environment.DEPLOYMENT_MODE === "hosted" ? { fetchImplementation: createRegisterOnlyFetch(fetch) } : {})
 });
 // B6b: THE ROOM, over the readiness answer above and the site version's estimator (each version's own estimator is
 // its cap: `estimatorFor`).
@@ -2103,6 +2105,15 @@ const checkBackupGates = previewGate === undefined ? [] : checkBackupGatesOf(pre
 const publicationBackupJudges = boot.runSync("publication-check-backups", () => contentCheckRoute.kind === "GATE"
   ? previewPublicationBackupJudges({ fetch: contentCheckRoute.fetch, gates: checkBackupGates, reportDiagnostic: reportSupportDiagnostic })
   : []);
+// The companies this site may send text to, once, for GET /v1/public/ai-providers (the Provider Register): the debates' targets, and the
+// AI the support chat and the checks ask, which on the gate is the company of the gate's own ref.
+const aiProviderCompanies = aiCompaniesOfSite({
+  declared: declaredProviderTargets,
+  support: supportModelTarget,
+  gate: contentCheckRoute.kind === "GATE"
+    ? { company: CONTENT_CHECK_GATE_PROVIDER_REF, backups: reachableCheckBackups(CONTENT_CHECK_GATE_MODEL, CHECK_BACKUP_AIS_CHOSEN, checkBackupGates) }
+    : null
+});
 // The checks' own question before every call: a debate or dig its person has asked to delete, or that is gone, goes to no AI any more. The
 // Delete is read last: one kept while the first answer was on its way is seen too.
 const debateMayBeSent = async (runId: string): Promise<boolean> => await privateContentStays(pool, runId) && !await runIsLeaving(pool, runId);
@@ -2553,6 +2564,7 @@ const startStep = createStartStep({
   ...(checkCharges === undefined ? {} : { checkCharges }),
   charges: createStartCharges({
     record: (entry) => recordPreStartCharge(pool, entry),
+    recordSite: (entry) => siteCheckSpend.record(entry),
     making: beforeStart.making,
     priceOf: (providerRef) => {
       const target = declaredProviderTargets.find((declared) => declared.providerRef === providerRef);

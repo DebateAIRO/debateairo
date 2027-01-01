@@ -10,7 +10,7 @@ import { AiCallsTable } from "./AiCallsTable";
 import { Btn, Failed, Hd, None, Plain, Select, Tray, withSlot } from "./StaffParts";
 import { StepName } from "./StepName";
 import { formatCost, formatCount, formatShare, planWords, shortId } from "./aiCostWords";
-import { NOTHING, cutOffLine, endedLine, rateLine, refusedLine, rowRules, stepName, tokensLine } from "./aiProblemsWords";
+import { NOTHING, cutOffLine, endedLine, rateLine, refusedLine, rescuedLine, rowRules, stepName, tokensLine } from "./aiProblemsWords";
 import { ReadReplyPanel, readableRow } from "./ReadReplyPanel";
 
 const K = "staff.aiProblems";
@@ -38,7 +38,8 @@ function Table({ head, rows, numeric, attrs = {} }: { head: readonly ReactNode[]
  * The "AI problems": the AI calls of today, the last 7 or the last 30 days that were cut off at their output limit, refused by their
  * step's own check or never answered by the vendor, and the backups asked. Three groups: where it goes wrong (one line per step, AI
  * and kind, the worst first, with the rate, how they ended, the money, the limit and thinking of a cut-off, the rules of a
- * refusal), the latest problem calls one by one with filters, and the tasks that ended failed. The server is the only judge of who
+ * refusal; after them the replies the site put right and used, which are no problems and are counted in none of its figures), the latest
+ * problem calls one by one with filters, and the tasks that ended failed. The server is the only judge of who
  * may see it (the Owner, and the members the Owner allowed to read AI work): a refused read renders nothing at all. A later read the
  * server could not finish keeps the last answer and says so. While the server offers it, a call's stored reply can be read from its
  * row ("Read this reply", 0235), from the row's first cell so it is in reach without scrolling the table sideways; what was read
@@ -109,6 +110,7 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
   const spanWords = (span: number) => span === 1 ? t(catalog, `${K}.daysToday`) : t(catalog, `${K}.daysOption`, { days: span });
   const shown = page.latest.filter((row) => (filters.kind === "" || row.kind === filters.kind) && (filters.model === "" || row.model === filters.model)
     && (filters.step === "" || row.step === filters.step));
+  const rescued = page.rescued ?? [];
   const models = [...new Set(page.latest.map((row) => row.model))].sort();
   const steps = [...new Map(page.latest.map((row) => [row.step, stepName(row)])).entries()].sort((left, right) => left[1].localeCompare(right[1]));
 
@@ -122,7 +124,7 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
           <p className="sm t2" data-ai-problems-span>{t(catalog, `${K}.span`, { from: day(page.from), to: day(page.to) })}</p>
         </div>
         <div role="status" data-ai-problems-said>{failed ? <Failed>{t(catalog, `${K}.failed`)}</Failed> : null}</div>
-        {page.problems === 0
+        {page.problems === 0 && rescued.length === 0
           ? <None data-ai-problems-empty="">{page.days === 1 ? t(catalog, `${K}.emptyToday`) : t(catalog, `${K}.empty`, { days: page.days })}</None>
           : <>
             <dl className="sf-figs" data-ai-problems-figures>
@@ -135,18 +137,23 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
             <Table attrs={{ "data-ai-problems-lines": "" }} numeric={page.money ? LINE_NUMBERS.money : LINE_NUMBERS.none}
               head={[t(catalog, `${K}.col.step`), t(catalog, `${K}.col.model`), t(catalog, `${K}.col.level`), t(catalog, `${K}.col.kind`),
                 t(catalog, `${K}.col.ended`), t(catalog, `${K}.col.rate`), t(catalog, `${K}.col.detail`), ...charged(t(catalog, `${K}.col.charged`))]}
-              rows={page.lines.map((line) => [`${line.step} ${line.model} ${line.kind}`, [
+              rows={[...page.lines.map((line) => [`${line.step} ${line.model} ${line.kind}`, [
                 <StepName key="step" name={line.name} words={line.words} code={line.step}/>, line.model, line.levels.length === 0 ? NOTHING : line.levels.join(", "),
                 line.backup_sends > 0 && line.kind !== "BACKUP_ASKED"
                   ? `${kindWords(line.kind)} (${t(catalog, `${K}.backupSends`, { count: count(line.backup_sends) })})` : kindWords(line.kind),
                 endedLine(locale, catalog, line.ended), rateLine(locale, catalog, line.count, line.sends),
                 line.cut_off !== null ? cutOffLine(locale, catalog, line.cut_off) : line.refused !== null ? refusedLine(locale, catalog, line.refused) : NOTHING,
                 ...charged(line.charge_micros === null ? NOTHING : cost(line.charge_micros))
-              ]] as const)}/>
+              ]] as const), ...rescued.map((line) => [`${line.step} ${line.model} ${line.kind}`, [
+                <StepName key="step" name={line.name} words={line.words} code={line.step}/>, line.model, line.levels.length === 0 ? NOTHING : line.levels.join(", "),
+                t(catalog, `${K}.kind.RESCUED`), t(catalog, `${K}.rescuedEnded`), rateLine(locale, catalog, line.count, line.sends),
+                rescuedLine(locale, catalog, line), ...charged(NOTHING)
+              ]] as const)]}/>
             {page.lines_total > page.lines.length
               ? <p className="sm t2" data-ai-problems-more>{t(catalog, `${K}.more`, { shown: count(page.lines.length), total: count(page.lines_total) })}</p> : null}
             <div className="stack g4 sm t2" data-ai-problems-legend>
               <p>{t(catalog, `${K}.legend.kinds`)}</p>
+              <p>{t(catalog, `${K}.legend.rescued`)}</p>
               <p>{t(catalog, `${K}.legend.ended`)}</p>
             </div>
           </>}

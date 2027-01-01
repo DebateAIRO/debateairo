@@ -440,7 +440,7 @@ describe("the notebook a dig's version is written from", () => {
     expect(new Set([...before.entries, ...book.entries].map((one) => one.ref)).size).toBe(before.entries.length + kindsOn(book, "more-kp07#2").length);
     // What it left open is on the new path too.
     const opened = ofTheSecond({ still_open: { text: "Whether it helps in winter.", would_settle: "A winter's count." } });
-    const open = treeOf({ paths: dugAgain(), over, basis: basisOf({ notebook: before }), script: says((key) => (key === WRITE ? opened : undefined)) });
+    const open = treeOf({ paths: dugAgain(), over, basis: basisOf({ notebook: before }), script: says((key) => (key === WRITE ? opened : key === REPAIR ? { ...opened, checking_changed: null } : undefined)) });
     await open.run();
     expect(open.sealed[0]).toMatchObject({ dig_result: { result: "NARROWED" } });
     expect(kindsOn(open.parts[0]!.notebook, "more-kp07#2")).toEqual([["SETTLED", ANSWER.line], ["GAP", "Whether it helps in winter."]]);

@@ -230,10 +230,10 @@ describe("one head for both addresses", () => {
       controls: [`a: ${CATALOG["v4.reportButton.read"]}`]
     },
     {
-      name: "no report yet: Write a report",
+      name: "no report yet: Write my report",
       owner: () => { harness.investigation = ownReports("OPEN", []); },
       debate: debateWith({}),
-      controls: [`button: ${CATALOG["v4.public.report.write"]}`]
+      controls: [`button: ${CATALOG["v4.rail.writeReport"]}`]
     },
     {
       name: "an older report: its sentence, Read the older report, Write a newer one",

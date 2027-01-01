@@ -110,6 +110,8 @@
   "chrome.askShort": "Jautāt",
   "chrome.yourAccount": "Jūsu konts",
   "v4.common.loading": "Ielādē…",
+  "v4.debate.reconnecting": "Uz brīdi zaudējām savienojumu. Mēģinām vēlreiz…",
+  "v4.signInAgain.text": "Jūs tikāt izrakstīti. Viss šajā lapā paliek tā, kā ir.",
   "v4.header.used.PERSON_DAY": "Šodien: izmantoti {percent}% jūsu kvotas",
   "v4.header.used.PERSON_WEEK": "Šonedēļ: izmantoti {percent}% jūsu kvotas",
   "v4.header.used.PERSON_MONTH": "Šomēnes: izmantoti {percent}% jūsu kvotas",

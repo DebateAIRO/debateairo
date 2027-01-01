@@ -139,11 +139,9 @@
 
 /* Owner, 28 Nov 2026: the language and the theme are in the top bar at every width (the footers no longer hold them).
    On a phone the bar draws them as their marks alone and "Log in" as a person mark (its words stay its name), and below
-   420px the wordmark and the Beta mark are a step smaller, so the bar holds on one line down to 360px with both still
-   on screen. */
+   420px the wordmark and the Beta mark are a step smaller. */
 .topLogInMark{display:none}
 @media (max-width:759px){
-  .topIn{gap:8px}
   .topNav{gap:2px}
   .topPrefs{gap:2px}
   .topPrefs .lang{width:32px;height:32px;padding:0;justify-content:center}
@@ -159,6 +157,29 @@
   .topbar .brand{gap:6px}
   .topbar .wm{font-size:1rem}
   .topbar .beta{font-size:.75rem}
+}
+
+/* On a phone the bar stays one row whatever the language's word for "Ask" (one short word in some, two long ones in others). The
+   wordmark gives way first: Beta goes under it, then the name stands on two lines with Beta beside its second word. Only when that is not
+   enough does the Ask button put its words on two lines. The marks, the ring and the account button never shrink. A wide screen has
+   room for one line in every language. */
+@media (max-width:759px){
+  /* Never narrower than the second line, "Engine" with Beta beside it, and the 16px kept for the sign of a page on its way. That place is
+     the whole space between the wordmark and the controls, so nothing moves when the sign shows and it lies on nothing. */
+  .topIn{gap:0}
+  .topIn > .topHome{flex:0 10000 auto;gap:0;min-width:calc(5.75rem + 16px)}
+  .topHome > .topWait{flex:none}
+  .topbar .topHome > .brand{display:block;min-width:0;line-height:1.1;white-space:normal}
+  .topbar .topHome .wm{margin-inline-end:6px;line-height:inherit}
+  .topbar .beta{display:inline-block}
+  .topIn > .topNav{flex:0 1 auto;min-width:min-content}
+  .topNav > *{flex:none}
+  .topNav > .btn.sm{flex:0 1 auto;height:auto;min-height:36px;line-height:1.1;text-align:center;white-space:normal;word-break:keep-all}
+}
+@media (max-width:419px){
+  .topIn > .topHome{min-width:calc(5.25rem + 16px)}
+  .topNav > .topPrefs{gap:2px}
+  .topNav > .btn.sm{padding:0 10px}
 }
 
 /* The signed-in bar's two lists as one switch (owner, 9 Dec 2026, draft B): Debates (the library) and My questions. The place

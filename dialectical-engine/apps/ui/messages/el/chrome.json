@@ -110,6 +110,8 @@
   "chrome.askShort": "Ρωτήστε",
   "chrome.yourAccount": "Ο λογαριασμός σας",
   "v4.common.loading": "Φόρτωση…",
+  "v4.debate.reconnecting": "Χάσαμε την επαφή για λίγο. Δοκιμάζουμε ξανά…",
+  "v4.signInAgain.text": "Αποσυνδεθήκατε. Όλα σε αυτή τη σελίδα παραμένουν όπως είναι.",
   "v4.header.used.PERSON_DAY": "Σήμερα: έχετε χρησιμοποιήσει το {percent}% της ποσόστωσής σας",
   "v4.header.used.PERSON_WEEK": "Αυτή την εβδομάδα: έχετε χρησιμοποιήσει το {percent}% της ποσόστωσής σας",
   "v4.header.used.PERSON_MONTH": "Αυτόν τον μήνα: έχετε χρησιμοποιήσει το {percent}% της ποσόστωσής σας",

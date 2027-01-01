@@ -154,7 +154,7 @@ describe("reviewed Support recovery components", () => {
     "Report a bug prepares ordinary public-guide text"
   ],
   "settings-help-menus.ro": [
-    "Raportează o eroare pregătește text obișnuit pentru ghidul public"
+    "„Raportați o eroare” pregătește text obișnuit pentru ghidul public"
   ]
 } as Record<string,string[]>;
     for (const id of ["app-navigation","settings-help-menus"] as const) {

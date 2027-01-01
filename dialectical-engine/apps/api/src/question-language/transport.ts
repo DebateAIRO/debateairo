@@ -1,7 +1,7 @@
 import { TypedDomainError } from "@debateai/kernel";
 import {
   ANTHROPIC_MESSAGES_BASE_URL, ANTHROPIC_MESSAGES_PATH, anthropicMessagesRequestBody, anthropicMessagesRequestHeaders,
-  assertAnthropicCredentialShape, previewChargedInputTokens, readAnthropicMessagesReply
+  assertAnthropicCredentialShape, previewChargedInputTokens, ProviderSentBilledFailure, readAnthropicMessagesReply
 } from "@debateai/providers";
 import type { QuestionLanguageFastCheck } from "@debateai/register";
 import type { FastCheckTransport } from "./fast-check.js";
@@ -9,9 +9,11 @@ import type { FastCheckTransport } from "./fast-check.js";
 /**
  * What one fast check cost, in tokens. `projected`: true when the vendor named no usage, the reply could not be
  * read, or the call failed or was aborted after it was sent; the counts are then the projected maximum (pre-flight
- * PF-L16, the money law: never under-count).
+ * PF-L16, the money law: never under-count). Through a gate it is told only of a call the gate was paid for.
+ * `countOnly`: a call of a gate that gave the person nothing to pay for (told at its most, or after the time limit). It is
+ * told so that the site's book is whole; a record of it that fails is said, and must never stop anybody's next call.
  */
-export type FastCheckUsage = Readonly<{ inputTokens: number; outputTokens: number; projected: boolean }>;
+export type FastCheckUsage = Readonly<{ inputTokens: number; outputTokens: number; projected: boolean; countOnly?: true }>;
 
 /** The largest reply body read (as the support chat's relay reads, support/model.ts); a fast reply is a few KB. */
 const LIMITS = Object.freeze({ replyBytes: 256 * 1024 });
@@ -49,12 +51,28 @@ async function readBoundedReply(response: Response): Promise<string> {
   }
 }
 
-/** The call's answer, or a rejection the moment `signal` aborts; the call itself goes on, and a late answer or failure is dropped. */
-export function letGoOnAbort<T>(call: Promise<T>, signal: AbortSignal): Promise<T> {
+/** The reply's own counts, or null when it names none a charge can be made of (a missing or malformed one is passed on as -1). */
+function countsOf(reply: ReturnType<typeof readAnthropicMessagesReply>): FastCheckUsage | null {
+  const usage = (reply.normalized as { usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } } | null)?.usage;
+  const inputTokens = usage?.prompt_tokens;
+  const outputTokens = usage?.completion_tokens;
+  return typeof inputTokens === "number" && Number.isSafeInteger(inputTokens) && inputTokens >= 0
+    && typeof outputTokens === "number" && Number.isSafeInteger(outputTokens) && outputTokens >= 0
+    ? Object.freeze({ inputTokens, outputTokens, projected: false }) : null;
+}
+
+/**
+ * The call's answer, or a rejection the moment `signal` aborts; the call itself goes on, and a late answer or failure is dropped, once `late`
+ * has been handed it.
+ */
+export function letGoOnAbort<T>(call: Promise<T>, signal: AbortSignal, late?: (call: Promise<T>) => void): Promise<T> {
   call.catch(() => undefined);
-  if (signal.aborted) return Promise.reject(signal.reason);
+  if (signal.aborted) {
+    late?.(call);
+    return Promise.reject(signal.reason);
+  }
   return new Promise<T>((resolve, reject) => {
-    const onAbort = (): void => reject(signal.reason);
+    const onAbort = (): void => { reject(signal.reason); late?.(call); };
     signal.addEventListener("abort", onAbort, { once: true });
     call.then((value) => { signal.removeEventListener("abort", onAbort); resolve(value); },
       (error: unknown) => { signal.removeEventListener("abort", onAbort); reject(error); });
@@ -65,9 +83,10 @@ export function letGoOnAbort<T>(call: Promise<T>, signal: AbortSignal): Promise<
  * One Anthropic Messages POST for the fast language check (ruling CR-6: the only two ways in).
  *  · Preview: `fetch` is the guarded fetch (`createPreviewGuardedFetch`) and `url` its Anthropic Messages URL. The
  *    Anthropic gate adds the key, reserves and settles the call in its daily pot (a site cost; the gate has no run
- *    concept). `credential` is undefined, and the guarded fetch refuses any key header. An `onUsage` on the preview
- *    must leave out a projected usage: the gate settles preview money, and a guarded-fetch refusal (nothing reserved,
- *    nothing sent) would otherwise be recorded as phantom spend.
+ *    concept). `credential` is undefined, and the guarded fetch refuses any key header. `onUsage` hears only of a call
+ *    the gate was paid for: an answered one, one the gate says it charged its most for (`ProviderSentBilledFailure`),
+ *    and either of the two that ends after the time limit, when it ends. A refusal (nothing reserved, nothing sent) and
+ *    a line that was lost, of which nobody can say whether it was sent, are not told: never a charge nobody made.
  *  · Hosted: `credential` is the key of the support chat's Anthropic target that already exists, and `onUsage`
  *    records the site cost (Task 19). No new credential is read here or anywhere. A key of the wrong shape, or a key
  *    aimed anywhere but the Anthropic Messages URL, is refused here, at construction (boot), loudly.
@@ -75,7 +94,7 @@ export function letGoOnAbort<T>(call: Promise<T>, signal: AbortSignal): Promise<
  *
  * Money (pre-flight PF-L16): `onUsage` is told the vendor's counts when it names them, and the projected maximum
  * whenever the call may have been billed without readable counts: no usage in the reply, a 200 whose body cannot
- * be read (or is larger than the bound), a send that fails, or an abort after the send began. The projected input
+ * be read (or is larger than the bound), and, with a key of our own, a send that fails or an abort after the send began. The projected input
  * is the gate's own reservation bound, `previewChargedInputTokens` (the body's UTF-8 bytes plus the template
  * allowance: a token is never smaller than a byte, ruling L-B64), never the bytes-per-token estimate, which is a
  * margin and not a bound. The projected output is the row's whole output bound. A billed reply the vendor refused
@@ -85,9 +104,9 @@ export function letGoOnAbort<T>(call: Promise<T>, signal: AbortSignal): Promise<
  * A failing `onUsage` never replaces the transport's own code: on a failure path that code is thrown; on a good
  * reply a recorder that throws makes the call fail as QUESTION_LANGUAGE_FAST_CHECK_USAGE_UNRECORDED (a spend that
  * could not be recorded is never silent; the fast check reads it as DOWN, which never blocks the person). No
- * deployment reaches that branch today: the preview passes no onUsage (the gate settles its money), and hosted's
- * recorder (boot.ts, recordSpend) never throws. It logs one code line, counts the failure, and latches the breaker
- * until restart after 42501, 42883 or 23514, or after three failures in a row (a success resets that count only).
+ * deployment reaches that branch today: the recorder of both roads (boot.ts, spendRecorder) never throws. It logs one
+ * code line; hosted also counts the failure, and latches the breaker until restart after 42501, 42883 or 23514, or
+ * after three failures in a row (a success resets that count only).
  */
 export function anthropicFastCheckTransport(deps: Readonly<{
   fetch: typeof fetch; url: string; credential: string | undefined; settings: QuestionLanguageFastCheck;
@@ -120,7 +139,8 @@ export function anthropicFastCheckTransport(deps: Readonly<{
     const projectedMaximum: FastCheckUsage = Object.freeze({
       inputTokens: Number(previewChargedInputTokens(Buffer.byteLength(body, "utf8"))),
       outputTokens: deps.settings.maxOutputTokens,
-      projected: true
+      projected: true,
+      ...(deps.credential === undefined ? { countOnly: true as const } : {})
     });
     // Aborted before anything left the app: nothing was sent, so nothing is recorded.
     if (signal.aborted) throw failure("QUESTION_LANGUAGE_FAST_CHECK_ABORTED");
@@ -135,17 +155,31 @@ export function anthropicFastCheckTransport(deps: Readonly<{
     }
     // M1: the gate's read may have outlasted the time limit. Aborted before the send: nothing is sent, nothing recorded.
     if (signal.aborted) throw failure("QUESTION_LANGUAGE_FAST_CHECK_ABORTED");
+    /** What the gate was paid for a call that ended after the time limit: read when it ends, never waited for. */
+    const paidLate = (call: Promise<Response>): void => {
+      void call.then(async (response) => {
+        if (response.status !== 200) return;
+        let usage: FastCheckUsage | null = null;
+        try {
+          usage = countsOf(readAnthropicMessagesReply(JSON.parse(await readBoundedReply(response))));
+        } catch {
+          // An answer that cannot be read was paid for all the same.
+        }
+        await record(usage === null ? projectedMaximum : Object.freeze({ ...usage, countOnly: true }));
+      }, async (error: unknown) => { if (error instanceof ProviderSentBilledFailure) await record(projectedMaximum); });
+    };
     let response: Response;
     try {
       // 2026-11-02 review: on the preview the signal never reaches the guarded fetch, which would close the gate's socket,
       // and a reply the gate cannot deliver halts it (preview_budget_authority.py: ipc_or_delivery_failure). The time limit
-      // is raced here instead: the call is let go, the gate delivers and settles it, and its late answer is dropped.
+      // is raced here instead: the call is let go, the gate delivers and settles it, and its late answer only says what it cost.
       response = deps.credential === undefined
-        ? await letGoOnAbort(deps.fetch(deps.url, { method: "POST", headers: anthropicMessagesRequestHeaders(undefined), body }), signal)
+        ? await letGoOnAbort(deps.fetch(deps.url, { method: "POST", headers: anthropicMessagesRequestHeaders(undefined), body }), signal, paidLate)
         : await deps.fetch(deps.url, { method: "POST", headers: anthropicMessagesRequestHeaders(deps.credential), body, signal });
-    } catch {
-      // The send began and may have been billed (an abort after sending, a connection lost mid-call): never under-count.
-      await record(projectedMaximum);
+    } catch (error) {
+      // The send began and may have been billed (an abort after sending, a connection lost mid-call): never under-count. A gate says itself
+      // whether it was; a call let go at the time limit is told of when it ends.
+      if (deps.credential !== undefined || error instanceof ProviderSentBilledFailure) await record(projectedMaximum);
       throw failure(signal.aborted ? "QUESTION_LANGUAGE_FAST_CHECK_ABORTED" : "QUESTION_LANGUAGE_FAST_CHECK_SEND_FAILED");
     }
     if (response.status !== 200) {
@@ -162,13 +196,8 @@ export function anthropicFastCheckTransport(deps: Readonly<{
         : error instanceof TypedDomainError ? error.code : "QUESTION_LANGUAGE_FAST_CHECK_REPLY_UNREADABLE");
     }
     const reply = readAnthropicMessagesReply(decoded);
-    const normalized = reply.normalized as { choices?: { message?: { content?: unknown } }[]; usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } } | null;
-    const inputTokens = normalized?.usage?.prompt_tokens;
-    const outputTokens = normalized?.usage?.completion_tokens;
-    // anthropicUsageAsEngineUsage passes a missing or malformed counter on as -1: that is the projected maximum.
-    const counted = typeof inputTokens === "number" && Number.isSafeInteger(inputTokens) && inputTokens >= 0
-      && typeof outputTokens === "number" && Number.isSafeInteger(outputTokens) && outputTokens >= 0;
-    const recorded = await record(counted ? Object.freeze({ inputTokens, outputTokens, projected: false }) : projectedMaximum);
+    const normalized = reply.normalized as { choices?: { message?: { content?: unknown } }[] } | null;
+    const recorded = await record(countsOf(reply) ?? projectedMaximum);
     // A refusal or an unusable reply: thrown only AFTER the billed call is recorded. Its message holds no reply text.
     if (reply.failure !== null) throw reply.failure;
     const content = normalized?.choices?.[0]?.message?.content;

@@ -242,19 +242,18 @@ describe("RoomNotice picks exactly one sentence", () => {
       room={room({ room: "ALREADY_WAITING", resets_at: RESET, waiting_run_ref: "run:waiting" }) as never}
       catalog={en} locale="en" />);
     expect(container.querySelector(".roomNoticeText")?.textContent).toBe(timed("newDebate.room.alreadyWaiting"));
-    expect(container.querySelector('a[href="/debate/run%3Awaiting"]')?.textContent).toBe(en["newDebate.room.openWaiting"]);
+    expect(container.querySelector('a[href="/debates/run%3Awaiting"]')?.textContent).toBe(en["newDebate.room.openWaiting"]);
   });
 
-  // V4 review ask-f11, read-f4, public-f21: on a V4 page the link opens the waiting debate's V4 map; the classic pages keep
-  // the classic debate page. V4 start step, Task 75d (owner, 5 Nov): the map shows the waiting debate at its own level, so
-  // the link carries no `?level=`, whatever the address says.
+  // On every page the link opens the debate's own page, which shows the waiting debate at its own level: it carries no `?level=`,
+  // whatever the address says.
   it.each([
     ["/debates?level=expert", "/debates/run%3Awaiting"],
     ["/debates", "/debates/run%3Awaiting"],
     ["/debates/run-1?path=p1&level=background", "/debates/run%3Awaiting"],
     ["/debates/run-1?level=nonsense", "/debates/run%3Awaiting"],
-    ["/v4x?level=plain", "/debate/run%3Awaiting"],
-    ["/new?level=plain", "/debate/run%3Awaiting"]
+    ["/?tab=yours", "/debates/run%3Awaiting"],
+    ["/new?level=plain", "/debates/run%3Awaiting"]
   ])("on %s, links the waiting debate to %s", async (address, href) => {
     window.history.replaceState(null, "", address);
     try {
@@ -332,7 +331,7 @@ describe("/new reads the room for the ask it would send", () => {
     await submitForm(container);
     expect(container.querySelector(".roomNoticeText")?.textContent).toBe(timed("newDebate.room.alreadyWaiting"));
     expect(container.querySelector("time")?.getAttribute("datetime")).toBe(RESET);
-    expect(container.querySelector('a[href="/debate/run%3Awaiting"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/debates/run%3Awaiting"]')).not.toBeNull();
     expect([...container.querySelectorAll(".error")].some((banner) => banner.textContent?.includes("One question can wait")))
       .toBe(false);
   });

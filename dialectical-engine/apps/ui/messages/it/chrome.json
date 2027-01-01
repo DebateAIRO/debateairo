@@ -110,6 +110,8 @@
   "chrome.askShort": "Chiedi",
   "chrome.yourAccount": "Il tuo account",
   "v4.common.loading": "Caricamento…",
+  "v4.debate.reconnecting": "Per un momento abbiamo perso il collegamento. Nuovo tentativo…",
+  "v4.signInAgain.text": "L’accesso è terminato. Tutto ciò che c’è in questa pagina resta com’è.",
   "v4.header.used.PERSON_DAY": "Oggi: usato il {percent}% della tua quota",
   "v4.header.used.PERSON_WEEK": "Questa settimana: usato il {percent}% della tua quota",
   "v4.header.used.PERSON_MONTH": "Questo mese: usato il {percent}% della tua quota",

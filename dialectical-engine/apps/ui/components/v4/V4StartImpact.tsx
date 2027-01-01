@@ -6,7 +6,7 @@ import { RESET_TIME_MARK, ResetSentence } from "@/components/billing/ResetSenten
 import { pillText, pillWindow } from "@/components/v4/V4QuotaPill";
 import type { BillingUsage } from "@/lib/billing/usage";
 import { contractClient } from "@/lib/contractClient";
-import { dateLocale, t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
+import { dateLocale, formatList, t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { sharePermilleText } from "@/lib/v4/money";
 import type { ReadyLine, ShareMeterModel } from "@/lib/v4/shareMeter";
 import { sharedUsageRead } from "@/lib/v4/usageRead";
@@ -104,12 +104,7 @@ function ShareMeter({ catalog, locale, meter }: Readonly<{ catalog: MessageCatal
 
 /** "3, 5 and 7" in the page's language (English as the dates write it: the British form). */
 function listOf(values: readonly number[], locale: string): string {
-  const words = values.map(String);
-  try {
-    return new Intl.ListFormat(dateLocale(locale), { style: "long", type: "conjunction" }).format(words);
-  } catch {
-    return words.join(", ");
-  }
+  return formatList(dateLocale(locale), values.map(String));
 }
 
 /** "We can't estimate this debate yet. Your quota now:" and the fullest window, as the header's ring reads it, with its reset. */

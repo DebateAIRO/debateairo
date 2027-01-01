@@ -276,9 +276,8 @@ describe("a failed dig that keeps failing after two continues (Task 57m)", () =>
     expect(panel().textContent).toContain(CATALOG["v4.finishedMail.tick"]);
     expect(buttonsNamed(CATALOG["v4.digFailed.retry"]!, panel())).toEqual([]);
     expect(panel().textContent).not.toContain(CATALOG["v4.digFailed.keepsFailing"]);
-    // The top bar's one report button says "Write a report"; the rail's and the bottom bar's say "Write my report".
     const report = [...page().querySelectorAll<HTMLAnchorElement>("a")]
-      .filter((link) => [CATALOG["v4.public.report.write"], CATALOG["v4.rail.writeReport"]].includes(link.textContent?.trim() ?? ""));
+      .filter((link) => link.textContent?.trim() === CATALOG["v4.rail.writeReport"]);
     expect(report.length).toBeGreaterThan(0);
     expect(report[0]!.getAttribute("href")).toMatch(new RegExp(`^/debates/${runId}/report`, "u"));
     expect(stopped.press).not.toHaveBeenCalled();
@@ -319,7 +318,7 @@ describe("a failed dig the team ended (0261)", () => {
     expect(panel().textContent).not.toContain(KEEPS_FAILING_DIG);
     expect(buttonsNamed(CATALOG["v4.digFailed.retry"]!, panel())).toEqual([]);
     const report = [...page().querySelectorAll<HTMLAnchorElement>("a")]
-      .filter((link) => [CATALOG["v4.public.report.write"], CATALOG["v4.rail.writeReport"]].includes(link.textContent?.trim() ?? ""));
+      .filter((link) => link.textContent?.trim() === CATALOG["v4.rail.writeReport"]);
     expect(report.length).toBeGreaterThan(0);
     expect(stopped.press).not.toHaveBeenCalled();
     expect(harness.submit).not.toHaveBeenCalled();

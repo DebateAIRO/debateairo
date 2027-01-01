@@ -5,6 +5,7 @@ import { useId, useState, type ReactNode } from "react";
 import { I, TrustWord as TrustChip, type IconName, type Trust } from "@/components/ui/kit";
 import type { PathRewrite, PathsChangedSince, PointOfViewVerdict } from "@debateai/contract";
 import { formatDate, t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
+import { useViewerZone } from "@/lib/i18n/viewerZone";
 import { cardLabel, digOutcome, pathHolds, pathOutcome, type DigOutcome } from "@/lib/v4/mapLooks";
 import { isFinishedRewrite, rewriteDelayed, rewriteStateOf } from "@/lib/v4/mapModel";
 import { reportCoversChanges, type ReportStage } from "@/lib/v4/reportWriting";
@@ -52,8 +53,8 @@ function around(catalog: MessageCatalog, key: string, name: string, values: Read
  * The owner's answers of 5 Nov (question 4 A): "Rewritten after a dig on …" and "Before the dig on …" take the long form with
  * the year, as the record writes dates ("3 November 2026", report-f13), through the shared date helper.
  */
-function day(locale: string, iso: string): string {
-  return formatDate(locale, iso, { dateStyle: "long" });
+function day(locale: string, iso: string, zone: "UTC" | undefined): string {
+  return formatDate(locale, iso, { dateStyle: "long", timeZone: zone });
 }
 
 /** The newest rewrite of a path (the one whose state the path shows), or null when a dig only changed something below. */
@@ -72,11 +73,11 @@ export function pathRewriteState(path: V4Path): RewriteState | null {
 }
 
 /** "Rewritten after a dig on {date}." or "Rewritten after {count} digs. Latest on {date}."; null when no dig changed it. */
-export function rewrittenLine(path: V4Path, catalog: MessageCatalog, locale: string): string | null {
+function rewrittenLine(path: V4Path, catalog: MessageCatalog, locale: string, zone: "UTC" | undefined): string | null {
   const changed = finishedOf(path).filter((rewrite) => rewrite.changed);
   const latest = changed.at(-1);
   if (latest === undefined) return null;
-  const date = day(locale, latest.rewritten_at);
+  const date = day(locale, latest.rewritten_at, zone);
   return changed.length === 1
     ? t(catalog, "v4.rewrite.rewrittenOnce", { date })
     : t(catalog, "v4.rewrite.rewrittenMany", { count: changed.length, date });
@@ -88,7 +89,8 @@ export function rewrittenLine(path: V4Path, catalog: MessageCatalog, locale: str
  * that nothing changed, when the page can tell. `answerOneCompany`: the main answer that stands rests on a dig of one company, so no line
  * says that it holds.
  */
-function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalog, locale: string, answerOneCompany: boolean): string | null {
+function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalog, locale: string, answerOneCompany: boolean,
+  zone: "UTC" | undefined): string | null {
   // 0197: a rewrite kept for a later try is late, not lost.
   if (rewriteDelayed(newestOf(path))) return t(catalog, "v4.rewrite.card.DELAYED");
   switch (pathRewriteState(path)) {
@@ -105,7 +107,7 @@ function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalo
     case "FAILED":
       return t(catalog, "v4.rewrite.card.FAILED");
     case "REWRITTEN":
-      return rewrittenLine(path, catalog, locale);
+      return rewrittenLine(path, catalog, locale, zone);
     case null:
       return null;
   }
@@ -135,8 +137,9 @@ export function V4RewriteCardNote(props: Readonly<{ path: V4Path; catalog: Messa
   answerOneCompany: boolean }>) {
   const { path, catalog } = props;
   const isOwn = useIsOwnPrivateRow();
+  const zone = useViewerZone();
   const line = path.added !== undefined ? addedLine(path.added, catalog, props.locale, isOwn(path.added.ref))
-    : cardLine(path, props.digs ?? [], catalog, props.locale, props.answerOneCompany);
+    : cardLine(path, props.digs ?? [], catalog, props.locale, props.answerOneCompany, zone);
   const below = path.rewrites?.changedBelow === true;
   if (line === null && !below) return null;
   const state = pathRewriteState(path);
@@ -331,6 +334,7 @@ export function V4PathRewrite(props: Readonly<{
   const earlierResults = earlierRewriteResults(path.rewrites?.history);
   const [showEarlier, setShowEarlier] = useState(false);
   const [pointsOpen, setPointsOpen] = useState<boolean | null>(null);
+  const zone = useViewerZone();
   const below = path.rewrites?.changedBelow === true;
   if (state === null && !below) return null;
   const dig = newest === null ? null : props.digs.find((candidate) => candidate.link.childRunId === newest.dig_run_id) ?? null;
@@ -343,7 +347,7 @@ export function V4PathRewrite(props: Readonly<{
   const result = gave === null ? pathOutcome(path, props.digs) : null;
   const stateKey = rewriteDelayed(newest) ? "v4.contribution.DELAYED"
     : state === null || (state === "NO_CHANGE" && (result !== null || gave !== null)) ? undefined : STATE_KEYS[state];
-  const rewritten = rewrittenLine(path, catalog, locale);
+  const rewritten = rewrittenLine(path, catalog, locale, zone);
   const summary = state === "REWRITTEN" && latest !== null ? latest.text.summary.trim() : "";
   const asked = around(catalog, "v4.rewrite.youAsked", "question");
   return (
@@ -369,7 +373,7 @@ export function V4PathRewrite(props: Readonly<{
             <ol className="mp-pList m4RewriteEarlierList">
               {earlier.map((text) => (
                 <li key={text.key}>
-                  <span className="sm b m4PanelSmallHead">{t(catalog, "v4.rewrite.before", { date: day(locale, text.date) })}</span>{" "}
+                  <span className="sm b m4PanelSmallHead">{t(catalog, "v4.rewrite.before", { date: day(locale, text.date, zone) })}</span>{" "}
                   <span className="t2" data-ai-generated="true">{text.line}</span>
                   {/* Migration 0260: this earlier text was served with no check; our own words, so not marked as AI text. */}
                   {text.notChecked ? <>{" "}<span className="sm t2" data-rewrite-not-checked="">{t(catalog, "v4.answer.notChecked")}</span></> : null}
@@ -381,7 +385,7 @@ export function V4PathRewrite(props: Readonly<{
             <ol className="mp-pList" data-earlier-dig-results="">
               {earlierResults.map((entry) => (
                 <li key={entry.rewrite.rewrite_id} className="stack g4">
-                  <span className="sm b m4PanelSmallHead">{t(catalog, "v4.digResult.earlierDig", { date: day(locale, entry.rewrite.dig_finished_at) })}</span>
+                  <span className="sm b m4PanelSmallHead">{t(catalog, "v4.digResult.earlierDig", { date: day(locale, entry.rewrite.dig_finished_at, zone) })}</span>
                   <V4DigGaveBack view={entry.view} catalog={catalog} />
                 </li>
               ))}

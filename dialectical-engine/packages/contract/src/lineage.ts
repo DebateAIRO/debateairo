@@ -16,8 +16,10 @@ export const MakerLineageSchema = z.object({
 export type MakerLineage = z.infer<typeof MakerLineageSchema>;
 
 /**
- * The lineage an anonymous reader gets: who made it and which model, nothing
- * about how we reached the model. transport and provider_ref name our own
+ * The lineage of a published point. In the stored copy it names the maker and
+ * the model; an anonymous reader gets marks in place of both, which say only
+ * whether the maker that checked the point is the one that wrote it
+ * (apps/api/src/company-marks.ts). transport and provider_ref name our own
  * wiring (compliance C17/B11), so they stay owner-side. Not strict on purpose:
  * snapshots published before the trim still carry both fields inside their
  * ciphertext, and parsing strips them on the way out instead of refusing the

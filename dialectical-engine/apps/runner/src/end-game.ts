@@ -17,6 +17,7 @@ import {
   type EndGameCall, type EndGameDraft, type EndGameFinding, type EndGameMaterial, type EndGameStep, type StoryCheckerBackups, type StoryRoleMaker
 } from "@debateai/story";
 import { endGameGaps, finishEndGame, type EndGameStanding } from "./end-game-checks.js";
+import type { CompaniesAway } from "./companies-away.js";
 import { attackerSeats, oneCompanyAttackerSeats, oneCompanyLastAttacker } from "./end-game-seats.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { engineContractHash } from "./engine-contracts.js";
@@ -90,6 +91,12 @@ export function endGameAnsweredBy(book: Pick<ReplayBook, "answeredBy">, contract
 /** Whether an ordinary main answer's call is on record, answered and not read back yet. */
 export const ordinaryAnswerOnRecord = (book: Pick<ReplayBook, "answeredBy">): boolean =>
   book.answeredBy((callSiteKey, contractId) => callSiteKey.startsWith("COMPOSER:SYNTHESIZER:") && contractId !== null && !END_GAME_CONTRACT.test(contractId)).length > 0;
+/** Who has an ordinary main answer's text on record at one of its writer's keys, the oldest first; an end game's at the same key is left out. */
+export const ordinaryAnswerWrittenBy = (book: Pick<ReplayBook, "answeredBy">, writerKey: string): readonly string[] =>
+  book.answeredBy((callSiteKey, contractId) => callSiteKey === writerKey && (contractId === null || !END_GAME_CONTRACT.test(contractId)));
+/** The keys a turn's one repair may be asked at. */
+export const endGameRepairKeysOf = (turn: number): ReadonlySet<string> =>
+  new Set([endGameCallSiteKey("REPAIR", false, turn), endGameCallSiteKey("REPAIR", true, turn)]);
 
 /**
  * Why no further try of a writing that failed is possible, or null while one is: the run used every AI attempt its receipt allows, so no
@@ -127,7 +134,7 @@ export function endGameTurnOf(answeredBy: AnsweredBy, now: number): number {
 export function endGameAttackersFor(input: Readonly<{ backups: StoryCheckerBackups; count: number; turn: number; answeredBy: AnsweredBy;
   oneCompany: boolean; modelOf: (providerRef: string) => string }>): EndGameCall["attackersFor"] {
   const recordedAt = (n: number): readonly string[] => input.answeredBy((key) => key === endGameAttackKey(n, input.turn));
-  const repairKeys = new Set([endGameCallSiteKey("REPAIR", false, input.turn), endGameCallSiteKey("REPAIR", true, input.turn)]);
+  const repairKeys = endGameRepairKeysOf(input.turn);
   return (writerRef, failedRefs) => {
     const repairBought = input.answeredBy((key) => repairKeys.has(key)).length > 0;
     const recorded = new Set(Array.from({ length: input.count }, (_, at) => recordedAt(at + 1)).flat());
@@ -146,7 +153,7 @@ export function endGameAttackersFor(input: Readonly<{ backups: StoryCheckerBacku
  */
 export function endGameLastAttackerFor(input: Readonly<{ backups: StoryCheckerBackups; count: number; turn: number; answeredBy: AnsweredBy;
   modelOf: (providerRef: string) => string }>): NonNullable<EndGameCall["lastAttacker"]> {
-  const repairKeys = new Set([endGameCallSiteKey("REPAIR", false, input.turn), endGameCallSiteKey("REPAIR", true, input.turn)]);
+  const repairKeys = endGameRepairKeysOf(input.turn);
   return (writerRef, lost) => input.answeredBy((key) => repairKeys.has(key)).length > 0 ? null
     : oneCompanyLastAttacker(input.backups, writerRef, input.count, input.modelOf, lost);
 }
@@ -176,6 +183,8 @@ export type EndGameRunInput = PathsMainAnswerInput & Readonly<{
   /** Hands an earlier turn's calls at one key to the site; it never throws. Absent: nothing to hand over. */
   waiveTurn?: (callSiteKey: string) => Promise<void>;
   store: Pick<PathResultsStore, "recordEndGame" | "readEndGame" | "readNotebook">;
+  /** Asked before an answer that nobody could check is stored (./companies-away.ts). Absent: it is stored at once. */
+  companiesAway?: CompaniesAway;
   /** A stop that ends this copy: it leaves as it came. */
   endsCopy: (error: unknown) => boolean;
 }>;
@@ -403,6 +412,8 @@ export async function endGameMaterialWithin(input: EndGameMaterialParts): Promis
       material: Object.freeze({ shared, closing: fields.filter((entry) => CLOSING_FIELDS.has(entry.name)),
         refs: new Set([...built.material.index.refs, ...pages?.sources.keys() ?? [], ...notebook.entries.map((entry) => entry.ref)]),
         questionLine: dossierInput.question.line,
+        // Read when a mark is told in words: a dig adds the texts of its own paths to the map after this.
+        wordsOfRef: (ref: string) => textsOfRef.get(ref)?.[0] ?? null,
         ordinaryRefWords: endGameOrdinaryRefWordsOf(shared.filter((entry) => !input.lineNumbered.includes(entry.name)).map((entry) => entry.content)) }),
       notebook, textsOfRef, nodesOfRef: input.nodesOfRefs(notebook), sources, pages: pages !== null,
       cuts: Object.freeze([...pointCutsOf(built, dossierInput.first.paths), ...pageCuts]), dossier: built
@@ -586,9 +597,10 @@ function checkOnRecordOf(input: EndGameRunInput): Pick<EndGameCall, "checkOnReco
   return { checkOnRecord: Object.freeze({ checkerRef: at("CHECK", false).includes(planned) ? planned : at("CHECK", true)[0] ?? null }) };
 }
 
-/** What the checker and the attackers still object to, for a person: what was found and why, never the change it asked the writer for. */
+/** What the checker and the attackers still object to, for a person: what was found and why, without the marks the
+ * AIs use among themselves (`shown`), never the change it asked the writer for. */
 export const standingOf = (findings: readonly EndGameFinding[]): readonly EndGameStanding[] => findings.filter((finding) => finding.by !== "CODE")
-  .map(({ line, entry, found, why }) => Object.freeze({ line, entry, text: said(found, why).join(" ") }));
+  .map(({ line, entry, found, why, shown = { found, why } }) => Object.freeze({ line, entry, text: said(shown.found, shown.why).join(" ") }));
 
 /**
  * The finished answer as its row will be read back: the contract takes the spaces off the edges of its texts, so what is served and stored
@@ -648,6 +660,7 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed 
     contracts: endGameContractsOf({ afterDig: false }), keyOf: (step, backup) => endGameCallSiteKey(step, backup, input.turn),
     attackKeyOf: (n) => endGameAttackKey(n, input.turn), writer: maker(input.seats.writer.providerRef), checker: maker(input.seats.checker.providerRef),
     writerBackups: input.writerBackups ?? none, checkerBackups: input.checkerBackups ?? none, attackersFor: input.attackersFor,
+    ...(input.revisionStandIns === undefined ? {} : { revisionStandIns: input.revisionStandIns }),
     ...(input.lastAttacker === undefined ? {} : { lastAttacker: input.lastAttacker }),
     ...checkOnRecordOf(input), secondReading: !input.free, afterDig: false, material: built.material,
     codeGaps: (draft) => codeFindingsOf(draft, notebook, { textsOfRef, alwaysArgued }),
@@ -657,6 +670,8 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed 
     endsCopy: input.endsCopy, log
   });
   if (written.outcome === "FAILED") throw new TypedDomainError(END_GAME_WRITE_FAILED, "No AI could write the answer");
+  const nobodyChecked = written.checked ? null : input.companiesAway?.ensureEnough("RESULT") ?? null;
+  if (nobodyChecked !== null) await nobodyChecked;
 
   const { draft } = written;
   const restsOn = [...draft.parts.flatMap((part) => part.lines), ...draft.choices].flatMap((item) => item.rests_on);

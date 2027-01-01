@@ -34,10 +34,11 @@ describe("S8 duplicated public readers", () => {
     // English pages write the day first on the 24-hour clock (owner's answer to question 5, 5 Nov 2026), and the evidence
     // date in the long form with the year, its clock in the 24-hour form (question 4 A). The third round (5 Nov afternoon):
     // only the data download, the sign-in link email and the classic report PDF keep "at"; pages keep the comma, so the
-    // public page writes "23 August 2026, 12:34".
+    // public page writes "23 August 2026, 12:34". The server's page writes it in UTC, whatever the machine's own zone; the reader's browser
+    // turns it into the reader's zone after its first draw (tests/render/viewer-zone-dates.test.tsx).
     const when = new Date(answer.as_of);
-    const expectedEvidenceDate = `${new Intl.DateTimeFormat("en-GB", { dateStyle: "long" }).format(when)}, ${
-      new Intl.DateTimeFormat("en-GB", { timeStyle: "short", hourCycle: "h23" }).format(when)}`;
+    const expectedEvidenceDate = `${new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" }).format(when)}, ${
+      new Intl.DateTimeFormat("en-GB", { timeStyle: "short", hourCycle: "h23", timeZone: "UTC" }).format(when)}`;
     expect(expectedEvidenceDate).toMatch(/^\d{1,2} August 2026, \d{2}:\d{2}$/u);
     for (const [key, english] of [
       ["public.disclosure.answerStatus", "Answer status: {status}"],

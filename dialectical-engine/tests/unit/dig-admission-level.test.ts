@@ -283,7 +283,7 @@ describe("the dig level at the asks route", () => {
     for (const has of [true, false] as const) {
       const ask = apiWith(2, undefined, "JOINED", has);
       expect((await ask.api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload: askOf(parentOf()) })).statusCode).toBe(202);
-      expect(ask.tails[0]![1], String(has)).toEqual(has ? { digLevel: 3, rootResult: true } : { digLevel: 3 });
+      expect(ask.tails[0]![1], String(has)).toEqual({ digLevel: 3, ...(has ? { rootResult: true } : {}), ownDig: parentOf() });
       expect(ask.resultReads).toEqual([PARENT]);
       await ask.api.close();
       const asked: RoomQuestion[] = [];
@@ -295,7 +295,7 @@ describe("the dig level at the asks route", () => {
     // An API built without the reader hands none.
     const none = apiWith(2);
     expect((await none.api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload: askOf(parentOf()) })).statusCode).toBe(202);
-    expect(none.tails[0]![1]).toEqual({ digLevel: 3 });
+    expect(none.tails[0]![1]).toEqual({ digLevel: 3, ownDig: parentOf() });
     await none.api.close();
   });
 
@@ -307,7 +307,7 @@ describe("the dig level at the asks route", () => {
     const ask = apiWith(2, undefined, "JOINED", failure);
     expect((await ask.api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload: askOf(parentOf()) })).statusCode).toBe(202);
     expect(ask.submitted).toHaveLength(1);
-    expect(ask.tails[0]![1]).toEqual({ digLevel: 3 });
+    expect(ask.tails[0]![1]).toEqual({ digLevel: 3, ownDig: parentOf() });
     expect(ask.resultReads).toEqual([PARENT]);
     await ask.api.close();
     const asked: RoomQuestion[] = [];

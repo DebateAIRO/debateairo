@@ -172,6 +172,13 @@ describe("upvotes on public debates, over the API's routes on real PostgreSQL", 
     const row = (anonymous.json() as { items: Record<string, unknown>[] }).items.find((item) => item.public_ref === one.ref)!;
     expect(Object.keys(row).sort()).toEqual(["author_pseudonym", "confidence_band", "models", "public_ref", "published_at", "question", "verdict", "vote_count"]);
     expect(row.vote_count).toBe(1);
+    // Nor any AI company or model, on the list or on the debate's own page, though the stored copy names both of every point.
+    expect(row.models).toEqual([]);
+    const opened = await api.inject({ method: "GET", url: `/v1/public/debates/${one.ref}` });
+    expect(opened.statusCode).toBe(200);
+    const points = PublicDebateSchema.parse(opened.json()).answer.nodes!;
+    expect(points.map((point) => point.maker_lineage)).toEqual(points.map(() => ({ maker: "writer-company", model_id: "writer-company" })));
+    for (const body of [anonymous.body, opened.body]) expect(body).not.toMatch(/company-[ab]-model|"company-[ab]"|test:company/u);
     const mine = await own("ben", [one.ref, two.ref]);
     expect(mine.statusCode).toBe(200);
     expect(mine.headers["cache-control"]).toBe("no-store");

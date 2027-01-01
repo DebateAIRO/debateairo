@@ -1,12 +1,14 @@
 import type { CSSProperties, JSX, ReactNode } from "react";
 import type { BillingCurrency, BillingPlansPlace, BillingPlansTax } from "@debateai/contract";
-import { SERVED_REGION_COUNTRY_CODES, regionCountryName } from "@debateai/kernel";
+import { SERVED_REGION_COUNTRY_CODES } from "@debateai/kernel";
 import type { PricingPlan } from "@/components/billing/PricingCards";
 import {
   countryName, debatesText, formatMoney, formatPlanMoney, formatTaxAdded, planName, pricedTax, purchaseNotice, sizeWorkText,
   taxInPrice, unpricedReason, type BillingPlansPurchase, type PricedTax
 } from "@/lib/billing/format";
+import { byCountryName } from "@/lib/i18n/languageBook";
 import { formatNumber, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { regionCountryName } from "@/lib/regionSearch";
 import { LandingPlaceForm } from "./LandingPlaceForm";
 import { PlansMotion } from "./PlansMotion";
 
@@ -230,7 +232,7 @@ function PlansTray({
   const listed: readonly string[] = SERVED_REGION_COUNTRY_CODES;
   const countries = (place.country === null || listed.includes(place.country) ? listed : [...listed, place.country])
     .map((code) => ({ code, label: regionCountryName(code, locale) }))
-    .sort((left, right) => left.label.localeCompare(right.label, locale));
+    .sort(byCountryName(locale));
   return (
     <div className="tray" data-rv="1" data-landing-plans>
       {placeForm ?? <LandingPlaceForm

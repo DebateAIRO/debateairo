@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ContractHttpError } from "@debateai/contract";
 import { SubscriptionControls, type SubscriptionClient } from "../../apps/ui/components/billing/SubscriptionControls.js";
 import { formatMoney } from "../../apps/ui/lib/billing/format.js";
 import billingEnglish from "../../apps/ui/messages/en/billing.json" with { type: "json" };
+import { holdSessionCookies } from "../support/sessionCookie.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const NOW = new Date("2026-10-03T12:00:00.000Z");
@@ -963,13 +964,17 @@ describe("P20 SubscriptionControls (S1)", () => {
   });
 
   it("keeps the last plan and invoices the server named when a later read fails", async () => {
+    const signedIn = holdSessionCookies();
+    onTestFinished(() => signedIn.drop());
     await render();
-    client.getBillingSubscription.mockRejectedValueOnce(new ContractHttpError("SERVER_FAILURE", 503, "x"));
+    client.getBillingSubscription.mockRejectedValue(new ContractHttpError("SERVER_FAILURE", 503, "x"));
     await click("Cancel");
     await click("Yes, cancel");
     expect(client.cancelSubscription).toHaveBeenCalledTimes(1);
     expect(text()).toContain("Plan: Plus");
-    expect(text()).toContain("That didn't work. Please try again.");
+    // The cancel went through: only the reading failed, and it is repeated by itself (settings-change-worked.test.tsx).
+    expect(text()).not.toContain("That didn't work. Please try again.");
+    expect(text()).toContain("We lost touch for a moment. Trying again…");
     expect(invoiceRow("DBAI 0042")).toEqual(["DBAI 0042", "1 October 2026", "$24.20"]);
     expect(text()).not.toContain("You're on the Free plan.");
   });
