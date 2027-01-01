@@ -1874,11 +1874,10 @@ describe("S07 / FX-LED-06 / FX-LG-17 / FX-LG-18 — SPLIT persistence and termin
 });
 
 describe("NQ-2 — real PostgreSQL provisioning seam", () => {
-  it("runs real embedded PostgreSQL and records Testcontainers as deferred by DR-121", async () => {
+  it("runs real embedded PostgreSQL", async () => {
     const result = await database.pool.query<{ server_version: string }>("show server_version");
     expect(result.rows[0]?.server_version.split(".")[0]).toBe(database.expectedPostgresMajor);
     expect(database.mechanism).toBe("embedded-postgres");
-    expect(database.testcontainersStatus).toBe("DEFERRED BY DR-121");
   });
 });
 

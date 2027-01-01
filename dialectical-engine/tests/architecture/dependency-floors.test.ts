@@ -99,9 +99,9 @@ const VULNERABLE: Record<string, (version: string) => boolean> = {
   "@vitest/mocker": (v) => v.startsWith("5.") && compare(v, "5.0.3") < 0
 };
 
-// testcontainers brought these in through archiver and stopped using it. Nothing else here asks for them, so no version
+// testcontainers brought these in, and it is no longer here itself. Nothing else asks for any of them, so no version
 // at all is accepted: whatever brings one back must also bring a floor in VULNERABLE for the advisories of that day.
-const LEFT_THE_TREE = ["archiver", "brace-expansion", "glob", "minimatch", "@isaacs/nonrecursive-glob-match"];
+const LEFT_THE_TREE = ["testcontainers", "archiver", "brace-expansion", "glob", "minimatch", "@isaacs/nonrecursive-glob-match"];
 
 describe("dependency floors (F-02)", () => {
   for (const [name, isVulnerable] of Object.entries(VULNERABLE)) {

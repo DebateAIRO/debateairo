@@ -37,6 +37,8 @@ closed, by V's own instruction:
 | **ADR-0015** | **ACCEPTED — individually minted** at DR-099/A-02. Untouched. Its two predicates are what ADR-0018 clause 3(c) attributes a locally-served model into — **the inventory's design is unchanged and unrestated**. | DR-099 (A-02) |
 | **ADR-0016** | **ACCEPTED — records a V ruling** (DR-068 + DR-069, both FINAL). Untouched, and **restored to full force by DR-117**: with one language again, the single type graph the no-fence ruling bought is real rather than replaced. | DR-068, DR-069 |
 
+Testcontainers is no longer used here; the row "Amended" in [ADR-0012](ADR-0012-test-stack-and-replay-ceremony-isolation.md) says what the database tests run on now.
+
 **Eleven ADRs carry no edit from PRE-10 in either revision.** That is not an
 omission: it is Plan.md §9's bound, executed **and then executed again in
 reverse**. A reviewer who expects a stack change to ripple across the set should

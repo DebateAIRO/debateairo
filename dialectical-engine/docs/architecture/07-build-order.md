@@ -396,6 +396,8 @@ is read from `register.bootstrap.json` and filled at scaffold time under
 | 9 | **A `hatchet-lite` dev-compose row** — the single-image, Postgres-only form of the durable-execution engine, for local development and CI. **`SERVER_MSGQUEUE_KIND=postgres`; no RabbitMQ service**; the engine's schema in its own database on the same instance. S0 needs the **dispatch path present**, not the full production control plane | **DR-118**; [ADR-0017](01-decisions/ADR-0017-durable-execution-hatchet.md) clauses 1 and 6; [ADR-0018](01-decisions/ADR-0018-deployment-topology.md) |
 | 10 | **The claim discipline, from the first work item**: the worker's first act inside any task is to claim `core.work_item` in **our** database and **COMMIT**, before any model call; engine retries **bounded by register values**, never engine defaults | **DR-118**; ADR-0009 clause 7(d); [ADR-0017](01-decisions/ADR-0017-durable-execution-hatchet.md) clauses 3 and 5 |
 
+Testcontainers is no longer used here; the row "Amended" in [ADR-0012](01-decisions/ADR-0012-test-stack-and-replay-ceremony-isolation.md) says what the database tests run on now.
+
 **Row 9 is a scaffold row, not a slice deliverable, and the distinction matters.**
 S0 must show that the dispatcher **dispatches** and that the claim commits in our
 database first; it does not owe the production topology of

@@ -10,11 +10,9 @@ allowBuilds:
   '@embedded-postgres/linux-arm64': true
   '@embedded-postgres/linux-x64': true
   '@hatchet-dev/typescript-sdk': true
-  cpu-features: false
   esbuild: true
   protobufjs: false
   sharp: true
-  ssh2: false
 
 # L6-F12 (task B24a): a dependency whose build script is neither allowed nor denied above fails the
 # install instead of being skipped silently.
@@ -85,14 +83,13 @@ overrides:
   # can send away from a slash-only base address, through the Hatchet SDK) turned pnpm audit red again. The
   # floor rises to 1.22.0, published 2026-12-02: cooldown satisfied, no exclusion.
   # GHSA-f596-whhp-79r4 (@grpc/grpc-js >=1.14.0 <=1.14.5, low: a server's error messages reach its clients). The api and
-  # the runner carry it through the Hatchet SDK, as clients only; testcontainers > dockerode carries it too. The floor
+  # the runner carry it through the Hatchet SDK, as clients only. The floor
   # is 1.14.7 (published 2026-10-29, cooldown satisfied), not the patched 1.14.6, because 1.14.7 also stops a cancelled
   # call from starting a new attempt that nothing would end.
   'axios@>=1.0.0 <1.22.0': '1.22.0'
   '@grpc/grpc-js@>=1.14.0 <1.14.7': '1.14.7'
   'fast-uri@<3.1.9': '3.1.9'
   'fast-uri@>=4.0.0 <4.2.3': '4.2.3'
-  'brace-expansion@>=2.0.0 <2.1.7': '2.1.7'
   'undici@>=8.0.0 <8.12.2': '8.12.2'
   'qs@<6.16.1': '6.16.1'
   # 2026-10-25: three undici advisories of >=8.0.0 <8.12.2 (one high, two moderate; test tooling only:
@@ -121,9 +118,8 @@ overrides:
   # 2026-12-22: GHSA-wp8c-jm64-5g84 (parse5 >=7.0.0 <8.1.1, high, a crafted document can stall the parser; test tooling only:
   # vitest > jsdom) turned pnpm audit red. Floor published 2026-11-07: cooldown satisfied, no exclusion. parse5 8.1.1 asks for
   # entities ^9.0.0, so its own copy of entities moves with it.
-  # glob and minimatch have no floor: they came in only through testcontainers > archiver, and testcontainers 12.2.3
-  # (published 2026-12-14, cooldown satisfied) no longer uses archiver. dependency-floors.test.ts fails if either comes
-  # back, because a floor for today's advisories has to be added with it.
+  # glob, minimatch and brace-expansion have no floor: they came in only through testcontainers, which is no longer
+  # here. dependency-floors.test.ts fails if one comes back, because a floor for that day's advisories has to be added with it.
   'follow-redirects@>=1.16.0 <1.16.2': '1.16.2'
   'parse5@>=7.0.0 <8.1.1': '8.1.1'
   'semver@>=7.0.0 <7.8.6': '7.8.6'
