@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -161,6 +161,23 @@ describe("the exact expiring SourceMap process allowance", () => {
       expect(refused.status).toBe(1);
       expect(refused.stdout).toBe("");
       expect(refused.stderr.trim()).toBe("SOURCE_MAP_HOTFIX_REFUSED");
+    } finally { rmSync(scratch, { recursive: true, force: true }); }
+  });
+  // One more argument or variable (pnpm_config_only=production, a NODE_OPTIONS hook) is enough for pnpm to pass over findings, and nothing in the
+  // workspace would show it. So the whole environment is compared, not a list of names.
+  it("hands the audit to pnpm with its two arguments, in this folder, and with the environment it was given: nothing added, changed or dropped", () => {
+    const scratch = mkdtempSync(join(tmpdir(), "source-map-audit-"));
+    try {
+      writeFileSync(join(scratch, "pnpm"), '#!/usr/bin/env node\nconsole.log(JSON.stringify({argv:process.argv.slice(2),cwd:process.cwd(),env:process.env}));process.exit(1);\n', { mode: 0o700 });
+      const given = { PATH: [scratch, dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter), HOME: scratch, CI: "true", GITHUB_ACTIONS: "true", pnpm_config_loglevel: "error" };
+      const result = spawnSync(process.execPath, [script, "audit"], { cwd: root, env: given, encoding: "utf8" });
+      // The system itself may add this one to every program it starts.
+      const { __CF_USER_TEXT_ENCODING: _system, ...env } = (JSON.parse(result.stdout) as { env: NodeJS.ProcessEnv }).env;
+      expect({ ...JSON.parse(result.stdout) as object, env, status: result.status })
+        .toEqual({ argv: ["audit", "--audit-level=moderate"], cwd: realpathSync(root), env: environmentAt(Date.now(), given), status: 1 });
+      // What may be added is the early allowance of a young package alone, while one is in force.
+      expect(Object.keys(env).filter((name) => !(name in given) && name !== "PNPM_CONFIG_MINIMUM_RELEASE_AGE_EXCLUDE")).toEqual([]);
+      expect(env).toMatchObject(given);
     } finally { rmSync(scratch, { recursive: true, force: true }); }
   });
   it("forwards SIGTERM to its owned child and preserves the resulting exit", async () => {
