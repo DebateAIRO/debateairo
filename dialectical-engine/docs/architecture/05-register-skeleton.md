@@ -602,6 +602,8 @@ distinction is load-bearing for **H2-a**, whose test asserts **byte-identical
 build inputs — the lockfile included — except the one named register row**
 (Plan.md §3.2).
 
+Testcontainers is no longer used here; the row "Amended" in [ADR-0012](01-decisions/ADR-0012-test-stack-and-replay-ceremony-isolation.md) says what the database tests run on now.
+
 The five bootstrap keys are different in kind because each names a **deployment
 property no lockfile can express**: the runtime line, the package manager that
 resolves the lockfile itself, the database major whose `CHECK`, advisory-lock and

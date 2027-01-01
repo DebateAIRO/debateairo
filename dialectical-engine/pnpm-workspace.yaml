@@ -83,7 +83,7 @@ overrides:
   # can send away from a slash-only base address, through the Hatchet SDK) turned pnpm audit red again. The
   # floor rises to 1.22.0, published 2026-12-02: cooldown satisfied, no exclusion.
   # GHSA-f596-whhp-79r4 (@grpc/grpc-js >=1.14.0 <=1.14.5, low: a server's error messages reach its clients). The api and
-  # the runner carry it through the Hatchet SDK, as clients only; testcontainers > dockerode carries it too. The floor
+  # the runner carry it through the Hatchet SDK, as clients only. The floor
   # is 1.14.7 (published 2026-10-29, cooldown satisfied), not the patched 1.14.6, because 1.14.7 also stops a cancelled
   # call from starting a new attempt that nothing would end.
   'axios@>=1.0.0 <1.22.0': '1.22.0'

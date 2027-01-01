@@ -171,6 +171,8 @@ DR-105 pass and this restoration, it is the same column.
 | Replay ceremony | **`apps/replay`**, a separate executable sharing exactly one package (`published-arithmetic`) and run by a separate principal | charter S1 / DR-063 VR-3's three independence limbs — see §9.1. **Its separateness is now a topology fact**: a separately-scheduled job with its own read-only credential (`01-decisions/ADR-0018-deployment-topology.md` clause 2) |
 | Acceptance bundle | **`tools/acceptance-bundle`** | emits the never-called list (AC-77, A4.2), the §5.2 firing-fixture ids (A4.4) and the entry-point list G1 walked (A4.5) |
 
+Testcontainers is no longer used here; the row "Amended" in [ADR-0012](01-decisions/ADR-0012-test-stack-and-replay-ceremony-isolation.md) says what the database tests run on now.
+
 **Where the durable-execution engine sits in this table: nowhere, deliberately.**
 DR-118's Hatchet is a **dispatcher**
 (`01-decisions/ADR-0017-durable-execution-hatchet.md`), so the unit, property and
