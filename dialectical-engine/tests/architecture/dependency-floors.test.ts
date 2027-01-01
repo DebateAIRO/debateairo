@@ -49,7 +49,9 @@ const VULNERABLE: Record<string, (version: string) => boolean> = {
   axios: (v) => v.startsWith("1.") && compare(v, "1.22.0") < 0,
   // 2026-10-01: the @grpc/grpc-js advisory of >=1.14.0 <1.14.5, reached through testcontainers >
   // dockerode (test tooling only); 1.14.5 was published 2026-09-17.
-  "@grpc/grpc-js": (v) => v.startsWith("1.14.") && compare(v, "1.14.5") < 0,
+  // GHSA-f596-whhp-79r4 (>=1.14.0 <=1.14.5) also reaches the api and the runner, through the Hatchet SDK; 1.14.7 was
+  // published 2026-10-29.
+  "@grpc/grpc-js": (v) => v.startsWith("1.14.") && compare(v, "1.14.7") < 0,
   // 2026-09-29: GHSA-qw65-cvwx-89v3 (all of 3.x < 3.1.7 and 4.x < 4.1.4) and GHSA-58mr-gqgx-xq4g
   // (exactly the 3.1.6 / 4.1.3 the floors above used to pin) turned pnpm audit red; 3.1.7 and
   // 4.1.4 were published 2026-09-02, so they clear the 7-day cooldown on their own.
