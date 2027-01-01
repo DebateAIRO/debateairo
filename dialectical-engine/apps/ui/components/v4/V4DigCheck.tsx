@@ -9,7 +9,7 @@ import { SignInAndSend, SignInEndedLine, useSignInToSend } from "@/components/au
 import { useHoldCodesCard } from "@/components/auth/useHoldCodesCard";
 import { contractClient, holdsNoSession } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { askSignInAgain } from "@/lib/signInAgain";
+import { askSignInAgain, pressNow } from "@/lib/signInAgain";
 import { signInEnded } from "@/lib/signInEnd";
 import { signInTripNotSent } from "@/lib/signInTrip";
 import { useSignInTrip } from "@/lib/useSignInTrip";
@@ -330,6 +330,7 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
     }
     setSending(true);
     const pressedAtMs = Date.now();
+    const press = pressNow();
     // Known to be signed out: nothing is sent before the sign-in, which this press makes.
     const first = signIn.first();
     let answer: Awaited<ReturnType<typeof sendDigCheckVersion>> = first === undefined ? await sendDigCheckVersion(runId, version, client, sendGiveUpMs)
@@ -337,7 +338,7 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
     // A sign-in that ended took nothing: after the sign-in the same version is sent once more, with every word as it was typed. Long
     // after the press it is not: the person is signed in, the words are where they were, and Send is there to press again.
     if (answer.kind === "REFUSED" && answer.why === "SIGNED_OUT" && live.current) {
-      const signedIn = await askSignInAgain({ pressedAtMs, purpose: "VERSION", returnFocus: sendButton, ...(first === undefined ? {} : { first }) });
+      const signedIn = await askSignInAgain({ pressedAtMs, press, purpose: "VERSION", returnFocus: sendButton, ...(first === undefined ? {} : { first }) });
       if (signedIn === "PRESS_AGAIN") {
         if (live.current) {
           setSending(false);

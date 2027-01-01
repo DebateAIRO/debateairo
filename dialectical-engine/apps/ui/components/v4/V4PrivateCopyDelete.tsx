@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "rea
 import type { ContractClient } from "@debateai/contract";
 import { useHoldCodesCard } from "@/components/auth/useHoldCodesCard";
 import { contractClient } from "@/lib/contractClient";
-import { askSignInAgain } from "@/lib/signInAgain";
+import { askSignInAgain, pressNow } from "@/lib/signInAgain";
 import { useSignInTrip } from "@/lib/useSignInTrip";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -18,6 +18,7 @@ import { useHideOutside } from "@/components/dialogSurface";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { AgreeBox } from "@/components/PublicationReviewPanel";
 import { Note, State, Tile } from "@/components/ui/kit";
+import { useOffTheButton } from "@/components/v4/useOffTheButton";
 
 /*
  * The one Delete of a person's private copy of a public debate: the whole copy with every dig on it and each dig's own debate, never one dig
@@ -67,6 +68,7 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
   const [acknowledged, setAcknowledged] = useState(false);
   const opener = useRef<HTMLButtonElement | null>(null);
   const place = useRef<HTMLDivElement | null>(null);
+  const offTheButton = useOffTheButton(opener);
   const returnTo = useMemo<RefObject<HTMLElement | null>>(() => ({
     get current(): HTMLElement | null { return opener.current?.isConnected === true ? opener.current : place.current; }
   }), []);
@@ -87,7 +89,14 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
   });
   if (deleteTarget === null) return null;
 
+  /** Somebody else pressed, and the page's own person is here: nothing is said to them, and the keyboard is not left on the button. */
+  const notTheirs = (): void => {
+    offTheButton();
+    setAcknowledged(false);
+    setPhase({ kind: "IDLE" });
+  };
   const confirmed = async (result: ConfirmedSecurityAction): Promise<void> => {
+    const press = pressNow();
     setPhase({ kind: "WORKING" });
     const confirmedAt = Date.now();
     const answer = await deletePrivateCopy(publicRef, result.step_up_grant.token, client);
@@ -97,10 +106,14 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
       return;
     }
     if (answer === "SIGNED_OUT") {
-      const how = await askSignInAgain({ pressedAtMs: confirmedAt, purpose: "CONFIRM", returnFocus: returnTo });
+      const how = await askSignInAgain({ pressedAtMs: confirmedAt, press, purpose: "CONFIRM", returnFocus: returnTo });
       if (!live.current) return;
       if (how === "CANNOT_ASK") {
         setPhase({ kind: "REFUSED", answer: "NOT_ACCEPTED" });
+        return;
+      }
+      if (how === "NOT_THEIRS") {
+        notTheirs();
         return;
       }
       if (how !== "GO_ON") setAcknowledged(false);
@@ -127,17 +140,17 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
       </button>
       {phase.kind === "IDLE" ? null : (
         <DeleteDialog phase={phase} target={deleteTarget} digRunning={digRunning} acknowledged={acknowledged} onAcknowledge={setAcknowledged}
-          client={client} catalog={catalog} returnFocusRef={returnTo} onClose={close} onPress={() => setPhase({ kind: "CONFIRM" })}
+          client={client} catalog={catalog} returnFocusRef={returnTo} onClose={close} onNotTheirs={notTheirs} onPress={() => setPhase({ kind: "CONFIRM" })}
           onConfirmed={(result) => void confirmed(result)} />
       )}
     </div>
   );
 }
 
-function DeleteDialog({ phase, target, digRunning, acknowledged, onAcknowledge, client, catalog, returnFocusRef, onClose, onPress, onConfirmed }: Readonly<{
+function DeleteDialog({ phase, target, digRunning, acknowledged, onAcknowledge, client, catalog, returnFocusRef, onClose, onNotTheirs, onPress, onConfirmed }: Readonly<{
   phase: Exclude<Phase, { kind: "IDLE" }>; target: string; digRunning: boolean; acknowledged: boolean; onAcknowledge: (value: boolean) => void;
   client: Client; catalog: MessageCatalog; returnFocusRef: RefObject<HTMLElement | null>;
-  onClose: () => void; onPress: () => void; onConfirmed: (result: ConfirmedSecurityAction) => void;
+  onClose: () => void; onNotTheirs: () => void; onPress: () => void; onConfirmed: (result: ConfirmedSecurityAction) => void;
 }>) {
   const { locale } = useChromeI18n();
   const authCatalog = useSelectedAuthCatalog(locale);
@@ -190,7 +203,7 @@ function DeleteDialog({ phase, target, digRunning, acknowledged, onAcknowledge, 
             {/* The security check says its own errors and is tried again in place; only Cancel or a confirmation ends this step. */}
             <SignedInSecurityConfirmation purpose="CONFIRM" ranOut={phase.ranOut === true} v4Catalog={catalog} destructive catalog={authCatalog} client={client}
               authorization={{ action: "DELETE_PRIVATE_DEBATE", target_run_id: target }} disabled={!acknowledged}
-              onConfirmed={onConfirmed} onCancel={onClose} />
+              onConfirmed={onConfirmed} onCancel={onClose} onNotTheirs={onNotTheirs} />
           </div>
         ) : null}
         {phase.kind === "WORKING" ? (

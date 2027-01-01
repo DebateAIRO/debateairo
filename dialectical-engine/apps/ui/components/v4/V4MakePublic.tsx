@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefOb
 import type { CleanedVersionShown, ContractClient, PublicationPartKind, PublicationRefusalStatement, PublicationReviewState, PublishRequestState, PublishWait, RunVisibility } from "@debateai/contract";
 import { useHoldCodesCard } from "@/components/auth/useHoldCodesCard";
 import { contractClient } from "@/lib/contractClient";
-import { askSignInAgain, throughSignIn } from "@/lib/signInAgain";
+import { askSignInAgain, pressNow, pressStillGoes, throughSignIn, type Press } from "@/lib/signInAgain";
 import { useSignInTrip } from "@/lib/useSignInTrip";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -23,6 +23,7 @@ import { useHideOutside } from "@/components/dialogSurface";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { PublicationReviewPanel } from "@/components/PublicationReviewPanel";
 import { Facts, Note, State, Tile } from "@/components/ui/kit";
+import { useOffTheButton } from "@/components/v4/useOffTheButton";
 import publicEnglish from "@/messages/en/public.json";
 
 /*
@@ -203,7 +204,7 @@ function ResultBody({ result, lost, runId, client, catalog, publicCatalog, onAsk
 }
 
 /** The one dialog of the press: the warning, the security check, the press on its way, the answer. */
-function MakePublicDialog({ runId, phase, lost, undecided, cleans, version, penName, client, catalog, publicCatalog, onPress, onVersion, onClose, onConfirmed, onAsked, returnFocusRef }: Readonly<{
+function MakePublicDialog({ runId, phase, lost, undecided, cleans, version, penName, client, catalog, publicCatalog, onPress, onVersion, onClose, onNotTheirs, onConfirmed, onAsked, returnFocusRef }: Readonly<{
   runId: string; phase: Phase; penName: string | null; client: Client; catalog: MessageCatalog; publicCatalog: MessageCatalog;
   /** The site cannot be reached just now. */
   lost: boolean;
@@ -218,7 +219,7 @@ function MakePublicDialog({ runId, phase, lost, undecided, cleans, version, penN
   /** The team was asked to read the debate. */
   onAsked: () => void;
   /** Cancel, Close or Escape: what that means depends on the step. */
-  onClose: () => void;
+  onClose: () => void; onNotTheirs: () => void;
   onConfirmed: (result: ConfirmedSecurityAction) => void;
   /** Where focus goes when the dialog closes and the control that opened it is gone (the mark's place). */
   returnFocusRef: RefObject<HTMLElement | null>;
@@ -278,7 +279,7 @@ function MakePublicDialog({ runId, phase, lost, undecided, cleans, version, penN
                 place, a sign-in that ended is asked for over it; only Cancel or a confirmation ends this step. */}
             <SignedInSecurityConfirmation purpose="CONFIRM" ranOut={phase.ranOut === true} v4Catalog={catalog} catalog={authCatalog} client={client}
               authorization={{ action: "PUBLISH", target_run_id: runId }}
-              onConfirmed={onConfirmed} onCancel={onClose} />
+              onConfirmed={onConfirmed} onCancel={onClose} onNotTheirs={onNotTheirs} />
           </div>
         ) : null}
         {phase.kind === "WARN" ? (
@@ -346,6 +347,7 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
   // nothing, so the dialog cannot always find it itself); to the mark's place from the wait and the answer.
   const opener = useRef<HTMLButtonElement | null>(null);
   const backToOpener = useRef(true);
+  const offTheButton = useOffTheButton(opener);
   const returnTo = useMemo<RefObject<HTMLElement | null>>(() => ({
     get current(): HTMLElement | null { return backToOpener.current && opener.current?.isConnected === true ? opener.current : placeRef.current; }
   }), [placeRef]);
@@ -361,6 +363,13 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
   const readNow = (): Promise<RunVisibility | null> => Promise.resolve().then(() => client.readRunVisibility(runId)).catch(() => null);
   const readCleaned = (): Promise<CleanedVersionShown | null> => Promise.resolve().then(() => client.readCleanedVersion(runId)).catch(() => null);
   useHoldCodesCard(phase.kind !== "IDLE");
+  /** Somebody else pressed, and the page's own person is here: nothing is said to them, and the keyboard is not left on the button. */
+  const notTheirs = (): void => {
+    offTheButton();
+    setPhase({ kind: "IDLE" });
+    setSaid("");
+  };
+  const notOpened = (press: Press): void => { if (pressStillGoes(press)) notSent(); else notTheirs(); };
   /** The person closed the sign-in dialog, or signed in too long after the press: nothing was sent, and the mark is as it was. */
   const notSent = (): void => {
     setPhase({ kind: "IDLE" });
@@ -452,6 +461,7 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     setPhase({ kind: "OPENING" });
     backToOpener.current = true;
     setSaid("");
+    const press = pressNow();
     const again = { purpose: "CONFIRM", returnFocus: returnTo } as const;
     const [read, account, request] = await Promise.all([
       throughSignIn(() => client.readRunVisibility(runId), again).catch((failure: unknown) => (signInHasEnded(failure) ? "SIGNED_OUT" as const : null)),
@@ -459,8 +469,9 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
       throughSignIn(() => client.readPublishRequest(runId), again).catch(() => null)
     ]);
     if (!live.current) return;
-    if (read === "SIGNED_OUT") {
-      notSent();
+    // Somebody else pressed: whoever is here now is not asked to confirm it.
+    if (read === "SIGNED_OUT" || !pressStillGoes(press)) {
+      notOpened(press);
       return;
     }
     if (isPublic(read)) {
@@ -528,6 +539,7 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
   /** Their answer to the version. A yes goes on to the warning; nothing is public before the press that follows it. */
   const answerVersion = async (answer: "PUBLISH_THIS_VERSION" | "KEEP_IT_PRIVATE"): Promise<void> => {
     if (version === null) return;
+    const press = pressNow();
     setPhase({ kind: "VERSION", sending: true });
     const again = { purpose: "CONFIRM", returnFocus: returnTo } as const;
     const [said, account] = await Promise.all([
@@ -537,7 +549,7 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     ]);
     if (!live.current) return;
     if (said === "SIGNED_OUT") {
-      notSent();
+      notOpened(press);
       return;
     }
     if (said === null) {
@@ -572,7 +584,8 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     setLost(false);
     setOutOfDate(false);
     setSaid(t(catalog, "v4.publicMark.BEING_CHECKED"));
-    const confirmedAt = Date.now();
+    const press = pressNow();
+    const confirmedAt = press.atMs;
     const outcome = await pressMakePublic({ client, runId, grantToken: result.step_up_grant.token, before: asked,
       cleanedVersion: cleaned === null ? undefined : version?.proposal_id ?? null, onSilence: () => { if (live.current) setLost(true); },
       current: () => live.current });
@@ -581,11 +594,12 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     if (outcome.kind === "SIGNED_OUT") {
       setSaid("");
       setWaitHidden(false);
-      const how = await askSignInAgain({ pressedAtMs: confirmedAt, purpose: "CONFIRM", returnFocus: returnTo });
+      const how = await askSignInAgain({ pressedAtMs: confirmedAt, press, purpose: "CONFIRM", returnFocus: returnTo });
       if (!live.current) return;
       backToOpener.current = true;
       if (how === "GO_ON") setPhase({ kind: "CONFIRM" });
       else if (how === "CANNOT_ASK") setPhase({ kind: "RESULT", result: { answer: { kind: "FAILURE", failure: outcome }, privateNow: true } });
+      else if (how === "NOT_THEIRS") notTheirs();
       else notSent();
       return;
     }
@@ -750,7 +764,7 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
       {dialogShown ? (
         <MakePublicDialog runId={runId} phase={phase} lost={lost} undecided={isOpen} cleans={cleaned !== null} version={version}
           onVersion={(answer) => void answerVersion(answer)} onAsked={() => void look()} penName={penName} client={client} catalog={catalog} publicCatalog={publicCatalog}
-          onPress={() => setPhase({ kind: "CONFIRM" })} onClose={close} onConfirmed={(result) => void confirmed(result)} returnFocusRef={returnTo} />
+          onPress={() => setPhase({ kind: "CONFIRM" })} onClose={close} onNotTheirs={notTheirs} onConfirmed={(result) => void confirmed(result)} returnFocusRef={returnTo} />
       ) : null}
     </div>
   );

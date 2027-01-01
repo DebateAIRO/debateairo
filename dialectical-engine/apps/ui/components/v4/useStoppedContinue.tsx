@@ -6,6 +6,7 @@ import { type V4UndoNoteState } from "@/components/v4/V4UndoNote";
 import { V4MapUndoNote } from "@/components/v4/V4MapUndoNote";
 import type { AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { pressMayGo, pressNow, type Press as PressedBy } from "@/lib/signInAgain";
 import { DIG_CANCELLED_SHOWN_MS } from "@/lib/v4/digUndo";
 import { takeContinueHandOff } from "@/lib/v4/failedRun";
 import { isOneCompanyAtPickup } from "@/lib/v4/oneCompany";
@@ -94,9 +95,15 @@ export function useStoppedContinue(input: Readonly<{
     show(null);
   }, [failed, show, clearTimer]);
 
-  const send = useCallback(async (sending: Press & { phase: "COUNTING" }): Promise<void> => {
+  const send = useCallback(async (sending: Press & { phase: "COUNTING" }, by: PressedBy): Promise<void> => {
     if (pressRef.current !== sending) return;
     show({ phase: "SENDING", sendsAt: sending.sendsAt, serial: sending.serial });
+    const may = pressMayGo(by, "REQUEST");
+    if (may !== true) {
+      await may;
+      if (mounted.current) show(null);
+      return;
+    }
     const outcome = await continueStopped(runId);
     if (!mounted.current) return;
     const now = latest.current;
@@ -125,10 +132,11 @@ export function useStoppedContinue(input: Readonly<{
     clearTimer();
     serial.current += 1;
     const counting = { phase: "COUNTING" as const, sendsAt: Date.now() + START_UNDO_MS, serial: serial.current };
+    const by = pressNow();
     show(counting);
     timer.current = setTimeout(() => {
       timer.current = null;
-      void send(counting);
+      void send(counting, by);
     }, START_UNDO_MS);
   }, [send, show, clearTimer]);
 

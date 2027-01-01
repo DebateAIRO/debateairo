@@ -80,6 +80,8 @@ import { V4PublicLaneProvider, V4PublicReportBar } from "../../apps/ui/component
 import { DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
 import { freshTab } from "../support/v4-tab-kept.js";
+import { closeSignInAgain, readSignInAgain, signInAgainCannotShow } from "../../apps/ui/lib/signInAgain.js";
+import { openPageOf, type OpenPage } from "../support/open-page-of.js";
 import { ReadPageAgainContext, type PageRedraw, type ReadPageAgain } from "../../apps/ui/lib/v4/pageRedraw.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { contributionOf, seedPublicDebates, PUBLIC_DIG_SUGGESTIONS, PUBLIC_REF, PUBLIC_REF_AUTHOR_GONE, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
@@ -921,6 +923,56 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     expect(field.readOnly).toBe(false);
     expect(startButtons()[0]!.getAttribute("aria-disabled")).toBeNull();
     expect(host!.querySelector("[data-public-dig-card]")).toBeNull();
+  });
+
+  describe("on Ana's open page, a dig goes only as whoever pressed it", () => {
+    let here: OpenPage;
+    beforeEach(async () => {
+      vi.useFakeTimers();
+      here = await openPageOf("ana", "/public/x", act);
+      await mount(debate());
+      await openRows();
+      await click(firstOpen());
+      await write(host!.querySelector<HTMLTextAreaElement>(VIEW)!, "Mine.");
+    });
+    afterEach(() => { here.close(); });
+
+    it("Bogdan pressed and Ana signs in within its Undo: nothing is sent as her, the box says it did not start, and the words stay", async () => {
+      await here.signsIn("bogdan");
+      await click(startButtons()[0]!);
+      await here.signsIn("ana");
+      await undoRunsOut();
+      expect(lane.submit).not.toHaveBeenCalled();
+      expect(readSignInAgain()).toMatchObject({ step: "PRESS_AGAIN", purpose: "DIG" });
+      await act(async () => { closeSignInAgain(); });
+      await flush();
+      expect(lane.submit).not.toHaveBeenCalled();
+      expect(host!.querySelector("[data-public-dig]")!.textContent).toContain(V4["v4.undo.cancelled"]);
+      expect(host!.querySelector<HTMLTextAreaElement>(VIEW)!.value).toBe("Mine.");
+      await act(async () => { vi.advanceTimersByTime(10); });
+      await click(startButtons()[0]!);
+      await undoRunsOut();
+      expect(lane.submit).toHaveBeenCalledTimes(1);
+    });
+
+    it("the dialog cannot be shown: nothing is sent as her all the same", async () => {
+      await here.signsIn("bogdan");
+      await click(startButtons()[0]!);
+      await here.signsIn("ana");
+      await undoRunsOut();
+      await act(async () => { signInAgainCannotShow(); });
+      await flush();
+      expect(lane.submit).not.toHaveBeenCalled();
+      expect(host!.querySelector("[data-public-dig]")!.textContent).toContain(V4["v4.undo.cancelled"]);
+    });
+
+    it("Ana pressed it herself and her session was renewed within its Undo: it goes, once, and nothing is asked", async () => {
+      await click(startButtons()[0]!);
+      await here.signsIn("ana");
+      await undoRunsOut();
+      expect(lane.submit).toHaveBeenCalledTimes(1);
+      expect(readSignInAgain()).toBeNull();
+    });
   });
 
   // The map's own click checks, at the press, before the Undo window.

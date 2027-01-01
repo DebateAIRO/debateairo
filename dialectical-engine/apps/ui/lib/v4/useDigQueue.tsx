@@ -234,7 +234,7 @@ export function useDigQueue(input: Readonly<{
   const send = async (dig: PendingDig, parentRunId: string, parentQuestionLine: string, press?: Readonly<{ size: number; started: Set<string> }>): Promise<DigUndoResult> => {
     // The sign-in this dig needs was asked for and declined after its press (for another dig, or for its own joined words): it is not
     // asked for twice.
-    if (dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS)) return notStarted(t(catalog, "v4.undo.cancelled"), typedIn(dig));
+    if (dig.notTheirs === true || (dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS))) return notStarted(t(catalog, "v4.undo.cancelled"), typedIn(dig));
     let outcome: V4AskOutcome;
     // The paths as they go now (a combined question written during the Undo window goes with them). Joined words are here already: the dig
     // waited for them before it was sent (`before`).

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
+import { pressMayGo, pressNow } from "@/lib/signInAgain";
 
 /*
  * V4 screen review, 3 Nov 2026 (OWNER-PICKS-2026-11-03.md, dig-f9): the crisis help and the one-time data consent run at
@@ -49,13 +50,14 @@ export function useDigClickCheck(checks: DigClickChecks): (place: string, words:
   const open = useRef(new Set<string>());
   return useCallback(async (place: string, words: readonly string[]): Promise<boolean> => {
     if (open.current.has(place)) return false;
+    const press = pressNow();
     // V, 2026-09-30: the person's own words that read as a crisis get help numbers, never a dig, before anything else.
     // Answered within the press when the check's script is here; waited for only when it is still on its way.
     const inCrisis = live.current.offerCrisisHelp(words);
     if (inCrisis === true || (inCrisis !== false && await inCrisis)) return false;
     open.current.add(place);
     try {
-      return await askConsent();
+      return await askConsent() && await pressMayGo(press, "DIG");
     } finally {
       open.current.delete(place);
     }

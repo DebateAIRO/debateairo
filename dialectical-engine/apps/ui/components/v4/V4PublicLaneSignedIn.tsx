@@ -229,7 +229,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       const sentIn = publicDigRound();
       // The sign-in this dig needs was asked for and declined after its press (for another dig, or for its own joined words): it is not
       // asked for twice.
-      if (dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS)) return declined();
+      if (dig.notTheirs === true || (dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS))) return declined();
       let ask: Pick<typeof sent, "questionLine" | "startPaths"> = sent;
       if (linked !== undefined) {
         // Here already: the dig waited for them before it was sent (`before`).

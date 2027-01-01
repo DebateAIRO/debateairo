@@ -6,6 +6,7 @@ import {
 } from "@debateai/contract";
 import { focusIsLost } from "../focusGuard.js";
 import { signInHasEnded } from "../signInEnded.js";
+import { pressNow, pressStillGoes, wordsAreTheirs, type Press } from "../signInAgain.js";
 import { DIG_UNDO_MS } from "./digUndo.js";
 import { SAVE_PAUSE_MS } from "./savedQuestion.js";
 
@@ -99,6 +100,8 @@ export function useSavedQuestion(input: Readonly<{
     adopted: 0,
     taken: 0,
     wanted: null as Wanted | null,
+    /** Whose the change is that waits: who was signed in when the page's own half last changed. */
+    by: null as Press | null,
     flight: null as Promise<void> | null,
     again: false,
     timer: null as ReturnType<typeof setTimeout> | null,
@@ -128,6 +131,12 @@ export function useSavedQuestion(input: Readonly<{
     if (wanted === null) return;
     if (wanted.text === box.landed) {
       setState("SAVED");
+      return;
+    }
+    // Somebody else changed it, and another person is signed in by now: it is not kept in their account. Their own next change goes.
+    if (box.by !== null && !wordsAreTheirs(box.by)) {
+      box.retryOnline = false;
+      setState("FAILED");
       return;
     }
     // A box (or a page) too large is not sent until it fits; the page already says the box is too long.
@@ -244,6 +253,12 @@ export function useSavedQuestion(input: Readonly<{
       if (cameOn && box.wanted.text !== box.landed && box.timer === null) send();
       return;
     }
+    // Whoever is signed in now made this change. What the AIs bring is nobody's: a change that waits then stays whose it was, and with
+    // both at once somebody else's stays theirs.
+    const before = box.wanted;
+    const waits = before !== null && before.text !== box.landed && box.by !== null;
+    const broughtByAis = waits && JSON.stringify(input.doc.reading) !== JSON.stringify(before.doc.reading);
+    if (!broughtByAis || (pageHalfText(input.doc) !== pageHalfText(before.doc) && wordsAreTheirs(box.by!))) box.by = pressNow();
     box.wanted = { doc: input.doc, text };
     if (box.baseline) {
       box.baseline = false;
@@ -409,10 +424,11 @@ export function useSavedDeletes(input: Readonly<{
       held.clear();
     };
   }, []);
-  /** Sends until it lands, is refused, or is no longer wanted. LANDED, or GONE (the site holds no such question), or REFUSED. */
-  async function untilAnswered(send: () => Promise<void>, wanted: () => boolean): Promise<"LANDED" | "GONE" | "REFUSED" | "DROPPED"> {
+  /** Sends until it lands, is refused, or is no longer wanted; never as somebody else than who pressed it (`by`). LANDED, or GONE (the site holds no such question), or REFUSED. */
+  async function untilAnswered(send: () => Promise<void>, by: () => Press, wanted: () => boolean): Promise<"LANDED" | "GONE" | "REFUSED" | "DROPPED"> {
     for (let tries = 0; ; tries += 1) {
       if (!wanted()) return "DROPPED";
+      if (!pressStillGoes(by())) return "REFUSED";
       try {
         await send();
         return "LANDED";
@@ -442,6 +458,7 @@ export function useSavedDeletes(input: Readonly<{
     if (waiting.some((one) => one.item.id === item.id)) return;
     deletedAt.current.set(item.id, Math.max(0, lineAt(item.id)));
     setWaiting((now) => [...now, { item, sendsAt: Date.now() + DIG_UNDO_MS, sent: false }]);
+    const by = pressNow();
     // One at a time per question: a Delete pressed again right after its Undo waits until the site was told of that Undo.
     const before = sending.current.get(item.id)?.over ?? Promise.resolve();
     // Leaving the page takes neither press back: what was pressed is still sent for a while, from whatever page of the site comes next.
@@ -450,14 +467,15 @@ export function useSavedDeletes(input: Readonly<{
     let decide: (what: "UNDONE" | "OVER") => void = () => undefined;
     const decided = new Promise<"UNDONE" | "OVER">((resolve) => { decide = resolve; });
     let landed = false;
-    const press = { undone: false, over: Promise.resolve(), undo: (): void => { press.undone = true; decide("UNDONE"); } };
+    let undoneBy = by;
+    const press = { undone: false, over: Promise.resolve(), undo: (): void => { press.undone = true; undoneBy = pressNow(); decide("UNDONE"); } };
     timers.current.set(item.id, setTimeout(() => {
       noteGone(item.id);
       if (!landed) setWaiting((now) => now.map((one) => one.item.id === item.id ? { ...one, sent: true } : one));
       decide("OVER");
     }, DIG_UNDO_MS));
     press.over = before.then(async () => {
-      const answer = await untilAnswered(() => latest.current.client.deleteSavedQuestion(item.id), () => mayStillSend() && !press.undone);
+      const answer = await untilAnswered(() => latest.current.client.deleteSavedQuestion(item.id), () => by, () => mayStillSend() && !press.undone);
       landed = true;
       if (!alive.current && !press.undone) return;
       if (answer === "REFUSED") {
@@ -475,7 +493,7 @@ export function useSavedDeletes(input: Readonly<{
       }
       // Taken back: the site keeps the question, also when the answer to the Delete was lost. One it no longer holds goes from the list.
       const kept = answer === "GONE" ? answer
-        : await untilAnswered(() => latest.current.client.keepSavedQuestion(item.id), mayStillSend);
+        : await untilAnswered(() => latest.current.client.keepSavedQuestion(item.id), () => undoneBy, mayStillSend);
       if (alive.current && kept === "GONE") latest.current.onGone(item.id);
     });
     sending.current.set(item.id, press);

@@ -47,7 +47,7 @@ import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { signInTripNotSent, type Carry } from "@/lib/signInTrip";
 import { useSignInTrip } from "@/lib/useSignInTrip";
-import { signInWasDeclinedSince, throughSignIn } from "@/lib/signInAgain";
+import { pressMayGo, pressNow, signInWasDeclinedSince, throughSignIn, type Press } from "@/lib/signInAgain";
 import { signInHasEnded } from "@/lib/signInEnded";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
 import { questionIdOf } from "@/lib/v4/beforeStartId";
@@ -413,6 +413,8 @@ type StartPress = "start" | "just" | "quick";
  */
 type PendingSend = PendingStart & Readonly<{
   press: StartPress;
+  /** Whose the press was: it is sent as theirs, or not at all. */
+  by: Press;
   /** The line sent, and the line a rewrite accepted on its way would stand for (ASK-5). */
   line: string;
   basis: string;
@@ -1593,7 +1595,19 @@ function V4AskForm({
     if (pendingRef.current !== sending || pendingSent.current) return;
     pendingSent.current = true;
     setPendingPhase("SENDING");
+    const stepBack = (): void => {
+      if (pendingRef.current !== sending) return;
+      focusAfter.current = sending.press;
+      setPending(null);
+      setPendingPhase("COUNTING");
+    };
     try {
+      const mayBegin = pressMayGo(sending.by, "START");
+      if (mayBegin !== true) {
+        await mayBegin;
+        stepBack();
+        return;
+      }
       let handOver: V4StartHandOver | undefined;
       if (sending.handsOver) {
         // Task 76f (saved-questions spec §3.7): the latest change goes to the account first (whatever it answers), then the ask
@@ -1625,6 +1639,13 @@ function V4AskForm({
       // Which question it is: what was asked for it before Start is given to the debate. Step 1's press of other words starts another one.
       const question = sending.press !== "quick" || sending.basis === readLine ? questionIdOf(triedRef.current) : undefined;
       if (question !== undefined) handOver = { ...(handOver ?? { questionLine: sending.line, ownWords: [] }), beforeStartId: question };
+      // What was asked for above may have taken a while.
+      const mayGo = pressMayGo(sending.by, "START");
+      if (mayGo !== true) {
+        await mayGo;
+        stepBack();
+        return;
+      }
       const outcome = await ask.submit(handOver?.questionLine ?? sending.line, sending.mode, "ask", null, sending.purposeLines, undefined, handOver,
         { noticeShown: sending.noticeShown });
       if (settleOutcome(outcome, sending, handOver, shownPendingPaths.current ?? [])) return; // the map stays until the map page takes over
@@ -1633,10 +1654,7 @@ function V4AskForm({
       setRefusal(t(catalog, "v4.ask.failed"));
       setRefusalWaits(false);
     }
-    if (pendingRef.current !== sending) return;
-    focusAfter.current = sending.press;
-    setPending(null);
-    setPendingPhase("COUNTING");
+    stepBack();
   }
 
   /**
@@ -1733,11 +1751,12 @@ function V4AskForm({
    */
   async function justAnswer(noticeStood?: boolean): Promise<void> {
     if (nextPressRef.current !== "IDLE") return;
+    const by = pressNow();
     const inCrisis = helpFirstAt(trimmed);
     if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
     if (!longEnough || busy || quickTooLong || sessionUnknown || stepOneHeld) return;
-    if (continuesStopped()) return;
-    void pressQuick(noticeStood);
+    if (continuesStopped(by)) return;
+    void pressQuick(noticeStood, by);
   }
 
   /**
@@ -1746,14 +1765,14 @@ function V4AskForm({
    * the server can: no consent, no reading, no charge here; its map starts the same Continue, with its Undo window. Next and step 1's
    * "Just answer it" alike (either would otherwise charge the same question twice). True: the page is on its way to the map.
    */
-  function continuesStopped(): boolean {
+  function continuesStopped(by: Press): boolean {
     if (againRunId === null || again?.continuable !== true || !sameStoppedWords(trimmed, againQuestion)) return false;
-    handOffContinue(againRunId, Date.now());
+    handOffContinue(againRunId, Date.now(), by);
     go.push(`/debates/${encodeURIComponent(againRunId)}`);
     return true;
   }
 
-  async function pressQuick(noticeStood: boolean = ask.freePublicNotice): Promise<void> {
+  async function pressQuick(noticeStood: boolean = ask.freePublicNotice, by: Press = pressNow()): Promise<void> {
     if (busy || startFlight.current || pendingRef.current !== null) return;
     startFlight.current = true;
     clearPressLines();
@@ -1766,7 +1785,7 @@ function V4AskForm({
       const known = await planAtPress("quick", noticeStood);
       if (known === null) return;
       beginPending({
-        press: "quick", chosenBy: "AIS", mode: "quick", carryOn: false, line: quickLine, basis: plain, purposeLines: undefined,
+        press: "quick", by, chosenBy: "AIS", mode: "quick", carryOn: false, line: quickLine, basis: plain, purposeLines: undefined,
         handsOver: false, topPaths: null, share: startPathsShareLine(stepOnePercentOf(known.room, known.free), known.free), noticeShown: noticeStood
       }, stepOneQuestion.current);
     } finally {
@@ -1782,10 +1801,11 @@ function V4AskForm({
    */
   async function goOn(): Promise<void> {
     if (nextPressRef.current !== "IDLE" || startFlight.current) return;
+    const by = pressNow();
     const inCrisis = helpFirstAt(trimmed);
     if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
     if (!longEnough || busy || sessionUnknown || stepOneHeld) return;
-    if (continuesStopped()) return;
+    if (continuesStopped(by)) return;
     setRefusal(null);
     setRefusalStart(null);
     setChangedAtCheck(null);
@@ -2038,7 +2058,7 @@ function V4AskForm({
    * `noticeStood`: whether the notice that the debate is public was on the page at the person's own press ("Just answer it" may wait
    * for the lists before it comes here); when it was not and is due now, the press stops for it.
    */
-  async function pressStart(chosenBy: "PERSON" | "AIS", noticeStood: boolean = ask.freePublicNotice): Promise<void> {
+  async function pressStart(chosenBy: "PERSON" | "AIS", noticeStood: boolean = ask.freePublicNotice, by: Press = pressNow()): Promise<void> {
     if (busy || startFlight.current || pendingRef.current !== null) return;
     const line = sentLine;
     const inCrisis = ask.offerCrisisHelp([line, ...ownPathWords]);
@@ -2074,7 +2094,7 @@ function V4AskForm({
       // they are never left out in silence.
       const handsOver = startRoom !== null || plan !== null || known.room?.start_step !== undefined;
       beginPending({
-        press, chosenBy, mode, carryOn: CARRY_ON_BUILT && handsOver && carryOn, line, basis: boxWords,
+        press, by, chosenBy, mode, carryOn: CARRY_ON_BUILT && handsOver && carryOn, line, basis: boxWords,
         // Design Document v2 (16b; owner answer of 17 Nov 2026): while the sentence is on screen, each assumption left unchanged goes
         // with the answers, marked as assumed; with the person's own words in its place (boxStands), none does.
         // Intent first (plan 2026-12-21, Task 4): the outcome question's own assumed answer always goes while it is unanswered,
@@ -2222,16 +2242,20 @@ function V4AskForm({
   const [justAfterLists, setJustAfterLists] = useState<"WAITING" | "ASKED" | null>(null);
   /** Whether the notice that the debate is public was on the page at that press. */
   const justNoticeStood = useRef(false);
+  /** Whose that press was. */
+  const justBy = useRef<Press | null>(null);
   const justWaitsOnLists = step === "read" && start.phase === "CHECKED" && start.online && !helpFirstTwo && showPathsReady && !waitingShown;
   // Task 4b: the press waits as long as the button for the paths does (15 s, the server's setting), and then goes without them.
   const justAsksLists = justWaitsOnLists && clarify.mayGoOn;
   async function pressJustAnswer(noticeStood: boolean = ask.freePublicNotice): Promise<void> {
     if (justWaitsOnLists) {
+      const by = pressNow();
       // Final review A6: crisis words in the box open the help screen first and nothing is asked, as "Show me the paths" does
       // (the keystroke-time test that greys nothing may not tell yet, while the check's patterns are still compiling).
       const inCrisis = ask.offerCrisisHelp([boxWords]);
       if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
       justNoticeStood.current = noticeStood;
+      justBy.current = by;
       if (justAsksLists) askLists();
       setJustAfterLists(justAsksLists ? "ASKED" : "WAITING");
       return;
@@ -2245,9 +2269,15 @@ function V4AskForm({
       setJustAfterLists(null);
       return;
     }
+    const by = justBy.current!;
+    // What it waited for is here: with somebody else signed in by now, nothing is asked or sent for this press.
+    if (step === "read" && (barState === "READY" || (justAfterLists === "WAITING" && justAsksLists)) && pressMayGo(by, "START") !== true) {
+      setJustAfterLists(null);
+      return;
+    }
     if (step === "read" && barState === "READY") {
       setJustAfterLists(null);
-      void pressStart("AIS", justNoticeStood.current);
+      void pressStart("AIS", justNoticeStood.current, by);
       return;
     }
     if (justAfterLists === "WAITING" && justWaitsOnLists) {
