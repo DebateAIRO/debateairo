@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { DebateDeletionSchema, type DebateDeletion } from "@debateai/contract";
 import { hashToken } from "@debateai/crypto";
 import {
@@ -123,39 +123,46 @@ const uuidsOf = (values: readonly unknown[]): readonly string[] => values.flatMa
 const memberOf = (value: unknown, name: string): unknown => typeof value === "object" && value !== null && Object.hasOwn(value, name)
   ? (value as Readonly<Record<string, unknown>>)[name] : undefined;
 
+type LeavingReads = Pick<DebateDeletionApplication, "isLeaving" | "isAnswerLeaving" | "read">;
+
+/** What a request is answered when the debate it is about is being deleted or is gone; null when it is about none, or about one that stands. */
+export async function leavingAnswerOf(request: FastifyRequest, deletions: LeavingReads): Promise<Readonly<{ status: 404 | 409; body: Readonly<Record<string, string>> }> | null> {
+  if (request.is404 || request.authenticatedSession === undefined) return null;
+  const route = request.routeOptions.url ?? "";
+  if (route === "/v1/asks" || route.startsWith("/v1/asks/")) {
+    const asked = request.body;
+    for (const parentId of uuidsOf([memberOf(asked, "parent_run_id"), memberOf(memberOf(asked, "parent"), "parent_run_id"),
+      memberOf(memberOf(asked, "context"), "parent_run_id")])) {
+      if (await deletions.isLeaving(parentId)) return { status: 404, body: { error: "RUN_NOT_FOUND" } };
+    }
+    return null;
+  }
+  const missing = ANSWER_ROUTE_MISSING[route];
+  if (missing !== undefined) {
+    const answerId = z.uuid().safeParse((request.params as Readonly<{ id?: unknown }>).id);
+    return answerId.success && await deletions.isAnswerLeaving(answerId.data) ? { status: 404, body: { error: missing } } : null;
+  }
+  if (route !== "/v1/runs/:id" && !route.startsWith("/v1/runs/:id/")) return null;
+  const runId = z.uuid().safeParse((request.params as Readonly<{ id?: unknown }>).id);
+  if (!runId.success || !await deletions.isLeaving(runId.data)) return null;
+  // Only the person who deleted it is told so. For anybody else the route's own words stand: a debate that is not there, or, to the owner
+  // of one our check deleted, that it did; it reads nothing of an erased debate and publishes none (`publish_may_go_on`).
+  if (route === "/v1/runs/:id/publish") {
+    if (await deletions.read({ runId: runId.data, authenticated: request.authenticatedSession }) === null) return null;
+    return { status: 409, body: { error: DEBATE_DELETED, message: DEBATE_DELETED } };
+  }
+  return { status: 404, body: { error: route === "/v1/runs/:id/answer" ? "ANSWER_NOT_SERVED" : "RUN_NOT_FOUND" } };
+}
+
 /**
  * Everything asked of a run by its id (its answer, events, Continue, report, checks, links, emails), of its answer by the answer's id, and
  * every question whose start or preparation names it as the debate to dig, answers that route's not found while the run is being deleted or
  * is gone, before its handler reads, charges, asks an AI or starts anything.
  */
-export function registerLeavingDoor(api: FastifyInstance, deletions: Pick<DebateDeletionApplication, "isLeaving" | "isAnswerLeaving" | "read">): void {
+export function registerLeavingDoor(api: FastifyInstance, deletions: LeavingReads): void {
   api.addHook("preHandler", async (request, reply) => {
-    if (request.is404 || request.authenticatedSession === undefined) return;
-    const route = request.routeOptions.url ?? "";
-    if (route === "/v1/asks" || route.startsWith("/v1/asks/")) {
-      const asked = request.body;
-      for (const parentId of uuidsOf([memberOf(asked, "parent_run_id"), memberOf(memberOf(asked, "parent"), "parent_run_id"),
-        memberOf(memberOf(asked, "context"), "parent_run_id")])) {
-        if (await deletions.isLeaving(parentId)) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
-      }
-      return;
-    }
-    const missing = ANSWER_ROUTE_MISSING[route];
-    if (missing !== undefined) {
-      const answerId = z.uuid().safeParse((request.params as Readonly<{ id?: unknown }>).id);
-      if (answerId.success && await deletions.isAnswerLeaving(answerId.data)) return reply.status(404).send({ error: missing });
-      return;
-    }
-    if (route !== "/v1/runs/:id" && !route.startsWith("/v1/runs/:id/")) return;
-    const runId = z.uuid().safeParse((request.params as Readonly<{ id?: unknown }>).id);
-    if (!runId.success || !await deletions.isLeaving(runId.data)) return;
-    // Only the person who deleted it is told so. For anybody else the route's own words stand: a debate that is not there, or, to the owner
-    // of one our check deleted, that it did; it reads nothing of an erased debate and publishes none (`publish_may_go_on`).
-    if (route === "/v1/runs/:id/publish") {
-      if (await deletions.read({ runId: runId.data, authenticated: request.authenticatedSession }) === null) return;
-      return reply.status(409).send({ error: DEBATE_DELETED, message: DEBATE_DELETED });
-    }
-    return reply.status(404).send({ error: route === "/v1/runs/:id/answer" ? "ANSWER_NOT_SERVED" : "RUN_NOT_FOUND" });
+    const gone = await leavingAnswerOf(request, deletions);
+    return gone === null ? undefined : reply.status(gone.status).send(gone.body);
   });
 }
 

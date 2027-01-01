@@ -15,7 +15,7 @@ vi.mock("@/lib/consumerWebAuthn", () => ({ createConsumerWebAuthnBrowser: () => 
  * The one Delete of a private copy (the whole copy, never one dig), the same kind of confirmation as deleting a private debate: a warning
  * with its acknowledgement, the security check for DELETE_PRIVATE_DEBATE given for the debate the server names, then the delete
  * (DELETE /v1/account/private-copies/{id}), whose every answer is said: DELETED and DELETING are handed to the page; WAIT_RUNNING,
- * NOT_CONFIRMED, NOT_FOUND, a refusal of the route's policy and a lost answer each have their sentence in the dialog. While a dig is known to
+ * NOT_CONFIRMED, a refusal of the route's policy and a lost answer each have their sentence in the dialog. While a dig is known to
  * run, the dialog says to wait and offers no Delete.
  */
 
@@ -91,7 +91,6 @@ describe("the private copy's one Delete", () => {
     // A page read just before a team review began: the server refuses with WAIT_REVIEW, and nothing was deleted.
     ["WAIT_REVIEW", async () => ({ state: "WAIT_REVIEW", dig_count: 0 })],
     ["NOT_CONFIRMED", async () => ({ state: "NOT_CONFIRMED", dig_count: 0 })],
-    ["NOT_FOUND", async () => ({ state: "NOT_FOUND", dig_count: 0 })],
     ["NOT_ACCEPTED", async () => { throw new ContractHttpError("FORBIDDEN" as never, 403, "x", "CSRF_REQUIRED"); }],
     ["UNCONFIRMED", async () => { throw new ContractHttpError("NETWORK_FAILURE", 0, "Network failure"); }],
     // A 409 this page does not know yet (a newer server's answer, such as one for a review): nothing was deleted, the general sentence.
@@ -104,6 +103,14 @@ describe("the private copy's one Delete", () => {
     expect(onRefused).toHaveBeenCalledWith(answer);
     await click(document.body, C["v4.privateCopy.delete.close"]!);
     expect(dialog()).toBeNull();
+  });
+
+  it("NOT_FOUND: the copy it was offered for went meanwhile, from another tab or device, so the page is told that it was deleted, never that nothing was", async () => {
+    const { host, onDeleted, onRefused } = await shown(clientWith(async () => ({ state: "NOT_FOUND", dig_count: 0 })));
+    await deleteIt(host);
+    expect(onDeleted.mock.calls).toEqual([["DELETED"]]);
+    expect(onRefused).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-private-copy-delete-refused]")).toBeNull();
   });
 
   it("WAIT_REVIEW is said in its own words", () => {

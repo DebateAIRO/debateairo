@@ -542,9 +542,10 @@ describe("a dig's picks", () => {
     const h = apiOver({ dig: true, view: viewOf(POLICY_OFF) });
     expect((await h.post(digAsk)).statusCode).toBe(202);
     // No hand-over; a dig's level comes fifth (0243: its climb in the expected figure), the parent's level read at admission plus one.
+    // With it the debate it digs, which Start holds against a Delete while the dig is made.
     expect(h.submitted[0]).toHaveLength(5);
     expect(h.submitted[0]![3]).toBeUndefined();
-    expect(h.submitted[0]![4]).toEqual({ digLevel: 1 });
+    expect(h.submitted[0]![4]).toEqual({ digLevel: 1, ownDig: digAsk.parent });
     expect(h.checked).toEqual([`${Q} Dig: the risks.`]);
     const combined = { ...digAsk, start_paths: { source: "DIG_PICKS" as const, width: 1, chosen_by: "PERSON" as const,
       paths: [{ title: "The risks", question: "What are the risks of the plants?", members: [{ pick_no: 1 }, { pick_no: 2 }] }] } };

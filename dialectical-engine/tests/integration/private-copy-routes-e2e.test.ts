@@ -12,12 +12,14 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PublicDebateSchema, PrivateCopyDebateSchema, PrivateCopyListSchema, PrivateCopyPageSchema, type AskRequest, type PublicDebate } from "@debateai/contract";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { PLAN_TIER_ROSTERS, PublicDebateSchema, PrivateCopyDebateSchema, PrivateCopyListSchema, PrivateCopyPageSchema, type AskRequest, type PublicDebate } from "@debateai/contract";
 import { ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, hashToken, loadKek } from "../../packages/crypto/src/index.js";
 import {
   PostgresPathResultsRepository, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository,
-  PostgresPublicationRepository, configureContentEncryption, contentCipherFor, createPool, crossAccountPool, encryptAttestedContentForRun, migrate, type Pool
+  PostgresPublicationRepository, configureContentEncryption, contentCipherFor, createPool, crossAccountPool, encryptAttestedContentForRun, migrate, type Pool,
+  PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationRepository
 } from "@debateai/db";
 import { PostgresOwnPageReader } from "@debateai/serve";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, type PlanId } from "@debateai/register";
@@ -39,6 +41,8 @@ import { provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/
 import { persistTerminalRun } from "../support/settledRun.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { OLD_RELEASE } from "../support/debate-deletion-world.js";
+import { waitingLineApi } from "../support/waitingLineApi.js";
 
 const FACTS = { facts: [], residualObjections: [], badges: [], conditionMarks: ["DEFECT"], reversalPoint: "none",
   buildsOnPrevious: { value: false, answerRef: null }, memoryDisclosure: null } as const;
@@ -163,16 +167,18 @@ async function copyRewrite(run: string, parentRunId: string, position: string, l
 }
 
 /** The site as main.ts composes it: the request pool, its system target for X43, the page's own reads, and the copy's Delete on the erasure login. */
-function site(who: Person, input: Readonly<{ offered?: boolean; pool?: Pool }> = {}) {
+function site(who: Person, input: Readonly<{ offered?: boolean; pool?: Pool;
+  /** Start makes its runs as the site does, all of it, in place of this file's own short way; and what happens while the question check runs. */
+  start?: Pick<ApiOptions["application"], "submit">; atCheck?: () => Promise<void> }> = {}) {
   // As the application's submit makes a dig's run: marked a dig, with the id Start chose and reserved first when it kept the dig private.
   const made: string[] = [];
-  const submit = async (_ask: unknown, _session: unknown, _principal: unknown, _handOver: unknown, admitted?: Readonly<{ runId?: string }>) => {
+  const submit = input.start?.submit.bind(input.start) ?? (async (_ask: unknown, _session: unknown, _principal: unknown, _handOver: unknown, admitted?: Readonly<{ runId?: string }>) => {
     const run = admitted?.runId === undefined
       ? await createEncryptedStoryRun(database.pool, who.owner, "Would winter ridership fill it?", undefined, { digRun: true })
       : await runMadeByStart(who.owner, admitted.runId);
     made.push(run);
     return { run_ref: run, status: "QUEUED" };
-  };
+  });
   const billing: AskBilling = Object.freeze({ plans: PLANS, coarseFit: {} as never, clock: () => new Date(),
     entitlements: { current: async () => ({ planId: who.plan, eventId: "3c1d5e7f-9a2b-4c6d-8e0f-1a3b5c7d9e2f" }) } });
   const reads = publications();
@@ -188,9 +194,11 @@ function site(who: Person, input: Readonly<{ offered?: boolean; pool?: Pool }> =
     application: { submit, readRunAnswer: async () => null, readRun: runs.readRun.bind(runs), resolveRunRef: runs.resolveRunRef.bind(runs) } as unknown as ApiOptions["application"],
     liveLine: { engine, slots: new LiveLineSlots({ ...LIVE_LINE_LIMITS, openingsPerAddress: 1_000 }), readSession: async (hash) => (await signIns.read([hash])).get(hash) ?? null },
     sessions: { ...testSessionApplication([who.identity]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN,
-    askBilling: billing, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, publications: reads as never,
+    askBilling: billing, questionCheck: { check: async () => { await input.atCheck?.(); return { outcome: "PASS" }; } } as never, publications: reads as never,
     publicTree: { pool: request, tree: new PostgresPublicTreeRepository(request), contributions: new PostgresPublicDebateRepository(request), ownPage: new PostgresOwnPageReader(request),
       readPublicDebate: (ref) => reads.readPublicDebate(ref), readPublicPageForDig: (ref) => reads.readPublicPageForDig(ref) },
+    ...(input.start === undefined ? {} : { digModel: new PostgresDigModelRepository(request) as never, digPicks: new PostgresDigPicksRepository(request),
+      investigations: new PostgresInvestigationRepository(request) }),
     privateCopy: privateCopyPortsOf({ offered: input.offered ?? true, pool: input.pool ?? request, systemTarget: crossAccountPool(input.pool ?? request, "X43"),
       readPublicDebate: (ref) => reads.readPublicDebate(ref), readPublicDebateAsOf: (ref, asOf, added) => reads.readPublicDebateAsOf(ref, asOf, added),
       readPublicPageForDig: (ref, view) => reads.readPublicPageForDig(ref, view),
@@ -651,4 +659,75 @@ describe("what a review does to a private copy reaches its owner's open page", (
       await close();
     }
   }, 600_000);
+});
+
+describe("a private copy deleted while a dig on it is being started, through the whole of Start", () => {
+  const PLACE = (parent: string) => ({ parent: { parent_run_id: parent, places: ["path:y1"], mode: "quick" as const,
+    picks: [{ kind: "OWN_VIEW" as const, suggestion_id: null, place: "path:y1", text: "The night boat fills in summer." }] } });
+  let start: Pick<ApiOptions["application"], "submit">;
+  /** Another device: its request is no part of the one it is pressed beside. */
+  const elsewhere = AsyncLocalStorage.snapshot();
+  beforeAll(async () => {
+    const pools = logins!.apiPools(), far = new Date("2034-05-01T10:00:00.000Z");
+    for (const pool of new Set(Object.values(pools))) if (contentCipherFor(pool) === undefined) configureContentEncryption(pool, contentCipherFor(database.pool)!);
+    await database.pool.query("SELECT core.record_release_event($1,'STAGED','test',NULL)", [OLD_RELEASE]);
+    await database.pool.query("SELECT core.record_release_switch($1,NULL,now(),'test',NULL)", [OLD_RELEASE]);
+    start = waitingLineApi(pools, { release: OLD_RELEASE, now: () => far, month: () => [Object.freeze({ scope: "PERSON_MONTH" as const, limitMicros: 1_000_000_000,
+      periodStart: new Date(far.getTime() - 86_400_000), resetsAt: new Date(far.getTime() + 86_400_000), closeBasisPoints: 9_500, finishBasisPoints: 11_500 })] }, {
+      extra: { resolveDiscoveredPanel: async () => PLAN_TIER_ROSTERS.premium.map((modelId, no) => Object.freeze({ provider_ref: `provider:h:${String(no)}`,
+        maker: `maker:h:${String(no)}`, model_id: modelId, probe_evidence_ref: randomUUID(), probed_at: "2026-10-22T00:00:00.000Z" })) } });
+  });
+  /** Bo's copy of a new public debate, with one dig on it that has ended. */
+  async function copyOfBo(): Promise<Readonly<{ bo: Person; debate: Debate; first: string }>> {
+    const [ana, bo] = [await person(), await person("PLUS")];
+    const debate = await publishedDebate(ana), before = site(bo);
+    expect((await before.ask(onPage(debate, "b1", true))).statusCode).toBe(202);
+    const first = before.made[0]!;
+    await copyRewrite(first, debate.root, "b1", PRIVATE_LINE);
+    await finished(first);
+    expect(await store().recordEnd(first, "WRITTEN", null)).toBe("RECORDED");
+    return { bo, debate, first };
+  }
+  const digsOf = async (who: Person) => (await database.pool.query<{ run: string }>("SELECT run_id::text AS run FROM identity.dig_run WHERE owner_ref=$1 ORDER BY 1", [who.owner.ownerRef])).rows
+    .map((row) => row.run);
+  const erased = (run: string) => count("serve.private_run_erasure_tombstone", "run_id=$1", [run]);
+
+  it("the Delete pressed while the dig's question is checked deletes nothing and says so; the dig joins the copy, and goes with it later", async () => {
+    const { bo, debate, first } = await copyOfBo();
+    let said: unknown;
+    const { ask, remove } = site(bo, { start, atCheck: async () => { said = (await elsewhere(async () => remove(debate.ref, await deletionGrant(bo, first)))).json(); } });
+    const started = await ask(PLACE(first));
+    expect(said).toEqual({ state: "WAIT_RUNNING", dig_count: 0 });
+    expect(started.statusCode, started.body).toBe(202);
+    const dig = started.json<{ run_ref: string; on_private_copy: unknown }>();
+    expect(dig.on_private_copy).toMatchObject({ private_copy: true, dig_count: 2 });
+    expect((await remove(debate.ref, await deletionGrant(bo, first))).json()).toEqual({ state: "WAIT_RUNNING", dig_count: 0 });
+    await database.pool.query("UPDATE core.work_item SET state='DONE',claimed_by=NULL,claim_deadline=NULL WHERE run_id=$1", [dig.run_ref]);
+    expect((await remove(debate.ref, await deletionGrant(bo, first))).json()).toEqual({ state: "DELETED", dig_count: 2 });
+    expect([await erased(first), await erased(dig.run_ref), await runKeys.exists(dig.run_ref)]).toEqual([1, 1, false]);
+  }, 180_000);
+
+  it("a dig of a private dig whose copy was just deleted does not start", async () => {
+    const { bo, debate, first } = await copyOfBo();
+    const { ask, remove } = site(bo, { start });
+    expect((await remove(debate.ref, await deletionGrant(bo, first))).json()).toEqual({ state: "DELETED", dig_count: 1 });
+    const before = await digsOf(bo), started = await ask(PLACE(first));
+    expect([started.statusCode, started.json()]).toEqual([404, { error: "RUN_NOT_FOUND" }]);
+    expect(await digsOf(bo)).toEqual(before);
+  }, 180_000);
+
+  it("a dig whose start failed on our side after its run was made goes with the copy, once its place is no longer held", async () => {
+    const { bo, debate, first } = await copyOfBo();
+    const { ask, get, remove } = site(bo, { start });
+    const before = await digsOf(bo);
+    vi.spyOn((await import("@debateai/serve")).ServeRepository.prototype, "recordMemoryQuestion").mockRejectedValueOnce(new Error("DATABASE_AWAY"));
+    expect((await ask(PLACE(first))).statusCode).toBeGreaterThanOrEqual(500);
+    const [failed] = (await digsOf(bo)).filter((run) => !before.includes(run));
+    expect(failed).toBeDefined();
+    expect((await remove(debate.ref, await deletionGrant(bo, first))).json()).toEqual({ state: "WAIT_RUNNING", dig_count: 0 });
+    await seeded([["UPDATE held_copy.reservation SET reserved_at=reserved_at-interval '2 hours' WHERE run_id=$1", [failed]]]);
+    expect((await remove(debate.ref, await deletionGrant(bo, first))).json()).toMatchObject({ state: "DELETED" });
+    expect([await erased(first), await erased(failed!), await runKeys.exists(failed!)]).toEqual([1, 1, false]);
+    expect((await get(`/v1/account/private-copies/${debate.ref}`)).statusCode).toBe(404);
+  }, 180_000);
 });

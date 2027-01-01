@@ -55,6 +55,15 @@ Promise<DebateDeletion["state"] | "NONE" | "SIGNED_OUT" | "UNREAD"> {
   }
 }
 
+/**
+ * What to say of a dig the server did not start because the debate it digs is not there: that the person deleted it, from another tab or
+ * device, as far as the deletion is. Null when no deletion of theirs is known, so that is not said.
+ */
+export async function deletedMeanwhileKey(client: Pick<ContractClient, "readDebateDeletion">, runId: string): Promise<string | null> {
+  const state = await readDeletionState(client, runId);
+  return state === "DONE" ? "v4.deletePrivate.deleted" : state === "MARKED" ? "v4.deletePrivate.marked" : state === "MARKING" ? "v4.deletePrivate.working" : null;
+}
+
 export async function deleteRun(input: Readonly<{
   client: DeleteRunClient; runId: string; token: string;
   /** When the person confirmed (Date.now()). */

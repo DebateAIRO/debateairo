@@ -37,6 +37,7 @@ import { RecoveryEmailError, type RecoveryEmailService } from "./recovery-email.
 import { moderationStatementsOf, type ModerationStatementPorts } from "./moderation-statements.js";
 import { pressPublicFlag, sendPublicFlagToTeam, type PublicFlagPorts } from "./public-flag.js";
 import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
+import { DigParentGoneError, makeDigOfHeldDebate } from "@debateai/db";
 import type { OwnDigRefusal, OwnReportRefusal, PublicCardTaken, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead, PublicPageMark } from "@debateai/db";
 import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
 import { readOwnDigCheck, sendDigVersion, type DigCheckRoutePorts } from "./dig-check.js";
@@ -457,7 +458,7 @@ import { startStepBindingOf, type StartCombineInput, type StartStepContext, type
 import { openStartStream, startAnswerOrDraining, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
 import { registerSavedQuestionRoutes } from "./saved-questions/routes.js";
-import { DEBATE_DELETED, registerLeavingDoor, withoutLeavingDebates, type DebateDeletionApplication } from "./debate-deletion.js";
+import { DEBATE_DELETED, leavingAnswerOf, registerLeavingDoor, withoutLeavingDebates, type DebateDeletionApplication } from "./debate-deletion.js";
 import { registerImproveSettingRoutes, type ImproveSettingApplication } from "./improve-setting.js";
 import type { SavedQuestionBinding, SavedQuestionFinished, SavedQuestionService } from "./saved-questions/service.js";
 import { digParentOfAsk, engineForAsk, webSitesForAsk } from "./engine-ask.js";
@@ -2006,6 +2007,9 @@ declare module "fastify" {
   }
 }
 
+/** What the route decided of an ask that the ask itself does not carry (`AskApplication.submit`). */
+export type AskAdmitted = Readonly<{ digLevel?: number; runId?: string; rootResult?: true; languageBill?: CheckBill; ownDig?: AskParent }>;
+
 export interface AskApplication {
   withContentLease<T>(runId: string, use: () => Promise<T>): Promise<T>;
   /**
@@ -2015,9 +2019,11 @@ export interface AskApplication {
   /**
    * `admitted`: what the route's admission read of a dig that the ask does not carry, its level (the expected figure's climb, as the room
    * read counts it); absent for a new question, and for a dig whose level could not be read (then counted as a dig of the first debate).
+   * `ownDig`: the ask is a dig of the person's own private debate: its run is made and joined to that debate while no Delete of it can begin,
+   * or refused (`DigParentGoneError`) with nothing written.
    */
   submit(ask: AskRequest, session: Session, principal: AskPrincipal, startHandOver?: AskStartHandOver,
-    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; languageBill?: CheckBill }>): Promise<AskAccepted>;
+    admitted?: AskAdmitted): Promise<AskAccepted>;
   readAnswer(answerId: string, session: Session, version: number | undefined, ownership: RunOwnershipAccess): Promise<Answer | null>;
   readRunAnswer(runId: string, session: Session, ownership: RunOwnershipAccess): Promise<Answer | null>;
   /** Decision 12: what the AIs found on a debate set aside; asked only after that debate's owner-gated read. */
@@ -3767,36 +3773,48 @@ export function buildApi(given: ApiOptions): FastifyInstance {
         : argon2Unavailable ? AUTH_RETRYABLE_UNAVAILABLE_CODE
           : databaseBusy ? SERVICE_BUSY_CODE
             : askRefusal ? knownError.code : "INTERNAL_ERROR";
-    if (statusCode >= 500) {
-      console.error(JSON.stringify(Object.freeze({
-        event: "api.request.failed",
-        requestId: request.id,
-        method: request.method,
-        route: request.routeOptions.url,
-        diagnostic: apiOperationalErrorDiagnostic(knownError)
-      })));
-    }
-    // R1: `Retry-After` names the instant the daily envelope resets, so a client
-    // library that honours the header waits exactly as long as it must.
-    const retryAfter = askRefusal ? askRefusalRetryAfter(knownError.code, new Date(), knownError.retryAt)
-      : databaseBusy ? SERVICE_BUSY_RETRY_AFTER_SECONDS : null;
-    if (retryAfter !== null) reply.header("retry-after", retryAfter);
-    // I6: the spend figures the refusal carries are the OPERATOR's, so they are
-    // logged here and withheld from the body below.
-    if (askRefusal && askRefusalPublicMessage(knownError.code, knownError.message) !== knownError.message) {
-      console.error(JSON.stringify(Object.freeze({
-        event: "api.ask.refused",
-        requestId: request.id,
-        code: knownError.code,
-        detail: knownError.message
-      })));
-    }
-    return reply.status(statusCode).send({
-      error: errorCode,
-      message: statusCode >= 500 || malformed
-        ? errorCode
-        : askRefusal ? askRefusalPublicMessage(knownError.code, knownError.message) : knownError.message
-    });
+    const failed = () => {
+      if (statusCode >= 500) {
+        console.error(JSON.stringify(Object.freeze({
+          event: "api.request.failed",
+          requestId: request.id,
+          method: request.method,
+          route: request.routeOptions.url,
+          diagnostic: apiOperationalErrorDiagnostic(knownError)
+        })));
+      }
+      // R1: `Retry-After` names the instant the daily envelope resets, so a client
+      // library that honours the header waits exactly as long as it must.
+      const retryAfter = askRefusal ? askRefusalRetryAfter(knownError.code, new Date(), knownError.retryAt)
+        : databaseBusy ? SERVICE_BUSY_RETRY_AFTER_SECONDS : null;
+      if (retryAfter !== null) reply.header("retry-after", retryAfter);
+      // I6: the spend figures the refusal carries are the OPERATOR's, so they are
+      // logged here and withheld from the body below.
+      if (askRefusal && askRefusalPublicMessage(knownError.code, knownError.message) !== knownError.message) {
+        console.error(JSON.stringify(Object.freeze({
+          event: "api.ask.refused",
+          requestId: request.id,
+          code: knownError.code,
+          detail: knownError.message
+        })));
+      }
+      return reply.status(statusCode).send({
+        error: errorCode,
+        message: statusCode >= 500 || malformed
+          ? errorCode
+          : askRefusal ? askRefusalPublicMessage(knownError.code, knownError.message) : knownError.message
+      });
+    };
+    // A debate deleted while a request about it was being answered leaves that request nothing to read, wherever it was: it is told what the
+    // door would have told it a moment later, and the failure is only written down.
+    if (statusCode !== 500 || options.debateDeletion === undefined) return failed();
+    return leavingAnswerOf(request, options.debateDeletion).catch(() => null)
+      .then((gone) => {
+        if (gone === null) return failed();
+        console.error(JSON.stringify({ event: "api.request.debate_deleted", requestId: request.id, method: request.method, route: request.routeOptions.url,
+          diagnostic: apiOperationalErrorDiagnostic(knownError) }));
+        return reply.status(gone.status).send(gone.body);
+      });
   });
 
   const socialCookie = (name:string,value:string,expiresAt:string) => `${name}=${value}; Path=/; Max-Age=${Math.max(0,Math.min(300,Math.floor((new Date(expiresAt).getTime()-Date.now())/1000)))}; HttpOnly; Secure; SameSite=Lax`;
@@ -6000,11 +6018,15 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     // place when there is none); an ask that is no dig is submitted as before.
     const chosenRunId = heldRunId ?? reservation.cards?.runId;
     const languageBill = decidesLanguage ? bill : undefined;
-    const admittedTail = digLevel === undefined && chosenRunId === undefined && !digRootResult && languageBill === undefined ? undefined
+    // A dig of the person's own private debate is made and joined in one step (`makeDigOfHeldDebate`), so that a Delete pressed while it starts
+    // either takes it too or stops it.
+    const ownDig = owner !== null && options.investigations !== undefined ? digParent : undefined;
+    const admittedTail = digLevel === undefined && chosenRunId === undefined && !digRootResult && languageBill === undefined && ownDig === undefined ? undefined
       : Object.freeze({ ...(digLevel === undefined ? {} : { digLevel }), ...(chosenRunId === undefined ? {} : { runId: chosenRunId }),
-        ...(digRootResult ? { rootResult: true as const } : {}), ...(languageBill === undefined ? {} : { languageBill }) });
+        ...(digRootResult ? { rootResult: true as const } : {}), ...(languageBill === undefined ? {} : { languageBill }),
+        ...(ownDig === undefined ? {} : { ownDig }) });
     const tail = (admittedTail === undefined ? handOver : [handOver[0], admittedTail]) as
-      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; languageBill?: CheckBill }>];
+      readonly [startHandOver?: AskStartHandOver, admitted?: AskAdmitted];
     const startTries = [...triesOfStart, ...(askedHere === null || triesOfStart.includes(askedHere) ? [] : [askedHere])];
     let submitted: Awaited<ReturnType<typeof options.application.submit>>;
     try {
@@ -6015,6 +6037,8 @@ export function buildApi(given: ApiOptions): FastifyInstance {
       // An offer of another wording is the language check's own answer, which the person goes on from: it counts, as at Next.
       await startBill?.end(failedRun !== null || error instanceof QuestionLanguageChoiceNeeded);
       if (failedRun !== null && owner !== null) await options.beforeStart?.started({ ownerRef: owner.ownerRef, tryRefs: startTries, runId: failedRun });
+      // The debate it digs was deleted since this Start came in: answered as it is when it was already gone at the door.
+      if (error instanceof DigParentGoneError) return refusedWith({ status: 404, body: { error: "RUN_NOT_FOUND" } });
       throw error;
     }
     // The run is made: the reservation is now the join's (below), never given back. A join that does not happen here (it fails, or the API
@@ -9770,7 +9794,7 @@ export class PostgresAskApplication implements AskApplication {
     session: Session,
     principal: AskPrincipal,
     startHandOver?: AskStartHandOver,
-    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; languageBill?: CheckBill }>
+    admitted?: AskAdmitted
   ): Promise<AskAccepted> {
     // Side-by-side spec §13 (S10): the active settings version, read ONCE, first, before anything is decided; every
     // step of this ask, and everything frozen at its admission, reads `settings` (that version over the process members).
@@ -9908,7 +9932,7 @@ export class PostgresAskApplication implements AskApplication {
     if (settings.room !== undefined) {
       const accepted = await this.#submitWithRoom(
         settings, ask, plannedAsk, session, principal, ownership, settings.room, substitutedAt, shapePlan, questionLanguageLock,
-        settingsUnavailable, digRun, start, fundingBasis, admitted?.digLevel, admitted?.runId, admitted?.rootResult
+        settingsUnavailable, digRun, start, fundingBasis, admitted?.digLevel, admitted?.runId, admitted?.rootResult, admitted?.ownDig
       );
       return Object.freeze({ ...accepted, ...appliedField });
     }
@@ -9933,46 +9957,49 @@ export class PostgresAskApplication implements AskApplication {
       const admissionPool=principal.kind === "server"
         ? this.#serverAskAdmissionPool : this.#legacyAskAdmissionPool;
       runId=await withOwnerAskAdmissionLease(admissionPool,ownership,async (lease) => {
-        await this.#liveness.recordQuery(
-          ask.question_line,ownership,new Date(ask.as_of)
-        );
-        createdRunId=await this.#runs.startRun({
-          questionLine: ask.question_line,
-          argumentLanguageTag: argumentLanguage.tag,
-          argumentLanguageName: argumentLanguage.nameEn,
-          principal,
-          sessionId: session.session_id,
-          callerScope: session.caller_scope,
-          asOf: new Date(ask.as_of),
-          askerRiskTier: ask.risk_tier,
-          effectiveRiskTier: risk.effectiveRiskTier,
-          tierSource: risk.tierSource,
-          tierProvenanceRef: risk.tierProvenanceRef,
-          compositionBudgetTier: ask.composition_budget_tier,
-          planTier: ask.plan_tier,
-          depthParams: ask.depth_params,
-          discoveredPanel,
-          strangerSampleRate: settings.strangerSampleRate,
-          envelopeBasis,
-          registerVersion: settings.registerVersion,
-          releaseKey: settings.releaseKey,
-          ...(digRun ? { digRun: true as const } : {}),
-          ...(digRun && admitted?.runId !== undefined ? { runId: admitted.runId } : {}),
-          batteryVersion: settings.batteryVersion,
-          askContract: {
-            decision_scope: ask.decision_scope,
-            steering_presets: ask.steering_presets,
-            steering_annotations: ask.steering_annotations,
-            critic_unavailable_cap: criticUnavailableCap,
-            ...questionLanguageAskContractMember(storedLanguageLock),
-            // V4 start step, Task 35: the carry-on box, on receipt v2 only, when asked (never on a dig).
-            ...startAskContractMember(start, envelopeBasis),
-            // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's).
-            ...digAskContractMember(ask)
-          },
-          batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
-        },lease.client);
-        return createdRunId;
+        const make = async (): Promise<string> => {
+          await this.#liveness.recordQuery(
+            ask.question_line,ownership,new Date(ask.as_of)
+          );
+          createdRunId=await this.#runs.startRun({
+            questionLine: ask.question_line,
+            argumentLanguageTag: argumentLanguage.tag,
+            argumentLanguageName: argumentLanguage.nameEn,
+            principal,
+            sessionId: session.session_id,
+            callerScope: session.caller_scope,
+            asOf: new Date(ask.as_of),
+            askerRiskTier: ask.risk_tier,
+            effectiveRiskTier: risk.effectiveRiskTier,
+            tierSource: risk.tierSource,
+            tierProvenanceRef: risk.tierProvenanceRef,
+            compositionBudgetTier: ask.composition_budget_tier,
+            planTier: ask.plan_tier,
+            depthParams: ask.depth_params,
+            discoveredPanel,
+            strangerSampleRate: settings.strangerSampleRate,
+            envelopeBasis,
+            registerVersion: settings.registerVersion,
+            releaseKey: settings.releaseKey,
+            ...(digRun ? { digRun: true as const } : {}),
+            ...(digRun && admitted?.runId !== undefined ? { runId: admitted.runId } : {}),
+            batteryVersion: settings.batteryVersion,
+            askContract: {
+              decision_scope: ask.decision_scope,
+              steering_presets: ask.steering_presets,
+              steering_annotations: ask.steering_annotations,
+              critic_unavailable_cap: criticUnavailableCap,
+              ...questionLanguageAskContractMember(storedLanguageLock),
+              // V4 start step, Task 35: the carry-on box, on receipt v2 only, when asked (never on a dig).
+              ...startAskContractMember(start, envelopeBasis),
+              // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's).
+              ...digAskContractMember(ask)
+            },
+            batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
+          },lease.client);
+          return createdRunId;
+        };
+        return await this.#makeRun(principal, admitted?.ownDig, make);
       });
     } catch (error) {
       if (createdRunId !== undefined) await this.#recordRunSetupFailure(createdRunId, "ADMISSION_RELEASE");
@@ -10080,6 +10107,18 @@ export class PostgresAskApplication implements AskApplication {
   }
 
   /**
+   * Makes the run `make` makes. A dig of the person's own private debate (`ownDig`) is made while that debate is held against a Delete, and
+   * is joined to it at once, so it is a part of that debate from its first moment, also when its setup fails afterwards. A debate that is
+   * being deleted, or is gone, refuses it (`DigParentGoneError`) before anything of it is written.
+   */
+  async #makeRun(principal: AskPrincipal, ownDig: AskParent | undefined, make: () => Promise<string>): Promise<string> {
+    if (ownDig === undefined || principal.kind !== "server") return make();
+    const { ownerRef } = principal;
+    return makeDigOfHeldDebate(this.pool, { ownerRef, parentRunId: ownDig.parent_run_id }, make,
+      (investigations, runId) => joinAtStart({ ownerRef, parent: ownDig, childRunId: runId }, investigations));
+  }
+
+  /**
    * Never masks the asker's error. If the failure cannot be recorded either —
    * most likely the same outage — the run keeps reading QUEUED, so the one
    * line that names it goes to the operator's log (ids and codes only).
@@ -10181,7 +10220,8 @@ export class PostgresAskApplication implements AskApplication {
     fundingBasis?: FundingBasis,
     digLevel?: number,
     chosenRunId?: string,
-    rootResult?: true
+    rootResult?: true,
+    ownDig?: AskParent
   ): Promise<AskAccepted> {
     if (!Object.hasOwn(PLAN_TIER_ROSTERS, ask.plan_tier as string)) {
       throw new AskRefusal(new TypedDomainError("ASK_PLAN_TIER_INVALID", "The plan tier must be free or premium"));
@@ -10277,45 +10317,47 @@ export class PostgresAskApplication implements AskApplication {
           // from minted a shape receipt; a run with no shape stores today's guess and today's ask contract.
           const storedLanguageLock = (evaluated.envelopeBasis.shape ?? null) === null ? null : questionLanguageLock;
           const argumentLanguage = runLanguageOf(storedLanguageLock, ask.question_line);
-          await this.#liveness.recordQuery(ask.question_line, ownership, new Date(ask.as_of));
-          const runId = await this.#runs.startRun({
-            questionLine: runAsk.question_line,
-            argumentLanguageTag: argumentLanguage.tag,
-            argumentLanguageName: argumentLanguage.nameEn,
-            principal,
-            sessionId: session.session_id,
-            callerScope: session.caller_scope,
-            asOf: new Date(runAsk.as_of),
-            askerRiskTier: runAsk.risk_tier,
-            effectiveRiskTier: evaluated.risk.effectiveRiskTier,
-            tierSource: evaluated.risk.tierSource,
-            tierProvenanceRef: evaluated.risk.tierProvenanceRef,
-            compositionBudgetTier: runAsk.composition_budget_tier,
-            planTier: runAsk.plan_tier,
-            depthParams: runAsk.depth_params,
-            discoveredPanel: evaluated.discoveredPanel,
-            strangerSampleRate: settings.strangerSampleRate,
-            envelopeBasis: evaluated.envelopeBasis,
-            registerVersion: settings.registerVersion,
-            releaseKey: settings.releaseKey,
-            // Security review F2 (0171): a dig's run is marked in the statement that creates it, START or WAIT alike.
-            ...(digRun ? { digRun: true as const } : {}),
-            ...(digRun && chosenRunId !== undefined ? { runId: chosenRunId } : {}),
-            batteryVersion: settings.batteryVersion,
-            askContract: {
-              decision_scope: runAsk.decision_scope,
-              steering_presets: runAsk.steering_presets,
-              steering_annotations: runAsk.steering_annotations,
-              critic_unavailable_cap: evaluated.criticUnavailableCap,
-              ...questionLanguageAskContractMember(storedLanguageLock),
-              // V4 start step, Task 35: the carry-on box, on receipt v2 only, when asked (never on a dig).
-              ...startAskContractMember(start, evaluated.envelopeBasis),
-              // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's).
-              ...digAskContractMember(runAsk)
-            },
-            batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
-          }, lease.client);
-          createdRunId = runId;
+          const runId = await this.#makeRun(principal, ownDig, async () => {
+            await this.#liveness.recordQuery(ask.question_line, ownership, new Date(ask.as_of));
+            createdRunId = await this.#runs.startRun({
+              questionLine: runAsk.question_line,
+              argumentLanguageTag: argumentLanguage.tag,
+              argumentLanguageName: argumentLanguage.nameEn,
+              principal,
+              sessionId: session.session_id,
+              callerScope: session.caller_scope,
+              asOf: new Date(runAsk.as_of),
+              askerRiskTier: runAsk.risk_tier,
+              effectiveRiskTier: evaluated.risk.effectiveRiskTier,
+              tierSource: evaluated.risk.tierSource,
+              tierProvenanceRef: evaluated.risk.tierProvenanceRef,
+              compositionBudgetTier: runAsk.composition_budget_tier,
+              planTier: runAsk.plan_tier,
+              depthParams: runAsk.depth_params,
+              discoveredPanel: evaluated.discoveredPanel,
+              strangerSampleRate: settings.strangerSampleRate,
+              envelopeBasis: evaluated.envelopeBasis,
+              registerVersion: settings.registerVersion,
+              releaseKey: settings.releaseKey,
+              // Security review F2 (0171): a dig's run is marked in the statement that creates it, START or WAIT alike.
+              ...(digRun ? { digRun: true as const } : {}),
+              ...(digRun && chosenRunId !== undefined ? { runId: chosenRunId } : {}),
+              batteryVersion: settings.batteryVersion,
+              askContract: {
+                decision_scope: runAsk.decision_scope,
+                steering_presets: runAsk.steering_presets,
+                steering_annotations: runAsk.steering_annotations,
+                critic_unavailable_cap: evaluated.criticUnavailableCap,
+                ...questionLanguageAskContractMember(storedLanguageLock),
+                // V4 start step, Task 35: the carry-on box, on receipt v2 only, when asked (never on a dig).
+                ...startAskContractMember(start, evaluated.envelopeBasis),
+                // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's).
+                ...digAskContractMember(runAsk)
+              },
+              batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
+            }, lease.client);
+            return createdRunId;
+          });
           // Preview incident 2026-10-22 — NO WRITE ON `tx` THAT NAMES THE NEW RUN BEFORE THE MEMORY QUESTION. Any
           // row on `tx` referencing core.run (a foreign key) holds the new run's row FOR KEY SHARE until the decision
           // commits, and the memory question below runs in its OWN transaction on another connection, locking that
