@@ -57,6 +57,11 @@ export function pageIsInDoubt(): boolean {
   return !anyones && page.account !== null && cookie !== null && cookie !== page.cookie && cookie !== others;
 }
 
+/** The cookie of the session the browser holds now; null: it holds none. */
+export function sessionHeldNow(): string | null {
+  return heldNow();
+}
+
 /** Whether this is a page where one signs in: it has the sign-in form itself. */
 export function pageIsForSigningIn(): boolean {
   return anyones;

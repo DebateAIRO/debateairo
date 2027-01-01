@@ -6,7 +6,8 @@
  * goes (Debates and My questions as one switch, then Help), how much of the quota is used, the one button that asks a question, and the account. Signed
  * out it offers Pricing, Help, the language, the theme and Log in.
  *
- * Signed in, the quota ring shows on every page. A page that draws its own chrome (the landing page, the sign-in shell, a
+ * Signed in, the quota ring shows on every page, always the ring of whoever the bar is of: another person begins with an empty one, and while
+ * nobody can say whose the sign-in is, its place stays empty. A page that draws its own chrome (the landing page, the sign-in shell, a
  * bare page) marks itself `data-own-chrome` and the bar steps back (app/design/shell.css). Only the gates a signed-in person
  * must pass before the account can be used (the age check, the legal acceptance) mark themselves `data-no-quota`: until
  * they are passed nothing of the account's use is shown (the gates' design, 25-gates).
@@ -22,13 +23,13 @@ import { I, Spinner, Tile } from "@/components/ui/kit";
 import { PendingMark } from "@/components/ui/PendingMark";
 import { V4QuotaPill } from "@/components/v4/V4QuotaPill";
 import { allMapsHref } from "@/lib/v4/allMaps";
+import { useBarSession, type BarSession, type SessionState } from "@/lib/barSession";
 import { contractClient } from "@/lib/contractClient";
 import { useRecoveryAcknowledgementPending } from "@/lib/authNavigationGuard";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { endNavigationPending, keepPress, useNavigationPending, watchLinkPresses } from "@/lib/navigationPending";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { safeReturnPath } from "@/lib/returnPath";
-import { tabIsOfRead } from "@/lib/v4/tabKept";
 
 /** The V4 pages: the ask page (/debates) and everything under it (a debate's map, its report). */
 export function isV4Page(pathname: string | null): boolean {
@@ -99,46 +100,18 @@ export function NavigationPendingSign({ catalog }: Readonly<{ catalog: MessageCa
   );
 }
 
-export type SessionState = "CHECKING" | "IN" | "OUT";
+const readSession = () => contractClient.readSession();
 
-/**
- * Whether a person is signed in, read once and again when a staff session ends or a sign-in changes it. `hint` is what the
- * server saw (the layout: a session cookie or none), so the first paint already draws the right bar; the read confirms it.
- * Without a hint the bar waits for the read and shows neither the account nor Log in, so neither flashes.
- */
-export function useSessionState(hint?: "IN" | "OUT"): SessionState {
-  const [state, setState] = useState<SessionState>(hint ?? "CHECKING");
-  useEffect(() => {
-    let active = true;
-    const check = (): void => {
-      const isOf = tabIsOfRead();
-      void Promise.resolve()
-        .then(() => contractClient.readSession())
-        .then((read) => {
-          if (active) setState("IN");
-          // Whose page this is, for what the tab keeps: the bar is above every page, so no page reads the session for that.
-          isOf(read);
-        }, () => { if (active) setState("OUT"); });
-    };
-    check();
-    const changed = (event: Event): void => {
-      if (event instanceof CustomEvent && event.detail?.ended === true) setState("OUT");
-      else check();
-    };
-    window.addEventListener("debateai:staff-session-ended", changed);
-    window.addEventListener("debateai:session-changed", changed);
-    return () => {
-      active = false;
-      window.removeEventListener("debateai:staff-session-ended", changed);
-      window.removeEventListener("debateai:session-changed", changed);
-    };
-  }, []);
-  return state;
-}
+/** Whether a person is signed in, as the top bar shows it (lib/barSession.ts). */
+export const useSessionState = (hint?: "IN" | "OUT"): SessionState => useBarSession(readSession, hint).state;
+
+type Identity = Readonly<{ initial: string | null; name: string | null }>;
+const NOT_NAMED: Identity = Object.freeze({ initial: null, name: null });
 
 /** The first letter or digit of the account's pseudonym (or of its address), for the round account button. */
-function useIdentity(signedIn: boolean): { initial: string | null; name: string | null } {
-  const [identity, setIdentity] = useState<{ initial: string | null; name: string | null }>({ initial: null, name: null });
+function useIdentity({ state, person, named }: BarSession): Identity {
+  const signedIn = state === "IN";
+  const [identity, setIdentity] = useState<Identity & Readonly<{ person: number }>>({ ...NOT_NAMED, person });
   useEffect(() => {
     if (!signedIn) return undefined;
     let active = true;
@@ -147,11 +120,11 @@ function useIdentity(signedIn: boolean): { initial: string | null; name: string 
     void Promise.resolve()
       .then(() => contractClient.readAccountEmail())
       .then((account) => {
-        if (active) setIdentity({ initial: firstOf(account.pseudonym ?? account.email.split("@", 1)[0] ?? ""), name: account.pseudonym ?? null });
-      }, () => { if (active) setIdentity({ initial: null, name: null }); });
+        if (active) setIdentity({ person, initial: firstOf(account.pseudonym ?? account.email.split("@", 1)[0] ?? ""), name: account.pseudonym ?? null });
+      }, () => { if (active) setIdentity({ ...NOT_NAMED, person }); });
     return () => { active = false; };
-  }, [signedIn]);
-  return identity;
+  }, [signedIn, person]);
+  return signedIn && named && identity.person === person ? identity : NOT_NAMED;
 }
 
 /** What marks a gate before the account can be used (no quota ring there), or a page that draws its own chrome (the bar steps back there). */
@@ -261,9 +234,10 @@ export function TopBar({ sessionHint, pricing = false }: Readonly<{
   const pathname = usePathname();
   const search = useSearchParams();
   const recoveryAcknowledgementPending = useRecoveryAcknowledgementPending();
-  const session = useSessionState(sessionHint);
+  const barSession = useBarSession(readSession, sessionHint);
+  const session = barSession.state;
   const signedIn = session === "IN";
-  const { initial, name } = useIdentity(signedIn);
+  const { initial, name } = useIdentity(barSession);
   const noQuota = useNoQuota();
   const place = placeOf(pathname, search?.get("maps") ?? null);
   // Log in brings the visitor back to this page as it is, its query too (the ask page's `/debates?topic=...`), when sign-in may
@@ -308,7 +282,7 @@ export function TopBar({ sessionHint, pricing = false }: Readonly<{
                 </span>
                 {link("help", "/help", t(catalog, "chrome.help"))}
               </span>
-              <span className="topQuota"><V4QuotaPill catalog={catalog} wanted={!noQuota} hold /></span>
+              <span className="topQuota"><V4QuotaPill key={barSession.person} catalog={catalog} wanted={!noQuota && barSession.named} hold /></span>
               {ask}
               <AccountButton catalog={catalog} initial={initial} name={name} />
             </>
