@@ -57,6 +57,8 @@ const listOf = (no: number): StartList => ({
   viewpoints: [{ viewpoint_id: `pt${no}1`, title: `Queues at the old pier ${no}`, question: "Would the queues at the old pier change the answer?",
     why: "It decides whether the second pier pays off.", angle_id: "g1" }]
 });
+/** One character of the signature changed, never to the one it had: a fixed ending reads as the real one's in 1 of 1,024 signatures. */
+const flippedMac = (ref: string) => `${ref.slice(0, -2)}${ref.at(-2) === "A" ? "B" : "A"}${ref.at(-1)!}`;
 type Bound = Readonly<{ questionLine?: string; planKey?: DebateShapePlanKey; settingsVersion?: number }>;
 const binding = (over: Bound = {}) => ({ ownerScope: SCOPE, questionLine: over.questionLine ?? Q,
   planKey: over.planKey ?? "premium" as DebateShapePlanKey, settingsVersion: over.settingsVersion ?? ACTIVE });
@@ -322,7 +324,7 @@ describe("POST /v1/asks/paths/lists", () => {
     try {
       for (const [check, status, code] of [[checkFor({ questionLine: OTHER_Q }), 409, "START_PATHS_STALE"],
         [checkFor({ tryRef: null }), 409, "START_PATHS_STALE"], [checkFor({ ownerScope: "owner:someone-else" }), 400, "START_PATHS_INVALID"],
-        [`${checkFor({}).slice(0, -2)}AA`, 400, "START_PATHS_INVALID"]] as const) {
+        [flippedMac(checkFor({})), 400, "START_PATHS_INVALID"]] as const) {
         const refused = await post(api, "lists", listsBody(key, { check }));
         expect(refused.statusCode, code).toBe(status);
         expect(refused.headers["content-type"], code).toMatch(/^application\/json/u);

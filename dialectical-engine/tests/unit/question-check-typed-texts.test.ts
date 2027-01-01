@@ -270,6 +270,8 @@ describe("the brief's signed lines", () => {
   };
   const ref = signDigBriefWords(KEY, BINDING, digBriefLinesOf(BRIEF), NOW);
   const lines = (r: string = ref, b: BriefWordsBinding = BINDING, at: Date = NOW) => digBriefLineHashes(KEY, b, r, at);
+  /** One character of the signature changed, never to the one it had: a fixed ending reads as the real one's in 1 of 1,024 signatures. */
+  const flippedMac = (ref: string) => `${ref.slice(0, -2)}${ref.at(-2) === "A" ? "B" : "A"}${ref.at(-1)!}`;
 
   it("hold the goal question, the notes and each offered answer as the page carries it", () => {
     expect(lines()).toEqual(new Set(["Would a second pier keep crossings going in winter?", "Weigh both candidates.", "Argue how likely your candidate is.",
@@ -281,7 +283,7 @@ describe("the brief's signed lines", () => {
     const later = new Date(NOW.getTime() + BRIEF_WORDS_LIFETIME_MS + 1);
     for (const briefLines of [lines(ref, { ...BINDING, place: "path:p2" }), lines(ref, { ...BINDING, ownerScope: "owner:other" }),
       lines(ref, { ...BINDING, publicationRef: null }), lines(signDigBriefWords(KEY, { ...BINDING, publicationRef: null }, digBriefLinesOf(BRIEF), NOW)),
-      lines(`${ref.slice(0, -2)}xx`), lines(signDigBriefWords(newStartStepKey(), BINDING, digBriefLinesOf(BRIEF), NOW)), lines(ref, BINDING, later)]) {
+      lines(flippedMac(ref)), lines(signDigBriefWords(newStartStepKey(), BINDING, digBriefLinesOf(BRIEF), NOW)), lines(ref, BINDING, later)]) {
       expect(briefLines).toBeNull();
     }
     expect(lines(ref, BINDING, new Date(NOW.getTime() + BRIEF_WORDS_LIFETIME_MS))).not.toBeNull();
