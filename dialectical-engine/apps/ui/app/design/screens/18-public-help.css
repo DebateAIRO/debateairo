@@ -274,14 +274,92 @@
 /* the public map's panel: a dig's own paths named as ways to them read as text, from the start of the line */
 .pd-mapRoot [data-public-dig-path-link]{text-align:start}
 .pd-mapSec{scroll-margin-top:16px}
+/* the map before the page has read the window's width (the server's drawing, and the browser's first one of it): the outline, the
+   laptop's folded tree and the whole tree are all there, and the one that fits is shown, by the widths the page itself reads
+   (V4PublicPage.tsx: up to 767px a phone, up to 1099px the outline, up to 1439px the folded tree), so no width sees another's map
+   first. The panel's way back to the map is a phone's. Once the page has read the width only that drawing is left. */
+@media not all and (max-width:1099px){.pd-mapFirst .mp-map > .m4Out{display:none}}
+@media (max-width:1099px){.pd-mapFirst .mp-map > .m4Map{display:none}}
+@media (max-width:1439px){.pd-mapFirst .mp-map > .m4Map:not(.m4MapFold){display:none}}
+@media not all and (max-width:1439px){.pd-mapFirst .mp-map > .m4MapFold{display:none}}
+@media not all and (max-width:767px){.pd-mapFirst p:has(> [data-public-to-map]){display:none}}
 /* a report written before this page's look, and its earlier versions */
 .pd-reports > .fold{border-color:var(--line-strong)}
 .pd-kv dd > p + p{margin-top:6px}
-/* the loading outline of the public page */
-.pd-skRow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:24px}
-.pd-skAnswer .panel{min-height:220px}
+/* the loading outline of the public page (PublicDebateOutline.tsx): the page's own blocks, each at the height it most often has at
+   this width, so the debate takes the outline's place without a jump; and at least a window tall, so the footer is out of sight as it
+   is under the page, and the router finds the outline's top out of sight and moves to it */
+.pd-sk{max-width:100%}
+.pd-skPage{min-height:100vh}
+.pd-skLines{display:flex;flex-direction:column;justify-content:space-between}
+.pd-skTitle{height:40px;justify-content:center;gap:10px}
+.pd-skTitle > .sk{height:30px}
+.pd-skTitle > .sk:first-child{width:min(560px,92%)}
+.pd-skTitle > .sk + .sk{display:none}
+.pd-skBy{display:flex;flex-wrap:wrap;align-items:center;align-content:space-between;gap:8px 12px;height:32px}
+.pd-skTile{flex:none;width:32px;height:32px;border-radius:10px}
+.pd-skByText{width:min(300px,calc(100% - 44px))}
+.pd-skTag{width:52px;height:26px}
+.pd-skNote{height:20px;justify-content:center}
+.pd-skNote > .sk{display:none}
+.pd-skNote > .sk:last-child{display:block}
+.pd-skSlab{min-height:450px;align-content:start}
+.pd-skTotals{height:20px;justify-content:center}
+.pd-skTotals > .sk{display:none}
+.pd-skTotals > .sk:first-child{display:block;width:min(640px,100%)}
+.pd-skBtn{height:44px;border-radius:999px}
+.pd-skMap{display:grid;grid-template-columns:228px repeat(2,minmax(0,1fr));gap:12px 40px;align-items:start;min-width:0}
+.pd-skCard{min-height:160px}
+.pd-skPanel .pd-skCard{min-height:84px}
+.pd-skPanelH{margin-top:16px}
+@media (max-width:1300px){
+  .pd-skTotals{height:41px;justify-content:space-between}
+  .pd-skTotals > .sk:first-child{width:100%}
+  .pd-skTotals > .sk:last-child{display:block}
+}
+@media (max-width:1179px){
+  .pd-skNote{height:41px;justify-content:space-between}
+  .pd-skNote > .sk:first-child{display:block}
+  .pd-skSlab{min-height:535px}
+  .pd-skPanel{margin-top:14px}
+}
+@media (max-width:1099px){
+  .pd-skMap{grid-template-columns:minmax(0,1fr)}
+  .pd-skCard{min-height:92px}
+}
+@media (max-width:899px){
+  .pd-skSlab{min-height:555px}
+  .pd-skTotals{height:61px}
+  .pd-skTotals > .sk{display:block}
+}
+@media (max-width:759px){
+  .pd-skTitle{height:81px;justify-content:space-between;gap:0}
+  .pd-skTitle > .sk{height:34px}
+  .pd-skTitle > .sk + .sk{display:block}
+  .pd-skBy{height:75px}
+  .pd-skByText{width:calc(100% - 44px)}
+  .pd-skNote{height:61px}
+  .pd-skNote > .sk{display:block}
+  .pd-skSlab{min-height:751px}
+  .pd-skTotals{height:61px}
+  .pd-skTotals > .sk{display:block}
+}
+/* the report's outline (report/loading.tsx): the cover's slab and the hinge's panel at their usual heights */
+.pd-skCover{min-height:379px}
+.pd-skCover .sk{background:var(--slab-line)}
+.pd-skHinge{min-height:149px}
+.pd-skText{min-height:58px}
+@media (max-width:1179px){
+  .pd-skCover{min-height:404px}
+  .pd-skHinge{min-height:190px}
+}
+@media (max-width:759px){
+  .pd-skCover{min-height:543px}
+  .pd-skHinge{min-height:253px}
+}
 /* the same outline over a page that is read again before it is shown: in view wherever that page stands, taking no room of its own */
 .pd-first{position:sticky;top:0;height:0}
+.pd-first .pd-skPage{min-height:0}
 /* the words a person typed in a box that went: above the page, or under the note that took its place */
 .pd-kept{width:min(1280px,calc(100% - var(--gut) * 2));margin:48px auto 0}
 .pd-kept.narrow{width:min(720px,calc(100% - var(--gut) * 2));margin:24px auto 80px}

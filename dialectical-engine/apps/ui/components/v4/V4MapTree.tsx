@@ -694,7 +694,7 @@ export function V4PathCard(props: Readonly<{
     {...(path.oneCompany === true ? { oneCompany: true } : {})} />;
   // V 2026-12-07: the line under the title stops after four lines; "Read it all" opens the rest (V4PathLineFold).
   const showLine = !looking && state !== "FAILED" && !compact && line.length > 0 && line !== branch?.title;
-  const fold = usePathLineFold({ text: line, pathId: path.id, catalog, className: "sm t2 m4PathCardLine",
+  const fold = usePathLineFold({ text: line, pathId: path.id, catalog, className: "sm t2 m4PathCardLine", narrow: props.expanded !== undefined,
     extra: { "data-ai-generated": "true", ...textLangOf(props.textLang) } });
   // The redesign (12-map.js pathCard / runCard, and the phone's .mp-phList card): one living card, the same element from the
   // wait to the answer, whose one button holds all its words; the path's dots are laid over its state line.
@@ -1510,7 +1510,7 @@ export function V4MapTree(props: MapPiecesProps) {
                     return (
                       <li key={path.id} className={`mp-br m4MapBranch${plan.folded ? " m4MapBranchFolded" : ""}`}>
                         {body === null ? card(null) : (
-                          <PathLineFoldHost text={body} pathId={path.id} catalog={catalog} className="sm t2 m4PathCardLine"
+                          <PathLineFoldHost text={body} pathId={path.id} catalog={catalog} className="sm t2 m4PathCardLine" narrow={fold}
                             extra={{ "data-ai-generated": "true", ...textLangOf(props.textLang) }}>
                             {(lineFold) => (
                               <div className="m4PathCardHost" ref={(element) => { lineFold.hostRef.current = element; }}>

@@ -10,6 +10,7 @@ import { focusIsLost } from "../lib/focusGuard.js";
 import { cx, I, Note, Tile, type IconName } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
 import { Btn, Chk, Done, Failed, Field, Hd, None, Outcome, Plain, Tag, Tray, tm, withSlot } from "./staff/StaffParts";
+import { FIRST_READS_LIMIT_MS, type CountRead } from "./staff/staffReads";
 import { TeamNav, TeamNavLink, TeamTab, TeamTabsScope, useTeamTabs } from "./staff/TeamNav";
 import { ToolsUnlockLine } from "./staff/ToolsUnlockLine";
 import type { ToolsUnlockClient } from "../lib/toolsUnlockApi.js";
@@ -133,9 +134,15 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
     const [ownerRecord, setOwnerRecord] = useState<OwnerPossessionRecord>({ receipts: [], status: null });
     const [activeMutation, setActiveMutation] = useState<{ kind: MutationKind; staffId?: string } | null>(null);
     const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true);
+    /** "Refresh" is on its way: its buttons are locked as for any change, but are only drawn spent when it takes a while. */
+    const [refreshing, setRefreshing] = useState(false);
+    /** The groups' first reads have answered (or took too long), so the verified page opens whole: `opening` until then. */
+    const [opened, setOpened] = useState(false);
+    const firstReads = useRef<Promise<unknown>[]>([]);
+    const countFirstRead = useRef<CountRead>((read) => { firstReads.current.push(read); }).current;
     /** How many key touches opened team access on this page: each one reads the team tools' lock and may ask for the hour. */
     const [touches, setTouches] = useState(0);
-    function clearAuthority() { generation.current++; activeApi.current.cancel(); baseApi.cancel(); setSelf(null); setTeam(null); setAudit(null); setActiveMutation(null); window.dispatchEvent(new CustomEvent("debateai:staff-authority-changed", { detail: { capabilities: [] } })); }
+    function clearAuthority() { generation.current++; activeApi.current.cancel(); baseApi.cancel(); setSelf(null); setOpened(false); firstReads.current = []; setTeam(null); setAudit(null); setActiveMutation(null); window.dispatchEvent(new CustomEvent("debateai:staff-authority-changed", { detail: { capabilities: [] } })); }
     useEffect(() => {
         let active = true;
         void baseApi.enrollment().then((value) => {
@@ -161,6 +168,23 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
         const timer = setTimeout(() => { clearAuthority(); setStatus("staff.denied"); }, Math.min(delay, 2147483647));
         return () => clearTimeout(timer);
     }, [self]);
+    /* The key is verified: the page opens once what the groups read first is there, so the tabs are listed in one step and the
+       tab the address names is the first one shown. This runs after the children's effects, so the tools' lock has handed in
+       its own read too. */
+    useEffect(() => {
+        if (touches === 0)
+            return;
+        const epoch = generation.current, reads = firstReads.current;
+        firstReads.current = [];
+        void Promise.allSettled(reads).then(() => { if (generation.current === epoch) setOpened(true); });
+    }, [touches]);
+    const opening = self !== null && !opened;
+    useEffect(() => {
+        if (!opening)
+            return;
+        const timer = setTimeout(() => setOpened(true), FIRST_READS_LIMIT_MS);
+        return () => clearTimeout(timer);
+    }, [opening]);
     const has = (capability: StaffElevationResponse["capabilities"][number]) => self?.capabilities.includes(capability) ?? false;
     async function readData(authority: StaffElevationResponse, epoch: number, cursor?: string, auditCursor?: string) {
         let nextTeam: StaffTeamPage | null = null;
@@ -193,7 +217,7 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
             setSelf(value);
             await readData(value, epoch);
             if (generation.current === epoch) {
-                window.dispatchEvent(new CustomEvent("debateai:staff-authority-changed", { detail: { capabilities: value.capabilities } }));
+                window.dispatchEvent(new CustomEvent("debateai:staff-authority-changed", { detail: { capabilities: value.capabilities, reading: countFirstRead } }));
                 setTouches(count => count + 1);
             }
         }
@@ -224,7 +248,7 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
             setSelf(value);
             await readData(value, epoch);
             if (generation.current === epoch) {
-                window.dispatchEvent(new CustomEvent("debateai:staff-authority-changed", { detail: { capabilities: value.capabilities } }));
+                window.dispatchEvent(new CustomEvent("debateai:staff-authority-changed", { detail: { capabilities: value.capabilities, reading: countFirstRead } }));
                 setTouches(count => count + 1);
             }
         }
@@ -244,6 +268,7 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
             return;
         const epoch = generation.current;
         setBusy(true);
+        setRefreshing(true);
         try {
             await readData(self, epoch, cursor, auditCursor);
         }
@@ -255,6 +280,7 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
         }
         finally {
             setBusy(false);
+            setRefreshing(false);
         }
     }
     async function mutate(kind: MutationKind, data: FormData, member?: Member) {
@@ -423,40 +449,50 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
       </div>
     </Fold>;
 
+    /* The page is open. Between the key's touch and that moment the verify card stays as it was pressed, switched off. */
+    const verified = self !== null && !opening;
+    const locked = busy || opening;
+    /* While the readiness is read, its words stand where the number of keys will, and the room of "Account details" is kept
+       under them, so the card does not move or grow when the answer comes. */
+    const readinessWait = <>
+      <p className="sm t2" role="status">{t(catalog, "staff.loading")}</p>
+      <div className="fold sf-hold" aria-hidden="true"><span className="foldH"><span>{t(catalog, "staff.accountDetails")}</span><I.chev/></span></div>
+    </>;
     /* Not verified: the key on the orange of "you are asked to act", since verifying is the one thing this page is for. */
     const verifyPanel = <div className="panel lit crest stack g16">
       <Hd icon="key" kind="ask" lead><div className="row g12"><h2 className="h-sec">{t(catalog, "staff.unlockTitle")}</h2><Tag kind="line">{t(catalog, "staff.lockedBadge")}</Tag></div></Hd>
       <p className="t2">{t(catalog, "staff.unlockHint")}</p>
-      <Btn disabled={!eligible || busy} onClick={() => { void elevate(); }}><I.key/>{t(catalog, "staff.elevate")}</Btn>
+      <Btn disabled={!eligible || locked} onClick={() => { void elevate(); }}><I.key/>{t(catalog, "staff.elevate")}</Btn>
       {r !== undefined && !eligible ? <p className="sm t2">{t(catalog, "staff.notReady")}</p> : null}
       {r !== undefined ? keys(r.verified_credential_count) : null}
       {accountDetails(false)}
+      {loading && r === undefined ? readinessWait : null}
     </div>;
 
     /* Key set-up and recovery, shown only while not verified: one fold, and the Owner's fold inside it. */
-    const setup = <div className="panel"><Fold open={setupOpen} onToggle={() => { if (busy) return; setSetupOpen(!setupOpen); setOwnerSetupOpen(false); }}
+    const setup = <div className="panel"><Fold open={setupOpen} onToggle={() => { if (locked) return; setSetupOpen(!setupOpen); setOwnerSetupOpen(false); }}
       head={<span className="sf-hd"><Tile icon="gear" size="sm"/><span className="stack g4"><span>{t(catalog, "staff.advanced")}</span><span className="sm t2 sf-foldHint">{t(catalog, "staff.advancedHint")}</span></span></span>}>
       {setupOpen ? <div className="stack g24 sf-setup">
         <div className="sf-form">
           <Hd icon="key"><div className="stack g4"><h3 className="sf-h">{t(catalog, "staff.register")}</h3><p className="sm t2">{t(catalog, "staff.registerHint")}</p></div></Hd>
-          <form className="sf-contents" data-staff-registration onSubmit={register}><fieldset className="sf-fs sf-form" disabled={!eligible || busy}>
+          <form className="sf-contents" data-staff-registration onSubmit={register}><fieldset className="sf-fs sf-form" disabled={!eligible || locked}>
             <Field id="staff-password" name="password" type="password" autoComplete="current-password" maxLength={1024} required aria-invalid="false" label={t(catalog, "staff.password")}/>
             <Field id="staff-code" name="totp_code" className="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required aria-invalid="false" style={{ maxWidth: 220 }} label={t(catalog, "staff.code")}/>
             <Btn type="submit" cls="out">{t(catalog, "staff.register")}</Btn>
           </fieldset></form>
           {registered}
         </div>
-        <Fold className="sf-fin" head={t(catalog, "staff.ownerSetup")} open={ownerSetupOpen} onToggle={() => { if (busy) return; setOwnerSetupOpen(!ownerSetupOpen); }}>
+        <Fold className="sf-fin" head={t(catalog, "staff.ownerSetup")} open={ownerSetupOpen} onToggle={() => { if (locked) return; setOwnerSetupOpen(!ownerSetupOpen); }}>
           {ownerSetupOpen ? <div className="stack g24">
             <p className="t2 read">{t(catalog, "staff.recovery")}</p>
-            <OwnerPossessionPanel client={api} catalog={catalog} locale={locale} disabled={!eligible || busy} onAuthorityEnded={clearAuthority} onBusyChange={setBusy} record={ownerRecord} onRecordChange={setOwnerRecord}/>
+            <OwnerPossessionPanel client={api} catalog={catalog} locale={locale} disabled={!eligible || locked} onAuthorityEnded={clearAuthority} onBusyChange={setBusy} record={ownerRecord} onRecordChange={setOwnerRecord}/>
           </div> : null}
         </Fold>
       </div> : null}
     </Fold></div>;
 
     /* Verified: what the team page stands on. The crest and the two lights, and the key on the ink of "done". */
-    const accessPanels = self === null ? null : <div className="grid2">
+    const accessPanels = self === null || !verified ? null : <div className="grid2">
       <div className="panel lit crest stack g16">
         <Hd icon="key" kind="done" lead><div className="row g12"><h2 className="h-sec">{t(catalog, "staff.verified")}</h2><Tag kind="ink">{t(catalog, "staff.verifiedBadge")}</Tag></div></Hd>
         <p className="t2">{t(catalog, "staff.expires", { date: formatDate(locale, self.expires_at, { dateStyle: "medium", timeStyle: "short" }) })}</p>
@@ -470,8 +506,9 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
       {r !== undefined ? <div className="panel">{accountDetails(true)}</div> : null}
     </div>;
 
+    const rereading = { "data-rereading": refreshing ? "true" : undefined };
     const members = has("TEAM_READ") && team !== null ? team.members : null;
-    const membersTray = !membersCard ? null : <Tray id="members" icon="users" title={t(catalog, "staff.members")} hint={t(catalog, "staff.membersHint")}
+    const membersTray = !membersCard ? null : <Tray id="members" icon="users" title={t(catalog, "staff.members")} hint={t(catalog, "staff.membersHint")} attrs={rereading}
       acts={<>{has("TEAM_READ") ? <Btn cls="out sm" disabled={busy} onClick={() => { void refresh(); }}><I.refresh/>{t(catalog, "staff.refresh")}</Btn> : null}{has("TEAM_INVITE") ? action("invite", undefined, "sm") : null}</>}>
       {has("TEAM_INVITE") && isOpen("invite") ? <div className="panel">{form("invite", undefined, "md")}</div> : null}
       {placed("invite")}
@@ -507,7 +544,7 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
       {placed("emergency")}
     </div></div></section> : null;
 
-    const auditTray = has("AUDIT_READ") && audit !== null ? <Tray id="audit" icon="shield" kind="tell" title={t(catalog, "staff.audit")}
+    const auditTray = has("AUDIT_READ") && audit !== null ? <Tray id="audit" icon="shield" kind="tell" title={t(catalog, "staff.audit")} attrs={rereading}
       acts={<Btn cls="out sm" disabled={busy} onClick={() => { void refresh(); }}><I.refresh/>{t(catalog, "staff.auditRefresh")}</Btn>}>
       {audit.events.length === 0 ? <None>{t(catalog, "staff.auditEmpty")}</None> : <div className="tblWrap sf-audit"><table className="tbl sf-flat">
         <thead><tr><th scope="col">{tm(catalog, "misc.staff.auditEvent")}</th><th scope="col">{tm(catalog, "misc.staff.auditWhen")}</th><th scope="col">{tm(catalog, "misc.staff.auditNotification")}</th></tr></thead>
@@ -521,25 +558,24 @@ export function StaffAccessPanel({ client, catalog = staffEnglish, locale = "en"
     </Tray> : null;
 
     const column = useRef<HTMLDivElement>(null);
-    const tabs = useTeamTabs(column);
+    const tabs = useTeamTabs(column, verified);
     /* Not verified: the narrow column, the verify panel and the set-up. Verified: the wide column, the tabs beside the
        groups, one tab's groups shown at a time. The column that holds the page's other groups stays the same element in
        both, and so does each tab's panel, so they are never mounted again. */
-    return <div className={cx("main", self === null ? "narrow" : "wide")} aria-busy={busy || loading}>
+    return <div className={cx("main", verified ? "wide" : "narrow")} aria-busy={locked || loading}>
       <div className="pageHead"><h1 className="h-page">{t(catalog, "staff.title")}</h1><p className="lead read">{t(catalog, "staff.intro")}</p></div>
-      <div className={self === null ? undefined : "side"}>
-        {self === null ? null : <TeamNav tabs={tabs} catalog={catalog}
+      <div className={verified ? "side" : undefined}>
+        {!verified ? null : <TeamNav tabs={tabs} catalog={catalog}
           links={has("PUBLICATION_REVIEW") ? <TeamNavLink href="/admin/reviews">{t(catalog, "staff.reviews.link")}</TeamNavLink> : null}/>}
-        <TeamTabsScope active={self !== null} selected={tabs.selected}>
-        <div ref={column} className={self === null ? "stack g24" : "sf-col"} data-staff-column>
+        <TeamTabsScope active={verified} selected={tabs.selected}>
+        <div ref={column} className={verified ? "sf-col" : "stack g24"} data-staff-column>
           {status !== null && !placeShown ? <div ref={topStatus} tabIndex={-1} role="status"><StatusNote statusKey={status} catalog={catalog}/></div> : null}
-          {loading ? <p className="t2" role="status">{t(catalog, "staff.loading")}</p> : null}
           {/* The team tools' lock: above the tabs, since every tab's changes wait on it. Only once team access is open. */}
           {self !== null && (toolsUnlock || toolsUnlockClient !== undefined)
-            ? <ToolsUnlockLine {...(toolsUnlockClient === undefined ? {} : { client: toolsUnlockClient })} catalog={catalog} locale={locale} touches={touches} busy={busy} onTouch={() => { void touchAgain(); }}/> : null}
+            ? <ToolsUnlockLine {...(toolsUnlockClient === undefined ? {} : { client: toolsUnlockClient })} catalog={catalog} locale={locale} touches={touches} busy={busy} shown={verified} onRead={countFirstRead} onTouch={() => { void touchAgain(); }}/> : null}
           {/* Your access: one group, the same element before and after the key is verified, so focus waiting on it stays there. */}
-          <TeamTab id="access"><section className="tray" id={self === null ? undefined : "sf-access"} aria-label={self === null ? undefined : tm(catalog, "misc.staff.yourAccess")} data-nav-section={self === null ? undefined : "access"}>
-            {self === null ? <>{verifyPanel}{setup}</> : accessPanels}
+          <TeamTab id="access"><section className="tray" id={verified ? "sf-access" : undefined} aria-label={verified ? tm(catalog, "misc.staff.yourAccess") : undefined} data-nav-section={verified ? "access" : undefined}>
+            {verified ? accessPanels : <>{verifyPanel}{setup}</>}
           </section></TeamTab>
           {/* The members, or for a person who may only disable compromised access, the emergency card in their place. */}
           <TeamTab id="members" label={membersCard ? undefined : t(catalog, "staff.emergency")}>{self === null ? null : <>{membersTray}{emergencyCard}</>}</TeamTab>

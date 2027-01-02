@@ -56,9 +56,15 @@ test("auth screens share the reference hierarchy and replace the inline gate", (
   // dedicated sign-in route with the way back to the page they opened, from its path and query only (the fragment never
   // travels). lib/returnPath decides which addresses sign-in may return to (signInHref); lib/signInWayBack only names
   // this page, and the sign-in page keeps only a path on this site (safeReturnPath).
-  // The gate's last word, after the check and the signed-in page: the part that goes to the sign-in route as it is mounted.
-  assert.match(gate, /if \(checking\) \{[\s\S]*?if \(authenticated\) \{[\s\S]*?\n  \}\n\n  return <ToLogIn catalog=\{catalog\} \/>;\n\}\s*$/);
-  assert.match(toLogIn, /useEffect\(\(\) => \{\s*const href = signInHrefFor\(currentReturnPath\(\)\);\s*setSignIn\(href\);\s*window\.location\.replace\(href\);\s*\}, \[\]\);/);
+  // Pin updated 2 Jan 2027 (flicker check): a signed-out person is sent on by the gate itself, and the part that says so (ToLogIn) shows
+  // only when that takes long. The page's own content is drawn in two places, both only once nothing is waited for.
+  assert.match(gate, /const leaving = !checking && !authenticated;/);
+  assert.match(gate, /if \(!leaving\) return undefined;\s*window\.location\.replace\(signInHrefFor\(currentReturnPath\(\)\)\);/);
+  assert.match(gate, /if \(leaving && leavingSlowly\) return <ToLogIn catalog=\{catalog\} started \/>;\s*const waiting = checking \|\| leaving;/);
+  assert.match(gate, /sessionPending=\{waiting\}>\s*\{waiting \? null : children\(SESSION_MARKER\)\}/);
+  assert.match(gate, /\n  if \(waiting\) return [^\n]*;\n  return <>\{children\(SESSION_MARKER\)\}<\/>;\n\}\s*$/);
+  assert.equal(gate.split("children(SESSION_MARKER)").length - 1, 2);
+  assert.match(toLogIn, /useEffect\(\(\) => \{\s*const href = signInHrefFor\(currentReturnPath\(\)\);\s*setSignIn\(href\);\s*if \(!started\) window\.location\.replace\(href\);\s*\}, \[started\]\);/);
   assert.doesNotMatch(gate, /window\.location\.hash/);
   assert.doesNotMatch(toLogIn, /window\.location\.hash/);
   assert.match(signInWayBack, /return signInHref\(returnPath\);/);
@@ -84,8 +90,9 @@ test("every public and protected entry point reaches the dedicated auth routes",
   // N19 (spec 2026-10-05 §2.18): and the card-saving sentence's manifest pair, for the upgrade's agreement.
   // 2026-11-28 redesign: the one plans read also gives each plan's quota line (`allowances`), beside the test mode.
   // 2026-12-29: and the line under each door to another account page (`navLines`, lib/settingsNav.ts).
-  assert.match(settingsPage, /<SettingsPageClient catalog=\{catalog\} locale=\{locale\} newDebateCatalog=\{newDebateCatalog\} billingCatalog=\{billingCatalog\}\s+renewalConsent=\{currentDocument\("CONSENT_RENEWAL", locale\)\} testMode=\{plans\.testMode\} allowances=\{plans\.allowances\} navLines=\{navLines\} \/>/);
-  assert.match(settingsClient, /<AuthGate catalog=\{newDebateCatalog\} legalGate=\{false\}>/);
+  // 2027-01-02 flicker pass: and what the server read for this visit (`first`, lib/accountFirstScreen.ts), so the page is the first thing drawn.
+  assert.match(settingsPage, /<SettingsPageClient catalog=\{catalog\} locale=\{locale\} newDebateCatalog=\{newDebateCatalog\} billingCatalog=\{billingCatalog\}\s+renewalConsent=\{currentDocument\("CONSENT_RENEWAL", locale\)\} testMode=\{plans\.testMode\} allowances=\{plans\.allowances\} navLines=\{navLines\} first=\{first\} \/>/);
+  assert.match(settingsClient, /<AuthGate catalog=\{newDebateCatalog\} legalGate=\{false\} serverChecks=\{first\?\.checks\}>/);
   assert.match(home, /href="\/login"/);
   assert.match(home, /href="\/sign-up"/);
   assert.match(login, /useState\(["']\/sign-up["']\)/);
@@ -137,7 +144,7 @@ test("the login route sends an already-authenticated browser back to its debate 
   assert.match(loginPage, /\.readSession\(\)/);
   assert.match(loginPage, /redirect\(safeReturnPath\(typeof requested === "string" \? requested : null\)\)/);
   assert.match(loginPage, /catch \{/);
-  assert.match(loginPage, /return <LoginFlow catalog=\{catalog\} turnstile=\{turnstile\} \/>/);
+  assert.match(loginPage, /return <LoginFlow catalog=\{catalog\} turnstile=\{turnstile\} providers=\{providers\} socialFailed=\{socialFailed\} \/>/);
 });
 
 test("verification remains one canonical mailed-link path and production builds gate every auth route", () => {

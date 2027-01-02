@@ -37,10 +37,17 @@ function useSessionRead(readSession: () => Promise<unknown>, skip: boolean): boo
 
 const nothingKept = (): void => undefined;
 
-export function V4PublicSessionProvider({ children, readSession = validateSession, follow = false, ...host }: Readonly<{
+export function V4PublicSessionProvider({ children, readSession = validateSession, follow = false, noSessionAtFirst = false, ...host }: Readonly<{
   children: ReactNode; readSession?: () => Promise<unknown>; follow?: boolean;
+  /**
+   * The server saw no session cookie with the page's request: the reader is not signed in, and the page says so from its first drawing
+   * (the server's too) instead of holding its places until the read answers what is already known. The read is made all the same, and
+   * the page follows it, as it does when somebody signs in while it is open.
+   */
+  noSessionAtFirst?: boolean;
 }> & PageSessionHost) {
-  const { session, look } = usePageSession(readSession, follow, host);
+  const { session: read, look } = usePageSession(readSession, follow, host);
+  const session = useMemo(() => (read.signedIn === null && noSessionAtFirst ? { ...read, signedIn: false } : read), [read, noSessionAtFirst]);
   return (
     <PublicSessionContext.Provider value={useMemo(() => ({ ...session, look, follow }), [session, look, follow])}>
       <SessionDoubt.Provider value={session.doubt}>{children}</SessionDoubt.Provider>

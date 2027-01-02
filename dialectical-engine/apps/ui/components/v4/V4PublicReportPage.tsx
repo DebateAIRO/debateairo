@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import type { PublicDebate } from "@debateai/contract";
 import { CardGo, Tile, cx } from "@/components/ui/kit";
-import { ReportActsRow, ReportTake, useReportActs, useReportPhone } from "@/components/v4/V4ReportActs";
+import { ReportActsRow, ReportTake, useReportActs } from "@/components/v4/V4ReportActs";
 import { ReportBack } from "@/components/v4/V4ReportHeader";
 import { CheckedSection, ReportFrame, ReportToc, ReportVersion, versionToc } from "@/components/v4/V4ReportClient";
 import { V4Totals } from "@/components/v4/V4Totals";
@@ -12,6 +13,7 @@ import { contributorName, reportsNewestFirst } from "@/lib/v4/publicPage";
 import { asFinishedReport, newestPublicReport, publicReportHref, publicReportOf, publicReportPdfHref, publicReportWebChecked } from "@/lib/v4/publicReport";
 import { publicPageHref } from "@/lib/v4/publicState";
 import { publicMapOf } from "@/lib/v4/publicMap";
+import { inZone, useDateZone } from "@/lib/v4/useDateZone";
 import { mainAnswerOneCompany, oneCompanyReportPaths, wordsOfReportPaths } from "@/lib/v4/trust";
 
 /*
@@ -51,7 +53,12 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
 
   // The PDF is the newest report's only, as on the owner's page (owner, 16 Dec 2026); an earlier report is read and printed here.
   const pdf = isNewest && pdfOffered;
-  const phone = useReportPhone();
+  // The cover rises in once, when the page opens. A version picked from the list takes its place without rising again: the cover and the
+  // answer went blank and faded back at each press while the rest of the page stood (screen flicker check, 1 Jan 2027).
+  const opened = useRef(false);
+  useEffect(() => { opened.current = true; }, []);
+  // The server draws this page's dates, so they are said in UTC until the page runs (lib/v4/useDateZone.ts).
+  const zone = useDateZone();
   const acts = useReportActs(pdf ? publicReportPdfHref(ref, null) : null, newest?.report_version ?? null);
   const back = <ReportBack catalog={catalog} href={debateHref} backKey="v4.publicReport.backToDebate" />;
   // Everyone can see what this page shows, so Share asks nothing; its link opens the report on the screen.
@@ -89,22 +96,26 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
   }
 
   const all = reportsNewestFirst(debate.reports);
-  // Earlier reports: listed here only, by date, each opening in this page; none when the debate has one report.
-  const versions = all.length < 2 ? null : (
-    <div className="rp-versBox rp-noPrint">
-      <h2 className="rp-lbl" id="public-report-versions">{t(catalog, "v4.publicReport.earlier")}</h2>
-      <ul className="rp-vers" aria-labelledby="public-report-versions" data-public-report-versions="">
+  // Earlier reports: listed here only, by date, each opening in this page; none when the debate has one report. The list is drawn twice,
+  // in the side column and under the cover, and the screen's width shows one of them (22-report.css: under the cover on a phone, design B's
+  // phone). A hook that asked the browser for its width was false in the page the server sends, so a phone showed the list above the cover
+  // until the page's script ran, and the cover then jumped up 100px (screen flicker check, 1 Jan 2027).
+  const versionsAt = (place: "side" | "cover") => all.length < 2 ? null : (
+    <div className={cx("rp-versBox rp-noPrint", place === "side" ? "rp-versWide" : "rp-versPhone")}>
+      <h2 className="rp-lbl" id={`public-report-versions${place === "side" ? "" : "-cover"}`}>{t(catalog, "v4.publicReport.earlier")}</h2>
+      <ul className="rp-vers" aria-labelledby={`public-report-versions${place === "side" ? "" : "-cover"}`}
+        {...{ [place === "side" ? "data-public-report-versions" : "data-public-report-versions-cover"]: "" }}>
         {all.map((report) => {
           const on = report.report_version === shown.report_version;
           const label = t(catalog, report.report_version === newest?.report_version ? "v4.investigation.versionCurrent" : "v4.investigation.version", {
-            n: report.report_version, date: formatDate(locale, report.written_at, LONG_DATE)
+            n: report.report_version, date: formatDate(locale, report.written_at, inZone(LONG_DATE, zone))
           });
           const at = label.indexOf(" · ");
           return (
             <li key={report.report_version}>
               <Link className={cx("rowLink rp-ver", on && "on")} aria-current={on ? "page" : undefined} aria-label={label}
                 href={publicReportHref(ref, report.report_version === newest?.report_version ? null : report.report_version)}
-                data-public-report-version={report.report_version}>
+                {...{ [place === "side" ? "data-public-report-version" : "data-public-report-version-cover"]: report.report_version }}>
                 {on ? <Tile icon="doc" kind="done" size="sm" /> : null}
                 <span className="rp-verT">
                   <span className="rp-verN">{at < 0 ? label : label.slice(0, at)}</span>
@@ -135,13 +146,14 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
     </div>
   );
   return (
-    <ReportFrame catalog={catalog} back={back} versions={phone ? null : versions}
+    <ReportFrame catalog={catalog} back={back} versions={versionsAt("side")}
       contents={<ReportToc items={versionToc(asFinishedReport(shown), catalog)} label={t(catalog, "v4.report.onThisPage")} />}>
       <article className="rp-doc" aria-labelledby="v4-report-title" id="page-content" tabIndex={-1} data-public-report-page={isNewest ? "NEWEST" : "EARLIER"}>
         {/* On paper the document opens with the brand line. */}
         <p className="rp-printBrand" aria-hidden="true">DebateFirst</p>
         {notes}
         <ReportVersion key={shown.report_version} version={asFinishedReport(shown)} isCurrent={isNewest} webNote={webChecked ? null : "FREE"} question={question}
+          entrance={!opened.current}
           // Only AIs from one company took part (the public read's `one_company`): its cover says so, as the owner's report does.
           oneCompany={debate.one_company === true}
           otherChecked={debate.other_company_checked}
@@ -163,9 +175,9 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
           // What went into the answer as the page counts it now: only for the newest report (an earlier one was written with fewer digs).
           totals={isNewest ? <V4Totals totals={debate.calls?.totals} catalog={catalog} locale={locale} className="rp-totals" /> : null}
           actions={actsRow}
-          versions={phone ? versions : null}
+          versions={versionsAt("cover")}
           after={pdfOffered ? pdf ? <ReportTake acts={acts} catalog={catalog} line={t(catalog, "v4.investigation.versionWrittenLine", {
-            n: shown.report_version, date: formatDate(locale, shown.written_at, LONG_DATE)
+            n: shown.report_version, date: formatDate(locale, shown.written_at, inZone(LONG_DATE, zone))
           })} /> : null : <p className="sm t2 rp-noPrint" role="status">{t(catalog, "v4.investigation.pdfUnavailable")}</p>} />
         {/* A one-company debate explains only the words this report shows (lib/v4/trust.ts). */}
         <CheckedSection free={!webChecked} oneCompany={debate.one_company === true} otherChecked={debate.other_company_checked} catalog={catalog}

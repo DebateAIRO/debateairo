@@ -6,9 +6,10 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { Says } from "@/components/ui/kit";
 import { ageConfirmationHref } from "@/lib/ageConfirmation";
 import { billingPageFooter } from "@/lib/billing/footerBilling";
+import { countryChoices } from "@/lib/billing/countries";
 import { availablePaymentMarks, netopiaLogoAddress } from "@/lib/billing/paymentMarks";
 import { isPaidPlanId } from "@/lib/billing/plans";
-import { ageConfirmationOwed, billingState, sessionConfirmed } from "@/lib/billing/serverBilling";
+import { ageConfirmationOwed, billingState, connectionCountry, sessionConfirmed } from "@/lib/billing/serverBilling";
 import { isLocale, LOCALE_COOKIE, type LocaleCode } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/translate";
@@ -47,7 +48,11 @@ export default async function CheckoutPage({
   // Spec §2.10: an expired or revoked session is no sign-in either (only the API's 401 says so).
   if (!(await sessionConfirmed(sessionToken))) redirect(signIn);
   // R3-2: the age gate's interstitial comes first, and its own return path brings the person back to this plan.
-  if (await ageConfirmationOwed(sessionToken)) redirect(ageConfirmationHref(here));
+  // The connection's country is read beside it, so the page waits no longer for it.
+  const [ageOwed, fromConnection] = await Promise.all([
+    ageConfirmationOwed(sessionToken), planId === null ? null : connectionCountry()
+  ]);
+  if (ageOwed) redirect(ageConfirmationHref(here));
   const billingCatalog = await loadNamespace(locale, "billing");
   // The design (45-plans.js Checkout): the narrow column. The design draws the app's one-line footer under it; the full
   // footer stays here because NETOPIA's shop approval asks for its logo and the card marks in the footer of the page
@@ -74,6 +79,8 @@ export default async function CheckoutPage({
           locale={locale}
           catalog={billingCatalog}
           consents={consentPairs(locale)}
+          countries={countryChoices(locale)}
+          connectionCountry={fromConnection}
           paymentMarks={availablePaymentMarks()}
           netopiaLogo={netopiaLogoAddress()}
           testMode={billing.testMode}

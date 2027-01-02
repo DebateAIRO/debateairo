@@ -69,6 +69,15 @@ describe("the CSS that makes a stretched control the card's hit area", () => {
     expect(app).not.toMatch(/\.cardGo\{[^}]*position:(?:relative|absolute)/u);
     expect(app).not.toMatch(/\.cardGo\{[^}]*z-index/u);
   });
+
+  it("keeps the strip a lifted card leaves under the pointer, so a pointer resting on the lower edge does not lift and drop it for ever", () => {
+    const legal = read("apps/ui/app/design/screens/50-legal.css");
+    // The lift is 3 px; the stretch goes 5 px past the card's edge (and its 1 px border), only while the card is hovered.
+    expect(app).toMatch(/\.card:hover \.cardLink::after\{bottom:-6px\}/u);
+    // The version card is itself the link, so its words hold the strip, and the rule for links in the text leaves its own glide alone.
+    expect(legal).toMatch(/\.lg-verC:hover > \.grow::after\{content:"";position:absolute;inset:100% 0 auto;height:6px\}/u);
+    expect(legal).toMatch(/\.doc a:not\(\.btn\):not\(\.cardLink\):not\(\.rowLink\):not\(\.card\)\{transition:/u);
+  });
 });
 
 describe("every card kind that shows the arrow", () => {

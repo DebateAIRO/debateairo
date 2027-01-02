@@ -6,7 +6,7 @@
  * on, the recovery codes in columns, a real checkbox drawn as the design's box, and the shell for a screen whose one
  * heading is its statement card. Words are never written here: every part takes them from the caller.
  */
-import { createContext, Fragment, useContext, useEffect, useRef, type JSX, type MouseEvent, type ReactNode, type Ref } from "react";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, type JSX, type MouseEvent, type ReactNode, type Ref } from "react";
 import Link from "next/link";
 import { BrandMark } from "@/components/TopBar";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
@@ -14,6 +14,8 @@ import { ModeToggle } from "@/components/ModeToggle";
 import { ReportProblemLink } from "@/components/BetaNotice";
 import { CardGo, I, Icon, Tile, cx, type IconName, type TileKind } from "@/components/ui/kit";
 import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
+import { linkShown } from "./linkArrival";
+import { useArrivedMark, useSteadyCentre } from "./screenSteady";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t } from "@/lib/i18n/translate";
 import { COMPANY } from "@/lib/legal/pages";
@@ -29,17 +31,30 @@ const TitleFocus = createContext(false);
  * optional. Without `head`, the statement card in `children` draws the screen's one h1 (#auth-title). AuthShell always
  * draws a head, so a flow that moves between a form and a statement uses this one, and its threads never restart.
  */
-export function AuthScreen({ head, lang, say, focusTitle = false, children }: Readonly<{
+export function AuthScreen({ head, lang, say, focusTitle = false, arriving = false, step, children }: Readonly<{
   head?: Readonly<{ title: string; lede?: ReactNode; icon?: IconName }> | null;
   lang?: string;
   /** The large sentence on the threads' side. */
   say: string;
   /** Moves focus to the headline when it turns on (the screen replaced a control that had focus). */
   focusTitle?: boolean;
+  /** The flow is still choosing its first step from an emailed link's address (linkArrival.tsx). */
+  arriving?: boolean;
+  /**
+   * Names the step where the headline cannot: a card whose words change (a check and its result) keeps its top, and steps
+   * of different heights under one headline are each centred for themselves.
+   */
+  step?: string;
   children: ReactNode;
 }>): JSX.Element {
   const { catalog } = useChromeI18n();
   const section = useRef<HTMLElement>(null);
+  const flow = useRef<HTMLDivElement>(null);
+  // The step is known by what its headline says (the head's, or the statement card's in `children`) and by whether the
+  // screen has a head at all: read from the page, since the statement is not this component's to know.
+  useLayoutEffect(() => { if (!arriving) linkShown(); }, [arriving]);
+  useSteadyCentre(section, () => step !== undefined ? `${arriving ? "arriving" : ""}|step|${step}` : `${arriving ? "arriving" : ""}|${head ? "head" : "statement"}|${section.current?.querySelector(`#${AUTH_TITLE_ID}`)?.textContent ?? ""}`);
+  useArrivedMark(flow);
   useEffect(() => {
     if (focusTitle) section.current?.querySelector<HTMLElement>(`#${AUTH_TITLE_ID}`)?.focus();
   }, [focusTitle]);
@@ -52,7 +67,7 @@ export function AuthScreen({ head, lang, say, focusTitle = false, children }: Re
         </div>
         <section ref={section} lang={lang} className="authBody" aria-labelledby={AUTH_TITLE_ID}>
           <TitleFocus.Provider value={focusTitle}>
-            <div className="au-flow rise">
+            <div ref={flow} className="au-flow rise">
               {head ? <AuthHead title={head.title} lede={head.lede} icon={head.icon} /> : null}
               {children}
             </div>
@@ -117,9 +132,11 @@ export function Statement({ icon, kind = "tell", run = false, title, text, more,
 }
 
 /** A refusal or a failure at the top of a form (30-auth.js alert). */
-export function AuthAlert({ children, id, alertRef, tabIndex }: Readonly<{ children: ReactNode; id?: string; alertRef?: Ref<HTMLDivElement>; tabIndex?: number }>): JSX.Element {
+export function AuthAlert({ children, id, alertRef, tabIndex, round }: Readonly<{ children: ReactNode; id?: string; alertRef?: Ref<HTMLDivElement>; tabIndex?: number;
+  /** Changes when the same sentence is said again (useHeldError.ts), so its line is new to a screen reader. */
+  round?: number }>): JSX.Element {
   // `authAlert` styles nothing: it is the hook tests and the focus guard know the screen's one alert by.
-  return <div className="note bad authAlert" role="alert" id={id} ref={alertRef} tabIndex={tabIndex}><I.warn /><p>{children}</p></div>;
+  return <div className="note bad authAlert" role="alert" id={id} ref={alertRef} tabIndex={tabIndex}><I.warn /><p key={round}>{children}</p></div>;
 }
 
 /**

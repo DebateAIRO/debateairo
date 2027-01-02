@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ContractHttpError, createMfaRecoveryClient, type MfaRecoveryClient, type MfaRecoveryState } from "@debateai/contract";
 import { AuthScreen, AuthAlert, Check, CodeColumns, DateThenTime, PressAct, RouteRow, Statement, WaitDate, Ways, firstSentence, sentences } from "@/components/auth/AuthParts";
 import { Facts, I, Note, type IconName } from "@/components/ui/kit";
@@ -8,6 +8,9 @@ import { focusIsLost } from "@/lib/focusGuard";
 import { useFormAnnouncer } from "@/components/auth/InlineFieldMessage";
 import { botCheckRefusal, useBotCheck, withProof } from "@/components/auth/BotCheck";
 import { useAlertRegion, useDeadlineWarning, useStepFocus } from "@/components/auth/timedStep";
+import { useHeldError } from "@/components/auth/useHeldError";
+import { useLinkArrival } from "@/components/auth/useLinkArrival";
+import { dropFragment } from "@/lib/spentFragment";
 import { API_BASE, createRecoveryFetch, holdsNoMfaRecovery } from "@/lib/contractClient";
 import { setRecoveryAcknowledgementPending } from "@/lib/authNavigationGuard";
 import { totpQrMatrix } from "@/lib/totpQr";
@@ -38,13 +41,16 @@ export function MfaRecoveryFlow({ catalog = english, resetCatalog = resetEnglish
   turnstile?: TurnstilePublicConfig;
 }>) {
   const botCheck = useBotCheck(turnstile, "mfa-recovery", locale);
-  const [phase, setPhase] = useState<Phase>("request"), [email, setEmail] = useState(""), [destination, setDestination] = useState<"primary" | "backup">("primary"), [password, setPassword] = useState(""), [ready, setReady] = useState(false), [code, setCode] = useState(""), [secret, setSecret] = useState(""), [uri, setUri] = useState(""), [label, setLabel] = useState(""), [codes, setCodes] = useState<string[]>([]), [ack, setAck] = useState(""), [expires, setExpires] = useState<string | null>(null), [notBefore, setNotBefore] = useState<string | null>(null), [busy, setBusy] = useState(false), [unknown, setUnknown] = useState(false), [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null), [switchConfirm, setSwitchConfirm] = useState(false);
+  const [phase, setPhase] = useState<Phase>("request"), [email, setEmail] = useState(""), [destination, setDestination] = useState<"primary" | "backup">("primary"), [password, setPassword] = useState(""), [ready, setReady] = useState(false), [code, setCode] = useState(""), [secret, setSecret] = useState(""), [uri, setUri] = useState(""), [label, setLabel] = useState(""), [codes, setCodes] = useState<string[]>([]), [ack, setAck] = useState(""), [expires, setExpires] = useState<string | null>(null), [notBefore, setNotBefore] = useState<string | null>(null), [busy, setBusy] = useState(false), [unknown, setUnknown] = useState(false), [notice, setNotice] = useState<string | null>(null), [switchConfirm, setSwitchConfirm] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
   // The large sentence on the threads' side is the chrome's default one (home.closingTitle).
   const { catalog: sayCatalog } = useChromeI18n();
   const link = useRef<string | null>(null), cancellation = useRef<string | null>(null), finishing = useRef<string | null>(null), mounted = useRef(true), inFlight = useRef(false), switching = useRef(false);
   const text = (key: string) => t(catalog, key);
-  const [errorField, setErrorField] = useState<string | null>(null);
+  // The alert, and the field it belongs to; it stays up while the next try runs (useHeldError.ts).
+  const alert = useHeldError(), { error, field: errorField, say: setError } = alert;
+  // The first step comes from the emailed link's address, or from the recovery this browser holds.
+  const { arriving, arrived, waits } = useLinkArrival();
   // The invalid field to focus once the form is enabled again.
   const refocus = useRef<string | null>(null);
   const switchSection = useRef<HTMLElement>(null), switchOpener = useRef<HTMLElement | null>(null);
@@ -54,7 +60,7 @@ export function MfaRecoveryFlow({ catalog = english, resetCatalog = resetEnglish
   // The replacement session's deadline (WCAG 2.2.1): a polite region that is always mounted warns about a minute
   // before it, and an alert says when it ran out. No lifetime is changed here.
   const announcer = useFormAnnouncer(), expiry = useAlertRegion();
-  function fieldError(field: string | null, message: string) { setErrorField(field); setError(message); refocus.current = field; }
+  function fieldError(field: string | null, message: string) { setError(message, field); refocus.current = field; }
   function clearSensitive() { setPassword(""); setCode(""); setSecret(""); setUri(""); setCodes([]); setAck(""); setRecoveryAcknowledgementPending(false); }
   function clear() { link.current = null; cancellation.current = null; finishing.current = null; clearSensitive(); setNotice(null); setSwitchConfirm(false); }
   function apply(state: MfaRecoveryState) {
@@ -66,30 +72,33 @@ export function MfaRecoveryFlow({ catalog = english, resetCatalog = resetEnglish
     if (state.status === "ready") { setCodes([]); setAck(""); setRecoveryAcknowledgementPending(false); }
     if (["waiting", "completed", "cancelled", "refused"].includes(state.status)) { clear(); switching.current = false; }
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     const hash = location.hash.slice(1);
     if (hash) {
-      history.replaceState(null, "", location.pathname + location.search);
+      dropFragment(window);
       const entries = [...new URLSearchParams(hash).entries()];
       if (entries.length === 1 && /^[A-Za-z0-9_-]{43}$/.test(entries[0]![1])) { const [name, value] = entries[0]!; if (name === "token") { link.current = value; setPhase("email_link"); } else if (name === "cancel") { cancellation.current = value; setPhase("cancel_link"); } else if (name === "finish") { finishing.current = value; setPhase("finish_link"); void perform(loadFinish); } else setPhase("expired"); } else setPhase("expired");
+      arrived();
     } else if (link.current === null && cancellation.current === null && finishing.current === null && !holdsNoMfaRecovery()) {
       // Only a browser that holds a recovery asks for its step: without one the API could only answer 401, which makes
       // the browser forget the site password. Check recovery state asks the server only when a recovery is held
       // (createRecoveryFetch).
-      void client.status().then(state => { if (mounted.current) apply(state); }).catch(() => {});
-    }
+      // Until the answer the shell stands alone: the request form there read as if the recovery had been lost.
+      waits();
+      void client.status().then(state => { if (mounted.current) apply(state); }).catch(() => {}).finally(() => { if (mounted.current) arrived(); });
+    } else arrived();
     return () => { mounted.current = false; queueMicrotask(() => { if (!mounted.current) { link.current = null; cancellation.current = null; finishing.current = null; setRecoveryAcknowledgementPending(false); } }); };
   }, [client]);
   const active = ["factor_required", "totp_required", "codes_required", "ack_required", "ready"].includes(phase);
   useEffect(() => { if (!active || !expires) return; const remaining = Date.parse(expires) - Date.now(); if (remaining > 2147483647) return; const timer = setTimeout(() => { clear(); setPhase("expired"); if (unknown) setError(text("deadline.unknown")); expiry.alert(text("expired.description")); }, Math.max(0, remaining)); return () => clearTimeout(timer); }, [active, expires, unknown]);
   const warning = useDeadlineWarning(active ? expires : null, announcer.announce, text("deadline.warning"));
   // Every phase replaces the controls that held focus: focus moves to the new phase's headline.
-  const moved = useStepFocus(phase);
+  const moved = useStepFocus(phase, undefined, arriving);
   useEffect(() => { if (phase !== "expired") expiry.clear(); }, [phase, expiry.clear]);
   useEffect(() => { if (switchConfirm) switchSection.current?.focus(); }, [switchConfirm]);
   async function perform(operation: () => Promise<void>, reconcile = false) {
-    if (inFlight.current || unknown && !reconcile) return; inFlight.current = true; setBusy(true); setError(null); setErrorField(null);
+    if (inFlight.current || unknown && !reconcile) return; inFlight.current = true; setBusy(true); const noted = alert.since();
     try { await operation(); }
     catch (failure) {
       if (!mounted.current) return;
@@ -104,7 +113,7 @@ export function MfaRecoveryFlow({ catalog = english, resetCatalog = resetEnglish
       else if (status === 410 && finishing.current !== null) { clear(); setUnknown(false); setPhase("finish_closed"); }
       else if ([401, 403, 410].includes(status) && !switching.current && !reconcile) { clear(); setUnknown(false); setPhase("refused"); }
       else { setPassword(""); setCode(""); setUnknown(true); setError(text(switching.current ? "switch.unknown" : "error.unknown")); }
-    } finally { inFlight.current = false; if (mounted.current) { setPassword(""); setBusy(false); } }
+    } finally { inFlight.current = false; alert.settle(noted); if (mounted.current) { setPassword(""); setBusy(false); } }
   }
   // The finish link is only read here (nothing is spent); the server says whether the 24 hours are over.
   async function loadFinish() {
@@ -148,11 +157,11 @@ export function MfaRecoveryFlow({ catalog = english, resetCatalog = resetEnglish
   const HEADS: Partial<Record<Phase, IconName>> = { request: "phone", email_link: "lock", factor_required: "phone", totp_required: "phone", codes_required: "doc", ack_required: "doc", ready: "clock", finish_ready: "key", cancel_link: "out" };
   const headIcon = HEADS[phase];
   const head = headIcon === undefined ? null : { title: text(`${prefix}.title`), lede: phase === "request" ? requestLede : text(`${prefix}.description`), icon: headIcon };
-  return <AuthScreen lang={locale} say={t(sayCatalog, "home.closingTitle")} head={head} focusTitle={moved}>
+  return <AuthScreen lang={locale} say={t(sayCatalog, "home.closingTitle")} head={head} focusTitle={moved} arriving={arriving}>
     {announcer.region}{expiry.region}
     {active && expires ? <Note kind="ask" icon="clock" title={<>{text("deadline")} {deadlineTime}</>}>{warning ? text("deadline.warning") : undefined}</Note> : null}
-    {error ? <AuthAlert id="mfa-error">{error}</AuthAlert> : null}{notice ? <p className="t2" role="status">{notice}</p> : null}
-    {phase === "finish_link" && error && !busy && !unknown ? <button className="btn wide authPrimary" type="button" onClick={() => void perform(loadFinish)}>{text("finishCheck.retry")}</button> : null}
+    {error ? <AuthAlert id="mfa-error" round={alert.round}>{error}</AuthAlert> : null}{notice ? <p className="t2" role="status">{notice}</p> : null}
+    {phase === "finish_link" && error && !unknown ? <button className="btn wide authPrimary" type="button" disabled={busy} onClick={() => void perform(loadFinish)}>{text("finishCheck.retry")}</button> : null}
     {unknown && finishing.current !== null ? <button ref={checkState} className="btn out wide recoveryCancel" type="button" disabled={busy} onClick={() => void perform(loadFinish, true)}>{text("check.state")}</button> : null}
     {unknown && finishing.current === null ? <button ref={checkState} className="btn out wide recoveryCancel" type="button" disabled={busy} onClick={() => void perform(async () => { const state = await client.status(); if (!mounted.current) return; if (switching.current && state.status === "cancelled") { showConfirmedCancellation(); return; } if (state.status === "refused") { switching.current = false; setSwitchConfirm(false); apply(state); return; } apply(state); if (switching.current && !["completed", "cancelled", "refused"].includes(state.status)) { await client.cancelCurrent(); if (mounted.current) showConfirmedCancellation(); } }, true)}>{text("check.state")}</button> : null}
     {/* Opened from the ways or the bottom of the panel: focus moves to it, and Stay returns focus to its opener. A choice the

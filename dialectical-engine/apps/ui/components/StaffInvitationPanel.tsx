@@ -1,10 +1,12 @@
 "use client";
-import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ContractHttpError } from "@debateai/contract";
 import { createStaffApiClient, type StaffApiClient } from "../lib/staffApi.js";
+import { dropFragment, tellRouterFragmentIsGone } from "../lib/spentFragment.js";
 import { t, type MessageCatalog } from "../lib/i18n/translate.js";
 import staffEnglish from "../messages/en/staff.json";
-import { Spot, type IconName, type TileKind } from "@/components/ui/kit";
+import { cx, Spot, type IconName, type TileKind } from "@/components/ui/kit";
 import { Chk, firstSentence, Plain } from "./staff/StaffParts";
 export function StaffInvitationPanel({ client, catalog = staffEnglish }: {
     client?: StaffApiClient;
@@ -12,13 +14,17 @@ export function StaffInvitationPanel({ client, catalog = staffEnglish }: {
 }) {
     const api = useMemo(() => client ?? createStaffApiClient(), [client]);
     const handle = useRef<string | null>(null), captured = useRef(false);
-    const [stage, setStage] = useState("staff.loading");
+    /* Null until the link's token has been looked for: the server never sees it, so the first paint claims nothing. */
+    const [stage, setStage] = useState<string | null>(null);
     const [ready, setReady] = useState(false), [busy, setBusy] = useState(false);
     useLayoutEffect(() => {
         // First browser action: remove the bearer, including any query, before network/auth work.
         if (!captured.current) {
             const fragment = window.location.hash.slice(1);
-            window.history.replaceState(null, "", window.location.pathname);
+            // The router's own part of the entry stays, without the bearer: an entry without it is one Back cannot draw.
+            dropFragment(window);
+            if (window.location.search !== "")
+                window.history.replaceState(window.history.state, "", window.location.pathname);
             handle.current = /^[A-Za-z0-9_-]{43}$/u.test(fragment) ? fragment : null;
             captured.current = true;
         }
@@ -27,6 +33,7 @@ export function StaffInvitationPanel({ client, catalog = staffEnglish }: {
             setStage("staff.reopen");
             return;
         }
+        setStage("staff.loading");
         void api.enrollment().then((value) => {
             if (!active)
                 return;
@@ -43,6 +50,8 @@ export function StaffInvitationPanel({ client, catalog = staffEnglish }: {
         window.addEventListener("debateai:staff-session-ended", clear);
         return () => { active = false; api.cancel(); window.removeEventListener("debateai:staff-session-ended", clear); };
     }, [api]);
+    // The router read the address before the bearer was taken out of it: told the short one, it never writes the bearer back.
+    useEffect(() => tellRouterFragmentIsGone(), []);
     async function accept(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (!ready || busy || handle.current === null)
@@ -76,15 +85,18 @@ export function StaffInvitationPanel({ client, catalog = staffEnglish }: {
                     : stage === "staff.acceptFailed" ? { icon: "warn", kind: "bad", parts: "split" }
                         : stage === "staff.accepted" ? { icon: "tick", kind: "done", parts: "split" }
                             : { icon: "mail", kind: "", parts: "text" };
-    const words = t(catalog, stage);
+    /* Until it is known what to say, the card has the shape of the question it is here to ask, with the parts that are not
+       known yet not drawn: when the answer comes they appear in place, and nothing on the card moves. */
+    const waiting = stage === null || stage === "staff.loading";
+    const words = stage === null ? "" : t(catalog, stage);
     const [title, rest] = mark.parts === "split" ? firstSentence(words) : mark.parts === "title" ? [words, null] : [null, words];
-    const teamLink = <a className={stage === "staff.accepted" ? "btn" : "btn out"} href="/admin/team">{t(catalog, "staff.teamLink")}</a>;
+    const teamLink = <Link className={stage === "staff.accepted" ? "btn" : "btn out"} href="/admin/team" prefetch={false}>{t(catalog, "staff.teamLink")}</Link>;
     return <section className="says panel lg lit crest">
     <Spot icon={mark.icon} kind={mark.kind}/>
     <div className="saysT">
       <h1 className="h-page">{t(catalog, "staff.invitation")}</h1>
-      <div className="sf-status" role="status">{title !== null ? <p className="h-sec">{title}</p> : null}{title !== null && rest !== null ? " " : null}{rest !== null ? <p className="t2">{rest}</p> : null}</div>
-      {ready ? <form className="sf-contents" data-invitation-accept onSubmit={accept}>
+      <div className={cx("sf-status", waiting && "sf-room")} data-room={waiting ? t(catalog, "staff.acceptHint") : undefined} data-room-none={waiting ? t(catalog, "staff.reopen") : undefined} role="status">{title !== null ? <p className="h-sec">{title}</p> : null}{title !== null && rest !== null ? " " : null}{rest !== null ? <p className="t2">{rest}</p> : null}</div>
+      {ready || waiting ? <form className={cx("sf-contents", waiting && "sf-hold")} data-invitation-accept={waiting ? undefined : true} aria-hidden={waiting ? "true" : undefined} inert={waiting} onSubmit={accept}>
         <div className="sf-pick"><Chk name="confirmed" required aria-invalid="false" label={t(catalog, "staff.confirm")}/></div>
         <div className="saysA"><Plain type="submit" disabled={busy}>{t(catalog, "staff.accept")}</Plain>{teamLink}</div>
       </form> : <div className="saysA">{teamLink}</div>}

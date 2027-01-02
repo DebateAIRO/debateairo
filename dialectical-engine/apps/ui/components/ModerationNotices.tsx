@@ -5,7 +5,9 @@ import { contractClient } from "@/lib/contractClient";
 import { AuthGate } from "@/components/AuthGate";
 import { SettingsNav, SettingsPage, type SettingsNavLabels } from "@/components/settings/SettingsFrame";
 import { Facts, I, Note, Says, Tile, type FactItem, type IconName } from "@/components/ui/kit";
-import { formatDateAndTime, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { formatDate, formatDateAndTime, isEnglishLocale, t, type MessageCatalog } from "@/lib/i18n/translate";
+import type { NoticesFirstScreen } from "@/lib/accountFirstScreen";
+import { useOwnTimeZone, useSeed, type Seed } from "@/lib/firstScreenSeed";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import publicEnglish from "@/messages/en/public.json";
@@ -31,19 +33,26 @@ function englishNav(): SettingsNavLabels {
   });
 }
 
-export function ModerationNoticesPageClient({ catalog = publicEnglish, newDebateCatalog = newDebateEnglish, locale = "en", nav = englishNav(), card = false }: Readonly<{
+export function ModerationNoticesPageClient({ catalog = publicEnglish, newDebateCatalog = newDebateEnglish, locale = "en", nav = englishNav(), card = false, first = null }: Readonly<{
   catalog?: MessageCatalog; newDebateCatalog?: MessageCatalog; locale?: LocaleCode;
   /** The words of the list at the side, read on the server (lib/settingsNav.ts). */
   nav?: SettingsNavLabels;
   /** Whether the list offers "Update your card" (a live paid plan whose card can change). */
   card?: boolean;
+  /**
+   * What the page's server already read with the session cookie (lib/accountFirstScreen.ts): the sign-in gate's checks
+   * and the statements. Null when it could not confirm the session: the gate then checks in the browser and the list is
+   * read there, as before.
+   */
+  first?: NoticesFirstScreen | null;
 }>) {
   return (
-    <AuthGate catalog={newDebateCatalog} legalGate={false}>
+    <AuthGate catalog={newDebateCatalog} legalGate={false} serverChecks={first?.checks}>
       {() => (
         <SettingsPage title={t(catalog, "public.moderation.title")} lead={t(catalog, "public.moderation.intro")}
           nav={<SettingsNav page="notices" labels={nav} card={card} />} pages={{ page: "notices", labels: nav, card }}>
-          <ModerationNotices catalog={catalog} locale={locale} />
+          <ModerationNotices catalog={catalog} locale={locale}
+            seed={first?.statements !== undefined ? { value: first.statements, stamp: first.stamp } : undefined} />
         </SettingsPage>
       )}
     </AuthGate>
@@ -51,27 +60,37 @@ export function ModerationNoticesPageClient({ catalog = publicEnglish, newDebate
 }
 
 /**
- * The list's outline while the statements are read: two grey, still surfaces where a statement's head and date will be,
- * and one "Loading…" a screen reader hears.
+ * The list's outline while the statements are read in the browser (the server's read of them failed or was late): one
+ * statement, open, as the list starts (its head row, and grey lines in a body about as tall as a statement's: .st-ntWaitH and
+ * .st-ntWait in 40-settings.css), and one "Loading…" a screen reader hears. It was two short rows, a quarter of what replaced them,
+ * so everything under the list was thrown down when the list came.
  */
 function NoticesOutline() {
   const { catalog } = useChromeI18n();
   return (
     <div data-notices-outline="">
       <p className="sr" role="status">{t(catalog, "v4.common.loading")}</p>
-      <div className="stack g12" aria-hidden="true">
-        {["70%", "55%"].map((width) => (
-          <div className="tray row g12 nowrap" key={width}>
-            <div className="sk" style={{ height: 32, width: 32, flex: "none" }} />
-            <div className="stack g8 grow">
-              <div className="sk" style={{ height: 18, width }} />
-              <div className="sk" style={{ height: 12, width: 120 }} />
-            </div>
+      <div className="panel st-nt" aria-hidden="true">
+        <div className="st-ntH st-ntWaitH">
+          <div className="sk" style={{ height: 44, width: 44, flex: "none", borderRadius: 14 }} />
+          <div className="stack g8 grow">
+            <div className="sk" style={{ height: 18, width: "60%" }} />
+            <div className="sk" style={{ height: 12, width: 140 }} />
           </div>
-        ))}
+        </div>
+        <div className="st-ntBody st-ntWait">
+          {["92%", "78%", "60%", "88%", "70%"].map((width) => <div className="sk st-sk" style={{ width }} key={width} />)}
+        </div>
       </div>
     </div>
   );
+}
+
+/** formatDateAndTime's words for the clock in UTC: what the page says before it knows the reader's own time zone. */
+function dateAndTimeInUtc(locale: LocaleCode, value: string): string {
+  return isEnglishLocale(locale)
+    ? `${formatDate(locale, value, { dateStyle: "long", timeZone: "UTC" })}, ${formatDate(locale, value, { timeStyle: "short", hourCycle: "h23", timeZone: "UTC" })}`
+    : formatDate(locale, value, { dateStyle: "long", timeStyle: "short", hourCycle: "h23", timeZone: "UTC" });
 }
 
 /** The statement an email link names (`#<statement id>`), when this page holds it. */
@@ -81,23 +100,38 @@ function linkedStatement(statements: readonly ModerationStatement[]): string | n
   return statements.some((statement) => statement.statement_id === id) ? id : null;
 }
 
-export function ModerationNotices({ catalog, locale, client = contractClient }: Readonly<{ catalog: MessageCatalog; locale: LocaleCode; client?: Pick<ContractClient, "readModerationStatements"> }>) {
-  const [statements, setStatements] = useState<readonly ModerationStatement[] | null>(null);
+/**
+ * `seed`: the statements as the page's server read them. The list is then in the page the server sends, its newest
+ * statement open; a statement an email's link names is opened as well once the browser has the page (the server never
+ * sees the link's `#<id>`), and nothing above it moves. Left out: the list is read in the browser, behind the outline.
+ */
+export function ModerationNotices({ catalog, locale, client = contractClient, seed }: Readonly<{
+  catalog: MessageCatalog; locale: LocaleCode; client?: Pick<ContractClient, "readModerationStatements">;
+  seed?: Seed<readonly ModerationStatement[]> | undefined;
+}>) {
+  const first = useSeed(seed, "notices");
+  const ownZone = useOwnTimeZone();
+  const [statements, setStatements] = useState<readonly ModerationStatement[] | null>(first.value ?? null);
   const [failed, setFailed] = useState(false);
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(first.value?.[0] !== undefined ? [first.value[0].statement_id] : []));
   useEffect(() => {
     let live = true;
+    // The server's read of this visit is the first read.
+    if (first.fresh) return () => { live = false; };
     Promise.resolve().then(() => client.readModerationStatements()).then(
       (read) => {
         if (!live) return;
         setStatements(read.statements);
+        // A list already drawn (from the server's earlier read) keeps what the reader opened and closed.
+        if (first.value !== undefined) return;
         const linked = linkedStatement(read.statements);
-        const first = read.statements[0]?.statement_id;
-        setOpen(new Set(linked !== null ? [linked] : first !== undefined ? [first] : []));
+        const newest = read.statements[0]?.statement_id;
+        setOpen(new Set(linked !== null ? [linked] : newest !== undefined ? [newest] : []));
       },
-      () => { if (live) setFailed(true); });
+      // A list already drawn stays when the second read of it fails.
+      () => { if (live && first.value === undefined) setFailed(true); });
     return () => { live = false; };
-  }, [client]);
+  }, [client, first.fresh, first.value]);
   // An email link opens its statement and brings it into view, also when the page is already open (hashchange).
   useEffect(() => {
     if (statements === null) return undefined;
@@ -120,10 +154,12 @@ export function ModerationNotices({ catalog, locale, client = contractClient }: 
   if (statements.length === 0) {
     return <Says icon="doc" kind="tell" title={t(catalog, "public.moderation.empty")} h="h-sec" tag="p" cls="st-one" role="status" />;
   }
+  // The statements rise into place when the list is what the page opens with. Where the list takes the outline's place
+  // it is drawn at once: rising starts from invisible, which left the column empty between the outline and the list.
   return (
-    <ul className="st-nts rise">
+    <ul className={first.value !== undefined ? "st-nts rise" : "st-nts"}>
       {statements.map((statement) => (
-        <Statement key={statement.statement_id} statement={statement} catalog={catalog} locale={locale}
+        <Statement key={statement.statement_id} statement={statement} catalog={catalog} locale={locale} ownZone={ownZone}
           open={open.has(statement.statement_id)}
           onToggle={() => setOpen((current) => {
             const next = new Set(current);
@@ -150,8 +186,11 @@ function kindIcon(kind: ModerationStatement["kind"]): IconName {
   return "eye";
 }
 
-function Statement({ statement, catalog, locale, open, onToggle }: Readonly<{
-  statement: ModerationStatement; catalog: MessageCatalog; locale: LocaleCode; open: boolean; onToggle: () => void;
+function Statement({ statement, catalog, locale, ownZone, open, onToggle }: Readonly<{
+  statement: ModerationStatement; catalog: MessageCatalog; locale: LocaleCode;
+  /** False for the server's page and the browser's first render of it: the clock is then UTC's (lib/firstScreenSeed.ts). */
+  ownZone: boolean;
+  open: boolean; onToggle: () => void;
 }>) {
   const { ground } = statement;
   const id = statement.statement_id;
@@ -176,7 +215,7 @@ function Statement({ statement, catalog, locale, open, onToggle }: Readonly<{
                 <Tile icon={kindIcon(statement.kind)} kind="tell" />
                 <span className="stack g4">
                   <span className="h-sec" id={`${id}-title`}>{t(catalog, `public.moderation.kind.${statement.kind}`)}</span>
-                  <span className="sm mut">{t(catalog, "public.moderation.on", { date: formatDateAndTime(locale, statement.happened_at) })}</span>
+                  <span className="sm mut" suppressHydrationWarning>{t(catalog, "public.moderation.on", { date: ownZone ? formatDateAndTime(locale, statement.happened_at) : dateAndTimeInUtc(locale, statement.happened_at) })}</span>
                 </span>
               </span>
             </span>

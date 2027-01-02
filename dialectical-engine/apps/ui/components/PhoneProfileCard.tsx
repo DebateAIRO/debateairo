@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import type { AccountPhoneProfile, ContractClient, StepUpAuthorizationRequest } from '@debateai/contract';
+import type { AccountPhoneProfile, AuthMethodsResponse, ContractClient, StepUpAuthorizationRequest } from '@debateai/contract';
 import { normalizeManualPhone } from '@debateai/kernel/manualPhone';
 import { contractClient } from '@/lib/contractClient';
 import { matchingSecurityGrant, type ConfirmedSecurityAction } from '@/lib/securityConfirmation';
@@ -10,16 +10,22 @@ import { SecurityConfirmation, type SecurityConfirmationClient } from './auth/Se
 import { PhoneField } from './auth/PhoneField';
 import { Sec, StDialog } from './settings/SettingsFrame';
 import { I } from './ui/kit';
+import { useSeed, type Seed } from '@/lib/firstScreenSeed';
 export type SecurityResume = { authorization: StepUpAuthorizationRequest; initialProof: ConfirmedSecurityAction };
 export type PhoneProfileClient = Pick<ContractClient, 'phoneProfile' | 'revealPhoneProfile' | 'updatePhoneProfile'> & SecurityConfirmationClient;
-export function PhoneProfileCard({ client = contractClient, catalog, authCatalog, resume, onUpdated }: {
+export function PhoneProfileCard({ client = contractClient, catalog, authCatalog, resume, onUpdated, seed, knownMethods }: {
     client?: PhoneProfileClient;
     catalog: MessageCatalog;
     authCatalog: MessageCatalog;
     resume?: SecurityResume | null;
     onUpdated?: () => void | Promise<void>;
+    /** The profile as the page's server read it (lib/accountFirstScreen.ts): the number and Reveal are then drawn from the first look. */
+    seed?: Seed<AccountPhoneProfile> | undefined;
+    /** The account's ways to confirm, which the page around has read: the identity check opens with them, at its full size. */
+    knownMethods?: AuthMethodsResponse | null | undefined;
 }) {
-    const [profile, setProfile] = useState<AccountPhoneProfile | null>(null);
+    const first = useSeed(seed, 'phone');
+    const [profile, setProfile] = useState<AccountPhoneProfile | null>(first.value ?? null);
     const [full, setFull] = useState<string | null>(null);
     const [revealUntil, setRevealUntil] = useState<number | null>(null);
     const [phone, setPhone] = useState('');
@@ -41,9 +47,10 @@ export function PhoneProfileCard({ client = contractClient, catalog, authCatalog
     useEffect(() => {
         active.current = true;
         const generation = ++metadataSequence.current;
-        void client.phoneProfile().then(value => { if (active.current && metadataSequence.current === generation) setProfile(value); }, () => { if (active.current && metadataSequence.current === generation) setError(t(catalog, 'settings.email.unavailable')); });
+        // The server's read of this visit is the first read.
+        if (!first.fresh) void client.phoneProfile().then(value => { if (active.current && metadataSequence.current === generation) setProfile(value); }, () => { if (active.current && metadataSequence.current === generation) setError(t(catalog, 'settings.email.unavailable')); });
         return () => { active.current = false; metadataSequence.current++; sequence.current++; };
-    }, [client, catalog]);
+    }, [client, catalog, first.fresh]);
     useEffect(() => {
         if (!resume || seen.current === resume.initialProof.step_up_grant.token) return;
         seen.current = resume.initialProof.step_up_grant.token;
@@ -108,7 +115,7 @@ export function PhoneProfileCard({ client = contractClient, catalog, authCatalog
         {error ? <div className="note bad"><I.warn /><div><p className="t2" role="alert">{error}</p></div></div> : null}
         {action ? <StDialog titleId={`${id}-check`} title={t(catalog, action.action === 'READ_PHONE_PROFILE' ? 'settings.phone.reveal' : 'settings.phone.change')} sub={sub} icon={action.action === 'CHANGE_PHONE_PROFILE' ? 'phone' : 'lock'} onClose={cancel} returnFocusRef={heading}>
             {action.action === 'CHANGE_PHONE_PROFILE' ? <PhoneField id={`${id}-phone`} value={phone} onChange={value => { setPhone(value); setPhoneError(undefined); }} catalog={authCatalog} error={phoneError} disabled={busy}/> : null}
-            {held ? <div className="row g12"><button type="button" className="btn" data-resumed-confirm disabled={busy} onClick={() => void execute(held)}>{t(authCatalog, 'auth.security.confirm')}</button><button type="button" className="btn quiet" onClick={cancel}>{t(authCatalog, 'auth.security.cancel')}</button></div> : <SecurityConfirmation catalog={authCatalog} client={client} authorization={action} disabled={busy || (action.action === 'CHANGE_PHONE_PROFILE' && !normalized)} onConfirmed={execute} onCancel={cancel}/>}
+            {held ? <div className="row g12"><button type="button" className="btn" data-resumed-confirm disabled={busy} onClick={() => void execute(held)}>{t(authCatalog, 'auth.security.confirm')}</button><button type="button" className="btn quiet" onClick={cancel}>{t(authCatalog, 'auth.security.cancel')}</button></div> : <SecurityConfirmation catalog={authCatalog} client={client} authorization={action} disabled={busy || (action.action === 'CHANGE_PHONE_PROFILE' && !normalized)} onConfirmed={execute} onCancel={cancel} knownMethods={knownMethods}/>}
         </StDialog> : null}
     </Sec>;
 }

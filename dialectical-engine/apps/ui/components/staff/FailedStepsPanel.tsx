@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ContractHttpError, type FailedDigStep, type FailedDigStepsPage } from "@debateai/contract";
 import { createFailedStepsClient, type FailedStepsClient } from "../../lib/failedStepsApi.js";
 import { holdsNoStaffSession } from "../../lib/contractClient.js";
+import { countRead } from "./staffReads.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import staffEnglish from "../../messages/en/staff.json";
@@ -55,7 +56,7 @@ export function FailedStepsPanel({ client, catalog = staffEnglish, locale = "en"
   useEffect(() => {
     const authorityChanged = (event: Event) => {
       const capabilities = (event as CustomEvent<{ capabilities: string[] }>).detail.capabilities;
-      if (capabilities.length === 0) { reads.current++; setPage(null); } else void load();
+      if (capabilities.length === 0) { reads.current++; setPage(null); } else countRead(event, load());
     };
     window.addEventListener("debateai:staff-authority-changed", authorityChanged);
     if (!holdsNoStaffSession()) void load();

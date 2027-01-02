@@ -115,7 +115,8 @@ export function EmailCodeForm({ catalog, id, sent, busy, clear, inputRef, submit
  : <button ref={shown.button} className={submitClass} type="submit" disabled={busy}>{submitLabel}</button>}
  {sent.resend_after !== null ? <div className="stack g4 authEmailCodeResend">
  <button type="button" className="link sm au-txt" disabled={busy || waiting} aria-describedby={waiting ? waitId : undefined} onClick={() => { if (!waiting) onResend(); }}>{t(catalog, 'auth.emailCode.resend')}</button>
- {waiting ? <p className="sm t2" id={waitId}>{resendWait(catalog, sent.resend_after)}</p> : null}
+ {/* The line keeps its room when its words go (30-auth.css): the way back under it does not move up by itself at the end of the wait. */}
+ <p className="sm t2 authEmailCodeWait" id={waitId}>{waiting ? resendWait(catalog, sent.resend_after) : null}</p>
  </div> : null}
  {announcer.region}
  </form>;

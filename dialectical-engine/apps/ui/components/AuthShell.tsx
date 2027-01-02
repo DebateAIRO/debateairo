@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useEffect, useRef, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { catalogLocale, type LocaleCode } from "@/lib/i18n/locales";
 import type { MessageCatalog } from "@/lib/i18n/translate";
 import authEnglish from "@/messages/en/auth.json";
@@ -11,6 +11,8 @@ import { ModeToggle } from "@/components/ModeToggle";
 import { ReportProblemLink } from "@/components/BetaNotice";
 import { Tile, type IconName } from "@/components/ui/kit";
 import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
+import { linkShown } from "@/components/auth/linkArrival";
+import { useArrivedMark, useSteadyCentre } from "@/components/auth/screenSteady";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t } from "@/lib/i18n/translate";
 import { COMPANY } from "@/lib/legal/pages";
@@ -38,6 +40,9 @@ export function useSelectedAuthCatalog(locale: LocaleCode): MessageCatalog {
  * screen readers, so nothing a person needs is put there; it carries one large sentence (`say`, by default the screen's
  * eyebrow, which the design moved there). The screen's head is the design's (k.head in 30-auth.js): a tile of both colours
  * when `icon` is given, the title, and the lede.
+ *
+ * The form is centred in the window's height once per step (a step is known by its title and tile, or by `step`) and then
+ * held by its top, and a part that comes after the screen has arrived comes in quickly: components/auth/screenSteady.ts.
  */
 export function AuthShell({
   eyebrow,
@@ -48,7 +53,9 @@ export function AuthShell({
   footer,
   focusTitle = false,
   icon,
-  say
+  say,
+  arriving = false,
+  step
 }: Readonly<{
   eyebrow: string;
   lang?: string;
@@ -62,9 +69,21 @@ export function AuthShell({
   icon?: IconName;
   /** The large sentence on the threads' side; absent: the eyebrow. */
   say?: string;
+  /** The flow is still choosing its first step from an emailed link's address (components/auth/linkArrival.tsx). */
+  arriving?: boolean;
+  /**
+   * Names the step where the title and the tile cannot: steps of different heights under one title are then each centred
+   * for themselves, and a check and its result, whose title changes, keep one top (as AuthParts.tsx's AuthScreen).
+   */
+  step?: string;
 }>) {
   const headline = useRef<HTMLHeadingElement>(null);
+  const body = useRef<HTMLElement>(null);
+  const flow = useRef<HTMLDivElement>(null);
   const { catalog } = useChromeI18n();
+  useLayoutEffect(() => { if (!arriving) linkShown(); }, [arriving]);
+  useSteadyCentre(body, `${arriving ? "arriving" : ""}|${step !== undefined ? `step|${step}` : `${icon ?? ""}|${title}`}`);
+  useArrivedMark(flow);
   useEffect(() => {
     if (focusTitle) headline.current?.focus();
   }, [focusTitle]);
@@ -75,8 +94,8 @@ export function AuthShell({
           <BrandMark href="/" />
           <span className="row g8"><LanguageSwitcher /><ModeToggle /></span>
         </div>
-        <section lang={lang} className="authBody" aria-labelledby="auth-title">
-          <div className="au-flow rise">
+        <section ref={body} lang={lang} className="authBody" aria-labelledby="auth-title">
+          <div ref={flow} className="au-flow rise">
             <div className="stack g12 au-head">
               {icon === undefined ? null : <Tile icon={icon} kind="pair" size="lg" />}
               <h1 className="h-page" id="auth-title" ref={headline} tabIndex={focusTitle ? -1 : undefined}>{title}</h1>

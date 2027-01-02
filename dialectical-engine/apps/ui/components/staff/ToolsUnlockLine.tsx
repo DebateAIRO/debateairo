@@ -5,6 +5,7 @@ import { createToolsUnlockClient, type ToolsUnlockClient } from "../../lib/tools
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import staffEnglish from "../../messages/en/staff.json";
+import type { CountRead } from "./staffReads.js";
 import { I, Note } from "@/components/ui/kit";
 import { Btn } from "./StaffParts";
 
@@ -42,13 +43,17 @@ function refusalNote(failure: unknown): string | null | "OFF" {
  * "unlocked until HH:MM". When the hour ends the page says so and offers one more touch of the key (`onTouch`). At the day's
  * limit it says so, with no button. Where the server cannot start the hour itself the line is never shown.
  */
-export function ToolsUnlockLine({ client, catalog = staffEnglish, locale = "en", touches, onTouch, busy = false }: {
+export function ToolsUnlockLine({ client, catalog = staffEnglish, locale = "en", touches, onTouch, busy = false, shown = true, onRead }: {
   client?: ToolsUnlockClient;
   catalog?: MessageCatalog;
   locale?: LocaleCode;
   touches: number;
   onTouch: () => void;
   busy?: boolean;
+  /** False while the page has not opened yet: the lock is read, and its line shows with the rest of the page. */
+  shown?: boolean;
+  /** Takes the read that follows a key touch, so the page can open with the line already in its place. */
+  onRead?: CountRead;
 }): JSX.Element | null {
   const api = useMemo(() => client ?? createToolsUnlockClient(), [client]);
   const [view, setView] = useState<View | null>(null);
@@ -62,7 +67,7 @@ export function ToolsUnlockLine({ client, catalog = staffEnglish, locale = "en",
     if (touches === 0) return;
     const mine = ++reads.current;
     unlockingSince.current = null;
-    void (async () => {
+    const read = (async () => {
       let state: ToolsUnlockState;
       try {
         state = await api.read();
@@ -83,6 +88,7 @@ export function ToolsUnlockLine({ client, catalog = staffEnglish, locale = "en",
       }
       if (mine === reads.current) setView({ state, note });
     })();
+    onRead?.(read);
   }, [api, touches]);
 
   // While the hour is being started, read again every few seconds, for at most five minutes; once an hour asked this way runs, read
@@ -126,7 +132,7 @@ export function ToolsUnlockLine({ client, catalog = staffEnglish, locale = "en",
     return () => clearTimeout(timer);
   }, [api, view]);
 
-  if (view === null) return null;
+  if (view === null || !shown) return null;
   const { state, note } = view;
   if (state.state === "UNLOCKING") {
     return <div role="status" data-tools-unlock="UNLOCKING"><Note kind="tell" icon="lock" title={t(catalog, `${K}.unlocking`)}/></div>;

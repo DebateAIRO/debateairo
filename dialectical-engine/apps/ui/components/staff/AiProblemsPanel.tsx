@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AI_PROBLEM_SPANS, ContractHttpError, type AiProblemKind, type AiProblemRow, type AiProblemsTab } from "@debateai/contract";
 import { createAiProblemsClient, type AiProblemsClient } from "../../lib/aiProblemsApi.js";
 import { holdsNoStaffSession } from "../../lib/contractClient.js";
+import { countRead } from "./staffReads.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import staffEnglish from "../../messages/en/staff.json";
@@ -81,7 +82,7 @@ export function AiProblemsPanel({ client, catalog = staffEnglish, locale = "en" 
   useEffect(() => {
     const authorityChanged = (event: Event) => {
       const capabilities = (event as CustomEvent<{ capabilities: string[] }>).detail.capabilities;
-      if (capabilities.length === 0) { reads.current++; setPage(null); setFailed(false); setReading(null); setCallsOf(null); } else void load(daysNow.current);
+      if (capabilities.length === 0) { reads.current++; setPage(null); setFailed(false); setReading(null); setCallsOf(null); } else countRead(event, load(daysNow.current));
     };
     window.addEventListener("debateai:staff-authority-changed", authorityChanged);
     if (!holdsNoStaffSession()) void load(daysNow.current);

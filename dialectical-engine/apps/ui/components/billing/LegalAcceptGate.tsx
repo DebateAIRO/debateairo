@@ -6,6 +6,7 @@ import { ContractHttpError, type ContractClient } from "@debateai/contract";
 import { PrivacyPolicyModal } from "@/components/consent/PrivacyPolicyModal";
 import { TermsOfServiceModal } from "@/components/consent/TermsOfServiceModal";
 import { useLegalDocumentSummary } from "@/components/consent/useLegalDocument";
+import { GateWaiting } from "@/components/GateWaiting";
 import { endSession } from "@/lib/endSession";
 import { focusIsLost } from "@/lib/focusGuard";
 import { CardGo, I, Tile } from "@/components/ui/kit";
@@ -44,7 +45,8 @@ export function LegalAcceptGate({
   onSignedOut = () => window.location.assign("/login"),
   reloadPage = () => window.location.reload(),
   checkingView,
-  serverClear = false
+  serverClear = false,
+  sessionPending = false
 }: Readonly<{
   catalog?: MessageCatalog | undefined;
   children: ReactNode;
@@ -60,6 +62,12 @@ export function LegalAcceptGate({
    * shows at once and the status is not read again here. False: the status is read here, as before.
    */
   serverClear?: boolean;
+  /**
+   * True while AuthGate is still checking the session: the waiting view shows and the status is not read yet (nobody is
+   * known to be signed in). AuthGate draws this gate from its first render, so the waiting view is one element from the
+   * session check to the end of the status read.
+   */
+  sessionPending?: boolean;
 }>) {
   const { locale, catalog: chrome } = useChromeI18n();
   const terms = useLegalDocumentSummary("terms");
@@ -104,7 +112,7 @@ export function LegalAcceptGate({
   }, [textsChanged]);
 
   useEffect(() => {
-    if (serverClear) return;
+    if (serverClear || sessionPending) return;
     let active = true;
     // Promise.resolve().then(...) turns a synchronous throw (a composition without the method)
     // into the same "read failed" path as a network error.
@@ -117,13 +125,13 @@ export function LegalAcceptGate({
       // LEGAL_REACCEPTANCE_REQUIRED refusal is the guard that cannot be skipped.
     }, () => { if (active) setState("clear"); });
     return () => { active = false; };
-  }, [client, locale, serverClear]);
+  }, [client, locale, serverClear, sessionPending]);
 
+  // The waiting view, the session's and the status read's alike: the page's own, or the site's one line. It is not the
+  // gate, so it is not marked `data-no-quota` (the top bar took its quota ring out for the moment of every such wait, and
+  // its links jumped); only the accept screen below is.
+  if (sessionPending || state === "checking") return checkingView !== undefined ? <>{checkingView}</> : <GateWaiting catalog={catalog} />;
   if (state === "clear") return <>{children}</>;
-  if (state === "checking") {
-    if (checkingView !== undefined) return <>{checkingView}</>;
-    return <div className="main slim" data-no-quota=""><p className="mut" role="status">{t(catalog, "newDebate.checkingSession")}</p></div>;
-  }
 
   const allRead = required.every((kind) => read.has(kind));
   const acknowledge = (kind: Kind) => () => {

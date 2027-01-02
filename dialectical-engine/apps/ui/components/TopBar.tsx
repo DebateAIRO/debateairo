@@ -11,9 +11,9 @@
  * must pass before the account can be used (the age check, the legal acceptance) mark themselves `data-no-quota`: until
  * they are passed nothing of the account's use is shown (the gates' design, 25-gates).
  */
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type JSX, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type JSX, type MouseEvent, type ReactNode } from "react";
 import { AccountMenu } from "@/components/AccountMenu";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ModeToggle, currentMode, switchMode } from "@/components/ModeToggle";
@@ -136,9 +136,13 @@ export function useSessionState(hint?: "IN" | "OUT"): SessionState {
   return state;
 }
 
-/** The first letter or digit of the account's pseudonym (or of its address), for the round account button. */
-function useIdentity(signedIn: boolean): { initial: string | null; name: string | null } {
-  const [identity, setIdentity] = useState<{ initial: string | null; name: string | null }>({ initial: null, name: null });
+/**
+ * The first letter or digit of the account's pseudonym (or of its address), for the round account button. `read`: the
+ * account's read has answered (or failed), so the button knows what it shows; until then it is drawn empty, so the
+ * person mark is not shown first and then replaced by the letter.
+ */
+function useIdentity(signedIn: boolean): { initial: string | null; name: string | null; read: boolean } {
+  const [identity, setIdentity] = useState<{ initial: string | null; name: string | null; read: boolean }>({ initial: null, name: null, read: false });
   useEffect(() => {
     if (!signedIn) return undefined;
     let active = true;
@@ -147,8 +151,8 @@ function useIdentity(signedIn: boolean): { initial: string | null; name: string 
     void Promise.resolve()
       .then(() => contractClient.readAccountEmail())
       .then((account) => {
-        if (active) setIdentity({ initial: firstOf(account.pseudonym ?? account.email.split("@", 1)[0] ?? ""), name: account.pseudonym ?? null });
-      }, () => { if (active) setIdentity({ initial: null, name: null }); });
+        if (active) setIdentity({ initial: firstOf(account.pseudonym ?? account.email.split("@", 1)[0] ?? ""), name: account.pseudonym ?? null, read: true });
+      }, () => { if (active) setIdentity({ initial: null, name: null, read: true }); });
     return () => { active = false; };
   }, [signedIn]);
   return identity;
@@ -196,7 +200,7 @@ export function placeOf(pathname: string | null, maps: string | null): Place {
 
 /** The account's round button and its menu (kit.accountMenu): Debates, My questions, Language, Light or dark, Settings, Report a
  *  problem, Log out. */
-function AccountButton({ catalog, initial, name }: { catalog: MessageCatalog; initial: string | null; name: string | null }): JSX.Element {
+function AccountButton({ catalog, initial, name, read }: { catalog: MessageCatalog; initial: string | null; name: string | null; read: boolean }): JSX.Element {
   const slot = useRef<HTMLSpanElement>(null);
   const [languageOpen, setLanguageOpen] = useState(false);
   const closeLanguage = useCallback((returnFocus: boolean) => {
@@ -214,8 +218,8 @@ function AccountButton({ catalog, initial, name }: { catalog: MessageCatalog; in
             className: "av",
             label: name === null ? t(catalog, "chrome.yourAccount") : `${t(catalog, "chrome.yourAccount")}: ${name}`,
             // An address whose name has no letter or digit (or one that cannot be read) shows a plain person mark, never a
-            // guessed letter.
-            content: initial === null ? <I.user /> : <span aria-hidden="true">{initial}</span>
+            // guessed letter. Before the read answers the face is empty: one mark is drawn, once.
+            content: !read ? <span aria-hidden="true" data-account-mark-held="" /> : initial === null ? <I.user /> : <span aria-hidden="true">{initial}</span>
           },
           logoutLabel: t(catalog, "chrome.logout"),
           items: (close) => (
@@ -248,6 +252,16 @@ function AccountButton({ catalog, initial, name }: { catalog: MessageCatalog; in
   );
 }
 
+/**
+ * The Ask button's words. While the page the button opens is on its way they are drawn clear: they keep their room and
+ * stay the button's name, and the button's spinner stands over them (shell.css), so the button keeps its width and the
+ * links before it in the bar do not move. Outside a link that waits (the signed-out bar's plain link) they never change.
+ */
+function AskWords({ children }: Readonly<{ children: ReactNode }>): JSX.Element {
+  const { pending } = useLinkStatus();
+  return <span className="topAskWords" data-waiting={pending ? "" : undefined}>{children}</span>;
+}
+
 export function TopBar({ sessionHint, pricing = false }: Readonly<{
   /** What the server saw of the session (the root layout reads the session cookie); absent: the bar waits for its read. */
   sessionHint?: "IN" | "OUT";
@@ -263,7 +277,7 @@ export function TopBar({ sessionHint, pricing = false }: Readonly<{
   const recoveryAcknowledgementPending = useRecoveryAcknowledgementPending();
   const session = useSessionState(sessionHint);
   const signedIn = session === "IN";
-  const { initial, name } = useIdentity(signedIn);
+  const { initial, name, read: identityRead } = useIdentity(signedIn);
   const noQuota = useNoQuota();
   const place = placeOf(pathname, search?.get("maps") ?? null);
   // Log in brings the visitor back to this page as it is, its query too (the ask page's `/debates?topic=...`), when sign-in may
@@ -275,13 +289,15 @@ export function TopBar({ sessionHint, pricing = false }: Readonly<{
   const link = (name: Place, href: string, text: string, icon?: JSX.Element, onClick?: LeaveGuard): JSX.Element => (
     <Link className={`topLink${place === name ? " on" : ""}`} href={href} aria-current={place === name ? "page" : undefined}
       onClick={onClick} title={icon === undefined ? undefined : text}>
-      {icon}{icon === undefined ? text : <span className="topSwitchWords">{text}</span>}<PendingMark />
+      {/* The spinner of a pressed link takes no room, so the bar's other links stay where they are: in the switch it stands
+          in the link's own mark, and after a link of words alone it is drawn past the words (shell.css). */}
+      {icon === undefined ? <>{text}<PendingMark /></> : <><PendingMark idle={icon} /><span className="topSwitchWords">{text}</span></>}
     </Link>
   );
   // "Ask a question", and on a phone "Ask" (kit.top: Ask<span class="hideS"> a question</span>), as two whole phrases so
   // every language keeps its own word order.
   const askWords = (
-    <span><span className="hideS">{t(catalog, "chrome.startRound")}</span><span className="showS">{t(catalog, "chrome.askShort")}</span></span>
+    <AskWords><span className="hideS">{t(catalog, "chrome.startRound")}</span><span className="showS">{t(catalog, "chrome.askShort")}</span></AskWords>
   );
   const ask = place === "ask"
     ? <Link className="btn out sm" href="/debates" aria-current="page" onClick={guardLeave}>{askWords}<PendingMark /></Link>
@@ -310,7 +326,7 @@ export function TopBar({ sessionHint, pricing = false }: Readonly<{
               </span>
               <span className="topQuota"><V4QuotaPill catalog={catalog} wanted={!noQuota} hold /></span>
               {ask}
-              <AccountButton catalog={catalog} initial={initial} name={name} />
+              <AccountButton catalog={catalog} initial={initial} name={name} read={identityRead} />
             </>
           ) : (
             <>

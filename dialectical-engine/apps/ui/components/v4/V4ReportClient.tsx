@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { PendingMark } from "@/components/ui/PendingMark";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Answer, AnswerStory, DigLinks, InvestigationReports, InvestigationReportVersion, MainAnswerVersion, OtherCompanyChecked } from "@debateai/contract";
-import { AuthGate } from "@/components/AuthGate";
+import type {
+  Answer, AnswerStory, DigLinks, InvestigationReports, InvestigationReportVersion, MainAnswerVersion, OtherCompanyChecked, RunTotals
+} from "@debateai/contract";
+import { AuthGate, type ServerSessionChecks } from "@/components/AuthGate";
 import {
   Beam, CardGo, HowSure, I, Mix, Says, ShadeKey, Spot, State, Tile, TrustWord as TrustChip, cx, type IconName, type TileKind
 } from "@/components/ui/kit";
@@ -13,8 +15,8 @@ import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
 import { V4ReportDigWait } from "@/components/v4/V4DigUndo";
 import { V4PublicMark } from "@/components/v4/V4PublicMark";
 import { V4RunTotals } from "@/components/v4/V4Totals";
-import { useRunCallsFollow } from "@/lib/v4/runCalls";
-import { ReportActsRow, ReportTake, useReportActs, useReportPhone } from "@/components/v4/V4ReportActs";
+import { readRunCallsOnce, refreshRunCalls, useRunCallsFollow } from "@/lib/v4/runCalls";
+import { ReportActsRow, ReportTake, useReportActs } from "@/components/v4/V4ReportActs";
 import { ReportBack, ReportSteps } from "@/components/v4/V4ReportHeader";
 import { useQuestionPublic, useReportRoom } from "@/components/v4/V4ReportStrip";
 import { CitedText } from "@/components/v4/V4CitedText";
@@ -43,6 +45,10 @@ import {
   loadAnswer, loadDigView, loadInvestigation, loadStory, loadV4, reopenInvestigation, storyReadFailed, writeReport, type FinishedReportVersion
 } from "@/lib/v4/load";
 import { useOneCompanyFollow } from "@/lib/v4/oneCompanyFollow";
+import { lateIsNull } from "@/lib/lateIsNull";
+import { type ReportFirstRead, type ServedLoad } from "@/lib/v4/reportFirstRead";
+import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
+import { inZone, useDateZone } from "@/lib/v4/useDateZone";
 import { buildV4Map } from "@/lib/v4/mapModel";
 import { v4EndGameOf } from "@/lib/v4/endGameModel";
 import { V4EndGameCard, V4EndGameDetails } from "@/components/v4/V4EndGame";
@@ -57,7 +63,7 @@ import { waitForDigs } from "@/lib/v4/digUndo";
 import { loadedLevelOf } from "@/lib/v4/debateLevel";
 import { replayHighlight } from "@/lib/v4/highlight";
 import { reportWaitLine } from "@/lib/v4/money";
-import { publicPageHref, readShareWho, usePublicStage } from "@/lib/v4/publicState";
+import { publicPageHref, publicStageOf, readShareWho, usePublicStage } from "@/lib/v4/publicState";
 import { quotaChanged } from "@/lib/v4/quotaPulse";
 import { keepsGoing, stateWordText, whenText, type WaitState } from "@/lib/v4/stateWords";
 import {
@@ -111,6 +117,14 @@ import {
  *  - 4 A: the version list in the long form with the year, clocks in 24 hours. The third round (5 Nov afternoon): the start
  *    of writing on another day in the long form too ("Started 4 November 2026, 14:02"), through the same helper as the
  *    map's report line, the waiting card and the list of your questions (lib/v4/stateWords.ts whenText).
+ *
+ * The screen flicker check (1 Jan 2027): every load showed four views in a row ("One moment…", "Loading…", the loading tray, an empty
+ * frame) before the report, and the cover then grew twice as its totals line and its Download PDF arrived. Now the page's server
+ * answers the gates' checks and makes the report's first read with the session cookie (`serverChecks`, `firstRead`:
+ * lib/v4/reportFirstRead.ts), so the report is the page it sends. Where it cannot (a failed read, a debate still running, a version
+ * being written), the browser reads as before behind ONE waiting view (ReportWaiting), which the report replaces without rising in.
+ * The cover holds its totals line and its download from its first draw, and the versions list is drawn in both its places, the
+ * screen's width showing one (22-report.css).
  */
 
 type Props = Readonly<{
@@ -120,6 +134,10 @@ type Props = Readonly<{
   initialLevel?: ReadingLevel | null;
   catalog: MessageCatalog;
   newDebateCatalog: MessageCatalog;
+  /** The gates' checks as the page's server answered them with the session cookie (AuthGate's `serverChecks`); null: the browser checks. */
+  serverChecks?: ServerSessionChecks | null;
+  /** The report's first read as the page's server made it (lib/v4/reportFirstRead.ts); null: the browser reads, behind the waiting view. */
+  firstRead?: ReportFirstRead | null;
 }>;
 
 type ReportLoad =
@@ -160,6 +178,11 @@ const REPORT_SLOW_POLL_MS = 120_000;
  * server's clock against this computer's). Beyond it the page cannot tell that its press began the writing.
  */
 const PRESS_MATCH_MS = 5 * 60_000;
+/**
+ * How long the report's first draw waits for its totals line's read, and for the read of the public mark under its question (ms).
+ * Both are extras: the report is not held for them longer than this, and one that comes later is shown when it comes, as before.
+ */
+const TOTALS_HOLD_MS = 3_000;
 /** A dig's path sits one step in per level, up to four steps (as in the PDF). */
 const PATH_LEVEL_STEPS = 4;
 /**
@@ -214,11 +237,47 @@ function digItemProps(language: string | null, ai: boolean): AiItemProps | Reado
   return ai ? aiItemProps(language) : language === null ? {} : { lang: language };
 }
 
-export function V4ReportClient({ id, locale, catalog, newDebateCatalog }: Props) {
-  // AuthGate reads newDebate.* keys (checking session / sign-in redirect), so it gets that namespace.
+/** A finished debate's first read as the page keeps it. */
+function servedOf(result: ServedLoad): Extract<ReportLoad, { kind: "SERVED" }> {
+  return {
+    kind: "SERVED",
+    runId: result.runId,
+    answer: result.answer,
+    story: result.story,
+    readFailures: storyReadFailed(result.story) ? 1 : 0,
+    language: usableTag(result.language) ?? usableTag(result.story?.language),
+    level: loadedLevelOf(result),
+    oneCompany: result.oneCompany === true,
+    otherChecked: result.otherChecked
+  };
+}
+
+/**
+ * What a page's server handed over and a page has already opened on. The browser keeps the pages it left and draws one again on Back
+ * with the same props: a report written since, or a sign-out, would then not show. Each is opened on once; after that the browser asks
+ * again, as it always did.
+ */
+const openedOnBefore = new WeakSet<object>();
+
+export function V4ReportClient({ id, locale, catalog, newDebateCatalog, serverChecks: givenChecks = null, firstRead: givenRead = null }: Props) {
+  const [firstTime] = useState(() => ![givenChecks, givenRead].some((given) => given !== null && openedOnBefore.has(given)));
+  useEffect(() => {
+    for (const given of [givenChecks, givenRead]) if (given !== null) openedOnBefore.add(given);
+  }, [givenChecks, givenRead]);
+  const serverChecks = firstTime ? givenChecks : null;
+  const firstRead = firstTime ? givenRead : null;
+  const mapHref = `/debates/${encodeURIComponent(id)}`;
+  // AuthGate reads newDebate.* keys (checking session / sign-in redirect), so it gets that namespace. While the gates check in the
+  // browser (the server could not answer them), they show the report's own waiting view, the one its reads then keep.
   return (
-    <AuthGate catalog={newDebateCatalog}>
-      {() => <ReportBody id={id} locale={locale} catalog={catalog} />}
+    <AuthGate catalog={newDebateCatalog} serverChecks={serverChecks ?? undefined}
+      checkingView={<ReportWaiting catalog={catalog} back={<ReportBack catalog={catalog} href={mapHref} />} steps={<ReportSteps catalog={catalog} mapHref={mapHref} />} />}>
+      {() => (
+        // Keyed by the address: another debate's report starts from its own first read, never from the last one's state.
+        <ReportBody key={id} id={id} locale={locale} catalog={catalog} first={firstRead !== null && firstRead.load.runId === id ? firstRead : null}
+          // With both gates answered by the server the report is the page's first look; else the waiting view stood before it.
+          firstLook={serverChecks?.legalClear === true} />
+      )}
     </AuthGate>
   );
 }
@@ -263,8 +322,9 @@ const newestFinishedOf = (read: InvestigationReports): number =>
  * `beforeNewReport`: awaited before a read that brings a report this page has not shown yet is drawn, so that report is drawn from the answer
  * that stands when it is. It never rejects, and the page's first read never waits for it.
  */
-function useInvestigation(runId: string | null, beforeNewReport: (runId: string) => Promise<void>): Investigation {
-  const [state, setState] = useState<InvestigationState>({ kind: "LOADING" });
+function useInvestigation(runId: string | null, beforeNewReport: (runId: string) => Promise<void>,
+  first: Readonly<{ runId: string; read: InvestigationReports }> | null = null): Investigation {
+  const [state, setState] = useState<InvestigationState>(first === null ? { kind: "LOADING" } : { kind: "READ", read: first.read });
   const [attempt, setAttempt] = useState(0);
   /** Keyboard audit 2026-11-12 (V4C-7): Try again keeps the failed card (and its focused button) until the read answers. */
   const retrying = useRef(false);
@@ -280,7 +340,8 @@ function useInvestigation(runId: string | null, beforeNewReport: (runId: string)
   const firstSeenWriting = useRef(new Map<number, number>());
   const pressedAt = useRef<number | null>(null);
 
-  const drawn = useRef<Readonly<{ runId: string | null; finished: number }> | null>(null);
+  const drawn = useRef<Readonly<{ runId: string | null; finished: number }> | null>(
+    first === null ? null : { runId: first.runId, finished: newestFinishedOf(first.read) });
   const beforeNew = useRef(beforeNewReport);
   beforeNew.current = beforeNewReport;
 
@@ -316,6 +377,8 @@ function useInvestigation(runId: string | null, beforeNewReport: (runId: string)
   }, [apply]);
 
   useEffect(() => {
+    // `first`: the page's server read the versions with the page (never one being written); they are read here only on Try again.
+    if (first !== null && attempt === 0 && runId === first.runId) return;
     if (!retrying.current) {
       setState({ kind: "LOADING" });
       setRetryBusy(false);
@@ -342,6 +405,7 @@ function useInvestigation(runId: string | null, beforeNewReport: (runId: string)
       failed
     );
     return () => { active = false; };
+    // `first` is the page's own and does not change while it stands.
   }, [runId, attempt, applyLater]);
 
   const reread = useCallback(async (): Promise<InvestigationReports | null> => {
@@ -424,10 +488,14 @@ function useInvestigation(runId: string | null, beforeNewReport: (runId: string)
   };
 }
 
-function ReportBody({ id, locale, catalog }: Readonly<{
+function ReportBody({ id, locale, catalog, first: fromServer, firstLook }: Readonly<{
   id: string;
   locale: string;
   catalog: MessageCatalog;
+  /** This debate's first read as the page's server made it; null: every read is made here. */
+  first: ReportFirstRead | null;
+  /** No waiting view stood before this (the server answered the gates' checks). */
+  firstLook: boolean;
 }>) {
   // Owner's level ruling (5 Nov): the report shows its details at the level its debate was asked at, as the run read names
   // it (`reading_level`, which the map's loader hands on as `level`: the start-step session's Task 75c), and Plain words
@@ -438,14 +506,19 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   const [target, setTarget] = useState(id);
   useEffect(() => { setTarget(id); }, [id]);
 
-  const [load, setLoad] = useState<ReportLoad>({ kind: "LOADING" });
+  const [load, setLoad] = useState<ReportLoad>(() => (fromServer === null ? { kind: "LOADING" } : servedOf(fromServer.load)));
   const [attempt, setAttempt] = useState(0);
+  // The report is what the page opens on (no waiting view before it): its cover then rises in, as a page's first look does.
+  const openedOn = useRef(true);
+  useEffect(() => { openedOn.current = false; }, []);
   // B1's rule: a story still being written reads as such until the page stops waiting for it.
   const [storyGaveUp, setStoryGaveUp] = useState(false);
   // The level the details are shown at: the debate's own when its run read names it, else Plain words (reportLevelOf).
   const level: ReadingLevel = reportLevelOf(load.kind === "SERVED" ? load.level : null);
 
   useEffect(() => {
+    // `fromServer`: the page's server read this debate with the page. It is read here only on Try again or once the address moved.
+    if (fromServer !== null && attempt === 0 && target === fromServer.load.runId) return;
     let active = true;
     setLoad({ kind: "LOADING" });
     setStoryGaveUp(false);
@@ -453,17 +526,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
       (result) => {
         if (!active) return;
         if (result.kind === "SERVED") {
-          setLoad({
-            kind: "SERVED",
-            runId: result.runId,
-            answer: result.answer,
-            story: result.story,
-            readFailures: storyReadFailed(result.story) ? 1 : 0,
-            language: usableTag(result.language) ?? usableTag(result.story?.language),
-            level: loadedLevelOf(result),
-            oneCompany: result.oneCompany === true,
-            otherChecked: result.otherChecked
-          });
+          setLoad(servedOf(result));
         } else {
           setLoad({ kind: "NOT_READY", failed: result.run.state === "FAILED" });
         }
@@ -471,6 +534,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
       (failure: unknown) => { if (active) setLoad(isNotFound(failure) ? { kind: "NOT_FOUND" } : { kind: "ERROR" }); }
     );
     return () => { active = false; };
+    // `fromServer` is the page's own and does not change while it stands.
   }, [target, attempt]);
 
   // report-f9 (review F5): a dig whose own answer cannot be read (still running, or failed) is in an investigation too, which
@@ -577,13 +641,23 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   }, []);
   // A dig may have landed while the page sat open with nothing read again: a report that finishes writing is drawn from what stands then.
   // Nothing reads the answer again after it, so a read of it that fails here is tried once more.
-  const investigation = useInvestigation(runId, useCallback((followed: string) => readWhatStands(followed,
+  // The totals line as this page first read it for the report's cover (the server's read, or the one the first draw waits for below):
+  // the line is then in the cover's first draw, and does not arrive later and push Share and More down.
+  const [firstTotals, setFirstTotals] = useState<Readonly<{ runId: string; totals: RunTotals | null }> | null>(
+    fromServer === null ? null : { runId: fromServer.load.runId, totals: fromServer.totals });
+  const readFirstTotals = useCallback(async (followed: string): Promise<void> => {
+    const totals = await lateIsNull(readRunCallsOnce(followed).then((calls) => calls?.totals ?? null), TOTALS_HOLD_MS);
+    setFirstTotals({ runId: followed, totals });
+  }, []);
+  // A report that finishes writing brings its totals line with it, for the same reason.
+  const investigation = useInvestigation(runId, useCallback((followed: string) => Promise.all([readWhatStands(followed,
     contractClient.readRun(followed).then((run) => ({ oneCompany: run.one_company === true, otherChecked: run.other_company_checked }), () => null),
-    loadAnswer(followed).then((first) => first ?? loadAnswer(followed))), [readWhatStands]));
+    loadAnswer(followed).then((again) => again ?? loadAnswer(followed))), readFirstTotals(followed)]).then(() => undefined), [readWhatStands, readFirstTotals]),
+  fromServer === null ? null : { runId: fromServer.load.runId, read: fromServer.investigation });
   // report-f15: on Free, "This question is public, so your report will be public too." before writing (unless the
   // question's check kept it private: the visibility read then says PRIVATE).
   const free = map?.webNote === "FREE";
-  const publicToo = useQuestionPublic(runId, free);
+  const publicRead = useQuestionPublic(runId, free);
   const read = investigation.state.kind === "READ" ? investigation.state.read : null;
   // report-f9: every report address leads to the first question's report. A dig's moves there, and the address follows.
   const rootRunId = read?.root_run_id ?? null;
@@ -595,15 +669,31 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   }, [elsewhere, rootRunId]);
   // journey-f20: the debate's public stage, for the mark under its question. V4 start step, Task 56c (public-f25): read once here, so
   // the write button also knows the debate is public (a further report on a public debate waits for the reset).
-  const publicStage = usePublicStage(elsewhere ? null : runId) ?? null;
+  // The stage the page's server read stands until the browser's own read answers, and the browser's own first draw waits for
+  // it (TOTALS_HOLD_MS at most), so the mark is in the report's first paint: coming after it, it pushed the whole report down.
+  const stageRead = usePublicStage(elsewhere ? null : runId);
+  const stageGiven = fromServer !== null && runId === fromServer.load.runId;
+  const givenVisibility = fromServer?.visibility ?? null;
+  const givenStage = useMemo(() => (givenVisibility === null ? null : publicStageOf(givenVisibility)), [givenVisibility]);
+  const publicStage = stageRead !== undefined ? stageRead : stageGiven ? givenStage : null;
+  const [stageWaited, setStageWaited] = useState<string | null>(null);
+  useEffect(() => {
+    if (runId === null) return;
+    const timer = setTimeout(() => setStageWaited(runId), TOTALS_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [runId]);
+  const stageKnown = stageRead !== undefined || stageGiven || stageWaited === runId;
+  // The same read says whether a Free question is public, so its line before the write button is in the first paint too.
+  const publicToo = publicRead || (free && publicStage?.kind === "PUBLIC");
 
   // Decision A: digs are found again from the account's question list (lib/v4/digIndex.ts); read once — the report is a
   // snapshot. Digs are newer than their parent, so the list is paged only until this run has been seen (FIXES2,
   // R2DIG-6). A failed list read leaves the digs out quietly.
   const questionLine = load.kind === "SERVED" ? load.answer.question_line : null;
-  const [index, setIndex] = useState<readonly IndexEntry[] | null>(null);
+  const [index, setIndex] = useState<readonly IndexEntry[] | null>(fromServer === null ? null : fromServer.index);
   useEffect(() => {
-    if (runId === null) return;
+    // `fromServer`: the rows that place this debate's digs came with the page.
+    if (runId === null || (fromServer !== null && runId === fromServer.load.runId)) return;
     let active = true;
     setIndex(null);
     readQuestionIndex(undefined, { untilRunId: runId }).then(
@@ -615,9 +705,10 @@ function ReportBody({ id, locale, catalog }: Readonly<{
 
   // N11: the dig records (read once too) decide which debates are digs of this one; the text finds only digs without a
   // record. A failed read leaves the records out (null), and the digs found by text stay.
-  const [records, setRecords] = useState<DigLinks | null | undefined>(undefined);
+  const [records, setRecords] = useState<DigLinks | null | undefined>(fromServer === null ? undefined : fromServer.records);
   useEffect(() => {
-    if (runId === null) return;
+    // `fromServer`: so did the dig records.
+    if (runId === null || (fromServer !== null && runId === fromServer.load.runId)) return;
     let active = true;
     setRecords(undefined);
     readDigRecords(runId).then(
@@ -634,8 +725,9 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   );
 
   // Each dig's follow-up is read once (by its run id), even when the links are worked out again after the story lands.
-  const [views, setViews] = useState<ReadonlyMap<string, DigView | null>>(() => new Map());
-  const requested = useRef(new Set<string>());
+  // `fromServer`: the digs the page's server read count as asked for.
+  const [views, setViews] = useState<ReadonlyMap<string, DigView | null>>(() => new Map(fromServer === null ? [] : fromServer.views));
+  const requested = useRef(new Set<string>(fromServer === null ? [] : fromServer.views.map(([childRunId]) => childRunId)));
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -655,7 +747,21 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   const digs: readonly ReportDig[] = digLinks.map((link) => ({ link, view: views.get(link.childRunId) })).filter((dig) => !takenBack(dig.view?.terminalReason));
   // The report shows the totals as they stand: read again when it opens, and when a dig it reads changes state (its digs are
   // read again while the report waits for them), so a dig that settles while the report is open is counted (lib/v4/runCalls.ts).
-  useRunCallsFollow(runId, digs.map((dig) => `${dig.link.childRunId}:${dig.view?.state ?? "unread"}`).join(","), { freshOnOpen: true });
+  // With the server's first read the cover and its totals line are drawn in the page's first pass, and the line asks in that same pass:
+  // what this visit read before is dropped ahead of it (a layout effect runs before the line's own), so the line still asks once.
+  useBrowserLayoutEffect(() => {
+    if (fromServer !== null) refreshRunCalls(fromServer.load.runId);
+  }, []);
+  useRunCallsFollow(runId, digs.map((dig) => `${dig.link.childRunId}:${dig.view?.state ?? "unread"}`).join(","), { freshOnOpen: fromServer === null });
+  // Read here, the report's first draw waits for the totals line of a report that stands (only its cover shows the line), for
+  // TOTALS_HOLD_MS at most. Declared after the follow above, so this read is the fresh one the line itself then shares.
+  const reportStands = investigation.state.kind === "READ" && investigation.state.read.current !== null;
+  useEffect(() => {
+    if (runId === null || !reportStands || (fromServer !== null && runId === fromServer.load.runId)) return;
+    void readFirstTotals(runId);
+    // `fromServer` is the page's own and does not change while it stands.
+  }, [runId, reportStands, readFirstTotals]);
+  const totalsRead = !reportStands || firstTotals?.runId === runId;
   // A dig that lands while the report is open (its digs are read again while the report waits for them) can end the debate being one
   // company's, or bring a main answer one company wrote: the fact and the main answer's versions are read again then, in place.
   useOneCompanyFollow(runId, digs.every((dig) => dig.view !== undefined)
@@ -706,8 +812,11 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   // question's report), so the header never names the wrong way back for a moment.
   const failed = load.kind === "NOT_READY" && load.failed && notReadyShown;
 
-  // R22 decision 17: whether the current version's PDF can be made. report-f11: the choice is drawn only once the check
-  // has answered; a check that fails offers it (the download then says if it cannot be made); only a clear 404 hides it.
+  // R22 decision 17: whether the current version's PDF can be made. report-f11: a check that fails offers it (the download then says
+  // if it cannot be made); only a clear 404 hides it. While the check is on its way the choice is drawn by the route's own rule for
+  // the question's language (`pdfComing`), which is what the check answers by: drawn only once the check had answered, the key
+  // arrived after the cover and pushed Share and More aside (screen flicker check, 1 Jan 2027).
+  const pdfComing = reportSupportedForLocale(questionLocale(language, isLocale(locale) ? locale : "en"));
   const current = read?.current ?? null;
   const pdfHref = runId === null ? null : `/debates/${encodeURIComponent(runId)}/report/pdf`;
   const [pdfCheck, setPdfCheck] = useState<"CHECKING" | "OFFERED" | "REFUSED">("CHECKING");
@@ -722,15 +831,15 @@ function ReportBody({ id, locale, catalog }: Readonly<{
     return () => { active = false; };
   }, [current, pdfHref]);
 
-  const pdfOffered = current !== null && pdfCheck === "OFFERED";
+  const pdfOffered = current !== null && (pdfCheck === "OFFERED" || (pdfCheck === "CHECKING" && pdfComing));
   const acts = useReportActs(pdfOffered ? pdfHref : null, current);
 
   // The page is drawn once the debate, its report versions and its digs are read (report-f16: one placeholder until then).
   // A dig found only later (by its text, once the story lands) shows "Loading…" in its own section; the page stays drawn.
   const readable = load.kind === "SERVED" && map !== null && ownQuestion !== null && investigation.state.kind !== "LOADING" && !elsewhere;
   const drawnFor = useRef<string | null>(null);
-  if (readable && digsReady) drawnFor.current = target;
-  const ready = readable && (digsReady || drawnFor.current === target);
+  if (readable && digsReady && totalsRead && stageKnown) drawnFor.current = target;
+  const ready = readable && ((digsReady && totalsRead && stageKnown) || drawnFor.current === target);
   // Keyboard audit 2026-11-12 (V4C-9): "Try again" on a page that could not load gives way to "Loading…", then to the report:
   // focus goes to its title, unless it moved on meanwhile (else it would be left on the page as a whole).
   const pageRetried = useRef(false);
@@ -753,14 +862,16 @@ function ReportBody({ id, locale, catalog }: Readonly<{
   const steps = <ReportSteps catalog={catalog} mapHref={load.kind === "NOT_FOUND" ? null : mapHref} />;
 
   if (load.kind !== "SERVED" || map === null || ownQuestion === null) {
+    // One waiting view from the gates' checks to the report (report-f16's tray, now for the debate's own read too): a bare "Loading…"
+    // line stood here first, then the tray, each a different size. It is this same block that then holds the state's statement, so
+    // focus held in it stays through a Try again (V4C-9).
+    const waiting = load.kind === "LOADING" || (load.kind === "NOT_READY" && !notReadyShown);
     return (
       <ReportFrame catalog={catalog} back={back}>
         <article className="rp-doc" id="page-content" tabIndex={-1} data-report-state="">
           {steps}
-          <div className="rp-open">
-            {load.kind === "LOADING" || (load.kind === "NOT_READY" && !notReadyShown)
-              ? <p role="status" className="t2">{t(catalog, "v4.common.loading")}</p>
-              : null}
+          <div {...(waiting ? WAITING_TRAY : { className: "rp-open" })}>
+            {waiting ? <p className="t2">{t(catalog, "v4.report.loadingReport")}</p> : null}
             {load.kind === "ERROR" ? (
               <Says icon="warn" kind="bad" h="h-sec" tag="p"
                 title={<span role="alert">{t(catalog, "v4.report.loadFailed")}</span>}
@@ -806,9 +917,7 @@ function ReportBody({ id, locale, catalog }: Readonly<{
       <ReportFrame catalog={catalog} back={back}>
         <article className="rp-doc" id="page-content" tabIndex={-1}>
           {steps}
-          <div className="tray rp-open rp-loading" role="status" data-report-loading="">
-            <p className="t2">{t(catalog, "v4.report.loadingReport")}</p>
-          </div>
+          <div {...WAITING_TRAY}><p className="t2">{t(catalog, "v4.report.loadingReport")}</p></div>
         </article>
       </ReportFrame>
     );
@@ -849,7 +958,9 @@ function ReportBody({ id, locale, catalog }: Readonly<{
       actsRow={actsRow}
       take={pdfOffered ? (line) => <ReportTake acts={acts} line={line} catalog={catalog} /> : null}
       // Before the first version is written: whether it will have a PDF (the route's own rule for the question's language).
-      pdfComing={reportSupportedForLocale(questionLocale(language, isLocale(locale) ? locale : "en"))}
+      pdfComing={pdfComing}
+      totals={firstTotals !== null && firstTotals.runId === load.runId ? firstTotals.totals : null}
+      risesOnOpen={firstLook && openedOn.current}
       steps={steps}
       question={question}
       lead={(
@@ -877,6 +988,25 @@ function ReportBody({ id, locale, catalog }: Readonly<{
 
 /** A place in the side column's "On this page": the section's id and its title. */
 export type TocItem = Readonly<{ id: string; label: string }>;
+
+/**
+ * The one view the page shows while it waits, from the gates' checks to the report (report-f16: the report's space is held while it
+ * loads): the page's own frame, the way back, the steps, and the tray that holds the report's room down to the foot of the screen
+ * (22-report.css), so the site's footer stays below it and does not show and leave again. WAITING_TRAY is that tray; the page's own
+ * reads draw it in the frame they keep.
+ */
+const WAITING_TRAY = { className: "tray rp-open rp-loading", role: "status", "data-report-loading": "" } as const;
+
+function ReportWaiting({ catalog, back, steps }: Readonly<{ catalog: MessageCatalog; back: ReactNode; steps: ReactNode }>) {
+  return (
+    <ReportFrame catalog={catalog} back={back}>
+      <article className="rp-doc" id="page-content" tabIndex={-1}>
+        {steps}
+        <div {...WAITING_TRAY}><p className="t2">{t(catalog, "v4.report.loadingReport")}</p></div>
+      </article>
+    </ReportFrame>
+  );
+}
 
 /**
  * The page: the side column (the way back, where the reader is, the versions; Share and More until a finished version is shown) and the document. Marked
@@ -1403,7 +1533,7 @@ function twoParts(text: string): readonly [string, string] {
  * to. No report yet: the cover says so, with "Write my report".
  */
 function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, publicToo, isPublic, free, pdfRefused, mapHref, locale, language, catalog,
-  back, actsRow, take, pdfComing, steps, question, lead, first, firstFolded, firstToc, oneCompany, otherChecked, firstWords, points }: Readonly<{
+  back, actsRow, take, pdfComing, totals, risesOnOpen, steps, question, lead, first, firstFolded, firstToc, oneCompany, otherChecked, firstWords, points }: Readonly<{
   runId: string;
   investigation: Investigation;
   /** The main answer's versions, oldest first (`Answer.main_answer.history`): a report version is read against the one that stood then. */
@@ -1427,6 +1557,10 @@ function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, pu
   /** The newest version's end: its PDF again; null when it has none. */
   take: ((line: string) => ReactNode) | null;
   pdfComing: boolean;
+  /** The totals line as the page first read it for the cover; null: none read (the line shows once its own read answers). */
+  totals: RunTotals | null;
+  /** The report is the page's first look (drawn by the page's server): its cover rises in. False after the waiting view. */
+  risesOnOpen: boolean;
   steps: ReactNode;
   /** The h1's words: "Report:" for a screen reader, then the person's question. */
   question: ReactNode;
@@ -1444,8 +1578,14 @@ function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, pu
   /** The debate's own points, for what "How this was checked" says of who checked them. */
   points: readonly V4Point[];
 }>) {
-  const phone = useReportPhone();
+  const zone = useDateZone();
   const [chosen, setChosen] = useState<number | null>(null);
+  // The cover rises in (the design's arriving) when the page opens on it and when a report just written arrives. It does not after the
+  // waiting view, which would give way to an empty frame first, nor when a version is picked from the list, where the top of the page
+  // went blank and faded back at each press (screen flicker check, 1 Jan 2027).
+  const [rises] = useState(risesOnOpen);
+  const drawnOnce = useRef(false);
+  useEffect(() => { drawnOnce.current = true; }, []);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<PressNote | null>(null);
   // The report by email: the box beside "Write my report", unticked when the page opens; `emailed` once the server kept the wish.
@@ -1608,7 +1748,7 @@ function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, pu
         <article className="rp-doc" aria-labelledby="v4-report-title" id="page-content" tabIndex={-1}>
           {steps}
           {lead}
-          <div className="rp-open rise">
+          <div className={rises ? "rp-open rise" : "rp-open"}>
             <section className="tray" aria-labelledby="v4-report-title">
               <div className="slab rp-cov lit crest" ref={statusRef} tabIndex={-1} data-report-card="">
                 <h1 className="q rp-covQ" id="v4-report-title">{question}</h1>
@@ -1667,7 +1807,7 @@ function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, pu
         <article className="rp-doc" aria-labelledby="v4-report-title" id="page-content" tabIndex={-1}>
           {steps}
           {lead}
-          <div className="rp-open rise">
+          <div className={rises ? "rp-open rise" : "rp-open"}>
             <section className="tray" aria-labelledby="v4-report-title">
               <div className="slab rp-cov lit crest" ref={statusRef} tabIndex={-1} data-report-card="">
                 <h1 className="q rp-covQ" id="v4-report-title">{question}</h1>
@@ -1696,20 +1836,26 @@ function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, pu
     ? t(catalog, "v4.investigation.versionWriting", { n: version.report_version })
     : t(catalog, version.report_version === current ? "v4.investigation.versionCurrent" : "v4.investigation.version", {
       n: version.report_version,
-      date: formatDate(locale, versionDate(version), LONG_DATE)
+      date: formatDate(locale, versionDate(version), inZone(LONG_DATE, zone))
     });
-  // report-f13: the list is for the screen.
-  const versions = (
-    <div className="rp-versBox rp-noPrint">
-      <h2 className="rp-lbl" id="v4-report-versions">{t(catalog, "v4.investigation.versions")}</h2>
-      <div className="rp-vers" role="group" aria-labelledby="v4-report-versions" data-report-versions="">
+  // report-f13: the list is for the screen. It is drawn twice, in the side column and under the cover (or under the card of a version
+  // not written yet), and the screen's width shows one of them (22-report.css: under it on a phone, design B's phone). A hook that
+  // asked the browser for its width was false until the page's script ran, and on a phone the list stood above the document while a
+  // report was being written and under the cover once it was, so the page moved down 128px at "Write my report" and back up at its
+  // finish (screen flicker check, 1 Jan 2027).
+  const versionsAt = (place: "side" | "cover") => (
+    <div className={cx("rp-versBox rp-noPrint", place === "side" ? "rp-versWide" : "rp-versPhone")}>
+      <h2 className="rp-lbl" id={`v4-report-versions${place === "side" ? "" : "-cover"}`}>{t(catalog, "v4.investigation.versions")}</h2>
+      <div className="rp-vers" role="group" aria-labelledby={`v4-report-versions${place === "side" ? "" : "-cover"}`}
+        {...{ [place === "side" ? "data-report-versions" : "data-report-versions-cover"]: "" }}>
         {[...read.versions].reverse().map((version) => {
           const on = version.report_version === shownNumber;
           const [name, rest] = twoParts(versionLabel(version));
           const writing = version.state === "WRITING";
           return (
             <button key={version.report_version} type="button" className={cx("rowLink rp-ver", on && "on")} aria-pressed={on}
-              aria-label={versionLabel(version)} data-report-version={version.report_version} onClick={() => setChosen(version.report_version)}>
+              aria-label={versionLabel(version)} {...{ [place === "side" ? "data-report-version" : "data-report-version-cover"]: version.report_version }}
+              onClick={() => setChosen(version.report_version)}>
               {on ? <Tile icon={writing ? "pencil" : version.state === "FAILED" ? "warn" : "doc"} kind={writing ? "pair" : version.state === "FAILED" ? "bad" : "done"} size="sm" /> : null}
               <span className="rp-verT">
                 <span className="rp-verN">{name}</span>
@@ -1767,7 +1913,7 @@ function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, pu
   const toc = finished === null ? firstToc : versionToc(finished, catalog);
 
   return (
-    <ReportFrame catalog={catalog} back={back} share={finished === null ? actsRow(false) : null} versions={phone && finished !== null ? null : versions}
+    <ReportFrame catalog={catalog} back={back} share={finished === null ? actsRow(false) : null} versions={versionsAt("side")}
       contents={<ReportToc items={toc} label={contentsLabel} />}>
       <article className="rp-doc" aria-labelledby="v4-report-title" id="page-content" tabIndex={-1}>
         {steps}
@@ -1775,15 +1921,16 @@ function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, pu
         {statusPart}
         {finished !== null ? (
           <ReportVersion key={finished.report_version} version={finished} isCurrent={finished.report_version === current} webNote={webNote}
+            entrance={drawnOnce.current ? chosen === null : rises}
             question={question} mapHref={mapHref} locale={locale} language={language} catalog={catalog} oneCompany={oneCompany} otherChecked={otherChecked} points={points}
             // The main answer this version covered (the one that stood when it was written) was one company's: its word capped, with the note.
             answerOneCompany={!oneCompany && mainAnswerOneCompany(mainAnswerVersionAt(mainAnswers, finished.written_at))}
             answerOtherChecked={mainAnswerVersionAt(mainAnswers, finished.written_at)?.other_company_checked === true}
-            versions={phone ? versions : null}
+            versions={versionsAt("cover")}
             actions={actsRow(take !== null && finished.report_version === current)}
             // The totals are those of now, so only the current version carries them: an earlier one was written with fewer digs.
             totals={finished.report_version === current
-              ? <V4RunTotals runId={runId} ready catalog={catalog} locale={locale} className="rp-totals" />
+              ? <V4RunTotals runId={runId} ready catalog={catalog} locale={locale} className="rp-totals" first={totals} />
               : null}
             after={(
               <>
@@ -1791,12 +1938,17 @@ function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, pu
                   ? <p className="sm t2 rp-noPrint" role="status">{t(catalog, "v4.investigation.pdfUnavailable")}</p>
                   : null}
                 {take !== null && finished.report_version === current ? take(t(catalog, "v4.investigation.versionWrittenLine", {
-                  n: finished.report_version, date: formatDate(locale, finished.written_at, LONG_DATE)
+                  n: finished.report_version, date: formatDate(locale, finished.written_at, inZone(LONG_DATE, zone))
                 })) : null}
                 {keep}
               </>
             )} />
-        ) : (firstFolded ? null : <div className="rp-open">{first}</div>)}
+        ) : (
+          <>
+            {versionsAt("cover")}
+            {firstFolded ? null : <div className="rp-open">{first}</div>}
+          </>
+        )}
         {/* "How this was checked" explains what the document shows; with only a version being written above the closed row
             (the design's ReportBeingWritten) there is nothing yet for it to explain. */}
         {finished === null && firstFolded ? null : checkedWith(finished)}
@@ -2118,8 +2270,13 @@ function versionCounts(version: FinishedReportVersion): PointCounts | null {
  */
 export function ReportVersion({ version: given, isCurrent, webNote, question, mapHref, locale, language, catalog, after, actions, versions = null,
   totals = null, byline = null, publicWords, oneCompany = false, otherChecked, points = [], answerOneCompany = false, answerOtherChecked = false,
-  answerUnchecked = false }: Readonly<{
+  answerUnchecked = false, entrance = true }: Readonly<{
   version: FinishedReportVersion;
+  /**
+   * The cover and the answer rise in as this version is first drawn (the design's arriving). False: they stand at once (after the waiting
+   * view, or a version picked from the list). Read once, as the version is first drawn.
+   */
+  entrance?: boolean;
   /** Under the version line: who wrote it (a public report names its writer only as a reference). */
   byline?: ReactNode;
   /**
@@ -2138,7 +2295,7 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   catalog: MessageCatalog;
   /** What a reader does with this version, under its headline (ReportActsRow). */
   actions: ReactNode;
-  /** On a phone, the versions, under the cover (elsewhere the side column has them). */
+  /** The versions again, under the cover: shown there on a phone only (22-report.css), where the side column's list is hidden. */
   versions?: ReactNode;
   /** What follows the sources (the PDF line, Keep digging). */
   after: ReactNode;
@@ -2161,6 +2318,8 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
    */
   answerUnchecked?: boolean;
 }>) {
+  const zone = useDateZone();
+  const [rises] = useState(entrance);
   // A one-company debate's version: its paths' own words withheld as on its map (lib/v4/trust.ts), whatever the stored version says.
   const version: FinishedReportVersion = oneCompany && given.paths !== undefined ? { ...given, paths: oneCompanyReportPaths(given.paths) } : given;
   const { story } = version;
@@ -2210,13 +2369,13 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   );
   return (
     <div className="rp-version" data-report-version-body="" data-version={version.report_version}>
-      <div className="rp-open rise">
+      <div className={rises ? "rp-open rise" : "rp-open"}>
         <section className="tray" id="rp-answer" aria-labelledby="rp-answer-h">
           <div className="slab rp-cov lit crest">
             <div className="rp-covTop">
               <h1 className="q rp-covQ" id="v4-report-title">{question}</h1>
               <p className="sm mut" data-report-version-line="">
-                {t(catalog, "v4.investigation.versionWrittenLine", { n: version.report_version, date: formatDate(locale, version.written_at, LONG_DATE) })}
+                {t(catalog, "v4.investigation.versionWrittenLine", { n: version.report_version, date: formatDate(locale, version.written_at, inZone(LONG_DATE, zone)) })}
               </p>
               {byline}
             </div>

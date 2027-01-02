@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ContractHttpError, createPasswordResetClient, type PasswordResetClient, type PasswordResetState } from "@debateai/contract";
 import { AuthScreen, AuthAlert, RouteRow, Statement, Ways, firstSentence } from "@/components/auth/AuthParts";
 import { Facts, Note, type IconName } from "@/components/ui/kit";
@@ -9,6 +9,9 @@ import { focusIsLost } from "@/lib/focusGuard";
 import { useFormAnnouncer } from "@/components/auth/InlineFieldMessage";
 import { botCheckRefusal, useBotCheck, withProof } from "@/components/auth/BotCheck";
 import { useAlertRegion, useDeadlineWarning, useStepFocus } from "@/components/auth/timedStep";
+import { useHeldError } from "@/components/auth/useHeldError";
+import { useLinkArrival } from "@/components/auth/useLinkArrival";
+import { dropFragment } from "@/lib/spentFragment";
 import { API_BASE, createRecoveryFetch, holdsNoPasswordReset } from "@/lib/contractClient";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { dateLocale, t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -40,10 +43,13 @@ export function PasswordResetFlow({ catalog = english, mfaCatalog = mfaEnglish, 
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [unknown, setUnknown] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // The alert, and the field it belongs to; it stays up while the next try runs (useHeldError.ts).
+  const alert = useHeldError<Field>();
+  const { error, field: errorField, say: setError } = alert;
+  // The first step comes from the emailed link's address, or from the reset this browser holds.
+  const { arriving, arrived, waits } = useLinkArrival();
   const [notice, setNotice] = useState<string | null>(null);
   const [switchConfirmation, setSwitchConfirmation] = useState<"saved" | "known" | null>(null);
-  const [errorField, setErrorField] = useState<Field | null>(null);
   // The invalid field to focus once the form is enabled again.
   const refocus = useRef<Field | null>(null);
   const switchSection = useRef<HTMLElement>(null), switchOpener = useRef<HTMLElement | null>(null);
@@ -61,9 +67,9 @@ export function PasswordResetFlow({ catalog = english, mfaCatalog = mfaEnglish, 
   const announcer = useFormAnnouncer(), expiry = useAlertRegion();
   const warning = useDeadlineWarning(phase === "password_required" ? expiresAt : null, announcer.announce, text("deadline.warning"));
   // Every phase replaces the controls that held focus: focus moves to the new phase's headline.
-  const moved = useStepFocus(phase);
+  const moved = useStepFocus(phase, undefined, arriving);
 
-  function fieldError(field: Field, message: string) { setErrorField(field); setError(message); refocus.current = field; }
+  function fieldError(field: Field, message: string) { setError(message, field); refocus.current = field; }
 
   function clearCredentials() { setPassword(""); setConfirmation(""); setCode(""); }
   function clearSecrets() { link.current = null; cancellation.current = null; clearCredentials(); setSwitchConfirmation(null); }
@@ -105,11 +111,11 @@ export function PasswordResetFlow({ catalog = english, mfaCatalog = mfaEnglish, 
     });
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     const fragment = location.hash.slice(1);
     if (fragment) {
-      history.replaceState(null, "", location.pathname + location.search);
+      dropFragment(window);
       const entries = [...new URLSearchParams(fragment).entries()];
       if (entries.length === 1 && /^[A-Za-z0-9_-]{43}$/.test(entries[0]![1])) {
         const [name, value] = entries[0]!;
@@ -117,12 +123,15 @@ export function PasswordResetFlow({ catalog = english, mfaCatalog = mfaEnglish, 
         else if (name === "cancel") { cancellation.current = value; setPhase("cancel_link"); }
         else setPhase("expired");
       } else setPhase("expired");
+      arrived();
     } else if (link.current === null && cancellation.current === null && !holdsNoPasswordReset()) {
       // Only a browser that holds a reset asks for its step (a reload, another tab, a reset that has ended). Without one
       // the API could only answer 401, which makes the browser forget the site password, and the page would stay on
       // the request form anyway. Check reset status asks the server only when a reset is held (createRecoveryFetch).
-      void client.status().then(state => { if (mounted.current) apply(state); }).catch(() => {});
-    }
+      // Until the answer the shell stands alone: the request form there read as if the reset had been lost.
+      waits();
+      void client.status().then(state => { if (mounted.current) apply(state); }).catch(() => {}).finally(() => { if (mounted.current) arrived(); });
+    } else arrived();
     return () => {
       mounted.current = false;
       // React's effect rehearsal must not destroy a link before the real mount.
@@ -145,8 +154,7 @@ export function PasswordResetFlow({ catalog = english, mfaCatalog = mfaEnglish, 
     if (inFlight.current || (unknown && !reconciliation)) return;
     inFlight.current = true;
     setBusy(true);
-    setError(null);
-    setErrorField(null);
+    const noted = alert.since();
     setNotice(null);
     try { await operation(); }
     catch (failure) {
@@ -170,7 +178,7 @@ export function PasswordResetFlow({ catalog = english, mfaCatalog = mfaEnglish, 
       } else {
         clearCredentials(); setUnknown(true); setError(text("error.unknown"));
       }
-    } finally { inFlight.current = false; if (mounted.current) setBusy(false); }
+    } finally { inFlight.current = false; alert.settle(noted); if (mounted.current) setBusy(false); }
   }
 
   function submitReset(event: FormEvent<HTMLFormElement>) {
@@ -214,10 +222,10 @@ export function PasswordResetFlow({ catalog = english, mfaCatalog = mfaEnglish, 
   const HEADS: Partial<Record<Phase, IconName>> = { request: "lock", email_link: "lock", password_required: "lock", cancel_link: "out" };
   const headIcon = HEADS[phase];
   const head = headIcon === undefined ? null : { title: text(`${prefix}.title`), lede: phase === "request" ? requestLede : text(`${prefix}.description`), icon: headIcon };
-  return <AuthScreen lang={locale} say={t(sayCatalog, "home.closingTitle")} head={head} focusTitle={moved}>
+  return <AuthScreen lang={locale} say={t(sayCatalog, "home.closingTitle")} head={head} focusTitle={moved} arriving={arriving}>
     {announcer.region}{expiry.region}
     {phase === "password_required" && expiresAt ? <Note kind="ask" icon="clock" title={<>{text("deadline")} <time dateTime={expiresAt}>{new Intl.DateTimeFormat(dateLocale(locale), { hour: "2-digit", minute: "2-digit" }).format(new Date(expiresAt))}</time></>}>{warning ? text("deadline.warning") : undefined}</Note> : null}
-    {error ? <AuthAlert id="password-reset-error">{error}</AuthAlert> : null}
+    {error ? <AuthAlert id="password-reset-error" round={alert.round}>{error}</AuthAlert> : null}
     {notice ? <p className="t2" role="status">{notice}</p> : null}
     {/* Opened from the ways, far below: focus moves to it, and Stay returns focus to the row that opened it. */}
     {switchConfirmation ? <section className="say au-agree recoveryStatus" ref={switchSection} tabIndex={-1} aria-label={methodText("switch.title")}><p>{methodText("switch.description")}</p><div className="row g8"><button className="btn" type="button" disabled={disabled} onClick={() => switchToRecovery(switchConfirmation)}>{methodText("switch.confirm")}</button><button className="btn out" type="button" disabled={disabled} onClick={() => { setSwitchConfirmation(null); switchOpener.current?.focus(); }}>{methodText("switch.stay")}</button></div></section> : null}

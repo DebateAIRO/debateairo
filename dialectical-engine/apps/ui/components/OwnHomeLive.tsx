@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { ContractHttpError } from "@debateai/contract";
+import { LibraryOutline } from "@/components/LibraryLists";
 import { contractClient, heldSessionCookie, holdsNoSession, validateSession } from "@/lib/contractClient";
 import { boundedRead } from "@/lib/v4/digPageChange";
 import { HOME_INDEX_ROWS, homeIndexMark, homeSessionMark, type HomeDrawing } from "@/lib/v4/homeList";
@@ -12,6 +13,7 @@ import { NEVER_DRAWN, NOT_DRAWN, writingOutside } from "@/lib/v4/pageRedraw";
 import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
 import { useLiveChanges } from "@/lib/v4/useLiveChanges";
 import { usePageSession } from "@/lib/v4/usePageSession";
+import { useWaitNudge } from "@/lib/useWaitNudge";
 
 /*
  * The signed-in person's home page, open for hours. The server draws it; what is typed in its question box is the browser's and stays
@@ -142,14 +144,17 @@ export function OwnHomeSession({ drawing, loadingText, children }: Readonly<{ dr
  * what that read does not say. At every sign of a change the browser reads the same list first: the page is drawn again only when it says
  * something else, and a server that cannot answer just now leaves the list as it is, to be tried again. `signedOutText` takes the list's
  * place once the person has signed out. A list that was on the screen before (kept by the router, or by the browser with the whole page)
- * is not shown until that read is in: `loadingText` stands there.
+ * is not shown until that read is in: the cards' outline stands there, the one the tabs draw after a press, and `loadingText` is what
+ * a screen reader hears. A single line of words there let the page's foot come up under it and be pushed away again by the cards.
+ * `rows`: how many cards the list holds, so that the outline keeps their room and promises no more of them (LibraryOutline).
  */
-export function OwnHomeList({ mark, signedOutText, loadingText, children }: Readonly<{
-  mark: string | null; signedOutText: string; loadingText: string; children: ReactNode;
+export function OwnHomeList({ mark, signedOutText, loadingText, rows, children }: Readonly<{
+  mark: string | null; signedOutText: string; loadingText: string; rows?: number | undefined; children: ReactNode;
 }>) {
   const { refresh } = useRouter();
   const { list, shown, readSays } = useContext(OwnHomeContext);
   const [redrawing, startRedraw] = useTransition();
+  useWaitNudge(redrawing);
   const newest = useRef(shown.name);
   useBrowserLayoutEffect(() => { newest.current = shown.name; });
   const drawn = useRef<(() => void) | null>(null);
@@ -194,7 +199,7 @@ export function OwnHomeList({ mark, signedOutText, loadingText, children }: Read
     if (list === "LATER") again();
   }, [list, name, times, again]);
   if (list === "OUT") return <p className="t2">{signedOutText}</p>;
-  return list === "THEIRS" ? <>{children}</> : <p className="t2" role="status">{loadingText}</p>;
+  return list === "THEIRS" ? <>{children}</> : <LibraryOutline loadingLabel={loadingText} rows={rows} />;
 }
 
 /** Words that count the person's own list: seen with it, and never without it. */

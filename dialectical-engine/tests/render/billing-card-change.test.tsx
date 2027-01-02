@@ -20,7 +20,8 @@ const continueButton = (container: HTMLElement) =>
   [...container.querySelectorAll("button")].find((candidate) => candidate.textContent === EN["billing.card.checkCard"]);
 
 const mocks = vi.hoisted(() => ({
-  session: null as string | null, billingOn: true, sessionLive: true, sessionCheckedWith: [] as string[]
+  session: null as string | null, billingOn: true, sessionLive: true, sessionCheckedWith: [] as string[],
+  card: null as Record<string, unknown> | null, charge: null as Record<string, unknown> | null
 }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -33,7 +34,9 @@ vi.mock("next/headers", () => ({
 vi.mock("@/lib/billing/serverBilling", () => ({
   billingIsOn: async () => mocks.billingOn,
   billingState: async () => ({ on: mocks.billingOn, testMode: false }),
-  sessionConfirmed: async (sessionToken: string) => { mocks.sessionCheckedWith.push(sessionToken); return mocks.sessionLive; }
+  sessionConfirmed: async (sessionToken: string) => { mocks.sessionCheckedWith.push(sessionToken); return mocks.sessionLive; },
+  readCardPage: async () => mocks.card,
+  chargeNow: async () => mocks.charge
 }));
 
 import CardChangePage from "../../apps/ui/app/settings/card/page.js";
@@ -56,6 +59,8 @@ beforeEach(() => {
   mocks.billingOn = true;
   mocks.sessionLive = true;
   mocks.sessionCheckedWith = [];
+  mocks.card = null;
+  mocks.charge = null;
 });
 afterEach(() => {
   act(() => root.unmount());

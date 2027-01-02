@@ -10,6 +10,7 @@ import { CancelFlow, type CancelClient } from "../../apps/ui/components/billing/
 import { CardChangeFlow, type CardChangeClient } from "../../apps/ui/components/billing/CardChangeFlow.js";
 import { LegalAcceptGate } from "../../apps/ui/components/billing/LegalAcceptGate.js";
 import { TERMS_OF_SERVICE } from "../../apps/ui/lib/termsOfService.js";
+import { countryChoices } from "../../apps/ui/lib/billing/countries.js";
 import billingEnglish from "../../apps/ui/messages/en/billing.json" with { type: "json" };
 import newDebateEnglish from "../../apps/ui/messages/en/newDebate.json" with { type: "json" };
 import { button, expectFocusOn, expectParkedOn, mountPage, nextTabStop, press, settle, typeInto, unmountPage } from "./kbd-r2-set-harness.js";
@@ -173,7 +174,7 @@ function quote(overrides: Record<string, unknown> = {}) {
 async function priced() {
   const client = { createBillingQuote: vi.fn(), startBillingCheckout: vi.fn(), getBillingCharge: vi.fn() };
   client.createBillingQuote.mockResolvedValueOnce(quote({ address_required: true })).mockResolvedValue(quote());
-  await mountPage(<CheckoutFlow planId="PLUS" locale="en" catalog={billingEnglish} consents={CONSENTS}
+  await mountPage(<CheckoutFlow planId="PLUS" locale="en" catalog={billingEnglish} consents={CONSENTS} countries={countryChoices("en")}
     client={client as unknown as CheckoutClient} navigate={vi.fn()} goToPayment={vi.fn()} />);
   const field = (id: string) => document.querySelector<HTMLInputElement>(`#checkout-${id}`)!;
   await typeInto(field("firstName"), "Anna");

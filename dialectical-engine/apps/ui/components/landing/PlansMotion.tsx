@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { setSprings, startPlanButtons, startPlanSizes } from "./motion.mjs";
+import { setSprings, startPlanButtons, startPlanSizes, startSmooth } from "./motion.mjs";
 
 /*
  * The plans' motion where the landing's whole motion does not run (the pricing page's PlansPanel): the page's roll
@@ -16,7 +16,7 @@ export function PlansMotion(): null {
     let stops: Array<() => void> = [];
     try {
       setSprings(root);
-      stops = [startPlanSizes(root), startPlanButtons(root)];
+      stops = [startPlanSizes(root), startPlanButtons(root), startSmooth(root)];
     } catch {
       // the sizes stay as the markup drew them
     }

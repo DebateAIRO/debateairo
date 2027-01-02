@@ -43,6 +43,7 @@ import CardChangePage from "../../apps/ui/app/settings/card/page.js";
 import { CardChangeFlow, type CardChangeClient } from "../../apps/ui/components/billing/CardChangeFlow.js";
 import { CheckoutFlow, type CheckoutClient } from "../../apps/ui/components/billing/CheckoutFlow.js";
 import { LandingPricing } from "../../apps/ui/components/landing/LandingPricing.js";
+import { countryChoices } from "../../apps/ui/lib/billing/countries.js";
 import billingEnglish from "../../apps/ui/messages/en/billing.json" with { type: "json" };
 import billingRomanian from "../../apps/ui/messages/ro/billing.json" with { type: "json" };
 import homeEnglish from "../../apps/ui/messages/en/home.json" with { type: "json" };
@@ -166,7 +167,7 @@ describe("the flows that leave for NETOPIA's page", () => {
   async function renderCheckout(testMode?: boolean): Promise<void> {
     const client = { createBillingQuote: vi.fn(async () => quote), startBillingCheckout: vi.fn(), getBillingCharge: vi.fn() };
     await act(async () => {
-      root.render(<CheckoutFlow planId="PLUS" locale="en" catalog={billingEnglish} consents={CONSENTS}
+      root.render(<CheckoutFlow planId="PLUS" locale="en" catalog={billingEnglish} consents={CONSENTS} countries={countryChoices("en")}
         client={client as unknown as CheckoutClient} {...(testMode === undefined ? {} : { testMode })} />);
     });
     await settle();

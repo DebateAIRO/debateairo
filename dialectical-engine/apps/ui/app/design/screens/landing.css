@@ -47,7 +47,10 @@
 .de .tgl{display:inline-grid;align-items:center;justify-items:center;width:36px;height:36px;padding:0;border:1px solid var(--line-strong);border-radius:8px;background:transparent;font-size:.875rem;font-weight:500;line-height:1.2;cursor:pointer;color:var(--ink)}
 .de .tgl:hover{border-color:var(--muted)}
 .de .tl{grid-area:1/1;display:inline-flex;opacity:0}
-.de .tl.on{opacity:1}
+.de .tlMoon{opacity:1}
+@media (prefers-color-scheme:dark){:root:not([data-mode="terracotta"]) .de .tlMoon{opacity:0}:root:not([data-mode="terracotta"]) .de .tlSun{opacity:1}}
+:root[data-mode="chamber"] .de .tlMoon{opacity:0}
+:root[data-mode="chamber"] .de .tlSun{opacity:1}
 .de .tl svg{width:18px;height:18px}
 
 /* ---------- headline ---------- */
@@ -205,9 +208,12 @@
 
 /* ---------- Plans: the paid plan is one thing in three sizes, so it is one slab with a size to pick; Free sits under it.
    Light: a white slab on the light tray, the sizes on soft grey tiles, the size picked in the dark ink thumb. Dark: the
-   raised navy slab with the light thumb. ---------- */
+   raised navy slab with the light thumb.
+   The tiles' grey is a see-through tint, in the light look too: on the white slab it is the design's #F3F5F9 (#EAEEF4
+   pointed at), and the thumb shows through it as it slides under the tiles. A solid grey hid the thumb on its way, so a
+   pick took the dark ground off one tile at once and wiped it into the next from the side. ---------- */
 .de .plans{background:var(--surface);border-block:1px solid var(--line);
-  --slab:#FFFFFF;--slab-ink:#121826;--slab-2:#4A5468;--slab-3:#5E6779;--slab-tile:#F3F5F9;--slab-hover:#EAEEF4;--slab-line:rgba(18,24,38,.14);
+  --slab:#FFFFFF;--slab-ink:#121826;--slab-2:#4A5468;--slab-3:#5E6779;--slab-tile:rgba(55,88,155,.06);--slab-hover:rgba(45,85,145,.1);--slab-line:rgba(18,24,38,.14);
   --slab-edge:inset 0 0 0 1px #E3E7EF,0 1px 2px rgba(18,24,38,.04),0 18px 40px -28px rgba(18,24,38,.22);
   --thumb:#121826;--thumb-ink:#FFFFFF;--thumb-2:#B7C0D0}
 @media (prefers-color-scheme: dark){:root:not([data-mode="terracotta"]) .de .plans{--slab:#232C3C;--slab-ink:#EEF2F8;--slab-2:#B4BDCE;--slab-3:#96A0B4;--slab-tile:rgba(255,255,255,.05);--slab-hover:rgba(255,255,255,.09);--slab-line:rgba(255,255,255,.13);--slab-edge:none;--thumb:#EEF2F8;--thumb-ink:#121826;--thumb-2:#4A5468}}
@@ -287,6 +293,12 @@
 .de .plans[data-plan="plus"] .tile-plus :is(.tPer,.tTax),.de .plans[data-plan="pro"] .tile-pro :is(.tPer,.tTax),.de .plans[data-plan="max"] .tile-max :is(.tPer,.tTax){color:var(--thumb-2)}
 .de .plans[data-plan="plus"] .tile-plus .tDot,.de .plans[data-plan="pro"] .tile-pro .tDot,.de .plans[data-plan="max"] .tile-max .tDot{background:var(--thumb-ink);box-shadow:none;color:var(--thumb)}
 .de .plans[data-plan="plus"] .tile-plus .tDot svg,.de .plans[data-plan="pro"] .tile-pro .tDot svg,.de .plans[data-plan="max"] .tile-max .tDot svg{opacity:1;transform:none}
+/* The tile picked takes the thumb's ink as the thumb comes under it, not before: its words wait for the thumb's way
+   there, and the ground it was pointed at fades as the thumb arrives. The tile left turns back at once, as before. */
+@media (prefers-reduced-motion: no-preference){
+  .de .plans[data-plan="plus"] .tile-plus,.de .plans[data-plan="pro"] .tile-pro,.de .plans[data-plan="max"] .tile-max{transition:color .2s var(--ease) .12s,background-color .2s var(--ease),transform .2s var(--ease)}
+  .de .plans[data-plan="plus"] .tile-plus :is(.tPer,.tTax),.de .plans[data-plan="pro"] .tile-pro :is(.tPer,.tTax),.de .plans[data-plan="max"] .tile-max :is(.tPer,.tTax){transition:color .2s var(--ease) .12s}
+}
 /* Max in gold (owner, 2 Dec 2026). Its tick sits on the thumb, the slab's opposite, so it takes the other set of golds. */
 .de .plans[data-plan="max"] .tile-max .tDot{background:linear-gradient(135deg,var(--tick-1),var(--tick-2) 45%,var(--tick-3));color:var(--on-cta)}
 /* Pointed at, Max glints as the Choose button does (.go::after): one gold band crosses it in 700ms. Picked, a gold
@@ -537,10 +549,13 @@
 /* ================= app-side: what the app needs that the design does not draw ================= */
 /* the design's page-wide rules (html, body, :root), kept to the page */
 .de{overflow-x:clip;font-kerning:normal;text-rendering:optimizeLegibility}
-html:has(.de){scroll-behavior:smooth}
+/* The page's own links scroll smoothly once the page has loaded (components/landing/motion.mjs startSmooth marks it). A page
+   opened at one of its parts (the place form comes back to "/?country=…#pricing") stands at that part from its first paint:
+   smooth from the start, the browser painted the top of the page and then ran down all of it to the plans. */
+html:has(.de.scrolls){scroll-behavior:smooth}
 @media (max-width:1099px){.de{--gut:24px}}
 @media (max-width:759px){.de{--gut:16px}}
-@media (prefers-reduced-motion: reduce){html:has(.de){scroll-behavior:auto}}
+@media (prefers-reduced-motion: reduce){html:has(.de.scrolls){scroll-behavior:auto}}
 
 /* a language written without spaces: its words sit with no gap between them */
 .de .w.wj{margin-inline:0}
@@ -567,6 +582,10 @@ html:has(.de){scroll-behavior:smooth}
 /* the country select is as wide as the country it shows (the design's holds two short names; the app's every country
    it serves), where the browser can size a field to its content */
 .de .selWrap select{field-sizing:content}
+/* A select that names no country yet keeps the width of its words when one is picked: an unseen copy of them holds it. */
+.de .selWrap[data-room]{display:inline-grid}
+.de .selWrap[data-room]::before{content:attr(data-room);height:0;overflow:hidden;visibility:hidden;padding:0 41px 0 15px;font-weight:500;white-space:nowrap}
+.de .selWrap[data-room] select{min-width:100%}
 
 /* The pricing page's plans (components/landing/LandingPricing.tsx PlansPanel): the landing's tray on the page's own
    ground, without the landing section's band, with the page's place row (components/billing/PricingPlaceForm.tsx). */

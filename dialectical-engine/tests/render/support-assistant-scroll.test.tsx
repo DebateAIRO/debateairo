@@ -66,7 +66,9 @@ describe("Support full-page conversation following",() => {
     await submit("Where is Help?");
 
     expect(document.body.textContent).toContain("Latest grounded reply.");
-    expect(scrollIntoView).toHaveBeenCalledWith({ block:"end",behavior:"smooth" });
+    // The message box is what is kept in view, moved only as far as that takes: the end mark is above it, and put at
+    // the window's foot it pushed the box under the window.
+    expect(scrollIntoView).toHaveBeenCalledWith({ block:"nearest",behavior:"instant" });
   });
 
   it("does not force the pane away from older content after the reader scrolls up",async () => {

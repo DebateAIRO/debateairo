@@ -110,6 +110,25 @@ describe("the private copy's one Delete", () => {
     expect(C["v4.privateCopy.delete.WAIT_REVIEW"]).toBe("The public debate is being reviewed. You can delete your copy when the review ends. Nothing was deleted.");
   });
 
+  // Flicker check (1 Jan 2027): the dialog fell to one small line while the delete was sent, and then the page was replaced.
+  it("while the delete is sent the confirm step stays drawn, locked, with the line that says so, and cannot be closed", async () => {
+    let answer = (_given: unknown): void => undefined;
+    const { host, onDeleted } = await shown(clientWith(() => new Promise((done) => { answer = done; })));
+    await deleteIt(host);
+    expect(dialog()!.getAttribute("data-private-copy-delete-step")).toBe("WORKING");
+    expect(dialog()!.querySelector("[data-private-copy-delete-working]")!.textContent).toBe(C["v4.privateCopy.delete.deleting"]);
+    expect(dialog()!.querySelector("[data-private-copy-delete-warning]")).not.toBeNull();
+    expect(dialog()!.querySelector<HTMLInputElement>("[data-private-copy-delete-ack]")!.disabled).toBe(true);
+    const confirm = dialog()!.querySelector("[data-private-copy-delete-confirm]")!;
+    expect(confirm.querySelector("[name=security-password]")).not.toBeNull();
+    expect([...confirm.querySelectorAll<HTMLButtonElement>("button, input")].filter((one) => !one.matches(":disabled")).map((one) => one.outerHTML)).toEqual([]);
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(dialog()).not.toBeNull();
+    await act(async () => { answer({ state: "DELETED", dig_count: 1 }); });
+    await settle();
+    expect(onDeleted).toHaveBeenCalledWith("DELETED");
+  });
+
   it("a dig known to be running: the dialog says to wait, with no acknowledgement and no Delete", async () => {
     const client = clientWith(async () => ({ state: "DELETED", dig_count: 1 }));
     const { host } = await shown(client, true);

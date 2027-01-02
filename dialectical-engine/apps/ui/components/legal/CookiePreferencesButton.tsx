@@ -10,7 +10,11 @@ import { requestPreferences } from "../../lib/consent";
  */
 export function CookiePreferencesButton({ label, className }: { label: string; className: string }) {
   return (
-    <button type="button" className={className} onClick={(event) => requestPreferences(event.currentTarget)}>
+    <button type="button" className={className} onClick={(event) => {
+      // Safari does not focus a button that is pressed, and the card gives the focus back to what had it.
+      event.currentTarget.focus({ preventScroll: true });
+      requestPreferences(event.currentTarget);
+    }}>
       {label}
     </button>
   );

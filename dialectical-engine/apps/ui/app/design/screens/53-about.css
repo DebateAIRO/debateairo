@@ -1,7 +1,9 @@
 /* The design code of build/app/screens/53-about.js, its screen AboutLetter (the owner's choice of four drafts, 3 Dec 2026: a letter from the founders, with the "How we got here" story of the Principles draft after it). The sides that depend on the reading direction are written as start and end, so a right-to-left page mirrors them. */
 .ab-h2{font-family:var(--f-head);font-optical-sizing:auto;font-weight:600;font-size:2.25rem;line-height:1.12;letter-spacing:-.01em;color:var(--ink);text-wrap:balance}
 .ab-sec{margin-top:80px}
-.ab-secHead{display:flex;flex-direction:column;gap:8px;margin-bottom:24px;max-width:62ch}
+/* The three limits in em on this page are 62ch, 52ch and 64ch in Fira Sans. Written in ch a limit itself moved when that
+   face arrived, and the text under it re-wrapped. */
+.ab-secHead{display:flex;flex-direction:column;gap:8px;margin-bottom:24px;max-width:34.596em}
 .ab-av{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,var(--pro-bg) 0 50%,var(--con-bg) 50% 100%);color:var(--ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 12%,transparent)}
 .ab-av svg{width:20px;height:20px}
 .ab-facts{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;margin:0}
@@ -14,9 +16,9 @@
 .ab-coHead{display:flex;align-items:center;gap:12px}
 /* the head, then the letter with the company beside it */
 .ab-aHead{display:flex;flex-direction:column;gap:14px;padding-top:24px}
-.ab-aHead .lead{max-width:52ch}
+.ab-aHead .lead{max-width:29.016em}
 .ab-aGrid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:72px;align-items:start;margin-top:56px}
-.ab-letter{display:flex;flex-direction:column;gap:20px;max-width:64ch}
+.ab-letter{display:flex;flex-direction:column;gap:20px;max-width:35.712em}
 .ab-letter > p{font-size:1.125rem;line-height:1.6;color:var(--ink)}
 .ab-quote{position:relative;margin:16px 0;padding-inline-start:28px}
 .ab-quote::before{content:"";position:absolute;inset-inline-start:0;top:4px;bottom:4px;width:2px;border-radius:2px;background:linear-gradient(180deg,var(--pro) 0 46%,transparent 46% 54%,var(--con) 54% 100%)}

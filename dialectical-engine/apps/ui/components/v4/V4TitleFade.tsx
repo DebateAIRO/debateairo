@@ -2,6 +2,7 @@
 
 import { useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { titleInkOf } from "@/lib/v4/answerTeasers";
+import { lettersWide } from "@/lib/v4/lettersWide";
 import { I } from "@/components/ui/kit";
 
 /*
@@ -16,7 +17,7 @@ import { I } from "@/components/ui/kit";
  *   - The debate's own page title opens where it stands (V4TitleHead): a ring beside the heading, a button that says "Read it
  *     all"; a press on the words does the same. The ring has one arc for each part behind the title's sentence.
  * The whole title is always in the page. Whether the words run past their lines is measured, since it depends on the width
- * they are given; until it is measured the title is only held to its lines. The look is in app/design/app.css (.tf…).
+ * they are given; until it is measured the title is only held to its lines, save a page's title that is surely longer (firstLook). The look is in app/design/app.css (.tf…).
  */
 
 /** The ring is measured as this, so its arcs are plain parts of it; the gap after each arc (as the answer card's ring). */
@@ -40,16 +41,40 @@ type Fade = Readonly<{
   rtl: boolean;
 }>;
 
+/** What a title is drawn as until it is measured, where the page does not say more. */
+const NOT_MEASURED = { clipped: false, rtl: false } as const;
+
+/** Where a page's title is drawn, for what can be known of it before it is measured: a phone's width, or a wider page. */
+export type TitleWidth = "phone" | "wide";
+
+/**
+ * From this length on, a page's title runs past its three lines wherever it is drawn: three lines of the page title's type hold about 70
+ * letters on the widest phones and about 140 on a wide page (counted as lettersWide counts them).
+ */
+const SURELY_LONGER: Readonly<Record<TitleWidth, number>> = { phone: 84, wide: 170 };
+
+/**
+ * What the page's server draws a title as, before any browser has measured it. Only a title that is surely longer than its lines is drawn
+ * cut, with its fade and its ring: they used to come on a moment after the page on every long question, and the ring's room broke the
+ * lines again. Any other title waits for the measure, as before, and the measure has the last word on both.
+ */
+function firstLook(text: string, width: TitleWidth | undefined): Readonly<{ clipped: boolean; rtl: boolean }> {
+  if (width === undefined) return NOT_MEASURED;
+  if (lettersWide(text) < SURELY_LONGER[width]) return NOT_MEASURED;
+  // The heading's own direction is its first letter's (dir="auto"): the fade and the ring stand at the end of its lines.
+  return { clipped: true, rtl: /^\P{L}*[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/u.test(text) };
+}
+
 /**
  * Measures a title held to `lines` lines. The lines are counted from the words' own line height, never from the box as it is
  * now: an opened title's box is as tall as its words, and one that is closing is on its way down.
  */
-function useFade(text: string, lines: number): Fade {
+function useFade(text: string, lines: number, first: Readonly<{ clipped: boolean; rtl: boolean }> = NOT_MEASURED): Fade {
   const box = useRef<HTMLSpanElement | null>(null);
   const words = useRef<HTMLSpanElement | null>(null);
-  const [clipped, setClipped] = useState(false);
+  const [clipped, setClipped] = useState(first.clipped);
   const [full, setFull] = useState<number | null>(null);
-  const [rtl, setRtl] = useState(false);
+  const [rtl, setRtl] = useState(first.rtl);
   useLayoutEffect(() => {
     const outer = box.current;
     const inner = words.current;
@@ -124,15 +149,17 @@ function Ring({ parts }: Readonly<{ parts: number }>) {
  * of its words, its marks). `text` is what is drawn and `said` what the title says when that differs (a running debate draws
  * its question as it was sent). When the words run longer, the button stands beside the heading, never inside it, so the
  * heading's words stay the title alone. It stands at the end of the title's own lines: on the left for a title written right
- * to left, whichever way the page around it is written.
+ * to left, whichever way the page around it is written. `width`: where a page the server draws puts it (firstLook); absent: the
+ * title is drawn uncut until it is measured.
  */
 export function V4TitleHead(props: Readonly<{
   text: string;
   said?: string;
   opens: TitleOpens;
+  width?: TitleWidth;
   heading: Omit<ComponentPropsWithRef<"h1">, "children"> & Readonly<Record<`data-${string}`, string | undefined>>;
 }>) {
-  const fade = useFade(props.text, 3);
+  const fade = useFade(props.text, 3, firstLook(props.text, props.width));
   const id = useId();
   const [opened, setOpened] = useState(false);
   const more = fade.clipped;

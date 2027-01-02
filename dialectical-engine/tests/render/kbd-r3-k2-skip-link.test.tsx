@@ -139,8 +139,9 @@ describe("the skip link (CHR1-4)", () => {
 describe("the pages mark where their content starts (CHR1-4)", () => {
   it("the layout renders the skip link component, first in the shell, before the top bar", () => {
     const layout = ui("app/layout.tsx");
-    // The design's page root (kit.root) holds the skip link, then the app's one top bar (in its Suspense boundary).
-    expect(layout).toMatch(/<div className="appShell page" data-app-root="1">\s*(?:\{\/\*[^*]*\*\/\}\s*)?<SkipLink>[^<]*<\/SkipLink>\s*<Suspense fallback=\{null\}>\s*<TopBar sessionHint=\{session\} pricing=\{\(await lineBilling\)\.billingOn\} \/>\s*<\/Suspense>/);
+    // The design's page root (kit.root) holds the skip link, then the app's one top bar (AppShell draws that root; the bar has
+    // no Suspense boundary: flicker check, 1 Jan 2027).
+    expect(layout).toMatch(/<AppShell>\s*(?:\{\/\*[^*]*\*\/\}\s*)?<SkipLink>[^<]*<\/SkipLink>\s*(?:\{\/\*[^*]*\*\/\}\s*)?<TopBar sessionHint=\{session\} pricing=\{\(await lineBilling\)\.billingOn\} \/>/);
     expect(layout).toContain('import { SkipLink } from "@/components/SkipLink";');
   });
 
@@ -178,9 +179,9 @@ describe("the pages mark where their content starts (CHR1-4)", () => {
   it("the report page marks every screen it can show after its header", () => {
     const source = ui("components/v4/V4ReportClient.tsx");
     // The redesign (22-report.js): the report's document (rp-doc) on each of its screens: could not load, not ready yet,
-    // versions not read, no report yet, and the report.
-    expect(source.match(/id="page-content"/g)?.length ?? 0).toBe(5);
-    expect(source.match(/<article className="rp-doc"[^>]*id="page-content" tabIndex=\{-1\}/g)?.length ?? 0).toBe(5);
+    // versions not read, no report yet, and the report; and the waiting view the gates' checks show (screen flicker check, 1 Jan 2027).
+    expect(source.match(/id="page-content"/g)?.length ?? 0).toBe(6);
+    expect(source.match(/<article className="rp-doc"[^>]*id="page-content" tabIndex=\{-1\}/g)?.length ?? 0).toBe(6);
   });
 
   it("the mark shows no ring around a whole region, as the main area shows none", () => {

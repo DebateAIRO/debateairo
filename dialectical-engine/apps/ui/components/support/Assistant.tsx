@@ -499,14 +499,18 @@ export function Assistant({
   // Keyboard audit 2026-11-12 (seen in Chrome): a browser starts Tab from the last place a page scrolled to when
   // nothing has focus. Scrolling to the conversation's end as the page loaded made the first Tab on /help land in the
   // message box, past the skip link, the header and the topic list. At load nothing has been added, so nothing is followed.
+  // Before the paint, and at once: the new turn pushes the box down by its height, and a glide brought it back from there on every message.
   const followedLengthRef = useRef(messages.length);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!fullPage || followedLengthRef.current === messages.length) return;
     followedLengthRef.current = messages.length;
     if (!followLatestRef.current) return;
-    const end = conversationEndRef.current;
-    if (end !== null && typeof end.scrollIntoView === "function") {
-      end.scrollIntoView({ block:"end",behavior:"smooth" });
+    // What is kept in view is the message box, moved only as far as that takes, with the new turn above it. The
+    // conversation's end mark is above the suggested questions and the box, so putting that mark at the window's foot ran
+    // the page away from the box the person had just written in, on every message sent from a phone.
+    const kept = inputRef.current?.closest("form") ?? conversationEndRef.current;
+    if (kept !== null && typeof kept.scrollIntoView === "function") {
+      kept.scrollIntoView({ block:"nearest",behavior:"instant" });
     }
   },[fullPage,messages.length]);
 
@@ -626,7 +630,13 @@ export function Assistant({
   function primeComposer(prompt: string): void {
     if (inputRef.current === null || concealedRef.current) return;
     inputRef.current.value = prompt;
-    inputRef.current.focus();
+    // The page is taken to the message box in a movement the eye can follow (at once where motion is to be reduced). A
+    // plain focus() let the browser cut to the box in one frame, and the list the person had pressed in was gone.
+    inputRef.current.focus({ preventScroll: true });
+    if (typeof inputRef.current.scrollIntoView === "function") {
+      const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+      inputRef.current.scrollIntoView({ block:"center",behavior: still ? "auto" : "smooth" });
+    }
   }
 
   /** The state "New conversation" leaves the panel in (S04-R03). */

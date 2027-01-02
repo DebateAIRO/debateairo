@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { openPointPathOf, type OpenNowItem, type OtherCompanyChecked, type PublicDebate } from "@debateai/contract";
 import { I, Mix, ShadeKey, Stance, Tile } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
@@ -47,7 +47,8 @@ import { SAME_COMPANY_MEANING_KEY } from "@/lib/v4/oneCompany";
  *   - the paid-plan band and "Also raised", below the map.
  * The address keeps the place: `?at=<selection>` (a shared link to one path or point), `?path=<id>` (older links), `?dig=<ref>` with
  * `under=<dig>` (the way back after signing in, which opens that place's dig box) and `?view=map` (the report page's path cards), which opens
- * the page at the map.
+ * the page at the map. The server's page is already open at that place and is brought to the map before it is first painted (the
+ * page hands the address it was asked by: PublicFirstAddressContext; the script beside the page: app/public/debate/[id]/mapAtFirst.ts).
  * public-f1: nothing here shows a score, a percentage, a capital-letter measure, a model or maker, a for/against count or the old disclaimer.
  * public-f3: there is no Challenge and no Regenerate. Nothing is kept in the browser.
  */
@@ -64,21 +65,43 @@ const LAPTOP_QUERY = "(max-width: 1439px)";
 
 type Layout = "phone" | "mid" | "laptop" | "desktop";
 
-/** Which of the own map's drawings fits this width. */
-function useLayout(): Layout {
-  const [layout, setLayout] = useState<Layout>("desktop");
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return undefined;
-    const queries = [PHONE_QUERY, MID_QUERY, LAPTOP_QUERY].map((query) => window.matchMedia(query));
-    const update = (): void => setLayout(queries[0]!.matches ? "phone" : queries[1]!.matches ? "mid" : queries[2]!.matches ? "laptop" : "desktop");
-    update();
-    for (const query of queries) query.addEventListener("change", update);
-    return () => {
-      for (const query of queries) query.removeEventListener("change", update);
-    };
-  }, []);
-  return layout;
+/** The drawing that fits the window as it is now; the desktop's where the browser has no width to ask. */
+function layoutNow(): Layout {
+  if (typeof window.matchMedia !== "function") return "desktop";
+  const fits = (query: string): boolean => window.matchMedia(query).matches;
+  return fits(PHONE_QUERY) ? "phone" : fits(MID_QUERY) ? "mid" : fits(LAPTOP_QUERY) ? "laptop" : "desktop";
 }
+
+function onLayoutChange(changed: () => void): () => void {
+  if (typeof window.matchMedia !== "function") return () => undefined;
+  const queries = [PHONE_QUERY, MID_QUERY, LAPTOP_QUERY].map((query) => window.matchMedia(query));
+  for (const query of queries) query.addEventListener("change", changed);
+  return () => {
+    for (const query of queries) query.removeEventListener("change", changed);
+  };
+}
+
+/** The server cannot measure the window. */
+const layoutNotRead = (): null => null;
+
+/**
+ * Which of the own map's drawings fits this width. Null on the server and while the browser takes over the server's page: the width is
+ * not read there, so the page draws every drawing and the stylesheet shows the one that fits (18-public-help.css, .pd-mapFirst), and a
+ * phone or a laptop never sees the desktop's map first. A page drawn in the browser reads the width at once.
+ */
+function useLayout(): Layout | null {
+  return useSyncExternalStore(onLayoutChange, layoutNow, layoutNotRead);
+}
+
+/**
+ * The query of the address the server drew the page for ("?at=path:p-fares"), handed down by the page so that its first drawing, the
+ * server's too, is open at the place the address names. Null where nobody hands it (a publication review, a private copy): the browser's
+ * own address is read once the page runs, as before.
+ */
+export const PublicFirstAddressContext = createContext<string | null>(null);
+
+/** What the server's page leaves on the window once its script has brought the map into view (app/public/debate/[id]/mapAtFirst.ts). */
+type MapAtFirstWindow = Window & { __debateaiMapAtFirst?: boolean };
 
 type V4PublicPageProps = Readonly<{
   debate: PublicDebate;
@@ -321,9 +344,9 @@ function publicOpenNowPlace(map: V4Map, subById: ReadonlyMap<string, PublicSub>,
   return sub === undefined ? { selection: null, pathName: null } : { selection: `sub:${sub.id}`, pathName: shortText(cardLabel(sub.view.line), 60) };
 }
 
-/** The selection an address names, if it names one this map has; null otherwise. */
-function selectionByAddress(map: V4Map, subIds: ReadonlySet<string>): V4Selection | null {
-  const query = new URLSearchParams(window.location.search);
+/** The selection an address names, if it names one this map has; null otherwise. `search`: the address's query, the browser's own by default. */
+function selectionByAddress(map: V4Map, subIds: ReadonlySet<string>, search: string = window.location.search): V4Selection | null {
+  const query = new URLSearchParams(search);
   const known = (selection: string): V4Selection | null => {
     if (selection === "root") return "root";
     if (selection.startsWith("path:") && map.paths.some((path) => `path:${path.id}` === selection)) return selection as V4Selection;
@@ -373,7 +396,9 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   const words = publicHasWords(map);
   const { forSide, againstSide } = useMemo(() => publicSidesOf(debate, publicCatalog), [debate, publicCatalog]);
   const layout = useLayout();
-  const [selected, setSelected] = useState<V4Selection>("root");
+  // The place the address names is open from the first drawing, so the server's page does not show the question's panel first.
+  const firstAddress = useContext(PublicFirstAddressContext);
+  const [selected, setSelected] = useState<V4Selection>(() => (firstAddress === null ? null : selectionByAddress(map, new Set(subById.keys()), firstAddress)) ?? "root");
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const mapRef = useRef<HTMLElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
@@ -384,24 +409,38 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   const makers = useDigMakers();
 
   // The address decides the open place: at first, and again on Back and Forward. `?view=map` (or a place named in it) brings the map into
-  // view once, when the page is first drawn, never again when the page reads the debate again.
+  // view once, when the page is first drawn, never again when the page reads the debate again. Before the browser paints (a layout
+  // effect), so a page drawn in the browser is never seen at its top first; the server's page was brought there by its own script.
   const firstRead = useRef(true);
-  useEffect(() => {
+  /** Which tree this page first drew at a known width: the one it keeps ("fold": the laptop's, "wide": the desktop's). */
+  const treeKept = useRef<"fold" | "wide" | null>(null);
+  useLayoutEffect(() => {
     const read = (): void => {
       const named = selectionByAddress(map, new Set(subById.keys()));
       if (named !== null) setSelected(named);
     };
-    read();
     if (firstRead.current) {
       firstRead.current = false;
       const query = new URLSearchParams(window.location.search);
       // Back from signing in: the place is kept in the address as any open place is; its box drops the way back once it has used it.
       const named = selectionByAddress(map, new Set(subById.keys()));
+      // The browser's own address has the last word over the one the page was handed (a page kept by the browser may be older than it).
+      setSelected(named ?? "root");
       if (query.get(DIG_RETURN_PARAM) !== null && named !== null) window.history.replaceState(null, "", addressAt(named, true));
       if (query.get(VIEW_PARAM) === VIEW_MAP || query.get(AT_PARAM) !== null || query.get(PATH_PARAM) !== null || query.get(DIG_RETURN_PARAM) !== null) {
-        mapRef.current?.scrollIntoView?.({ block: "start" });
+        const here = window as MapAtFirstWindow;
+        // Already there since before the first paint: a reader who has moved on since then is not pulled back.
+        if (here.__debateaiMapAtFirst === true) here.__debateaiMapAtFirst = false;
+        else {
+          const toMap = (): void => mapRef.current?.scrollIntoView?.({ block: "start" });
+          toMap();
+          // Coming by a link, the router's own step to the top of the new page runs after this one, in the same drawing: once more, if
+          // that step moved the page.
+          const there = window.scrollY;
+          queueMicrotask(() => { if (window.scrollY !== there) toMap(); });
+        }
       }
-    }
+    } else read();
     window.addEventListener("popstate", read);
     return () => window.removeEventListener("popstate", read);
   }, [map, subById]);
@@ -489,11 +528,21 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   const panel = (
     <V4PublicPanel debate={debate} map={map} views={views} subs={subs} subById={subById} selected={selected} onSelect={select} words={words}
       catalog={catalog} publicCatalog={publicCatalog} storyLocale={storyLocale} locale={locale} actions={props.actions} headingRef={headingRef}
-      {...(layout === "phone" ? { onBackToMap: () => {
+      // Before the width is read the way back is drawn too; the stylesheet shows it on a phone only.
+      {...(layout === null || layout === "phone" ? { onBackToMap: () => {
         mapRef.current?.scrollIntoView?.({ block: "start" });
         mapRef.current?.querySelector<HTMLElement>("[data-rove][tabindex='0']")?.focus({ preventScroll: true });
       } } : {})} />
   );
+  // Before the width is read: the outline, the laptop's folded tree and the whole tree, of which the stylesheet shows one. After: the
+  // one that fits. Each keeps its own place in the list (its key), so the drawing on screen is the same one before and after, and the
+  // tree stays the same one while a window is resized across the laptop's width.
+  const treeNow = layout === "laptop" ? "fold" : "wide";
+  if (treeKept.current === null && (layout === "laptop" || layout === "desktop")) treeKept.current = treeNow;
+  const drawings: ReactNode[] = [];
+  if (layout === null || layout === "phone" || layout === "mid") drawings.push(<V4Outline key="outline" {...pieces} />);
+  if (layout === null) drawings.push(<V4MapTree key="fold" {...pieces} fold />, <V4MapTree key="wide" {...pieces} />);
+  else if (layout === "laptop" || layout === "desktop") drawings.push(<V4MapTree key={treeKept.current ?? treeNow} {...pieces} fold={layout === "laptop"} />);
   return (
     <div className="pd-wrap" data-public-answer-first>
       {/* The reader's page has the totals line in its block under the answer; a publication review, which has no such block, keeps it here. */}
@@ -567,15 +616,15 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
 
       {props.beforeMap ?? null}
 
-      <section ref={mapRef} className="stack g16 pd-mapSec" aria-labelledby="public-map-title" data-public-map data-drawing={layout} id="public-map" tabIndex={-1}>
+      <section ref={mapRef} className="stack g16 pd-mapSec" aria-labelledby="public-map-title" data-public-map {...(layout === null ? {} : { "data-drawing": layout })} id="public-map" tabIndex={-1}>
         <div className="pd-secH"><h2 className="h-sec" id="public-map-title">{t(catalog, "v4.debate.mapTitle")}</h2></div>
         <PublicOneCompanyContext.Provider value={debate.one_company === true || mainAnswerOneCompany(debate.main_answer_update)}>
         <PublicPathLeadContext.Provider value={leadTo}>
           {/* The map's own parts read the V4 pages' root (their tokens); the page around them is the design's. */}
-          <div className={`v4Root pd-mapRoot m4DebLayout-${layout}`}>
+          <div className={`v4Root pd-mapRoot ${layout === null ? "pd-mapFirst" : `m4DebLayout-${layout}`}`}>
             <div className={`mp-cols m4DebGrid m4PubMapCols${layout === "phone" ? " mp-colsOne" : ""}`}>
               <section className="mp-map m4DebMapCol" aria-label={t(catalog, "v4.debate.mapRegion")}>
-                {layout === "phone" || layout === "mid" ? <V4Outline {...pieces} /> : <V4MapTree {...pieces} fold={layout === "laptop"} />}
+                {drawings}
               </section>
               <section ref={panelRef} id="public-panel" className="mp-panelCol m4DebPanelCol" aria-label={t(catalog, "v4.debate.panelRegion")} tabIndex={-1}>
                 {panel}

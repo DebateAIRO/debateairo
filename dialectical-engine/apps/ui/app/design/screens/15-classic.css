@@ -215,6 +215,19 @@
 /* notices under the head row (the language offer, the waiting line, an error that leaves the debate on the page) */
 .cl-notes{display:flex;flex-direction:column;gap:12px;margin-bottom:28px}
 .cl-notes:empty{display:none}
+/* the offer to show the page in the debate's language is drawn by the server; a reader who said "No, thanks" to it is
+   marked on <html> before it is drawn (lib/i18n/languageOfferMark.ts), and it stays unseen until the page's scripts take
+   it away, with the notes' own room when it is the only note */
+html[data-language-offer-dismissed] .cl-notes > .gt-offer{display:none}
+html[data-language-offer-dismissed] .cl-notes:has(> .gt-offer:only-child){display:none}
+/* Export's room among the tools while the ledger digest it needs is read: the button's own box, unseen */
+.cl-tools > .cl-hold{visibility:hidden}
+/* a story that takes the composed answer's place after the page has arrived is drawn in place: it does not rise again */
+.cl-arrive.cl-late > .cl-story{animation:none}
+/* the page's outline while it is read (loading.tsx): grey bars, no words; the answer's place keeps a story's room, so
+   what follows the answer, the page's footer too, starts below the screen's foot, where it is once the story is drawn */
+.cl-sk{display:block}
+.cl-skAns{min-height:max(320px,calc(100vh - 290px))}
 /* the positions or what was also raised alone, under the answer: one panel the whole width */
 .cl-sub.one{grid-template-columns:minmax(0,1fr)}
 .tray > .cl-sub.one{margin-top:0}

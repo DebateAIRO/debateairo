@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useState, useTransition, type MouseEvent, type ReactNode } from "react";
 import { Spinner } from "@/components/ui/kit";
+import { useWaitNudge } from "@/lib/useWaitNudge";
 
 type LibraryTab = "yours" | "public";
 
@@ -17,6 +18,35 @@ export const LibraryWait = createContext<((redraw: () => void) => void) | null>(
 
 /** The widths of a waiting card's lines: a question of two lines, its totals line, and its state at the foot. */
 const WAITING_LINES: readonly (readonly [height: number, width: string])[] = [[18, "82%"], [18, "54%"], [12, "64%"], [12, "30%"]];
+
+/** The outline's waiting cards: two rows of two. */
+const WAITING_CARDS: readonly number[] = [0, 1, 2, 3];
+
+/**
+ * The cards' outline, which stands where a list is on its way: four waiting cards in the cards' own shape, and one "Loading…" for a
+ * screen reader. The tabs draw it after a press, and "Your debates" draws the same while its cards may not be shown yet
+ * (components/OwnHomeLive.tsx), so the list's place keeps one look and one height from the first paint to the cards.
+ * `rows`: how many cards the list on its way holds, where that is known. With more of them than the outline's own cards, the list's
+ * place reaches below the screen, as the cards will, so the page's foot does not stand under the outline for a moment and get pushed
+ * away by the cards. With fewer, only those are drawn; an empty list keeps one card's room and draws none, for what comes is a sentence.
+ */
+export function LibraryOutline({ loadingLabel, rows }: Readonly<{ loadingLabel: string; rows?: number | undefined }>) {
+  const room = rows === 0 ? "148px" : rows !== undefined && rows > WAITING_CARDS.length ? "100vh" : undefined;
+  return (
+    <div className="lb-wait" data-library-waiting="" style={room === undefined ? undefined : { minHeight: room }}>
+      <p className="sr" role="status">{loadingLabel}</p>
+      <ul className="cards two" aria-hidden="true">
+        {WAITING_CARDS.slice(0, rows).map((card) => (
+          <li key={card} className="card lb-card">
+            {WAITING_LINES.map(([height, width], line) => (
+              <span key={line} className="sk" style={{ height, width }} />
+            ))}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /**
  * The library's two tabs, the count beside them and the list under them. The server draws the tab it was asked for; this
@@ -36,12 +66,17 @@ export function LibraryLists({ tab, label, yoursLabel, publicLabel, count, loadi
   count: ReactNode;
   /** What a screen reader hears while a list is on its way ("Loading…"). */
   loadingLabel: string;
-  /** What stands between the tabs and the list (the public tab's languages); it stays while the list waits. */
+  /**
+   * What stands between the tabs and the list (the public tab's languages). It stays while its own tab's list waits. It is the drawn
+   * tab's, so it goes at once with that tab's cards when the other tab is pressed: kept until the other list came, it held the
+   * outline one row lower than the place the outline and the cards then took.
+   */
   tools?: ReactNode;
   children: ReactNode;
 }) {
   const router = useRouter();
   const [waiting, startTransition] = useTransition();
+  useWaitNudge(waiting);
   const [asked, setAsked] = useState<LibraryTab>(tab);
   const shown = waiting ? asked : tab;
   const open = (next: LibraryTab) => (event: MouseEvent<HTMLAnchorElement>) => {
@@ -51,7 +86,8 @@ export function LibraryLists({ tab, label, yoursLabel, publicLabel, count, loadi
     setAsked(next);
     startTransition(() => { router.push(TAB_HREF[next]); });
   };
-  const wait = useCallback((redraw: () => void) => { startTransition(redraw); }, []);
+  // The tab's own redraw waits on the tab that is drawn, whichever tab was pressed last: after Back the two can differ.
+  const wait = useCallback((redraw: () => void) => { setAsked(tab); startTransition(redraw); }, [tab]);
   const tabLink = (name: LibraryTab, words: string) => (
     <Link aria-current={shown === name ? "page" : undefined} href={TAB_HREF[name]} className={shown === name ? "tab on" : "tab"}
       onClick={open(name)}>
@@ -67,21 +103,8 @@ export function LibraryLists({ tab, label, yoursLabel, publicLabel, count, loadi
         </div>
         {waiting ? <span className="lb-busy"><Spinner /></span> : <span className="sm mut" data-library-count="">{count}</span>}
       </div>
-      {tools}
-      {waiting ? (
-        <div className="lb-wait" data-library-waiting="">
-          <p className="sr" role="status">{loadingLabel}</p>
-          <ul className="cards two" aria-hidden="true">
-            {[0, 1, 2, 3].map((card) => (
-              <li key={card} className="card lb-card">
-                {WAITING_LINES.map(([height, width], line) => (
-                  <span key={line} className="sk" style={{ height, width }} />
-                ))}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : children}
+      {waiting && asked !== tab ? null : tools}
+      {waiting ? <LibraryOutline loadingLabel={loadingLabel} /> : children}
     </LibraryWait.Provider>
   );
 }

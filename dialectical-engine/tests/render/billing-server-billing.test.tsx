@@ -8,6 +8,10 @@ const mocks = vi.hoisted(() => ({
   getBillingPlans: vi.fn(),
   readAgeConfirmation: vi.fn(),
   readSession: vi.fn(),
+  getGeoAvailability: vi.fn(),
+  getBillingCharge: vi.fn(),
+  getBillingCardDetails: vi.fn(),
+  getBillingSubscription: vi.fn(),
   sessions: [] as Array<string | undefined>
 }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "user-agent": "server-billing-test" }) }));
@@ -16,12 +20,16 @@ vi.mock("../../apps/ui/lib/serverApi.js", async (importOriginal) => ({
   createServerContractClient: (_fetch: unknown, sessionCookie?: string) => {
     mocks.sessions.push(sessionCookie);
     return {
-      getBillingPlans: mocks.getBillingPlans, readAgeConfirmation: mocks.readAgeConfirmation, readSession: mocks.readSession
+      getBillingPlans: mocks.getBillingPlans, readAgeConfirmation: mocks.readAgeConfirmation, readSession: mocks.readSession,
+      getGeoAvailability: mocks.getGeoAvailability, getBillingCharge: mocks.getBillingCharge,
+      getBillingCardDetails: mocks.getBillingCardDetails, getBillingSubscription: mocks.getBillingSubscription
     };
   }
 }));
 
-import { ageConfirmationOwed, billingIsOn, billingState, sessionConfirmed } from "../../apps/ui/lib/billing/serverBilling.js";
+import {
+  ageConfirmationOwed, billingIsOn, billingState, chargeNow, connectionCountry, readCardPage, sessionConfirmed
+} from "../../apps/ui/lib/billing/serverBilling.js";
 
 describe("P19 the billing pages exist only while billing is on", () => {
   beforeEach(() => {
@@ -81,5 +89,43 @@ describe("P19 the billing pages exist only while billing is on", () => {
     expect(await sessionConfirmed(token)).toBe(true);
     expect(mocks.readSession).toHaveBeenCalledTimes(3);
     expect(mocks.sessions).toEqual([token, token, token]);
+  });
+
+  // The reads below put in a page's first paint what it used to ask for from the browser (flicker pass, 2 Jan 2027). None
+  // of them may stand in the way of the page: a failure is null, and the browser asks as it did.
+  it("names the connection's country for the checkout, and none it could not place, does not know or could not read", async () => {
+    mocks.getGeoAvailability.mockResolvedValue({ available: true, country: "FR" });
+    expect(await connectionCountry()).toBe("FR");
+    mocks.getGeoAvailability.mockResolvedValue({ available: true });
+    expect(await connectionCountry()).toBeNull();
+    mocks.getGeoAvailability.mockResolvedValue({ available: true, country: "XX" });
+    expect(await connectionCountry()).toBeNull();
+    mocks.getGeoAvailability.mockRejectedValue(new ContractHttpError("SERVER_FAILURE", 503, "Unavailable"));
+    expect(await connectionCountry()).toBeNull();
+    expect(mocks.sessions.every((session) => session === undefined)).toBe(true);
+  });
+
+  it("reads a charge once with the person's session, and says nothing when it cannot", async () => {
+    const token = "s".repeat(43), ref = "0".repeat(32);
+    mocks.getBillingCharge.mockResolvedValue({ state: "SUCCEEDED", reason_code: null, kind: "INITIAL" });
+    expect(await chargeNow(token, ref)).toEqual({ state: "SUCCEEDED", reason_code: null, kind: "INITIAL" });
+    expect(mocks.getBillingCharge.mock.calls).toEqual([[ref]]);
+    mocks.getBillingCharge.mockRejectedValue(new ContractHttpError("NOT_FOUND", 404, "Not found"));
+    expect(await chargeNow(token, ref)).toBeNull();
+    expect(mocks.sessions).toEqual([token, token]);
+  });
+
+  it("reads the card page's two facts, knows an account with no plan, and leaves every other failure to the browser", async () => {
+    const token = "s".repeat(43), details = { country: "RO" }, subscription = { renewal_total: "24.20", currency: "USD" };
+    mocks.getBillingCardDetails.mockResolvedValue(details);
+    mocks.getBillingSubscription.mockResolvedValue({ subscription });
+    expect(await readCardPage(token)).toEqual({ kind: "DETAILS", details, subscription });
+    mocks.getBillingCardDetails.mockRejectedValue(new ContractHttpError("HTTP_ERROR", 409, "No plan", "NOT_SUBSCRIBED"));
+    expect(await readCardPage(token)).toEqual({ kind: "NOT_SUBSCRIBED" });
+    for (const failure of [new ContractHttpError("SESSION_REQUIRED", 401, "signed out"), new ContractHttpError("SERVER_FAILURE", 503, "Unavailable")]) {
+      mocks.getBillingCardDetails.mockRejectedValue(failure);
+      expect(await readCardPage(token)).toBeNull();
+    }
+    expect(mocks.sessions).toEqual([token, token, token, token]);
   });
 });

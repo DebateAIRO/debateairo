@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ContractClient, PrivateCopyPage } from "@debateai/contract";
 import { AiNotice } from "@/components/AiNotice";
 import { PublicDebateOverview } from "@/components/PublicDebateOverview";
@@ -19,6 +19,8 @@ import {
   calendarDay, type CopyDeleted, type PrivateCopyLane, type PrivateCopyRead
 } from "@/lib/v4/privateCopy";
 import { NEVER_DRAWN, type ReadPageUnseen } from "@/lib/v4/pageRedraw";
+import { PublicDebateOutline } from "../PublicDebateOutline";
+import { forgetCopyRead, keepCopyHeight, keepCopyRead, keepHasCopy, keptCopyHeight, keptCopyRead, sessionNow } from "./copyKept";
 
 /*
  * A person's private copy of a public debate: the same view as the public debate, with their private digs' changes in place and their digs
@@ -29,10 +31,18 @@ import { NEVER_DRAWN, type ReadPageUnseen } from "@/lib/v4/pageRedraw";
  * Both reads are the person's own, made here in the browser with their session: what they keep private on the debate (its state, each
  * dig's state and place, the digs that could not join it, the debate the Delete's confirmation names), and the copy read as a debate. While
  * a dig on it runs, both are read again every RUNNING_REREAD_MS (not while the tab is hidden), and once more after each Start and Try again.
+ *
+ * Until the reads answer the page is the debate's grey outline, the one the route shows while the server works, so one outline stays
+ * from the first paint until the copy or a note takes its place (flicker check, 1 Jan 2027: an empty page stood between the two). A
+ * page the person comes back to in the same tab has the room it had when they left it, so the browser finds the place they were at; once
+ * the server has said that they are still signed in it is drawn from what the tab last read of it (./copyKept.ts), and then read again.
  */
 
 /** While a dig of the copy runs or is just starting, its reads are made again this often. */
 export const RUNNING_REREAD_MS = 15_000;
+
+/** A dig box that started a dig waits this long, at most, for the copy's next read before it closes. */
+const STARTED_READ_WAIT_MS = 4_000;
 
 type Client = Pick<ContractClient, "readPrivateCopy" | "readPrivateCopyDebate" | "retryPrivateCopyDig" | "deletePrivateCopy">;
 
@@ -49,11 +59,13 @@ type Props = Readonly<{
   crisisCountryHint?: string | null;
   client?: Client;
   rereadMs?: number;
+  /** The request carried no session cookie: the page says "sign in" from its first drawing (V4PublicSession.tsx). */
+  noSessionAtFirst?: boolean;
 }>;
 
-export function PrivateCopyPageClient(props: Props) {
+export function PrivateCopyPageClient({ noSessionAtFirst = false, ...props }: Props) {
   return (
-    <V4PublicSessionProvider>
+    <V4PublicSessionProvider noSessionAtFirst={noSessionAtFirst}>
       <CopyPage {...props} />
       <SupportWidget />
     </V4PublicSessionProvider>
@@ -66,17 +78,24 @@ function runningIn(page: PrivateCopyPage): boolean {
 }
 
 function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog, homeCatalog, chromeCatalog, v4Catalog, newDebateCatalog,
-  crisisCountryHint = null, client = contractClient, rereadMs = RUNNING_REREAD_MS }: Props) {
+  crisisCountryHint = null, client = contractClient, rereadMs = RUNNING_REREAD_MS }: Omit<Props, "noSessionAtFirst">) {
   const signedIn = usePublicSignedIn();
-  const [page, setPage] = useState<PrivateCopyRead | null>(null);
-  const [debate, setDebate] = useState<PrivateCopyDebateRead | null>(null);
+  // What this tab last drew of the copy for the person still signed in here (the way Back to it); nothing on a first visit or a reload.
+  const [kept] = useState(() => keptCopyRead(publicRef));
+  const [page, setPage] = useState<PrivateCopyRead | null>(kept?.page ?? null);
+  const [debate, setDebate] = useState<PrivateCopyDebateRead | null>(kept?.debate ?? null);
   const [deleted, setDeleted] = useState<"DELETED" | "DELETING" | null>(null);
   const [round, setRound] = useState(0);
   const again = useCallback(() => setRound((at) => at + 1), []);
   // After the first good read, what is on screen stays when a later read fails (no answer, a server failure): only the first read shows the
   // failure note, and the next read (the timed one while a dig runs, the tab's return, a press) may show the copy again. A read that finds
   // the session ended always hides the copy behind the sign-in note: it is private, and a shared computer must not keep it on screen.
-  const shownRunning = useRef<boolean | null>(null);
+  const [room] = useState(() => keptCopyHeight(publicRef));
+  const shownRunning = useRef<boolean | null>(kept === null ? null : runningIn(kept.page.page));
+  // The dig boxes that started a dig and wait for the read that shows it (see the lane's onStarted).
+  const waitingForRead = useRef<Array<() => void>>([]);
+  const readLanded = useCallback((): void => { for (const told of waitingForRead.current.splice(0)) told(); }, []);
+  useEffect(() => readLanded, [readLanded]);
   // The Delete found nothing to delete: once the page reads "none", focus goes to that sentence.
   const [focusNone, setFocusNone] = useState(false);
   useEffect(() => {
@@ -87,6 +106,7 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
       timer = setTimeout(() => { if (typeof document === "undefined" || document.visibilityState !== "hidden") again(); }, rereadMs);
     };
     void (async () => {
+      const session = sessionNow();
       const read = await readPrivateCopyPage(publicRef, client);
       if (!active) return;
       const open = read.kind === "READ" && read.page.page_state === "OPEN" && read.page.copy !== null;
@@ -95,10 +115,19 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
       const failed = read.kind === "FAILED" || next?.kind === "FAILED";
       if (failed && shownRunning.current !== null) {
         if (shownRunning.current) later();
+        readLanded();
         return;
       }
       setPage(read);
       setDebate(next);
+      // What the tab keeps for the way back is what the page now shows: a good read, or nothing.
+      if (!failed && read.kind === "READ") keepCopyRead(publicRef, { page: read, debate: next }, session);
+      else if (!failed) {
+        forgetCopyRead();
+        if (read.kind === "NONE") keepHasCopy(publicRef, false, session);
+      }
+      // In the same step as the read is drawn, so a dig box that waited closes onto the page that shows its dig.
+      readLanded();
       if (!failed) shownRunning.current = read.kind === "READ" && runningIn(read.page);
       // A dig still running: read again later, unless the tab is behind others (it reads again when it comes back to the front).
       if (read.kind === "READ" && runningIn(read.page)) later();
@@ -108,6 +137,12 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
       if (timer !== undefined) clearTimeout(timer);
     };
   }, [signedIn, publicRef, client, round, deleted, again, rereadMs]);
+  // The copy went, or the person is signed out: nothing of it stays in the tab's memory.
+  useEffect(() => {
+    if (deleted === null && signedIn !== false) return;
+    forgetCopyRead();
+    if (deleted !== null) keepHasCopy(publicRef, false, sessionNow());
+  }, [deleted, signedIn, publicRef]);
   useEffect(() => {
     if (typeof document === "undefined") return undefined;
     const onVisible = (): void => { if (document.visibilityState === "visible") again(); };
@@ -134,9 +169,18 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
       if (answer !== "FAILED" && answer !== "UNAVAILABLE") again();
       return answer;
     },
-    onStarted: again
+    // The copy is read again, and the box that started the dig is told once that read is drawn (or after a while, whatever it gave):
+    // closing at once, it showed "Dig here" again and was pushed down one read later by the line that says the dig is being written.
+    onStarted: () => new Promise<void>((told) => {
+      waitingForRead.current.push(told);
+      setTimeout(told, STARTED_READ_WAIT_MS);
+      again();
+    })
   }, [read, debate, publicRef, client, again]);
   const title = useRef<HTMLHeadingElement>(null);
+  // The open copy's height as it is left, for the room of the page on the way Back. Read while it still stands (a layout effect's end).
+  const openCopy = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => () => { if (openCopy.current !== null) keepCopyHeight(publicRef, openCopy.current.offsetHeight); }, [publicRef]);
   // A dig of the copy refused because the page is out of date: the copy is read again, as after every press here. When
   // that is on screen is not known here, so the reason says nothing of what the page shows.
   const readCopyUnseen: ReadPageUnseen = async () => { again(); return NEVER_DRAWN; };
@@ -153,7 +197,9 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
     return <Note kind="signed-out" line={t(v4Catalog, "v4.privateCopy.signedOut")}
       acts={<Link className="btn cta" href={hrefs.signIn}>{t(v4Catalog, "v4.public.signedOut.logIn")}</Link>} />;
   }
-  if (signedIn === null || page === null) return <div className="main wide" data-private-copy-loading="" aria-busy="true" />;
+  // Not read yet, or not yet known to be for the person at this screen: the debate's outline, as the route shows it while the server
+  // works. What the tab kept is not shown before the server has said who is signed in; only its room is.
+  if (page === null || signedIn === null) return <PublicDebateOutline {...(room === null ? {} : { room })} />;
   if (page.kind === "FAILED" || debate?.kind === "FAILED") {
     return <Note kind="could-not-load" line={t(v4Catalog, "v4.privateCopy.couldNotLoad")}
       acts={<button type="button" className="btn" onClick={again} data-private-copy-reload="">{t(v4Catalog, "v4.common.retry")}</button>} />;
@@ -203,7 +249,7 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
   const shown = debate.read.debate;
   return (
     <PrivateCopyProvider value={lane}>
-      <div className="main wide" data-private-copy-page="" id="page-content" tabIndex={-1}>
+      <div ref={openCopy} className="main wide" data-private-copy-page="" id="page-content" tabIndex={-1}>
         <meta name="robots" content="noindex" />
         <div className="pd-wrap">
           <div className="stack g16">

@@ -139,7 +139,9 @@
   .rp-aside{position:static;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 16px;align-items:center}
   .rp-toc{display:none}
   .rp-versBox{grid-column:1 / -1;order:3}
-  .rp-acts{order:2;justify-content:flex-end}
+  /* no order on the row: one (left from when it stood in the side column by itself) put the status line above the buttons in the
+     cover's column, so a pressed button jumped down under the finger when "Link copied." came */
+  .rp-acts{justify-content:flex-end}
   .rp-vers{flex-direction:row;gap:6px;overflow-x:auto}
   .rp-ver{flex:none;width:auto;margin-inline:0;padding:8px 14px;box-shadow:inset 0 0 0 1px var(--line-strong);white-space:nowrap}
   .rp-ver .cardGo,.rp-ver .tile{display:none}
@@ -200,6 +202,14 @@
 .rp-cov .rp-do .rp-acts{gap:14px 10px}
 .rp-cov .rp-do .rp-share{padding-top:7px}
 .rp-shareNote:empty{display:none}
+/* the versions list is drawn in the side column and again under the cover (or under the card of a version not written yet), and the
+   screen's width shows one of the two: under it on a phone (design B's phone: the report and its download are the first screen), in the
+   side column elsewhere. Both are in the page the server sends, so a phone never shows the list above the cover first */
+.rp-versPhone{display:none}
+@media (max-width:759px){
+  .rp-versWide{display:none}
+  .rp-versPhone{display:block;margin-top:22px}
+}
 /* the thing the person asked for stands in the cover, under the question, as a light card (the page's surface, line, radius and depth), so
    its own page colours read on the dark cover; the cover's light-text rules (.slab .h-sec, .slab .link, .slab .t2, .slab .mut, .slab .m4ResultWarn)
    give way to the page's inside it. What stands under it (what could change it, why, what was set aside) keeps the report's reading width */
@@ -253,7 +263,9 @@
 .rp-loomFailed{min-height:0;gap:24px;padding-bottom:28px}
 .rp-loomFailed > .note{margin:0 24px}
 .rp-failed .btn{align-self:flex-start}
-.rp-loading{min-height:400px;margin-top:24px;align-items:center;justify-content:center}
+/* the one waiting view: it holds the report's room down to the foot of the screen, so the site's footer stays below it from the gates'
+   checks to the report (a 400px tray let the footer show, and the report then pushed it away) */
+.rp-loading{min-height:max(400px,calc(100vh - 200px));margin-top:24px;align-items:center;justify-content:center}
 /* the cover: its own lines on the dark slab, and its button and lines when no report is written yet */
 .rp-cov:focus{outline:none}
 .rp-cov .rp-covNote{max-width:36rem;font-size:1.125rem;line-height:1.5;color:var(--slab-2)}

@@ -225,21 +225,78 @@ describe("W2L-4 (RC-3, the checks of the last fixes): Try again while the page a
 });
 
 describe("while a public debate loads", () => {
-  it("a plain grey outline: a header, the title, the answer card and three rows, with no words and no movement", async () => {
+  const css = [readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/18-public-help.css"), "utf8"),
+    readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/app.css"), "utf8")].join("\n");
+
+  // Flicker check (1 Jan 2027): the outline was a title, a white box and three rows, which is not this page, so every block jumped when the
+  // debate arrived. It is now the page's own blocks, in the page's own classes and order.
+  it("a plain grey outline in the page's own shape: the head, the answer's slab, the line under it and the map, with no words and no movement", async () => {
     const { default: LoadingPublicDebate } = await import("../../apps/ui/app/public/debate/[id]/loading.js");
     const page = await mount(<LoadingPublicDebate />);
     const outline = page.querySelector("[data-public-loading]")!;
     expect(outline.getAttribute("aria-busy")).toBe("true");
     expect(outline.textContent).toBe("");
-    // The redesign: the design's grey bars (.sk) for the title, the answer's well and three path cards; the bar is the layout's.
-    expect(outline.querySelector(".pd-skHead .sk")).not.toBeNull();
+    expect(outline.querySelector(":scope > [aria-hidden=true]")).not.toBeNull();
+    const blocks = [".pd-skHead .pd-skTitle", ".pd-skHead .pd-skBy", ".pd-skHead .pd-skNote", ".tray.mp-answer > .slab.mp-ans", ".pd-head .pd-skTotals", ".pd-head .pd-acts", ".mp-cols .pd-skMap", ".mp-cols .pd-skPanel"]
+      .map((block) => outline.querySelector(block));
+    expect(blocks.every((block) => block !== null)).toBe(true);
+    for (let at = 1; at < blocks.length; at += 1) expect(blocks[at - 1]!.compareDocumentPosition(blocks[at]!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     expect(outline.querySelectorAll(".pd-skAnswer")).toHaveLength(1);
-    expect(outline.querySelectorAll(".pd-skRow")).toHaveLength(3);
     expect(outline.querySelector("[role=progressbar], svg, img")).toBeNull();
-    const css = [readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/18-public-help.css"), "utf8"),
-      readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/app.css"), "utf8")].join("\n");
     const skeleton = [...css.matchAll(/[^{}]*\.(?:sk|pd-sk[A-Za-z]*)\b[^{}]*\{[^}]*\}/gu)].map((rule) => rule[0]).join("\n");
     expect(skeleton.length).toBeGreaterThan(0);
     expect(skeleton).not.toMatch(/animation|transition|@keyframes/u);
+  });
+
+  // The router moves to the top of a new page only when that top is out of sight. An outline shorter than the window left the top in
+  // sight, so the page then opened at the place the reader had scrolled to on the page before.
+  it("the outline is at least a window tall, so a reader who comes scrolled down is taken to the top; over a page read again it takes no room", () => {
+    expect(css).toContain(".pd-skPage{min-height:100vh}");
+    expect(css).toContain(".pd-first .pd-skPage{min-height:0}");
+  });
+
+  it("the report has an outline of its own, in the report's shape, not the debate page's", async () => {
+    const { default: LoadingPublicReport } = await import("../../apps/ui/app/public/debate/[id]/report/loading.js");
+    const page = await mount(<LoadingPublicReport />);
+    expect(page.querySelector("[data-public-loading]")).toBeNull();
+    const outline = page.querySelector("[data-public-report-loading]")!;
+    expect(outline.getAttribute("aria-busy")).toBe("true");
+    expect(outline.textContent).toBe("");
+    expect(outline.querySelector(":scope > .side.rp-wrap.pd-skPage[aria-hidden=true]")).not.toBeNull();
+    expect(outline.querySelector(".rp-aside + .rp-doc .rp-open > .tray > .slab.rp-cov")).not.toBeNull();
+    expect(outline.querySelectorAll(".rp-row.rp-ch").length).toBeGreaterThan(1);
+    expect(outline.querySelector("[role=progressbar], svg, img")).toBeNull();
+  });
+});
+
+// Flicker check (1 Jan 2027): the page opened at its top and jumped to the map once its scripts ran, and a visitor's parts came late.
+describe("what the server's page is given for its first drawing", () => {
+  async function pageAt(query: Record<string, string>): Promise<ReactElement<{ firstAddress: string; noSessionAtFirst: boolean; children?: unknown }>> {
+    vi.resetModules();
+    mocks.readPublicDebate.mockReset();
+    mocks.readPublicDebate.mockResolvedValue({ public_ref: REF });
+    vi.stubGlobal("fetch", async () => new Response("{}"));
+    const { default: PublicDebatePage } = await import("../../apps/ui/app/public/debate/[id]/page.js");
+    return await PublicDebatePage({ params: Promise.resolve({ id: REF }), searchParams: Promise.resolve(query) }) as never;
+  }
+  const scriptOf = (element: ReactElement<{ children?: unknown }>): string => renderToStaticMarkup(<>{element.props.children as never}</>);
+
+  it("an address that names a place or asks for the map: the place, and the script that brings the map into view before the first paint", async () => {
+    const element = await pageAt({ at: "path:p-fares", utm_source: "x" });
+    expect(element.props.firstAddress).toBe("?at=path%3Ap-fares");
+    expect(scriptOf(element)).toMatch(/^<script>\(function\(\)\{.*getElementById\('public-map'\).*<\/script>$/u);
+    expect(scriptOf(await pageAt({ view: "map" }))).toContain("scrollIntoView");
+  });
+
+  it("any other address: no script, no place", async () => {
+    const element = await pageAt({ utm_source: "x" });
+    expect(element.props.firstAddress).toBe("");
+    expect(scriptOf(element)).toBe("");
+  });
+
+  it("a request with no session cookie is a visitor's page from the first drawing; one with a cookie waits for its read", async () => {
+    expect((await pageAt({})).props.noSessionAtFirst).toBe(false);
+    mocks.session = null;
+    expect((await pageAt({})).props.noSessionAtFirst).toBe(true);
   });
 });

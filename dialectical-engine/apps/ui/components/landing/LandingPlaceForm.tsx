@@ -23,7 +23,9 @@ export function LandingPlaceForm({
   return (
     <form className="place" method="get" action={action} data-pricing-place>
       <label htmlFor="place">{words.country}</label>
-      <span className="selWrap">
+      {/* With no country yet the select says what it asks, which is wider than most countries' names. It keeps that width once one is
+          picked (landing.css, data-room): narrower, it let the row wrap anew, and on a phone the plans under it jumped up. */}
+      <span className="selWrap" data-room={country === null ? words.country : undefined}>
         <select id="place" name="country" value={picked} required onChange={(event) => setPicked(event.target.value)}>
           {country === null ? <option value="" disabled>{words.country}</option> : null}
           {countries.map((entry) => <option key={entry.code} value={entry.code}>{entry.label}</option>)}

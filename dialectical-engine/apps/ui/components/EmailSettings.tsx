@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ContractHttpError,
   type AccountEmail,
+  type AuthMethodsResponse,
   type ContractClient,
   type EmailChangePending
 } from "@debateai/contract";
@@ -18,6 +19,8 @@ import type {ConfirmedSecurityAction} from '@/lib/securityConfirmation';
 import settingsEnglish from "@/messages/en/settings.json";
 import { I, Note, Says } from "@/components/ui/kit";
 import { OkTag, Sec, StDialog, bareWords } from "@/components/settings/SettingsFrame";
+import { useSeed, type Seed } from "@/lib/firstScreenSeed";
+import { dropFragment } from "@/lib/spentFragment";
 
 /**
  * Turn 14 — change email (design doc 14A Email card, 14B change form, 14C
@@ -41,7 +44,7 @@ export function takeEmailChangeLink(
   const match = LINK_FRAGMENT.exec(target.location.hash);
   if (target.location.hash.startsWith("#email-change=")) {
     // The bearer never stays in the address bar, history or a shared screenshot.
-    target.history.replaceState(null, "", `${target.location.pathname}${target.location.search}`);
+    dropFragment(target);
   }
   if (match === null) return null;
   return Object.freeze({ action: match[1] as "confirm" | "cancel", token: match[2]! });
@@ -60,7 +63,8 @@ export function EmailSettingsCard({
   catalog = settingsEnglish,
   onChange,
   notice = null,
-  restoreFocus = false
+  restoreFocus = false,
+  seed
 }: Readonly<{
   client?: EmailCardClient;
   catalog?: MessageCatalog;
@@ -68,8 +72,14 @@ export function EmailSettingsCard({
   notice?: string | null;
   /** Settings came back from the change form (Back, or its request sent), whose focused control is gone. */
   restoreFocus?: boolean;
+  /**
+   * The address as the page's server read it (lib/accountFirstScreen.ts): the card is then drawn with it from the first
+   * look. Left out: "Loading your email…", one line, which the taller loaded card replaced, pushing the sections under it.
+   */
+  seed?: Seed<AccountEmail> | undefined;
 }>) {
-  const [account, setAccount] = useState<AccountEmail | null>(null);
+  const first = useSeed(seed, "email");
+  const [account, setAccount] = useState<AccountEmail | null>(first.value ?? null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(notice);
@@ -88,12 +98,14 @@ export function EmailSettingsCard({
 
   useEffect(() => {
     let active = true;
+    // The server's read of this visit is the first read.
+    if (first.fresh) return () => { active = false; };
     client.readAccountEmail().then(
       (current) => { if (active) setAccount(current); },
       () => { if (active) setFailed(true); }
     );
     return () => { active = false; };
-  }, [client]);
+  }, [client, first.fresh]);
 
   async function resend(): Promise<void> {
     if (busy || account === null) return;
@@ -211,6 +223,17 @@ export function ChangeEmailScreen({
   const returnFocus = useRef(false);
   // The form replaces the Settings body, so focus starts on its title rather than on <body>.
   useEffect(() => { title.current?.focus(); }, []);
+  // The form ends in the identity check, so the account's ways to confirm are read while the addresses are typed: the
+  // check's dialog then opens with them, at its full size. Not read in time, or not readable: the dialog reads them itself.
+  const [knownMethods, setKnownMethods] = useState<AuthMethodsResponse | null>(null);
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => (client.authMethods ?? contractClient.authMethods)()).then(
+      (methods) => { if (active) setKnownMethods(methods); },
+      () => { /* The check says so itself when they cannot be read. */ }
+    );
+    return () => { active = false; };
+  }, [client]);
   // Cancel on the security check gives focus back to what opened it (the send button, or the field Enter was
   // pressed in, enabled again), else to the title.
   useEffect(() => {
@@ -361,7 +384,7 @@ export function ChangeEmailScreen({
       {confirming ? (
         <StDialog title={t(catalog, "settings.emailChange.title")} sub={t(authCatalog, "auth.security.title")} titleId="email-check-title"
           returnFocusRef={title} onClose={() => { returnFocus.current = true; setConfirming(false); }}>
-          <SecurityConfirmation catalog={authCatalog} client={client} authorization={{action:'CHANGE_EMAIL'}} onError={failure=>setMessage(failure instanceof ContractHttpError&&failure.code==="RATE_LIMITED"?t(catalog,"settings.emailChange.rateLimited"):t(catalog,"settings.emailChange.credentialsInvalid"))} onConfirmed={changeConfirmed} onCancel={()=>{returnFocus.current=true;setConfirming(false);}}/>
+          <SecurityConfirmation catalog={authCatalog} client={client} authorization={{action:'CHANGE_EMAIL'}} onError={failure=>setMessage(failure instanceof ContractHttpError&&failure.code==="RATE_LIMITED"?t(catalog,"settings.emailChange.rateLimited"):t(catalog,"settings.emailChange.credentialsInvalid"))} onConfirmed={changeConfirmed} onCancel={()=>{returnFocus.current=true;setConfirming(false);}} knownMethods={knownMethods}/>
         </StDialog>
       ) : null}
     </div>

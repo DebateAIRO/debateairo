@@ -1,8 +1,21 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
 import { pageFetch } from "../../lib/pageAccount.js";
 
 export const SUPPORT_OFFERED_STORAGE_KEY = "debateai.support.offered.v1";
 export type SupportOfferedState = "unknown" | "offered" | "not-offered" | "failed";
+
+/**
+ * The answer the server read for this request (app/layout.tsx), handed down by SupportOfferedFirst: true, false, or null
+ * when the server has none (its read failed or took too long). With it the server's page and the browser's first paint
+ * already draw what waits for this answer (the Help button, the footer's Help link, the help page, the contact page's
+ * card) or leave it out; drawn only once the browser had asked, each of them came in after the page and moved it. With
+ * none the browser asks, as before.
+ */
+export const SupportOfferedFirstAnswer = createContext<boolean | null>(null);
+
+function stateOf(answer: boolean | null): SupportOfferedState {
+  return answer === null ? "unknown" : answer ? "offered" : "not-offered";
+}
 
 let state: SupportOfferedState = "unknown";
 let pending: Promise<void> | null = null;
@@ -28,8 +41,6 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-const snapshot = (): SupportOfferedState => state;
-const serverSnapshot = (): SupportOfferedState => "unknown";
 
 function storedAnswer(): boolean | null {
   try {
@@ -49,12 +60,16 @@ function keepAnswer(value: boolean): void {
   }
 }
 
-function load(): void {
+function load(first: boolean | null): void {
   if (state !== "unknown" || pending !== null) return;
   const kept = storedAnswer();
-  if (kept !== null) {
-    persisted = true;
-    publish(kept ? "offered" : "not-offered");
+  // "Not offered", once this tab has learned it, stays for the tab (as before). Otherwise the server's answer for this
+  // page, which is also kept for a page the server has no answer for; then the tab's own.
+  const known = kept === false ? false : first ?? kept;
+  if (known !== null) {
+    if (known === kept) persisted = true;
+    else keepAnswer(known);
+    publish(known ? "offered" : "not-offered");
     return;
   }
 
@@ -83,8 +98,11 @@ function load(): void {
 }
 
 export function useSupportOffered(): SupportOfferedState {
-  const offered = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
-  useEffect(load, []);
+  const first = useContext(SupportOfferedFirstAnswer);
+  const handed = stateOf(first);
+  // Until this page's own answer is in, the handed one stands: the same on the server and in the browser's first render.
+  const offered = useSyncExternalStore(subscribe, () => state === "unknown" ? handed : state, () => handed);
+  useEffect(() => load(first), [first]);
   return offered;
 }
 

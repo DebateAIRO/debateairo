@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { PendingMark } from "@/components/ui/PendingMark";
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
-import type { Answer, InvestigationReportVersion, PathsChangedSince } from "@debateai/contract";
+import { useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import type { Answer, InvestigationReports, InvestigationReportVersion, PathsChangedSince } from "@debateai/contract";
 import type { AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { replayHighlight } from "@/lib/v4/highlight";
 import { reportWaitLine } from "@/lib/v4/money";
 import {
-  canAskForReport, carryOnOf, digsRestFor, firstReportLeftOf, reportMomentAllowed, reportOlderOnMap, type ReportStage
+  canAskForReport, carryOnOf, digsRestFor, firstReportLeftOf, reportMomentAllowed, reportOlderOnMap, reportStageOf, type ReportStage
 } from "@/lib/v4/reportWriting";
 import { stateWordText, whenText } from "@/lib/v4/stateWords";
 import { quotaChanged } from "@/lib/v4/quotaPulse";
@@ -106,6 +106,12 @@ export type MapReportInput = Readonly<{
   changedSince?: PathsChangedSince | null;
   /** A public debate's page says its newest report is older than a change it shows. */
   publicReportOlder?: boolean;
+  /**
+   * The investigation read as the page's server made it beside the debate (lib/v4/firstReads.ts); null or absent: none. It stands in
+   * until the map's own first report check answers, so the report's button, its older line and the box "Some paths changed since your
+   * report" are in the first paint, and nothing above the map arrives later and pushes it down.
+   */
+  firstRead?: InvestigationReports | null;
 }>;
 
 export type MapReport = Readonly<{
@@ -183,7 +189,12 @@ export function useMapReport(input: MapReportInput): MapReport {
   const { catalog, locale } = input;
   // report-d1: with the start step's "carry on to the report" box the report starts by itself, so the map keeps watching.
   const carryOn = carryOnOf(input.answer);
-  const watch = useReportWatch(input.servedRunId, input.onReady, carryOn);
+  const watched = useReportWatch(input.servedRunId, input.onReady, carryOn);
+  // Before the map's own first check answers, the server's read of the same investigation is what the page knows (`firstRead`).
+  const firstRead = input.firstRead ?? null;
+  const firstStage = useMemo(() => (firstRead === null ? null : reportStageOf(firstRead)), [firstRead]);
+  const watch = watched.read !== null || firstRead === null || firstStage === null ? watched
+    : { ...watched, read: firstRead, stage: firstStage, rootRunId: firstRead.root_run_id ?? null };
   const { stage } = watch;
   const canAsk = canAskForReport(stage);
   // The newest finished report, and whether the debate changed after it (the report is one button: write, read, or the older report's two ways).

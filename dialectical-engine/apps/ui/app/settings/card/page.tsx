@@ -2,7 +2,8 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { currentDocument } from "@debateai/legal-manifest";
 import { CardChangeFlow } from "@/components/billing/CardChangeFlow";
-import { billingState, sessionConfirmed } from "@/lib/billing/serverBilling";
+import { cardPageFacts } from "@/lib/billing/cardPage";
+import { billingState, chargeNow, readCardPage, sessionConfirmed } from "@/lib/billing/serverBilling";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
 import { readSessionCookie } from "@/lib/serverApi";
@@ -32,12 +33,20 @@ export default async function CardChangePage({
   if (!(await sessionConfirmed(sessionToken))) redirect(signIn);
   const requestedLocale = cookieStore.get(LOCALE_COOKIE)?.value;
   const locale = isLocale(requestedLocale) ? requestedLocale : "en";
-  const billingCatalog = await loadNamespace(locale, "billing");
+  // What the page is about, read with the page so its first paint holds it: the charge a person comes back with, or the
+  // form's stored details. A read that fails is made again in the browser.
+  const [billingCatalog, charged, card] = await Promise.all([
+    loadNamespace(locale, "billing"),
+    returnedChargeRef === null ? null : chargeNow(sessionToken, returnedChargeRef),
+    returnedChargeRef === null ? readCardPage(sessionToken) : null
+  ]);
   return (
     // The design's Update your card (40-settings.js): one slim column, no list at the side.
     <div className="main slim">
       <CardChangeFlow catalog={billingCatalog} locale={locale}
         renewalConsent={currentDocument("CONSENT_RENEWAL", locale)} returnedChargeRef={returnedChargeRef}
+        initialCharge={charged}
+        initial={card === null ? null : card.kind === "DETAILS" ? cardPageFacts(locale, card.details, card.subscription) : "NOT_SUBSCRIBED"}
         testMode={billing.testMode} />
     </div>
   );

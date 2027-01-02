@@ -173,15 +173,18 @@ describe("the Beta sentence", () => {
   // The redesign (10-ask.js Ask): the note is one of step 1's lines under the question box, quiet under the moving threads,
   // after the Free notice and right before the level choice; step 2's design draws none. 10-ask.js AskFirstVisit draws none
   // either: a first visit (and the moment the account has not said yet) has the promise line instead.
+  // Flicker pass (Jan 2027): for a person the server saw signed in, the note's own place is held unseen until the account has said
+  // (`betaHeld`), so the level choice under it does not jump; and step 1's notice may be a stranger's, drawn from the first paint
+  // (`stepOneNotice`). The rendered first paint: tests/render/v4-ask-first-paint.test.tsx.
   it("is on the ask page, once, on step 1 under the box, right before the level choice, and not on a first visit", () => {
     const ask = readFileSync(resolve(import.meta.dirname, "../../apps/ui/components/v4/V4AskClient.tsx"), "utf8");
     expect(ask.split("<BetaNote ")).toHaveLength(2);
-    expect(ask).toContain('const betaNote = <div data-quiet="1"><BetaNote className="a4BetaNote" /></div>;');
+    expect(ask).toContain('const betaNote = <div data-quiet="1" {...(betaHeld ? HELD : {})}><BetaNote className="a4BetaNote" /></div>;');
     const shown = '{promise === "NONE" ? betaNote : null}';
     expect(ask.split(shown)).toHaveLength(2);
     const after = ask.split(shown)[1]!;
     const before = ask.split(shown)[0]!;
-    expect(before.trimEnd().endsWith("{publicNotice}")).toBe(true);
+    expect(before.trimEnd().endsWith("{stepOneNotice}")).toBe(true);
     expect(after.indexOf('className="ak-level a4AskLevels"')).toBeGreaterThan(-1);
     expect(after.indexOf('className="ak-level a4AskLevels"')).toBeLessThan(after.indexOf("<V4StartBar"));
     expect(before.lastIndexOf('className="ak-box crest lit a4AskQuestion"')).toBeGreaterThan(-1);

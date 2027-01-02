@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { V4TitleFade, V4TitleHead } from "../../apps/ui/components/v4/V4TitleFade.js";
 
@@ -343,5 +344,47 @@ describe("every place that prints a debate's title holds it to its lines", () =>
     expect(source("components/v4/V4DebateHead.tsx")).toMatch(/<V4TitleHead\b/);
     expect(source("components/v4/V4DebateClient.tsx").match(/<V4TitleHead\b/g)).toHaveLength(2);
     expect(source("components/v4/V4AskClient.tsx")).toMatch(/<V4TitleHead text=\{askedWords\}/);
+  });
+});
+
+/*
+ * The flicker pass (2 Jan 2027). The server cannot measure a title, so a long question stood whole-inked on its three lines and, once the
+ * page was live, faded and got its button. A title that is surely longer than its lines is now sent that way; the measure has the last word.
+ */
+describe("a page's title before it is measured", () => {
+  const sent = (text: string, width?: "phone" | "wide"): string => renderToString(
+    <V4TitleHead text={text} opens={OPENS} {...(width === undefined ? {} : { width })} heading={{ className: "h-page pd-title", dir: "auto" }} />
+  );
+  const LONG_ON_A_PHONE = "Should countries build new nuclear power, or put the money into renewables and storage?";
+
+  it("is sent with its fade and its button where it is surely longer than three lines", () => {
+    expect(sent(BACKGROUND, "phone")).toMatch(/data-tf-clipped.*class="tfRing"/u);
+    expect(sent(BACKGROUND, "wide")).toMatch(/data-tf-clipped.*class="tfRing"/u);
+    expect(sent(LONG_ON_A_PHONE, "phone")).toMatch(/data-tf-clipped.*class="tfRing"/u);
+  });
+
+  it("waits for the measure where it may fit, and on a page that does not say how wide it is", () => {
+    expect(sent(SHORT, "phone")).not.toContain("tfRing");
+    expect(sent(LONG_ON_A_PHONE, "wide")).not.toContain("tfRing");
+    expect(sent(BACKGROUND)).not.toContain("tfRing");
+  });
+
+  it("counts a letter as wide as it is tall twice, and a mark over a letter not at all", () => {
+    expect(sent("\u539f".repeat(45), "phone")).toContain("tfRing");
+    expect(sent("e\u0301".repeat(60), "phone")).not.toContain("tfRing");
+  });
+
+  it("stands at the left end of a title written right to left", () => {
+    const arabic = "\u0647\u0644 \u064a\u062c\u0628 ".repeat(20);
+    expect(sent(arabic, "phone")).toContain("data-tf-rtl");
+    expect(sent(BACKGROUND, "phone")).not.toContain("data-tf-rtl");
+  });
+
+  it("loses them when the measure says that its words fit", async () => {
+    measured.words = 80;
+    measured.lines = 120;
+    const page = await mount(<V4TitleHead text={BACKGROUND} opens={OPENS} width="phone" heading={{ className: "h-page", dir: "auto" }} />);
+    expect(page.querySelector(".tfRing")).toBeNull();
+    expect(page.querySelector("[data-tf-clipped]")).toBeNull();
   });
 });

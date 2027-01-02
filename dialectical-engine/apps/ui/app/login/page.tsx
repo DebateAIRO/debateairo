@@ -1,8 +1,10 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import type { AuthProvidersResponse } from "@debateai/contract";
 import { AuthShell } from "@/components/AuthShell";
 import { LoginFlow } from "@/components/LoginFlow";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
+import { lateIsNull } from "@/lib/lateIsNull";
 import { loadNamespace } from "@/lib/i18n/server";
 import { safeReturnPath } from "@/lib/returnPath";
 import { publicTurnstileConfig } from "@/lib/turnstile";
@@ -29,10 +31,29 @@ async function signInOpenFor(requestHeaders: Headers): Promise<boolean> {
   }
 }
 
+/**
+ * The other ways in (Google), read here so the form's first page already holds their buttons, or has none: read only
+ * in the browser, they arrived after the form was on screen and pushed it down. A failed read, or one
+ * that takes longer than WAYS_IN_WAIT_MS, answers null, and the
+ * browser asks as it did before.
+ */
+const WAYS_IN_WAIT_MS = 600;
+
+async function waysIn(requestHeaders: Headers): Promise<AuthProvidersResponse["providers"] | null> {
+  try {
+    const client = createServerContractClient(
+      fetch, undefined, requestHeaders.get("user-agent") ?? undefined, readTrustedClientIp(requestHeaders)
+    );
+    return await lateIsNull(client.authProviders().then(({ providers }) => providers), WAYS_IN_WAIT_MS);
+  } catch {
+    return null;
+  }
+}
+
 export default async function LoginPage({
   searchParams = Promise.resolve({})
 }: {
-  searchParams?: Promise<{ next?: string | string[] }>;
+  searchParams?: Promise<{ next?: string | string[]; social?: string | string[] }>;
 }) {
   const cookieStore = await cookies();
   const token = readSessionCookie(cookieStore);
@@ -56,7 +77,9 @@ export default async function LoginPage({
     const requested = (await searchParams).next;
     redirect(safeReturnPath(typeof requested === "string" ? requested : null));
   }
-  if (!(await signInOpenFor(await headers()))) {
+  // Asked together: the second read adds no wait of its own to the page.
+  const [open, providers] = await Promise.all([signInOpenFor(await headers()), waysIn(await headers())]);
+  if (!open) {
     return (
       <AuthShell
         eyebrow={t(catalog, "auth.login.welcomeBack")}
@@ -73,5 +96,7 @@ export default async function LoginPage({
   // Public config only: the "Didn't get the verification email?" entry reuses sign-up's resend screen.
   const requestHeaders = await headers();
   const turnstile = publicTurnstileConfig(process.env.TURNSTILE_SITE_KEY, requestHeaders.get(NONCE_REQUEST_HEADER) ?? undefined, process.env.NODE_ENV === "production");
-  return <LoginFlow catalog={catalog} turnstile={turnstile} />;
+  // A return from Google that did not complete lands here as ?social=failed: its sentence is in the first page too.
+  const socialFailed = (await searchParams).social === "failed";
+  return <LoginFlow catalog={catalog} turnstile={turnstile} providers={providers} socialFailed={socialFailed} />;
 }

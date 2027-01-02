@@ -23,7 +23,10 @@
 .pl-faq .foldH:hover > svg,.pl-faq .foldH.is-hot > svg{color:var(--ink)}
 .pl-faq .foldB{visibility:hidden;transition:grid-template-rows .4s var(--ease),visibility 0s .4s}
 .pl-faq .fold.open > .foldB{visibility:visible;transition-delay:0s}
-.pl-faq .fold.open > .foldB > *{padding-bottom:24px}
+/* the room under an answer is inside what the glide clips, open or closed: as the answer's own padding, switched with
+   .open, it stood outside the glide and came and went in one frame */
+.pl-faq .fold.open > .foldB > *{padding-bottom:0}
+.pl-faq .foldB > *::after{content:"";display:block;height:24px}
 .pl-faq .foldB p{max-width:34rem}
 .pl-faq .foldB p + p{margin-top:10px}
 .pl-legal{display:flex;flex-wrap:wrap;gap:8px 28px;padding-top:24px}
@@ -146,6 +149,10 @@
 .pl-placeNone{padding-inline:10px}
 .pl-placeNone .regionTrigger.select{border-radius:calc(28px - 8px - 1px - 10px)}
 .pl-placeNone .regionTrigger,.pl-placeNone .regionTrigger .t2{color:var(--muted)}
+/* a country picked there reads as a choice; the row keeps its shape until its prices are asked for */
+.pl-picked .regionTrigger{font-weight:500;color:var(--ink)}
+/* "Show prices" opens the new page on the plans */
+#pl-plans{scroll-margin-top:24px}
 .pl-place .regionPopover{top:calc(100% + 8px);left:0;right:auto;width:min(440px,calc(100vw - 32px))}
 /* the sandbox note under the lede */
 .pl-test{max-width:68ch;margin-top:6px}
@@ -153,11 +160,25 @@
   .pl-placeNone .regionTrigger{min-width:0}
   .pl-placeNone{padding:8px 8px 10px}
   .pl-placeNone .regionTrigger.select{border-radius:calc(24px - 6px - 1px - 8px)}
+  .pl-picked .selWrap{flex-basis:var(--pl-held,180px)}
   .pl-place .regionPopover{right:0;width:auto}
 }
 /* ---- /cancel ---- */
 /* a press on "Cancel my plan" that spent nothing says why under the card, and the button stays */
 .pcn-after{margin-top:20px}
+/* opened from the emailed link, until its step is chosen (components/auth/linkArrival.tsx): the page keeps about the room
+   of the card that is coming, and not the email form. If the page's scripts never come, the form is shown after all */
+html[data-link-arriving] .pcn-flow{height:260px;overflow:hidden;visibility:hidden;animation:pcn-late 0s 8s forwards}
+@keyframes pcn-late{to{height:auto;overflow:visible;visibility:inherit}}
+/* ---- /export ---- */
+/* the card of a bare visit, while another view is being chosen or the browser leaves for sign-in (lib/exportArrival.ts) */
+html[data-export-arriving] .pd-msg,html[data-export-arriving="leaving"] body{visibility:hidden}
+/* ---- a payment's outcome (/checkout, /checkout/return, /settings/card) ---- */
+/* the answer to a wait: the card stays and what it now says rises in it (ChargeOutcome.tsx, useOutcomeArrival) */
+.co-settled .says > *{animation:co-settle .55s var(--ease) backwards}
+/* never from nothing: the card was full a moment ago, and one empty frame in it is a blink */
+@keyframes co-settle{from{opacity:.45;transform:translateY(8px)}}
+@media (prefers-reduced-motion: reduce){.co-settled .says > *{animation:none}}
 /* ---- /checkout ---- */
 /* "Subscribe and pay" rests switched off while something is missing, yet a press still says what (it moves focus to
    the missing part), so it keeps the pointer and does not lift */

@@ -153,7 +153,8 @@ test("server settings routes load settings while client controls receive their c
   assert.match(page, /loadNamespace\(locale, "newDebate"\)/);
   // 2026-11-28 redesign: the one plans read also gives each plan's quota line (`allowances`), beside the test mode.
   // 2026-12-29: and the line under each door to another account page (`navLines`, lib/settingsNav.ts).
-  assert.match(page, /<SettingsPageClient catalog=\{catalog\} locale=\{locale\} newDebateCatalog=\{newDebateCatalog\} billingCatalog=\{billingCatalog\}\s+renewalConsent=\{currentDocument\("CONSENT_RENEWAL", locale\)\} testMode=\{plans\.testMode\} allowances=\{plans\.allowances\} navLines=\{navLines\} \/>/);
+  // 2027-01-02 flicker pass: and what the server read for this visit (`first`, lib/accountFirstScreen.ts), so the page is the first thing drawn.
+  assert.match(page, /<SettingsPageClient catalog=\{catalog\} locale=\{locale\} newDebateCatalog=\{newDebateCatalog\} billingCatalog=\{billingCatalog\}\s+renewalConsent=\{currentDocument\("CONSENT_RENEWAL", locale\)\} testMode=\{plans\.testMode\} allowances=\{plans\.allowances\} navLines=\{navLines\} first=\{first\} \/>/);
 
   for (const path of ["app/ai-transparency/page.tsx", "app/admin/workers/page.tsx"]) {
     assert.match(sources.get(path), /loadNamespace\(locale, "settings"\)/, path);

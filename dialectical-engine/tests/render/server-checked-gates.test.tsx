@@ -166,6 +166,10 @@ describe("AuthGate without the server's confirmation (as before)", () => {
     await act(async () => root!.render(<AuthGate catalog={newDebateEnglish}>{() => <p>the page</p>}</AuthGate>));
     await settle();
     expect(document.body.textContent).not.toContain("the page");
+    // The waiting line stays while the browser goes to the sign-in page; the card with the link comes only when that
+    // takes a second or more (flicker check, 1 Jan 2027: shown at once, it flashed before the sign-in page).
+    expect(document.body.textContent).toBe(newDebateEnglish["newDebate.checkingSession"]);
+    await act(async () => { await new Promise((done) => setTimeout(done, 1_050)); });
     expect(document.body.textContent).toContain(newDebateEnglish["newDebate.continueToLogIn"]);
   });
 });

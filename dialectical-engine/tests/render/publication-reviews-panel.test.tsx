@@ -114,6 +114,23 @@ describe("publication reviews staff surface", () => {
     }
   });
 
+  it("opening a request and going back keep the page's width and the very same queue, which rises into place only once", async () => {
+    const host = await reviews(panelClient());
+    const main = host.querySelector<HTMLElement>(".main")!;
+    const queue = host.querySelector<HTMLElement>(".rv-list")!;
+    expect(main.classList.contains("narrow")).toBe(false);
+    expect(queue.closest(".rise")).not.toBeNull();
+    await click(openFirst(host));
+    expect(host.querySelector("#rv-q")).not.toBeNull();
+    expect(host.querySelector(".rise .rv-list")).toBeNull();
+    await click(button(host, enStaff["staff.reviews.back"]));
+    expect(host.querySelector("#rv-q")).toBeNull();
+    expect(host.querySelector(".main")).toBe(main);
+    expect(host.querySelector(".rv-list")).toBe(queue);
+    expect(main.className).toBe("main");
+    expect(host.querySelector(".rise .rv-list")).toBeNull();
+  });
+
   it("the grant form offers PUBLICATION_REVIEW", async () => {
     const host = await mount(createElement(StaffAccessPanel, { client: accessClient(["TEAM_INVITE"]) }));
     await click(button(host, enStaff["staff.elevate"]));

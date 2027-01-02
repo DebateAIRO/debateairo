@@ -64,6 +64,11 @@ const hooks = vi.hoisted(() => {
     useSyncExternalStore<T>(_subscribe: (onChange: () => void) => () => void, getSnapshot: () => T) {
       return getSnapshot();
     },
+    // Flicker check, 1 Jan 2027: that read first takes the answer the root layout hands down. This walker has no provider, so
+    // the context's own default (no answer handed down) is what React would read too.
+    useContext<T>(context: { _currentValue: T }) {
+      return context._currentValue;
+    },
     useEffect(effect: () => void | (() => void), dependencies?: readonly unknown[]) {
       const index = cursor++;
       const previous = slots[index] as readonly unknown[] | undefined;
@@ -84,6 +89,7 @@ const hooks = vi.hoisted(() => {
 vi.mock("react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react")>()),
   useCallback: hooks.useCallback,
+  useContext: hooks.useContext,
   useEffect: hooks.useEffect,
   useRef: hooks.useRef,
   useState: hooks.useState,

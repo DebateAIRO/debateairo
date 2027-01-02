@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -91,7 +92,9 @@ export function LanguageSwitcher({ opener }: Readonly<{ opener?: LanguageSwitche
   }, [locale, onOpenerClose]);
   const anchorRef = opener?.anchor ?? buttonRef;
 
-  useEffect(() => {
+  // In the layout phase, so the panel is placed before it is first painted: opened from the account menu it comes by a
+  // timer, not by the press itself, and placed after the paint it showed in the window's top left corner for a frame.
+  useLayoutEffect(() => {
     if (!open) return;
     const place = () => {
       const rect = anchorRef.current?.getBoundingClientRect(); if (!rect) return;

@@ -137,6 +137,18 @@ function focusElement(element: HTMLElement | null): void {
   element.focus();
 }
 
+/**
+ * Gives focus back when a surface closes, with the page left where it is: a plain `focus()` scrolls what it focuses into view.
+ * Safari does not focus a link that is pressed but the nearest part that can take focus, often the page's `<main>`, and
+ * focusing that again put its top at the window's top: near the top of a page, a close jumped over the top bar. Only a real
+ * control that is out of the window is scrolled to, so a person on a keyboard sees where they are.
+ */
+function giveFocusBack(element: HTMLElement): void {
+  const box = element.getBoundingClientRect();
+  const outOfSight = box.bottom <= 0 || box.top >= window.innerHeight;
+  element.focus({ preventScroll: !(outOfSight && element.matches(FOCUSABLE_SELECTOR)) });
+}
+
 function trapTab(entry: StackEntry, event: KeyboardEvent): void {
   const container = entry.read().containerRef.current;
   const focusable = focusableWithin(container);
@@ -319,11 +331,11 @@ export function useModalSurface(open: boolean, surface: ModalSurface): void {
         opener !== null && opener !== document.body && opener.isConnected && !opener.matches(":disabled");
       const named = surfaceRef.current.returnFocusRef?.current ?? null;
       if (survived) {
-        focusElement(opener);
+        giveFocusBack(opener);
         // An opener the browser will not focus after all (hidden, inert) did not survive either.
         if (document.activeElement === opener) return;
       }
-      if (named !== null && named.isConnected) focusElement(named);
+      if (named !== null && named.isConnected) giveFocusBack(named);
     };
   }, [open]);
 }

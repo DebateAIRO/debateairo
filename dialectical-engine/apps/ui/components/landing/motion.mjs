@@ -53,6 +53,22 @@ export function setSprings(root) {
   return () => {};
 }
 
+/**
+ * The page's own links scroll smoothly (landing.css, html:has(.de.scrolls)), but only once the page has loaded. A page opened at
+ * one of its parts, as the place form's "/?country=…#pricing" is, stands at that part from its first paint. With smooth scrolling
+ * on from the start the browser painted the top of the page and then ran down all of it to the plans.
+ */
+export function startSmooth(root) {
+  const k = keeper();
+  let timer = 0;
+  const on = () => root.classList.add("scrolls");
+  // A moment after the load: the browser goes to the address's part once more as the load ends.
+  if (document.readyState === "complete") on();
+  else k.on(window, "load", () => { timer = setTimeout(on, 50); }, { once: true });
+  k.add(() => { clearTimeout(timer); root.classList.remove("scrolls"); });
+  return k.stop;
+}
+
 /** The nav bar is clear over the hero and takes the page's ground once the page has scrolled. */
 export function startNav(root) {
   const k = keeper(), bar = root.querySelector(".navBar");
@@ -193,10 +209,16 @@ export function startPlanSizes(root) {
       ], { duration: SPARK_MS, easing: EASE, delay: Math.round(closes * 0.7) + (i % 2) * 60 }));
     });
   };
-  plans.querySelectorAll(".tileIn").forEach((inp) => {
-    inp.checked = inp.value === plans.dataset.plan;
-    k.on(inp, "change", () => {
-      if (!inp.checked) return;
+  // The radios follow the size the page shows (data-plan). Coming back to the page, the browser sets them as the person left
+  // them, after this has run and without a change: the radio then said Max under a page showing Pro. So they follow once more
+  // when the page is shown.
+  const sizes = [...plans.querySelectorAll(".tileIn")];
+  const follow = () => sizes.forEach((inp) => { inp.checked = inp.value === plans.dataset.plan; });
+  follow();
+  k.on(window, "pageshow", follow);
+  sizes.forEach((inp) => {
+    const pick = () => {
+      if (!inp.checked || plans.dataset.plan === inp.value) return;
       // A keyboard pick measures here, before the new size changes any style.
       const at = inp.value === "max" && !pressed ? measure(null) : null;
       plans.dataset.plan = inp.value;
@@ -204,7 +226,10 @@ export function startPlanSizes(root) {
       if (reduced()) return;
       if (at) pressed = at;
       celebrate();
-    });
+    };
+    k.on(inp, "change", pick);
+    // A radio that is already checked fires no change. Should it ever disagree with the page, the press still picks its size.
+    k.on(inp, "click", pick);
   });
   return k.stop;
 }
@@ -383,7 +408,11 @@ export function startHero(root) {
   /* ---------- headline: reveal-copy, then one shine ---------- */
   const h1 = $("headline"), hv = h1 && h1.querySelector(".hv");
   const chars = hv ? [...hv.querySelectorAll(".c")] : [];
-  if (hv && !reduce) hv.classList.add("pre");
+  // The page shows the headline by itself 2.5s after its first paint, for a browser this script never reaches (landing.css, .de.boot).
+  // On a slow phone the script starts later than that and finds the headline on the screen: then it stays there, whole. Hiding it to
+  // reveal it letter by letter made it show, vanish and come back.
+  const shown = !reduce && chars.length > 0 && getComputedStyle(chars[0]).opacity !== "0";
+  if (hv && !reduce && !shown) hv.classList.add("pre");
   const timers = new Set();
   const later = (fn, ms) => { const id = setTimeout(() => { timers.delete(id); fn(); }, ms); timers.add(id); };
   k.add(() => timers.forEach(clearTimeout));
@@ -406,6 +435,8 @@ export function startHero(root) {
     if (!hv) return;
     hv.classList.remove("pre");
     if (reduce) return;
+    // Already on the screen: only the shine is left to play, once the letters have their font.
+    if (shown) { later(shine, 350); return; }
     const STAGGER = 30;
     chars.forEach((c, i) => {
       const delay = i * STAGGER;

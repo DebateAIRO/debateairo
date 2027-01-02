@@ -24,8 +24,8 @@ test("the public page leads with the answer, and the map is its body", () => {
   assert.doesNotMatch(publicBody, /className="pd-paths"/);
   assert.doesNotMatch(publicBody, /data-public-explore/);
   // The map is the own map's pieces with the read-only switch: no copy of the tree is drawn here.
-  assert.match(publicBody, /<V4MapTree \{\.\.\.pieces\} fold=/);
-  assert.match(publicBody, /<V4Outline \{\.\.\.pieces\} \/>/);
+  assert.match(publicBody, /<V4MapTree key="fold" \{\.\.\.pieces\} fold \/>/);
+  assert.match(publicBody, /<V4Outline key="outline" \{\.\.\.pieces\} \/>/);
   assert.match(publicBody, /readOnly: true/);
   // The owner's page keeps its own verdict-first switch.
   assert.match(debatePage, /!publicMode && process\.env\.NEXT_PUBLIC_VERDICT_FIRST_UI/);

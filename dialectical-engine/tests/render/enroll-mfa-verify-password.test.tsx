@@ -11,7 +11,7 @@ vi.mock('@/lib/mfaEnrollment', () => {
   class MfaEnrollmentHttpError extends Error { constructor(readonly code: string, readonly status: number) { super(code); } }
   return { takeFragmentToken: () => 'b'.repeat(43), verifyMfaEmail: state.verify, verifyMfaEmailWithPassword: state.verifyWithPassword, MfaEnrollmentHttpError };
 });
-vi.mock('@/components/auth/OnboardingEvidence', () => ({ OnboardingEvidence: ({ authority }: { authority: { token: string } }) => <button type="button" data-token={authority.token}>evidence-ready</button> }));
+vi.mock('@/components/auth/OnboardingEvidence', () => ({ OnboardingEvidence: ({ authority, held, onShown }: { authority: { token: string }; held?: boolean; onShown?: () => void }) => <button type="button" data-token={authority.token} data-held={held ? 'yes' : 'no'} onClick={onShown}>evidence-ready</button> }));
 vi.mock('@/components/auth/SecurityEnrollment', () => ({ SecurityEnrollment: () => null }));
 import { MfaEnrollmentHttpError } from '@/lib/mfaEnrollment';
 import EnrollMfaPage from '../../apps/ui/app/enroll-mfa/page';
@@ -77,7 +77,13 @@ it('keeps the form and the bearer on a policy refusal, then continues on a retry
   await submit();
   expect(state.verifyWithPassword).toHaveBeenLastCalledWith(BEARER, 'Inbox owner pass 1');
   expect(button('evidence-ready')?.getAttribute('data-token')).toBe(BEARER);
+  // The form stays, its controls off, until the next step has something to show; then it goes, and the password with it.
+  expect(field()!.disabled).toBe(true);
+  expect(button('Continue')!.disabled).toBe(true);
+  expect(button('evidence-ready')!.dataset.held).toBe('yes');
+  await act(async () => button('evidence-ready')!.click());
   expect(field()).toBeNull();
+  expect(button('evidence-ready')!.dataset.held).toBe('no');
 });
 
 it.each(['AUTH_INPUT_INVALID', 'MALFORMED_REQUEST'])('shows the policy hint for a password over the ruled maximum (%s)', async (code) => {

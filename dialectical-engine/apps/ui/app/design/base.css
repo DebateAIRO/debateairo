@@ -29,6 +29,14 @@
 
 /* the cookie bar sits over the bottom of the screen; the page keeps room for it so nothing is hidden under it */
 .appShell:has(> .consentBar){padding-bottom:var(--consent-bar-room,0px)}
+/* On a first visit the notice comes once the page's scripts run, and lifts the one-line footer and the closed Help button by
+   its height. Until it stands they are not drawn (the layout's inline script marks such a visit before the first paint), so
+   the first place they are seen in is the one they keep. */
+html[data-notice-due] :is(.footl,.supportWidget[data-widget-state="collapsed"]){visibility:hidden}
+
+/* a gated page's waiting line (components/GateWaiting.tsx) holds the window's height, so the one-line footer waits below
+   the fold, where it is once the page has come; under the short line it stood in view and left when the page arrived */
+.main.gateWait{min-height:100vh;min-height:100dvh}
 
 /* a top bar that sticks (a page may keep it in view): the window then scrolls a focused control clear of its 64px */
 .topbar.stick{position:sticky;top:0}

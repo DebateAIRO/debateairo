@@ -144,9 +144,9 @@ test("auth server routes load the auth namespace and pass it to client flows", (
   assert.match(source("app/login/page.tsx"), /loadNamespace\(locale, "auth"\)/);
   // Auth UI repair (2026-10-09): the page also hands over the public Turnstile config for the
   // "Didn't get the verification email?" entry.
-  assert.match(source("app/login/page.tsx"), /<LoginFlow catalog=\{catalog\} turnstile=\{turnstile\} \/>/);
+  assert.match(source("app/login/page.tsx"), /<LoginFlow catalog=\{catalog\} turnstile=\{turnstile\} providers=\{providers\} socialFailed=\{socialFailed\} \/>/);
   assert.match(source("app/sign-up/page.tsx"), /loadNamespace\(locale, "auth"\)/);
-  assert.match(source("app/sign-up/page.tsx"), /<SignUpFlow catalog=\{catalog\} turnstile=\{turnstile\} suggestedCountry=\{signup\.country\} \/>/);
+  assert.match(source("app/sign-up/page.tsx"), /<SignUpFlow catalog=\{catalog\} turnstile=\{turnstile\} suggestedCountry=\{signup\.country\} providers=\{providers\} \/>/);
   // Age gate: the home page stands in for itself with the one-time check while it is owed.
   assert.match(source("app/page.tsx"), /const authCatalog = await loadNamespace\(locale, "auth"\)/);
   assert.match(source("app/page.tsx"), /<AgeConfirmationFlow catalog=\{authCatalog\} \/>/);

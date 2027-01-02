@@ -49,8 +49,12 @@ describe("SUP-04 widget mount boundary", () => {
       // where the design draws none (the import stays for the signed-in branch).
       "apps/ui/app/page.tsx",
       "apps/ui/app/public/debate/[id]/PublicDebatePageClient.tsx",
+      // The same page's outline while the server reads the debate: the Help button stands there as on the page itself.
+      "apps/ui/app/public/debate/[id]/loading.tsx",
       // A person's private copy of a public debate draws the same product page, so it carries the widget too.
       "apps/ui/app/public/debate/[id]/private-copy/PrivateCopyPageClient.tsx",
+      // The report's outline, as the debate's above.
+      "apps/ui/app/public/debate/[id]/report/loading.tsx",
       // A public debate's full report is a product page like the owner's report, so it carries the widget too.
       "apps/ui/app/public/debate/[id]/report/page.tsx"
     ]);

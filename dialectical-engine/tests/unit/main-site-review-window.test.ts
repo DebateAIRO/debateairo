@@ -254,7 +254,10 @@ describe('the addresses the window opens', () => {
   it('the language needs no address of its own: the middleware neither redirects nor rewrites', () => {
     const middleware = read('apps/ui/middleware.ts');
     expect(middleware).toContain('NextResponse.next(');
-    expect(middleware).not.toMatch(/NextResponse\.(redirect|rewrite)\(/u);
+    expect(middleware).not.toContain('NextResponse.redirect(');
+    // Its one rewrite has nothing to do with the language: an unknown legal version is answered as any unknown address is (2 Jan 2027).
+    expect(middleware.match(/NextResponse\.rewrite\([^;?]*/gu)).toEqual([expect.stringContaining('NextResponse.rewrite(new URL(NO_SUCH_PAGE, request.url)')]);
+    expect(middleware).toMatch(/= namesNoPublishedVersion\(request\.nextUrl\.pathname\)\n\s+\? NextResponse\.rewrite\(/u);
   });
 
   it('the two rules use no backslash, no backtick and only the placeholders Caddy is asked about', () => {

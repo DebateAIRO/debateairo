@@ -4,11 +4,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { JSDOM } from "jsdom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ locale: "en", billingOn: true }));
+const mocks = vi.hoisted(() => ({ locale: "en", billingOn: true, session: null as string | null }));
 vi.mock("next/headers", async () => {
   const { LOCALE_COOKIE } = await import("../../apps/ui/lib/i18n/locales.js");
   return {
-    cookies: async () => ({ get: (name: string) => (name === LOCALE_COOKIE ? { value: mocks.locale } : undefined) }),
+    cookies: async () => ({ get: (name: string) => name === LOCALE_COOKIE ? { value: mocks.locale }
+      : name === "__Host-debateai-session" && mocks.session !== null ? { value: mocks.session } : undefined }),
     headers: async () => new Headers({ "user-agent": "billing-public-pages-test" })
   };
 });
@@ -40,7 +41,7 @@ const FOOTER_BILLING_LINKS = ["/pricing"];
 const NEVER_IN_FOOTER = ["/cancel", "/withdraw"];
 
 describe("P21 the pages the card processor requires, on the colleague's legal pages (R3-4)", () => {
-  beforeEach(() => { mocks.locale = "en"; mocks.billingOn = true; });
+  beforeEach(() => { mocks.locale = "en"; mocks.billingOn = true; mocks.session = null; });
 
   it("/withdraw and /cancel are not found while billing is off, and carry the full footer with billing on", async () => {
     mocks.billingOn = false;
@@ -136,7 +137,12 @@ describe("P21 the pages the card processor requires, on the colleague's legal pa
     expect(inner.querySelector("[data-withdraw-after-confirm]")?.textContent)
       .toBe("Your plan ends at once, and we email you a confirmation with the date and time of your withdrawal.");
     expect(document.querySelector('a[href="/login?next=%2Fsettings"]')?.textContent).toBe("Log in");
-    expect(document.querySelector('.wd-doc a[href="/settings"]')?.textContent).toBe("Open Settings");
+    // Signed out, "Open Settings" asks for the sign-in itself: Settings would only find that out two screens later.
+    const settingsDoor = (shown: Document) => [...shown.querySelectorAll(".wd-doc a")].find((link) => link.textContent === "Open Settings");
+    expect(settingsDoor(document)?.getAttribute("href")).toBe("/login?next=%2Fsettings");
+    mocks.session = "t".repeat(43);
+    expect(settingsDoor(await page(WithdrawPage))?.getAttribute("href")).toBe("/settings");
+    mocks.session = null;
     // The email route (Terms §13: the model form or any clear statement), and when a withdrawal is in time.
     expect(inner.querySelector("[data-withdraw-by-email]")?.textContent).toBe(
       `Send the model form below, or any clear statement that you withdraw, to ${COMPANY.emails.general}, from the email`

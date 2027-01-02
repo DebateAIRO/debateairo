@@ -25,6 +25,7 @@ import {
   ContractHttpError,
   type Answer,
   type AnswerFloor,
+  type AnswerStory,
   type DebateMapView,
   type ExecutionLedgerDigest,
   type Inspection,
@@ -583,6 +584,8 @@ export default function DebatePageClient({
   publicFloor = null,
   initialMapView = null,
   publicMapView = null,
+  initialStory = null,
+  starting = false,
   freePublicNotice = null,
   deleteEndings
 }: {
@@ -671,6 +674,13 @@ export default function DebatePageClient({
   initialMapView?: DebateMapView | null;
   /** Public mode: the snapshot's map view. The public page reads nothing else. */
   publicMapView?: DebateMapView | null;
+  /**
+   * The owner's story, from the server's read beside the answer (lib/v3/answerStoryRead.ts): the story poll starts
+   * from it, so the answer slab is drawn once, as the story. Null when the server read none: the poll reads it.
+   */
+  initialStory?: AnswerStory | null;
+  /** The arrival right after Start (`?starting=1`): the loading view's own card stands until the debate has a stage to name. */
+  starting?: boolean;
 }) {
   const { catalog: chromeCatalog, locale } = useChromeI18n();
   const crisisCountryHint = useCrisisCountryHint();
@@ -1146,8 +1156,11 @@ export default function DebatePageClient({
   // shows only once the first reply is in, so a reload never announces a story
   // "being written" that is already written, or never will be. It speaks the
   // question's language, so it also waits for that language's catalogue.
+  // The server's read beside the answer is that first reply where there is one (`initialStory`): the page's first
+  // look is then the story itself, not the composed answer with the story drawn over it a moment later.
   const story = useAnswerStory(publicMode ? null : answer?.answer_id ?? null, {
-    answerVersion: answer?.answer_version
+    answerVersion: answer?.answer_version,
+    initial: initialStory
   });
   const storyLocaleReady = useStoryLocaleReady({ questionLocale, readQuestionLocale, storyLocale, hasAnswer: answer !== null });
   // The positions the story says fell: the Tree and the Thread mark them "Didn't hold" (lib/v4/trust.ts, Decision B).
@@ -1175,6 +1188,10 @@ export default function DebatePageClient({
       : toStoryView(answer, story, id, storyLocale, reportSupportedForLocale, resolvedFloor)),
     [publicMode, answer, story, storyLocaleReady, id, storyLocale, resolvedFloor]
   );
+  // Whether the story was the page's first look. The page arrives once (the answer, then the view, rising); a story
+  // that takes the composed answer's place later (read by the browser, or written after a live debate) is not an
+  // arrival, so it is drawn in place without rising again (15-classic.css `.cl-late`).
+  const [storyAtArrival] = useState(storyView !== null);
   // Debate shape P2c (ruling S2): "The case for {answer}, argued by {ai}" for each opening
   // position, in the question's language (`storyCatalog`), as the story strip speaks it. Like
   // the strip, the owner's titles wait until that language's catalogue has arrived
@@ -1602,12 +1619,21 @@ export default function DebatePageClient({
     // Once the stream is offline for good its progress is no longer known: the plain loading line stays until the new version comes.
     const pending = initialPending && streamState.status !== "offline"
       ? localizedPendingProgressCopy(live, streamState, debateChromeCatalog, locale) : null;
+    // Right after Start the loading view already says "Debate accepted · Starting your debate…" (DebateLoadingView). While
+    // the run has nothing more to tell than that, the page keeps that same card, so one card stands from the first paint.
+    const stillStarting = starting && pending !== null && pending.note === null
+      && live.runPhase === "idle" && live.servePhase === "idle" && live.nodeOrder.length === 0;
     return (
       <div className="main narrow cl-page" id="page-content" tabIndex={-1}>
         <div className="cl-nf">
-          <SwapCard icon="chat" run h="h-sec" tag="p" role="status" focus="heading" focusRef={swapRef}
+          {stillStarting ? (
+            <SwapCard icon="chat" run tag="h1" role="status" focus="heading" focusRef={swapRef}
+              label={t(debateChromeCatalog, "debateChrome.loading.accepted")}
+              title={t(debateChromeCatalog, "debateChrome.loading.starting")}
+              text={t(debateChromeCatalog, "debateChrome.loading.connecting")} />
+          ) : <SwapCard icon="chat" run h="h-sec" tag="p" role="status" focus="heading" focusRef={swapRef}
             title={pending === null ? t(debateChromeCatalog, "debateChrome.loading") : pending.title}
-            text={pending?.note ?? null} />
+            text={pending?.note ?? null} />}
         </div>
       </div>
     );
@@ -1819,6 +1845,11 @@ export default function DebatePageClient({
         <a className="btn out sm" href={answerExport.href} download={answerExport.filename} title={answerExport.label} aria-label={t(chromeCatalog, "chrome.export")} onClick={() => showToast(answerExport.toast)}>
           <I.download />{t(chromeCatalog, "chrome.export")}
         </a>
+      ) : !publicMode && answerExport.reason === "LEDGER_DIGEST_PENDING" ? (
+        // The answer is served and the ledger digest Export needs is being read: the button's own box, unseen and
+        // out of reach, keeps its place, so Export does not push Honesty and "?" aside when it comes. Still no
+        // affordance before the digest is in hand (the dual gate above); a refused read gives the room back.
+        <span className="btn out sm cl-hold" aria-hidden="true"><I.download />{t(chromeCatalog, "chrome.export")}</span>
       ) : null}
       <button type="button" className="ibtn" aria-label={t(chromeCatalog, "chrome.howItWorks")} onClick={() => setGuideOpen(true)}><I.help /></button>
     </div>
@@ -1863,7 +1894,8 @@ export default function DebatePageClient({
       {!publicMode && process.env.NEXT_PUBLIC_VERDICT_FIRST_UI === "true" ? <VerdictBanner verdict={debate.verdict} catalog={debateDrawersCatalog} debateChromeCatalog={debateChromeCatalog} /> : null}
 
       <div className="cl-notes">
-        <QuestionLanguageOffer questionLocale={questionLocale} interfaceLocale={locale} catalog={chromeCatalog} />
+        {/* The owner's page sends the line that keeps a dismissed offer unseen (page.tsx), so its server draws the offer. */}
+        <QuestionLanguageOffer questionLocale={questionLocale} interfaceLocale={locale} catalog={chromeCatalog} serverDrawn={!publicMode} />
         {/* Budget spec §2.11: sentence C, with its start time, as a notice of its own under the head row. */}
         {waitingStart !== null ? (
           <div className="note tell debateWaitingNotice" role="status">
@@ -1893,7 +1925,7 @@ export default function DebatePageClient({
           {publicOverview({ onDetails: () => setHonestyOpen(true), onRead: openNode })}
         </>
       ) : (
-        <div className="rise cl-arrive">
+        <div className={storyAtArrival ? "rise cl-arrive" : "rise cl-arrive cl-late"}>
           {failure ?? answerArea}
           {failure !== null && !failedBare ? answerArea : null}
           {viewPart}

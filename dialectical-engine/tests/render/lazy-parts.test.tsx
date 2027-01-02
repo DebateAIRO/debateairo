@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from "vitest";
  * (vitest.config.ts), so the waiting files are checked here, named by path so that nothing stands in for them.
  *
  * What is checked: a draw that waits, as the site's server does, holds the part with everything it was handed; a draw
- * that does not wait holds nothing in its place (no stand-in text, no error).
+ * that does not wait holds nothing in its place, or a stand-in of its size that is no control (no error).
  */
 vi.mock("@/components/LibraryComposer", () => ({
   LibraryComposer: (props: Record<string, unknown>) => <section id="start-a-debate" data-handed={Object.keys(props).sort().join(",")} />
@@ -46,11 +46,30 @@ describe("the parts of the site that are fetched late", () => {
   it("the home page's question box is drawn, with what it was handed, once its script has arrived", async () => {
     const { LibraryComposer } = await import("../../apps/ui/components/LibraryComposerLazy.js");
     const box = <LibraryComposer catalog={{}} newDebateCatalog={{}} roomCatalog={{}} locale="en" crisisCountryHint={null} />;
-    // In one pass, before the script: nothing in its place.
-    expect(renderToStaticMarkup(box)).not.toContain("start-a-debate");
+    // In one pass, before the script: the box's stand-in, which is no control and is not the region the support widget looks for.
+    const before = renderToStaticMarkup(box);
+    expect(before).not.toContain("start-a-debate");
+    expect(before).toContain('<div class="lb-comp lit crest" aria-hidden="true" inert="" data-library-standin="">');
     const html = await drawnWaiting(box);
     expect(html).toContain('id="start-a-debate"');
     expect(html).toContain('data-handed="catalog,crisisCountryHint,locale,newDebateCatalog,roomCatalog"');
+  });
+
+  it("the question box's stand-in has the box's own parts, classes and words, so the box takes its place without moving the page", async () => {
+    // Fresh modules: the test above has already fetched the box's script, and the stand-in is what stands there before it.
+    vi.resetModules();
+    vi.doMock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined }), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
+    const { LibraryComposer: Late } = await import("../../apps/ui/components/LibraryComposerLazy.js");
+    const { LibraryComposer: Box } = await vi.importActual<typeof import("../../apps/ui/components/LibraryComposer.js")>("../../apps/ui/components/LibraryComposer.js");
+    const catalog = { "home.claimPlaceholder": "Type your question…", "home.composerHint": "You choose what the AIs look into", "home.startDebate": "Next" };
+    const props = { catalog, newDebateCatalog: {}, roomCatalog: {}, locale: "en", crisisCountryHint: null };
+    // What has a size: the elements under the card with their classes, and the words. The box's label is for a screen reader (sr).
+    const shape = (html: string): string[] => [...html.replace(/<label class="sr".*?<\/label>/u, "").replace(/<svg.*?<\/svg>/gu, "")
+      .matchAll(/<(textarea|button|span|div|section)\b[^>]*?class="([^"]*)"|placeholder="([^"]*)"|rows="(\d)"|>([^<>]+)</gu)]
+      .map(([, , name, placeholder, rows, words]) => name ?? placeholder ?? rows ?? words!);
+    const standIn = shape(renderToStaticMarkup(<Late {...props} />));
+    expect(standIn).toContain("Type your question…");
+    expect([...standIn].sort()).toEqual(shape(renderToStaticMarkup(<Box {...props} />)).sort());
   });
 
   it("a signed-in person's home page: the page is there at once, its cards only once the script has arrived", async () => {
@@ -65,6 +84,24 @@ describe("the parts of the site that are fetched late", () => {
     const before = renderToStaticMarkup(page);
     expect(before).toContain("What do you want to find out?");
     expect(before).toContain("Loading…");
+    // Until the script is there the cards' outline stands in the list's place, the one the tabs draw after a press: the server sends
+    // this with the page's first part, and a single line of words there let the page's foot come up and be pushed away by the cards.
+    expect(before).toContain('<div class="lb-wait" data-library-waiting=""><p class="sr" role="status">Loading…</p><ul class="cards two" aria-hidden="true">');
+    expect(before.match(/<li class="card lb-card">/gu)).toHaveLength(4);
+    expect(before).not.toContain('class="t2"');
+    expect(before).not.toContain("min-height");
+    // A list known to be longer than the outline's four cards: the outline keeps its room down past the screen, so the page's foot
+    // does not stand under the outline and get pushed away by the cards.
+    const long = renderToStaticMarkup(<OwnHomeList list={{ mark: "m" }} signedOutText="Sign in" loadingText="Loading…" rows={5}><ul><li>x</li></ul></OwnHomeList>);
+    expect(long).toContain('<div class="lb-wait" data-library-waiting="" style="min-height:100vh">');
+    expect(renderToStaticMarkup(<OwnHomeList list={{ mark: "m" }} signedOutText="Sign in" loadingText="Loading…" rows={4}><ul><li>x</li></ul></OwnHomeList>)).not.toContain("min-height");
+    // A shorter list: no more cards are promised than come. An empty one: a card's room and no card, for what comes is a sentence.
+    const short = renderToStaticMarkup(<OwnHomeList list={{ mark: "m" }} signedOutText="Sign in" loadingText="Loading…" rows={2}><ul><li>x</li></ul></OwnHomeList>);
+    expect(short.match(/<li class="card lb-card">/gu)).toHaveLength(2);
+    expect(short).not.toContain("min-height");
+    const none = renderToStaticMarkup(<OwnHomeList list={{ mark: "m" }} signedOutText="Sign in" loadingText="Loading…" rows={0}><p>No questions yet</p></OwnHomeList>);
+    expect(none).toContain('<div class="lb-wait" data-library-waiting="" style="min-height:148px"><p class="sr" role="status">Loading…</p>');
+    expect(none).not.toContain("<li");
     expect(before).not.toContain("ferry pier");
     const html = await drawnWaiting(page);
     expect(html).toContain('id="own-session"');

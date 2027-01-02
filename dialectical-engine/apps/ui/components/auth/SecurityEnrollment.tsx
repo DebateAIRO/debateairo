@@ -2,7 +2,7 @@
 import {ContractHttpError} from "@debateai/contract";
 import {clearStoredSupportConversation} from "../support/conversation";
 import {announceSessionChange} from "../support/sessionChange";
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { I } from '@/components/ui/kit';
 import { Choice } from './AuthParts';
 import { Fold } from '@/components/ui/live';
@@ -14,6 +14,7 @@ import { createCodeAttempt } from '@/lib/authCodeAttempt';
 import { readSixDigitCode } from '@/lib/sixDigitCode';
 import { InlineFieldMessage, useFormAnnouncer } from './InlineFieldMessage';
 import { useDeadlineWarning } from './timedStep';
+import { useHeldError } from './useHeldError';
 import { totpQrMatrix } from '@/lib/totpQr';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import authEnglish from '@/messages/en/auth.json';
@@ -31,6 +32,8 @@ export type EnrollmentAuthority = {
     availableMethods: readonly ('passkey' | 'totp')[];
     totpUnavailableReason?: 'PASSWORD_UNAVAILABLE' | null;
 };
+/** The set-up's own steps: the ways to choose from, or the authenticator app's QR code and the field for its code. */
+export type SetUpStep = 'ways' | 'code';
 /** The set-up key as the design shows it (30-auth.js ProtectAuthenticator: "JBSW Y3DP EHPK 3PXP"): in groups of four, so it is read and typed in parts. Copy takes the key itself. */
 export function keyInFours(secret: string): string {
     return (secret.match(/.{1,4}/gu) ?? [secret]).join(' ');
@@ -70,7 +73,7 @@ export async function makePasskey({ begin, complete, browser, client, accountLab
     return result;
 }
 export type EnrollmentClient = Pick<ContractClient,'beginPasskeyEnrollment' | 'completePasskeyEnrollment' | 'beginTotpEnrollment' | 'completeTotpEnrollment' | 'beginRecoveryEnrollment' | 'completeRecoveryEnrollment'> & Partial<Pick<ContractClient, 'readAccountEmail'>>;
-export function SecurityEnrollment({ authority, client = contractClient, catalog = authEnglish, browser: provided, onAuthenticated, onEnrolled, onExpired, availableMethods, deadline, accountLabel, variant = 'page', after }: {
+export function SecurityEnrollment({ authority, client = contractClient, catalog = authEnglish, browser: provided, onAuthenticated, onEnrolled, onExpired, availableMethods, deadline, accountLabel, variant = 'page', after, onStep }: {
     authority: EnrollmentAuthority;
     client?: EnrollmentClient;
     catalog?: MessageCatalog;
@@ -94,6 +97,11 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
      */
     variant?: 'page' | 'dialog';
     after?: ReactNode;
+    /**
+     * Says which of its steps is drawn, before the step is painted. Both are under one title and the QR step is much the
+     * taller, so the page's shell is told (its `step`) and centres each for itself.
+     */
+    onStep?: (step: SetUpStep) => void;
 }) {
     const browser = useRef(provided ?? createConsumerWebAuthnBrowser()).current;
     const sequence = useRef(0);
@@ -102,7 +110,12 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
     const [completing, setCompleting] = useState(false);
     const attempt = useRef(createCodeAttempt());
     const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    // The alert stays up while the next try runs (useHeldError.ts).
+    const alert = useHeldError();
+    const { error, say: setError } = alert;
+    // Set once this set-up has signed the person in: it stays drawn as it is, with its controls off, until the page
+    // puts what follows in its place. Going back to the first choices there showed them for a moment.
+    const over = useRef(false);
     const [code, setCode] = useState('');
     const [codeError, setCodeError] = useState<string | null>(null);
     const codeField = useRef<HTMLInputElement>(null);
@@ -142,6 +155,14 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
             codeField.current?.focus();
         }
     }, [totp]);
+    const stepShown = useRef(onStep);
+    stepShown.current = onStep;
+    useLayoutEffect(() => {
+        // Started again: the choices stand in only until the new QR code comes, so the screen keeps its place for it.
+        if (!totp && busy && restarted.current)
+            return;
+        stepShown.current?.(totp ? 'code' : 'ways');
+    }, [totp, busy]);
     // The time-out message replaces the set-up the person was in: focus lands on it, and Start again follows.
     useEffect(() => {
         if (expired && (expiryTakesFocus.current || focusIsLost()))
@@ -162,6 +183,7 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
         attempt.current.edited();
     }
     useEffect(() => {
+        over.current = false;
         clearCeremony();
         setExpired(false);
         setEnrolled(false);
@@ -187,6 +209,8 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
         if (!expiresAt)
             return;
         const timer = setTimeout(() => {
+            if (over.current)
+                return;
             expiryTakesFocus.current = !!section.current?.contains(document.activeElement) || focusIsLost();
             clearCeremony();
             setExpired(true);
@@ -195,13 +219,18 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
         return () => clearTimeout(timer);
     }, [authority.token, authority.kind === 'recovery' ? authority.expiresAt : totp?.expiresAt]);
     function finish(result: TotpEnrollmentResponse) {
-        clearCeremony();
         if (result.status === 'authenticated') {
+            // A new turn, so the request that ends here leaves the controls off.
+            over.current = true;
+            sequence.current++;
+            browser.cancel();
+            setError(null);
             clearStoredSupportConversation();
             announceSessionChange();
             onAuthenticated?.(result);
         }
         else {
+            clearCeremony();
             setEnrolled(true);
             onEnrolled?.();
         }
@@ -212,7 +241,7 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
         clearCeremony();
         flight.current = true;
         setBusy(true);
-        setError(null);
+        const noted = alert.since();
         const owner = sequence.current;
         try {
             const input = authority.kind === 'grant' ? { step_up_grant: authority.token } : { enrollment_token: authority.token };
@@ -237,6 +266,7 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
         }
         finally {
             if (owner === sequence.current) {
+                alert.settle(noted);
                 flight.current = false;
                 dispatched.current = false;
                 setCompleting(false);
@@ -250,7 +280,7 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
         clearCeremony();
         flight.current = true;
         setBusy(true);
-        setError(null);
+        const noted = alert.since();
         const owner = sequence.current;
         try {
             if (authority.kind === 'recovery') {
@@ -273,6 +303,7 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
         }
         finally {
             if (owner === sequence.current) {
+                alert.settle(noted);
                 flight.current = false;
                 dispatched.current = false;
                 setCompleting(false);
@@ -285,7 +316,7 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
             return;
         flight.current = true;
         setBusy(true);
-        setError(null);
+        const noted = alert.since();
         const owner = sequence.current;
         try {
             dispatched.current = true;
@@ -305,6 +336,7 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
         }
         finally {
             if (owner === sequence.current) {
+                alert.settle(noted);
                 flight.current = false;
                 dispatched.current = false;
                 setCompleting(false);
@@ -318,7 +350,7 @@ export function SecurityEnrollment({ authority, client = contractClient, catalog
     const dialog = variant === 'dialog';
     // Drawn black on a white square whatever the theme, so it stays scannable in the dark theme.
     const qr = matrix ? <svg viewBox={`0 0 ${matrix.length + 8} ${matrix.length + 8}`} aria-hidden="true" focusable="false"><rect width="100%" height="100%" fill="white"/><path fill="black" d={matrix.flatMap((row, y) => row.flatMap((v, x) => v ? [`M${x + 4} ${y + 4}h1v1h-1z`] : [])).join('')}/></svg> : null;
-    const refusal = error ? <div className="note bad" role="alert"><I.warn /><div><p className="t2">{error}</p></div></div> : null;
+    const refusal = error ? <div className="note bad" role="alert"><I.warn /><div><p className="t2" key={alert.round}>{error}</p></div></div> : null;
     const passkeyHelp = <>{t(catalog, "auth.enroll.passkeyExplanation")}{authority.kind === 'pending' ? <> {t(catalog, "auth.enroll.passkeyRecoveryCodesNext")}</> : null}</>;
     const restart = restartable ? <button type="button" className={dialog ? 'link st-lb' : 'link au-txt'} disabled={busy} onClick={() => {
                 restarted.current = true;

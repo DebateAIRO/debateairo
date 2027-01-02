@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type JSX, type ReactNode, type SelectHTMLAttributes } from "react";
+import { useCaretAtEnd } from "./useCaretAtEnd";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type JSX, type ReactNode, type SelectHTMLAttributes } from "react";
 import {
   BUCHAREST_COUNTY, BUCHAREST_SECTORS, ContractHttpError, isRomanianInvoiceLocality, postcodeOptional, ROMANIA_COUNTIES,
   type ContractClient
@@ -13,7 +14,7 @@ import { focusIsLost } from "@/lib/focusGuard";
 import { contractClient } from "@/lib/contractClient";
 import { phonePrefill, phoneTyped } from "@/lib/billing/callingCodes";
 import { checkoutFailureKey } from "@/lib/billing/checkoutFailure";
-import { COUNTRY_CODES } from "@/lib/billing/countries";
+import type { CountryChoice } from "@/lib/billing/countries";
 import { countryName, formatMoney, planName, renewDayLabel, taxLabel } from "@/lib/billing/format";
 import type { PaymentMarks } from "@/lib/billing/paymentMarks";
 import type { PaidPlanId } from "@/lib/billing/plans";
@@ -53,6 +54,8 @@ export function CheckoutFlow({
   locale,
   catalog = billingEnglish,
   consents,
+  countries,
+  connectionCountry = null,
   client = contractClient,
   navigate = leaveFor,
   goToPayment = leaveForPayment,
@@ -64,6 +67,10 @@ export function CheckoutFlow({
   locale: LocaleCode;
   catalog?: MessageCatalog;
   consents: CheckoutConsents | null;
+  /** The country list as the server named it (countryChoices): named again here, it would not match the server's page. */
+  countries: readonly CountryChoice[];
+  /** The connection's country as the page read it, picked from the first paint; null waits for the first quote's. */
+  connectionCountry?: string | null;
   client?: CheckoutClient;
   navigate?: (href: string) => void;
   goToPayment?: (url: string) => void;
@@ -74,11 +81,15 @@ export function CheckoutFlow({
   /** True while the server's card payments run on NETOPIA's sandbox (the page reads it from the plans list); none by default. */
   testMode?: boolean;
 }>) {
-  // Empty until the first quote answers the connection's country (spec §1.3: pre-filled from the address).
-  const [country, setCountry] = useState("");
+  // The connection's country (spec §1.3: pre-filled from the address): the page's own read, or, when that named none,
+  // empty until the first quote answers it.
+  const [country, setCountry] = useState(connectionCountry ?? "");
+  /** The country on screen now, for the first quote's answer, which comes back to the first render's function. */
+  const shownCountry = useRef(country);
+  shownCountry.current = country;
   const [region, setRegion] = useState("");
   const [city, setCity] = useState("");
-  const [details, setDetails] = useState<BillingDetails>(EMPTY_DETAILS);
+  const [details, setDetails] = useState<BillingDetails>(() => ({ ...EMPTY_DETAILS, phone: phonePrefill(country, EMPTY_DETAILS.phone) }));
   const [companyOpen, setCompanyOpen] = useState(false);
   const [companyName, setCompanyName] = useState("");
   const [vatId, setVatId] = useState("");
@@ -91,6 +102,8 @@ export function CheckoutFlow({
   const [settled, setSettled] = useState<"SUCCEEDED" | "FAILED" | "TIMED_OUT" | null>(null);
   const [busy, setBusy] = useState(false);
   const [messageKey, setMessageKey] = useState<string | null>(null);
+  /** Counts the refusals: each one is a new alert, so a second refusal in the same words is read out again. */
+  const [refusals, setRefusals] = useState(0);
   /** The price was taken away by an edit: the form says so until a price is asked again (the design's CheckoutEdited). */
   const [cleared, setCleared] = useState(false);
   /** Set by a press on "Show the full price" while something is missing; each field then says what is wrong with it. */
@@ -99,7 +112,11 @@ export function CheckoutFlow({
   const announcer = useFormAnnouncer();
   const started = useRef(false);
   const priceButton = useRef<HTMLButtonElement>(null);
+  /** Where the price button stood on the screen when its answer came; null outside that moment. */
+  const buttonWas = useRef<number | null>(null);
   const totalSection = useRef<HTMLElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useCaretAtEnd(form);
   /** Bumped by every edit, so a price asked before an edit never shows for the edited details. */
   const edits = useRef(0);
   const name = planName(catalog, planId);
@@ -107,11 +124,6 @@ export function CheckoutFlow({
   const bucharest = romanian && region === BUCHAREST_COUNTY;
   const asksRegion = REGION_COUNTRIES.has(country);
   const postalOptional = country !== "" && postcodeOptional(country);
-  const countries = useMemo(
-    () => COUNTRY_CODES.map((code) => ({ code, label: countryName(locale, code) }))
-      .sort((left, right) => left.label.localeCompare(right.label, locale)),
-    [locale]
-  );
   const filled = (value: string): string => value.trim();
   // Spec §2.6.1: NETOPIA's cardholder for everyone; SmartBill's county list and, in Bucharest, a sector (P2-M15).
   // A phone still at its pre-filled calling code is not typed: the quote's schema would refuse it before sending.
@@ -157,20 +169,36 @@ export function CheckoutFlow({
     setQuote(null);
   }
 
+  // The note above the button goes when the price is here. The page is scrolled by the same height before it is painted,
+  // so the button just pressed stays under the finger and the price opens below it.
+  useLayoutEffect(() => {
+    const was = buttonWas.current, now = priceButton.current?.getBoundingClientRect().top;
+    buttonWas.current = null;
+    if (was === null || now === undefined || now === was || was < 0 || was > window.innerHeight) return;
+    window.scrollBy({ top: now - was, behavior: "instant" });
+  });
+
+  function refuse(key: string): void {
+    setMessageKey(key);
+    setRefusals((count) => count + 1);
+  }
+
   function changeCountry(next: string): void {
     // A Romanian sector is no city elsewhere, and a city typed elsewhere is no Romanian locality.
-    if ((next === "RO") !== (country === "RO")) setCity("");
+    if ((next === "RO") !== (shownCountry.current === "RO")) setCity("");
     setCountry(next);
     setQuote(null);
     setRegion("");
     setDetails((current) => ({ ...current, phone: phonePrefill(next, current.phone) }));
   }
 
-  /** `fromConnection`: the first quote sends no country (the server's pre-fill); later ones send the whole block. */
+  /**
+   * `fromConnection`: the first quote sends no country (the server's pre-fill); later ones send the whole block. What the
+   * last answer left on the page (a refusal above the form, the note that an edit took the price) stays until this
+   * answer is here: taken away at the press, it moved the form and the pressed button, and a second refusal moved them back.
+   */
   async function requestQuote(fromConnection = false): Promise<void> {
     setBusy(true);
-    setMessageKey(null);
-    setCleared(false);
     setQuote(null);
     setCountryConfirmed(false);
     setRenewalAccepted(false);
@@ -192,7 +220,11 @@ export function CheckoutFlow({
         ...(!asksRegion || filled(region) === "" ? {} : { region: filled(region) }),
         ...(company === null ? {} : { company })
       });
-      if (fromConnection) changeCountry(answer.country);
+      if (!fromConnection) buttonWas.current = priceButton.current?.getBoundingClientRect().top ?? null;
+      setMessageKey(null);
+      setCleared(false);
+      // The page already shows this country when it read it itself: a county picked meanwhile then stays.
+      if (fromConnection) { if (answer.country !== shownCountry.current) changeCountry(answer.country); }
       // The connection's first quote prices no payer, so an edit made while it loads leaves it standing.
       else if (edits.current !== asked) return;
       setQuote(answer);
@@ -203,7 +235,8 @@ export function CheckoutFlow({
         navigate(`/login?next=${encodeURIComponent(`/checkout?plan=${planId}`)}`);
         return;
       }
-      setMessageKey(checkoutFailureKey(failure));
+      setCleared(false);
+      refuse(checkoutFailureKey(failure));
     } finally {
       setBusy(false);
     }
@@ -262,7 +295,7 @@ export function CheckoutFlow({
       setCountryConfirmed(false);
       setRenewalAccepted(false);
       setImmediateAccepted(false);
-      setMessageKey(checkoutFailureKey(failure));
+      refuse(checkoutFailureKey(failure));
       // Keyboard audit 2026-11-12: the price goes, and the pressed button with it; the way on is a fresh price.
       if (focusIsLost() || totalSection.current?.contains(document.activeElement)) priceButton.current?.focus();
     }
@@ -415,7 +448,7 @@ export function CheckoutFlow({
       <div className="pageHead"><h1 id="checkout-title" className="h-page">{t(catalog, "billing.checkout.title", { plan: name })}</h1></div>
       <div className="co-col">
         {messageKey === null ? null : (
-          <div role="alert">
+          <div role="alert" key={refusals}>
             <Says icon="warn" kind="bad" h="h-sec"
               title={messageKey === "billing.checkout.reacceptRequired"
                 // W10 (P2-M20): the accept screen covers the signed-in home page (L4); /checkout has none of its own.
@@ -430,7 +463,7 @@ export function CheckoutFlow({
           <div role="alert"><Says icon="warn" kind="bad" h="h-sec" title={t(catalog, "billing.checkout.genericError")} /></div>
         ) : null}
         {/* noValidate: the browser's own bubbles would stop a press before askForPrice could explain it in the page. */}
-        <form className={leadForm ? "panel co-form lit crest" : "panel co-form"} noValidate onSubmit={askForPrice}>
+        <form ref={form} className={leadForm ? "panel co-form lit crest" : "panel co-form"} noValidate onSubmit={askForPrice}>
           {/* Design Document v2 (19b): the place first (the country, with its county or region), then the payer. */}
           {selectField("checkout-country", t(catalog, "billing.checkout.country"), fieldError("country"), select(
             { id: "checkout-country", value: country, onChange: (event) => { edited(); changeCountry(event.target.value); }, required: true, ...described("country") },
@@ -507,7 +540,7 @@ export function CheckoutFlow({
               ) : null}
             </>
           ) : null}
-          {cleared && quote === null && !busy ? (
+          {cleared && quote === null ? (
             <Note kind="ask" icon="refresh" title={t(catalog, "billing.checkout.priceClearedTitle")}>
               {t(catalog, "billing.checkout.priceClearedText")}
             </Note>

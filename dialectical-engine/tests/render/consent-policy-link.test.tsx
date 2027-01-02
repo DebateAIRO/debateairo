@@ -140,10 +140,11 @@ function mountSettings(): void {
 
 /** The policy's text is fetched as the modal opens: wait, in act(), until it is drawn. */
 async function policyText(): Promise<void> {
-  for (let round = 0; round < 200 && document.querySelector(".lm .lm-body") === null; round += 1) {
+  // The window keeps the text's room while the text is on its way (LegalDocumentModal): only the text itself is a region.
+  for (let round = 0; round < 200 && document.querySelector(".lm .lm-body[role=region]") === null; round += 1) {
     await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
   }
-  expect(document.querySelector(".lm .lm-body"), "the policy text arrived").not.toBeNull();
+  expect(document.querySelector(".lm .lm-body[role=region]"), "the policy text arrived").not.toBeNull();
 }
 
 function press(key: string, options: KeyboardEventInit = {}): void {

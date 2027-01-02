@@ -326,12 +326,13 @@ describe("chrome", () => {
     // which the own-chrome suppression selector depends.
     const layoutSource = readFileSync(resolve(process.cwd(), "apps/ui/app/layout.tsx"), "utf8");
 
-    // Only the skip link (first in the Tab order) may precede it; TopBar stays a direct child (its Suspense boundary
-    // draws no element of its own).
+    // Only the skip link (first in the Tab order) may precede it; TopBar stays a direct child of the root that
+    // AppShell draws (the keyed Fragment inside it draws no element). Flicker check, 1 Jan 2027: no Suspense boundary.
     expect(layoutSource).toMatch(
-      /<div className="appShell page" data-app-root="1">\s*(?:\{\/\*[^*]*\*\/\}\s*)?<SkipLink>[^<]*<\/SkipLink>\s*<Suspense fallback=\{null\}>\s*<TopBar sessionHint=\{session\} pricing=\{\(await lineBilling\)\.billingOn\} \/>\s*<\/Suspense>/
+      /<AppShell>\s*(?:\{\/\*[^*]*\*\/\}\s*)?<SkipLink>[^<]*<\/SkipLink>\s*(?:\{\/\*[^*]*\*\/\}\s*)?<TopBar sessionHint=\{session\} pricing=\{\(await lineBilling\)\.billingOn\} \/>/
     );
-    expect(layoutSource).toContain('return readSessionCookie(await cookies()) === null ? "OUT" : "IN";');
+    // Both session cookies, the readable one too: without it the browser takes the session as over and corrects the bar.
+    expect(layoutSource).toContain('return readSessionCookie(store) === null || sessionCookieValue(store.get(CSRF_COOKIE)?.value) === null ? "OUT" : "IN";');
     const shell = readFileSync(resolve(process.cwd(), "apps/ui/app/design/shell.css"), "utf8");
     expect(shell).toContain(".appShell:has([data-own-chrome]) > .topbar,");
   });

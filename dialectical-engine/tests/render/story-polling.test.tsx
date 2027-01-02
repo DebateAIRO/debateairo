@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, type AnswerStory } from "@debateai/contract";
 import { STORY_POLLING, nextStoryPollDelay, unreadableStory, useAnswerStory, type StoryReader } from "../../apps/ui/lib/v3/useAnswerStory.js";
+import { readStoryForFirstLook } from "../../apps/ui/lib/v3/answerStoryRead.js";
 import { STORY_FIXTURE_DEBATE_ID, storyFixture } from "../../apps/ui/lib/v3/storyFixture.js";
 
 /**
@@ -13,8 +14,10 @@ import { STORY_FIXTURE_DEBATE_ID, storyFixture } from "../../apps/ui/lib/v3/stor
  * final status and when the page goes away.
  */
 
-function Probe({ client, answerId, answerVersion = 1 }: { client: StoryReader; answerId: string | null; answerVersion?: number }) {
-  const story = useAnswerStory(answerId, { answerVersion, client });
+function Probe({ client, answerId, answerVersion = 1, initial }: {
+  client: StoryReader; answerId: string | null; answerVersion?: number; initial?: AnswerStory | null;
+}) {
+  const story = useAnswerStory(answerId, { answerVersion, client, initial });
   return (
     <p
       data-testid="probe"
@@ -83,6 +86,100 @@ afterEach(async () => {
   document.body.replaceChildren();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+/**
+ * Flicker check, 1 Jan 2027 (debate-classic-1): the story was read only by the browser, so the page drew the composed
+ * answer first and the story over it a moment later. The page's server now reads the story beside the answer and the
+ * poll starts from it: the first render has the story, and the read it stands for is not made again.
+ */
+describe("the server's story is the poll's first reply", () => {
+  async function mountWith(client: StoryReader, initial: AnswerStory | null, answerVersion = 1): Promise<HTMLElement> {
+    const container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => root!.render(
+      <Probe client={client} answerId={STORY_FIXTURE_DEBATE_ID} answerVersion={answerVersion} initial={initial} />
+    ));
+    const probe = container.querySelector<HTMLElement>('[data-testid="probe"]')!;
+    return probe;
+  }
+
+  it("a finished story is there in the first render, and nothing is read", async () => {
+    const client = reader(storyFixture("WRITING"));
+    const container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    const seen: string[] = [];
+    function Watch() {
+      const story = useAnswerStory(STORY_FIXTURE_DEBATE_ID, { client, initial: storyFixture("READY") });
+      seen.push(story?.status ?? "none");
+      return null;
+    }
+    await act(async () => root!.render(<Watch />));
+    await flush();
+    await advance(10 * 60_000);
+    // Never "none" first: that render was the composed answer the story then replaced.
+    expect(new Set(seen)).toEqual(new Set(["READY"]));
+    expect(client.calls()).toBe(0);
+  });
+
+  it("a story still being written is read again after the first wait, not at once", async () => {
+    const client = reader(storyFixture("READY"));
+    const probe = await mountWith(client, storyFixture("WRITING"));
+    await flush();
+    expect(probe.dataset.status).toBe("WRITING");
+    expect(client.calls()).toBe(0);
+    await advance(STORY_POLLING.firstDelayMs - 1);
+    expect(client.calls()).toBe(0);
+    await advance(1);
+    expect(client.calls()).toBe(1);
+    expect(probe.dataset.status).toBe("READY");
+  });
+
+  it("a story of another answer version, or the passing 'could not read it' answer, is not a first reply: the poll reads at once", async () => {
+    // The reader's own story says WRITING, so a READY on the page could only be the server's, wrongly kept.
+    const other = reader(storyFixture("WRITING"));
+    const probe = await mountWith(other, storyFixture("READY"), 2);
+    await flush();
+    expect(other.calls()).toBe(1);
+    expect(probe.dataset.status).toBe("WRITING");
+    await act(async () => root!.unmount());
+    root = null;
+    const passing = reader(storyFixture("READY"));
+    const again = await mountWith(passing, unreadable());
+    await flush();
+    expect(passing.calls()).toBe(1);
+    expect(again.dataset.status).toBe("READY");
+    expect(again.dataset.reason).toBe("");
+  });
+
+  it("a new version of the answer drops the server's story and reads again at once", async () => {
+    const client = reader({ ...storyFixture("READY"), answer_version: 2 });
+    const probe = await mountWith(client, storyFixture("READY"));
+    await flush();
+    expect(client.calls()).toBe(0);
+    await act(async () => root!.render(
+      <Probe client={client} answerId={STORY_FIXTURE_DEBATE_ID} answerVersion={2} initial={storyFixture("READY")} />
+    ));
+    await flush();
+    expect(client.calls()).toBe(1);
+    expect(probe.dataset.version).toBe("2");
+  });
+
+  it("the server's one read hands over what the poll's first reply would be, and nothing the poll would try again", async () => {
+    const ready = storyFixture("READY");
+    expect(await readStoryForFirstLook(reader(ready), STORY_FIXTURE_DEBATE_ID, 1)).toBe(ready);
+    expect(await readStoryForFirstLook(reader(storyFixture("WRITING")), STORY_FIXTURE_DEBATE_ID, 1)).toMatchObject({ status: "WRITING" });
+    // A failure that ends the poll is its first reply too: the local UNAVAILABLE record.
+    expect(await readStoryForFirstLook(reader(new ContractHttpError("NOT_FOUND", 404, "STORY_NOT_FOUND", "STORY_NOT_FOUND")), "answer:1", 3))
+      .toMatchObject({ answer_id: "answer:1", answer_version: 3, status: "UNAVAILABLE", unavailable_reason: "STORY_NOT_FOUND" });
+    // What the poll tries again is left to the poll: a failed read, the passing answer, another version's story, no reader.
+    expect(await readStoryForFirstLook(reader(serverFailure()), STORY_FIXTURE_DEBATE_ID, 1)).toBeNull();
+    expect(await readStoryForFirstLook(reader(unreadable()), STORY_FIXTURE_DEBATE_ID, 1)).toBeNull();
+    expect(await readStoryForFirstLook(reader(ready), STORY_FIXTURE_DEBATE_ID, 2)).toBeNull();
+    expect(await readStoryForFirstLook({} as StoryReader, STORY_FIXTURE_DEBATE_ID, 1)).toBeNull();
+  });
 });
 
 describe("useAnswerStory polling (spec §10)", () => {

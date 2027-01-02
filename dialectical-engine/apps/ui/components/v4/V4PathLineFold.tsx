@@ -2,6 +2,7 @@
 
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type TransitionEvent } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { lettersWide } from "@/lib/v4/lettersWide";
 import { I } from "@/components/ui/kit";
 
 /*
@@ -21,8 +22,25 @@ import { I } from "@/components/ui/kit";
  * a finger's height, its middle on the row's middle.
  */
 
-/** Below this many letters a line is taken to fit in four lines until it is measured (keeps the first paint still). */
-const LIKELY_LONG = 180;
+/**
+ * Past this many letters (lettersWide) a line is taken to run past four lines until it is measured, so the page the server draws has the
+ * fold's row and its button, and the card does not grow when they come. Four lines hold 133 to 145 letters, by language, in the map's
+ * column.
+ */
+const LIKELY_LONG = 140;
+/**
+ * In a laptop's tree the column changes with the window, and the server does not know the window: four lines hold about 195 letters
+ * below 1200 px, where the cards stand two beside each other, 90 from there, and more with every step up to the map's own column
+ * (measured in five languages, 2 Jan 2027). So the row and the button are drawn for a line that runs past them somewhere, with the
+ * window's width from which the line fits, and 12-map.css leaves them out there until the line is measured.
+ */
+const NARROW_HOLDS = [[90, "1200"], [103, "1240"], [114, "1280"], [130, "1320"], [140, "1366"], [195, "1440"]] as const;
+
+/** From which window width on the line fits a laptop's column ("never" when it runs past it at each); null when it fits at every width. */
+export function lineFitsFrom(letters: number): string | null {
+  const from = NARROW_HOLDS.find(([holds]) => letters <= holds)?.[1] ?? "never";
+  return from === "1200" ? null : from;
+}
 
 export type PathLineFold = Readonly<{
   /** The box the button is laid over (the card's own positioned box): put it on that element's `ref`. */
@@ -47,6 +65,8 @@ export function usePathLineFold(props: Readonly<{
   catalog: MessageCatalog;
   className: string;
   extra?: Readonly<Record<string, string | undefined>>;
+  /** The card stands in a laptop's tree, whose column is narrower. */
+  narrow?: boolean;
 }>): PathLineFold {
   const { text, catalog } = props;
   const lineId = useId();
@@ -54,7 +74,9 @@ export function usePathLineFold(props: Readonly<{
   const lineRef = useRef<HTMLSpanElement | null>(null);
   const roomRef = useRef<HTMLSpanElement | null>(null);
   const toggleRef = useRef<HTMLButtonElement | null>(null);
-  const [long, setLong] = useState(() => text.length > LIKELY_LONG);
+  const [long, setLong] = useState(() => props.narrow === true ? lineFitsFrom(lettersWide(text)) !== null : lettersWide(text) > LIKELY_LONG);
+  /** Until the line is measured in a laptop's tree: the window's width from which it is taken to fit. */
+  const [fitsFrom, setFitsFrom] = useState(() => props.narrow === true ? lineFitsFrom(lettersWide(text)) ?? undefined : undefined);
   const [open, setOpen] = useState(false);
   // While it moves the fade stays on; once open and still, the line has no height limit (so a narrower window never cuts it).
   const [moving, setMoving] = useState(false);
@@ -81,6 +103,7 @@ export function usePathLineFold(props: Readonly<{
       // Folded and still, the line is as tall as four lines: it runs longer when its words need more. Never while it moves: a
       // line shrinking from its full height is as tall as its words, and taking the button away then would drop its focus.
       if (!open && !moving) setLong(line.scrollHeight > line.clientHeight + 1);
+      setFitsFrom(undefined);
       place();
     };
     measure();
@@ -89,7 +112,7 @@ export function usePathLineFold(props: Readonly<{
     watch.observe(line);
     if (hostRef.current !== null) watch.observe(hostRef.current);
     return () => watch.disconnect();
-  }, [open, moving, text, place, long]);
+  }, [open, moving, text, place, long, fitsFrom]);
 
   const press = () => {
     const line = lineRef.current;
@@ -127,13 +150,14 @@ export function usePathLineFold(props: Readonly<{
         id={lineId}
         className={`${props.className} m4PathLine${faded ? " m4PathLineFaded" : ""}`}
         data-line-open={long ? String(open) : undefined}
+        data-line-fits={fitsFrom}
         style={height === undefined ? undefined : { maxHeight: height }}
         onTransitionEnd={settle}
         {...props.extra}
       >
         {text}
       </span>
-      {long ? <span ref={roomRef} className="mp-cbRoom m4LineRoom" aria-hidden="true" /> : null}
+      {long ? <span ref={roomRef} className="mp-cbRoom m4LineRoom" data-line-fits={fitsFrom} aria-hidden="true" /> : null}
     </>
   );
   const toggle = long ? (
@@ -141,6 +165,7 @@ export function usePathLineFold(props: Readonly<{
       ref={toggleRef}
       type="button"
       className="m4LineToggle"
+      data-line-fits={fitsFrom}
       // The map's keys reach it as a row under its path, as the path's dots (useMapKeys).
       data-row={`line:${props.pathId}`}
       data-parent={`path:${props.pathId}`}
@@ -169,6 +194,8 @@ export function PathLineFoldHost(props: Readonly<{
   catalog: MessageCatalog;
   className: string;
   extra?: Readonly<Record<string, string | undefined>>;
+  /** The card stands in a laptop's tree, whose column is narrower. */
+  narrow?: boolean;
   children: (fold: PathLineFold) => ReactNode;
 }>) {
   const { children, ...rest } = props;

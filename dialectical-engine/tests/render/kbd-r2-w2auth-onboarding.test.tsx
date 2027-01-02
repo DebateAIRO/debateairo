@@ -116,7 +116,7 @@ it("AUTH-8: documents updated meanwhile send focus to Try again, which loads the
   expect(document.activeElement).toBe(button(auth["auth.onboarding.tryAgain"]));
 });
 
-it("AUTH-8: Try again parks focus on the step, which says it is loading and then shows the form", async () => {
+it("AUTH-8: Try again keeps focus and its alert while the step loads, then the form takes their place", async () => {
   api.pendingOnboardingStatus.mockRejectedValueOnce(new ContractHttpError("NETWORK_FAILURE", 0, "offline"));
   await mount(evidence());
   expect(document.querySelector("[role=alert]")?.textContent).toBe(auth["auth.onboarding.loadFailed"]);
@@ -125,11 +125,20 @@ it("AUTH-8: Try again parks focus on the step, which says it is loading and then
   pressByKeyboard(button(auth["auth.onboarding.tryAgain"]));
   await settled();
   const step = document.querySelector<HTMLElement>("main section section, .authPanelCore > section, main > section")!;
-  expect(document.activeElement).not.toBe(document.body);
-  expect(document.activeElement?.tagName).toBe("SECTION");
-  expect(document.activeElement?.querySelector("[role=status]")?.textContent).toBe(auth["auth.enroll.verifyingEmail"]);
+  // The alert and the button stay up while the new try runs (they used to go and come back, moving the screen twice):
+  // the button keeps focus and ignores a second press, and the step says it is loading.
+  const again = button(auth["auth.onboarding.tryAgain"]);
+  expect(document.activeElement).toBe(again);
+  expect(again.getAttribute("aria-disabled")).toBe("true");
+  const reads = api.pendingOnboardingStatus.mock.calls.length;
+  pressByKeyboard(again);
+  await settled();
+  expect(api.pendingOnboardingStatus.mock.calls.length).toBe(reads);
+  expect(document.querySelector("[role=alert]")?.textContent).toBe(auth["auth.onboarding.loadFailed"]);
+  expect(step.querySelector("[role=status]")?.textContent).toBe(auth["auth.enroll.verifyingEmail"]);
   await act(async () => release());
   await settled();
   expect(step.querySelector("form")).not.toBeNull();
+  expect(document.querySelector("[role=alert]")).toBeNull();
   expect(nextTabStop(document.activeElement!)).toBe(document.querySelector("[name=age-confirmed]"));
 });

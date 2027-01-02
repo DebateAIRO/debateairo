@@ -1,3 +1,5 @@
+import { countryName } from "./format.js";
+
 /** The 249 assigned ISO 3166-1 alpha-2 codes; Intl.DisplayNames names them in the reader's language. */
 export const COUNTRY_CODES: readonly string[] = Object.freeze((
   "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ " +
@@ -11,3 +13,15 @@ export const COUNTRY_CODES: readonly string[] = Object.freeze((
   "SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR " +
   "TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW"
 ).split(" "));
+
+export type CountryChoice = Readonly<{ code: string; label: string }>;
+
+/**
+ * The checkout's country list, named and sorted in the reader's language. Made on the server and handed to the form:
+ * the server and a browser name a few places differently ("Hong Kong SAR China", "Hong Kong"), and a form that named
+ * them again in the browser did not match the server's page, so React threw the whole page away and drew it again.
+ */
+export function countryChoices(locale: string): readonly CountryChoice[] {
+  return COUNTRY_CODES.map((code) => ({ code, label: countryName(locale, code) }))
+    .sort((left, right) => left.label.localeCompare(right.label, locale));
+}

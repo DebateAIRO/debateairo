@@ -1,6 +1,6 @@
 "use client";
 
-import type { Answer, AnswerFloor, DebateMapView } from "@debateai/contract";
+import type { Answer, AnswerFloor, AnswerStory, DebateMapView } from "@debateai/contract";
 import DebatePageClient from "./DebatePageClient";
 import { AuthGate, type ServerSessionChecks } from "@/components/AuthGate";
 import { SupportWidget } from "@/components/support/SupportWidget";
@@ -34,6 +34,8 @@ export default function DebatePageGate({
   storyCatalog,
   initialFloor,
   initialMapView = null,
+  initialStory = null,
+  starting = false,
   serverChecks
 }: {
   id: string;
@@ -62,6 +64,10 @@ export default function DebatePageGate({
   initialFloor: AnswerFloor | null;
   /** Debate shape P2c: the map view, from the server's read beside the answer; null when none was read. */
   initialMapView?: DebateMapView | null;
+  /** The answer's story, from the server's read beside the answer; null when none was read (the browser reads it). */
+  initialStory?: AnswerStory | null;
+  /** The arrival right after Start (`?starting=1`). */
+  starting?: boolean;
   /** The gates' checks as the page's server answered them with the session cookie; absent: the gate checks itself. */
   serverChecks?: ServerSessionChecks | undefined;
 }) {
@@ -88,6 +94,8 @@ export default function DebatePageGate({
           storyCatalog={storyCatalog}
           initialFloor={initialFloor}
           initialMapView={initialMapView}
+          initialStory={initialStory}
+          starting={starting}
           // ClassicVisPublic: the Free-plan line under "Open the public version", in the reader's language.
           freePublicNotice={t(newDebateCatalog, "newDebate.freePublicNotice")}
         />

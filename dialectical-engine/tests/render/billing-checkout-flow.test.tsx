@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUCHAREST_SECTORS, ContractHttpError, ROMANIA_COUNTIES } from "@debateai/contract";
 import { CheckoutFlow, type CheckoutClient } from "../../apps/ui/components/billing/CheckoutFlow.js";
+import { countryChoices } from "../../apps/ui/lib/billing/countries.js";
 import { formatMoney } from "../../apps/ui/lib/billing/format.js";
 import billingEnglish from "../../apps/ui/messages/en/billing.json" with { type: "json" };
 import { holdSessionCookies } from "../support/sessionCookie.js";
@@ -59,7 +60,7 @@ async function settle(): Promise<void> {
 }
 async function render(navigate?: (href: string) => void): Promise<void> {
   await act(async () => {
-    root.render(<CheckoutFlow planId="PLUS" locale="en" catalog={billingEnglish} consents={CONSENTS}
+    root.render(<CheckoutFlow planId="PLUS" locale="en" catalog={billingEnglish} consents={CONSENTS} countries={countryChoices("en")}
       client={client as unknown as CheckoutClient} navigate={navigate} goToPayment={goToPayment} />);
   });
   await settle();
@@ -558,7 +559,7 @@ describe("N25b the payment marks under Continue (spec §2.18)", () => {
     paymentMarks?: Readonly<{ netopia: boolean; visa: boolean; mastercard: boolean }>, netopiaLogo?: string | null
   ): Promise<void> {
     await act(async () => {
-      root.render(<CheckoutFlow planId="PLUS" locale="en" catalog={billingEnglish} consents={CONSENTS}
+      root.render(<CheckoutFlow planId="PLUS" locale="en" catalog={billingEnglish} consents={CONSENTS} countries={countryChoices("en")}
         client={client as unknown as CheckoutClient} goToPayment={goToPayment} paymentMarks={paymentMarks} netopiaLogo={netopiaLogo} />);
     });
     await settle();

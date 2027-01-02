@@ -1,11 +1,13 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
-import { ContractHttpError, type ContractClient } from '@debateai/contract';
+import { ContractHttpError, type AuthProvidersResponse, type ContractClient } from '@debateai/contract';
 import { declaredRegionFromPick, ITALY_APPROVAL_REQUIRED, ITALY_COUNTRY } from '@debateai/kernel';
 import { RegionField, EMPTY_REGION_PICK, suggestedRegionPick, type RegionPick } from '@/components/RegionField';
 import { AuthShell } from '@/components/AuthShell';
 import { AgeConfirmBox } from '@/components/auth/AgeConfirmBox';
 import { useContinueFeedback } from '@/components/auth/continueFeedback';
+import { useHeldError } from '@/components/auth/useHeldError';
+import { focusInView } from '@/components/auth/focusInView';
 import { AuthAlert } from '@/components/auth/AuthParts';
 import { I } from '@/components/ui/kit';
 import { EmailPendingScreen } from '@/components/auth/EmailPendingScreen';
@@ -17,11 +19,11 @@ import { TurnstileChallenge } from '@/components/auth/TurnstileChallenge';
 import { canadaLegalLocale, canadaLegalSwitch, type CanadaLegalLocale } from '@/components/consent/canadaLegalLanguage';
 import { PrivacyPolicyModal } from '@/components/consent/PrivacyPolicyModal';
 import { TermsOfServiceModal } from '@/components/consent/TermsOfServiceModal';
-import { useLegalDocumentSummary } from '@/components/consent/useLegalDocument';
+import { loadClientLegalDocument, useLegalDocumentSummary } from '@/components/consent/useLegalDocument';
 import { contractClient } from '@/lib/contractClient';
 import { validateSignup, type SignupFieldErrors } from '@/lib/authFormValidation';
 import { useChromeI18n } from '@/lib/i18n/I18nProvider';
-import { catalogLocale } from '@/lib/i18n/locales';
+import { catalogLocale, legalLocale } from '@/lib/i18n/locales';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import type { TurnstilePublicConfig } from '@/lib/turnstile';
 import authEnglish from '@/messages/en/auth.json';
@@ -50,7 +52,9 @@ function documentButtonClick(inputRef: RefObject<HTMLInputElement | null>, open:
         open();
     };
 }
-export function SignUpFlow({ turnstile, catalog = authEnglish, client = contractClient, reloadPage = () => window.location.reload(), suggestedCountry = null }: {
+export function SignUpFlow({ turnstile, catalog = authEnglish, client = contractClient, reloadPage = () => window.location.reload(), suggestedCountry = null, providers = null }: {
+    /** The other ways in as the page's server read them (app/sign-up/page.tsx); null when it could not, and the browser asks. */
+    providers?: AuthProvidersResponse['providers'] | null;
     /* The country the server read from the visitor's address (GET /v1/geo/availability): Country starts with it
        picked, and the person changes it when they live elsewhere. */
     suggestedCountry?: string | null;
@@ -70,7 +74,16 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
     const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
     const [retryAfterSeconds, setRetryAfterSeconds] = useState(60);
     const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    // A page served without a bot-check key (the page's server sends an empty one when it has none it can use) can
+    // make no proof. That is known as the page is made, so its alert is in the first page: said only after the check
+    // had tried in the browser, it arrived over a form already on screen and pushed every field down.
+    const botCheckKeyless = turnstile !== undefined && turnstile.siteKey === "";
+    // It stays up while the next try runs and goes with its answer (useHeldError.ts).
+    const alert = useHeldError(() => botCheckKeyless ? t(catalog, "auth.pending.proofUnavailable") : null);
+    const { error, say: setError } = alert;
+    // The check failed later, while the person may be typing (its script blocked, or no answer in time): said under
+    // Create account, where it moves no field. A press on Create account still says it at the top, as any refusal.
+    const [proofFailed, setProofFailed] = useState(false);
     const [loginHref, setLoginHref] = useState('/login');
     // The required "I am 18 or over." box: it starts empty and only the person ticks it.
     const [ageConfirmed, setAgeConfirmed] = useState(false);
@@ -183,7 +196,7 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
             const missing = declaredRegion === null
                 ? form.querySelector<HTMLElement>(region.country === 'US' ? '#signup-region-state' : '#signup-region-trigger')
                 : !ageConfirmed ? ageInputRef.current : !privacyAccepted ? privacyInputRef.current : !termsAccepted ? termsInputRef.current : italyInputRef.current;
-            missing?.focus();
+            focusInView(missing);
             announcer.announce(submitHint.join(' '));
             // What is still missing shakes: the region, or the first box not ticked.
             feedback.shake([missing]);
@@ -203,7 +216,7 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
         setItalyError(italyMissing ? italyHint : null);
         if (Object.keys(checked).length) {
             const selector = checked.email ? '[name=email]' : checked.phone ? '[name=phone]' : checked.password ? '[name=password]' : checked.age ? '[name=age-confirmed]' : checked.privacy ? '[name=privacy-accepted]' : '[name=terms-accepted]';
-            form.querySelector<HTMLElement>(selector)?.focus();
+            focusInView(form.querySelector<HTMLElement>(selector));
             // The first error, in the order focus takes.
             const first = checked.email ?? checked.phone ?? checked.password ?? checked.age ?? checked.privacy ?? checked.terms;
             if (first !== undefined)
@@ -213,7 +226,7 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
         }
         if (declaredRegion === null) return;
         if (italyMissing) {
-            italyInputRef.current?.focus();
+            focusInView(italyInputRef.current);
             announcer.announce(italyHint);
             feedback.shake([italyInputRef.current]);
             return;
@@ -231,8 +244,8 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
         }
         flight.current = true;
         setBusy(true);
-        setError(null);
-        setDocumentsStale(false);
+        const noted = alert.since();
+        const offeredReload = documentsStale;
         feedback.start();
         try {
             const acknowledgement = await client.register({ email: submitted, password: rawPassword, ...(rawPhone.trim() === '' ? {} : { phone: rawPhone }), country: declaredRegion.country, ...(declaredRegion.country === "US" ? { us_state: declaredRegion.usState! } : {}), age_confirmed: true, terms: { version: termsDocument.version, sha256: termsDocument.sha256 }, privacy: { version: privacyDocument.version, sha256: privacyDocument.sha256 }, ...(italyShown && italyApproved ? { italy_approval: true as const } : {}), locale: documentsLocale, ui_locale: locale, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null, turnstile_token: proof });
@@ -255,12 +268,16 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
             setItalyError(null);
             setCanadaChoice('fr');
             setRetryAfterSeconds(acknowledgement.retry_after_seconds);
+            setDocumentsStale(false);
             setSubmittedEmail(submitted);
         }
         catch (failure) {
             const drained = feedback.wrong();
             if (drained)
                 await drained;
+            // The reload belongs to the old refusal; documents changed again put it back (documentsUpdated).
+            if (offeredReload)
+                setDocumentsStale(false);
             if (failure instanceof ContractHttpError && failure.serverCode === ITALY_APPROVAL_REQUIRED) {
                 /* The IP leg, which only the server can see: the box appears unticked and stays shown whatever Region
                    says next, every field is kept, and focus goes to the box. The bot-check token was spent on this
@@ -293,6 +310,7 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
                 focusAfterRefusal(() => alertBox.current);
         }
         finally {
+            alert.settle(noted);
             feedback.stop();
             setProof(null);
             setProofReset(x => x + 1);
@@ -300,6 +318,12 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
             setBusy(false);
         }
     }
+    /* A document's text is asked for as soon as a hand or the keyboard reaches its name, so it is usually in the tab
+       by the time the press opens it and the dialog opens with its text in it. */
+    const warm = (key: 'privacy' | 'terms') => () => void loadClientLegalDocument(legalOverride ?? legalLocale(locale), key).catch(() => undefined);
+    const warmPrivacy = warm('privacy');
+    const warmTerms = warm('terms');
+    const proofLine = t(catalog, "auth.pending.proofUnavailable");
     const onPrivacyRowClick = rowClick(privacyInputRef);
     const onTermsRowClick = rowClick(termsInputRef);
     const onPrivacyDocumentClick = documentButtonClick(privacyInputRef, () => setPolicyOpen(true));
@@ -331,8 +355,8 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
        to on the orange tint, the bot check and Create account with what is still missing, then the way to log in. The
        head says "Create an account"; the large sentence moved to the threads' side. */
     return <AuthShell eyebrow={t(catalog, "auth.signUp.eyebrow")} title={t(catalog, "auth.signUp.eyebrow")} say={t(catalog, "auth.signUp.title")} icon="user" description={t(catalog, "auth.signUp.description")} footer={null}>
- {error ? <AuthAlert alertRef={alertBox} tabIndex={-1}>{error}</AuthAlert> : null}{documentsStale ? <button ref={reloadButton} type="button" className="btn out wide authSecondary" onClick={reloadPage}>{t(catalog, "auth.signUp.reloadDocuments")}</button> : null}
- <SocialProviderButtons client={client} catalog={catalog} separator/>
+ {error ? <AuthAlert alertRef={alertBox} tabIndex={-1} round={alert.round}>{error}</AuthAlert> : null}{documentsStale ? <button ref={reloadButton} type="button" className="btn out wide authSecondary" aria-disabled={busy || undefined} onClick={() => { if (!busy) reloadPage(); }}>{t(catalog, "auth.signUp.reloadDocuments")}</button> : null}
+ <SocialProviderButtons client={client} catalog={catalog} separator known={providers}/>
  <form className="au-form authForm" data-form="signup" noValidate method="post" action="/sign-up" aria-busy={busy} onSubmit={submitRegistration}>
  <div className="stack g16">
  <div className={errors.email ? "field bad authField" : "field authField"}><label className="label" htmlFor="signup-email">{t(catalog, "auth.email")}</label><input className="input" id="signup-email" name="email" type="email" autoComplete="username" placeholder={t(catalog, "auth.emailPlaceholder")} value={email} onChange={e => {
@@ -372,26 +396,32 @@ export function SignUpFlow({ turnstile, catalog = authEnglish, client = contract
  <div className={privacyAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"} onClick={onPrivacyRowClick}><input className="sr consentBox" name="privacy-accepted" type="checkbox" required disabled={busy} aria-labelledby={PRIVACY_CONSENT_TEXT_ID} ref={privacyInputRef} aria-invalid={!!errors.privacy} aria-describedby={errors.privacy ? 'signup-privacy-error' : undefined} onChange={e => {
             setPrivacyAccepted(e.currentTarget.checked);
             edit('privacy');
-        }}/><span className="chkBox" aria-hidden="true"><I.tick/></span><div className="stack g4"><p className="consentText" id={PRIVACY_CONSENT_TEXT_ID}>{t(catalog, "auth.signUp.privacyAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={onPrivacyDocumentClick}>{t(catalog, "auth.signUp.privacyPolicy")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p><InlineFieldMessage id="signup-privacy-error" message={fieldError('privacy')}/></div></div>
+        }}/><span className="chkBox" aria-hidden="true"><I.tick/></span><div className="stack g4"><p className="consentText" id={PRIVACY_CONSENT_TEXT_ID}>{t(catalog, "auth.signUp.privacyAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={onPrivacyDocumentClick} onPointerEnter={warmPrivacy} onPointerDown={warmPrivacy} onFocus={warmPrivacy}>{t(catalog, "auth.signUp.privacyPolicy")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p><InlineFieldMessage id="signup-privacy-error" message={fieldError('privacy')}/></div></div>
  <div className={termsAccepted ? "chk au-con on consentRow" : "chk au-con consentRow"} onClick={onTermsRowClick}><input className="sr consentBox" name="terms-accepted" type="checkbox" required disabled={busy} aria-labelledby={TERMS_CONSENT_TEXT_ID} ref={termsInputRef} aria-invalid={!!errors.terms} aria-describedby={errors.terms ? 'signup-terms-error' : undefined} onChange={e => {
             setTermsAccepted(e.currentTarget.checked);
             edit('terms');
-        }}/><span className="chkBox" aria-hidden="true"><I.tick/></span><div className="stack g4"><p className="consentText" id={TERMS_CONSENT_TEXT_ID}>{t(catalog, "auth.signUp.termsAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={onTermsDocumentClick}>{t(catalog, "auth.signUp.termsOfService")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p><InlineFieldMessage id="signup-terms-error" message={fieldError('terms')}/></div></div>
+        }}/><span className="chkBox" aria-hidden="true"><I.tick/></span><div className="stack g4"><p className="consentText" id={TERMS_CONSENT_TEXT_ID}>{t(catalog, "auth.signUp.termsAgreementPrefix")} <button type="button" className="link au-txt consentPolicyLink" onClick={onTermsDocumentClick} onPointerEnter={warmTerms} onPointerDown={warmTerms} onFocus={warmTerms}>{t(catalog, "auth.signUp.termsOfService")}</button>{t(catalog, "auth.signUp.privacyAgreementSuffix")}</p><InlineFieldMessage id="signup-terms-error" message={fieldError('terms')}/></div></div>
  {italyShown ? <ItalyApprovalBox idPrefix="signup" catalog={catalog} terms={termsDocument ?? NO_SECTIONS} checked={italyApproved} onChange={next => {
             setItalyApproved(next);
             setItalyError(null);
         }} disabled={busy} error={italyError} inputRef={italyInputRef}/> : null}
  </div>
  <div className="stack g12">
- {turnstile ? <TurnstileChallenge siteKey={turnstile.siteKey} nonce={turnstile.nonce} action="signup" locale={locale} resetKey={proofReset} onToken={setProof} onError={() => {
+ {turnstile && !botCheckKeyless ? <TurnstileChallenge siteKey={turnstile.siteKey} nonce={turnstile.nonce} action="signup" locale={locale} resetKey={proofReset} onToken={token => {
+                setProof(token);
+                if (token !== null)
+                    setProofFailed(false);
+            }} onError={() => {
                 setProof(null);
-                setError(t(catalog, "auth.pending.proofUnavailable"));
+                setProofFailed(true);
             }}/> : null}
  {/* Create account stays unavailable until a region is chosen and the age box and both document boxes are ticked,
      and the Italy approval box too while it is shown; the hint says which of those is still missing. It is
      aria-disabled, not disabled, so Tab still reaches it and its hint; submitRegistration refuses the press. */}
  <button ref={feedback.button} className="btn wide authPrimary" type="submit" aria-describedby={submitHint.length ? 'signup-submit-hint' : undefined} disabled={busy} aria-disabled={unavailable || undefined}>{busy ? t(catalog, "auth.signUp.creating") : t(catalog, "auth.signUp.createAccount")}</button>
  {submitHint.length ? <p className="sm t2" id="signup-submit-hint">{submitHint.join(' ')}</p> : null}
+ {/* Last in its group, so its arrival moves only the line under it. Not twice: the alert at the top may already say it. */}
+ {proofFailed && error !== proofLine ? <p className="err" role="alert"><I.warn/><span>{proofLine}</span></p> : null}
  </div>
  <p className="t2 authPanelFooter">{t(catalog, "auth.signUp.alreadyHaveOne")} <a className="link" href={loginHref}>{t(catalog, "auth.signUp.logIn")}</a></p>
  {announcer.region}

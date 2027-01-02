@@ -78,8 +78,21 @@ export function pressLeavesForSitePage(event: MouseEvent, anchor: Element): bool
   return placeOf(url) !== placeOf(window.location);
 }
 
-/** Link presses seen on their way down that may still leave for another page; settled once the press has gone through the page. */
-const presses = new WeakSet<Event>();
+/**
+ * Link presses seen on their way down that may still leave for another page, each with the place its link leads to;
+ * settled once the press has gone through the page.
+ */
+const presses = new WeakMap<Event, string>();
+
+/**
+ * The page is already at the place the pressed link leads to: a handler of the page's own wrote the address itself (a tab
+ * that shows its panel and replaces the address in the history) and nothing is on its way. A site link never is at this
+ * moment: its page and its address come later, together. Without this the sign turned until the limit, as the address the
+ * router reports never changed.
+ */
+function alreadyAt(place: string): boolean {
+  return placeOf(window.location) === place;
+}
 
 /**
  * A page's own handler kept this link press (it asks first, and the person may stay): no sign for it. A handler that holds a
@@ -103,17 +116,19 @@ export function watchLinkPresses(): () => void {
     const start = event.target instanceof Element ? event.target : null;
     const anchor = start?.closest("a[href]") ?? null;
     if (anchor === null || !pressLeavesForSitePage(event, anchor)) return;
-    presses.add(event);
+    const place = placeOf(new URL(anchor.getAttribute("href") ?? "", document.baseURI));
+    presses.set(event, place);
     setTimeout(() => {
       if (!presses.has(event)) return;
       presses.delete(event);
-      if (!event.defaultPrevented) markNavigationPending();
+      if (!event.defaultPrevented && !alreadyAt(place)) markNavigationPending();
     }, 0);
   };
   const up = (event: MouseEvent): void => {
-    if (!presses.has(event)) return;
+    const place = presses.get(event);
+    if (place === undefined) return;
     presses.delete(event);
-    markNavigationPending();
+    if (!alreadyAt(place)) markNavigationPending();
   };
   // Back and forward move the page through its history: whatever was on its way is not any more. A page brought back
   // whole from the browser's memory (after a link that loaded another page) must not come back with the sign on.

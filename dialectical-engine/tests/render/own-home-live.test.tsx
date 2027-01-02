@@ -99,7 +99,12 @@ function ServerPage() {
 }
 const pass = async (ms: number): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
 const flush = async (): Promise<void> => { for (let i = 0; i < 6; i += 1) await pass(0); };
-const listed = (): string[] => [...host.querySelectorAll("li")].map((one) => one.textContent ?? "");
+// The list's own rows. While the list may not be shown, the cards' outline stands in its place (four empty waiting cards, hidden from
+// a screen reader, and one "Loading…"): a single line of words there let the page's foot come up and be pushed away again by the cards.
+const listed = (): string[] => [...host.querySelectorAll("ul:not([aria-hidden]) > li")].map((one) => one.textContent ?? "");
+/** The cards' outline (components/LibraryLists.tsx LibraryOutline) stands where the list will be, and no line of words does. */
+const outlined = (): boolean => host.querySelectorAll("[data-library-waiting] ul[aria-hidden] > li.card.lb-card").length === 4
+  && host.querySelector("[data-library-waiting] p.sr[role=status]")?.textContent === "Loading…" && host.querySelector("p.t2[role=status]") === null;
 const box = (): HTMLTextAreaElement | null => host.querySelector("textarea");
 async function changed(): Promise<void> {
   line.change("LIST");
@@ -327,6 +332,7 @@ describe("who is signed in", () => {
       await flush();
       expect(listed()).toEqual([]);
       expect(host.textContent).toContain("Loading…");
+      expect(outlined()).toBe(true);
       await act(async () => answer());
       await flush();
     };

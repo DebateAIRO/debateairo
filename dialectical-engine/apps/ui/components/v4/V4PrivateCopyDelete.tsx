@@ -39,7 +39,8 @@ type Phase =
   | Readonly<{ kind: "WARN" }>
   /** `ranOut`: asked once more, because the confirmation given before was over its five minutes. */
   | Readonly<{ kind: "CONFIRM"; ranOut?: boolean }>
-  | Readonly<{ kind: "WORKING" }>
+  /** The delete is being sent: the confirm step stays drawn, locked, as it was (`ranOut` with it). */
+  | Readonly<{ kind: "WORKING"; ranOut?: boolean }>
   | Readonly<{ kind: "REFUSED"; answer: Refused }>;
 
 const REFUSED_KEY: Readonly<Record<Refused, string>> = {
@@ -70,6 +71,8 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
   const returnTo = useMemo<RefObject<HTMLElement | null>>(() => ({
     get current(): HTMLElement | null { return opener.current?.isConnected === true ? opener.current : place.current; }
   }), []);
+  // One more each time the confirmation is asked for again, so that it starts afresh, with nothing of the one that was used.
+  const [asked, setAsked] = useState(0);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -88,7 +91,7 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
   if (deleteTarget === null) return null;
 
   const confirmed = async (result: ConfirmedSecurityAction): Promise<void> => {
-    setPhase({ kind: "WORKING" });
+    setPhase((was) => ({ kind: "WORKING", ...(was.kind === "CONFIRM" && was.ranOut === true ? { ranOut: true } : {}) }));
     const confirmedAt = Date.now();
     const answer = await deletePrivateCopy(publicRef, result.step_up_grant.token, client);
     if (!live.current) return;
@@ -104,10 +107,12 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
         return;
       }
       if (how !== "GO_ON") setAcknowledged(false);
+      setAsked((times) => times + 1);
       setPhase({ kind: how === "GO_ON" ? "CONFIRM" : "IDLE" });
       return;
     }
     if (answer === "NOT_CONFIRMED" && confirmationRanOut(confirmedAt)) {
+      setAsked((times) => times + 1);
       setPhase({ kind: "CONFIRM", ranOut: true });
       return;
     }
@@ -126,18 +131,20 @@ export function V4PrivateCopyDelete({ publicRef, deleteTarget, digRunning, catal
         {t(catalog, "v4.privateCopy.delete.open")}
       </button>
       {phase.kind === "IDLE" ? null : (
-        <DeleteDialog phase={phase} target={deleteTarget} digRunning={digRunning} acknowledged={acknowledged} onAcknowledge={setAcknowledged}
+        <DeleteDialog phase={phase} asked={asked} target={deleteTarget} digRunning={digRunning} acknowledged={acknowledged} onAcknowledge={setAcknowledged}
           client={client} catalog={catalog} returnFocusRef={returnTo} onClose={close} onPress={() => setPhase({ kind: "CONFIRM" })}
-          onConfirmed={(result) => void confirmed(result)} />
+          onConfirmed={confirmed} />
       )}
     </div>
   );
 }
 
-function DeleteDialog({ phase, target, digRunning, acknowledged, onAcknowledge, client, catalog, returnFocusRef, onClose, onPress, onConfirmed }: Readonly<{
-  phase: Exclude<Phase, { kind: "IDLE" }>; target: string; digRunning: boolean; acknowledged: boolean; onAcknowledge: (value: boolean) => void;
+function DeleteDialog({ phase, asked, target, digRunning, acknowledged, onAcknowledge, client, catalog, returnFocusRef, onClose, onPress, onConfirmed }: Readonly<{
+  phase: Exclude<Phase, { kind: "IDLE" }>; asked: number; target: string; digRunning: boolean; acknowledged: boolean; onAcknowledge: (value: boolean) => void;
   client: Client; catalog: MessageCatalog; returnFocusRef: RefObject<HTMLElement | null>;
-  onClose: () => void; onPress: () => void; onConfirmed: (result: ConfirmedSecurityAction) => void;
+  onClose: () => void; onPress: () => void;
+  /** Awaited by the security check, which stays locked until the delete has answered. */
+  onConfirmed: (result: ConfirmedSecurityAction) => Promise<void>;
 }>) {
   const { locale } = useChromeI18n();
   const authCatalog = useSelectedAuthCatalog(locale);
@@ -145,7 +152,10 @@ function DeleteDialog({ phase, target, digRunning, acknowledged, onAcknowledge, 
   const dialog = useRef<HTMLDivElement | null>(null);
   const cancel = useRef<HTMLButtonElement | null>(null);
   const title = useRef<HTMLHeadingElement | null>(null);
-  const warning = phase.kind === "WARN" || phase.kind === "CONFIRM";
+  // While the delete is sent the confirm step stays as it was, locked, and the line that says so stands where the check's title stood:
+  // the dialog keeps its size until the page says the copy is deleted (flicker check, 1 Jan 2027: it fell to one small line first).
+  const working = phase.kind === "WORKING";
+  const warning = phase.kind === "WARN" || phase.kind === "CONFIRM" || working;
   useHideOutside(dialog);
   useModalSurface(true, { containerRef: dialog, initialFocusRef: phase.kind === "WARN" ? cancel : title, onClose, returnFocusRef });
   // A step that replaces the one before inside the open dialog takes focus the same way.
@@ -170,7 +180,7 @@ function DeleteDialog({ phase, target, digRunning, acknowledged, onAcknowledge, 
         {warning && digRunning ? <div data-private-copy-delete-running=""><Note kind="ask">{t(catalog, "v4.privateCopy.delete.digRunning")}</Note></div> : null}
         {warning && !digRunning ? (
           <AgreeBox checked={acknowledged} input={
-            <input className="sr" type="checkbox" checked={acknowledged} disabled={phase.kind === "CONFIRM"}
+            <input className="sr" type="checkbox" checked={acknowledged} disabled={phase.kind === "CONFIRM" || working}
               onChange={(event) => onAcknowledge(event.target.checked)} data-private-copy-delete-ack="" />
           }>{t(catalog, "v4.privateCopy.delete.acknowledgement")}</AgreeBox>
         ) : null}
@@ -184,17 +194,19 @@ function DeleteDialog({ phase, target, digRunning, acknowledged, onAcknowledge, 
             )}
           </div>
         ) : null}
-        {phase.kind === "CONFIRM" && !digRunning ? (
+        {(phase.kind === "CONFIRM" || working) && !digRunning ? (
           <div className="stack g12" tabIndex={-1} data-private-copy-delete-confirm="" aria-label={t(authCatalog, "auth.security.title")}>
-            <p className="b">{t(authCatalog, "auth.security.title")}</p>
+            {working
+              ? <p className="b row g8" data-private-copy-delete-working=""><State kind="run">{t(catalog, "v4.privateCopy.delete.deleting")}</State></p>
+              : <p className="b">{t(authCatalog, "auth.security.title")}</p>}
             {/* The security check says its own errors and is tried again in place; only Cancel or a confirmation ends this step. */}
-            <SignedInSecurityConfirmation purpose="CONFIRM" ranOut={phase.ranOut === true} v4Catalog={catalog} destructive catalog={authCatalog} client={client}
-              authorization={{ action: "DELETE_PRIVATE_DEBATE", target_run_id: target }} disabled={!acknowledged}
-              onConfirmed={onConfirmed} onCancel={onClose} />
+            {/* The check's own Cancel stays pressable while it works, and would open the form for a second confirmation: all of it is off. */}
+            <fieldset disabled={working} style={{ display: "contents" }}>
+              <SignedInSecurityConfirmation key={asked} purpose="CONFIRM" ranOut={(phase.kind === "CONFIRM" || working) && phase.ranOut === true} v4Catalog={catalog} destructive catalog={authCatalog} client={client}
+                authorization={{ action: "DELETE_PRIVATE_DEBATE", target_run_id: target }} disabled={!acknowledged}
+                onConfirmed={onConfirmed} onCancel={onClose} />
+            </fieldset>
           </div>
-        ) : null}
-        {phase.kind === "WORKING" ? (
-          <p className="sm t2 row g8" data-private-copy-delete-working=""><State kind="run">{t(catalog, "v4.privateCopy.delete.deleting")}</State></p>
         ) : null}
         {phase.kind === "REFUSED" ? (
           <>

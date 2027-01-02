@@ -71,8 +71,10 @@ export function ModeToggle({ compact = false }: { compact?: boolean } = {}): JSX
       aria-label={t(catalog, chamber ? "chrome.switchToLight" : "chrome.switchToDark")}
       onClick={toggleMode}
     >
-      {/* Owner, 9 Dec 2026: the moon while the page is light, the sun while it is dark; its name says what a press does. */}
-      {chamber ? <I.sun /> : <I.moon />}
+      {/* Owner, 9 Dec 2026: the moon while the page is light, the sun while it is dark; its name says what a press does.
+          Both are in the button and the stylesheet shows the one for the page's theme (shell.css .modeSun, .modeMoon),
+          which it knows before this component's scripts run: the first paint already shows the right mark. */}
+      <I.sun className="ic modeSun" /><I.moon className="ic modeMoon" />
     </button>
   );
 }

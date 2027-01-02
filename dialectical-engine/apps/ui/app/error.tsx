@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t } from "@/lib/i18n/translate";
+import { useWaitNudge } from "@/lib/useWaitNudge";
 import { Says } from "@/components/ui/kit";
 
 /* The app's page for an unexpected error while a page is shown, in the reader's language: the root layout around it
@@ -15,7 +16,8 @@ import { Says } from "@/components/ui/kit";
 export default function PageError({ reset }: Readonly<{ error: Error & { digest?: string }; reset: () => void }>) {
   const { catalog } = useChromeI18n();
   const router = useRouter();
-  const [, startTransition] = useTransition();
+  const [waiting, startTransition] = useTransition();
+  useWaitNudge(waiting);
   // The design's error page (25-gates ErrorPage): the statement card with a red mark, the sentence, Try again and Home.
   return (
     <div className="main narrow">

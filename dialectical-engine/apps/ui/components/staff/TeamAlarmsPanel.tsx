@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ContractHttpError, TEAM_ALARM_SPANS, type TeamAlarmsPage } from "@debateai/contract";
 import { createTeamAlarmsClient, type TeamAlarmsClient } from "../../lib/teamAlarmsApi.js";
 import { holdsNoStaffSession } from "../../lib/contractClient.js";
+import { countRead } from "./staffReads.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import staffEnglish from "../../messages/en/staff.json";
@@ -44,7 +45,7 @@ export function TeamAlarmsPanel({ client, catalog = staffEnglish, locale = "en" 
   useEffect(() => {
     const authorityChanged = (event: Event) => {
       const capabilities = (event as CustomEvent<{ capabilities: string[] }>).detail.capabilities;
-      if (capabilities.length === 0) { reads.current++; setPage(null); setFailed(false); } else void load(daysNow.current);
+      if (capabilities.length === 0) { reads.current++; setPage(null); setFailed(false); } else countRead(event, load(daysNow.current));
     };
     window.addEventListener("debateai:staff-authority-changed", authorityChanged);
     if (!holdsNoStaffSession()) void load(daysNow.current);

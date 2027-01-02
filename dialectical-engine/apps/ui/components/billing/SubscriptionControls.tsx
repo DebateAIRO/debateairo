@@ -10,6 +10,8 @@ import { catalogLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { COMPANY } from "@/lib/legal/pages";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
+import type { BillingSeed } from "@/lib/accountFirstScreen";
+import { useSeed, type Seed } from "@/lib/firstScreenSeed";
 import billingEnglish from "@/messages/en/billing.json";
 import { ChargeStatusPoller } from "./ChargeStatusPoller";
 
@@ -30,6 +32,15 @@ const UPGRADE_TARGETS: readonly UpgradeTarget[] = Object.freeze(["PRO", "MAX"]);
 const DOWNGRADE_TARGETS: readonly DowngradeTarget[] = Object.freeze(["PLUS", "PRO"]);
 const LIVE_STATUSES: ReadonlySet<string> = new Set(["ACTIVE", "PAST_DUE", "SUSPENDED"]);
 const rankOf = (planId: string): number => (PAID_ORDER as readonly string[]).indexOf(planId);
+
+/**
+ * What the page around learns from a read plan (`onPlan`): whether billing exists here, and whether a live plan's card
+ * can change. Settings also works it out from the server's read of the plan, for the first look of its list of pages.
+ */
+export function planStateOf(billing: boolean, subscription: Subscription | null): Readonly<{ billing: boolean; card: boolean }> {
+  const current = subscription !== null && LIVE_STATUSES.has(subscription.status) ? subscription : null;
+  return { billing, card: current !== null && current.can_change_card };
+}
 
 type FailureWords = Readonly<{ key: string; reload: boolean }>;
 const ACTION_FAILED: FailureWords = Object.freeze({ key: "billing.subscription.actionFailed", reload: false });
@@ -239,7 +250,8 @@ export function SubscriptionControls({
   goToPayment = (url: string): void => { window.location.assign(url); },
   usage = null,
   allowances = null,
-  onPlan
+  onPlan,
+  seed
 }: Readonly<{
   catalog?: MessageCatalog;
   locale?: LocaleCode;
@@ -260,13 +272,20 @@ export function SubscriptionControls({
    * no Subscription), and whether a live plan's card can change (the side list's "Update your card").
    */
   onPlan?: (state: Readonly<{ billing: boolean; card: boolean }>) => void;
+  /**
+   * The plan and its invoices as the page's server read them (lib/accountFirstScreen.ts). With it the card is drawn
+   * whole from the first look, in place of the outline, which is far shorter than the card and let everything under it
+   * jump when the plan arrived. Left out: the card reads in the browser and shows the outline meanwhile, as before.
+   */
+  seed?: Seed<BillingSeed> | undefined;
 }>) {
-  const [loaded, setLoaded] = useState<"LOADING" | "ABSENT" | "READY">("LOADING");
+  const first = useSeed(seed, "subscription");
+  const [loaded, setLoaded] = useState<"LOADING" | "ABSENT" | "READY">(first.value === undefined ? "LOADING" : first.value.billing ? "READY" : "ABSENT");
   // A first read that failed leaves nothing on the page, as before: the outline is only for a read still on its way.
   const [readFailed, setReadFailed] = useState(false);
-  const [subscription, setSubscription] = useState<Subscription | null>(null);
+  const [subscription, setSubscription] = useState<Subscription | null>(first.value?.billing === true ? first.value.subscription : null);
   // null = not read yet: the invoices block shows only once a list has come back (never "No invoices yet." on a failure).
-  const [invoices, setInvoices] = useState<readonly Invoice[] | null>(null);
+  const [invoices, setInvoices] = useState<readonly Invoice[] | null>(first.value?.billing === true ? first.value.invoices : null);
   const [panel, setPanel] = useState<"NONE" | "CHANGE" | "CANCEL" | "WITHDRAW">("NONE");
   const [upgrade, setUpgrade] = useState<Readonly<{ planId: UpgradeTarget; quote: UpgradeQuote }> | null>(null);
   const [upgradeCharge, setUpgradeCharge] = useState<Readonly<{ planId: UpgradeTarget; chargeRef: string }> | null>(null);
@@ -328,12 +347,14 @@ export function SubscriptionControls({
     return current.subscription;
   }, [catalog, client, setMessage]);
 
-  useEffect(() => { void reload(); }, [reload]);
+  // The server's read of this visit is the first read: the browser asks only when there is none, when it lacks the
+  // invoices, or when the card is drawn again from a read made for an earlier look at the page.
+  const firstReadDone = first.fresh && first.value !== undefined && (!first.value.billing || first.value.invoices !== null);
+  useEffect(() => { if (!firstReadDone) void reload(); }, [reload, firstReadDone]);
   // Pass a stable callback: it is told again only when the read changes.
   useEffect(() => {
     if (loaded === "LOADING") return;
-    const current = subscription !== null && LIVE_STATUSES.has(subscription.status) ? subscription : null;
-    onPlan?.({ billing: loaded === "READY", card: current !== null && current.can_change_card });
+    onPlan?.(planStateOf(loaded === "READY", subscription));
   }, [loaded, subscription, onPlan]);
 
 
@@ -480,20 +501,22 @@ export function SubscriptionControls({
             {t(catalog, "billing.subscription.withdraw")}
           </button>
         ) : null}
-        <p className="sm t2 read">{t(catalog, "billing.subscription.withdrawHint", { date: date(live.withdrawal_last_day) })}</p>
+        <p className="sm t2 read" suppressHydrationWarning>{t(catalog, "billing.subscription.withdrawHint", { date: date(live.withdrawal_last_day) })}</p>
       </div>
     </>
   ) : null;
+  // The lines with a date or an amount are written by the browser's own formatter: where its words differ from the
+  // server's (the two can hold different language data), the server's stay and nothing is redrawn (suppressHydrationWarning).
   const statusLine = live === null ? null : live.cancel_requested && paused
     // P2-W10: the paid features are paused, so no "ends on {date}" promise; only that it won't renew.
     ? <p className="say tell b">{t(catalog, "billing.subscription.wontRenew")}</p>
     : live.cancel_requested && live.current_period_end !== null
-      ? <p className="say tell b">{t(catalog, "billing.subscription.endsOn", { date: periodOver ? today : date(live.current_period_end) })}</p>
+      ? <p className="say tell b" suppressHydrationWarning>{t(catalog, "billing.subscription.endsOn", { date: periodOver ? today : date(live.current_period_end) })}</p>
       : renewalOverdue && live.status === "ACTIVE"
         // Ruling Q-1: no past date is promised while the renewal is retried; nothing has failed.
         ? <p className="b">{t(catalog, "billing.subscription.renewalProcessing")}</p>
         : live.renews_on !== null && live.renewal_total !== null
-          ? <p className="b">{t(catalog, "billing.subscription.renews", { date: date(live.renews_on), total: formatMoney(locale, live.renewal_total, live.currency) })}</p>
+          ? <p className="b" suppressHydrationWarning>{t(catalog, "billing.subscription.renews", { date: date(live.renews_on), total: formatMoney(locale, live.renewal_total, live.currency) })}</p>
           : null;
   const cancelWords = live === null ? null : splitQuestion(live.status === "PAST_DUE"
     ? t(catalog, "billing.subscription.cancelConfirmPastDue")
@@ -530,10 +553,10 @@ export function SubscriptionControls({
       <div className="tray rise">
         <div className="trayTop st-head"><Tile icon="card" /><h2 className="h-sec" id="subscription-heading">{t(catalog, "billing.subscription.title")}</h2></div>
         {live === null ? (
-          <div className={cx("panel lg live stack g24 st-planP", lit && "crest lit")}>
+          <div className={cx("panel lg live stack g24 st-planP st-freeP", lit && "crest lit")}>
             <div className="stack g8">
               <p className="st-plan">{t(catalog, "billing.subscription.free")}</p>
-              <p className="t2 read">{includes}</p>
+              <p className="t2 read" suppressHydrationWarning>{includes}</p>
             </div>
             {usage}
             <div className="stack g12">
@@ -544,7 +567,7 @@ export function SubscriptionControls({
           <div className={cx("panel lg live stack g24 st-planP", lit && "crest lit")}>
             <div className="stack g8">
               <p className="st-plan big"><span className="mut">{planWords![0]}</span>{planName(catalog, live.plan_id)}{planWords![1]}</p>
-              {includes !== null ? <p className="t2 read">{includes}</p> : null}
+              {includes !== null ? <p className="t2 read" suppressHydrationWarning>{includes}</p> : null}
             </div>
             {usage}
             <div className="stack g12">
@@ -558,7 +581,7 @@ export function SubscriptionControls({
                 </p>
               ) : null}
               {!replaceable && live.scheduled_downgrade_plan_id !== null && nextRenewal !== null ? (
-                <p className="b">{t(catalog, "billing.subscription.downgradeScheduled", {
+                <p className="b" suppressHydrationWarning>{t(catalog, "billing.subscription.downgradeScheduled", {
                   plan: planName(catalog, live.scheduled_downgrade_plan_id), date: nextRenewalText
                 })}</p>
               ) : null}
@@ -761,9 +784,9 @@ export function SubscriptionControls({
                   const cells = (
                     <>
                       <span className="b num st-invNo">{invoice.number}</span>
-                      <span className="t2 st-invDate">{formatLongDate(locale, invoice.issued_on)}</span>
+                      <span className="t2 st-invDate" suppressHydrationWarning>{formatLongDate(locale, invoice.issued_on)}</span>
                       <span className="num st-invTot">
-                        <span>{formatMoney(locale, invoice.total, invoice.currency)}</span>
+                        <span suppressHydrationWarning>{formatMoney(locale, invoice.total, invoice.currency)}</span>
                         {invoice.kind === "CREDIT_NOTE" ? <span className="tag">{t(catalog, "billing.subscription.creditNote")}</span> : null}
                       </span>
                     </>

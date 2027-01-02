@@ -4,9 +4,40 @@
  * In a file of its own (phone loading, 7 Dec 2026): the top bar is on every page and needs this one address. Read from
  * the map shelf's file, the address brought the shelf, its cards and the map's reading code to every page.
  */
+import type { SavedQuestionSummary } from "@debateai/contract";
+import type { KeptOff } from "./keptOffDigs.js";
+import type { ShelfRead } from "./mapShelf.js";
+import type { PrivateCopyListRead } from "./privateCopy.js";
 import type { ReadingLevel } from "./types.js";
 
 export const ALL_MAPS_PARAM = "maps";
+
+/** This many questions on the page's first screen, and this many more per "Show more". */
+export const ALL_MAPS_STEP = 20;
+
+/**
+ * What the page's server read for "My questions" with the session cookie, so that the list is in the page it sends and the
+ * browser does not ask for it first, one request after another (as the debate's page hands over its first read). Only the
+ * types are named here: this file stays as small as the top bar needs it.
+ */
+export type AllMapsFirstScreen = Readonly<{
+  /** Another one each time the server draws, so the browser can tell a drawing the router kept from a new one (lib/v4/pageKept.ts). */
+  name: string;
+  /** Which session it was drawn for (lib/v4/homeList.ts homeSessionMark); null when the browser sent no readable session cookie. */
+  session: string | null;
+  /** The browser sent a session cookie: a person who was signed in, so the page waits in the list's own shape. */
+  cookie: boolean;
+  /** The page gates' checks (lib/serverApi.ts readSessionChecks); null: the gates check in the browser, and nothing below is handed over. */
+  checks: Readonly<{ legalClear: boolean }> | null;
+  /** The list's first page; null when it could not be read: the browser reads it, as before. */
+  shelf: ShelfRead | null;
+  /** The digs of that page kept off a public page, by run, so their cards stand apart from the first look; null with no list, or when the browser is to ask. */
+  keptOff: Readonly<Record<string, KeptOff>> | null;
+  /** The questions not started yet; null when they could not be read. */
+  saved: readonly SavedQuestionSummary[] | null;
+  /** The person's private copies; null while the website does not offer them, or when they could not be read. */
+  copies: PrivateCopyListRead | null;
+}>;
 
 /** A level handed in is accepted and unused (the 5 Nov reading-level ruling). */
 export function allMapsHref(_level?: ReadingLevel | null): string {

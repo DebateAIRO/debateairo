@@ -9,6 +9,7 @@ import { contractClient } from "@/lib/contractClient";
 import { dateLocale, t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { sharePermilleText } from "@/lib/v4/money";
 import type { ReadyLine, ShareMeterModel } from "@/lib/v4/shareMeter";
+import type { DigMode } from "@/lib/v4/types";
 import { sharedUsageRead } from "@/lib/v4/usageRead";
 
 /*
@@ -21,7 +22,22 @@ import { sharedUsageRead } from "@/lib/v4/usageRead";
  *    quota now:" with the fullest window as the header's ring says it, and when it resets.
  * The share's own sentence stays where each step writes it. The meter is a picture of that sentence, so a screen reader is told the
  * one thing only the picture holds: the other depth's share.
+ * The parts come from reads that answer one after the other (the plan, this choice, the other depth). While one is on its way its room
+ * is kept (`hold`): the same boxes with nothing drawn in them, so what stands under the block does not move as each part lands.
  */
+
+/**
+ * The room to keep for parts still being read. Nothing of it is drawn or read out: its words are there for their height alone (the
+ * line's own sentence with stand-in figures, so it wraps as the real one will).
+ */
+export type ImpactHold = Readonly<{
+  /** This choice's read is on its way: the room of the time line and of the meter, whichever is missing. */
+  lines: boolean;
+  /** How wide's widths, which the meter marks on a plan with that choice (for the held key's words); null: no marks. */
+  marks: readonly number[] | null;
+  /** The other depth, still being read, whose ring the meter will carry above it; null: no ring to wait for. */
+  ring: DigMode | null;
+}>;
 
 export type V4StartImpactProps = Readonly<{
   catalog: MessageCatalog;
@@ -34,18 +50,49 @@ export type V4StartImpactProps = Readonly<{
   noEstimate: boolean;
   /** "slab": inside the start bar's dark slab; "page": on the page (step 1). */
   tone: "slab" | "page";
+  /** The room kept for parts still being read; absent or null: none (a missing part takes no room, as before). */
+  hold?: ImpactHold | null;
 }>;
+
+/** Stand-in minutes for the held time line: two figures of two digits at most, as the real line has. */
+const HELD_READY = Object.freeze({ low: 4, high: 9 });
 
 export function V4StartImpact(props: V4StartImpactProps) {
   const { catalog, locale, meter, ready, noEstimate, tone } = props;
-  if (meter === null && ready === null && !noEstimate) return null;
+  // Where no share can be said, no meter will come: nothing is held.
+  const hold = noEstimate ? null : props.hold ?? null;
+  const holdsReady = ready === null && hold?.lines === true;
+  const heldMeter = meter === null && hold?.lines === true ? hold : null;
+  if (meter === null && ready === null && !noEstimate && !holdsReady && heldMeter === null) return null;
   return (
     <div className={`stack g8 a4Impact a4Impact--${tone}`}>
       {noEstimate ? <QuotaNow catalog={catalog} quotaCatalog={props.quotaCatalog} locale={locale} /> : null}
-      {ready === null ? null : <ReadyTime catalog={catalog} locale={locale} ready={ready} />}
-      {meter === null ? null : <ShareMeter catalog={catalog} locale={locale} meter={meter} />}
+      {ready !== null ? <ReadyTime catalog={catalog} locale={locale} ready={ready} /> : holdsReady ? (
+        <p className="sm t2 a4ImpactLine a4ImpactHeld" aria-hidden="true">
+          <span className="a4ImpactIcon" />
+          <span data-text={tPlural(catalog, "v4.start.ready.range", HELD_READY.high, locale, HELD_READY)} />
+        </p>
+      ) : null}
+      {meter !== null ? <ShareMeter catalog={catalog} locale={locale} meter={meter} ringRoom={hold?.ring ?? null} /> : heldMeter === null ? null : (
+        <div className="a4Meter a4ImpactHeld" data-ring={heldMeter.ring === null ? undefined : "mid"} aria-hidden="true">
+          <div className="a4MeterPicture">
+            <span className="a4MeterTrack" />
+            {heldMeter.marks === null || heldMeter.marks.length < 2 ? null : <span className="a4MeterMarks" />}
+            <span className="a4MeterKey" data-text={meterKey(catalog, locale, heldMeter.marks ?? [], heldMeter.ring)} />
+          </div>
+        </div>
+      )}
     </div>
   );
+}
+
+/** The key under the meter: what the fill and the fainter part are, then the marks and the ring when it has them. */
+function meterKey(catalog: MessageCatalog, locale: string, marked: readonly number[], ring: DigMode | null): string {
+  return [
+    t(catalog, "v4.meter.keyFill"),
+    marked.length > 1 ? tPlural(catalog, "v4.meter.keyMarks", marked[marked.length - 1]!, locale, { list: listOf(marked, locale) }) : null,
+    ring === null ? null : t(catalog, "v4.meter.keyRing", { mode: t(catalog, `v4.digMode.${ring}`) })
+  ].filter((part): part is string => part !== null).join(" ");
 }
 
 function ReadyTime({ catalog, locale, ready }: Readonly<{ catalog: MessageCatalog; locale: string; ready: ReadyLine }>) {
@@ -60,23 +107,24 @@ function ReadyTime({ catalog, locale, ready }: Readonly<{ catalog: MessageCatalo
   );
 }
 
-function ShareMeter({ catalog, locale, meter }: Readonly<{ catalog: MessageCatalog; locale: string; meter: ShareMeterModel }>) {
+function ShareMeter({ catalog, locale, meter, ringRoom }: Readonly<{
+  catalog: MessageCatalog; locale: string; meter: ShareMeterModel;
+  /** The other depth, still being read: the room of its ring and of its part of the key is kept until it lands; null: none. */
+  ringRoom: DigMode | null;
+}>) {
   const ring = meter.ring;
   const ringWords = ring === null ? null : `${t(catalog, `v4.digMode.${ring.mode}`)} ${sharePermilleText(ring.permille, locale)}%`;
   const edge = ring === null ? "mid" : ring.at < 18 ? "start" : ring.at > 82 ? "end" : "mid";
   const marked = meter.marks.map((mark) => mark.paths);
-  const key = [
-    t(catalog, "v4.meter.keyFill"),
-    marked.length > 1 ? tPlural(catalog, "v4.meter.keyMarks", marked[marked.length - 1]!, locale, { list: listOf(marked, locale) }) : null,
-    ring === null ? null : t(catalog, "v4.meter.keyRing", { mode: t(catalog, `v4.digMode.${ring.mode}`) })
-  ].filter((part): part is string => part !== null).join(" ");
+  const key = meterKey(catalog, locale, marked, ring?.mode ?? null);
+  const roomFor = ring === null ? ringRoom : null;
   const style = {
     "--a4-fill": `${meter.fill}%`,
     "--a4-high": `${meter.high}%`,
     ...(ring === null ? {} : { "--a4-ring": `${ring.at}%` })
   } as CSSProperties;
   return (
-    <div className="a4Meter" data-ring={ring === null ? undefined : edge} style={style}>
+    <div className="a4Meter" data-ring={ring === null ? (roomFor === null ? undefined : "mid") : edge} style={style}>
       <div className="a4MeterPicture" aria-hidden="true">
         {ringWords === null ? null : <span className="a4MeterRingWords">{ringWords}</span>}
         <span className="a4MeterTrack">
@@ -93,7 +141,13 @@ function ShareMeter({ catalog, locale, meter }: Readonly<{ catalog: MessageCatal
             ))}
           </span>
         )}
-        <span className="a4MeterKey">{key}</span>
+        {roomFor === null ? <span className="a4MeterKey">{key}</span> : (
+          // Both keys lie in one cell: the drawn one, and unseen the one with the ring's words, so the key keeps that one's height.
+          <span className="a4MeterKey a4MeterKeyRoom">
+            <span>{key}</span>
+            <span className="a4ImpactHeld" data-text={meterKey(catalog, locale, marked, roomFor)} />
+          </span>
+        )}
       </div>
       {ring === null ? null : (
         <span className="sr">{t(catalog, "v4.meter.otherSr", { mode: t(catalog, `v4.digMode.${ring.mode}`), percent: sharePermilleText(ring.permille, locale) })}</span>

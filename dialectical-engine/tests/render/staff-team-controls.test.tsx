@@ -2,7 +2,9 @@
 import { act, useEffect } from "react";
 import { StaffEnrollmentResponseSchema, StaffElevationResponseSchema, StaffTeamPageSchema, StaffAuditPageSchema } from "@debateai/contract";
 import teamUiFixture from "./fixtures/staff-team-ui.json";
+import staffEnglish from "../../apps/ui/messages/en/staff.json";
 import staffRomanian from "../../apps/ui/messages/ro/staff.json";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StaffAccessPanel } from "../../apps/ui/components/StaffAccessPanel.js";
@@ -182,6 +184,29 @@ describe("exact invitation fragment consumer", () => {
         expect(content()).toContain("Verify your security key separately");
         expect(host.innerHTML).not.toContain(handle);
         storage.mockRestore();
+    });
+    it("says it is checking only once a token was found, keeps the question's room undrawn meanwhile, and leaves the router's state", async () => {
+        const first = renderToStaticMarkup(<StaffInvitationPanel/>);
+        expect(first).not.toContain(staffEnglish["staff.loading"]);
+        history.replaceState({ __NA: true, tree: [`/admin/invitation#${handle}`] }, "", `/admin/invitation?from=mail#${handle}`);
+        let answer!: () => void;
+        const waiting = new Promise<void>(resolve => { answer = resolve; });
+        client = { ...client, enrollment: async () => { await waiting; return enrollment; } } as typeof client;
+        const write = vi.spyOn(window.history, "replaceState");
+        await mount(true);
+        // The router's own part of the entry stays (Back cannot draw an entry without it), the bearer cut out of it at once.
+        expect(write.mock.calls[0]).toEqual([{ __NA: true, tree: ["/admin/invitation"] }, "", "/admin/invitation?from=mail"]);
+        expect(location.search).toBe("");
+        write.mockRestore();
+        expect(location.hash).toBe("");
+        expect(content()).toContain(staffEnglish["staff.loading"]);
+        const held = host.querySelector("form")!;
+        expect(held.getAttribute("aria-hidden")).toBe("true");
+        expect(held.hasAttribute("inert")).toBe(true);
+        await act(async () => { answer(); });
+        expect(host.querySelector("form")).toBe(held);
+        expect(held.hasAttribute("inert")).toBe(false);
+        expect(held.hasAttribute("data-invitation-accept")).toBe(true);
     });
     it("does not call scoped acceptance without a valid fragment", async () => {
         await mount(true);

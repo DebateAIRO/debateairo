@@ -8,7 +8,7 @@ import { matchingSecurityGrant, type ConfirmedSecurityAction } from '@/lib/secur
 import { hasNoRecoveryCodes, lockoutNeed, type LockoutNeed } from '@/lib/lockoutRisk';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import { SecurityConfirmation, type SecurityConfirmationClient } from './SecurityConfirmation';
-import { SecurityEnrollment, type EnrollmentClient } from './SecurityEnrollment';
+import { SecurityEnrollment, type SetUpStep, type EnrollmentClient } from './SecurityEnrollment';
 import { EphemeralCodes } from './EphemeralCodes';
 import { useFormAnnouncer } from './InlineFieldMessage';
 import { I } from '@/components/ui/kit';
@@ -36,21 +36,37 @@ const CHECK_TIMEOUT_MS = 5000;
  *
  * A pending check says so and is skipped after five seconds. Focus moves to the card's heading at each step, and a
  * polite live region says each step once.
+ *
+ * A page that draws the card on its own screen (`frame`) keeps that screen when the card is skipped, until the page is
+ * left: drawing nothing there took the whole screen away, and the site's bar showed for a moment before the next page.
  */
 /** What the screen's head says at the card's step (30-auth.js ProtectLockout and ProtectCodes): the card's title is the page's. */
-export type LockoutHead = Readonly<{ title: string; lede?: string; icon: IconName }>;
+export type LockoutHead = Readonly<{
+    title: string;
+    lede?: string;
+    icon: IconName;
+    /** Set where the title does not tell the step: the authenticator app's QR code, much taller than the choice before it. */
+    step?: string;
+}>;
 /**
- * Draws the card on its page: the head the step names (null while the account is still being checked: the page keeps its
- * own), the step's body, and whether the headline takes focus. Without one the card draws its own heading (h2).
+ * Draws the card on its page: the head the step names (null while the account is still being checked, and before the
+ * card is wanted: the page keeps its own), the step's body, and whether the headline takes focus. Without one the card
+ * draws its own heading (h2).
  */
 export type LockoutFrame = (head: LockoutHead | null, body: ReactNode, focusTitle: boolean) => ReactNode;
-export function LockoutPrompt({ catalog, client = contractClient, onDone, frame, moment = 'setup' }: {
+export function LockoutPrompt({ catalog, client = contractClient, onDone, frame, moment = 'setup', active = true }: {
     catalog: MessageCatalog;
     client?: LockoutPromptClient;
     onDone: () => void;
     frame?: LockoutFrame;
     /** When the card shows: right after the sign-up's security set-up, or right after a sign-in (the reminder). */
     moment?: 'setup' | 'sign-in';
+    /**
+     * False: the card is not wanted yet. Nothing is asked about the account, and `frame` draws the page's own screen
+     * with nothing of the card's. A page that mounts the card around its screen from the start keeps one screen from
+     * its first step to the card, so the screen is never taken away and put back (the sign-in page does).
+     */
+    active?: boolean;
 }) {
     const reminder = moment === 'sign-in';
     const [check, setCheck] = useState<'pending' | 'needed' | 'skipped'>('pending');
@@ -63,6 +79,7 @@ export function LockoutPrompt({ catalog, client = contractClient, onDone, frame,
     const [codes, setCodes] = useState<string[] | null>(null);
     const [grant, setGrant] = useState<{ token: string; expiresAt: string } | null>(null);
     const [added, setAdded] = useState(false);
+    const [setUp, setSetUp] = useState<SetUpStep>('ways');
     const [saved, setSaved] = useState(false);
     // Set by a press on Continue before "I saved these codes" is ticked: the reason is then shown as an error.
     const [savedMissing, setSavedMissing] = useState(false);
@@ -86,20 +103,21 @@ export function LockoutPrompt({ catalog, client = contractClient, onDone, frame,
         done.current();
     }
     useEffect(() => {
-        let active = true;
-        const skip = () => { active = false; clearTimeout(timer); setCheck('skipped'); finish(); };
+        if (!active) return;
+        let waiting = true;
+        const skip = () => { waiting = false; clearTimeout(timer); setCheck('skipped'); finish(); };
         // A check that never answers must not hold the person on a blank card.
-        const timer = setTimeout(() => { if (active) skip(); }, CHECK_TIMEOUT_MS);
+        const timer = setTimeout(() => { if (waiting) skip(); }, CHECK_TIMEOUT_MS);
         // Started in a promise, so a read that cannot even begin is a failed read: the person moves on.
         void Promise.resolve().then(() => client.authMethods()).then(value => {
-            if (!active) return;
+            if (!waiting) return;
             // The reminder asks for codes only, as the passkey-only card does, and adds a way to leave it (below).
             const needed: LockoutNeed = !reminder ? lockoutNeed(value) : hasNoRecoveryCodes(value) ? 'codes' : 'none';
             if (needed === 'none') skip();
-            else { active = false; clearTimeout(timer); setNeed(needed); setSynced(value.methods.some(method => method.type === 'passkey' && method.synced === true)); setEmailCodes(value.email_codes === 'on'); setCheck('needed'); }
-        }, () => { if (active) skip(); });
-        return () => { active = false; clearTimeout(timer); };
-    }, [client, reminder]);
+            else { waiting = false; clearTimeout(timer); setNeed(needed); setSynced(value.methods.some(method => method.type === 'passkey' && method.synced === true)); setEmailCodes(value.email_codes === 'on'); setCheck('needed'); }
+        }, () => { if (waiting) skip(); });
+        return () => { waiting = false; clearTimeout(timer); };
+    }, [client, reminder, active]);
     // The account's email names a passkey added here in the browser's password manager. Without it the passkey is
     // still made, and named right after instead.
     useEffect(() => {
@@ -154,7 +172,9 @@ export function LockoutPrompt({ catalog, client = contractClient, onDone, frame,
         else heading.current?.focus();
         announcer.announce(stepLabel);
     }, [step, stepLabel, announcer.announce]);
-    if (check === 'pending') return frame ? frame(null, <p className="t2" role="status">{t(catalog, 'auth.lockout.checking')}</p>, false) : <p role="status">{t(catalog, 'auth.lockout.checking')}</p>;
+    if (!active) return frame ? frame(null, null, false) : null;
+    // Skipped, on a page's own screen: the screen stays as it was while the account was checked, until the page is left.
+    if (check === 'pending' || (check === 'skipped' && frame)) return frame ? frame(null, <p className="t2" role="status">{t(catalog, 'auth.lockout.checking')}</p>, false) : <p role="status">{t(catalog, 'auth.lockout.checking')}</p>;
     if (check === 'skipped') return null;
     const setup = choice && grant && !complete && (choice.action === 'ADD_PASSKEY' || choice.action === 'ADD_TOTP') ? choice.action : null;
     const savedHint = `${id}-saved-hint`;
@@ -162,7 +182,7 @@ export function LockoutPrompt({ catalog, client = contractClient, onDone, frame,
        way back, "Save your recovery codes" with a document; once the codes show they say it themselves, so no lede. Its
        reason says where the passkey lives: kept in a password manager that syncs it, or on this device only, which is
        also said when the site does not say (the reason that asks hardest for the codes to be saved). */
-    const head: LockoutHead = setup ? { title: stepLabel, icon: setup === 'ADD_PASSKEY' ? 'key' : 'phone' }
+    const head: LockoutHead = setup ? { title: stepLabel, icon: setup === 'ADD_PASSKEY' ? 'key' : 'phone', ...(setUp === 'code' ? { step: 'set-up-code' } : {}) }
         : codes !== null && (codesShown || complete) ? { title: t(catalog, 'auth.lockout.passkeyTitle'), icon: 'doc' }
         : reminder ? { title: t(catalog, title), lede: t(catalog, emailCodes ? 'auth.codesReminder.whyEmailCode' : 'auth.codesReminder.why'), icon: 'doc' }
         : mustSave ? { title: t(catalog, title), lede: t(catalog, synced ? 'auth.lockout.passkeyWhySynced' : emailCodes ? 'auth.lockout.passkeyWhyEmailCode' : 'auth.lockout.passkeyWhy'), icon: 'doc' }
@@ -183,7 +203,7 @@ export function LockoutPrompt({ catalog, client = contractClient, onDone, frame,
             </div> : null}
         </> : null}
         {setup ? <>
-            <SecurityEnrollment authority={{ kind: 'grant', token: grant!.token }} deadline={grant!.expiresAt} availableMethods={setup === 'ADD_TOTP' ? ['totp'] : ['passkey']} catalog={catalog} client={client} accountLabel={setup === 'ADD_PASSKEY' ? accountEmail : undefined} onEnrolled={() => setAdded(true)} onExpired={expired}/>
+            <SecurityEnrollment authority={{ kind: 'grant', token: grant!.token }} deadline={grant!.expiresAt} availableMethods={setup === 'ADD_TOTP' ? ['totp'] : ['passkey']} catalog={catalog} client={client} accountLabel={setup === 'ADD_PASSKEY' ? accountEmail : undefined} onStep={setSetUp} onEnrolled={() => setAdded(true)} onExpired={expired}/>
             <div className="row g8 authLockoutActions">
                 <button type="button" className="btn out" onClick={back}>{t(catalog, 'auth.lockout.back')}</button>
                 <button type="button" className="btn quiet" onClick={finish}>{t(catalog, 'auth.lockout.later')}</button>

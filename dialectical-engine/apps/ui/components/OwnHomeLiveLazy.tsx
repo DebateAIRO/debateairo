@@ -1,6 +1,7 @@
 "use client";
 
 import { lazy, Suspense, type ComponentProps } from "react";
+import { LibraryOutline } from "@/components/LibraryLists";
 import type { OwnHomeCount as Count, OwnHomeList as List, OwnHomeSession as Session } from "@/components/OwnHomeLive";
 
 /*
@@ -21,9 +22,13 @@ export function OwnHomeSession(props: ComponentProps<typeof Session>) {
   return <Suspense fallback={props.children}><LoadedSession {...props} /></Suspense>;
 }
 
-/** Until the script says whether these cards were on the screen before, none of them is shown. */
+/**
+ * Until the script says whether these cards were on the screen before, none of them is shown: the cards' outline stands in their place.
+ * The server sends a long list after the page's first part, so this is also what the list's place shows on the first paint of
+ * "Your debates", until the cards are in.
+ */
 export function OwnHomeList(props: ComponentProps<typeof List>) {
-  return <Suspense fallback={<p className="t2" role="status">{props.loadingText}</p>}><LoadedList {...props} /></Suspense>;
+  return <Suspense fallback={<LibraryOutline loadingLabel={props.loadingText} rows={props.rows} />}><LoadedList {...props} /></Suspense>;
 }
 
 export function OwnHomeCount(props: ComponentProps<typeof Count>) {
