@@ -1986,6 +1986,7 @@ export const PublicDebateSummarySchema = z.object({
   author_pseudonym: z.string().trim().min(1),
   question: z.string().trim().min(1),
   published_at: z.iso.datetime(),
+  // Always empty: the public list names no model. Kept for a reader that expects the member.
   models: z.array(z.string().trim().min(1)).optional(),
   verdict: VerdictStateSchema.nullable(),
   confidence_band: z.string().trim().min(1).nullable(),
@@ -2193,7 +2194,7 @@ export const AnswerSummarySchema = z.object({
   synthesis_check: SynthesisCheckHoldSchema.optional(),
   publication_review: PublicationReviewSummarySchema.nullable().optional(),
   // DL3-F2: the library row states the model lineage that made it, exactly as
-  // PublicDebateSummarySchema.models does for a published debate. The index
+  // PublicDebateSummarySchema.models once did for a published debate. The index
   // query already reads every answer projection it summarises, so this costs
   // nothing there and removes the home page's per-row full answer read.
   // Optional, never invented: a row with no recorded maker lineage says so by

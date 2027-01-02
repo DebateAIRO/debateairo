@@ -109,6 +109,7 @@ apps/api/src/cleaned-version/prepare.ts
 apps/api/src/cleaned-version/publish.ts
 apps/api/src/cleaned-version/wiring.ts
 apps/api/src/client-ip.ts
+apps/api/src/company-marks.ts
 apps/api/src/consumer-recovery.ts
 apps/api/src/consumer-security-notices.ts
 apps/api/src/consumer-security.ts
