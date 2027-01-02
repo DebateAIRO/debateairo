@@ -67,6 +67,15 @@ export function pageOwnerIsOpen(): boolean {
   return page.account === null && page.cookie !== null && page.cookie === heldNow();
 }
 
+/**
+ * Whether the browser holds another session than the one the page was opened with, and the server never said whose that one was. Nothing can
+ * tell the page's person from whoever signed in since, also not that person themself, so nothing leaves this page any more (`mayGo`).
+ */
+export function pageCannotBeTold(): boolean {
+  const cookie = heldNow();
+  return !anyones && page.account === null && page.cookie !== null && cookie !== null && cookie !== page.cookie;
+}
+
 /** Whether a request may go with this cookie; null: the server must say first who that is. */
 function mayGo(cookie: string | null): boolean | null {
   if (cookie === null) return true;
