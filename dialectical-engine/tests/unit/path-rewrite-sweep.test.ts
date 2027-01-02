@@ -11,6 +11,7 @@ import {
   UNKNOWN_PARENT_CODES, createPathRewriteInFlight, digPathsOf, runDigPathRewrite, type PathRewriteRunnerSettings, type PathRewriteStoredInput
 } from "../../apps/runner/src/path-rewrite.js";
 import { composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
+import { delayedDigs } from "../../apps/runner/src/path-climb.js";
 import { sweepPathRewrites } from "../../apps/runner/src/path-rewrite-sweep.js";
 import { createReplayBook, recordedCalls } from "../../apps/runner/src/run-replay.js";
 import {
@@ -200,6 +201,26 @@ describe("W3-7 the sweep runs a stopped rewrite again", () => {
     await sweepPathRewrites({ rewrite: settings, roles, now: () => new Date("2026-10-31T03:00:00.000Z"), giveUpMs: 2 * 60 * 60_000,
       list: async () => [open(DIG_A, null)] });
     expect(store.rewrites.map((row) => [row.digRunId, row.outcome, row.failureCode])).toEqual([[DIG_A, "FAILED", "PATH_REWRITE_INPUT_UNREAD"]]);
+  });
+
+  it("more digs than a pass writes: those waiting for their next try take no place, and those nothing can be read of are passed by the next pass", async () => {
+    const digNo = (no: number): string => `00000000-0000-4000-8000-${String(no).padStart(12, "0")}`;
+    const waitingDigs = Array.from({ length: 25 }, (_, no) => digNo(no));
+    const unread = Array.from({ length: 25 }, (_, no) => digNo(100 + no));
+    const behind = digNo(200);
+    const all = [...waitingDigs, ...unread, behind];
+    const delays = delayedDigs();
+    waitingDigs.forEach((dig) => delays.failed(dig, NOW().getTime()));
+    const looked: string[] = [];
+    const settings = { ...withSources(settingsOver({ store: memoryStore(), digs: new Map() }), { digOf: async (runId) => { looked.push(runId); throw new Error("gone"); } }), delays };
+    // The database's promise: the oldest first, at most as many as asked for.
+    const sweep = { rewrite: settings, list: async (_before: Date, limit: number) => all.slice(0, limit).map((dig) => open(dig, 1, "2026-10-31T00:30:00.000Z")), roles: rolesOf(team()), now: NOW };
+    const reached = new Set<string>();
+    const pass = async () => { looked.length = 0; await sweepPathRewrites(sweep, reached); return [...looked]; };
+    expect(await pass()).toEqual(unread.slice(0, 20));
+    expect(await pass()).toEqual([...unread.slice(20), behind]);
+    // The next round begins with the oldest again.
+    expect(await pass()).toEqual(unread.slice(0, 20));
   });
 
   it("a list that cannot be read is one code line and no work", async () => {

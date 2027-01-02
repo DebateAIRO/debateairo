@@ -589,7 +589,12 @@ function publicWorld(runner: ReturnType<typeof freshRunner>, digs: readonly Publ
         return { rows: [{ contribution: null }] };
       }
       throw new Error(`test: ${sql} is not read here`);
-    }
+    },
+    // The sweep's claim on each dig (path-climb.ts `ProgramClaim`): no other program is here, so it always gets it.
+    connect: async () => ({ on: () => undefined, removeListener: () => undefined, release: () => undefined, query: async (sql: string) => {
+      if (/^SELECT pg_(?:try_advisory_lock|advisory_unlock)\(/u.test(sql)) return { rows: [{ yes: true }] };
+      throw new Error(`test: ${sql} is not asked on the claim's connection`);
+    } })
   };
   const settings = { pool: pool as never, roles: { resolveProvider: () => null, backupCandidates: [], backupMakers: [] } as never,
     writerRoleRef: "ref-haiku", checkerRoleRef: "ref-glm", now: () => new Date(AT), mapRun: runner.mapRun,
