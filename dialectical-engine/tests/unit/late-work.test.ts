@@ -281,6 +281,17 @@ describe("late, not lost: a debate's story", () => {
     expect([ownFirst.roleRefs!.checker, ownFirst.checkerBackupRefs]).toEqual(["ref-a-2", ["ref-a"]]);
   });
 
+  it("an AI that may not be asked stands in for nobody in a later try, though the first write could ask it", () => {
+    const [writer, checker] = ["preview:fixture-a", "preview:claude-haiku-5-5"].map((ref) => ({ provider: vendor(byContract).provider, providerRef: ref, maker: ref }));
+    const standIns = ["preview:gpt-6-luna-nanogpt", "preview:qwen-3-8-flash", "preview:mimo-v2-6-pro"]
+      .map((ref) => ({ provider: vendor(byContract).provider, providerRef: ref, maker: ref }));
+    const material = lateStoryMaterialFrom(JSON.parse(JSON.stringify(lateStoryMaterialOf({ ...SNAPSHOT, roleMakers: { storyteller: writer!, checker: checker! },
+      backupCandidates: standIns, checkerBackupCandidates: standIns }, null))))!;
+    const again = lateStoryWriteInput(material, { members: [writer!, checker!, ...standIns], subject: WORK, stepLease: (use) => use(), fenceOf: closingRandomBytes,
+      wrap: (provider) => provider });
+    for (const list of [again.backupCandidates, again.checkerBackupCandidates]) expect(list?.map((one) => one.providerRef)).toEqual(["preview:mimo-v2-6-pro"]);
+  });
+
   it("asks only the members the first write could ask: the policy's roles as the run's own resolver answered them, never another configured AI", () => {
     // The first write's run had the storyteller and the checker; a member that sat out (ref-sat-out) was never claim-eligible.
     const eligible = new Map([["provider:storyteller", vendor(byContract).provider], ["provider:checker", vendor(byContract).provider]]);

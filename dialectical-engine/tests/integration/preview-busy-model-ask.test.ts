@@ -11,7 +11,11 @@
 // code column is free text: no migration), the real rotation counts, and evaluateAskAdmission with the five-model
 // preview config. Nothing is injected but the clock. Integration suites are skipped by the CI gate: run this file by
 // hand before merging.
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+//
+// The line-up here names five AIs, as a settings version sealed earlier does. One of them, Qwen3.8-Flash, is passed on by its
+// host to a partner the Provider Register does not list, so the guard refuses its call before the gate is reached: it sits out
+// of every ask, and four AIs are asked. A case about GLM's own refusal uses the line-up without it.
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -47,12 +51,16 @@ const MIMO = "XiaomiMiMo/MiMo-V2.6-Pro";
 const QWEN = "Qwen/Qwen3.8-Flash";
 const HAIKU = "claude-haiku-5-5";
 const FIVE = Object.freeze([GLM, DEEPSEEK, MIMO, QWEN, HAIKU]);
+/** The AIs of that line-up whose company the Provider Register lists, so the ones that are asked. */
+const FOUR = FIVE.filter((model) => model !== QWEN);
+/** Those that are left when GLM is out as well. */
+const THREE = FOUR.filter((model) => model !== GLM);
 /** Owner ruling 5 / R4: the wait before a resend of an unbilled refusal; the ask path (§3a) must never take it. */
 const UNBILLED_RESEND_MS = 60_000;
 /** Spec §2: the first observation's own code (free text in core.provider_probe). */
 const UNBILLED_CODE = "PROVIDER_PROBE_UNBILLED_REFUSAL";
-const PREVIEW = parsePreviewProviderTestConfig(JSON.stringify({
-  deployment: "v3-preview", free_model_ids: [GLM, DEEPSEEK], premium_model_ids: FIVE,
+const previewWith = (premium: readonly string[]) => parsePreviewProviderTestConfig(JSON.stringify({
+  deployment: "v3-preview", free_model_ids: [GLM, DEEPSEEK], premium_model_ids: premium,
   requested_thinking_level: "high", budget_socket: "/run/debateai-v3-preview/provider-budget.sock",
   anthropic_budget_socket: "/run/debateai-v3-preview/anthropic-budget.sock", scope_id: "preview-busy-model-fixture"
 }))!;
@@ -155,12 +163,13 @@ type Round = Readonly<{ sent: string[]; startedAt: Date; startedMs: number; sett
 
 /**
  * The ask path exactly as main.ts composes it on the preview (or, with `hosted`, without the preview round and
- * config, as hosted and local compose it). `glm` is GLM's gate script; every other model answers OK.
+ * config, as hosted and local compose it). `glm` is GLM's gate script; every other model answers OK. `lineUp` is the
+ * premium line-up (the five, unless a case names another).
  */
 async function askRound(input: Readonly<{ glm: readonly GateStep[]; hosted?: boolean; enabled?: readonly string[];
-  rotation?: boolean; probeFreshnessMs?: number }>): Promise<Round> {
+  rotation?: boolean; probeFreshnessMs?: number; lineUp?: readonly string[] }>): Promise<Round> {
   const sent: string[] = [];
-  const config = PREVIEW as PreviewProviderTestConfig;
+  const config = previewWith(input.lineUp ?? FIVE) as PreviewProviderTestConfig;
   const deepinfraSocket = await gateSocket("deepinfra", { [GLM]: input.glm }, sent);
   const anthropicSocket = await gateSocket("anthropic", {}, sent);
   const fetchImplementation = createPreviewGuardedFetch({
@@ -205,15 +214,13 @@ const refused = (promise: Promise<unknown>) => promise.then(() => { throw new Er
 const count = (sent: readonly string[], model: string) => sent.filter((entry) => entry === model).length;
 /** §3a: the ask path never waits the resend's 60 seconds (one POST per model already proves it never resends). */
 const noResendWait = (round: Round) => expect(performance.now() - round.startedMs).toBeLessThan(UNBILLED_RESEND_MS);
-const FOUR = FIVE.filter((model) => model !== GLM);
 
 describe("the preview ask with a busy model (spec 2026-10-11 busy model)", () => {
   it("(i) probes each model once per round: one GLM POST for its two reviewed refs, one row per ref with its own id", async () => {
     const round = await askRound({ glm: [] });
     const admitted = await evaluateAskAdmission(round.settings, ASK);
-    expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual(FIVE);
-    expect(count(round.sent, GLM)).toBe(1);
-    for (const model of FIVE.slice(1)) expect(count(round.sent, model)).toBe(1);
+    expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual(FOUR);
+    for (const model of FOUR) expect(count(round.sent, model)).toBe(1);
     const a = await probeRows("preview:fixture-a", round.startedAt);
     const b = await probeRows("preview:fixture-b", round.startedAt);
     expect(a).toEqual([expect.objectContaining({ state: "HEALTHY", model_id: GLM, failure_code: null })]);
@@ -222,22 +229,46 @@ describe("the preview ask with a busy model (spec 2026-10-11 busy model)", () =>
     noResendWait(round);
   });
 
-  it("(ii) GLM [409]: GLM sits out with no resend; admitted with the four that answered, in the panel, the pin and the estimate", async () => {
+  // What the person gets: the debate starts with the other four, and nothing the admission hands on names the fifth, so no page
+  // says that an AI is missing; the team's log line does, with the reason.
+  it("an AI whose company the Provider Register does not list: nothing is sent to its gate, the ask is admitted without it, and only the log says so", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      // The gate has it switched off, so an estimate that counted a call of it would refuse this ask.
+      const round = await askRound({ glm: [], enabled: FOUR });
+      const admitted = await evaluateAskAdmission(round.settings, ASK);
+      expect([...round.sent].sort()).toEqual([...FOUR].sort());
+      expect(await probeRows("preview:qwen-3-8-flash", round.startedAt)).toEqual([
+        expect.objectContaining({ state: "ABSENT", model_id: null, failure_code: "PROVIDER_PROBE_NOT_ON_REGISTER" })
+      ]);
+      expect([...admitted.roleRotation!.eligibleModelIds].sort()).toEqual([...FOUR].sort());
+      expect(admitted.envelopeBasis).toMatchObject({ panel_size: 4 });
+      expect(JSON.stringify(admitted)).not.toMatch(/qwen/iu);
+      const lines = log.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("api.ask.plan_model_sat_out"));
+      expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([expect.objectContaining({
+        satOut: [{ modelId: QWEN, failureCode: "PROVIDER_PROBE_NOT_ON_REGISTER" }], modelsLeft: 4, makersLeft: 4
+      })]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("(ii) GLM [409]: GLM sits out with no resend; admitted with the three that answered, in the panel, the pin and the estimate", async () => {
     // The gate would answer GLM's second request (OK), so only the absence of a resend keeps GLM out. The gate has GLM
     // switched OFF: the estimate refuses any debate that would price a GLM call (a model not enabled is "not available
-    // right now"), so this admission proves the estimate priced only the four.
-    const round = await askRound({ glm: ["UNBILLED", "OK"], enabled: FOUR });
+    // right now"), so this admission proves the estimate priced only the three.
+    const round = await askRound({ glm: ["UNBILLED", "OK"], enabled: THREE });
     const admitted = await evaluateAskAdmission(round.settings, ASK);
-    expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual(FOUR);
-    expect(new Set(admitted.discoveredPanel.map((member) => member.maker)).size).toBe(4);
+    expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual(THREE);
+    expect(new Set(admitted.discoveredPanel.map((member) => member.maker)).size).toBe(3);
     const pin = admitted.roleRotation!;
     // The pin lists its eligible models in position order (the opener first), so compared as a set.
-    expect([...pin.eligibleModelIds].sort()).toEqual([...FOUR].sort());
+    expect([...pin.eligibleModelIds].sort()).toEqual([...THREE].sort());
     for (const role of [pin.answerWriter, pin.answerChecker, pin.storyteller, pin.storyChecker]) expect(role.modelId).not.toBe(GLM);
-    expect(admitted.envelopeBasis).toMatchObject({ panel_size: 4 });
+    expect(admitted.envelopeBasis).toMatchObject({ panel_size: 3 });
     // Exactly one GLM POST for its two refs, and no 60-second wait (§3a; the gate halts after too many unbilled refusals).
     expect(count(round.sent, GLM)).toBe(1);
-    for (const model of FOUR) expect(count(round.sent, model)).toBe(1);
+    for (const model of THREE) expect(count(round.sent, model)).toBe(1);
     noResendWait(round);
     for (const ref of ["preview:fixture-a", "preview:fixture-b"]) {
       expect(await probeRows(ref, round.startedAt)).toEqual([
@@ -252,10 +283,10 @@ describe("the preview ask with a busy model (spec 2026-10-11 busy model)", () =>
     clockMs += 3_600_000;
     await new ProviderProbeRepository(database.pool).record({ probeEvidenceRef: randomUUID(), providerRef: "preview:fixture-a",
       maker: configured("preview:fixture-a").maker, state: "HEALTHY", modelId: GLM, failureCode: null, probedAt: clock() });
-    const round = await askRound({ glm: ["UNBILLED", "OK"], enabled: FOUR, probeFreshnessMs: 600_000 });
+    const round = await askRound({ glm: ["UNBILLED", "OK"], enabled: THREE, probeFreshnessMs: 600_000 });
     const admitted = await evaluateAskAdmission(round.settings, ASK);
-    expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual(FOUR);
-    expect([...admitted.roleRotation!.eligibleModelIds].sort()).toEqual([...FOUR].sort());
+    expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual(THREE);
+    expect([...admitted.roleRotation!.eligibleModelIds].sort()).toEqual([...THREE].sort());
     expect(count(round.sent, GLM)).toBe(1);
     noResendWait(round);
     expect(await probeRows("preview:fixture-b", round.startedAt)).toEqual([
@@ -264,17 +295,17 @@ describe("the preview ask with a busy model (spec 2026-10-11 busy model)", () =>
   });
 
   it("(iii) without a rotation pin the busy model does not sit out: the sealed GLM writer would refuse at claim (J24)", async () => {
-    const round = await askRound({ glm: ["UNBILLED"], rotation: false });
+    const round = await askRound({ glm: ["UNBILLED"], rotation: false, lineUp: FOUR });
     expect(await refused(evaluateAskAdmission(round.settings, ASK)))
       .toMatchObject({ name: "AskRefusal", code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
   });
 
   // Changed on purpose: a billed failure used to refuse the whole ask. A plan model that fails its check for any reason now
-  // sits out as a busy one does, as long as the models that answered are of two makers or more (here four).
-  it("(iv) GLM billed failure (a vendor 500 body): no resend, and GLM sits out; admitted with the four that answered", async () => {
-    const round = await askRound({ glm: ["BILLED_500"], enabled: FOUR });
+  // sits out as a busy one does, as long as the models that answered are of two makers or more (here three).
+  it("(iv) GLM billed failure (a vendor 500 body): no resend, and GLM sits out; admitted with the three that answered", async () => {
+    const round = await askRound({ glm: ["BILLED_500"], enabled: THREE });
     const admitted = await evaluateAskAdmission(round.settings, ASK);
-    expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual(FOUR);
+    expect(admitted.discoveredPanel.map((member) => member.model_id)).toEqual(THREE);
     const pin = admitted.roleRotation!;
     for (const role of [pin.answerWriter, pin.answerChecker, pin.storyteller, pin.storyChecker]) expect(role.modelId).not.toBe(GLM);
     noResendWait(round);
@@ -286,7 +317,7 @@ describe("the preview ask with a busy model (spec 2026-10-11 busy model)", () =>
   });
 
   it("(iv) the same billed failure without a rotation pin still refuses the ask", async () => {
-    const round = await askRound({ glm: ["BILLED_500"], rotation: false });
+    const round = await askRound({ glm: ["BILLED_500"], rotation: false, lineUp: FOUR });
     expect(await refused(evaluateAskAdmission(round.settings, ASK)))
       .toMatchObject({ name: "AskRefusal", code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
     expect(count(round.sent, GLM)).toBe(1);
@@ -322,7 +353,7 @@ describe("the preview ask with a busy model (spec 2026-10-11 busy model)", () =>
   it("(vi) the start step on, a premium model missing with several companies left and no rotation: today's refusal, the sign or not", async () => {
     const start = Object.freeze({ paths: 3, pathsSource: "RUN_BUILT" as const });
     for (const sign of [false, true]) {
-      const round = await askRound({ glm: ["UNBILLED"], rotation: false });
+      const round = await askRound({ glm: ["UNBILLED"], rotation: false, lineUp: FOUR });
       const settings = { ...round.settings, debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() } } as RunCreationSettings;
       const ask = (sign ? { ...ASK, one_company_notice: true } : ASK) as AskRequest;
       expect(await refused(evaluateAskAdmission(settings, ask, null, undefined, "plus", start)))
@@ -333,9 +364,10 @@ describe("the preview ask with a busy model (spec 2026-10-11 busy model)", () =>
   it("(v) hosted and local are unchanged: every target probed on its own, once, no wait, no busy list, the ask refused", async () => {
     const round = await askRound({ glm: ["UNBILLED", "UNBILLED"], hosted: true });
     const panel = await round.settings.resolveDiscoveredPanel();
-    // Every declared target, DeepSeek's older build among them (the hosted round probes them all).
-    expect(panel.map((member) => member.model_id)).toEqual(["deepseek-ai/DeepSeek-V4.1-Flash", ...FIVE.slice(1)]);
+    // Every declared target that may be asked, DeepSeek's older build among them (the hosted round probes them all).
+    expect(panel.map((member) => member.model_id)).toEqual(["deepseek-ai/DeepSeek-V4.1-Flash", ...THREE]);
     expect(panel.busyModelIds).toBeUndefined();
+    expect(count(round.sent, QWEN)).toBe(0);
     // Both GLM refs, each probed once: the round is today's.
     expect(count(round.sent, GLM)).toBe(2);
     noResendWait(round);

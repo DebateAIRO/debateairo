@@ -65,3 +65,26 @@ export const TEST_DEVELOPMENT_PROVIDER_PANEL = buildDevelopmentProviderPanel(
       ? { authorizationHeader: provider.authorization_header } : {})
   }))
 );
+
+/** Where a hosted site reaches each maker's model: its own company's address, or DeepInfra's, which runs the other makers' models. */
+const HOSTED_ADDRESS_OF_MAKER: Readonly<Record<string, string>> = Object.freeze({
+  OpenAI: "https://api.openai.com/v1", Anthropic: "https://api.anthropic.com/v1"
+});
+
+/**
+ * The same configured providers as a HOSTED release declares them: the https address of a company the code knows, no inline
+ * credential (a credential file nothing reads here), and a price. `addressOf` gives one provider another address.
+ */
+export function hostedDevelopmentTargetsJson(addressOf: Readonly<Record<string, string>> = {}): string {
+  const rows = JSON.parse(TEST_DEVELOPMENT_PROVIDER_PANEL.targetsJson) as (Record<string, unknown> & { provider_ref: string; maker: string })[];
+  return JSON.stringify(rows.map((row, index) => {
+    const { authorization_header: _inline, ...rest } = row;
+    return {
+      ...rest,
+      base_url: addressOf[row.provider_ref] ?? HOSTED_ADDRESS_OF_MAKER[row.maker] ?? "https://api.deepinfra.com/v1/openai",
+      authorization_file: `/etc/debateai/providers/vendor-${String(index)}.key`,
+      input_price_micros_per_million: 1,
+      output_price_micros_per_million: 1
+    };
+  }));
+}

@@ -35,7 +35,7 @@ import {
   readCompleteRegisterFixtureRows,
   registerFixtureRow
 } from "../support/registerFixtures.js";
-import { TEST_DEVELOPMENT_PROVIDER_PANEL } from "../support/developmentProviderPanel.js";
+import { TEST_DEVELOPMENT_PROVIDER_PANEL, hostedDevelopmentTargetsJson } from "../support/developmentProviderPanel.js";
 import { NEW_GRADING_RUN_SETTINGS } from "../support/newGradingSettings.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
@@ -107,32 +107,14 @@ async function publishFromSite(change: Readonly<{
 
 /** The development panel's targets, as the local release declares them (loopback relays). */
 const LOCAL_TARGETS = () => TEST_DEVELOPMENT_PROVIDER_PANEL.targetsJson;
-/**
- * The same configured providers as a HOSTED release declares them: an https vendor host each, no inline credential (a
- * credential file the check never reads), and a price (V-28).
- */
-function hostedTargets(): string {
-  const rows = JSON.parse(TEST_DEVELOPMENT_PROVIDER_PANEL.targetsJson) as Record<string, unknown>[];
-  return JSON.stringify(rows.map((row, index) => {
-    const { authorization_header: _inline, ...rest } = row;
-    return {
-      ...rest,
-      base_url: `https://vendor-${index}.example/v1`,
-      authorization_file: `/etc/debateai/providers/vendor-${index}.key`,
-      input_price_micros_per_million: 1,
-      output_price_micros_per_million: 1
-    };
-  }));
-}
-
 const runnerEnvironment = (mode: Mode): RunnerCheckEnvironment => Object.freeze({
   REGISTER_VERSION: siteOf(mode), RELEASE_KEY: releaseKeyOf(mode), DEPLOYMENT_MODE: mode, NODE_ENV: "test",
-  PROVIDER_DISCOVERY_TARGETS_JSON: mode === "local" ? LOCAL_TARGETS() : hostedTargets(),
+  PROVIDER_DISCOVERY_TARGETS_JSON: mode === "local" ? LOCAL_TARGETS() : hostedDevelopmentTargetsJson(),
   PREVIEW_GATE_SETTINGS: undefined, PREVIEW_ENV_LINE_UP: undefined, CLAIM_MS: 7200000, CLAIM_MARGIN_MS: 1000
 });
 const apiEnvironment = (mode: Mode): ApiCheckEnvironment => Object.freeze({
   REGISTER_VERSION: siteOf(mode), RELEASE_KEY: releaseKeyOf(mode), DEPLOYMENT_MODE: mode, NODE_ENV: "test",
-  PROVIDER_DISCOVERY_TARGETS_JSON: mode === "local" ? LOCAL_TARGETS() : hostedTargets(),
+  PROVIDER_DISCOVERY_TARGETS_JSON: mode === "local" ? LOCAL_TARGETS() : hostedDevelopmentTargetsJson(),
   PREVIEW_GATE_SETTINGS: undefined, PREVIEW_ENV_LINE_UP: undefined
 });
 

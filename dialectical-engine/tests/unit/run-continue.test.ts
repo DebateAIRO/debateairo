@@ -249,8 +249,9 @@ describe("Task 57j: a debate an update set aside continues where it stopped, onl
  * (RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP) with its whole quota given back, and the person asks again. Unlike every other set-aside it is
  * never continued: not on its own release, and not where Continue would move it to a newer one.
  */
-describe("one company left at the first pickup: a set-aside that is never continued, on any release", () => {
-  const AT_PICKUP = ["RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP", "RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP"] as const;
+describe("one company left at the first pickup, or too few that may still be asked: a set-aside that is never continued, on any release", () => {
+  const AT_PICKUP = ["RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP", "RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:ONE_COMPANY_AT_PICKUP",
+    "RUN_SET_ASIDE:COMPANY_NO_LONGER_ASKED", "RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:COMPANY_NO_LONGER_ASKED"] as const;
   const input = { ownerRef: OWNER.authenticated.ownerRef, runId: RUN, now: new Date("2026-12-21T08:00:00.000Z") };
   const moving = { destinationOf: async () => Object.freeze({ releaseKey: "r24-bbbbbbbbbbbb", registerVersion: 8 }),
     resumeInRelease: async () => "RECORDED" as const };

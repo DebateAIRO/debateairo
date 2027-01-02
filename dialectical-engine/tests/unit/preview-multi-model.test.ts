@@ -4,7 +4,7 @@
  * the per-row thinking policy and probe controls, and the hosted root-broker rule.
  */
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   OpenAICompatibleProviderGateway, PREVIEW_MODEL_ROWS as PREVIEW_MODEL_ROWS_ALL, PREVIEW_MODEL_ROWS_BY_PROVIDER, PREVIEW_REVIEWED_PROVIDER_REFS, assertPreviewProviderTargets,
   createPreviewGuardedFetch, observeProviderTarget, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets,
@@ -15,6 +15,9 @@ import {
 } from "@debateai/providers";
 import { PLAN_TIER_ROSTERS } from "@debateai/contract";
 import { framedFixturePacket } from "../support/framed-packet.js";
+
+// The bodies of every reviewed row, whoever the Provider Register lists (tests/unit/register-at-the-call.test.ts).
+vi.mock("../../packages/providers/src/register-companies.js", async (original) => ({ ...await original<object>(), previewRowMayBeAsked: () => true }));
 
 const GLM = "zai-org/GLM-5.3-Flash";
 const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";

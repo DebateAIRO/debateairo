@@ -333,7 +333,7 @@ describe("the preview spending gate's 409 refusal body", () => {
     // R5 (final review), side-by-side §9 (D6): a model or price the shared gate no longer serves is not busy and will not
     // come back within the minute, so the call ends at once: the runner's sit-out book drops that model for the run.
     it("a model the gate no longer serves sits out at once: no 60-second wait, no resend, never made the busy probe", async () => {
-      for (const gateCode of ["MODEL_NOT_ALLOWED", "RESERVATION_MISMATCH"] as const) {
+      for (const gateCode of ["MODEL_NOT_ALLOWED", "RESERVATION_MISMATCH", "COMPANY_NOT_ON_REGISTER"] as const) {
         for (const busy of [undefined, createPreviewBusyCoordinator()]) {
           const slept: number[] = [];
           const ledger: ProviderLedgerInput[] = [];

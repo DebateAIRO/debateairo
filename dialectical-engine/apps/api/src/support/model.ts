@@ -14,6 +14,7 @@ import {
   readAnthropicMessagesReply,
   resolveProviderTargetCredentials,
   scanPromptTripwires,
+  textMayGoTo,
   type PromptFramePresence,
   type PromptPacket,
   type ProviderDiscoveryTarget
@@ -86,6 +87,12 @@ export type SupportModelTarget = Readonly<{
   authorizationHeader?: string;
   authorizationFile?: string;
   adapterKind?: typeof ANTHROPIC_MESSAGES_HTTP_ADAPTER_KIND;
+  /**
+   * Hosted: the Provider Register must list this address's company, confirmed, before it is asked, and it does not (`textMayGoTo`). The
+   * API starts all the same, and nothing is sent there: every call over this target is answered as an unavailable model's
+   * (`createSupportModelAdapter`).
+   */
+  companyNotListed?: true;
 }>;
 
 export type SupportModelUsage = Readonly<{
@@ -337,7 +344,16 @@ export function parseSupportModelTargetJson(
   const row = decodeTargetRow(source);
   const target = ratifiedRelayTarget(row) ?? apiVendorTarget(row, source) ?? notRatified();
   assertDeploymentProviderTargets([target], deployment);
-  return supportTarget(target);
+  return deployment.mode !== "hosted" || textMayGoTo(target.baseUrl, target.model) ? supportTarget(target)
+    : Object.freeze({ ...supportTarget(target), companyNotListed: true as const });
+}
+
+/** What the operator reads at start-up when the support target's company is not on the Register: the host, never the key. Else null. */
+export function supportCompanyNotListedLine(target: SupportModelTarget | undefined): string | null {
+  return target?.companyNotListed !== true ? null : JSON.stringify({
+    kind: "DEBATEAI_SUPPORT_MODEL", event: "COMPANY_NOT_ON_REGISTER", host: new URL(target.baseUrl).hostname, model: target.model,
+    meaning: "The support chat's own address is off: the Provider Register does not list this company for this model. Nothing is sent to it."
+  });
 }
 
 function validMetric(value: unknown): value is number {
@@ -789,6 +805,8 @@ export function createSupportModelAdapter(
     reportDiagnostic?: (diagnostic: Readonly<{ code: string }>) => void;
   }>
 ): SupportModelAdapter {
+  // Its key is not read either.
+  if (target.companyNotListed === true) return Object.freeze({ complete: async () => unavailable(), diagnosticFailures: () => 0 });
   const authorizationHeader = supportTargetAuthorizationHeader(target, options.readAuthorizationHeader);
   if (authorizationHeader === undefined) notRatified();
   const input: SupportModelAdapterInput = {
