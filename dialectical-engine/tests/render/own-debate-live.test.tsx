@@ -20,6 +20,8 @@ const api = vi.hoisted(() => ({
   changes: null as unknown as () => unknown,
   /** Where the person's own Delete of it stands, as the server says it. */
   deletion: null as unknown as () => unknown,
+  /** The end-of-debate check removed it, and its owner was not told yet. */
+  removed: false,
   /** The AI's words for linked cards. */
   combine: null as unknown as () => Promise<unknown>,
   session: null as unknown as () => Promise<unknown>,
@@ -37,6 +39,7 @@ const client = vi.hoisted(() => {
     readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 30, offset: 0, total: 0 }),
     startPathCombine: () => api.combine(),
     readDebateDeletion: async () => api.deletion(),
+    takeRemovalNotice: async () => ({ notice: api.removed }),
     deletePrivateDebate: async () => ({ status: "PENDING" }),
     readAccountEmail: read("account", () => ({ pseudonym: null })),
     readPublicDebate: read("public", () => { throw new Error("not read here"); })
@@ -159,6 +162,7 @@ beforeEach(() => {
   api.visibility = () => privateRun();
   api.changes = () => ({ public_ref: PUBLIC_REF, added_paths: [] });
   api.deletion = () => notThere();
+  api.removed = false;
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
   vi.spyOn(document, "cookie", "get").mockImplementation(() => cookie);
   vi.spyOn(document, "cookie", "set").mockImplementation(() => { cookie = ""; });
@@ -377,6 +381,22 @@ describe("Make public and Delete made elsewhere", () => {
     expect(scrolledTo.at(-1)).toBe(page().querySelector("[data-words-kept]"));
     await pass(LINGER_MS + SETTLE_MS);
     expect(line.openLines).toBe(0);
+  });
+
+  it("removed by the end-of-debate check while a view is being written: the notice says so, and its Close leaves the words on the page, to copy", async () => {
+    await mount();
+    await writeAView();
+    api.answer = async () => notThere();
+    api.removed = true;
+    harness.loadError = new ContractHttpError("NOT_FOUND", 404, "x", "RUN_NOT_FOUND");
+    await changed();
+    expect(document.querySelector("#removal-notice-title")).not.toBeNull();
+    const here = window.location.href;
+    await click(document.querySelector<HTMLButtonElement>("[data-part='removal-close']")!);
+    expect(document.querySelector("#removal-notice-title")).toBeNull();
+    expect(window.location.href).toBe(here);
+    expect(kept()).toContain(VIEW);
+    expect(text()).toContain(CATALOG["v4.debate.notFoundTitle"]);
   });
 
   it("the person's own Delete, made on another device: its state is shown with the words being written, and the page does not leave with them", async () => {

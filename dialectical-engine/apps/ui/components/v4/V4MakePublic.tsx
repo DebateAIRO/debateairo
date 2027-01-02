@@ -19,6 +19,8 @@ import { useSelectedAuthCatalog } from "@/components/AuthShell";
 import type { SecurityConfirmationClient } from "@/components/auth/SecurityConfirmation";
 import { SignedInSecurityConfirmation } from "@/components/auth/SignedInSecurityConfirmation";
 import { readyVersionOf, V4CleanedVersion, type ReadyVersion } from "@/components/v4/V4CleanedVersion";
+import { V4TeamApproval } from "@/components/v4/V4TeamApproval";
+import { readTillAnswered } from "@/lib/v4/readTillAnswered";
 import { useHideOutside } from "@/components/dialogSurface";
 import { useModalSurface } from "@/components/consent/modalSemantics";
 import { PublicationReviewPanel } from "@/components/PublicationReviewPanel";
@@ -45,6 +47,9 @@ import publicEnglish from "@/messages/en/public.json";
  *
  * What is said about the debate is only what is known: before the warning opens, and after an answer that kept nothing, the visibility is
  * read again; a debate that is public by then is shown public, and "still private" is said only when that read says so.
+ *
+ * A private debate that has no press of its own (one that ran on Free, which goes public by itself) shows in this place only what stopped
+ * it: the end-of-debate check's mark, with "Ask for approval" (V4TeamApproval).
  *
  * A sign-in that ended is asked for over the page (lib/signInAgain.ts) and the press goes on after it. A confirmation belongs to
  * the sign-in it was given in and is good for five minutes, so after a new sign-in, or once it ran out, only the security check is asked again.
@@ -149,7 +154,7 @@ function final(answer: Answer): boolean {
     || (answer.kind === "FAILURE" && (answer.failure.kind === "DIG" || answer.failure.kind === "DELETED"));
 }
 
-/** A debate the team must approve first: the older page's panel to ask for approval, read when it is needed. */
+/** A debate the team must approve first: the panel to ask for approval, read when it is needed. */
 function ApprovalRequired({ runId, client, catalog, publicCatalog, onAsked }: Readonly<{
   runId: string; client: Client; catalog: MessageCatalog; onAsked: () => void;
   /** The panel is the older page's, in its `public` words. */
@@ -309,7 +314,8 @@ function MakePublicDialog({ runId, phase, lost, undecided, cleans, version, penN
  * The quiet "Private" mark with "Make public", in the mark's place (`placeRef`). `onPublished` hands the page the new visibility, and why
  * (the page then draws the Public mark there, says so and moves focus to it); `onRemoved` hands it a debate the end-of-debate check
  * removed during the press (the page shows the removal notice instead of the debate). Until the visibility read answers, the mark's room
- * is held when `holdRoom` (nothing under the head moves then); when it is not offered, nothing is drawn.
+ * is held when `holdRoom` (nothing under the head moves then); when it is not offered, nothing is drawn, except the mark of a debate that
+ * needs the team's approval.
  */
 export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, client = contractClient, onPublished, onRemoved, placeRef, holdRoom = true, round = 0 }: Readonly<{
   runId: string; catalog: MessageCatalog; client?: Client;
@@ -323,6 +329,8 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
   round?: number;
 }>) {
   const [offered, setOffered] = useState<boolean | null>(null);
+  /** A private debate of the owner's, not a dig, with no press of its own. */
+  const [pressless, setPressless] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: "IDLE" });
   /** A wait of the release before as the server last said it: WAITING, or how the latest one ended (null: none to tell). */
   const [wait, setWait] = useState<PublishWait | null>(null);
@@ -366,23 +374,34 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     setPhase({ kind: "IDLE" });
     setSaid(t(catalog, "v4.makePublic.cancelled"));
   };
+  /** The visibility was read since the debate on screen changed. */
+  const offerRead = useRef(false);
+  /** Takes from a visibility read whether "Make public" is offered; a read that failed offers nothing. */
+  const takeOffer = (read: RunVisibility | null): void => {
+    if (read !== null) offerRead.current = true;
+    const isPrivate = read !== null && read.state === "PRIVATE";
+    setOffered(isPrivate && read.may_publish === true);
+    setPressless(isPrivate && read.may_publish !== true && read.dig !== true);
+  };
   const isPublic = (read: RunVisibility | null): read is RunVisibility & { public_ref: string } => read?.state === "PUBLISHED" && read.public_ref !== null;
 
   useEffect(() => {
-    let active = true;
+    offerRead.current = false;
     setOffered(null);
     setAsked(null);
     setCleaned(null);
     setOutOfDate(false);
     // A debate public already is the page's own stage read's to show: nothing is said or moved here as the page opens.
-    void Promise.all([readNow(), readRequest(client, runId), readCleaned()]).then(([read, request, version]) => {
-      if (!active) return;
+    // Without the visibility nothing stands in this place, so it is read again until it answers.
+    return readTillAnswered(() => Promise.all([readNow(), readRequest(client, runId), readCleaned()]), ([read, request, version]) => {
+      // Read meanwhile because something of the debate changed: that answer is the newer one.
+      if (offerRead.current) return true;
       setCleaned(version);
-      setOffered(read !== null && read.state === "PRIVATE" && read.may_publish === true);
+      takeOffer(read);
       setWait(read?.publish_wait ?? null);
       setAsked(request.asked);
+      return read !== null;
     });
-    return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per debate.
   }, [client, runId]);
 
@@ -428,7 +447,7 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
       if (!fromPage) onPublished({ state: "PUBLISHED", public_ref: read.public_ref }, "PUBLISHED");
       return;
     }
-    if (fromPage) setOffered(read.state === "PRIVATE" && read.may_publish === true);
+    if (fromPage) takeOffer(read);
     setWait(read.publish_wait ?? null);
     if (off && read.may_publish === true) setOff(false);
   };
@@ -468,7 +487,7 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
       return;
     }
     if (read !== null && read.may_publish !== true) {
-      setOffered(false);
+      takeOffer(read);
       return;
     }
     // A press made meanwhile (another tab) is kept already: the mark says where it stands instead of a second warning.
@@ -663,7 +682,9 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     else if (phase.kind === "RESULT") setPhase(phase.fromWait === true ? { kind: "IDLE" } : { kind: "DONE", result: phase.result });
   };
 
-  if (offered === false) return null;
+  if (offered === false) {
+    return pressless ? <V4TeamApproval runId={runId} client={client} catalog={catalog} publicCatalog={publicCatalog} placeRef={placeRef} round={round} /> : null;
+  }
   if (offered === null) {
     if (!holdRoom) return null;
     // The mark's room, held (hidden, and out of the accessibility tree) until the read answers: the quiet mark's own line, unseen.

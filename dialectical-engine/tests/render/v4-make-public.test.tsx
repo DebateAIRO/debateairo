@@ -169,6 +169,19 @@ describe("who is offered Make public: only where the server says so", () => {
     expect(flat(opener())).toBe(CATALOG["v4.makePublic.open"]);
   });
 
+  it("a read that failed as the page opened is made again by itself: the mark and Make public come back with no reload", async () => {
+    scene.visibility = new Error("down");
+    await mountMap(1600);
+    expect(opener()).toBeNull();
+    scene.visibility = OFFERED;
+    await settle(10_000);
+    expect(place()!.querySelector("[data-public-stage='PRIVATE']")!.textContent).toContain(CATALOG["v4.makePublic.private"]);
+    expect(opener()).not.toBeNull();
+    const reads = scene.readCount;
+    await settle(600_000);
+    expect(scene.readCount).toBe(reads);
+  });
+
   const nots: [string, () => void][] = [
     ["a debate the read does not offer (an older API, or a Free debate on its own word)", () => { scene.visibility = { state: "PRIVATE", public_ref: null }; }],
     ["a debate whose read fails", () => { scene.visibility = new Error("down"); }],
