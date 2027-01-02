@@ -1,6 +1,7 @@
 "use client";
 
-import type { JSX, ReactNode } from "react";
+import { useState, type JSX, type ReactNode } from "react";
+import type { BillingChargeStatusResponse } from "@debateai/contract";
 import { Says, type IconName, type TileKind } from "@/components/ui/kit";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import billingEnglish from "@/messages/en/billing.json";
@@ -42,12 +43,23 @@ export function outcomeLook(
   }
 }
 
-/** The outcome as the design's statement card (k.says), in its live region; the card rises once when it arrives. */
+/**
+ * How a statement card that waits for an answer arrives: the card itself rises once with its page; when its answer
+ * comes, the card stays where it is and the answer's own parts rise in it (45-plans.css), so the longer sentence and
+ * the lower button arrive instead of jumping there.
+ */
+export function useOutcomeArrival(state: string | undefined): "rise" | "co-settled" {
+  const [first] = useState(state);
+  return state === first ? "rise" : "co-settled";
+}
+
+/** The outcome as the design's statement card (k.says), in its live region. */
 export function ChargeOutcomeCard({
   look, label, tag = "h1", acts, more, state
 }: Readonly<{ look: OutcomeLook; label?: ReactNode; tag?: "h1" | "h2"; acts?: ReactNode; more?: ReactNode; state?: string }>): JSX.Element {
+  const arrival = useOutcomeArrival(state);
   return (
-    <div className="rise" role="status" aria-live="polite" data-charge-state={state}>
+    <div className={arrival} role="status" aria-live="polite" data-charge-state={state}>
       <Says icon={look.icon} kind={look.kind} run={look.run} label={label} tag={tag} title={look.title}
         text={look.text ?? undefined} more={more} acts={acts} />
     </div>
@@ -56,15 +68,17 @@ export function ChargeOutcomeCard({
 
 /**
  * /checkout/return's status (spec §2.6.5): what our server says about the payment, asked every 2 s for up to 2 minutes
- * (ChargeStatusPoller), drawn as the design's statement card, with "Go to Settings" in every state.
+ * (ChargeStatusPoller), drawn as the design's statement card, with "Go to Settings" in every state. `initial`: the
+ * charge as the page read it, so a payment already settled never shows the wait first.
  */
 export function CheckoutReturnStatus({
-  chargeRef, catalog = billingEnglish
-}: Readonly<{ chargeRef: string; catalog?: MessageCatalog }>): JSX.Element {
+  chargeRef, catalog = billingEnglish, initial = null
+}: Readonly<{ chargeRef: string; catalog?: MessageCatalog; initial?: BillingChargeStatusResponse | null }>): JSX.Element {
   const declined = { title: t(catalog, "billing.checkout.failedTitle"), text: t(catalog, "billing.checkout.failedText") };
   return (
     <ChargeStatusPoller
       chargeRef={chargeRef}
+      initial={initial}
       catalog={catalog}
       successText={t(catalog, "billing.checkout.returnSucceeded")}
       upgradeSuccessText={t(catalog, "billing.checkout.upgradeSucceeded")}

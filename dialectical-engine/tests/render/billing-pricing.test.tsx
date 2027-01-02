@@ -267,7 +267,9 @@ describe("P18 /pricing", () => {
     expect((document.querySelector("#pricing-country") as HTMLSelectElement).value).toBe("DE");
     expect(document.querySelectorAll('[data-pricing-place] [name="country"]')).toHaveLength(1);
     expect(document.querySelector("#pricing-postal-code")).toBeNull();
-    expect(document.querySelector("[data-pricing-place]")?.getAttribute("action")).toBe("/pricing");
+    // The priced page is a new one: it opens on the plans, where the person pressed the button, not at its top.
+    expect(document.querySelector("#pl-plans [data-pricing-place]")).not.toBeNull();
+    expect(document.querySelector("[data-pricing-place]")?.getAttribute("action")).toBe("/pricing#pl-plans");
     // A total that cannot be split (below its net: never one the API sends) is shown alone, and never the price
     // before tax.
     mocks.getBillingPlans.mockResolvedValue(answer("EUR", GERMANY.place, GERMANY.tax,

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { ContractHttpError, createRecoveryPermitClient, type ContractClient, type RecoveryPermitClient, type RecoveryPermitOpened, type StepUpAuthorizationRequest } from '@debateai/contract';
 import { API_BASE, contractClient, createRecoveryFetch } from '@/lib/contractClient';
 import { signInEmailShape } from '@/lib/emailShape';
@@ -9,12 +9,15 @@ import type { LocaleCode } from '@/lib/i18n/locales';
 import { AuthScreen, AuthAlert, Check, DateThenTime, RouteRow, Statement, WaitDate, Ways, aroundPlaceholder, emphasise, firstSentence, sentences } from './AuthParts';
 import { Facts, I, Note, type IconName } from '@/components/ui/kit';
 import { OnboardingEvidence } from './OnboardingEvidence';
-import { SecurityEnrollment } from './SecurityEnrollment';
+import { SecurityEnrollment, type SetUpStep } from './SecurityEnrollment';
 import { SecurityConfirmation } from './SecurityConfirmation';
 import { EphemeralCodes } from './EphemeralCodes';
 import { clearStoredSupportConversation } from '../support/conversation';
 import { useFormAnnouncer } from './InlineFieldMessage';
 import { useDeadlineWarning, useStepFocus } from './timedStep';
+import { useHeldError } from './useHeldError';
+import { useLinkArrival } from './useLinkArrival';
+import { dropFragment } from '@/lib/spentFragment';
 import { botCheckRefusal, useBotCheck, withProof } from './BotCheck';
 import { useSelectedAuthCatalog } from '../AuthShell';
 import { useChromeI18n } from '@/lib/i18n/I18nProvider';
@@ -99,27 +102,31 @@ export function RecoveryHelpFlow({ catalog, locale, client = browserClient, acco
     const [password, setPassword] = useState('');
     const [notBefore, setNotBefore] = useState<string | null>(null);
     const [proof, setProof] = useState<RecoveryPermitOpened | null>(null);
+    const [setUp, setSetUp] = useState<SetUpStep>('ways');
     const [codes, setCodes] = useState<string[] | null>(null);
     const [saved, setSaved] = useState(false);
     // Bumped when making the codes failed, so the fresh proof starts over.
     const [confirmRound, setConfirmRound] = useState(0);
     const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const [errorField, setErrorField] = useState<Field | null>(null);
+    // The alert stays up while the next try runs (useHeldError.ts).
+    const alert = useHeldError<Field>();
+    const { error, field: errorField } = alert;
+    // The first step comes from the emailed link's address, when there is one.
+    const { arriving, arrived } = useLinkArrival();
     // The field to focus once the form is enabled again after a refusal.
     const refocus = useRef<Field | null>(null);
     const announcer = useFormAnnouncer();
     const text = (key: string, vars?: Record<string, string>) => t(catalog, key, vars);
     // Each step replaces the controls that held focus: focus moves to the headline.
-    const moved = useStepFocus(phase);
+    const moved = useStepFocus(phase, undefined, arriving);
     // About a minute before the set-up's deadline (WCAG 2.2.1). Once the set-up shows, SecurityEnrollment warns itself.
     const warning = useDeadlineWarning(proof && phase === 'evidence' ? proof.expires_at : null, announcer.announce, text('auth.security.expiresSoon'));
 
-    function fail(field: Field | null, key: string) { setErrorField(field); setError(text(key)); refocus.current = field; }
+    function fail(field: Field | null, key: string) { alert.say(text(key), field); refocus.current = field; }
     function forget() { link.current = null; setPassword(''); setProof(null); }
     async function perform(operation: () => Promise<void>, field: Field | null) {
         if (flight.current) return;
-        flight.current = true; setBusy(true); setError(null); setErrorField(null);
+        flight.current = true; setBusy(true); const noted = alert.since();
         try { await operation(); }
         catch (failure) {
             if (!mounted.current) return;
@@ -136,6 +143,7 @@ export function RecoveryHelpFlow({ catalog, locale, client = browserClient, acco
             else fail(null, field === 'email' ? 'auth.recoveryHelp.start.failed' : 'auth.recoveryHelp.failed');
         } finally {
             flight.current = false;
+            alert.settle(noted);
             if (mounted.current) { setPassword(''); setBusy(false); }
         }
     }
@@ -167,17 +175,17 @@ export function RecoveryHelpFlow({ catalog, locale, client = browserClient, acco
         // As /recover does with its proof: the support chat and any team session of this browser end here.
         clearStoredSupportConversation();
         window.dispatchEvent(new Event('debateai:staff-session-ended'));
+        // The password form stays, with its controls off, until the set-up's first step has something to show.
         setProof(opened);
-        setPhase('evidence');
     }
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         mounted.current = true;
         if (!started.current) {
             started.current = true;
             const hash = window.location.hash.slice(1);
             if (hash) {
-                window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+                dropFragment(window);
                 const entries = [...new URLSearchParams(hash).entries()];
                 const [name, value] = entries.length === 1 ? entries[0]! : ['', ''];
                 if (!/^[A-Za-z0-9_-]{43}$/.test(value)) setPhase('invalid');
@@ -186,12 +194,13 @@ export function RecoveryHelpFlow({ catalog, locale, client = browserClient, acco
                 else if (name === 'finish') { link.current = value; setPhase('finishCheck'); void perform(loadFinish, null); }
                 else setPhase('invalid');
             }
+            arrived();
         }
         return () => { mounted.current = false; };
     }, []);
     // The set-up's 5 minutes are the server's; when they run out nothing more can be made with them.
     useEffect(() => {
-        if (!proof || (phase !== 'evidence' && phase !== 'enroll')) return;
+        if (!proof) return;
         const timer = setTimeout(expire, Math.max(0, Date.parse(proof.expires_at) - Date.now()));
         return () => clearTimeout(timer);
     }, [proof, phase]);
@@ -204,14 +213,15 @@ export function RecoveryHelpFlow({ catalog, locale, client = browserClient, acco
 
     async function confirmed(result: ConfirmedSecurityAction) {
         if (flight.current || !matchingSecurityGrant(result, REGENERATE)) return;
-        flight.current = true; setBusy(true); setError(null);
+        flight.current = true; setBusy(true); const noted = alert.since();
         try {
             const made = await accountClient.regenerateRecoveryCodes(result.step_up_grant.token);
             if (mounted.current) setCodes(made.codes);
         } catch {
-            if (mounted.current) { setError(text('auth.recoveryHelp.codes.failed')); setConfirmRound(round => round + 1); }
+            if (mounted.current) { alert.say(text('auth.recoveryHelp.codes.failed')); setConfirmRound(round => round + 1); }
         } finally {
             flight.current = false;
+            alert.settle(noted);
             if (mounted.current) setBusy(false);
         }
     }
@@ -219,6 +229,8 @@ export function RecoveryHelpFlow({ catalog, locale, client = browserClient, acco
     function leave() { onDone(); }
 
     const submit = (field: Field, operation: () => Promise<void>) => (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void perform(operation, field); };
+    // The password was right and the set-up's first step is still being read: the form that led there is kept, busy.
+    const opening = phase === 'finishReady' && proof !== null;
     const invalid = (field: Field) => error !== null && errorField === field;
     const describedBy = (field: Field, hint: string) => [hint, invalid(field) ? ERROR_ID : null].filter(Boolean).join(' ');
     const [title, description] = HEADINGS[phase];
@@ -226,8 +238,8 @@ export function RecoveryHelpFlow({ catalog, locale, client = browserClient, acco
         if (!password) { fail('password', 'auth.recoveryHelp.passwordMissing'); return; }
         await operation();
     })}>
-        <div className={invalid('password') ? 'field bad authField' : 'field authField'}><label className="label" htmlFor={FIELD_ID.password}>{text('auth.password')}</label><input className="input" id={FIELD_ID.password} name="current-password" type="password" autoComplete="current-password" disabled={busy} value={password} onChange={event => setPassword(event.target.value)} aria-invalid={invalid('password')} aria-describedby={describedBy('password', 'recover-help-password-hint')}/><p id="recover-help-password-hint" className="help">{text('auth.recoveryHelp.password.hint')}</p></div>
-        <button type="submit" className="btn wide authPrimary" disabled={busy}>{busy ? text('auth.recoveryHelp.working') : button}</button>
+        <div className={invalid('password') ? 'field bad authField' : 'field authField'}><label className="label" htmlFor={FIELD_ID.password}>{text('auth.password')}</label><input className="input" id={FIELD_ID.password} name="current-password" type="password" autoComplete="current-password" disabled={busy || opening} value={password} onChange={event => setPassword(event.target.value)} aria-invalid={invalid('password')} aria-describedby={describedBy('password', 'recover-help-password-hint')}/><p id="recover-help-password-hint" className="help">{text('auth.recoveryHelp.password.hint')}</p></div>
+        <button type="submit" className="btn wide authPrimary" disabled={busy || opening}>{busy || opening ? text('auth.recoveryHelp.working') : button}</button>
     </form>;
     /* The ways on under a form (30-auth.js ways): the plain link back to log in, and on the first step the living row to
        the saved-code recovery. The set-up and the codes have none; a statement's own way on is its button. */
@@ -235,7 +247,7 @@ export function RecoveryHelpFlow({ catalog, locale, client = browserClient, acco
     const ways = phase === 'evidence' || phase === 'enroll' || phase === 'codes' ? null
         : <Ways back={backToLogIn}>{phase === 'start' ? <RouteRow href="/recover" text={text('auth.recoveryHelp.savedCode')}/> : null}</Ways>;
     const backButton = <a className="btn out wide" href="/login">{text('auth.recoveryHelp.signIn')}</a>;
-    const retry = (phase === 'cancelling' || phase === 'finishCheck') && error && !busy ? <button type="button" className="btn wide authPrimary" onClick={() => void perform(phase === 'cancelling' ? cancelNow : loadFinish, null)}>{text('auth.recoveryHelp.retry')}</button> : null;
+    const retry = (phase === 'cancelling' || phase === 'finishCheck') && error ? <button type="button" className="btn wide authPrimary" disabled={busy} onClick={() => void perform(phase === 'cancelling' ? cancelNow : loadFinish, null)}>{text('auth.recoveryHelp.retry')}</button> : null;
     // A form's head (30-auth.js head): each step that asks for something has its title, one line and a tile.
     const HEAD_ICON: Partial<Record<Phase, IconName>> = { start: 'chat', request: 'lock', finishReady: 'key', evidence: 'shield', enroll: 'shield', codes: 'doc' };
     const headIcon = HEAD_ICON[phase];
@@ -250,9 +262,11 @@ export function RecoveryHelpFlow({ catalog, locale, client = browserClient, acco
     const requestedFacts = splitBefore(sentences(text('auth.recoveryHelp.requested.next'), locale), text('auth.recoveryHelp.requested.laterEmphasis'));
     const REQUESTED_ICONS: readonly IconName[] = ['mail', 'clock', 'lock'];
 
-    return <AuthScreen lang={undefined} say={text('auth.recoveryHelp.eyebrow')} head={head} focusTitle={moved}>
+    // A check and its result are one card whose words change, so the result does not arrive as a second card.
+    const stopping = phase === 'cancelling' || phase === 'cancelled', checking = phase === 'finishCheck' || phase === 'finishWait';
+    return <AuthScreen lang={undefined} say={text('auth.recoveryHelp.eyebrow')} head={head} focusTitle={moved} arriving={arriving} step={stopping ? 'stop' : checking ? 'check' : phase === 'evidence' ? 'evidence' : phase === 'enroll' ? `set-up-${setUp}` : undefined}>
         {announcer.region}
-        {error ? <AuthAlert id={ERROR_ID}>{error}</AuthAlert> : null}
+        {error ? <AuthAlert id={ERROR_ID} round={alert.round}>{error}</AuthAlert> : null}
         {warning ? <div className="note ask"><I.clock/><div><p className="b">{text('auth.security.expiresSoon')}</p></div></div> : null}
         {phase === 'start' ? <>
             {startWait ? <Note kind="tell" icon="clock">{<p className="t2">{emphasise(startWait, text('auth.recoveryHelp.start.waitEmphasis'))}</p>}</Note> : null}
@@ -278,17 +292,16 @@ export function RecoveryHelpFlow({ catalog, locale, client = browserClient, acco
         {phase === 'requested' ? <Statement icon="send" title={text(title)} text={text(description)}
             more={<div role="status" className="authFinePrint"><Facts items={requestedFacts.map((line, index) => ({ icon: REQUESTED_ICONS[index] ?? 'info', text: emphasise(line, text('auth.recoveryHelp.requested.laterEmphasis')) }))}/></div>}
             acts={backButton}/> : null}
-        {phase === 'cancelling' ? <Statement icon="refresh" kind="pair" run={busy} title={text(title)} text={text(description)} more={busy ? <p className="sr authFinePrint" role="status">{text('auth.recoveryHelp.moment')}</p> : null} acts={retry}/> : null}
-        {phase === 'cancelled' ? <Statement icon="tick" kind="done" title={text(title)} text={text(description)}
-            more={<div role="status" className="authFinePrint"><Facts items={[{ icon: 'key', kind: 'ask', text: text('auth.recoveryHelp.cancelled.next') }]}/></div>} acts={backButton}/> : null}
-        {phase === 'finishCheck' ? <Statement icon="refresh" kind="pair" run={busy} title={text(title)} text={text(description)} acts={retry}/> : null}
+        {stopping ? <Statement icon={phase === 'cancelled' ? 'tick' : 'refresh'} kind={phase === 'cancelled' ? 'done' : 'pair'} run={phase === 'cancelling' && busy} title={text(title)} text={text(description)}
+            more={phase === 'cancelled' ? <div role="status" className="authFinePrint"><Facts items={[{ icon: 'key', kind: 'ask', text: text('auth.recoveryHelp.cancelled.next') }]}/></div> : busy ? <p className="sr authFinePrint" role="status">{text('auth.recoveryHelp.moment')}</p> : null}
+            acts={phase === 'cancelled' ? backButton : retry}/> : null}
         {/* Approved, the 72-hour wait (RecoverHelpWait): the date the link works from, set large on the blue tint. */}
-        {phase === 'finishWait' ? <Statement icon="clock" title={text(title)} text={text(description)}
-            more={notBefore ? <WaitDate role="status" before={whenBefore} date={<><DateThenTime text={formatDateAndTime(locale, notBefore)} time={formatDate(locale, notBefore, { timeStyle: 'short', hourCycle: 'h23' })}/>{whenStop ? <span className="sr">{whenStop[0].trim()}</span> : null}</>} after={whenStop ? whenAfter.slice(whenStop[0].length) : whenAfter.trim()}/> : null}
-            acts={backButton}/> : null}
+        {checking ? <Statement icon={phase === 'finishWait' ? 'clock' : 'refresh'} kind={phase === 'finishWait' ? undefined : 'pair'} run={phase === 'finishCheck' && busy} title={text(title)} text={text(description)}
+            more={phase === 'finishWait' && notBefore ? <WaitDate role="status" before={whenBefore} date={<><DateThenTime text={formatDateAndTime(locale, notBefore)} time={formatDate(locale, notBefore, { timeStyle: 'short', hourCycle: 'h23' })}/>{whenStop ? <span className="sr">{whenStop[0].trim()}</span> : null}</>} after={whenStop ? whenAfter.slice(whenStop[0].length) : whenAfter.trim()}/> : null}
+            acts={phase === 'finishWait' ? backButton : retry}/> : null}
         {phase === 'finishReady' ? passwordForm(finish, text('auth.continue')) : null}
-        {phase === 'evidence' && proof ? <OnboardingEvidence catalog={catalog} locale={locale} client={accountClient} authority={{ kind: 'recovery', token: proof.recovery_capability }} onReady={() => setPhase('enroll')}/> : null}
-        {phase === 'enroll' && proof ? <SecurityEnrollment catalog={catalog} client={accountClient} authority={{ kind: 'recovery', token: proof.recovery_capability, expiresAt: proof.expires_at, availableMethods: proof.available_methods, totpUnavailableReason: proof.totp_unavailable_reason }} onAuthenticated={() => {
+        {(opening || phase === 'evidence') && proof ? <OnboardingEvidence catalog={catalog} locale={locale} client={accountClient} authority={{ kind: 'recovery', token: proof.recovery_capability }} held={opening} onShown={() => setPhase('evidence')} onReady={() => setPhase('enroll')}/> : null}
+        {phase === 'enroll' && proof ? <SecurityEnrollment catalog={catalog} client={accountClient} authority={{ kind: 'recovery', token: proof.recovery_capability, expiresAt: proof.expires_at, availableMethods: proof.available_methods, totpUnavailableReason: proof.totp_unavailable_reason }} onStep={setSetUp} onAuthenticated={() => {
             setProof(null);
             setPhase('codes');
         }} onExpired={expire}/> : null}
@@ -308,7 +321,7 @@ export function RecoveryHelpFlow({ catalog, locale, client = browserClient, acco
             </div>
         </> : null}
         {phase === 'expired' ? <Statement icon="clock" kind="ask" title={text(title)} text={text(description)} more={<p className="t2 authFinePrint" role="alert">{text('auth.recoveryHelp.expired.next')}</p>}/> : null}
-        {phase === 'invalid' ? <Statement icon="link" kind="ask" title={text(title)} text={text(description)} acts={<button type="button" className="btn wide authPrimary" onClick={() => { forget(); setError(null); setPhase('start'); }}>{text('auth.recoveryHelp.invalid.button')}</button>}/> : null}
+        {phase === 'invalid' ? <Statement icon="link" kind="ask" title={text(title)} text={text(description)} acts={<button type="button" className="btn wide authPrimary" onClick={() => { forget(); alert.say(null); setPhase('start'); }}>{text('auth.recoveryHelp.invalid.button')}</button>}/> : null}
         {phase === 'requested' || phase === 'finishWait' || phase === 'cancelled' ? null : ways}
     </AuthScreen>;
 }

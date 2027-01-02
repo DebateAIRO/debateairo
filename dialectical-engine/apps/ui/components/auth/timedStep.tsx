@@ -73,20 +73,37 @@ export function useAlertRegion(): Readonly<{ alert: (message: string) => void; c
  * gives the headline tabIndex={-1}; it turns on with the first change, so a page that opens on its first
  * step keeps the browser's own starting point. `target` may name another element to land on for this
  * change, such as an expiry message that the restart control follows.
+ *
+ * `arriving`: the flow has not chosen its first step yet (it comes from the address of an emailed link, which only the
+ * browser sees: components/auth/linkArrival.tsx). The step it has when `arriving` ends is the first step: the person
+ * opened the page on it, so no focus moves and the headline gets no focus frame.
  */
-export function useStepFocus(step: string, target?: () => HTMLElement | null | undefined): boolean {
-    const [initial] = useState(step);
+export function useStepFocus(step: string, target?: () => HTMLElement | null | undefined, arriving = false): boolean {
+    const [initial, setInitial] = useState(step);
+    const [based, setBased] = useState(!arriving);
+    if (!based) {
+        if (initial !== step)
+            setInitial(step);
+        if (!arriving)
+            setBased(true);
+    }
     const [moved, setMoved] = useState(false);
-    if (!moved && step !== initial)
+    if (based && !moved && step !== initial)
         setMoved(true);
     const previous = useRef(step);
+    const settled = useRef(!arriving);
     const pick = useRef(target);
     pick.current = target;
     useEffect(() => {
+        if (!settled.current) {
+            previous.current = step;
+            settled.current = !arriving;
+            return;
+        }
         if (previous.current === step)
             return;
         previous.current = step;
         (pick.current?.() ?? document.getElementById(AUTH_TITLE_ID))?.focus();
-    }, [step]);
-    return moved || step !== initial;
+    }, [step, arriving]);
+    return based && (moved || step !== initial);
 }

@@ -15,6 +15,17 @@
 .topHome{display:inline-flex;align-items:center;gap:10px;min-width:0}
 .topWait{display:inline-flex;align-items:center;width:16px;height:16px;color:var(--muted)}
 
+/* A pressed link of the bar shows its spinner without taking room, so the bar's other links stay where they are (the bar
+   is right-aligned: a link that grew by its spinner pushed every link before it, and they came back when the page
+   arrived). After a link of words alone the spinner is drawn just past the words, over the link's own padding and the
+   gap; in the switch it stands in the link's own mark; on the Ask button it stands in the middle, over the words, which
+   keep their room (components/TopBar.tsx AskWords). */
+.topNav .topLink > .busyMark{position:absolute;inset-inline-end:-5px;top:50%;margin:-8px 0 0}
+.topSwitch .topLink > .busyMark{position:static;margin:0}
+.topNav .btn{position:relative}
+.topNav .btn > .busyMark{position:absolute;inset:0;justify-content:center}
+.topAskWords[data-waiting]{opacity:0}
+
 /* "Ask a question" on a wide screen, "Ask" on a phone (kit.top) */
 .showS{display:none}
 @media (max-width:759px){.showS{display:inline}}
@@ -106,6 +117,22 @@
   .appShell:has(.supportWidget) .footlIn,.appShell:has(.supportWidget) .footLine{padding-right:0}
   .appShell:has(.supportWidget) .footl,.appShell:has(.supportWidget) .foot{padding-bottom:calc(16px + 56px + 16px)}
 }
+
+/* The theme switch holds both marks and the stylesheet shows the one for the theme the page is in: the moon while it is
+   light, the sun while it is dark (owner, 9 Dec 2026). The stylesheet knows the theme before any script runs (tokens.css:
+   the stored choice on <html>, else the system's), so the first paint is already right; chosen by a script after the
+   page's scripts ran, a dark page showed the moon first and then the sun. */
+.modeToggle .modeSun{display:none}
+@media (prefers-color-scheme: dark){
+  :root:not([data-mode="terracotta"]) .modeToggle .modeSun{display:block}
+  :root:not([data-mode="terracotta"]) .modeToggle .modeMoon{display:none}
+}
+:root[data-mode="chamber"] .modeToggle .modeSun{display:block}
+:root[data-mode="chamber"] .modeToggle .modeMoon{display:none}
+
+/* the full footer's Help item while it is not known yet whether support is offered here (components/SiteFooter.tsx): its
+   place is kept, and nothing of it is drawn, read out or reachable */
+.fList > .fHeld{visibility:hidden}
 
 /* the theme switch, when it sits in a row of text (the full footer) */
 .modeToggle.compact{width:36px;height:36px}

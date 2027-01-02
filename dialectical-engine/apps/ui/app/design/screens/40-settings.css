@@ -73,6 +73,12 @@
 .st-uses{gap:20px 32px}
 .st-uses.one{grid-template-columns:minmax(0,1fr)}
 .st-use{display:flex;flex-direction:column;gap:8px;min-width:0}
+/* inside the plan, the outline of the usage block takes the block's own height (a 21px heading, 68px a meter) and the Free
+   plan's has its one meter, so nothing under it moves when the reading comes */
+.st-planP [data-usage-outline] > .stack > .sk{margin-block:3px 4px}
+.st-planP [data-usage-outline] .st-uses > *{min-height:68px}
+.st-freeP [data-usage-outline] .st-uses{grid-template-columns:minmax(0,1fr)}
+.st-freeP [data-usage-outline] .st-uses > :nth-child(n+2){display:none}
 .st-bar{height:8px;border-radius:4px;background:var(--line-strong);overflow:hidden}
 .st-bar i{display:block;height:100%;border-radius:4px;background:var(--ink);transform-origin:left center;animation:grow .7s var(--ease) backwards}
 [dir="rtl"] .st-bar i{transform-origin:right center}
@@ -117,14 +123,20 @@
 .st-nt.panel{padding:8px;scroll-margin-top:24px}
 .st-nt.panel > *{--in:calc(20px - 8px - 1px)}
 .st-nts .fold,.st-nts .fold:last-child{border:0}
-.st-nts .foldH{padding:14px 18px 14px 16px;border-radius:var(--in,14px);transition:background-color .2s var(--ease)}
+.st-nts .foldH{padding:14px 18px 14px 16px;border-radius:var(--in,14px);transition:background-color .2s var(--ease);-webkit-tap-highlight-color:transparent}
 .st-ntH{display:flex;align-items:center;gap:14px;min-width:0}
 .st-nts .foldH .mut{font-weight:400}
 .st-nts .foldH:hover,.st-nts .foldH.is-hot{background:var(--raised)}
 .st-nts .foldH:hover > svg,.st-nts .foldH.is-hot > svg{transform:translateY(2px)}
 .st-nts .fold.open > .foldH:hover > svg,.st-nts .fold.open > .foldH.is-hot > svg{transform:rotate(180deg) translateY(2px)}
-.st-nts .fold.open > .foldB > *{padding:6px 18px 20px 74px}
-.st-ntBody{display:flex;flex-direction:column;gap:14px;max-width:68ch;color:var(--text-2)}
+/* the statement's inset is the body's own, not the open state's: tied to .open it went at the press that closes, and the
+   text jumped to the panel's edge and wrapped anew before it folded away. It stands on the side the tile is on, in both
+   reading directions; the measure stays 68ch of text. */
+.st-nts .fold.open > .foldB > *{padding:0}
+.st-ntBody{display:flex;flex-direction:column;gap:14px;max-width:calc(68ch + 92px);padding-block:6px 20px;padding-inline:74px 18px;color:var(--text-2)}
+/* the outline of a statement being read: about as tall as an open one, so what is under the list is where it will be */
+.st-ntWaitH{padding:14px 18px 14px 16px}
+.st-ntWait{min-height:520px}
 .st-ntBody .fact .link{color:var(--ink)}
 .st-sk{display:block;height:12px}
 .st-list{padding-left:20px;list-style:disc}
@@ -148,11 +160,13 @@
   .st-back .busyMark{margin:0}
   .st-foot{display:block;margin-top:28px}
   .st-plan.big{font-size:2.25rem;line-height:1.12}
-  .st-nts .fold.open > .foldB > *{padding:6px 12px 16px}
+  .st-ntBody{max-width:calc(68ch + 24px);padding-block:6px 16px;padding-inline:12px}
+  .st-ntWaitH{padding:12px 10px}
+  .st-ntWait{min-height:800px}
   .st-nts .foldH{padding:12px 10px}
   /* the note that closes a statement fills the phone's width, so it stands in the notice's bottom corners past their
      curve: it sits 8px inside the border, as the head does at the top, and takes the same corner, 20 - 8 - 1 */
-  .st-nts .fold.open > .foldB > * > .st-ntBody > .note:last-child{margin:0 -12px -16px;border-radius:var(--in)}
+  .st-nts .st-ntBody > .note:last-child{margin:0 -12px -16px;border-radius:var(--in)}
   .st-head{gap:12px}
   .st-fact{flex-wrap:wrap}
   .st-fact > p{flex:1 1 140px}
@@ -176,6 +190,11 @@
    picture's frame): the dim covers the window and scrolls when the dialog is taller than it. */
 .st-scrim{position:fixed;inset:0;z-index:60;overflow-y:auto;align-items:start}
 .st-scrim > .dlg{margin-block:auto}
+/* Once open, the dialog keeps its top edge where it opened (StDialog measures the middle and writes --st-dlg-top), so it
+   grows downward and the button just pressed stays under the hand. The row above it gives way only when the dialog no
+   longer fits under that edge, and the row below takes the rest. */
+.st-scrim[data-pinned]{grid-template-rows:minmax(0,var(--st-dlg-top,0px)) auto minmax(0,1fr)}
+.st-scrim[data-pinned] > .dlg{grid-row:2;margin-block:0}
 @media (max-width:759px){.st-scrim{padding:12px}}
 /* the way back from the change-email form, set at the start of its page head */
 .st-back{align-self:flex-start;margin-inline-start:-12px}
@@ -214,6 +233,12 @@
 .st-key{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;padding:12px 14px;border-radius:12px;background:var(--raised)}
 .st-keyT{min-width:0;font-size:1.125rem;font-weight:600;line-height:1.4;letter-spacing:.04em;word-spacing:.3em;font-variant-numeric:tabular-nums;color:var(--ink);overflow-wrap:anywhere}
 .st-retry{margin-top:10px}
+/* one press locks every button of the page while its request runs: the pressed one is pale at once (.off); the others
+   are switched off too, but turn pale only when the wait is long, so a quick answer does not make the whole page blink */
+.st-col .btn.st-wait{opacity:.42;pointer-events:none;transition:opacity .2s var(--ease) .4s}
+@media (prefers-reduced-motion:reduce){.st-col .btn.st-wait{transition:opacity 0s .4s}}
+/* the line of a new passkey's row, which the notice on other pages links to: it lands in the middle of the window */
+.st-meth [data-new-passkey]{scroll-margin-top:calc(50vh - 12px)}
 /* the backup address's state is announced, so its label sits in a status box; the box is no taller than the label,
    as in the design's row (an inline box would add a line's strut and push the sections below down 1px) */
 .st-sec#backup p.row > [role="status"]{display:flex}

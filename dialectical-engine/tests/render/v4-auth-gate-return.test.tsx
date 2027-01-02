@@ -7,6 +7,8 @@ import newDebateEnglish from "../../apps/ui/messages/en/newDebate.json" with { t
 /*
  * public-f13 (owner screen review, 3 Nov): a signed-out person who opens a link to a V4 debate (or its report) is sent to sign in with the way back to
  * that page, from its address only, and sign-in accepts it, so they land where the link pointed.
+ * The link is on the card the gate shows when the move to the sign-in page takes a second or more (flicker check, 1 Jan 2027:
+ * shown at once, the card flashed before the sign-in page), so the test waits that second.
  */
 vi.mock("@/lib/api", async (original) => ({
   ...await original<Record<string, unknown>>(),
@@ -34,6 +36,7 @@ async function signInLinkAt(address: string): Promise<string> {
   root = createRoot(host);
   await act(async () => { root!.render(<AuthGate catalog={newDebateEnglish}>{() => <p>inside</p>}</AuthGate>); });
   await act(async () => { for (let i = 0; i < 4; i += 1) await Promise.resolve(); });
+  await act(async () => { await new Promise((done) => setTimeout(done, 1_050)); });
   const link = [...host.querySelectorAll("a")].find((one) => one.textContent === newDebateEnglish["newDebate.continueToLogIn"])!;
   return link.getAttribute("href")!;
 }

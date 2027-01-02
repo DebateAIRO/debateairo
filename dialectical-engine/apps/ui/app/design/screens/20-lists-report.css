@@ -91,6 +91,10 @@
   .mq-card:has(.mq-dig:is(:hover,:focus-visible,.is-hot)) .cardGo{background:transparent;border-color:var(--line-strong);color:var(--ink)}
   .mq-card:has(.mq-dig:is(:hover,:focus-visible,.is-hot)) .cardGo svg{transform:none}
 }
+/* the page while its list is read: the outline of its cards (.lb-wait, below), and as tall as the window, so the footer waits under it */
+.mq-wait{min-height:100vh;min-height:100dvh}
+/* the cards "Show more" brings rise at once: the wait before a later card's turn is for the first screen, and left a hole here */
+.mq-page .rise > [data-maps-added]{animation-delay:0s}
 /* the questions saved and not started sit in a tray of their own, under an orange tile: they ask to be picked up */
 .mq-side .trayTop{padding:10px 12px 6px}
 .mq-drafts{gap:8px}

@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
   testMode: false,
   ageOwed: false,
   sessionLive: true,
+  connection: null as string | null,
+  charge: null as Record<string, unknown> | null,
+  chargeAskedWith: [] as string[][],
   sessionCheckedWith: [] as string[],
   ageAskedWith: [] as string[],
   consentMissingFor: null as string | null,
@@ -36,7 +39,9 @@ vi.mock("@/lib/billing/serverBilling", () => ({
   billingIsOn: async () => mocks.billingOn,
   billingState: async () => ({ on: mocks.billingOn, testMode: mocks.testMode }),
   sessionConfirmed: async (sessionToken: string) => { mocks.sessionCheckedWith.push(sessionToken); return mocks.sessionLive; },
-  ageConfirmationOwed: async (sessionToken: string) => { mocks.ageAskedWith.push(sessionToken); return mocks.ageOwed; }
+  ageConfirmationOwed: async (sessionToken: string) => { mocks.ageAskedWith.push(sessionToken); return mocks.ageOwed; },
+  connectionCountry: async () => mocks.connection,
+  chargeNow: async (...asked: string[]) => { mocks.chargeAskedWith.push(asked); return mocks.charge; }
 }));
 // The marks and NETOPIA's hosted logo are read from the server's settings; the flow and the footer get the same answer.
 // The two settings readers are stand-ins; the footer's pure helper for the dark-background logo stays the real one.
@@ -68,6 +73,9 @@ beforeEach(() => {
   mocks.testMode = false;
   mocks.ageOwed = false;
   mocks.sessionLive = true;
+  mocks.connection = null;
+  mocks.charge = null;
+  mocks.chargeAskedWith = [];
   mocks.sessionCheckedWith = [];
   mocks.ageAskedWith = [];
   mocks.consentMissingFor = null;
@@ -108,9 +116,23 @@ describe("P19 /checkout and /checkout/return", () => {
         immediateStart: { version: "CONSENT_IMMEDIATE_START@ro", sha256: "c".repeat(64) }
       }
     });
-    // The country comes from the connection through P8b's first quote, never from the browser's language.
+    // The country comes from the connection, never from the browser's language (German here): the page's own read of it,
+    // and P8b's first quote.
+    expect(mocks.flowProps[0]).toMatchObject({ connectionCountry: null });
     expect(Object.keys(mocks.flowProps[0]!)).not.toContain("suggestedCountry");
     expect(Object.keys(mocks.flowProps[0]!)).not.toContain("sdkOrigin");
+  });
+
+  it("hands the flow the connection's country and the country list, named and sorted for the reader (flicker pass, 2 Jan 2027)", async () => {
+    mocks.session = "t".repeat(43);
+    mocks.locale = "ro";
+    mocks.connection = "FR";
+    renderToStaticMarkup(await CheckoutPage({ searchParams: Promise.resolve({ plan: "PLUS" }) }));
+    expect(mocks.flowProps[0]?.connectionCountry).toBe("FR");
+    const countries = mocks.flowProps[0]?.countries as readonly { code: string; label: string }[];
+    expect(countries).toHaveLength(249);
+    expect(countries.find(({ code }) => code === "FR")?.label).toBe("Franța");
+    expect(countries.map(({ label }) => label)).toEqual(countries.map(({ label }) => label).sort((left, right) => left.localeCompare(right, "ro")));
   });
 
   it("reads the payment marks on the server and hands them to the flow, NETOPIA's beside the card marks (N25b)", async () => {
@@ -250,8 +272,15 @@ describe("P19 /checkout and /checkout/return", () => {
     renderToStaticMarkup(await CheckoutReturnPage({ searchParams: Promise.resolve({ charge: "0123456789abcdef0123456789abcdef" }) }));
     expect(mocks.pollerProps[0]).toMatchObject({ chargeRef: "0123456789abcdef0123456789abcdef" });
     expect(mocks.pollerProps[0]).toMatchObject({ upgradeSuccessText: "Your upgrade is paid. Your new plan has started." });
+    // The page's own read of the charge goes with it, asked with the person's session; here it could not be made.
+    expect(mocks.chargeAskedWith).toEqual([["t".repeat(43), "0123456789abcdef0123456789abcdef"]]);
+    expect(mocks.pollerProps[0]?.initial).toBeNull();
     const bad = renderToStaticMarkup(await CheckoutReturnPage({ searchParams: Promise.resolve({ charge: "../x" }) }));
     expect(bad).toContain("Something went wrong. Please try again.");
     expect(mocks.pollerProps).toHaveLength(1);
+    expect(mocks.chargeAskedWith).toHaveLength(1);
+    mocks.charge = { state: "SUCCEEDED", reason_code: null, kind: "INITIAL" };
+    renderToStaticMarkup(await CheckoutReturnPage({ searchParams: Promise.resolve({ charge: "0123456789abcdef0123456789abcdef" }) }));
+    expect(mocks.pollerProps[1]?.initial).toEqual(mocks.charge);
   });
 });

@@ -16,8 +16,16 @@ const GAP = 12;
  * end so the last controls can be scrolled clear, and a lift for the Help button that shares the corner.
  *
  * The bar itself still moves no focus and listens to nothing: it only lends its node.
+ *
+ * `kept`: the bar is away for a moment and comes back (its card stands over the page, with nothing chosen yet). The room it
+ * was measured at stays, so nothing under the card moves down and up again.
  */
-export function useConsentBarRoom(barRef: RefObject<HTMLElement | null>, shown: boolean): void {
+export function useConsentBarRoom(barRef: RefObject<HTMLElement | null>, shown: boolean, kept = false): void {
+  const held = shown || kept;
+  useLayoutEffect(() => {
+    if (!held) return undefined;
+    return () => { document.documentElement.style.removeProperty(CONSENT_BAR_ROOM); };
+  }, [held]);
   useLayoutEffect(() => {
     const bar = barRef.current;
     if (!shown || bar === null) return undefined;
@@ -29,9 +37,6 @@ export function useConsentBarRoom(barRef: RefObject<HTMLElement | null>, shown: 
     publish();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(publish);
     observer?.observe(bar);
-    return () => {
-      observer?.disconnect();
-      root.style.removeProperty(CONSENT_BAR_ROOM);
-    };
+    return () => observer?.disconnect();
   }, [barRef, shown]);
 }

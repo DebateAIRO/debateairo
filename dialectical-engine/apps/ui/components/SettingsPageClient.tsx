@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getSettingsView } from "@/lib/api";
 import { AuthGate } from "@/components/AuthGate";
 import { AccountErasureControls } from "@/components/AccountErasureControls";
@@ -14,7 +14,7 @@ import {
 } from "@/components/EmailSettings";
 import { EvaluatorDevMenu, type SettingsI18nProps } from "@/components/EvaluatorDevMenu";
 import { SessionControls } from "@/components/SessionControls";
-import { SubscriptionControls } from "@/components/billing/SubscriptionControls";
+import { SubscriptionControls, planStateOf } from "@/components/billing/SubscriptionControls";
 import { UsageBars } from "@/components/billing/UsageBars";
 import { ConsentSettingsPanel } from "@/components/consent/ConsentSettingsPanel";
 import { useConsentCatalog } from "@/components/consent/useConsentCatalog";
@@ -23,6 +23,9 @@ import { IMPROVE_SECTION, ImproveSettingCard } from "@/components/settings/Impro
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { focusIsLost } from "@/lib/focusGuard";
 import { modelDot } from "@/lib/models";
+import type { SettingsFirstScreen } from "@/lib/accountFirstScreen";
+import type { Seed } from "@/lib/firstScreenSeed";
+import { tellRouterFragmentIsGone } from "@/lib/spentFragment";
 import type { SettingsView } from "@/lib/v3/adapter";
 import settingsEnglish from "@/messages/en/settings.json";
 import newDebateEnglish from "@/messages/en/newDebate.json";
@@ -39,8 +42,15 @@ export function SettingsPageClient({
   renewalConsent = null,
   testMode = false,
   allowances = null,
-  navLines
+  navLines,
+  first = null
 }: SettingsI18nProps & {
+  /**
+   * What the page's server already read with the session cookie (lib/accountFirstScreen.ts): the sign-in gate's checks
+   * and the facts the top of the page shows. Null when it could not confirm the session: the gate then checks in the
+   * browser and every part reads for itself, as before.
+   */
+  first?: SettingsFirstScreen | null;
   /** The line under each door to another account page, put together on the server (lib/settingsNav.ts). */
   navLines?: SettingsNavLabels["lines"];
   /** Each paid plan's quota as a multiple of Plus (the plans read), for the plan's one line in Subscription. */
@@ -58,10 +68,15 @@ export function SettingsPageClient({
   // Turn 14: a link mailed by the change-email flow opens Settings with its
   // bearer in the fragment. It is spent without a session (the bearer is the
   // proof), so its screen stands in for the sign-in gate.
+  // Read before the browser paints the page it has just taken over: the server cannot see the fragment, so for a signed-in
+  // person it drew Settings, and the link's screen takes its place at once.
   const [emailLink, setEmailLink] = useState<EmailChangeLink | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const carried = window.location.hash;
     const link = takeEmailChangeLink(window);
     if (link !== null) setEmailLink(link);
+    // The bearer is out of the address and its history entry; the router, which begins to listen after this, is told too.
+    return carried !== window.location.hash ? tellRouterFragmentIsGone() : undefined;
   }, []);
   // Its Go to Settings swaps the whole screen out from under the pressed button: Settings' title takes focus.
   const [linkDone, setLinkDone] = useState(false);
@@ -69,16 +84,17 @@ export function SettingsPageClient({
     return <EmailChangeLinkScreen catalog={catalog} link={emailLink} onDone={() => { setLinkDone(true); setEmailLink(null); }} />;
   }
   return (
-    <AuthGate catalog={newDebateCatalog} legalGate={false}>
+    <AuthGate catalog={newDebateCatalog} legalGate={false} serverChecks={first?.checks}>
       {() => (
         <AccountSettingsScreen catalog={catalog} locale={locale} billingCatalog={billingCatalog} renewalConsent={renewalConsent}
-          testMode={testMode} allowances={allowances} focusTitle={linkDone} navLines={navLines} />
+          testMode={testMode} allowances={allowances} focusTitle={linkDone} navLines={navLines} first={first} />
       )}
     </AuthGate>
   );
 }
 
-function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent, testMode, allowances, focusTitle, navLines }: Required<SettingsI18nProps> & {
+function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent, testMode, allowances, focusTitle, navLines, first }: Required<SettingsI18nProps> & {
+  first: SettingsFirstScreen | null;
   navLines: SettingsNavLabels["lines"];
   billingCatalog: MessageCatalog;
   allowances: Readonly<Record<string, string>> | null;
@@ -88,15 +104,23 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
   focusTitle: boolean;
 }) {
   const consentCatalog = useConsentCatalog();
-  const [plan, setPlan] = useState<Readonly<{ billing: boolean; card: boolean }> | null>(null);
+  // The server's reads say from the first look what each part otherwise tells the page once its own read answers: whether
+  // there is a Subscription and a card to update, whether the plan is a paid one, whether "Help us improve" is shown. So
+  // the list of pages and the list of sections are drawn whole at once, and no late entry pushes the ones under it.
+  const seedOf = <T,>(value: T | undefined): Seed<T> | undefined => (first === null || value === undefined ? undefined : { value, stamp: first.stamp });
+  const firstBilling = first?.billing;
+  const firstPaid = first?.usage !== undefined && first.usage !== null && first.usage.plan_id !== "FREE";
+  const [plan, setPlan] = useState<Readonly<{ billing: boolean; card: boolean }> | null>(
+    () => (firstBilling === undefined ? null : planStateOf(firstBilling.billing, firstBilling.billing ? firstBilling.subscription : null))
+  );
   const onPlan = useCallback((next: Readonly<{ billing: boolean; card: boolean }>) => {
     setPlan((shown) => (shown !== null && shown.billing === next.billing && shown.card === next.card ? shown : next));
   }, []);
   // "Help us improve" is in the page's list only while its card is shown. The plan's usage reading says whether the plan is a
   // paid one now, which shows the card too.
-  const [improveShown, setImproveShown] = useState(false);
+  const [improveShown, setImproveShown] = useState(() => first?.improve?.offered === true && (first.improve.shown || firstPaid));
   const onImproveShown = useCallback((shown: boolean) => { setImproveShown(shown); }, []);
-  const [paidPlan, setPaidPlan] = useState(false);
+  const [paidPlan, setPaidPlan] = useState(firstPaid);
   const onUsagePlan = useCallback((planId: string | null) => { setPaidPlan(planId !== null && planId !== "FREE"); }, []);
   const [changingFrom, setChangingFrom] = useState<string | null>(null);
   const [emailNotice, setEmailNotice] = useState<string | null>(null);
@@ -155,13 +179,14 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
       nav={<SettingsNav page="settings" secs={secs} labels={nav} card={plan?.card ?? false} />}
       pages={{ page: "settings", labels: nav, card: plan?.card ?? false }}>
       <SubscriptionControls catalog={billingCatalog} locale={locale} renewalConsent={renewalConsent} testMode={testMode}
-        allowances={allowances} onPlan={onPlan} usage={<UsageBars catalog={billingCatalog} locale={locale} embedded onPlan={onUsagePlan} />} />
+        allowances={allowances} onPlan={onPlan} seed={seedOf(firstBilling)} usage={<UsageBars catalog={billingCatalog} locale={locale} embedded onPlan={onUsagePlan} />} />
       {/* No billing here (local mode, or billing off): a usage reading, when there is one, stands on its own. */}
       {plan?.billing === false ? <UsageBars catalog={billingCatalog} locale={locale} onPlan={onUsagePlan} /> : null}
       <EmailSettingsCard
         catalog={catalog}
         notice={emailNotice}
         restoreFocus={returned}
+        seed={seedOf(first?.email)}
         onChange={(currentEmail) => {
           setEmailNotice(null);
           setChangingFrom(currentEmail);
@@ -169,7 +194,7 @@ function AccountSettingsScreen({ catalog, locale, billingCatalog, renewalConsent
       />
       <SessionControls catalog={catalog} locale={locale} />
       <ConsentSettingsPanel />
-      <ImproveSettingCard catalog={catalog} locale={locale} paidPlan={paidPlan} onShown={onImproveShown} />
+      <ImproveSettingCard catalog={catalog} locale={locale} paidPlan={paidPlan} onShown={onImproveShown} seed={seedOf(first?.improve)} />
       <DataExportCard catalog={catalog} locale={locale} />
       <AccountErasureControls catalog={catalog} locale={locale} />
     </SettingsPage>

@@ -1,9 +1,11 @@
 import { publicTurnstileConfig } from "@/lib/turnstile";
 import { NONCE_REQUEST_HEADER } from "../../content-security-policy.mjs";
 import { cookies, headers } from "next/headers";
+import type { AuthProvidersResponse } from "@debateai/contract";
 import { AuthShell } from "@/components/AuthShell";
 import { SignUpFlow } from "@/components/SignUpFlow";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
+import { lateIsNull } from "@/lib/lateIsNull";
 import { loadNamespace } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/translate";
 import { createServerContractClient, readTrustedClientIp } from "@/lib/serverApi";
@@ -28,6 +30,24 @@ async function signupFor(requestHeaders: Headers): Promise<Readonly<{ open: bool
   }
 }
 
+/**
+ * The other ways in (Google), read here so the form's first page already holds their buttons, or has none (as on the
+ * sign-in page). A failed read, or one
+ * that takes longer than WAYS_IN_WAIT_MS, answers null, and the browser asks as it did before.
+ */
+const WAYS_IN_WAIT_MS = 600;
+
+async function waysIn(requestHeaders: Headers): Promise<AuthProvidersResponse["providers"] | null> {
+  try {
+    const client = createServerContractClient(
+      fetch, undefined, requestHeaders.get("user-agent") ?? undefined, readTrustedClientIp(requestHeaders)
+    );
+    return await lateIsNull(client.authProviders().then(({ providers }) => providers), WAYS_IN_WAIT_MS);
+  } catch {
+    return null;
+  }
+}
+
 export default async function SignUpPage() {
   const requestHeaders = await headers();
   // Public config only. Task11 consumes this through the reusable managed widget.
@@ -37,7 +57,8 @@ export default async function SignUpPage() {
   const locale = isLocale(requestedLocale) ? requestedLocale : "en";
   const catalog = await loadNamespace(locale, "auth");
   // Paid plans G3b: sign-up closed for this address says so instead of showing a form.
-  const signup = await signupFor(requestHeaders);
+  // The ways in are asked together with it: the second read adds no wait of its own to the page.
+  const [signup, providers] = await Promise.all([signupFor(requestHeaders), waysIn(requestHeaders)]);
   if (!signup.open) {
     return (
       <AuthShell
@@ -53,5 +74,5 @@ export default async function SignUpPage() {
       </AuthShell>
     );
   }
-  return <SignUpFlow catalog={catalog} turnstile={turnstile} suggestedCountry={signup.country} />;
+  return <SignUpFlow catalog={catalog} turnstile={turnstile} suggestedCountry={signup.country} providers={providers} />;
 }

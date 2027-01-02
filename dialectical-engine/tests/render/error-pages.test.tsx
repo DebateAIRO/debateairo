@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -16,6 +18,12 @@ const provided = vi.hoisted(() => ({ catalog: {} as Record<string, string> }));
 vi.mock("@/lib/i18n/I18nProvider", () => ({ useChromeI18n: () => ({ locale: "ro", catalog: provided.catalog }) }));
 const navigation = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: navigation.refresh }) }));
+
+// Outside Next's compiler its font loaders are not callable; the package is mocked where the website resolves it.
+vi.mock("../../apps/ui/node_modules/next/font/google/index.js", () => ({
+  Piazzolla: () => ({ variable: "face-piazzolla" }),
+  Fira_Sans: () => ({ variable: "face-fira" })
+}));
 
 import PageError from "../../apps/ui/app/error.js";
 import GlobalError from "../../apps/ui/app/global-error.js";
@@ -74,8 +82,8 @@ describe("the page shown when a page fails (app/error.tsx)", () => {
 
 describe("the page shown when the layout itself fails (app/global-error.tsx)", () => {
   it("draws its own document, in English on the server, where no cookie is read", () => {
-    const html = renderToStaticMarkup(<GlobalError error={FAILURE} reset={() => undefined} />);
-    expect(html.startsWith('<html lang="en">')).toBe(true);
+    const html = renderToStaticMarkup(<GlobalError />);
+    expect(html.startsWith('<html lang="en" class="face-piazzolla face-fira">')).toBe(true);
     // The design's statement card (25-gates ErrorPage) gives the heading and the link their classes.
     expect(html).toMatch(new RegExp(`<h1[^>]*>${EN["chrome.error.title"]}</h1>`, "u"));
     expect(html).toMatch(/<a [^>]*href="\/"/u);
@@ -88,14 +96,37 @@ describe("the page shown when the layout itself fails (app/global-error.tsx)", (
     ["a language the site does not offer now (its lines are English)", "debateai.locale=de", EN, "en"]
   ])("in the browser, reads the language from %s", async (_name, cookie, words, lang) => {
     if (cookie !== null) document.cookie = `${cookie}; Path=/`;
-    const reset = vi.fn();
-    await mount(<GlobalError error={FAILURE} reset={reset} />);
+    await mount(<GlobalError />);
     expect(document.documentElement.getAttribute("lang")).toBe(lang);
     expect(document.querySelector("h1")!.textContent).toBe(words["chrome.error.title"]);
     expect(document.querySelector("[role=alert]")!.textContent).toBe(words["chrome.error.body"]);
-    const retry = document.querySelector<HTMLButtonElement>("main button")!;
-    expect(retry.textContent).toBe(words["chrome.error.retry"]);
-    await act(async () => { retry.click(); });
-    expect(reset).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("main button")!.textContent).toBe(words["chrome.error.retry"]);
+  });
+
+  it.each([["chamber", "chamber"], ["terracotta", "terracotta"], ["something else", null], [null, null]])(
+    "keeps the theme the reader chose (stored: %s) and the site's faces", async (stored, mode) => {
+      if (stored === null) localStorage.removeItem("debateai.mode");
+      else localStorage.setItem("debateai.mode", stored);
+      try {
+        await mount(<GlobalError />);
+        expect(document.documentElement.getAttribute("data-mode")).toBe(mode);
+        expect(document.documentElement.className).toBe("face-piazzolla face-fira");
+      } finally {
+        localStorage.removeItem("debateai.mode");
+      }
+    }
+  );
+
+  it("Try again only loads the page again: clearing the error first drew the whole site for a moment before the load", () => {
+    const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/global-error.tsx"), "utf8");
+    expect(source).toContain("onClick={() => window.location.reload()}");
+    expect(source).not.toMatch(/\breset\(/u);
+  });
+
+  it("declares the two faces as the layout does, so their class names and files are the layout's", () => {
+    const faces = (file: string): string[] =>
+      [...readFileSync(resolve(import.meta.dirname, `../../apps/ui/app/${file}`), "utf8").matchAll(/^const \w+ = (?:Piazzolla|Fira_Sans)\(\{[^}]*\}\);/gmu)].map(([text]) => text);
+    expect(faces("layout.tsx")).toHaveLength(2);
+    expect(faces("global-error.tsx")).toEqual(faces("layout.tsx"));
   });
 });

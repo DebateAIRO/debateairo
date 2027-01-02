@@ -1,4 +1,5 @@
 "use client";
+import { useHeldError } from './useHeldError';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ContractHttpError, EVERYDAY_CONFIRMATION_ACTIONS, PASSKEY_NOT_YET_TRUSTED, type AuthMethodsResponse, type ContractClient, type EmailConfirmAuthorization, type StepUpAuthorizationRequest, type StepUpResponse } from '@debateai/contract';
 import { contractClient } from '@/lib/contractClient';
@@ -39,9 +40,15 @@ export interface SecurityConfirmationProps {
     look?: 'buttons' | 'radios';
     /** What is confirmed cannot be undone: Confirm is drawn red (the design's .btn.danger). */
     destructive?: boolean;
+    /**
+     * The account's ways to confirm, when the screen around has already read them. The check is then drawn with them at
+     * once, at its full size; without them it opens on "Checking…" and grows when its own read answers, which moves a
+     * dialog around it. The check still reads them itself, so a list that changed meanwhile is put right.
+     */
+    knownMethods?: AuthMethodsResponse | null | undefined;
 }
 /** Exact action/target proof. Callback executes with the current rotated cookie/CSRF pair. */
-export function SecurityConfirmation({ authorization, catalog, client = contractClient, browser: provided, initialProof, disabled = false, onConfirmed, onCancel, onError, onBeforeProviderRedirect, look = 'buttons', destructive = false }: SecurityConfirmationProps) {
+export function SecurityConfirmation({ authorization, catalog, client = contractClient, browser: provided, initialProof, disabled = false, onConfirmed, onCancel, onError, onBeforeProviderRedirect, look = 'buttons', destructive = false, knownMethods }: SecurityConfirmationProps) {
     const enabled = useRef(!disabled);
     enabled.current = !disabled;
     const usedInitial = useRef<string | null>(null);
@@ -54,14 +61,15 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
     const key = JSON.stringify(authorization);
     const authorizationKey = useRef(key);
     authorizationKey.current = key;
-    const [methods, setMethods] = useState<AuthMethodsResponse | null>(null);
+    const [methods, setMethods] = useState<AuthMethodsResponse | null>(knownMethods ?? null);
     const [password, setPassword] = useState('');
     const [code, setCode] = useState('');
     const [codeError, setCodeError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    // Set when the session behind this check has ended: the sign-in link that brings the person back here.
-    const [signInAgain, setSignInAgain] = useState<string | null>(null);
+    // A refusal stays up while the next try is checked, and goes with its answer: taken away at the press and put back a moment
+    // later, it moved the fields under it up and down again. `field` carries the sign-in link that brings the person back here,
+    // set only when the session behind this check has ended.
+    const { error, field: signInAgain, round, say: setError, since, settle } = useHeldError();
     const [passwordMode, setPasswordMode] = useState(false);
     // The radio look only: the passkey is the chosen way, and Confirm starts it.
     const [passkeyChosen, setPasskeyChosen] = useState(false);
@@ -122,8 +130,7 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
             return;
         flight.current = true;
         setBusy(true);
-        setError(null);
-        setSignInAgain(null);
+        const noted = since();
         const owner = sequence.current;
         browser.cancel();
         try {
@@ -156,6 +163,7 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
             if (owner === sequence.current) {
                 flight.current = false;
                 setBusy(false);
+                settle(noted);
             }
         }
     }
@@ -166,8 +174,7 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
             return;
         flight.current = true;
         setBusy(true);
-        setError(null);
-        setSignInAgain(null);
+        const noted = since();
         const owner = sequence.current;
         try {
             const result = await (client.stepUp ?? contractClient.stepUp)(secret, value, authorization);
@@ -188,8 +195,7 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
                     onError(failure);
                 else if (failure instanceof ContractHttpError && (failure.serverCode === 'SESSION_REQUIRED' || failure.serverCode === 'COOKIE_SESSION_REQUIRED')) {
                     // The session itself ended (401 SESSION_REQUIRED, or 409 with no session cookie left): no password helps here.
-                    setError(t(catalog, "auth.security.sessionExpired"));
-                    setSignInAgain(`/login?next=${encodeURIComponent(safeReturnPath(window.location.pathname))}`);
+                    setError(t(catalog, "auth.security.sessionExpired"), `/login?next=${encodeURIComponent(safeReturnPath(window.location.pathname))}`);
                 }
                 else
                     // The server answers 401 for a wrong password or code (it never says which) and 429 while rate-limited.
@@ -201,6 +207,7 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
             if (owner === sequence.current) {
                 flight.current = false;
                 setBusy(false);
+                settle(noted);
             }
         }
     }
@@ -212,8 +219,6 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
         flight.current = true;
         browser.cancel();
         setBusy(true);
-        setError(null);
-        setSignInAgain(null);
         try {
             const isCurrent = () => owner === sequence.current && requestedAuthorization === authorizationKey.current && enabled.current;
             const prepared = onBeforeProviderRedirect ? await onBeforeProviderRedirect({authorization, isCurrent}) : undefined;
@@ -248,8 +253,7 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
         flight.current = true;
         browser.cancel();
         setBusy(true);
-        setError(null);
-        setSignInAgain(null);
+        const noted = since();
         try {
             const sent = await (client.sendEmailConfirmCode ?? contractClient.sendEmailConfirmCode)(authorization.action === 'EXPORT_DATA' ? { action: 'EXPORT_DATA' } : { action: authorization.action, target_run_id: authorization.target_run_id });
             if (owner !== sequence.current)
@@ -267,6 +271,7 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
             if (owner === sequence.current) {
                 flight.current = false;
                 setBusy(false);
+                settle(noted);
             }
         }
     }
@@ -277,8 +282,7 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
         const expiresAt = emailSent.expires_at;
         flight.current = true;
         setBusy(true);
-        setError(null);
-        setSignInAgain(null);
+        const noted = since();
         try {
             const result = await (client.completeEmailConfirmCode ?? contractClient.completeEmailConfirmCode)(value);
             if (owner === sequence.current)
@@ -295,13 +299,13 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
             if (owner === sequence.current) {
                 flight.current = false;
                 setBusy(false);
+                settle(noted);
             }
         }
     }
     function emailRefusal(failure: unknown, limited: string, otherwise: string, expiresAt: string | null) {
         if (failure instanceof ContractHttpError && (failure.serverCode === 'SESSION_REQUIRED' || failure.serverCode === 'COOKIE_SESSION_REQUIRED')) {
-            setError(t(catalog, "auth.security.sessionExpired"));
-            setSignInAgain(`/login?next=${encodeURIComponent(safeReturnPath(window.location.pathname))}`);
+            setError(t(catalog, "auth.security.sessionExpired"), `/login?next=${encodeURIComponent(safeReturnPath(window.location.pathname))}`);
         }
         else if (failure instanceof ContractHttpError && failure.status === 429)
             setError(t(catalog, limited));
@@ -333,14 +337,13 @@ export function SecurityConfirmation({ authorization, catalog, client = contract
                 flight.current = false;
                 setBusy(false);
                 setError(null);
-                setSignInAgain(null);
                 setPassword('');
                 setCode('');
                 onCancel();
             }}>{t(catalog, "auth.security.cancel")}</button> : null;
     const passwordOpen = !!methods?.available_step_up_methods.includes('password_totp') && passwordMode;
     const hasPasskey = !!methods?.available_step_up_methods.includes('passkey');
-    const refusal = error ? <div className="note bad" role="alert"><I.warn /><div><p className="t2">{error}{signInAgain ? <> <a className="link" href={signInAgain}>{t(catalog, "auth.signUp.logIn")}</a></> : null}</p></div></div> : null;
+    const refusal = error ? <div className="note bad" role="alert"><I.warn /><div key={round}><p className="t2">{error}{signInAgain ? <> <a className="link" href={signInAgain}>{t(catalog, "auth.signUp.logIn")}</a></> : null}</p></div></div> : null;
     // The catalogue joins the two words with a middle dot; the design shows them with a comma.
     const passwordWords = t(catalog, "auth.security.passwordMethod").split(/\s+·\s+/u).join(", ");
     const confirmClass = destructive ? "btn danger" : "btn";

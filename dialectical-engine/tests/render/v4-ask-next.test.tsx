@@ -14,7 +14,7 @@ import { ContractHttpError, warmCrisisCheck } from "@debateai/contract";
  * the one-time consent comes before any reading, a no keeps the person on step 1 with one line right under Next; "Reading…"
  * shows only after the yes, then step 2 opens; the question is read once, at Next (the clarifying questions and, intent first
  * Task 7, the check alone: the lists wait for "Show me the paths"), and nothing on step 2 is read again; Enter presses Next on a computer; the grey quota line under Next on every visit; the
- * plan still loading reads "Getting ready…"; a plan read that failed twice shows the Free notice; when the room notice says
+ * plan still loading for a second or more reads "Getting ready…"; a plan read that failed twice shows the Free notice; when the room notice says
  * one question already waits (sentence D), no second line. The hooks, the pop-ups and the room notice are the real ones;
  * only the session and the server are stood in.
  */
@@ -355,15 +355,35 @@ describe("Next: one press, the consent before any reading (read-f13, ask-f9, ans
 });
 
 describe("the plan (ask-f2, read-f3)", () => {
-  it("still loading: both buttons read Getting ready… and wait; the box takes typing", async () => {
+  // Flicker pass (Jan 2027): on every load both buttons were drawn as "Getting ready…" and changed to their own words a moment
+  // later, when the plan read answered. They now keep their own words, greyed, and say "Getting ready…" only once the read has
+  // taken a second.
+  it("still loading: both buttons wait under their own words, and read Getting ready… once the read has taken a second; the box takes typing", async () => {
+    vi.useFakeTimers();
     server.roomAnswer = never;
     await mount("");
+    expect(nextButton().textContent).toBe("Next");
+    expect(nextButton().disabled).toBe(true);
+    expect(justButton().textContent).toBe(JUST_ANSWER);
+    expect(justButton().disabled).toBe(true);
+    await act(async () => { vi.advanceTimersByTime(999); });
+    expect(nextButton().textContent).toBe("Next");
+    await act(async () => { vi.advanceTimersByTime(1); });
     expect(nextButton().textContent).toBe(CATALOG["v4.ask.gettingReady"]);
     expect(nextButton().disabled).toBe(true);
     expect(justButton().textContent).toBe(CATALOG["v4.ask.gettingReady"]);
     expect(justButton().disabled).toBe(true);
     await type(field(), "Should");
     expect(field().value).toBe("Should");
+  });
+
+  it("a plan read that answers within the second never shows Getting ready…", async () => {
+    vi.useFakeTimers();
+    await mount("");
+    expect(nextButton().textContent).toBe("Next");
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    expect(nextButton().textContent).toBe("Next");
+    expect(justButton().textContent).toBe(JUST_ANSWER);
   });
 
   // Task 76b (read-f3, the coordinator's ruling of 4 Nov night): the same setup; the press now reads the plan once more first.

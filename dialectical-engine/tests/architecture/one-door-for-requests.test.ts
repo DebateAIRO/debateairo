@@ -25,7 +25,9 @@ const SENDS = /(?<![\w.$-])(?:(?:globalThis|window|self)\.)?fetch\b(?!\s*:)|\bse
 /** Runs on the server only, where a request carries what the visitor's own request brought. */
 const ON_THE_SERVER = (path: string, text: string): boolean =>
   /^app\/.*\/(?:page|route)\.tsx?$|^app\/page\.tsx$|^app\/layout\.tsx$/u.test(path) && !/^\s*["']use client["']/u.test(text)
-  || ["lib/serverApi.ts", "lib/settingsNav.ts", "lib/billing/serverBilling.ts", "lib/legal/providerCompanies.ts"].includes(path);
+  || ["lib/serverApi.ts", "lib/settingsNav.ts", "lib/billing/serverBilling.ts", "lib/legal/providerCompanies.ts",
+    // What a page's server reads for its first screen, with the visitor's own session cookie (the pages' files call them).
+    "lib/accountFirstScreen.ts", "lib/v4/allMapsFirstScreen.ts"].includes(path);
 
 /** In the browser. */
 const NAMED: Readonly<Record<string, string>> = {

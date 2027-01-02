@@ -185,6 +185,20 @@
    every button in a card position:relative and so laid the old pill out as a row of the card, as wide as it and out of it. */
 :is(.card.mp-cb,.m4PathCardHost) > .m4LineToggle{position:absolute;bottom:0;z-index:2;display:flex;align-items:center;gap:10px;height:44px;padding:0;border:0;border-radius:0;background:none;color:var(--text-2);font:inherit;font-size:.875rem;font-weight:500;line-height:20px;cursor:pointer;transition:color .2s var(--ease)}
 /* the rule runs exactly under the text: the card's padding inside the card; one more pixel, the card's border, from a host outside it */
+/* until the page is live and place() has measured the row, the button of a page the server draws stands on its row by this rule: at the
+   card's foot, where bottom:0 puts it, it showed for a moment and then jumped up. A browser without it keeps the foot until then. */
+@supports (anchor-scope:--m4room){
+  :is(.card.mp-cb,.m4PathCardHost){anchor-scope:--m4room}
+  .m4LineRoom{anchor-name:--m4room}
+  :is(.card.mp-cb,.m4PathCardHost) > .m4LineToggle{bottom:max(0px,calc(anchor(--m4room bottom,12px) - 12px))}
+}
+/* a laptop's tree before its lines are measured: the widths at which a line is taken to fit (NARROW_HOLDS in V4PathLineFold), where the
+   row, the button and the fade are left out, so a card neither shrinks nor grows once the page runs */
+@media (min-width:1100px) and (max-width:1199.98px){:is(.m4LineRoom,.card > .m4LineToggle,.m4PathCardHost > .m4LineToggle)[data-line-fits]:not([data-line-fits="never"]){display:none}.m4PathLine[data-line-fits]:not([data-line-fits="never"]){--m4fade:0px}}
+@media (min-width:1240px) and (max-width:1439.98px){:is(.m4LineRoom,.card > .m4LineToggle,.m4PathCardHost > .m4LineToggle)[data-line-fits="1240"]{display:none}.m4PathLine[data-line-fits="1240"]{--m4fade:0px}}
+@media (min-width:1280px) and (max-width:1439.98px){:is(.m4LineRoom,.card > .m4LineToggle,.m4PathCardHost > .m4LineToggle)[data-line-fits="1280"]{display:none}.m4PathLine[data-line-fits="1280"]{--m4fade:0px}}
+@media (min-width:1320px) and (max-width:1439.98px){:is(.m4LineRoom,.card > .m4LineToggle,.m4PathCardHost > .m4LineToggle)[data-line-fits="1320"]{display:none}.m4PathLine[data-line-fits="1320"]{--m4fade:0px}}
+@media (min-width:1366px) and (max-width:1439.98px){:is(.m4LineRoom,.card > .m4LineToggle,.m4PathCardHost > .m4LineToggle)[data-line-fits="1366"]{display:none}.m4PathLine[data-line-fits="1366"]{--m4fade:0px}}
 .card.mp-cb > .m4LineToggle{inset-inline:18px}
 .m4PathCardHost > .m4LineToggle{inset-inline:19px}
 .m4LineToggle::before,.m4LineToggle::after{content:"";flex:1;min-width:12px;height:1px;background:var(--line-strong);transition:background-color .2s var(--ease)}
@@ -242,6 +256,9 @@ button.card{width:100%;font:inherit;line-height:inherit;cursor:pointer}
 .mp-ptsNote{position:absolute;right:0;top:calc(100% + 8px);width:min(260px,70vw);padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:var(--shadow);color:var(--text-2)}
 .mp-cFoot > .mp-cWords:only-child{flex:1}
 /* a folded path (a laptop) says its leaves wait behind the open-ground mark */
+/* the page the server draws holds the laptop's folded tree and, after it, the whole tree: one of them shows (V4DebateClient, twoTrees) */
+@media (max-width:1439px){.m4DebMapCol > .m4MapFold + .m4Map{display:none}}
+@media not all and (max-width:1439px){.m4DebMapCol > .m4MapFold:has(+ .m4Map){display:none}}
 .mp-groundLeft{display:inline-flex;align-items:center;gap:8px}
 i.mp-kOpen{display:inline-block;width:10px;height:10px;border:1.5px dashed var(--muted);border-radius:3px}
 i.mp-kSame{border:1px dashed var(--muted)}
@@ -883,6 +900,10 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 .mp-sStackPhone:has(:is(.m4Undo-refused,.toast.mp-sPress)):has(.mp-sWhy):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop{max-height:none}
 .mp-sStackPhone .mp-sNotes,.mp-sStackPhone .mp-sNotesItem,.mp-sStackPhone .toast.mp-sToast,.mp-sStackPhone .mp-sPicksCleared{width:100%;max-width:none}
 .mp-sBar{flex:none;display:flex;align-items:center;gap:8px;padding:10px var(--gut) 12px}
+/* the server draws a phone's page for a browser that says it is a phone; held sideways, or on a tablet that says so, the window is
+   wider than a phone's and the page is put right once it is live. Until then the phone's pinned bar, which that wider page does not
+   have, stays out of sight: it used to show at the foot and vanish a moment later */
+@media (min-width:768px){.m4DebPage.m4DebLayout-phone .mp-sStackPhone{display:none}}
 .mp-sBar > .btn.out:first-child{flex:none}
 /* the bar's one job on two or three lines, on a narrow phone or in a longer language, makes its button taller, never runs out of it */
 .mp-sBar > .btn.grow{flex:1 1 0;min-width:0;height:auto;min-height:44px;padding-block:6px;white-space:normal;text-align:center}

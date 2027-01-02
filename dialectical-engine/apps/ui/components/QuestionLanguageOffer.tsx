@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useSyncExternalStore, type ReactNode } from "react";
+import { LANGUAGE_OFFER_DISMISSED_ATTRIBUTE } from "@/lib/i18n/languageOfferMark";
 import { dismissLanguageOffer, languageOfferDismissed, subscribeLanguageOffer, writeLocaleCookie } from "@/lib/i18n/localeChoice";
 import type { LocaleCode, LocaleDefinition } from "@/lib/i18n/locales";
 import { languageNameIn, languageOfferLocale } from "@/lib/i18n/questionLocale";
@@ -48,16 +49,20 @@ export function LanguageOfferStrip({
     : fill(t(catalog, "chrome.languageOffer.text"), { language, nativeName });
   // Not drawn by the design: it takes the shared notice's look (a blue notice: we tell you) with the design's small
   // buttons, the switch as the main one and "No, thanks" quiet.
+  // The language's name comes from the Intl data of whoever draws the strip. Where the server draws it first, the
+  // browser's own data may word a name differently: the two lines that hold the name then keep the server's words
+  // (suppressHydrationWarning) instead of the whole page being drawn again over a one-word difference.
   return (
     <section className="note tell gt-offer" data-part="language-offer" aria-label={t(catalog, "chrome.languageOffer.label")}>
       <I.globe />
       <div>
-        <p data-part="offer-text">{text}</p>
+        <p data-part="offer-text" suppressHydrationWarning>{text}</p>
         <div className="gt-acts">
           <button
             type="button"
             className="btn sm"
             data-part="offer-switch"
+            suppressHydrationWarning
             onClick={() => {
               writeLocaleCookie(code);
               window.location.reload();
@@ -104,25 +109,42 @@ type OfferState = "unchecked" | "offered" | "dismissed";
  * the report then stay in the question's language, the rest of the page in
  * the reader's.
  *
- * The dismissal lives in the browser only, so the server renders nothing and
- * the offer appears once the browser has checked it (fix round 1): a reader who
- * said "No, thanks" never sees it flash in and out on a reload.
+ * The dismissal lives in the browser only. Where the page's server cannot answer for it, the server renders nothing
+ * and the offer appears once the browser has checked it (fix round 1): a reader who said "No, thanks" never sees it
+ * flash in and out on a reload. That late arrival pushed the answer down for every other reader, so the owner's debate
+ * page passes `serverDrawn`: the server draws the offer, and the page's own line of script, sent ahead of it, keeps it
+ * unseen for a reader who dismissed it (lib/i18n/languageOfferMark.ts). Only a page that sends that line may pass it.
  */
 export function QuestionLanguageOffer({
   questionLocale,
   interfaceLocale,
-  catalog
+  catalog,
+  serverDrawn = false
 }: {
   questionLocale: LocaleCode | null;
   interfaceLocale: LocaleCode;
   catalog: MessageCatalog;
+  /** True where the page sends the dismissed-offer line ahead of this offer: the server then draws the offer itself. */
+  serverDrawn?: boolean;
 }) {
   const target = languageOfferLocale(questionLocale, interfaceLocale);
   const state = useSyncExternalStore<OfferState>(
     subscribeLanguageOffer,
     () => target === null || languageOfferDismissed(target.code as LocaleCode) ? "dismissed" : "offered",
-    () => "unchecked"
+    () => (serverDrawn && target !== null ? "offered" : "unchecked")
   );
+  // The mark on <html> is made once, as the document is read, for the offer of that document. It stays while this
+  // offer is the dismissed one (the strip the server drew is still there until the first render after hydration takes
+  // it away); for any other offer, on a page the browser moved to without a new document, it is stale and would hide
+  // an offer nobody dismissed: it goes before that offer is painted.
+  const targetCode = target === null ? null : target.code as LocaleCode;
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const marked = root.getAttribute(LANGUAGE_OFFER_DISMISSED_ATTRIBUTE);
+    if (marked !== null && (targetCode === null || marked !== targetCode || !languageOfferDismissed(targetCode))) {
+      root.removeAttribute(LANGUAGE_OFFER_DISMISSED_ATTRIBUTE);
+    }
+  }, [targetCode]);
   if (target === null || state !== "offered") return null;
   return <LanguageOfferStrip target={target} interfaceLocale={interfaceLocale} catalog={catalog} />;
 }

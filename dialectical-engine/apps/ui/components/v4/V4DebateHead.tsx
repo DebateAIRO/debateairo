@@ -7,7 +7,7 @@ import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { shortVoteCount } from "@/lib/upvoteWords";
 import { companyHeadKey, companyLineKey, companyStateOf } from "@/lib/v4/oneCompany";
 import { publicPageHref } from "@/lib/v4/publicState";
-import { V4TitleHead } from "./V4TitleFade";
+import { V4TitleHead, type TitleWidth } from "./V4TitleFade";
 import { V4PublicFlag } from "./V4PublicFlag";
 import { V4CopyLink } from "./V4PublicMark";
 
@@ -47,6 +47,8 @@ export type V4DebateHeadProps = Readonly<{
   lang?: string;
   /** The title, for a page that moves focus to it. */
   titleRef?: RefObject<HTMLHeadingElement | null>;
+  /** How wide a page the title is drawn on, so a long title has its fade and its button from the first paint; absent: once measured. */
+  titleWidth?: TitleWidth;
   /** The four steps, while a debate is asked and runs; nothing once it has finished. */
   steps?: ReactNode;
   byline: V4HeadByline | null;
@@ -95,6 +97,7 @@ export function V4DebateHead(props: V4DebateHeadProps) {
         {/* The title keeps to three lines, the last fading out when the question runs longer, and opens where it stands (V4TitleHead). */}
         <V4TitleHead text={props.shownQuestion ?? props.question} said={props.question}
           opens={{ all: t(props.catalog, "v4.paths.lineAll"), less: t(props.catalog, "v4.paths.lineLess") }}
+          {...(props.titleWidth === undefined ? {} : { width: props.titleWidth })}
           heading={{ ref: props.titleRef, tabIndex: -1, className: "h-page pd-title", lang: props.lang, dir: "auto", "data-debate-title": "" }} />
         {byline === null && votes === undefined ? null : (
           <div className={cx("pd-by", held && "v4HeadHeld")} aria-hidden={held ? "true" : undefined} data-debate-byline-row=""

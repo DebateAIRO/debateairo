@@ -225,9 +225,10 @@ describe("S01-C5 the consent state machine, its mount and the Settings re-entry"
     expect(source.split("<CookieConsent").length - 1, "exactly one mount").toBe(1);
     expect(source.split("import { CookieConsent }").length - 1, "exactly one import").toBe(1);
     // Only the skip link (first in the Tab order) may precede it: the consent mount never does. The shell is the design's
-    // page root (kit.root), and the bar sits in its Suspense boundary (it reads the address's query).
+    // page root (kit.root). The bar has no Suspense boundary around it (flicker check, 1 Jan 2027: inside one it was sent
+    // after the page and moved in by a script, so a load could paint the page without the bar); a comment says why.
     expect(source, "TopBar is still the first child of appShell after the skip link").toMatch(
-      /<div className="appShell page" data-app-root="1">\s*(?:\{\/\*[^*]*\*\/\}\s*)?<SkipLink>[^<]*<\/SkipLink>\s*<Suspense fallback=\{null\}>\s*<TopBar sessionHint=\{session\} pricing=\{\(await lineBilling\)\.billingOn\} \/>\s*<\/Suspense>/
+      /<AppShell>\s*(?:\{\/\*[^*]*\*\/\}\s*)?<SkipLink>[^<]*<\/SkipLink>\s*(?:\{\/\*[^*]*\*\/\}\s*)?<TopBar sessionHint=\{session\} pricing=\{\(await lineBilling\)\.billingOn\} \/>/
     );
 
     // `t3-library.test.tsx:244` and `t9-landing.test.tsx:121-125` assert on the

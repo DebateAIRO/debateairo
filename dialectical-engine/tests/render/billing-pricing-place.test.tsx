@@ -63,6 +63,8 @@ describe("Terms §12 the pricing page's place picker", () => {
     expect([...host.querySelectorAll(".regionCountry")].length).toBe(SERVED_REGION_COUNTRIES.length);
     await click('.regionCountry[data-code="DE"]');
     expect(query("#pricing-region-value")?.textContent).toBe("Germany");
+    // The row keeps the shape it was pressed in (flicker pass, 2 Jan 2027): only the picked name turns to ink.
+    expect(query("form")?.className).toBe("pl-place pl-placeNone pl-picked");
     expect(sentCountry()).toBe("DE");
     expect(submit().disabled).toBe(false);
     expect(query("#pricing-postal-code")).toBeNull();

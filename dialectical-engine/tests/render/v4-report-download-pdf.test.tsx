@@ -268,23 +268,32 @@ describe("what the visibility read says of who can see it", () => {
 });
 
 describe("the menus stay on a phone's screen", () => {
+  const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/22-report.css"), "utf8");
   it("on a phone the versions stand under the cover, so the download is on the first screen; elsewhere in the side column", async () => {
+    // The screen flicker check (1 Jan 2027): the list is drawn in both places and the sheet shows one by the screen's width. A hook
+    // that asked the browser its width put the list in the side column until the page's script ran, so on a phone it stood above
+    // the cover first and the cover then jumped up; what the browser says of its width no longer moves anything.
     const phone = { matches: true, addEventListener: () => undefined, removeEventListener: () => undefined };
     vi.stubGlobal("matchMedia", () => phone);
-    let { node } = await mount([finished(1), finished(2)]);
-    const versions = () => node.querySelectorAll("[data-report-versions]");
-    expect(versions()).toHaveLength(1);
-    expect(versions()[0]!.closest(".rp-aside")).toBeNull();
-    expect(node.querySelector(".rp-cov")!.compareDocumentPosition(versions()[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await act(async () => root?.unmount());
-    host?.remove();
-    phone.matches = false;
-    ({ node } = await mount([finished(1), finished(2)]));
-    expect(versions()).toHaveLength(1);
-    expect(versions()[0]!.closest(".rp-aside")).not.toBeNull();
+    const { node } = await mount([finished(1), finished(2)]);
+    const side = node.querySelectorAll("[data-report-versions]");
+    const under = node.querySelectorAll("[data-report-versions-cover]");
+    expect(side).toHaveLength(1);
+    expect(under).toHaveLength(1);
+    expect(side[0]!.closest(".rp-aside .rp-versBox.rp-versWide")).not.toBeNull();
+    expect(under[0]!.closest(".rp-versBox.rp-versPhone")).not.toBeNull();
+    expect(under[0]!.closest(".rp-aside")).toBeNull();
+    expect(node.querySelector(".rp-cov")!.compareDocumentPosition(under[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Each is a list of its own for a screen reader (one is hidden at any width): its own heading names it.
+    expect(under[0]!.getAttribute("aria-labelledby")).not.toBe(side[0]!.getAttribute("aria-labelledby"));
+    expect(node.querySelector(`#${under[0]!.getAttribute("aria-labelledby")}`)!.textContent).toBe(CATALOG["v4.investigation.versions"]);
+    // A press on either shows that version.
+    await press(under[0]!.querySelector<HTMLButtonElement>("[data-report-version-cover='1']")!);
+    expect(node.querySelector("[data-report-version-body]")!.getAttribute("data-version")).toBe("1");
+    expect(css).toMatch(/\.rp-versPhone\{display:none\}/u);
+    expect(css).toMatch(/@media \(max-width:759px\)\{\s*\.rp-versWide\{display:none\}\s*\.rp-versPhone\{display:block;margin-top:22px\}\s*\}/u);
   });
 
-  const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/22-report.css"), "utf8");
   it("on a phone a list is held to the row it is in, at both edges, not to its button", () => {
     const phone = css.slice(css.lastIndexOf("/* the report's menus on a phone"));
     expect(phone).toMatch(/\.rp-acts\{position:relative\}/u);

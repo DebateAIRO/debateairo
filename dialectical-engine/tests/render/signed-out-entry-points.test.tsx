@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /*
  * Every page of a signed-in person, opened by somebody who is not signed in: it shows nothing of itself and goes to the sign-in page once,
  * with the way back to where they were (path and query), and the link shown meanwhile goes to the same place.
+ * That link is on a card the gate shows when the move takes a second or more (flicker check, 1 Jan 2027: shown at once, the
+ * card flashed between the waiting view and the sign-in page); until then the waiting view stays, and nothing of the page.
  */
 const lane = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("next/navigation", async (original) => ({ ...await original<Record<string, unknown>>(),
@@ -81,6 +83,10 @@ describe("a signed-in person's pages, opened by somebody who is not signed in", 
     await act(async () => { root!.render(page()); });
     await act(async () => { for (let turn = 0; turn < 6; turn += 1) await Promise.resolve(); });
     const signIn = wayBack === null ? "/login" : `/login?next=${encodeURIComponent(wayBack)}`;
+    expect(lane.replace.mock.calls).toEqual([[signIn]]);
+    expect(host.querySelector(".st-gate")).toBeNull();
+    await act(async () => { await new Promise((done) => setTimeout(done, 1_050)); });
+    // The card does not start the move again.
     expect(lane.replace.mock.calls).toEqual([[signIn]]);
     const gate = host.querySelector(".st-gate")!;
     expect(gate.querySelector("a.btn")!.getAttribute("href")).toBe(signIn);

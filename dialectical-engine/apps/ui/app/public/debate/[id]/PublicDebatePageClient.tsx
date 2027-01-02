@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ContractHttpError, type PublicDebate } from "@debateai/contract";
 import { AiNotice } from "@/components/AiNotice";
 import { UNSEEN_ATTRIBUTE } from "@/components/DocumentTitle";
@@ -10,15 +10,16 @@ import { PublicReportHidItContext, V4ReportHidIt } from "@/components/v4/V4Publi
 import { V4PublicLaneProvider, V4PublicReportBar, type V4PublicLaneConfig } from "@/components/v4/V4PublicLane";
 import { V4PublicOwnerHead, V4PublicOwnerNotes } from "@/components/v4/V4PublicOwner";
 import { V4Totals } from "@/components/v4/V4Totals";
-import { useLookAtPublicSession, usePublicSignedIn, V4PublicSessionProvider } from "@/components/v4/V4PublicSession";
+import { useLookAtPublicSession, usePublicSessionTurn, usePublicSignedIn, V4PublicSessionProvider } from "@/components/v4/V4PublicSession";
 import { useFieldWrittenIn, V4PageChangedLine } from "@/components/v4/V4PageChangedLine";
 import { PublicDebateOverview } from "@/components/PublicDebateOverview";
+import { PublicFirstAddressContext } from "@/components/v4/V4PublicPage";
 import { SupportWidget } from "@/components/support/SupportWidget";
 import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { usePublicOwnRead } from "@/lib/v4/publicOwner";
-import { privateCopyHref, useHasPrivateCopy, usePrivateCopyOfferRead } from "@/lib/v4/privateCopy";
+import { privateCopyHref, readPrivateCopyPage, usePrivateCopyOfferRead, type PrivateCopyOfferRead } from "@/lib/v4/privateCopy";
 import Link from "next/link";
 import chromeEnglish from "@/messages/en/chrome.json";
 import v4English from "@/messages/en/v4.json";
@@ -32,7 +33,8 @@ import { usePublicPageLive } from "@/lib/v4/usePublicPageLive";
 import { useWordsKept } from "@/lib/v4/wordsInBoxes";
 import { V4WordsKept } from "@/components/v4/V4WordsKept";
 import { takeRetried } from "./CouldNotLoad";
-import LoadingPublicDebate from "./loading";
+import { PublicDebateOutline } from "./PublicDebateOutline";
+import { keepHasCopy, keptHasCopy, serverWordUsed, sessionNow, markServerWordUsed } from "./private-copy/copyKept";
 import { PublicPageNote } from "./PublicPageNote";
 
 /*
@@ -71,7 +73,11 @@ export function PublicDebatePageClient({
   newDebateCatalog,
   crisisCountryHint = null,
   plansHref,
-  privateCopyOn = false
+  privateCopyOn = false,
+  firstAddress = null,
+  noSessionAtFirst = false,
+  hasCopyAtFirst = false,
+  children
 }: {
   debate: PublicDebate;
   /** What the server's read of the debate answered with beside it (`x-debateai-live`); null from an API that sends none. */
@@ -99,17 +105,69 @@ export function PublicDebatePageClient({
   plansHref?: string;
   /** The website's own switch for private copies (lib/v4/privateCopySwitch.ts): off, nothing of them is read or drawn. */
   privateCopyOn?: boolean;
+  /** The query of the address the server drew the page for: the place it names is open from the first drawing (V4PublicPage.tsx). */
+  firstAddress?: string | null;
+  /** The request carried no session cookie: the page is a visitor's from its first drawing (V4PublicSession.tsx). */
+  noSessionAtFirst?: boolean;
+  /** The server's own read with the reader's session found their private copy of this debate: its line is in the first drawing. */
+  hasCopyAtFirst?: boolean;
+  /** What the server's page sends after the page itself: the script that brings the map into view (page.tsx); none otherwise. */
+  children?: ReactNode;
 }) {
   const lane: V4PublicLaneConfig = { catalog: v4Catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint };
   const wordsKept = useWordsKept();
   return (
-    <V4PublicSessionProvider follow wordsLost={wordsKept.keep} signedOut={() => stopDigsAtSignOut(stopLines(v4Catalog))} otherPerson={wordsKept.forget}>
-      <PublicDebatePage debate={debate} liveToken={liveToken} wordsKept={wordsKept} locale={locale} storyLocale={storyLocale} storyCatalog={storyCatalog} publicCatalog={publicCatalog}
-        homeCatalog={homeCatalog} chromeCatalog={chromeCatalog} v4Catalog={v4Catalog} lane={lane} privateCopyOn={privateCopyOn}
-        {...(plansHref === undefined ? {} : { plansHref })} />
+    <V4PublicSessionProvider follow noSessionAtFirst={noSessionAtFirst} wordsLost={wordsKept.keep} signedOut={() => stopDigsAtSignOut(stopLines(v4Catalog))} otherPerson={wordsKept.forget}>
+      <PublicFirstAddressContext.Provider value={firstAddress}>
+        <PublicDebatePage debate={debate} liveToken={liveToken} wordsKept={wordsKept} locale={locale} storyLocale={storyLocale} storyCatalog={storyCatalog} publicCatalog={publicCatalog}
+          homeCatalog={homeCatalog} chromeCatalog={chromeCatalog} v4Catalog={v4Catalog} lane={lane} privateCopyOn={privateCopyOn} hasCopyAtFirst={hasCopyAtFirst}
+          {...(plansHref === undefined ? {} : { plansHref })} />
+      </PublicFirstAddressContext.Provider>
       <SupportWidget />
+      {children}
     </V4PublicSessionProvider>
   );
+}
+
+/**
+ * Whether the one quiet line to the signed-in reader's private copy is drawn. Their own read decides, made once the offer route answered
+ * and again each `round` (a dig kept private was started from the page), as lib/v4/privateCopy.ts useHasPrivateCopy reads it. Until it
+ * answers, what is already known stands, so the line does not arrive late and push the map down:
+ *  - what the server read with their session for this very drawing (`first`, which came with `page`): SHOWN;
+ *  - else what this tab last read for the session it still holds (the way Back; ./private-copy/copyKept.ts): only the line's ROOM until
+ *    the server has said that they are still signed in, and then SHOWN.
+ * A read that fails leaves what is known. Never for a visitor or on a site without private copies; and once somebody signed out here, or
+ * another person signed in, what was known for the one before is not shown to the next.
+ */
+function useOwnCopyLine(publicRef: string, page: object, on: boolean, signedIn: boolean | null, offer: PrivateCopyOfferRead | null, round: number,
+  first: boolean): "SHOWN" | "ROOM" | null {
+  const answered = offer?.kind === "ANSWERED";
+  const turn = usePublicSessionTurn();
+  const [known, setKnown] = useState<Readonly<{ turn: number; from: "SERVER" | "TAB" }> | null>(() => (
+    first && !serverWordUsed(page) ? { turn, from: "SERVER" } : keptHasCopy(publicRef) === true ? { turn, from: "TAB" } : null));
+  const [read, setRead] = useState<Readonly<{ publicRef: string; has: boolean }> | null>(null);
+  useEffect(() => markServerWordUsed(page), [page]);
+  useEffect(() => {
+    if (signedIn === false) setKnown(null);
+  }, [signedIn]);
+  useEffect(() => {
+    if (!answered) {
+      setRead(null);
+      return undefined;
+    }
+    let active = true;
+    const session = sessionNow();
+    void readPrivateCopyPage(publicRef).then((answer) => {
+      if (!active || answer.kind === "FAILED") return;
+      setRead({ publicRef, has: answer.kind === "READ" });
+      keepHasCopy(publicRef, answer.kind === "READ", session);
+    });
+    return () => { active = false; };
+  }, [publicRef, answered, round]);
+  if (!on || signedIn === false || offer?.kind === "ABSENT") return null;
+  if (answered && read !== null && read.publicRef === publicRef) return read.has ? "SHOWN" : null;
+  if (known === null || known.turn !== turn) return null;
+  return known.from === "SERVER" || signedIn === true ? "SHOWN" : "ROOM";
 }
 
 /** What the note of a dig that was stopped before it was sent says. */
@@ -117,9 +175,10 @@ const stopLines = (catalog: MessageCatalog): DigStopLines => ({ one: t(catalog, 
 
 /** The page inside the session's one read, so the owner's own read can follow it. */
 function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLocale, storyCatalog, publicCatalog, homeCatalog, chromeCatalog, v4Catalog, lane: baseLane, plansHref,
-  privateCopyOn }: Readonly<{
+  privateCopyOn, hasCopyAtFirst }: Readonly<{
   debate: PublicDebate; liveToken: string | null; wordsKept: ReturnType<typeof useWordsKept>; locale: LocaleCode; storyLocale: LocaleCode; storyCatalog: MessageCatalog; publicCatalog: MessageCatalog;
   homeCatalog: MessageCatalog; chromeCatalog: MessageCatalog; v4Catalog: MessageCatalog; lane: V4PublicLaneConfig; plansHref?: string; privateCopyOn: boolean;
+  hasCopyAtFirst: boolean;
 }>) {
   // What says that this page is out of date (a refused dig, a change someone else made) reads the debate again and draws it in place.
   const page = useReadPublicPageAgain(drawn, wordsKept.keep);
@@ -184,7 +243,7 @@ function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLo
   const offer = usePrivateCopyOfferRead(privateCopyOn, signedIn);
   // After a dig kept private is started from this page, the own copy is read again, so the line shows even once the dig's note has gone.
   const [copyRound, setCopyRound] = useState(0);
-  const hasCopy = useHasPrivateCopy(debate.public_ref, offer, copyRound) && !doubt;
+  const copyLine = useOwnCopyLine(debate.public_ref, drawn, privateCopyOn, signedIn, offer, copyRound, hasCopyAtFirst);
   const offered = offer?.kind === "ANSWERED" && offer.offered;
   const lane = useMemo<V4PublicLaneConfig>(() => ({ ...baseLane, privateCopyOffered: offered, onPrivateDigStarted: () => setCopyRound((at) => at + 1), readAgain }),
     [baseLane, offered, readAgain]);
@@ -201,8 +260,9 @@ function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLo
         report={<V4PublicReportBar debate={debate} catalog={v4Catalog} locale={locale} keptOffReports={ownRead.keptOffReports} lateReports={ownRead.lateReports} />}
         acts={<V4PublicHeadActs publicRef={debate.public_ref} catalog={v4Catalog} locale={locale} />}
       />
-      {hasCopy ? (
-        <p className="sm t2 row g8" data-private-copy-line="">
+      {copyLine !== null && !doubt ? (
+        // Only its room, out of sight and out of reach, until the server has said that the person it was read for is still signed in.
+        <p className="sm t2 row g8" data-private-copy-line="" {...(copyLine === "ROOM" ? { "aria-hidden": true, style: { visibility: "hidden" } } : {})}>
           <span>{t(v4Catalog, "v4.privateCopy.publicLine")}</span>
           <Link className="link" href={privateCopyHref(debate.public_ref)} data-private-copy-open="">{t(v4Catalog, "v4.privateCopy.openCopy")}</Link>
         </p>
@@ -266,7 +326,7 @@ function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLo
   );
   return (
     <>
-      {first === "READING" ? <div className="pd-first"><LoadingPublicDebate /></div> : null}
+      {first === "READING" ? <div className="pd-first"><PublicDebateOutline /></div> : null}
       {first === "FAILED" ? (
         <PublicPageNote kind="could-not-load" v4Catalog={v4Catalog} line={t(v4Catalog, "v4.public.couldNotLoad")} signedIn={signedIn === true} waysOn={false}
           retry={<button type="button" className="btn" data-public-retry="" onClick={tryAgain}>{t(v4Catalog, "v4.common.retry")}</button>} />

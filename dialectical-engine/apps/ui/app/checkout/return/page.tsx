@@ -4,7 +4,7 @@ import { CheckoutReturnStatus } from "@/components/billing/ChargeOutcome";
 import { Says } from "@/components/ui/kit";
 import { SiteFooter } from "@/components/SiteFooter";
 import { billingPageFooter } from "@/lib/billing/footerBilling";
-import { billingIsOn, sessionConfirmed } from "@/lib/billing/serverBilling";
+import { billingIsOn, chargeNow, sessionConfirmed } from "@/lib/billing/serverBilling";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/translate";
@@ -30,7 +30,9 @@ export default async function CheckoutReturnPage({
   if (sessionToken === null) redirect(signIn);
   // Spec §2.10: an expired or revoked session is no sign-in either (only the API's 401 says so).
   if (!(await sessionConfirmed(sessionToken))) redirect(signIn);
-  const billingCatalog = await loadNamespace(locale, "billing");
+  const [billingCatalog, chargeRead] = await Promise.all([
+    loadNamespace(locale, "billing"), chargeRef === null ? null : chargeNow(sessionToken, chargeRef)
+  ]);
   // The design (45-plans.js ReturnWaiting, ReturnPaid, ReturnDeclined, ReturnRefund, ReturnLater): one statement card,
   // "Payment status" as its small line, the outcome as the sentence, "Go to Settings" as the way on.
   return (
@@ -44,7 +46,7 @@ export default async function CheckoutReturnPage({
                 acts={<a className="btn" href="/settings">{t(billingCatalog, "billing.checkout.goToSettings")}</a>} />
             </div>
           )
-          : <CheckoutReturnStatus chargeRef={chargeRef} catalog={billingCatalog} />}
+          : <CheckoutReturnStatus chargeRef={chargeRef} catalog={billingCatalog} initial={chargeRead} />}
       </div>
       <SiteFooter variant="full" billing={billingPageFooter()} />
     </>

@@ -65,6 +65,9 @@ describe("/help: the page does not scroll to the conversation's end as it loads"
     await act(async () => { document.querySelector<HTMLFormElement>("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     await settle();
     expect(document.body.textContent).toContain("A grounded reply.");
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: "end", behavior: "smooth" });
+    // Followed by the message box, moved only as far as keeps it in view (the end mark, put at the window's foot, pushed
+    // the box under the window).
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest", behavior: "instant" });
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(document.querySelector("form[data-support-composer]"));
   });
 });

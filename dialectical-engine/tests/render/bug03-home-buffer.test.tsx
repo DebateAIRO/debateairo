@@ -55,6 +55,8 @@ describe("BUG-03 home debates buffer", () => {
       "run:failed",
       "answer:served"
     ]);
+    // The cards take their outline's place at once: rising in from nothing, they made its white cards go out and come back.
+    expect(html).toContain('<ul class="cards two">');
     // Rows open the V4 page, addressed by the run.
     expect(html).toContain('href="/debates/run%3Agenerating"');
     expect(html).toContain("The generating debate");

@@ -193,6 +193,10 @@ export function SiteFooter(
   // without the field.
   const netopiaLogo = billing !== null && billing.billingOn ? billing.netopiaLogo ?? null : null;
   const helpShown = offered === "offered";
+  // Where the server had no answer to hand down for this page (app/layout.tsx), the browser asks whether support is
+  // offered here. Until it knows, the Help item keeps its place, unseen: its words with no link, so nothing can be pressed
+  // or reached before the answer. Put in only once the answer came, it pushed Contact, Pricing and Report a problem sideways.
+  const helpHeld = offered === "unknown";
   // The marks' part of the band only when PaymentMarksGroup draws something: an empty part would still take the band's
   // gap and push ANPC's badge off the copyright line's edge, and its head would name cards that are not there.
   const marksShown = netopiaLogo !== null || MARK_IMAGES.some(({ mark }) => marks[mark]);
@@ -217,7 +221,8 @@ export function SiteFooter(
             <ul className="fList">
               {/* Owner, 4 Dec 2026: the About page (/about) leads the list: who we are comes before how to reach us. */}
               <li><a href="/about">{t(catalog, "chrome.footer.about")}</a></li>
-              {helpShown ? <li><a href="/help">{t(catalog, "chrome.help")}</a></li> : null}
+              {helpShown ? <li><a href="/help">{t(catalog, "chrome.help")}</a></li>
+                : helpHeld ? <li className="fHeld" aria-hidden="true"><span className="fLink">{t(catalog, "chrome.help")}</span></li> : null}
               <li><a href="/contact">{t(catalog, "chrome.footer.contact")}</a></li>
               {billingOn ? <li><a href="/pricing">{t(catalog, "chrome.footer.pricing")}</a></li> : null}
               <li><ReportProblemLink /></li>

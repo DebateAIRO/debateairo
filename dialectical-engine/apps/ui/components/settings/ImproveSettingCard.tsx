@@ -7,6 +7,7 @@ import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { Note } from "@/components/ui/kit";
 import { Sec } from "@/components/settings/SettingsFrame";
+import { useOwnTimeZone, useSeed, type Seed } from "@/lib/firstScreenSeed";
 
 /** The section's id on the Settings page, and in its list of sections. */
 export const IMPROVE_SECTION = "improve";
@@ -22,21 +23,30 @@ type Offered = Extract<ImproveSetting, { offered: true }>;
  * or own a debate not asked on Free), or the page knows their plan is a paid one now (`paidPlan`, from the plan's usage reading).
  * Otherwise (not offered, a failed read, no session) the section is not drawn at all, and `onShown(false)` keeps it out of the
  * page's list of sections.
+ *
+ * `seed`: the setting as the page's server read it (lib/accountFirstScreen.ts). With it the section is in the page from
+ * the first look; without it the section was put in between Privacy and Export once its read answered, and its entry
+ * into the list at the side, pushing both down.
  */
-export function ImproveSettingCard({ catalog, locale, client = contractClient, paidPlan = false, onShown }: {
+export function ImproveSettingCard({ catalog, locale, client = contractClient, paidPlan = false, onShown, seed }: {
   catalog: MessageCatalog;
   locale: LocaleCode;
   client?: Pick<ContractClient, "readImproveSetting" | "turnOffImproveSetting" | "turnOnImproveSetting">;
   /** The plan the page's usage reading names is a paid one. */
   paidPlan?: boolean;
   onShown?: (shown: boolean) => void;
+  seed?: Seed<ImproveSetting> | undefined;
 }) {
-  const [state, setState] = useState<Offered | null>(null);
+  const first = useSeed(seed, "improve");
+  const [state, setState] = useState<Offered | null>(first.value?.offered === true ? first.value : null);
+  const ownZone = useOwnTimeZone();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
+    // The server's read of this visit is the first read.
+    if (first.fresh) return () => { active = false; };
     if (holdsNoSession()) { setState(null); return () => { active = false; }; }
     // A client that cannot read it, a refusal or a failure all leave the section out.
     void Promise.resolve().then(() => client.readImproveSetting()).then(
@@ -44,7 +54,7 @@ export function ImproveSettingCard({ catalog, locale, client = contractClient, p
       () => { if (active) setState(null); }
     );
     return () => { active = false; };
-  }, [client]);
+  }, [client, first.fresh]);
 
   const visible = state !== null && (state.shown || paidPlan);
   useEffect(() => { onShown?.(visible); }, [visible, onShown]);
@@ -67,9 +77,10 @@ export function ImproveSettingCard({ catalog, locale, client = contractClient, p
   return (
     <Sec id={IMPROVE_SECTION} title={t(catalog, "settings.improve.title")} icon="help" kind="tell" headingId="improve-heading">
       <p className="t2 read" id="improve-text">{t(catalog, "settings.improve.text")}</p>
-      <p className="t2" role="status" id="improve-state" data-improve={state.state}>
+      {/* The day is the reader's own; in the page the server draws it is UTC's, until the browser has taken the page over. */}
+      <p className="t2" role="status" id="improve-state" data-improve={state.state} suppressHydrationWarning>
         {on || state.off_since === null ? t(catalog, "settings.improve.on")
-          : t(catalog, "settings.improve.offSince", { date: formatDate(locale, state.off_since, { dateStyle: "long" }) })}
+          : t(catalog, "settings.improve.offSince", { date: formatDate(locale, state.off_since, { dateStyle: "long", ...(ownZone ? {} : { timeZone: "UTC" }) }) })}
       </p>
       <div className="row">
         {/* A button that says what it does, like the other switches of Settings; the heading and the state describe it. */}

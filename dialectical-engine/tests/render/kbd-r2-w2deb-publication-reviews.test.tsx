@@ -145,7 +145,9 @@ describe("DEB2-18: Details and Read", () => {
     expect(document.activeElement).toBe(detailHead());
     await press(detailHead());
     await guardSettled();
-    expect(document.querySelector("[data-review-detail]")).toBeNull();
+    // Closed, the fold keeps its title and its words (hidden by the fold itself), so it glides shut as it glided open.
+    expect(detailHead().getAttribute("aria-expanded")).toBe("false");
+    expect(detailHead().textContent).toBe(enPublic["public.overview.details"]);
     expect(document.activeElement).toBe(details);
   });
 
@@ -159,6 +161,8 @@ describe("DEB2-18: Details and Read", () => {
     expect(document.activeElement).toBe(detailHead());
     await press(detailHead());
     await guardSettled();
+    expect(detailHead().getAttribute("aria-expanded")).toBe("false");
+    expect(detailHead().textContent).toBe(enPublic["public.overview.read"]);
     expect(document.activeElement).toBe(read);
   });
 });

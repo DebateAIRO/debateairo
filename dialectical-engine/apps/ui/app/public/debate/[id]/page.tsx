@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { cookies } from "next/headers";
 import { ContractHttpError } from "@debateai/contract";
-import { createServerContractClient, readSessionCookie, readTrustedClientIp } from "@/lib/serverApi";
+import { createServerContractClient, readSessionCookie, readTrustedClientIp, settled } from "@/lib/serverApi";
 import { MADE_BY_NEWER_RELEASE } from "@/lib/v3/releaseWatch";
 import { lineFooterBilling } from "@/lib/billing/footerBilling";
 import { readCrisisCountryHint } from "@/lib/crisisLines";
@@ -17,6 +17,8 @@ import { loadNamespace } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/translate";
 import { LIVE_TOKEN_HEADER } from "@/lib/v4/liveTokenHeader";
 import { privateCopyOnInWebsite } from "@/lib/v4/privateCopySwitch";
+import { NONCE_REQUEST_HEADER } from "../../../../content-security-policy.mjs";
+import { asksForMapAtFirst, firstAddressOf, MAP_AT_FIRST_SCRIPT } from "./mapAtFirst";
 
 export const dynamic = "force-dynamic";
 
@@ -26,13 +28,21 @@ export const dynamic = "force-dynamic";
  */
 const PUBLIC_READ_TIMEOUT_MS = 15_000;
 
-export default async function PublicDebatePage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+/** The signed-in reader's own read beside it gives up after this long: the page never waits longer for it, and the browser's read then decides. */
+const OWN_COPY_READ_TIMEOUT_MS = 3_000;
+
+export default async function PublicDebatePage({ params, searchParams }: {
+  params: Promise<{ id: string }>;
+  /** The address's query: the place it names and the map it asks for (./mapAtFirst.ts). */
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [{ id }, query = {}] = await Promise.all([params, searchParams]);
   const cookieStore = await cookies();
   const requestedLocale = cookieStore.get(LOCALE_COOKIE)?.value;
   const locale = isLocale(requestedLocale) ? requestedLocale : "en";
   // The same test the home page makes: a visitor with no session gets the landing at "/", so a note offers them no public list.
-  const signedIn = readSessionCookie(cookieStore) !== null;
+  const session = readSessionCookie(cookieStore);
+  const signedIn = session !== null;
   // public-d1 A: the page is V4's now; the classic workspace's catalogues (time, debateChrome, debateDrawers, misc, compose) are no longer read.
   // home and chrome: the site's AI notice.
   const [publicCatalog, homeCatalog, chromeCatalog, v4Catalog, newDebateCatalog] = await Promise.all([
@@ -52,6 +62,17 @@ export default async function PublicDebatePage({ params }: { params: Promise<{ i
     liveToken = response.headers.get(LIVE_TOKEN_HEADER);
     return response;
   };
+  const requestHeaders = await headers();
+  // A signed-in reader's private copy of this debate, only while the website offers them: asked beside the public read, with their
+  // session, so the one line to it is in the page's first drawing (it came once three reads in the browser had answered, and pushed the
+  // map down; flicker check, 1 Jan 2027). Only whether there is one is taken from the answer. A read that fails or is late says
+  // nothing, never fails the page, and the browser's own read decides as before; a visitor's page asks nothing.
+  const ownCopy = session !== null && privateCopyOnInWebsite()
+    ? settled(() => createServerContractClient(
+      (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(OWN_COPY_READ_TIMEOUT_MS) }),
+      session, requestHeaders.get("user-agent") ?? undefined, readTrustedClientIp(requestHeaders)
+    ).readPrivateCopy(id))
+    : null;
   try {
     // DL3-F1: the public-read budget is per visitor; without the stamped address every
     // server-rendered read would count against one bucket shared by all visitors.
@@ -90,6 +111,8 @@ export default async function PublicDebatePage({ params }: { params: Promise<{ i
   const storyCatalog = storyLocale === locale ? publicCatalog : await loadNamespace(storyLocale, "public");
   // The same remembered plans read as the footer's: while paid plans are sold, a debate that looked nothing up links to them.
   const { billingOn } = await lineFooterBilling();
+  // An address that opens the page at its map: the script that brings it into view before the first paint, with the request's nonce.
+  const mapNonce = asksForMapAtFirst(query) ? (await headers()).get(NONCE_REQUEST_HEADER) ?? undefined : null;
   return (
     <PublicDebatePageClient
       debate={debate}
@@ -104,7 +127,14 @@ export default async function PublicDebatePage({ params }: { params: Promise<{ i
       newDebateCatalog={newDebateCatalog}
       crisisCountryHint={readCrisisCountryHint(await headers())}
       privateCopyOn={privateCopyOnInWebsite()}
+      firstAddress={firstAddressOf(query)}
+      hasCopyAtFirst={ownCopy !== null && (await ownCopy).ok}
+      // No session cookie came with the request: the page is a visitor's from its first drawing, with nothing held for a read.
+      noSessionAtFirst={!signedIn}
       {...(billingOn ? { plansHref: "/pricing" } : {})}
-    />
+    >
+      {/* As the layout's own script: the browser blanks a nonce once read, so the two drawings are not compared on it. */}
+      {mapNonce === null ? null : <script nonce={mapNonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: MAP_AT_FIRST_SCRIPT }} />}
+    </PublicDebatePageClient>
   );
 }

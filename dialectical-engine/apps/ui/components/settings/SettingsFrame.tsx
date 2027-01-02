@@ -10,7 +10,7 @@
  * Words are never written here: every part takes its words from the caller, who reads them from the catalogue.
  */
 import Link from "next/link";
-import { useEffect, useRef, useState, type HTMLAttributes, type JSX, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type JSX, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { I, cx, type IconName, type TileKind } from "@/components/ui/kit";
 import { PendingMark } from "@/components/ui/PendingMark";
 import { useDialogSurface } from "@/components/dialogSurface";
@@ -122,7 +122,12 @@ function accountPages(card: boolean): ReadonlyArray<readonly [SettingsPageId, st
  */
 function Door({ id, href, labels, here = false }: { id: SettingsPageId; href: string; labels: SettingsNavLabels; here?: boolean }): JSX.Element {
   if (here) {
-    return <a className="st-door here" href={href} aria-current="page"><StTile icon={PAGE_ICON[id]} kind="done" /><span className="st-doorN">{labels[id]}</span></a>;
+    // A press on it does nothing. Left to the browser, a plain link to the address the reader is at loaded the whole
+    // page again. A press that asks for a new tab or window is the browser's.
+    const stay = (event: MouseEvent<HTMLAnchorElement>): void => {
+      if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) event.preventDefault();
+    };
+    return <a className="st-door here" href={href} aria-current="page" onClick={stay}><StTile icon={PAGE_ICON[id]} kind="done" /><span className="st-doorN">{labels[id]}</span></a>;
   }
   const line = labels.lines?.[id];
   return (
@@ -242,6 +247,47 @@ function useLinkedSection(column: RefObject<HTMLElement | null>, on: boolean): v
 }
 
 /**
+ * Keeps the section a person pressed in where it is on the screen. An account page says what a press did in a line at the
+ * top of its column, and takes the line away at the next press; each time, everything under the line moved, the pressed
+ * button with it, out from under the hand. The page now scrolls by as much as the section moved, in the same frame, so
+ * the section stands still and the line comes and goes above it. The person's own scrolling, and a new window size, are
+ * followed and never undone. A press inside a dialog keeps the section of the button that opened it.
+ */
+export function usePressedPlaceHeld(): void {
+  const held = useRef<{ part: Element; top: number } | null>(null);
+  useEffect(() => {
+    const press = (event: Event): void => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target === null || target.closest(".st-scrim") !== null) return;
+      const part = target.closest(".st-col .st-sec");
+      held.current = part === null ? null : { part, top: part.getBoundingClientRect().top };
+    };
+    const follow = (): void => {
+      const now = held.current;
+      if (now !== null && now.part.isConnected) now.top = now.part.getBoundingClientRect().top;
+    };
+    document.addEventListener("click", press, true);
+    window.addEventListener("scroll", follow, { passive: true });
+    window.addEventListener("resize", follow);
+    return () => {
+      document.removeEventListener("click", press, true);
+      window.removeEventListener("scroll", follow);
+      window.removeEventListener("resize", follow);
+    };
+  }, []);
+  // After each draw of the page, before the browser paints it.
+  useLayoutEffect(() => {
+    const now = held.current;
+    if (now === null) return;
+    if (!now.part.isConnected) { held.current = null; return; }
+    const moved = now.part.getBoundingClientRect().top - now.top;
+    if (Math.abs(moved) < 1) return;
+    window.scrollBy({ top: moved, behavior: "instant" });
+    now.top = now.part.getBoundingClientRect().top;
+  });
+}
+
+/**
  * The page (the design's `page`): its title (and lead), then the list at the side and the reading column. `pages` says
  * which account page this is. With it, a phone gets the doors to the other pages again after the last section, where a
  * reader who scrolled down still finds them, and every page but Settings gets the way back to Settings above its title.
@@ -321,6 +367,11 @@ export function Sec({ id, title, icon = "gear", kind = "", tag, cls, pre, headin
  * A dialog of the consent dialog's family (the design's `dlg`): the crest and the two lights, and an orange tile beside
  * what is asked. It sits over the page; Tab stays inside, Escape closes it, and closing returns focus to the control
  * that opened it (or to `returnFocusRef` when that control is gone).
+ *
+ * It opens in the middle of the window, and its top edge then stays where it opened (`--st-dlg-top`, 40-settings.css):
+ * when a way to confirm opens its fields, or a refusal is added, the dialog grows downward only. Kept in the middle at
+ * every size, each change of height moved its top edge, and the button just pressed left from under the hand. Only when
+ * it no longer fits under that edge does it move up, as far as it must. A new window size puts it in the middle again.
  */
 export function StDialog({ title, sub, icon = "lock", titleId, onClose, returnFocusRef, children, className }: {
   title: ReactNode;
@@ -333,8 +384,23 @@ export function StDialog({ title, sub, icon = "lock", titleId, onClose, returnFo
   className?: string;
 }): JSX.Element {
   const surface = useDialogSurface<HTMLDivElement>(onClose, returnFocusRef);
+  const scrim = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const host = scrim.current;
+    const box = host?.querySelector<HTMLElement>(":scope > .dlg") ?? null;
+    if (host === null || box === null) return undefined;
+    const pin = (): void => {
+      const style = window.getComputedStyle(host);
+      const room = host.clientHeight - parseFloat(style.paddingTop || "0") - parseFloat(style.paddingBottom || "0");
+      host.style.setProperty("--st-dlg-top", `${Math.max(0, Math.round((room - box.offsetHeight) / 2))}px`);
+      host.setAttribute("data-pinned", "");
+    };
+    pin();
+    window.addEventListener("resize", pin);
+    return () => window.removeEventListener("resize", pin);
+  }, []);
   return (
-    <div className="scrim st-scrim">
+    <div className="scrim st-scrim" ref={scrim}>
       <div className={cx("dlg stack crest lit", className)} role="dialog" aria-modal="true" aria-labelledby={titleId} ref={surface} tabIndex={-1}>
         <div className="st-head">
           <StTile icon={icon} kind="ask" size="lg" />

@@ -30,7 +30,8 @@
   border-top:1px solid var(--line-strong);background-color:var(--surface);box-shadow:var(--rd-shadow);
   opacity:0;transform:translateY(10px);pointer-events:none;transition:opacity .25s var(--ease),transform .35s var(--ease)}
 .rdRun.open .rdFull,.rdRun:focus-visible .rdFull,.rdRun:has(:focus-visible) .rdFull{opacity:1;transform:none;pointer-events:auto}
-@media (hover:hover){.rdRun:hover .rdFull{opacity:1;transform:none;pointer-events:auto}}
+/* A pointer opens the band once it has moved on the bar (.pointed, V4RunDock): a bar that arrives under a resting pointer stays at rest. */
+@media (hover:hover){.rdRun.pointed:hover .rdFull{opacity:1;transform:none;pointer-events:auto}}
 .rdRow{display:flex;flex-direction:column;gap:10px}
 .rdRow + .rdRow{padding-top:14px;border-top:1px solid var(--line)}
 .rdQ{margin:0;font-family:var(--f-head);font-weight:600;font-size:1rem;line-height:1.3;max-width:76ch;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -79,13 +80,21 @@
   .rdQ1{display:none}
 }
 
-/* ---------- its room: the page's foot, the Help button and the map's notes sit above it ---------- */
-.appShell:has(> .runDock){padding-bottom:var(--run-dock-room,0px)}
-.appShell:has(> .runDock):has(.mp-sStackWide:not(:empty)){padding-bottom:calc(var(--run-dock-room,0px) + var(--v4-stack-room,0px) + 24px)}
+/* ---------- its room: the page's foot, the Help button and the map's notes sit above it ----------
+   Not under the cookie notice: there the bar is not drawn (below) and its room is 0, and these rules outweigh the notice's own
+   (base.css: the page's foot room and Help's place above the notice), so the footer and Help dropped behind the notice the
+   moment the bar mounted. Under the notice the notice's rules stand, whether the bar is mounted or not. */
+.appShell:has(> .runDock):not(:has(> .consentBar)){padding-bottom:var(--run-dock-room,0px)}
+.appShell:has(> .runDock):not(:has(> .consentBar)):has(.mp-sStackWide:not(:empty)){padding-bottom:calc(var(--run-dock-room,0px) + var(--v4-stack-room,0px) + 24px)}
 .appShell:has(> .runDock) :is(.mp-sStackWide,.mp-sHost){bottom:calc(24px + var(--run-dock-room,0px))}
-.appShell:has(> .runDock):not(:has(.mp-sStackPhone)) .supportWidget.sw-dock{bottom:calc(24px + var(--run-dock-room,0px))}
-.appShell:has(> .runDock):not(:has(.mp-sStackPhone)) .supportWidget .sw-panel{max-height:min(672px,calc(100vh - 112px - var(--run-dock-room,0px)))}
-@media (max-width:759px){.appShell:has(> .runDock):not(:has(.mp-sStackPhone)) .supportWidget.sw-dock{bottom:calc(16px + var(--run-dock-room,0px))}}
+.appShell:has(> .runDock):not(:has(> .consentBar)):not(:has(.mp-sStackPhone)) .supportWidget.sw-dock{bottom:calc(24px + var(--run-dock-room,0px))}
+.appShell:has(> .runDock):not(:has(> .consentBar)):not(:has(.mp-sStackPhone)) .supportWidget .sw-panel{max-height:min(672px,calc(100vh - 112px - var(--run-dock-room,0px)))}
+@media (max-width:759px){.appShell:has(> .runDock):not(:has(> .consentBar)):not(:has(.mp-sStackPhone)) .supportWidget.sw-dock{bottom:calc(16px + var(--run-dock-room,0px))}}
+/* Until the bar's first read has said whether a debate runs (V4RunDock puts a mark in its place), the closed Help button is not drawn: its
+   place depends on the bar's room, and drawn before the answer it stood at the window's foot and then jumped up by the bar's height. */
+.appShell:has(> [data-run-dock-reading]) .supportWidget.sw-dock[data-widget-state="collapsed"]{visibility:hidden}
+/* The help page keeps its message box in view as a conversation grows (components/support/Assistant.tsx): above this bar, not under it. */
+.appShell:has(> .runDock) .hp-send{scroll-margin-bottom:calc(16px + var(--run-dock-room,0px))}
 /* What a page pins to the window's foot (step 2's start bar, the phone's map bar, the map panel's tray and dig block) sits above it as well, and Help above both. */
 .appShell:has(> .runDock) :is(.ap-start,.mp-sStackPhone){bottom:var(--run-dock-room,0px)}
 .appShell:has(> .runDock) .m4DebPanelCol > .mp-pTray.m4DebTrayDock{bottom:var(--run-dock-room,0px)}
@@ -105,7 +114,8 @@ html:has(.appShell > .runDock):not(:has(.appShell .consentBar)){scroll-padding-b
 }
 /* The debate's own page on a phone: its own pinned bar holds the meter (V4BottomStack), so this one steps back. */
 .appShell:has(.mp-sStackPhone) .rdRun.own{display:none}
-/* The cookie notice asks first; the bar waits under it. */
+/* The cookie notice asks first; the bar waits under it, and goes on waiting while the notice's own card is open with nothing
+   chosen yet (components/consent/CookieConsent.tsx keeps the notice's place then). */
 .appShell:has(> .consentBar) > .runDock{display:none}
 @media print{.runDock{display:none}}
 

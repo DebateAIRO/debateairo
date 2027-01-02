@@ -1,9 +1,11 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import { ContractHttpError, type ContractClient } from "@debateai/contract";
 import { contractClient, holdsNoSession } from "@/lib/contractClient";
 import { clearPendingExport, readExportLinkOutcome, readPendingExport, rememberExportLinkOutcome, stashPendingExport } from "@/lib/dataExportPending";
+import { exportLeaving, exportShown } from "@/lib/exportArrival";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { dropFragment, tellRouterFragmentIsGone } from "@/lib/spentFragment";
 import { I, Says, type IconName } from "@/components/ui/kit";
 
 type Download = { bytes: ArrayBuffer; filename: string };
@@ -20,20 +22,30 @@ function startDownload(file: Download): void {
 }
 
 export function ExportDownloadClient({ catalog, client = contractClient }: { catalog: MessageCatalog; client?: ContractClient }) {
-  const [view, setView] = useState<View>("checking");
+  // The server's page is the one a bare visit ends on, so that visit has its card from the first paint. Anything else
+  // (an emailed link, one kept for after sign-in, a link's remembered outcome) only the browser knows: the page's script
+  // (exportArrivalCode) keeps this card out of sight then, and the view is chosen below before the browser paints.
+  const [view, setView] = useState<View>("noLink");
   const [file, setFile] = useState<Download | null>(null);
+  /** A new link opened over the card of the last one: that card stays, marked busy, until the new answer is here. */
+  const [asking, setAsking] = useState(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // The script has already kept the link and is on its way to sign-in: nothing here may start a second journey.
+    if (exportLeaving()) return;
     let active = true;
     let requestId = 0;
+    let stopTelling = () => {};
     const open = (fromHashChange: boolean) => {
       const fragment = window.location.hash.slice(1);
       if (fromHashChange && !fragment) return;
       const currentRequest = ++requestId;
-      setFile(null);
-      setView("checking");
+      const show = (next: View, ready: Download | null = null) => { setAsking(false); setFile(ready); setView(next); };
       if (fragment) {
-        window.history.replaceState(null, "", "/export");
+        // Out of the address and its history entry, and the router is told, or it would write the link's token back.
+        dropFragment(window);
+        stopTelling();
+        stopTelling = tellRouterFragmentIsGone();
         if (TOKEN.test(fragment)) stashPendingExport(fragment);
       }
       const token = TOKEN.test(fragment) ? fragment : fragment ? null : readPendingExport();
@@ -41,13 +53,14 @@ export function ExportDownloadClient({ catalog, client = contractClient }: { cat
         if (fragment || token) {
           clearPendingExport();
           rememberExportLinkOutcome("incomplete");
-          setView("incomplete");
+          show("incomplete");
         } else {
           const outcome = readExportLinkOutcome();
-          setView(outcome === "downloaded" ? "reopenFromEmail" : outcome ?? "noLink");
+          show(outcome === "downloaded" ? "reopenFromEmail" : outcome ?? "noLink");
         }
         return;
       }
+      if (fromHashChange) setAsking(true); else show("checking");
       // No session in this browser: the download could only be refused (401), which makes the browser forget the site
       // password just before the sign-in page loads. The link is kept in this tab, so sign-in comes back here with it.
       if (holdsNoSession()) {
@@ -57,8 +70,7 @@ export function ExportDownloadClient({ catalog, client = contractClient }: { cat
       void client.downloadDataExport(token).then((download) => {
         if (!active || currentRequest !== requestId) return;
         const ready = { bytes: download.bytes, filename: download.filename };
-        setFile(ready);
-        setView("starting");
+        show("starting", ready);
         startDownload(ready);
         clearPendingExport();
         rememberExportLinkOutcome("downloaded");
@@ -69,20 +81,21 @@ export function ExportDownloadClient({ catalog, client = contractClient }: { cat
           return;
         }
         if (failure instanceof ContractHttpError && failure.serverCode === "EXPORT_WRONG_ACCOUNT") {
-          clearPendingExport(); rememberExportLinkOutcome("wrongAccount"); setView("wrongAccount");
+          clearPendingExport(); rememberExportLinkOutcome("wrongAccount"); show("wrongAccount");
         } else if (failure instanceof ContractHttpError && failure.serverCode === "EXPORT_LINK_INVALID") {
-          clearPendingExport(); rememberExportLinkOutcome("invalid"); setView("invalid");
+          clearPendingExport(); rememberExportLinkOutcome("invalid"); show("invalid");
         } else if (failure instanceof ContractHttpError && failure.serverCode === "EXPORT_ACCOUNT_HELD") {
-          setView("held");
+          show("held");
         } else {
-          setView("unavailable");
+          show("unavailable");
         }
       });
     };
     const onHashChange = () => open(true);
     window.addEventListener("hashchange", onHashChange);
     open(false);
-    return () => { active = false; window.removeEventListener("hashchange", onHashChange); };
+    exportShown();
+    return () => { active = false; stopTelling(); window.removeEventListener("hashchange", onHashChange); };
   }, [client]);
 
   // The redesign (build/app/screens/18-public-help.js, exp): one statement card (Says) under the page's label, its mark
@@ -105,7 +118,8 @@ export function ExportDownloadClient({ catalog, client = contractClient }: { cat
   return <div className="main narrow">
     {card === null
       ? <div className="pd-msg" aria-busy="true"><h1 className="sr">{t(catalog, "settings.export.download.title")}</h1></div>
-      : <div className="pd-msg rise" data-export-view={view}>
+      // Keyed by what it says: another card rises as a new one, the same one never rises twice.
+      : <div className="pd-msg rise" data-export-view={view} key={view} aria-busy={asking || undefined}>
         <Says role="status" tag="h1" label={t(catalog, "settings.export.download.title")} icon={card.icon} kind={card.kind} run={card.run === true}
           title={card.title} text={card.text} acts={card.acts} />
       </div>}

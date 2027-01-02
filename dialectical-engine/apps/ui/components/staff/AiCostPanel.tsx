@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { ContractHttpError, type AiCostDebate, type AiCostExpected, type AiCostPage } from "@debateai/contract";
 import { createAiCostClient, type AiCostClient } from "../../lib/aiCostApi.js";
 import { holdsNoStaffSession } from "../../lib/contractClient.js";
+import { countRead } from "./staffReads.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import staffEnglish from "../../messages/en/staff.json";
@@ -76,7 +77,7 @@ export function AiCostPanel({ client, catalog = staffEnglish, locale = "en" }: {
   useEffect(() => {
     const authorityChanged = (event: Event) => {
       const capabilities = (event as CustomEvent<{ capabilities: string[] }>).detail.capabilities;
-      if (capabilities.length === 0) { reads.current++; looks.current++; setPage(null); setSpanFailed(false); setLooked({ kind: "none" }); expectedAsked.current = false; expectedReads.current++; setExpected(null); setExpectedFailed(false); } else void load(daysNow.current);
+      if (capabilities.length === 0) { reads.current++; looks.current++; setPage(null); setSpanFailed(false); setLooked({ kind: "none" }); expectedAsked.current = false; expectedReads.current++; setExpected(null); setExpectedFailed(false); } else countRead(event, load(daysNow.current));
     };
     window.addEventListener("debateai:staff-authority-changed", authorityChanged);
     if (!holdsNoStaffSession()) void load(daysNow.current);

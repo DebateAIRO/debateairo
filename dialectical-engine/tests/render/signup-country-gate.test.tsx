@@ -141,15 +141,19 @@ describe("sign-up says the country is not open, instead of the form (paid plans 
     vi.stubEnv("DIALECTICAL_UI_EDGE", "server.mjs");
     mocks.availability.mockResolvedValue({ signup: true, pay: false, service: true });
     await SignUpPage();
-    expect(mocks.clientArgs).toHaveLength(1);
-    expect(mocks.clientArgs[0]![1]).toBeUndefined();
-    expect(mocks.clientArgs[0]![2]).toBe("vitest-render-browser");
-    expect(mocks.clientArgs[0]![3]).toBe("203.0.113.9");
+    // Two reads: the country, and the other ways in (Google), which the page's first paint has to know too.
+    expect(mocks.clientArgs).toHaveLength(2);
+    for (const args of mocks.clientArgs) {
+      expect(args[1]).toBeUndefined();
+      expect(args[2]).toBe("vitest-render-browser");
+      expect(args[3]).toBe("203.0.113.9");
+    }
     // A bare `next start` (no server.mjs in front) must not trust the header.
     vi.stubEnv("DIALECTICAL_UI_EDGE", "");
     await SignUpPage();
-    expect(mocks.clientArgs).toHaveLength(2);
-    expect(mocks.clientArgs[1]![3]).toBeUndefined();
+    expect(mocks.clientArgs).toHaveLength(4);
+    expect(mocks.clientArgs[2]![3]).toBeUndefined();
+    expect(mocks.clientArgs[3]![3]).toBeUndefined();
   });
 
   it("asks the country even when an old age lockout cookie is still in the browser: nothing reads it any more", async () => {

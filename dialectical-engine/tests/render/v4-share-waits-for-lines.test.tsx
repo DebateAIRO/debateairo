@@ -130,7 +130,10 @@ const buttonNamed = (name: string): HTMLButtonElement =>
   [...host!.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === name)!;
 const share = (): string | null => host!.querySelector(".a4StartBarShare")?.textContent ?? null;
 const bar = (): string => host!.querySelector(".a4StartBarInfo")!.textContent ?? "";
-const meter = (): Element | null => host!.querySelector(".a4StartBarInfo .a4Meter");
+// The meter as drawn. While its read is on its way the bar keeps its room (flicker pass, Jan 2027): the same boxes, unseen and
+// with no words in the page's text, so the bar does not shrink and grow again.
+const meter = (): Element | null => host!.querySelector(".a4StartBarInfo .a4Meter:not(.a4ImpactHeld)");
+const meterRoom = (): Element | null => host!.querySelector(".a4StartBarInfo .a4Meter.a4ImpactHeld");
 const rows = (): number => host!.querySelectorAll(".pk-num").length;
 const start = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
 const PLAIN_SHARE = "Usually about 5.0% of this month (10% of today), rarely more than 6.0%.";
@@ -177,6 +180,9 @@ describe("the share beside Start waits for the read of the lines Start would sen
     expect(server.thingReads.length).toBeGreaterThan(0);
     expect(share()).toBeNull();
     expect(meter()).toBeNull();
+    // Its room is kept meanwhile, hidden from screen readers and saying nothing.
+    expect(meterRoom()?.getAttribute("aria-hidden")).toBe("true");
+    expect(meterRoom()?.textContent).toBe("");
     // Waiting is not "no estimate": the page does not say that it cannot tell.
     expect(bar()).not.toContain(CATALOG["v4.start.noEstimate"]!);
     pageStands();
@@ -195,6 +201,8 @@ describe("the share beside Start waits for the read of the lines Start would sen
     await doing(() => { for (const read of server.thingReads.splice(0)) read.fail(); });
     expect(share()).toBeNull();
     expect(meter()).toBeNull();
+    // A read that failed brings no meter: no room is kept for one.
+    expect(meterRoom()).toBeNull();
     expect(bar()).not.toContain(CATALOG["v4.start.noEstimate"]!);
     pageStands();
     // The page reads the room again when its window gets focus: failing again, then answering.

@@ -316,9 +316,12 @@ describe("the report page's versions", () => {
     expect(versionButtons(node)[1]!.getAttribute("aria-pressed")).toBe("true");
     const body = node.querySelector("[data-report-version-body]")!;
     // The redesign: the approved headings are the document's sections (the answer's is read out over the cover's short
-    // answer); a version written before R22 says so under "The paths".
+    // answer); a version written before R22 says so under "The paths". The screen flicker check (1 Jan 2027): the versions list is
+    // drawn under the cover too, at every width, and the sheet shows it there on a phone only (it was drawn there by a hook that
+    // asked the browser its width, and moved after the first paint), so its heading follows the answer's.
     expect([...body.querySelectorAll("h2")].map(spoken))
-      .toEqual(["The answer", "What would change it", "How the investigation went", "What is still open", "The paths", "Sources"]);
+      .toEqual(["The answer", "Report versions", "What would change it", "How the investigation went", "What is still open", "The paths", "Sources"]);
+    expect(body.querySelector(".rp-versPhone h2")!.textContent).toBe("Report versions");
     expect(body.textContent).toContain(STORY.short_answer);
     expect(body.textContent).toContain(STORY.how_it_went[0]!.paragraph);
     expect(body.textContent).not.toContain("shortened version");
@@ -819,7 +822,10 @@ describe("the report page's address and states", () => {
     reports.load = vi.fn(() => new Promise<InvestigationReports | null>((resolveRead) => { answer = resolveRead; }));
     const node = await mountReport(runId);
     expect(node.textContent).not.toContain(word("v4.report.notReady"));
-    expect(node.querySelector("[data-report-state] [role=status]")!.textContent).toBe(CATALOG["v4.common.loading"]);
+    // The screen flicker check (1 Jan 2027): one waiting view for every read (the report's tray and its words), not a bare
+    // "Loading…" line first and the tray after it.
+    expect(node.querySelector("[data-report-state] [role=status]")!.textContent).toBe(CATALOG["v4.report.loadingReport"]);
+    expect(node.querySelector("[data-report-state] [data-report-loading]")).not.toBeNull();
     await act(async () => answer(noInvestigation(runId)));
     await settle();
     expect(node.textContent).toContain(word("v4.report.notReady"));
@@ -959,13 +965,15 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     const status = () => node.querySelector("[data-report-share-status]")!.textContent;
     await press((await moreMenu(node))["private-link"]!);
     expect(status()).toBe(word("v4.report.linkCopied"));
-    // The second press: while the copy is under way the line is empty, then it says "Link copied." again. Setting the same
-    // words twice would change nothing on the page, and a screen reader would say nothing the second time.
+    // The second press: while the copy is under way the line says nothing, then it says "Link copied." again. Setting the same
+    // words twice would change nothing on the page, and a screen reader would say nothing the second time. The screen flicker
+    // check (1 Jan 2027): the emptied line keeps its room with a no-break space, so what stands under it does not jump up and
+    // back within the one press.
     let release: () => void = () => undefined;
     writeText.mockImplementationOnce(() => new Promise<undefined>((resolveCopy) => { release = () => resolveCopy(undefined); }));
     await press((await moreMenu(node))["private-link"]!);
     expect(writeText).toHaveBeenCalledTimes(2);
-    expect(status()).toBe("");
+    expect(status()).toBe("\u00a0");
     await act(async () => release());
     await settle();
     expect(status()).toBe(word("v4.report.linkCopied"));
@@ -1015,9 +1023,26 @@ describe("the report's own header (f12) and its PDF (f5, f11)", () => {
     let head: (response: Response) => void = () => undefined;
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolveHead) => { head = resolveHead; })));
     const runId = crypto.randomUUID();
+    // A language the PDF's fonts cannot print: the route's own rule, which the page reads while the check is on its way.
+    reports.language = "ar";
     reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-31T10:00:00.000Z")]));
     const node = await mountReport(runId);
     expect(node.querySelector("[data-report-pdf]")).toBeNull();
+    await act(async () => head(new Response(null, { status: 404 })));
+    await settle();
+    expect(node.querySelector("[data-report-pdf]")).toBeNull();
+    expect(node.textContent).toContain(word("v4.investigation.pdfUnavailable"));
+  });
+
+  it("the screen flicker check (1 Jan 2027): the download is on the cover from its first draw, by the route's own rule; only a clear 404 takes it away", async () => {
+    // Drawn only once the check had answered, the key arrived after the cover and pushed Share and More aside.
+    let head: (response: Response) => void = () => undefined;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolveHead) => { head = resolveHead; })));
+    const runId = crypto.randomUUID();
+    reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-31T10:00:00.000Z")]));
+    const node = await mountReport(runId);
+    expect(node.querySelector(".rp-cov [data-report-pdf]")).not.toBeNull();
+    expect(node.querySelector("[data-report-take] [data-report-pdf]")).not.toBeNull();
     await act(async () => head(new Response(null, { status: 404 })));
     await settle();
     expect(node.querySelector("[data-report-pdf]")).toBeNull();

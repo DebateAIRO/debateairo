@@ -275,7 +275,7 @@ export function SignInAgainWays({ view, catalog, client: given, browser, passkey
       <p className="sm t2" id={textId}>{text}</p>
       {/* In the page before it says anything, so a screen reader hears it. */}
       <div role="alert" data-sign-in-again-failed="">
-        {run.refusal !== null ? <Note kind="bad">{refusalText(catalog, run.refusal)}</Note>
+        {run.refusal !== null ? <Note kind="bad"><p key={run.refusalRound} className="t2">{refusalText(catalog, run.refusal)}</p></Note>
           : googleFailed ? <Note kind="bad">{t(catalog, "auth.social.unavailable")}</Note> : null}
       </div>
       <div ref={box} className="stack g16" data-sign-in-again-stage={stage.split(":")[0]}>

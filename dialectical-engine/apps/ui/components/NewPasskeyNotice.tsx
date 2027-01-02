@@ -82,7 +82,9 @@ export function NewPasskeyNotice({ sessionHint, client = contractClient }: Reado
     setError(null);
     setStage("ask");
     setAnswer((value) => value && value.passkeys.length > 1 ? { ...value, passkeys: value.passkeys.slice(1) } : null);
-    if (focusInside) window.setTimeout(() => document.getElementById("main-content")?.focus(), 0);
+    // Focus goes to the page without scrolling it: the page has just moved up into the notice's place, and a second jump
+    // to the page's top edge would follow it.
+    if (focusInside) window.setTimeout(() => document.getElementById("main-content")?.focus({ preventScroll: true }), 0);
   }
 
   async function run(work: () => Promise<void>) {

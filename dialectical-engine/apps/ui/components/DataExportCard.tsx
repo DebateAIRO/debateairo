@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ContractHttpError, type ContractClient, type DataExportStatus } from "@debateai/contract";
+import { ContractHttpError, type AuthMethodsResponse, type ContractClient, type DataExportStatus } from "@debateai/contract";
 import { contractClient, holdsNoSession } from "@/lib/contractClient";
 import { useSelectedAuthCatalog } from "@/components/AuthShell";
 import { SecurityConfirmation } from "@/components/auth/SecurityConfirmation";
@@ -41,6 +41,8 @@ export function DataExportCard({ catalog, locale, client = contractClient }: {
   const [statusUnavailable, setStatusUnavailable] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [noMethod, setNoMethod] = useState(false);
+  // The ways to confirm, read at the press before the dialog opens: the dialog is drawn with them, at its full size.
+  const [knownMethods, setKnownMethods] = useState<AuthMethodsResponse | null>(null);
   const [requesting, setRequesting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const cardRef = useRef<HTMLElement>(null);
@@ -99,6 +101,7 @@ export function DataExportCard({ catalog, locale, client = contractClient }: {
         setConfirming(false);
       } else {
         setNoMethod(false);
+        setKnownMethods(methods);
         setConfirming(true);
       }
     } catch {
@@ -200,7 +203,7 @@ export function DataExportCard({ catalog, locale, client = contractClient }: {
           <SecurityConfirmation catalog={authCatalog} client={client} authorization={{ action: "EXPORT_DATA" }}
             onError={() => setMessage(t(catalog, "settings.export.notAuthorized"))}
             onConfirmed={(result) => request(result.step_up_grant.token)}
-            onCancel={() => { returnFocus.current = true; setConfirming(false); setMessage(null); }} />
+            onCancel={() => { returnFocus.current = true; setConfirming(false); setMessage(null); }} knownMethods={knownMethods} />
         </StDialog>
       ) : null}
       {message ? <Note kind="bad" role="status">{message}</Note> : null}

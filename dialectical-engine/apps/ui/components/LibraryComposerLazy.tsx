@@ -2,6 +2,9 @@
 
 import { lazy, Suspense, type ComponentProps } from "react";
 import type { LibraryComposer as Composer } from "@/components/LibraryComposer";
+import { Tile } from "@/components/ui/kit";
+import { growField } from "@/lib/growField";
+import { t, type MessageCatalog } from "@/lib/i18n/translate";
 
 /*
  * Phone loading (6 Dec 2026). The home address is two pages: the landing page for a visitor and the library for a person
@@ -22,7 +25,24 @@ import type { LibraryComposer as Composer } from "@/components/LibraryComposer";
  */
 const Loaded = lazy(() => import("@/components/LibraryComposer").then((part) => ({ default: part.LibraryComposer })));
 
+/**
+ * The box as it looks before anything is typed, switched off. On a hard load the server sends the box itself drawn. Coming to the page
+ * by a link inside the site, the browser draws it, and its script may not be there yet: with nothing in its place the page opened
+ * without the box, which then came in and pushed what is under it down. It is no control yet: nothing in it takes a press or the
+ * focus, and a screen reader passes over it.
+ */
+function StandIn({ catalog }: Readonly<{ catalog: MessageCatalog }>) {
+  return (
+    <div className="lb-comp lit crest" aria-hidden="true" inert data-library-standin="">
+      <textarea className="lb-ta q" ref={growField} rows={1} readOnly tabIndex={-1} placeholder={t(catalog, "home.claimPlaceholder")} />
+      <div className="lb-foot">
+        <span className="lb-hint"><Tile icon="map" kind="tell" size="sm" /><span className="sm t2">{t(catalog, "home.composerHint")}</span></span>
+        <button type="button" className="btn off" disabled>{t(catalog, "home.startDebate")}</button>
+      </div>
+    </div>
+  );
+}
+
 export function LibraryComposer(props: ComponentProps<typeof Composer>) {
-  // No stand-in: the server waits for the box and sends it drawn; the browser keeps that until the script arrives.
-  return <Suspense fallback={null}><Loaded {...props} /></Suspense>;
+  return <Suspense fallback={<StandIn catalog={props.catalog} />}><Loaded {...props} /></Suspense>;
 }

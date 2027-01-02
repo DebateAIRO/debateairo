@@ -1,7 +1,10 @@
 "use client";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ContractHttpError, createBackupEmailClient, type BackupEmailClient } from "@debateai/contract";
 import { AuthScreen, AuthAlert, Statement, Ways, firstSentence } from "@/components/auth/AuthParts";
+import { useHeldError } from "@/components/auth/useHeldError";
+import { useLinkArrival } from "@/components/auth/useLinkArrival";
+import { dropFragment } from "@/lib/spentFragment";
 import { Facts } from "@/components/ui/kit";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { OkTag, Sec } from "@/components/settings/SettingsFrame";
@@ -46,21 +49,27 @@ export function BackupEmailVerification({ client = browserClient }: Readonly<{ l
   </Sec>;
 }
 export function BackupEmailConfirmation({ catalog = en, locale = "en", client = browserClient }: Readonly<{ catalog?: MessageCatalog; locale?: LocaleCode; client?: BackupEmailClient }>) {
-  const token = useRef<string | null>(null), mounted = useRef(true), inFlight = useRef(false); const [phase, setPhase] = useState<"link" | "done" | "expired">("expired"), [busy, setBusy] = useState(false), [unknown, setUnknown] = useState(false), [error, setError] = useState<string | null>(null); const text = (key: string) => t(catalog, key);
+  const token = useRef<string | null>(null), mounted = useRef(true), inFlight = useRef(false); const [phase, setPhase] = useState<"link" | "done" | "expired">("expired"), [busy, setBusy] = useState(false), [unknown, setUnknown] = useState(false); const alert = useHeldError(), { error } = alert; const text = (key: string) => t(catalog, key);
   // Keyboard audit 2026-11-12 (AUTH-13): the outcome replaces Continue under a new headline; focus lands on it.
   const [moved, setMoved] = useState(false);
-  useEffect(() => { mounted.current = true; const hash = location.hash.slice(1); if (hash) { history.replaceState(null, "", location.pathname + location.search); const entries = [...new URLSearchParams(hash).entries()]; if (entries.length === 1 && entries[0]![0] === "token" && /^[A-Za-z0-9_-]{43}$/.test(entries[0]![1])) { token.current = entries[0]![1]; setPhase("link"); } } return () => { mounted.current = false; queueMicrotask(() => { if (!mounted.current) token.current = null; }); }; }, []);
-  async function confirm() { if (inFlight.current || !token.current) return; inFlight.current = true; setBusy(true); setError(null); try { await client.confirm(token.current); if (mounted.current) { token.current = null; setUnknown(false); setPhase("done"); setMoved(true); } } catch (failure) { if (!mounted.current) return; if (failure instanceof ContractHttpError && [401, 403, 410].includes(failure.status)) { token.current = null; setPhase("expired"); setUnknown(false); setMoved(true); } else { setUnknown(true); setError(text("backup.confirm.unknown")); } } finally { inFlight.current = false; if (mounted.current) setBusy(false); } }
+  // The emailed link is read before the first paint (linkArrival.tsx): the server cannot see it, so its page says the
+  // link is unavailable, which a good link must never show.
+  const { arriving, arrived } = useLinkArrival();
+  useLayoutEffect(() => { mounted.current = true; const hash = location.hash.slice(1); if (hash) { dropFragment(window); const entries = [...new URLSearchParams(hash).entries()]; if (entries.length === 1 && entries[0]![0] === "token" && /^[A-Za-z0-9_-]{43}$/.test(entries[0]![1])) { token.current = entries[0]![1]; setPhase("link"); } } arrived(); return () => { mounted.current = false; queueMicrotask(() => { if (!mounted.current) token.current = null; }); }; }, []);
+  async function confirm() { if (inFlight.current || !token.current) return; inFlight.current = true; setBusy(true); const noted = alert.since(); try { await client.confirm(token.current); if (mounted.current) { token.current = null; setUnknown(false); setPhase("done"); setMoved(true); } } catch (failure) { if (!mounted.current) return; if (failure instanceof ContractHttpError && [401, 403, 410].includes(failure.status)) { token.current = null; setPhase("expired"); setUnknown(false); setMoved(true); } else { setUnknown(true); alert.say(text("backup.confirm.unknown")); } } finally { alert.settle(noted); inFlight.current = false; if (mounted.current) setBusy(false); } }
   const { catalog: chrome } = useChromeI18n();
   // The link opened (BackupEmail): what it does, and what stays the same as a fact card; the way on is Continue.
   const [linkLede, linkSame] = firstSentence(text("backup.link.description"), locale);
   const back = <a className="link" href="/settings">{text("backup.settings")}</a>;
-  return <AuthScreen lang={locale} say={t(chrome, "home.closingTitle")} focusTitle={moved}>
-    {error ? <AuthAlert>{error}</AuthAlert> : null}
-    {phase === "link" ? <Statement icon="mail" kind="ask" title={text("backup.link.title")} text={linkLede} more={linkSame ? <Facts items={[{ icon: "lock", text: linkSame }]} /> : undefined}
-      acts={<button className="btn wide authPrimary" type="button" disabled={busy} onClick={() => void confirm()}>{busy ? text("working") : unknown ? text("backup.confirm.check") : text("continue")}</button>} /> : null}
-    {phase === "done" ? <Statement icon="tick" kind="done" title={text("backup.done.title")} text={text("backup.done.description")} acts={<a className="btn out wide" href="/settings">{text("backup.settings")}</a>} /> : null}
-    {phase === "expired" ? <Statement icon="link" kind="ask" title={text("backup.expired.title")} text={text("backup.expired.description")} /> : null}
+  // One card for all three: its words and its mark change in place, and it keeps its top (`step`), so the result does not
+  // arrive as a second card at another height.
+  const card = phase === "link" ? { icon: "mail" as const, kind: "ask" as const, title: text("backup.link.title"), text: linkLede, more: linkSame ? <Facts items={[{ icon: "lock", text: linkSame }]} /> : undefined,
+      acts: <button className="btn wide authPrimary" type="button" disabled={busy} onClick={() => void confirm()}>{busy ? text("working") : unknown ? text("backup.confirm.check") : text("continue")}</button> }
+    : phase === "done" ? { icon: "tick" as const, kind: "done" as const, title: text("backup.done.title"), text: text("backup.done.description"), acts: <a className="btn out wide" href="/settings">{text("backup.settings")}</a> }
+    : { icon: "link" as const, kind: "ask" as const, title: text("backup.expired.title"), text: text("backup.expired.description") };
+  return <AuthScreen lang={locale} say={t(chrome, "home.closingTitle")} focusTitle={moved} arriving={arriving} step="link">
+    {error ? <AuthAlert round={alert.round}>{error}</AuthAlert> : null}
+    <Statement {...card} />
     {phase === "done" ? null : <Ways back={back} />}
   </AuthScreen>;
 }

@@ -289,7 +289,9 @@ describe("a report whose answer is the thing the person asked for", () => {
       .replace(/«[^»]*»|:R[0-9a-zA-Z_]*:|:r[0-9a-zA-Z_]*:|_R_[0-9a-zA-Z_]*_/gu, "ID");
     // TODAY: this page's digest from the code before the thing asked for was drawn on it.
     // 31 Dec 2026: the product's name on the page became DebateFirst (owner's order); nothing else moved.
-    expect(createHash("sha256").update(markup, "utf8").digest("hex")).toBe("4ca13d7be77d7efbd9311271131247d84343abf511c7cb1dd89dec9d54adf5f9");
+    // 1 Jan 2027, the screen flicker check: the line that says "Making your PDF…" aloud carries the screen-reader class while it has
+    // nothing to show (in the column's flow it opened a 12px gap under the buttons for the length of a press); nothing else moved.
+    expect(createHash("sha256").update(markup, "utf8").digest("hex")).toBe("9b91026ade30ded151f1ebe7d76b60f458781350d9500a4805d058694ef3bcfe");
   });
 });
 
@@ -424,6 +426,24 @@ describe("earlier reports: on this page only, by date, each opening here", () =>
   it("one report: no list at all", async () => {
     const node = await page(seeded());
     expect(node.querySelector("[data-public-report-versions]")).toBeNull();
+    expect(node.querySelector("[data-public-report-versions-cover]")).toBeNull();
+  });
+
+  it("the screen flicker check (1 Jan 2027): the list is in the page the server sends in both places, and the sheet shows one by the screen's width", async () => {
+    // A hook that asked the browser its width drew the list in the side column until the page's script ran: on a phone it stood above
+    // the cover first, then moved under it, and the cover jumped 100px. The server's own page now holds it under the cover too.
+    const { V4PublicReportPage } = await import("../../apps/ui/components/v4/V4PublicReportPage.js");
+    const sent = document.createElement("div");
+    sent.innerHTML = renderToStaticMarkup(<V4PublicReportPage debate={twoReports()} version={null} pdfOffered catalog={V4} publicCatalog={PUBLIC} storyLocale="en" locale="en" />);
+    const side = sent.querySelector(".rp-aside .rp-versWide [data-public-report-versions]")!;
+    const under = sent.querySelector(".rp-open > .rp-versPhone [data-public-report-versions-cover]")!;
+    expect(sent.querySelector(".rp-cov")!.compareDocumentPosition(under) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const rows = (list: Element) => [...list.querySelectorAll("a")].map((link) => [link.getAttribute("aria-label"), link.getAttribute("href"), link.getAttribute("aria-current")]);
+    expect(rows(under)).toEqual(rows(side));
+    expect(rows(under)).toHaveLength(2);
+    // Two lists, one of them hidden at any width: each is named by its own heading.
+    expect(under.getAttribute("aria-labelledby")).not.toBe(side.getAttribute("aria-labelledby"));
+    expect(flat(sent.querySelector(`#${under.getAttribute("aria-labelledby")}`))).toBe(V4["v4.publicReport.earlier"]);
   });
 
   it("no report yet: says so, with the way back to the debate where one is written; no PDF", async () => {

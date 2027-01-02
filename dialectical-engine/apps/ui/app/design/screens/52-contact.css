@@ -1,6 +1,7 @@
 /* The design code of build/app/screens/52-contact.js, copied exactly: the classes of its screen Contact (owner, 29 Nov 2026: the company's facts moved from the footer to this page). */
 .ct-head{display:flex;align-items:center;gap:22px}
-.ct-head .lead{margin-top:8px;max-width:62ch}
+/* 34.596em is 62ch in Fira Sans. Written in ch the limit itself moved when that face arrived, and the line re-wrapped. */
+.ct-head .lead{margin-top:8px;max-width:34.596em}
 .ct-sec{margin-top:48px}
 .ct-sec > .h-sec{margin-bottom:14px}
 .ct-way{justify-content:space-between;gap:18px;min-height:100%}

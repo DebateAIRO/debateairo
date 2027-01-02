@@ -5,7 +5,7 @@ import * as React from "react";
 import type { LegalDocument } from "../../lib/legalDocument";
 import type { CatalogLocaleCode } from "@/lib/i18n/locales";
 import { LegalDocBlocks, partsLine } from "../legal/LegalDocBlocks";
-import { I, Tile } from "@/components/ui/kit";
+import { I, Spinner, Tile } from "@/components/ui/kit";
 import type { LegalLanguageSwitch } from "./canadaLegalLanguage";
 import { backdropCloseHandler, prefersReducedMotion, useModalSurface } from "./modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
@@ -26,6 +26,11 @@ import { useConsentCatalog } from "./useConsentCatalog";
  *
  * In `mode="consent"` the acknowledge button is enabled from the moment the modal opens: the
  * reader may read as far as they like, but is never made to scroll to the end before accepting.
+ *
+ * A text that is still on its way (`document` null, LegalDocumentOnDemand) is waited for in this same dialog: one
+ * backdrop and one box, which holds the spinner and then the text. Two dialogs, one after the other, made the backdrop
+ * go and come back and the box fade in a second time. The waiting box keeps the room of the text and of the foot, so
+ * only its head grows when the text arrives, and the close button stays the same button, so focus stays on it.
  */
 export type LegalModalProps = {
   open: boolean;
@@ -38,7 +43,19 @@ export type LegalModalProps = {
   languageSwitch?: LegalLanguageSwitch;
 };
 
-export type LegalDocumentModalProps = LegalModalProps & { document: LegalDocument };
+/** What the dialog says while it has no text: that it is loading, or (with `failed`) that the fetch failed, and the way to try again. */
+export type LegalDocumentWaiting = Readonly<{
+  /** The id of the line that names the dialog meanwhile. */
+  nameId: string;
+  loading: string;
+  failed?: Readonly<{ title: string; retryLabel: string; retry: () => void }>;
+}>;
+
+export type LegalDocumentModalProps = LegalModalProps & {
+  /** Null while the text is on its way or could not be fetched; `waiting` then says which. */
+  document: LegalDocument | null;
+  waiting?: LegalDocumentWaiting;
+};
 
 export function LegalDocumentModal({
   document,
@@ -47,7 +64,8 @@ export function LegalDocumentModal({
   onClose,
   onAcknowledge,
   locale,
-  languageSwitch
+  languageSwitch,
+  waiting
 }: LegalDocumentModalProps): React.ReactElement | null {
   const scrimRef = React.useRef<HTMLDivElement | null>(null);
   const dialogRef = React.useRef<HTMLElement | null>(null);
@@ -85,6 +103,8 @@ export function LegalDocumentModal({
     section?.focus({ preventScroll: true });
   };
 
+  const failed = document === null ? waiting?.failed : undefined;
+
   return (
     <div
       className="scrim rise cc-in"
@@ -97,21 +117,36 @@ export function LegalDocumentModal({
         className="dlg lm crest lit"
         role="dialog"
         aria-modal="true"
-        aria-labelledby={document.titleId}
-        data-legal-document={document.key}
+        aria-labelledby={document?.titleId ?? waiting?.nameId}
+        aria-busy={document === null ? failed === undefined : undefined}
+        data-legal-document={document?.key}
         ref={(node) => {
           dialogRef.current = node;
         }}
       >
         <div className="lm-head">
-          <Tile icon={document.key === "terms" ? "doc" : "shield"} kind="tell" size="lg" />
-          <div className="stack g8" lang={locale}>
-            <h2 id={document.titleId} className="h-page">
-              {document.title}
-            </h2>
-            <p className="sm t2">{partsLine(document.eyebrow)}</p>
-            <p className="t2 read">{document.lede}</p>
-          </div>
+          {document === null ? null : <Tile icon={document.key === "terms" ? "doc" : "shield"} kind="tell" size="lg" />}
+          {document !== null ? (
+            <div className="stack g8" lang={locale}>
+              <h2 id={document.titleId} className="h-page">
+                {document.title}
+              </h2>
+              <p className="sm t2">{partsLine(document.eyebrow)}</p>
+              <p className="t2 read">{document.lede}</p>
+            </div>
+          ) : failed !== undefined ? (
+            <div className="stack g8">
+              <h2 className="h-page" id={waiting?.nameId}>{failed.title}</h2>
+            </div>
+          ) : (
+            // In the title's own place, so the close button is where it will be once the text is here.
+            <div className="stack g8">
+              <div className="row g8">
+                <Spinner />
+                <p className="sr" role="status" id={waiting?.nameId}>{waiting?.loading}</p>
+              </div>
+            </div>
+          )}
           <button
             type="button"
             className="ibtn"
@@ -124,8 +159,12 @@ export function LegalDocumentModal({
             <I.x />
           </button>
         </div>
-        {/* `tabindex="0"` plus a name of its own: a keyboard-only reader can focus and page this
-            region, and the name says what is inside it rather than repeating the dialog's title. */}
+        {document === null ? (
+          // The text's room, kept empty until it arrives.
+          <div className="lm-body" aria-hidden="true" />
+        ) : (
+        /* `tabindex="0"` plus a name of its own: a keyboard-only reader can focus and page this
+            region, and the name says what is inside it rather than repeating the dialog's title. */
         <div className="lm-body" role="region" tabIndex={0} aria-label={document.bodyLabel} lang={locale}>
           {/* The one switch, above the text. Its name is in the language it leads to, and it stays
               the same button across the swap, so focus stays on it. */}
@@ -161,22 +200,37 @@ export function LegalDocumentModal({
             <span>{partsLine(document.endMarker)}</span>
           </p>
         </div>
-        <div className="lm-foot">
-          <p className="t2 lm-ask">
-            {t(catalog, "consent.policy.questions")} <span className="lm-mail">{document.contact}</span>
-          </p>
-          {mode === "consent" ? (
-            <div className="lm-go">
-              <button type="button" className="btn" onClick={acknowledge}>
-                {t(catalog, "consent.policy.acknowledge")}
+        )}
+        {document !== null ? (
+          <div className="lm-foot">
+            <p className="t2 lm-ask">
+              {t(catalog, "consent.policy.questions")} <span className="lm-mail">{document.contact}</span>
+            </p>
+            {mode === "consent" ? (
+              <div className="lm-go">
+                <button type="button" className="btn" onClick={acknowledge}>
+                  {t(catalog, "consent.policy.acknowledge")}
+                </button>
+              </div>
+            ) : (
+              <button type="button" className="btn" onClick={onClose}>
+                {t(catalog, "consent.policy.close")}
               </button>
-            </div>
-          ) : (
-            <button type="button" className="btn" onClick={onClose}>
-              {t(catalog, "consent.policy.close")}
+            )}
+          </div>
+        ) : failed !== undefined ? (
+          <div className="lm-foot">
+            <button type="button" className="btn" onClick={failed.retry}>
+              {failed.retryLabel}
             </button>
-          )}
-        </div>
+          </div>
+        ) : (
+          // The foot's room while the text is on its way: its own line and a button's height, not drawn and not read.
+          <div className="lm-foot" aria-hidden="true" style={{ visibility: "hidden" }}>
+            <p className="t2 lm-ask">{t(catalog, "consent.policy.questions")}</p>
+            <span className="btn" />
+          </div>
+        )}
       </div>
     </div>
   );

@@ -7,6 +7,9 @@
 /* the question box is what this screen is about: it carries the crest and the two lights (.crest .lit in app.css) */
 .ak-box{border:1px solid var(--line-strong);border-radius:20px;background-color:var(--surface);box-shadow:var(--depth),var(--shadow)}
 .ak-ta{display:block;width:100%;min-height:132px;padding:22px 24px 8px;border:0;border-radius:calc(20px - 1px) calc(20px - 1px) 0 0;background:transparent;resize:none}
+/* as tall as its words from the first paint, before any script: a long question in the address does not paint cut off in a 3-line box
+   that then grows and pushes the page down (V4AskClient's growToWords does it in a browser without field-sizing) */
+.a4AskFieldGrow{field-sizing:content}
 .ak-ta::placeholder{color:var(--muted);opacity:1;font-weight:400}
 .ak-ta:focus-visible{outline:2px solid var(--pro);outline-offset:-2px;border-radius:20px}
 .ak-boxFoot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px 14px 24px}
@@ -193,6 +196,9 @@ a.ap-as:hover,a.ap-ch:hover{background-color:var(--raised)}
   .a4LvGone{display:none}
 }
 .ak-fig{margin:0}
+/* ask-f14's reason line keeps its line in the box's foot when it has nothing to say, so the first typed letter does not shrink the
+   box and pull everything under it up */
+.ak-boxFoot .a4AskWhy:empty::before{content:"\200B"}
 .ak-seed .q:empty{display:none}
 /* the lines a press adds (a refusal, a declined consent, the used-up line, the site updated) */
 .ak-lines{display:flex;flex-direction:column;gap:10px}
@@ -258,6 +264,9 @@ a.ap-as:hover,a.ap-ch:hover{background-color:var(--raised)}
 @keyframes ap-snap{from{transform:scale(.97);opacity:.6}}
 /* the waiting places: as many as How wide, then "and 2 more" on a phone */
 .ap-ghosts{display:flex;flex-direction:column;gap:8px}
+/* the waiting band's count ("2 of 5 have answered") shows only while the AIs read: its line is kept in the other phases, so the
+   waiting places under the band do not step down and back as the count comes and goes */
+.a4StartBandStatus:not(:has(.a4StartBandCount))::after{content:"\200B";display:block;font-size:.875rem;line-height:1.45}
 /* the start bar: it steps into the page while a text box has focus, so the keyboard never covers the words */
 .ap-start[data-aside]{position:static}
 .ap-startAbove{display:flex;flex-direction:column;gap:10px;margin-bottom:10px}
@@ -338,6 +347,14 @@ html:has(.ap-start:not([data-aside])):not(:has(.appShell .consentBar)){scroll-pa
 .a4Meter:not(:has(.a4MeterMarks)) .a4MeterKey{margin-block-start:8px}
 .a4StartBarInfo .a4Impact{margin-block-start:2px}
 .a4AskImpact{margin-block-start:14px}
+/* A late part's room, kept until its read lands (V4StartImpact's `hold`; the share line on step 1): the part's own boxes with nothing
+   seen in them, so what stands under the block does not move as each read answers. A held line's words are no text of the page:
+   they are drawn from its data-text, unseen and never read out, for their height alone. While the other depth is read, the drawn
+   key and the one with the ring's words lie in one cell, so the key keeps the longer one's height. */
+.a4ImpactHeld{visibility:hidden}
+.a4ImpactHeld[data-text]::before,.a4ImpactHeld [data-text]::before{content:attr(data-text);content:attr(data-text) / ""}
+.a4MeterKeyRoom{display:grid}
+.a4MeterKeyRoom > span{grid-area:1/1;min-width:0}
 @media (max-width:759px){.a4Meter{max-width:none}}
 @media (prefers-reduced-motion: reduce){.a4MeterHigh,.a4MeterFill,.a4MeterRing,.a4MeterRingWords,.a4MeterMark{transition:none}}
 /* UX review finding 21, "the thread and the pile" (owner, 16 Dec 2026; ui_designs/paths-thread-pile-draft.html). On the choosing

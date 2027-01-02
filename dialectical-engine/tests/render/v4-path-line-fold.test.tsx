@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { V4MapTree, V4PathCard } from "../../apps/ui/components/v4/V4MapTree.js";
+import { lineFitsFrom } from "../../apps/ui/components/v4/V4PathLineFold.js";
 import type { TrustCounts, V4Branch, V4Map, V4Path } from "../../apps/ui/lib/v4/types.js";
 import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 
@@ -92,6 +93,21 @@ describe("a path card's long line folds to four lines", () => {
     expect(root.querySelector(".m4LineToggle")).toBeNull();
   });
 
+  it("the page the server draws has the row and the button of a line four lines of the map's column cannot hold, before it is measured", () => {
+    // 150 letters: past what fits, and it used to wait for the measure (up to 180), so the card grew by the row once live.
+    expect(tree(buildMap([path("d", "a mill by the sea ".repeat(9).slice(0, 150))])).querySelector(".m4LineRoom")).not.toBeNull();
+    expect(tree(buildMap([path("d", "a mill by the sea ".repeat(9).slice(0, 110))])).querySelector(".m4LineRoom")).toBeNull();
+    // A laptop's column is narrower: 120 letters do not fit there, and may on a wider map.
+    const medium = buildMap([path("d", "a mill by the sea ".repeat(9).slice(0, 120))]);
+    const drawn = (fold: boolean) => renderToStaticMarkup(
+      <V4MapTree map={medium} digs={[]} selected="root" changed={new Set()} picked={new Set()} onSelect={() => {}} onTogglePick={() => {}} catalog={catalog} fold={fold} />
+    );
+    expect(drawn(true)).toContain("m4LineToggle");
+    expect(drawn(false)).not.toContain("m4LineToggle");
+    // A Japanese letter takes the room of two.
+    expect(tree(buildMap([path("d", "\u98a8".repeat(80))])).querySelector(".m4LineToggle")).not.toBeNull();
+  });
+
   it("the stylesheet folds to four lines, animates the height and the fade, and keeps still for reduced motion", () => {
     const css = readFileSync(resolve(__dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
     expect(css).toMatch(/\.m4PathLine\{[^}]*max-height:4lh[^}]*transition:max-height[^}]*--m4fade/);
@@ -120,6 +136,10 @@ describe("a path card's long line folds to four lines", () => {
     expect(css).toMatch(/\n\.card\.mp-cb > \.m4LineToggle\{inset-inline:18px\}/);
     expect(css).toMatch(/\n\.m4PathCardHost > \.m4LineToggle\{inset-inline:19px\}/);
     expect(css).not.toMatch(/\n\.m4LineToggle\{[^}]*position:/);
+    // A page the server draws has the button on its row from the first paint (the row names an anchor, each card its own), not at the
+    // card's foot until the browser has measured the row: it stood 164 px too low there and jumped up. 12 px: half of 44 less 20.
+    expect(css).toMatch(/@supports \(anchor-scope:--m4room\)\{\s*:is\(\.card\.mp-cb,\.m4PathCardHost\)\{anchor-scope:--m4room\}\s*\.m4LineRoom\{anchor-name:--m4room\}/);
+    expect(css).toMatch(/> \.m4LineToggle\{bottom:max\(0px,calc\(anchor\(--m4room bottom,12px\) - 12px\)\)\}/);
   });
 
   it("the keyboard's ring goes round the words, never round the whole strip", () => {
@@ -139,5 +159,29 @@ describe("a path card's long line folds to four lines", () => {
       expect(messages["v4.paths.lineAll"]?.length, `${locale} lineAll`).toBeGreaterThan(0);
       expect(messages["v4.paths.lineLess"]?.length, `${locale} lineLess`).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("a laptop's tree before its lines are measured", () => {
+  // The column holds about 195 letters below 1200 px (two cards side by side), 90 from there, and more with every step to 1366 px.
+  it("names the window's width from which a line fits, and the stylesheet leaves its row and button out there", () => {
+    expect([80, 95, 110, 120, 135, 180, 250].map(lineFitsFrom)).toEqual([null, "1240", "1280", "1320", "1366", "1440", "never"]);
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
+    for (const from of ["1240", "1280", "1320", "1366"]) {
+      expect(css).toContain(`@media (min-width:${from}px) and (max-width:1439.98px){:is(.m4LineRoom,.card > .m4LineToggle,.m4PathCardHost > .m4LineToggle)[data-line-fits="${from}"]{display:none}`);
+    }
+    expect(css).toContain('@media (min-width:1100px) and (max-width:1199.98px){:is(.m4LineRoom,.card > .m4LineToggle,.m4PathCardHost > .m4LineToggle)[data-line-fits]:not([data-line-fits="never"]){display:none}');
+  });
+
+  it("marks the line, its row and its button alike, and only in a laptop's tree", () => {
+    const drawn = (fold: boolean) => {
+      const box = document.createElement("div");
+      box.innerHTML = renderToStaticMarkup(
+        <V4MapTree map={buildMap([path("a", "word ".repeat(24).trim())])} digs={[]} selected="root" changed={new Set()} picked={new Set()} onSelect={() => {}} onTogglePick={() => {}} catalog={catalog} fold={fold} />
+      );
+      return [...box.querySelectorAll<HTMLElement>("[data-line-fits]")].map((part) => `${part.className.split(" ").at(-1)} ${part.dataset.lineFits}`);
+    };
+    expect(drawn(true)).toEqual(["m4PathLineFaded 1320", "m4LineRoom 1320", "m4LineToggle 1320"]);
+    expect(drawn(false)).toEqual([]);
   });
 });

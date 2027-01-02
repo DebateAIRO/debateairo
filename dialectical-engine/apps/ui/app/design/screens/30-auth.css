@@ -94,6 +94,16 @@
 .au-form,.au-group{display:contents}
 .rise > :is(.au-form,.au-group) > *{animation:rise .55s var(--ease) backwards}
 .rise > :is(.au-form,.au-group) > :nth-child(2){animation-delay:.05s}.rise > :is(.au-form,.au-group) > :nth-child(3){animation-delay:.1s}.rise > :is(.au-form,.au-group) > :nth-child(4){animation-delay:.15s}.rise > :is(.au-form,.au-group) > :nth-child(n+5){animation-delay:.2s}
+/* a page opened from an emailed link, until its step is known (components/auth/linkArrival.tsx): the shell alone, so the
+   first step's form (and its sentence on the threads' side) is not painted and then swapped for the link's */
+html[data-link-arriving] :is(.au-flow,.authSay){display:none}
+/* a part that comes once the screen has arrived (the next step's fields, an alert; components/auth/screenSteady.ts sets
+   data-arrived): it comes in at once and quickly. With the arrival's own delays and slow fade, every change of step
+   left the screen empty under its title for a moment */
+.au-flow[data-arrived] > *,.au-flow[data-arrived] > :is(.au-form,.au-group) > *{animation-duration:.2s;animation-delay:0s}
+/* "You can ask for a new code in a minute" keeps its line when its words go, so nothing under it moves up by itself */
+.authEmailCodeWait{min-height:1.45em}
+@supports (height:1lh){.authEmailCodeWait{min-height:1lh}}
 /* a button that is unavailable: drawn as the design's .btn.off. One that still takes focus and says why (aria-disabled)
    keeps answering the press, so it is not blocked from the pointer the way .off is. The legal document modal (.lm) opened
    from sign-up keeps its own locked look, whose .6 keeps "I have read it" at 4.5:1 */

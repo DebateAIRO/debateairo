@@ -200,7 +200,9 @@ svg{flex:none}
 .sec .tblWrap{margin-top:14px;border-radius:14px}
 
 /* ---------- buttons ---------- */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 20px;border:1px solid transparent;border-radius:999px;background:var(--ink);color:var(--surface);font-weight:600;line-height:1.2;text-decoration:none;white-space:nowrap;transition:transform .4s var(--spring),box-shadow .25s var(--ease),background-color .2s var(--ease),border-color .2s var(--ease)}
+/* the words change colour when the fill is half way to its own: at once, an outlined button that becomes a filled one
+   showed white words on no fill, and faded together the two met at the same grey */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 20px;border:1px solid transparent;border-radius:999px;background:var(--ink);color:var(--surface);font-weight:600;line-height:1.2;text-decoration:none;white-space:nowrap;transition:transform .4s var(--spring),box-shadow .25s var(--ease),background-color .2s var(--ease),border-color .2s var(--ease),color 0s .035s}
 .btn:hover{transform:translateY(-1px)}
 .btn.cta:hover{box-shadow:0 10px 22px -10px color-mix(in srgb,var(--cta) 80%,transparent)}
 .btn:active{transform:scale(.97);transition-duration:.1s}
@@ -404,6 +406,11 @@ svg{flex:none}
 .auth{min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .authMain{display:flex;flex-direction:column;padding:0 var(--gut)}
 .authTop{height:64px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+/* the language and the theme stay side by side at every width: on the narrowest phone the two wrapped onto two rows
+   (cut off at the top) once the wordmark's own face made it a few pixels wider. There the wordmark gives way instead,
+   into the gap beside it */
+.authTop > .row{flex:none;flex-wrap:nowrap}
+.authTop > .brand{min-width:0}
 .authBody{flex:1;display:flex;flex-direction:column;justify-content:center;width:min(440px,100%);margin-inline:auto;padding:40px 0 72px}
 .authFoot{padding:16px 0;font-size:.875rem;line-height:1.45;color:var(--text-2);display:flex;flex-wrap:wrap;gap:6px 20px}
 .authFoot a{color:var(--text-2);text-decoration:none}
@@ -443,6 +450,9 @@ svg{flex:none}
 /* a card that holds its own buttons: the whole card is still one link, stretched under them */
 .cardLink{color:inherit;text-decoration:none}
 .cardLink::after{content:"";position:absolute;inset:0;border-radius:inherit}
+/* a lifted card leaves the pointer that rests on its lower edge: the stretch keeps the strip the card has left, or the card falls
+   back under the pointer and lifts again for as long as the pointer stays there */
+@media (prefers-reduced-motion: no-preference){.card:hover .cardLink::after{bottom:-6px}}
 .card :is(button,a,label):not(.cardLink){position:relative;z-index:1}
 /* a card that opens where it stands is a button, not a link: the same stretch */
 button.cardLink{display:block;width:100%;padding:0;border:0;background:none;font:inherit;text-align:inherit}
@@ -465,6 +475,12 @@ button.cardLink{display:block;width:100%;padding:0;border:0;background:none;font
 /* a plain row that is one link: it slides a little and its mark fills */
 .rowLink{display:flex;align-items:center;gap:16px;width:calc(100% + 24px);padding:16px 12px;margin-inline:-12px;border:0;border-radius:14px;background:none;font:inherit;text-align:left;color:inherit;text-decoration:none;transition:background-color .2s var(--ease),transform .4s var(--spring)}
 .rowLink:is(:hover,:focus-visible,.is-hot){background:var(--raised);transform:translateX(4px)}
+
+/* ---------- a tap on a phone: Android draws its own flat blue box over whatever is tapped, on top of the press the
+   part already shows. It is turned off only for the parts that answer a press themselves: a button, an icon button
+   and a vote shrink, a card lifts (its link is what the tap lands on), a living row takes its tint. Anything without
+   an answer of its own keeps the browser's ---------- */
+.btn,.ibtn,.vote,.cardLink,.rowLink{-webkit-tap-highlight-color:transparent}
 
 /* ---------- arriving: a screen's parts rise once, one after the other; the four-shade bar fills from its start ---------- */
 @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}

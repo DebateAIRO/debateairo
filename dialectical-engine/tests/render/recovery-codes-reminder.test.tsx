@@ -163,7 +163,10 @@ describe('the reminder after a sign-in', () => {
     const { host, root } = await open(s);
     try {
       await signIn(host);
-      expect(heading(host)).toBe(auth['auth.login.welcomeBack']);
+      // The screen that signed the person in stays up, its controls off, while the account is checked: another title
+      // there was on screen for a moment before every sign-in that needs no card.
+      expect(heading(host)).toBe(auth['auth.login.twoStepVerification']);
+      expect([...host.querySelectorAll<HTMLInputElement | HTMLButtonElement>('form input, form button')].every(control => control.disabled)).toBe(true);
       expect(host.textContent).toContain(auth['auth.lockout.checking']);
       expect(s.done).not.toHaveBeenCalled();
       await act(async () => { vi.advanceTimersByTime(4999); });

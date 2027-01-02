@@ -8,6 +8,7 @@ import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PublicDebateSchema } from "@debateai/contract";
 import { LanguageOfferStrip, QuestionLanguageOffer } from "../../apps/ui/components/QuestionLanguageOffer.js";
+import { LANGUAGE_OFFER_DISMISSED_ATTRIBUTE, dismissedOfferMarkScript } from "../../apps/ui/lib/i18n/languageOfferMark.js";
 import { LANGUAGE_OFFER_DISMISSED_KEY } from "../../apps/ui/lib/i18n/localeChoice.js";
 import { languageNameIn } from "../../apps/ui/lib/i18n/questionLocale.js";
 import { getLocale, LOCALE_COOKIE, type LocaleCode } from "../../apps/ui/lib/i18n/locales.js";
@@ -61,6 +62,7 @@ async function unmount(): Promise<void> {
 
 beforeEach(() => {
   sessionStorage.clear();
+  document.documentElement.removeAttribute(LANGUAGE_OFFER_DISMISSED_ATTRIBUTE);
 });
 
 afterEach(async () => {
@@ -137,6 +139,64 @@ describe("QuestionLanguageOffer", () => {
     await act(async () => { root = hydrateRoot(container, element); });
     expect(container.querySelector("[data-part='offer-text']")?.textContent)
       .toBe("Această dezbatere este în limba engleză (English). Afișați pagina în limba engleză?");
+  });
+
+  // Flicker check, 1 Jan 2027 (debate-classic-3): on the owner's page the offer arrived after the page and pushed the
+  // answer down (125 px on a PC, 194 px on a phone in Arabic). Where the page asks for it (`serverDrawn`), the server
+  // draws the offer; the page's own line of script, sent ahead of it, keeps it unseen for a reader who dismissed it.
+  it("is drawn by the server where the page asks for it, and the browser's first render changes nothing", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const element = <QuestionLanguageOffer questionLocale="en" interfaceLocale="ro" catalog={chromeRomanian} serverDrawn />;
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(element);
+    document.body.append(container);
+    expect(container.querySelector("[data-part='offer-text']")?.textContent)
+      .toBe("Această dezbatere este în limba engleză (English). Afișați pagina în limba engleză?");
+    const before = container.innerHTML;
+    const mismatches: unknown[] = [];
+    await act(async () => { root = hydrateRoot(container, element, { onRecoverableError: (error) => mismatches.push(error) }); });
+    expect(mismatches).toEqual([]);
+    expect(container.innerHTML).toBe(before);
+    // With no offer to make, the server still draws nothing.
+    expect(renderToString(<QuestionLanguageOffer questionLocale="ro" interfaceLocale="ro" catalog={chromeRomanian} serverDrawn />)).toBe("");
+  });
+
+  it("a reader who dismissed it is marked before the offer is drawn, and hydration then takes the offer away", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    // The line marks nothing for a language this reader did not dismiss.
+    sessionStorage.setItem(LANGUAGE_OFFER_DISMISSED_KEY, JSON.stringify(["de"]));
+    new Function(dismissedOfferMarkScript("ro"))();
+    expect(document.documentElement.hasAttribute(LANGUAGE_OFFER_DISMISSED_ATTRIBUTE)).toBe(false);
+    // Nor when the storage holds something it cannot read: it fails without a sound.
+    sessionStorage.setItem(LANGUAGE_OFFER_DISMISSED_KEY, "{not json");
+    expect(() => new Function(dismissedOfferMarkScript("ro"))()).not.toThrow();
+    expect(document.documentElement.hasAttribute(LANGUAGE_OFFER_DISMISSED_ATTRIBUTE)).toBe(false);
+    // The line the page sends ahead of the offer, run as the browser runs it while it reads the document.
+    sessionStorage.setItem(LANGUAGE_OFFER_DISMISSED_KEY, JSON.stringify(["ro"]));
+    new Function(dismissedOfferMarkScript("ro"))();
+    expect(document.documentElement.getAttribute(LANGUAGE_OFFER_DISMISSED_ATTRIBUTE)).toBe("ro");
+    const element = <QuestionLanguageOffer questionLocale="ro" interfaceLocale="en" catalog={chromeEnglish} serverDrawn />;
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(element);
+    document.body.append(container);
+    // The server's page holds the offer; the stylesheet keeps it unseen on a marked page (jsdom draws nothing, so the
+    // rules are read from the sheet), with the notes' own room when it is the only note.
+    expect(container.querySelector("[data-part='language-offer']")).not.toBeNull();
+    const sheet = readFileSync(resolve(process.cwd(), "apps/ui/app/design/screens/15-classic.css"), "utf8");
+    expect(sheet).toContain(`html[${LANGUAGE_OFFER_DISMISSED_ATTRIBUTE}] .cl-notes > .gt-offer{display:none}`);
+    expect(sheet).toContain(`html[${LANGUAGE_OFFER_DISMISSED_ATTRIBUTE}] .cl-notes:has(> .gt-offer:only-child){display:none}`);
+    await act(async () => { root = hydrateRoot(container, element); });
+    expect(container.querySelector("[data-part='language-offer']")).toBeNull();
+    // The mark stays while this offer is the dismissed one: taken off before the strip is gone, the strip would show.
+    expect(document.documentElement.getAttribute(LANGUAGE_OFFER_DISMISSED_ATTRIBUTE)).toBe("ro");
+  });
+
+  it("a mark left by another debate's offer goes before this offer is painted", async () => {
+    // The browser moved here without a new document: the mark is the last document's, for a language dismissed there.
+    document.documentElement.setAttribute(LANGUAGE_OFFER_DISMISSED_ATTRIBUTE, "ro");
+    const container = await mount(<QuestionLanguageOffer questionLocale="en" interfaceLocale="ro" catalog={chromeRomanian} serverDrawn />);
+    expect(container.querySelector("[data-part='language-offer']")).not.toBeNull();
+    expect(document.documentElement.hasAttribute(LANGUAGE_OFFER_DISMISSED_ATTRIBUTE)).toBe(false);
   });
 
   it("shows nothing when the locales agree, or the question's language is not known", async () => {
@@ -246,11 +306,16 @@ describe("the debate pages mount the offer", () => {
     expect((await ownerPage({ tag: "und", name: "the same language as the question" })).props.questionLocale).toBe("en");
     expect((await ownerPage(null)).props.questionLocale).toBeNull();
     expect((await ownerPage(undefined)).props.questionLocale).toBeNull();
-    // The server render carries no offer: it appears only once the browser has checked the dismissal.
-    expect(renderToStaticMarkup(await ownerPage({ tag: "ro", name: "Romanian" }))).not.toContain("languageOffer");
-    // Both pages mount the one offer from the workspace, with the question's and the interface's locales.
+    // Flicker check, 1 Jan 2027 (debate-classic-3): this used to pin that the server render carries no offer, which
+    // made the offer arrive after the page and push the answer down. The owner's server now sends the line that marks
+    // a reader who dismissed that language, ahead of the page, and only where there is an offer to make.
+    expect(renderToStaticMarkup(await ownerPage({ tag: "ro", name: "Romanian" }))).toContain(`<script>${dismissedOfferMarkScript("ro")}</script>`);
+    expect(renderToStaticMarkup(await ownerPage({ tag: "en", name: "English" }))).not.toContain("<script");
+    expect(renderToStaticMarkup(await ownerPage(null))).not.toContain("<script");
+    // Both pages mount the one offer from the workspace, with the question's and the interface's locales; only the
+    // owner's page, which sends that line, has its server draw the offer.
     const client = readFileSync(resolve(process.cwd(), "apps/ui/app/debate/[id]/DebatePageClient.tsx"), "utf8");
-    expect(client).toContain("<QuestionLanguageOffer questionLocale={questionLocale} interfaceLocale={locale} catalog={chromeCatalog} />");
+    expect(client).toContain("<QuestionLanguageOffer questionLocale={questionLocale} interfaceLocale={locale} catalog={chromeCatalog} serverDrawn={!publicMode} />");
   });
 
   it("hands the snapshot's language to the public page, and shows the short story in it", async () => {

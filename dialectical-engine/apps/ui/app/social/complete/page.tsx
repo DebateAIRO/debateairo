@@ -1,6 +1,7 @@
 import { loadNamespace } from '@/lib/i18n/server';
 import { cookies, headers } from 'next/headers';
 import { SocialCompleteFlow } from '@/components/auth/SocialCompleteFlow';
+import { LinkArrivalScript } from '@/components/auth/linkArrival';
 import { publicTurnstileConfig } from '@/lib/turnstile';
 import { isLocale, catalogLocale, LOCALE_COOKIE } from '@/lib/i18n/locales';
 import { NONCE_REQUEST_HEADER } from '../../../content-security-policy.mjs';
@@ -22,5 +23,6 @@ export default async function SocialCompletePage() {
     const locale = catalogLocale(uiLocale);
     const turnstile = publicTurnstileConfig(process.env.TURNSTILE_SITE_KEY, h.get(NONCE_REQUEST_HEADER) ?? undefined, process.env.NODE_ENV === 'production');
     const catalog = await loadNamespace(uiLocale, 'auth');
-    return <SocialCompleteFlow catalog={catalog} turnstile={turnstile} uiLocale={uiLocale} locale={locale} suggestedCountry={await addressCountry(h)}/>;
+    // Every step of this page comes from the address, a missing link included, so the shell waits alone for all of them.
+    return <><LinkArrivalScript nonce={turnstile.nonce} always/><SocialCompleteFlow catalog={catalog} turnstile={turnstile} uiLocale={uiLocale} locale={locale} suggestedCountry={await addressCountry(h)}/></>;
 }

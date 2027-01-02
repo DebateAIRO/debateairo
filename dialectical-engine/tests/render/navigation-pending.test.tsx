@@ -180,6 +180,25 @@ describe("the top bar's sign", () => {
     expect(signShows()).toBe(false);
   });
 
+  it("shows nothing for a press whose page wrote the address itself (a tab that replaces it in the history)", async () => {
+    // The staff page's tabs: the link's own handler shows the panel and writes "?tab=two" with replaceState, so the page
+    // is already where the link leads when the press comes back up and nothing is on its way. (The router is not told of
+    // such an address, so the sign used to turn until the limit.)
+    const tab = (event: { preventDefault(): void }): void => {
+      event.preventDefault();
+      window.history.replaceState(window.history.state, "", "/here?tab=two");
+    };
+    await mount(<Page links={<a href="/here?tab=two" data-tab="" onClick={tab}>The second tab</a>} />);
+    await press(document.querySelector("[data-tab]")!);
+    expect(signShows()).toBe(false);
+    // The same link pressed where the page does not write the address is a page on its way, as before.
+    window.history.replaceState(null, "", "/here");
+    await again(<Page links={links} />);
+    window.addEventListener("click", noBrowserNavigation);
+    await press(document.querySelector("[data-query]")!);
+    expect(signShows()).toBe(true);
+  });
+
   it("goes when the address the page shows changes", async () => {
     await mount(<Page links={links} />);
     window.addEventListener("click", noBrowserNavigation);

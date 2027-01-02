@@ -305,7 +305,9 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       // typing in another dig box on this page, whom the site's note then offers the way there instead.
       if (goesPrivate) {
         if (inCopy !== null) {
-          inCopy.onStarted();
+          // The copy's page answers once it has drawn the read that shows this dig as running: the box closes onto that page, and is not
+          // pushed down by the dig's line one read later (PrivateCopyPageClient.tsx).
+          await inCopy.onStarted();
           return { kind: "STARTED", childRunId: outcome.runId, startedAt, ...waits };
         }
         laneRef.current.onPrivateDigStarted?.();

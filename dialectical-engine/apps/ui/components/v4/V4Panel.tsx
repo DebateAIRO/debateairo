@@ -56,6 +56,7 @@ import { closeDigKept, digWordsOf, keepDigWords, reopenedDigBox, reopensDigBox, 
 import type { DigTypedWords } from "@/lib/v4/digUndo";
 import type { ReadPageAgain } from "@/lib/v4/pageRedraw";
 import type { DigCards } from "@/lib/v4/useDigCards";
+import { focusInPlace } from "@/lib/v4/useFocusHandOff";
 import { openPointPathOf, type DigBriefRequest } from "@debateai/contract";
 import {
   branchIsTheirs,
@@ -713,12 +714,13 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
   const block = useRef<HTMLElement | null>(null);
   // The dig brief, open for the place it was asked for (another place's block starts closed).
   const [briefOf, setBriefOf] = useState<string | null>(null);
-  // Cancel gives focus back to the dig button once it is drawn again.
+  // Cancel gives focus back to the dig button once it is drawn again. In place: the brief that just closed was most of a screen tall,
+  // so the button is often above the window by then, and a focus that scrolls to it made the whole page jump after "Start the dig".
   const refocus = useRef(false);
   useEffect(() => {
     if (!refocus.current || briefOf !== null) return;
     refocus.current = false;
-    button.current?.focus();
+    focusInPlace(button.current);
   });
   // The phone's bar asked for this place's brief: it opens here, where its Start is (once per request).
   const briefAsked = panel.digBrief?.(props.target) ?? null;

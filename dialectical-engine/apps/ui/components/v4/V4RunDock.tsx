@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import type { RunProjection } from "@debateai/contract";
 import { onConversationReset } from "@/components/support/sessionChange";
@@ -47,6 +47,8 @@ const INDEX_ROWS = 12;
 const DOCK_RUNS_MAX = 3;
 /** "Finished 14:37" only when the page read it running this recently, so the time is the one it ended at, not a guess. */
 const FINISHED_SEEN_WITHIN_MS = 60_000;
+/** The Help button waits for the bar's first read no longer than this: a slow or lost read must not keep it away. */
+const HELP_WAITS_MS = 3_000;
 
 type Live = Readonly<{ runId: string; run: RunProjection; order: number; readAt: number }>;
 type Ended = Readonly<{ runId: string; question: string; kind: "READY" | "FAILED"; at: number | null }>;
@@ -238,18 +240,39 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
 
   const shownEnded = ended.filter((each) => each.runId !== own);
 
+  // Until the first read has said whether a debate runs, a mark stands in this bar's place and the closed Help button is
+  // not drawn (96-run-dock.css): Help stands in the corner this bar's room lifts, and it is on the page before the read
+  // answers, so it was drawn at the window's foot and then jumped up by the bar's height. Now its first place is its final
+  // one. The mark is in the server's page as well, so Help is not drawn there first and then taken away.
+  const [helpWaited, setHelpWaited] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setHelpWaited(true), HELP_WAITS_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const reading = !helpWaited && !signedOut && polling.checkedAt === null && !polling.reconnecting;
+
+  // A pointer that rests where the bar arrives has not pointed at it: the band opens for a pointer only once it has moved
+  // on the bar (a browser counts a bar that appears under a still pointer as hovered, and the band flew open over the page).
+  const [pointed, setPointed] = useState(false);
+
   // The bar's real height at rest, as the page's bottom room: the page's last line and the Help button sit above it.
+  // Measured in the layout phase, so the bar and the room it takes come in one frame.
   const dock = useRef<HTMLDivElement | null>(null);
   const anything = !doubt && (live.length > 0 || shownEnded.length > 0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = dock.current;
     const root = document.documentElement;
     if (element === null || !anything) {
       root.style.removeProperty("--run-dock-room");
       return;
     }
-    const set = (): void => root.style.setProperty("--run-dock-room", `${Math.ceil(element.getBoundingClientRect().height)}px`);
+    const height = (): number => Math.ceil(element.getBoundingClientRect().height);
+    const set = (): void => root.style.setProperty("--run-dock-room", `${height()}px`);
+    // A reader brought back to the foot of a page (Back, a reload) before this bar came stands at the foot of a page shorter
+    // by its room, where the bar would cover the last lines. They go down with the room, in the same frame.
+    const atFoot = window.scrollY > 0 && root.scrollHeight - window.innerHeight - window.scrollY <= 1;
     set();
+    if (atFoot && height() > 0) window.scrollBy({ top: height(), behavior: "instant" });
     const observer = new ResizeObserver(set);
     observer.observe(element);
     return () => {
@@ -258,7 +281,7 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
     };
   }, [anything]);
 
-  if (!anything) return null;
+  if (!anything) return reading ? <span hidden data-run-dock-reading="" /> : null;
   const checkedAt = polling.checkedAt ?? Date.now();
   const ownHere = live.some((each) => each.runId === own);
   const rows = live.map((each) => ({ ...each, words: dockWordsOf(each.run, catalog, locale, checkedAt), meter: dockMeterOf(each.run),
@@ -302,11 +325,12 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
       ))}
       {first === undefined ? null : (
         <div
-          className={`rdRun${ownHere ? " own" : ""}${open ? " open" : ""}`}
+          className={`rdRun${ownHere ? " own" : ""}${open ? " open" : ""}${pointed ? " pointed" : ""}`}
           role="group"
           aria-label={t(catalog, "v4.dock.label", { status: first.words.count })}
           tabIndex={0}
           onClick={onPress}
+          onPointerMove={pointed ? undefined : () => setPointed(true)}
           onKeyDown={onKey}
           onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);

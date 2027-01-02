@@ -92,6 +92,8 @@ function EmptyList({ text }: { text: string }) {
  * one link to its map: an optional flag line, the question, its totals line (how many AIs, never which: no model's name
  * and no count of models is shown on a card but through that line), what a waiting or failed debate has to say, its state and, at the end, when it was asked. A debate really running has a thread travelling
  * its edge and says the person can leave the page.
+ * The cards take the place of their own outline (components/OwnHomeLive.tsx), so they stand there at once. Rising in, as the public
+ * ones do, they began from nothing: the outline's white cards went out and came back.
  */
 export function DebatesBuffer({
   debates,
@@ -116,7 +118,7 @@ export function DebatesBuffer({
     return <EmptyList text={emptyText ?? t(catalog, "home.noDebates")} />;
   }
   return (
-    <ul className="cards two rise">
+    <ul className="cards two">
       {debates.map((debate) => {
         const failed = debate.status === "failed";
         const checking = debate.synthesis_check === "CHECKING";

@@ -16,7 +16,8 @@ import { useOwnListNews } from "./useOwnListNews.js";
  * A person's private copy of a public debate, as the pages read and press it. A dig kept private changes nothing on the public page: it
  * lands on the person's own copy of that debate, which nobody else sees. The copy is shown with the same view as any public debate, its
  * digs where digs show, and marked once, at the top. Every read here is the signed-in person's own, made in the browser (never in the page
- * the server draws, so nothing of it can be kept by a cache), and every read that fails or is not there reads as "nothing": while the site
+ * the server draws, so nothing of it can be kept by a cache; the one exception is whether the reader has a copy, which the public page's
+ * own server read tells them in a page no cache keeps), and every read that fails or is not there reads as "nothing": while the site
  * does not offer private copies the server answers 404 to all of them, and the pages then show nothing of the feature at all.
  */
 
@@ -383,7 +384,7 @@ export type PrivateCopyLane = Readonly<{
   ownRefs: ReadonlySet<string>;
   runOfDigRef: (digRef: string) => string | null;
   retry: (runId: string) => Promise<CopyRetried>;
-  onStarted: () => void;
+  onStarted: () => void | Promise<void>;
 }>;
 
 const PrivateCopyContext = createContext<PrivateCopyLane | null>(null);

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ContractHttpError,
+  type AuthMethodsResponse,
   type ContractClient
 } from "@debateai/contract";
 import { contractClient, holdsNoSession } from "@/lib/contractClient";
@@ -97,6 +98,18 @@ export function AccountErasureControls({
   const [paidPlanLive, setPaidPlanLive] = useState(false);
   const confirmationPhrase = t(catalog, "settings.erasure.confirmationPhrase");
   const confirmed = confirmationPhraseMatches(confirmation, confirmationPhrase, locale);
+  // Once the phrase is typed right the next step is the identity check, so the account's ways to confirm are read then:
+  // the check's dialog opens with them, at its full size. Not read in time, or not readable: the dialog reads them itself.
+  const [knownMethods, setKnownMethods] = useState<AuthMethodsResponse | null>(null);
+  useEffect(() => {
+    if (!confirmed) return;
+    let active = true;
+    void Promise.resolve().then(() => (client.authMethods ?? contractClient.authMethods)()).then(
+      (methods) => { if (active) setKnownMethods(methods); },
+      () => { /* The check says so itself when they cannot be read. */ }
+    );
+    return () => { active = false; };
+  }, [client, confirmed]);
   // Cancel on the security check, a scheduled deletion and its cancellation each remove (or disable) the focused
   // control: focus goes back to the control that started the step, or to the card's heading when it is gone.
   const heading = useRef<HTMLHeadingElement>(null);
@@ -290,7 +303,7 @@ export function AccountErasureControls({
               red tint above the fields, so the check says it itself (no onError); a refused schedule is said in the section. */}
           <SecurityConfirmation catalog={authCatalog} client={client} authorization={{action:'DELETE_ACCOUNT'}} disabled={!confirmed}
             onConfirmed={scheduleConfirmed}
-            onCancel={()=>{returnFocus.current=true;setConfirming(false);}}/>
+            onCancel={()=>{returnFocus.current=true;setConfirming(false);}} knownMethods={knownMethods}/>
         </StDialog>
       ) : null}
       {message && !scheduledNow

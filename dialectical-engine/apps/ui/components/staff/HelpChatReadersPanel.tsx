@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ContractHttpError, type HelpChatReadersPage } from "@debateai/contract";
 import { createHelpChatReadersClient, type HelpChatReadersClient } from "../../lib/helpChatsApi.js";
 import { holdsNoStaffSession } from "../../lib/contractClient.js";
+import { countRead } from "./staffReads.js";
 import { focusIsLost, isFocusParked } from "../../lib/focusGuard.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
@@ -64,7 +65,7 @@ export function HelpChatReadersPanel({ client, catalog = staffEnglish, locale = 
     const authorityChanged = (event: Event) => {
       const capabilities = (event as CustomEvent<{ capabilities: string[] }>).detail.capabilities;
       if (capabilities.length === 0) hide();
-      else void load();
+      else countRead(event, load());
     };
     window.addEventListener("debateai:staff-authority-changed", authorityChanged);
     // Before the team sign-in this browser holds no team cookie, and the read could only be refused.

@@ -2,6 +2,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type JSX, type MouseEvent, type ReactNode } from "react";
 import { ContractHttpError, RIGHT_NOW_LIMITS, type RightNowCompany, type RightNowPage } from "@debateai/contract";
 import { holdsNoStaffSession } from "../../lib/contractClient.js";
+import { countRead } from "./staffReads.js";
 import { t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import { startOnScreenRefresh } from "../../lib/onScreenRefresh.js";
@@ -207,7 +208,7 @@ export function RightNowPanel({ client, catalog = staffEnglish, locale = "en" }:
   useEffect(() => {
     const authorityChanged = (event: Event) => {
       const capabilities = (event as CustomEvent<{ capabilities: string[] }>).detail.capabilities;
-      if (capabilities.length === 0) { reads.current++; seen.current = false; refusedLast.current = false; setPage(null); setTrouble(null); } else void load();
+      if (capabilities.length === 0) { reads.current++; seen.current = false; refusedLast.current = false; setPage(null); setTrouble(null); } else countRead(event, load());
     };
     window.addEventListener("debateai:staff-authority-changed", authorityChanged);
     if (!holdsNoStaffSession()) void load();

@@ -1,4 +1,7 @@
 /* The design code of build/app/screens/50-legal.js, copied exactly: the classes its screens use (LegalNotice, Terms, TermsVersions, TermsVersionText, Privacy, PrivacyVersions, PrivacyVersionText, HealthData, Cookies, Providers, AiTransparency). */
+/* 37.944em is the text's 68ch (app.css) in Fira Sans. Written in ch the limit itself moved when that face arrived, and the
+   paragraphs re-wrapped. */
+.doc p,.doc li{max-width:37.944em}
 .lg-sk{display:flex;flex-direction:column;gap:12px;max-width:68ch;padding:6px 0}
 .lg-sk > .sk,.lg-run > .sk,.tbl .sk{display:block;height:12px;background:var(--line-strong)}
 .doc p + .lg-sk{margin-top:6px}
@@ -47,6 +50,9 @@ p .lg-code{padding:2px 6px;border-radius:6px;background:var(--raised);overflow-w
 .lg-vers{max-width:600px}
 .lg-vers li{max-width:none}
 .lg-verC{flex-direction:row;align-items:center;gap:16px}
+/* this card is itself the link, so it has no stretched one to keep the strip it leaves under the pointer when it lifts
+   (app.css, .cardLink::after): its words keep it */
+@media (prefers-reduced-motion: no-preference){.lg-verC:hover > .grow::after{content:"";position:absolute;inset:100% 0 auto;height:6px}}
 .lg-verT{display:flex;flex-direction:column;gap:2px;min-width:0}
 .lg-ver{min-width:36px;font-variant-numeric:tabular-nums}
 .lg-read{color:var(--ink)}
@@ -85,8 +91,8 @@ p .lg-code{padding:2px 6px;border-radius:6px;background:var(--raised);overflow-w
   .legalNav .menu a.on::before{opacity:1;transform:none;background:linear-gradient(180deg,var(--pro) 0 calc(50% - 1px),transparent calc(50% - 1px) calc(50% + 1px),var(--con) calc(50% + 1px) 100%)}
 }
 /* a link in the text thickens its line under the pointer, as links do across the app; the text itself is still */
-.doc a:not(.btn):not(.cardLink):not(.rowLink){transition:text-decoration-thickness .2s var(--ease),text-underline-offset .2s var(--ease)}
-.doc a:not(.btn):not(.cardLink):not(.rowLink):hover{text-decoration-thickness:2px;text-underline-offset:4px}
+.doc a:not(.btn):not(.cardLink):not(.rowLink):not(.card){transition:text-decoration-thickness .2s var(--ease),text-underline-offset .2s var(--ease)}
+.doc a:not(.btn):not(.cardLink):not(.rowLink):not(.card):hover{text-decoration-thickness:2px;text-underline-offset:4px}
 @media (prefers-reduced-motion: reduce){
   .legalNav .menu a,.legalNav .menu a::before{transition:none}
   .legalNav .menu a:not(.on):is(:hover,:focus-visible){transform:none}
@@ -126,13 +132,20 @@ p .lg-code{padding:2px 6px;border-radius:6px;background:var(--raised);overflow-w
 }
 
 /* ---------- what the app needs that the canvas does not draw ---------- */
-/* On a phone the design folds the menu to the page a reader is on; a press on it opens the other pages under it
-   (components/legal/LegalNav.tsx), so every legal page stays one press away. */
+/* On a phone the design folds the menu to the page a reader is on; a press on it opens the other pages around it, so every
+   legal page stays one press away. The folded box is a <details> beside the link to that page (components/legal/LegalNav.tsx):
+   a phone draws the box, with the design's look for the chosen item, and a wide screen the link. */
+.legalNav .menu details{display:none}
 @media (max-width:759px){
-  .legalNav .menu[data-open]{display:flex;flex-direction:column;gap:2px;padding:4px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--depth)}
-  .legalNav .menu[data-open] a:not(.on){display:flex}
-  .legalNav .menu[data-open] a.on{border-color:transparent;background:var(--raised)}
-  .legalNav .menu[data-open] a.on::after{margin-top:4px;transform:rotate(225deg)}
+  .legalNav .menu details{display:block}
+  .legalNav .menu a.on{display:none}
+  .legalNav .menu summary{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:8px 16px;border:1px solid var(--line-strong);border-radius:var(--in,10px);background:var(--surface);color:var(--ink);font-weight:600;white-space:nowrap;list-style:none;cursor:pointer}
+  .legalNav .menu summary::-webkit-details-marker{display:none}
+  .legalNav .menu summary::after{content:"";width:8px;height:8px;margin:-4px 2px 0 12px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg)}
+  .legalNav .menu:has(> details[open]){display:flex;flex-direction:column;gap:2px;padding:4px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--depth)}
+  .legalNav .menu:has(> details[open]) a:not(.on){display:flex}
+  .legalNav .menu details[open] > summary{border-color:transparent;background:var(--raised)}
+  .legalNav .menu details[open] > summary::after{margin-top:4px;transform:rotate(225deg)}
 }
 /* the sentence under a list of versions when only one has been published */
 .doc .lg-vers + .lg-none{margin-top:16px}

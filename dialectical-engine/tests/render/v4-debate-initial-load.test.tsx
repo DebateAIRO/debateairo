@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RunProjectionSchema } from "@debateai/contract";
 import { CATALOG, harness, mountMap, page, resetHarness, seededAnswer, seededStory, settle, unmountMap } from "./v4-debate-harness.js";
 
 /*
@@ -107,5 +110,83 @@ describe("the map page as the server draws it", () => {
     expect(await drawnByTheServer(true, true)).not.toContain("pd-totals");
     // Totals without the debate's own read are not shown: the page has no finished debate to say them of.
     expect(await drawnByTheServer(true, false, TOTALS)).not.toContain("pd-totals");
+  });
+});
+
+/*
+ * The flicker pass (1 Jan 2027). What the browser used to read after the first paint and then add above the map (lib/v4/firstReads.ts)
+ * is in the page the server sends when the server handed it over; and the page does not play its entrance again on a reload.
+ */
+describe("the map page given the server's other first reads", () => {
+  async function drawn(extra: Record<string, unknown>, handOver = true): Promise<string> {
+    const runId = crypto.randomUUID();
+    const { V4DebateClient } = await import("../../apps/ui/components/v4/V4DebateClient.js");
+    const firstReads = typeof extra.firstReads === "function" ? (extra.firstReads as (id: string) => unknown)(runId) : undefined;
+    return renderToString(
+      <V4DebateClient id={runId} initialLevel="background" catalog={CATALOG} homeCatalog={{}} newDebateCatalog={{}}
+        billingCatalog={{}} locale="en" crisisCountryHint={null}
+        initialLoad={handOver ? { kind: "SERVED", runId, answer: seededAnswer(runId), story: seededStory(), level: "background" } : null}
+        {...extra} {...(firstReads === undefined ? {} : { firstReads })} />
+    );
+  }
+  const SHARE = { basisPoints: 290, ownWorkBasisPoints: null, expected: null, final: true } as const;
+
+  it("holds the line about what the debate used when the server handed it over, and none without it", async () => {
+    expect(await drawn({ firstReads: (runId: string) => ({ runId, share: SHARE }) })).toContain("data-run-share");
+    expect(await drawn({})).not.toContain("data-run-share");
+    // Read for another debate: not this one's.
+    expect(await drawn({ firstReads: () => ({ runId: crypto.randomUUID(), share: SHARE }) })).not.toContain("data-run-share");
+  });
+
+  it("keeps no place for a visibility read that the server already made", async () => {
+    // Without it the head holds the public buttons' place until the browser's read answers.
+    expect(await drawn({})).toContain("data-public-acts-held");
+    expect(await drawn({ firstReads: (runId: string) => ({ runId, visibility: { state: "PRIVATE", public_ref: null } }) }))
+      .not.toContain("data-public-acts-held");
+  });
+
+  it("arrives with its entrance, and stands without it when the browser asked for the page again", async () => {
+    expect(await drawn({})).toMatch(/class="mp-arrive rise /u);
+    const reloaded = await drawn({ arrives: false });
+    expect(reloaded).toMatch(/class="mp-arrive /u);
+    expect(reloaded).not.toMatch(/class="mp-arrive rise /u);
+  });
+
+  it("outlines an unfinished debate as its steps, a line and one card, never as a finished map", async () => {
+    const unfinished = await drawn({ unfinished: true }, false);
+    expect(unfinished).toContain("m4DebOutline");
+    expect(unfinished).not.toContain("m4DebOutlineAnswer");
+    expect(await drawn({}, false)).toContain("m4DebOutlineAnswer");
+  });
+
+  // Both pages are short: the footer stood in the window under the outline, and moved as the debate's page took its place.
+  it("is as tall as the window under an unfinished debate's outline and its page, so the footer starts below; a finished one's is its own height", async () => {
+    const stage = /class="mp-stage m4DebPage[^"]*" style="min-height:100dvh"/u;
+    expect(await drawn({ unfinished: true }, false)).toMatch(stage);
+    expect(await drawn({}, false)).not.toMatch(stage);
+    expect(await drawn({})).not.toMatch(stage);
+    for (const state of ["RUNNING", "WAITING", "FAILED"]) {
+      harness.run = RunProjectionSchema.parse({
+        run_ref: crypto.randomUUID(), question_line: "Should the city fund the tram line?", state,
+        terminal_reason: state === "FAILED" ? "RUN_FAILED" : null, hold_until: null,
+        ...(state === "WAITING" ? { waits_until: new Date(Date.now() + 3_600_000).toISOString() } : {})
+      });
+      await mountMap(1600);
+      expect(page().querySelector(".m4DebFirstCard, .m4DebCentre"), state).not.toBeNull();
+      expect(page().querySelector<HTMLElement>(".mp-stage.m4DebPage")!.style.minHeight, state).toBe("100dvh");
+      await unmountMap();
+    }
+  });
+
+  it("holds the laptop's folded tree and the whole tree, of which the stylesheet shows one, and a phone's page neither", async () => {
+    const page = document.createElement("div");
+    page.innerHTML = await drawn({});
+    const trees = [...page.querySelectorAll(".m4DebMapCol > .m4Map")];
+    expect(trees.map((tree) => tree.classList.contains("m4MapFold"))).toEqual([true, false]);
+    page.innerHTML = await drawn({ phoneFirst: true });
+    expect(page.querySelector(".m4Map")).toBeNull();
+    const css = readFileSync(resolve(__dirname, "../../apps/ui/app/design/screens/12-map.css"), "utf8");
+    expect(css).toContain("@media (max-width:1439px){.m4DebMapCol > .m4MapFold + .m4Map{display:none}}");
+    expect(css).toContain("@media not all and (max-width:1439px){.m4DebMapCol > .m4MapFold:has(+ .m4Map){display:none}}");
   });
 });

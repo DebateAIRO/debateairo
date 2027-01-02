@@ -2,9 +2,10 @@ import { AuthCatalogProvider } from '@/components/AuthCatalogProvider';
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { Fira_Sans, Piazzolla } from "next/font/google";
-import { Suspense } from "react";
+import { AppShell } from "@/components/AppShell";
 import { SiteFooter } from "@/components/SiteFooter";
 import { TopBar } from "@/components/TopBar";
+import { ModeKept } from "@/components/ModeKept";
 import { NewVersionNote } from "@/components/NewVersionNote";
 import { NewPasskeyNotice } from "@/components/NewPasskeyNotice";
 import { SignInAgainHost } from "@/components/SignInAgainHost";
@@ -14,10 +15,11 @@ import { PasskeyFirstSignIn } from "@/components/auth/PasskeyFirstSignIn";
 import { CookieConsent } from "@/components/consent/CookieConsent";
 import { LegalDocumentsProvider } from "@/components/consent/LegalDocumentsProvider";
 import { SupportConversationGuard } from "@/components/support/SupportConversationGuard";
+import { SupportOfferedFirst } from "@/components/support/SupportOfferedFirst";
 import { ConsentCatalogProvider } from "@/components/consent/useConsentCatalog";
 import { cookies } from "next/headers";
 import { lineFooterBilling } from "@/lib/billing/footerBilling";
-import { readSessionCookie } from "@/lib/serverApi";
+import { createServerContractClient, readSessionCookie, readTrustedClientIp, sessionCookieValue } from "@/lib/serverApi";
 import { I18nProvider } from "@/lib/i18n/I18nProvider";
 import { getLocale, isLocale, LOCALE_COOKIE, type LocaleCode } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
@@ -87,12 +89,48 @@ const sans = Fira_Sans({
   display: "swap"
 });
 
+/** The readable cookie the API sets beside the HttpOnly session cookie, of the same form (lib/contractClient.ts). */
+const CSRF_COOKIE = "__Host-debateai-csrf";
+
 /**
  * What the server sees of the session: a session cookie of the right shape, or none. The top bar draws the signed-in or
  * the signed-out bar from it on the first paint (no empty bar that fills in), and its own read confirms it.
+ *
+ * Both cookies count. Without the readable one the browser's own reads take the session as over (holdsNoSession), and the
+ * website removes it when the API says the session has ended (forgetEndedSession), while the HttpOnly one stays. So after
+ * a session's end only the page that learns of it is drawn signed in and then corrected; every page after it is drawn
+ * signed out from its first paint (with the session cookie alone each of them painted the signed-in bar first).
  */
 async function requestSession(): Promise<"IN" | "OUT"> {
-  return readSessionCookie(await cookies()) === null ? "OUT" : "IN";
+  const store = await cookies();
+  return readSessionCookie(store) === null || sessionCookieValue(store.get(CSRF_COOKIE)?.value) === null ? "OUT" : "IN";
+}
+
+/** How long the page waits for the answer below before it is sent without one. */
+const SUPPORT_ANSWER_WAIT_MS = 500;
+
+/**
+ * Whether support is offered at the visitor's address, read once per page for what waits for it: the Help button, the
+ * footer's Help link, the help page and the contact page's card. Read here, they are in the server's page and in the first
+ * paint; read by the browser after the page was shown (components/support/availability.ts), each came in late and moved
+ * the page. The same read the browser made, for the same address, in its place: one GET /v1/geo/availability a page
+ * load, which is what that route's limit is sized for. It never fails or holds the page: with no answer in time
+ * (null) the browser asks, as before.
+ */
+async function supportOfferedFirst(): Promise<boolean | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const requestHeaders = await headers();
+    const read = createServerContractClient(
+      fetch, undefined, requestHeaders.get("user-agent") ?? undefined, readTrustedClientIp(requestHeaders)
+    ).getGeoAvailability().then((availability) => availability.service, () => null);
+    const late = new Promise<null>((done) => { timer = setTimeout(() => done(null), SUPPORT_ANSWER_WAIT_MS); });
+    return await Promise.race([read, late]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -133,6 +171,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const localeDefinition = getLocale(locale);
   // Started first, so the one-line footer's plans read (at most one a minute) runs beside the catalogue loads.
   const lineBilling = lineFooterBilling();
+  const supportFirst = supportOfferedFirst();
   const v4Words = loadNamespace(locale, "v4");
   const dockWords = session === "IN" ? runDockWords(locale) : null;
   const [chrome, debateViews, support, home, consentNamespace, legalNamespace, privacy, terms, auth] = await Promise.all([
@@ -179,22 +218,34 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           dangerouslySetInnerHTML={{
             __html:
               "try{var m=localStorage.getItem('debateai.mode');" +
-              "if(m==='chamber'||m==='terracotta')document.documentElement.dataset.mode=m;}catch(e){}"
+              "if(m==='chamber'||m==='terracotta')document.documentElement.dataset.mode=m;}catch(e){}" +
+              // A first visit: the cookie notice is on its way, and what it lifts (the one-line footer, the Help button) is
+              // not drawn until it stands (app/design/base.css). CookieConsent takes the mark off. Where the page's
+              // scripts never run, a timer does, 3 seconds after everything has loaded: on a slow phone the notice itself
+              // takes longer than 3 seconds from the start, and the Help button, shown by then, jumped up as it came.
+              "try{if(localStorage.getItem('debateai.consent')===null){var d=document.documentElement;" +
+              "d.dataset.noticeDue='';var u=function(){delete d.dataset.noticeDue};" +
+              "addEventListener('load',function(){setTimeout(u,3000)});setTimeout(u,15000);}}catch(e){}"
           }}
         />
       </head>
       <body suppressHydrationWarning>
+        {/* The chosen theme survives a redraw of the document in the browser (components/ModeKept.tsx). */}
+        <ModeKept />
+        <SupportOfferedFirst answer={await supportFirst}>
         <I18nProvider locale={locale} catalog={sharedCatalog}>
           <ConsentCatalogProvider catalog={consent}>
             <LegalDocumentsProvider locale={locale} privacy={privacy} terms={terms}>
               {/* The design's page root (kit.root): the two faint lights of the ground are drawn on it (app/design/app.css). */}
-              <div className="appShell page" data-app-root="1">
+              <AppShell>
                 {/* First in the Tab order: lets a keyboard or screen-reader user pass the bar, and on a page that draws its
                     own header, that header too (components/SkipLink.tsx). */}
                 <SkipLink>{t(chrome, "chrome.skipToContent")}</SkipLink>
-                <Suspense fallback={null}>
-                  <TopBar sessionHint={session} pricing={(await lineBilling).billingOn} />
-                </Suspense>
+                {/* In the page's first piece of HTML, with no boundary around it: inside one (with nothing in its place) the
+                    bar was sent after the page and moved in by a script, so a load could paint the page without the bar and
+                    then push everything down by its height. Every route is rendered per request (the headers read below),
+                    so the bar's read of the address needs no boundary. */}
+                <TopBar sessionHint={session} pricing={(await lineBilling).billingOn} />
                 {/* Side-by-side C13: an old open page learns a newer version is out; one quiet line, never a block. */}
                 <NewVersionNote />
                 {/* A passkey added to the account from another device after an emailed-code sign-in: read once on a
@@ -228,10 +279,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <LiveCards />
                 {/* The one polite live region every page shares (see components/Toast.tsx). */}
                 <div id="app-announcer" className="srOnly" role="status" aria-live="polite" />
-              </div>
+              </AppShell>
             </LegalDocumentsProvider>
           </ConsentCatalogProvider>
         </I18nProvider>
+        </SupportOfferedFirst>
       </body>
     </html>
   );

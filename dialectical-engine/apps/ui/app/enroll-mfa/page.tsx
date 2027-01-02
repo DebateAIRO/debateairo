@@ -1,12 +1,14 @@
 "use client";
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AuthShell, useSelectedAuthCatalog } from '@/components/AuthShell';
-import { SecurityEnrollment } from '@/components/auth/SecurityEnrollment';
+import { SecurityEnrollment, type SetUpStep } from '@/components/auth/SecurityEnrollment';
 import { OnboardingEvidence } from '@/components/auth/OnboardingEvidence';
 import { LockoutPrompt } from '@/components/auth/LockoutPrompt';
 import { InlineFieldMessage } from '@/components/auth/InlineFieldMessage';
 import { AuthAlert } from '@/components/auth/AuthParts';
-import { takeFragmentToken, verifyMfaEmailWithPassword, MfaEnrollmentHttpError } from '@/lib/mfaEnrollment';
+import { OnceShown } from '@/components/auth/OnceShown';
+import { takeLinkToken, useLinkArrival } from '@/components/auth/useLinkArrival';
+import { verifyMfaEmailWithPassword, MfaEnrollmentHttpError } from '@/lib/mfaEnrollment';
 import { useChromeI18n } from '@/lib/i18n/I18nProvider';
 import { t } from '@/lib/i18n/translate';
 import { safeReturnPath } from '@/lib/returnPath';
@@ -24,19 +26,26 @@ export default function EnrollMfaPage() {
     const passwordInput = useRef<HTMLInputElement>(null);
     const [error, setError] = useState<string | null>(null);
     const [ready, setReady] = useState(false);
+    // The step after the password has something to show. Until then the password form stays, with its controls off: a
+    // short waiting line in its place made the screen shrink and then grow again.
+    const [answered, setAnswered] = useState(false);
     // Set once MFA set-up has signed the person in: the "don't get locked out" card comes first.
     const [secured, setSecured] = useState(false);
-    useEffect(() => {
+    const [setUp, setSetUp] = useState<SetUpStep>('ways');
+    const { arriving, arrived } = useLinkArrival();
+    // Before the first paint: until the link is read, the page has no step to show.
+    useLayoutEffect(() => {
         if (started.current)
             return;
         started.current = true;
-        const bearer = takeFragmentToken(window.location, window.history, true);
+        arrived();
+        const bearer = takeLinkToken(true);
         if (!bearer) {
             setError(t(catalog, "auth.enroll.invalidLink"));
             return;
         }
         setBearer(bearer);
-    }, [catalog]);
+    }, [catalog, arrived]);
     // A refused password re-enables the field after the request; focus it so its message is read.
     useEffect(() => {
         if (passwordError)
@@ -50,10 +59,9 @@ export default function EnrollMfaPage() {
             return;
         }
         setSubmitting(true);
-        setPasswordError(null);
         try {
             await verifyMfaEmailWithPassword(bearer, password);
-            setPassword('');
+            setPasswordError(null);
             setToken(bearer);
         }
         catch (failure) {
@@ -61,7 +69,7 @@ export default function EnrollMfaPage() {
             const status = failure instanceof MfaEnrollmentHttpError ? failure.status : null;
             // An already-used link: continue into enrolment as before; the password is not applied.
             if (code === 'VERIFICATION_TOKEN_INVALID') {
-                setPassword('');
+                setPasswordError(null);
                 setToken(bearer);
             }
             // Below the minimum or over the ruled maximum (the route's own bound answers MALFORMED_REQUEST).
@@ -81,13 +89,16 @@ export default function EnrollMfaPage() {
         }
     };
     const say = t(catalog, "auth.signUp.title");
-    // The lock-out card names the screen's head at each of its steps (30-auth.js ProtectLockout, ProtectCodes).
-    if (secured)
-        return <LockoutPrompt catalog={catalog} onDone={() => window.location.assign(safeReturnPath(new URLSearchParams(window.location.search).get('next')))} frame={(head, body, focusTitle) => <AuthShell eyebrow={t(catalog, "auth.signUp.eyebrow")} say={say} icon={head?.icon ?? "shield"} title={head?.title ?? t(catalog, "auth.enroll.securityTitle")} description={head ? head.lede ?? "" : t(catalog, "auth.enroll.passkeyPreferred")} focusTitle={focusTitle} footer={null}>{body}</AuthShell>}/>;
-    // The password step has no lede (30-auth.js ProtectPassword); the set-up that follows says what it offers.
-    const passwordStep = !error && !token && !!bearer;
-    return <AuthShell eyebrow={t(catalog, "auth.signUp.eyebrow")} say={say} icon="shield" title={t(catalog, "auth.enroll.securityTitle")} description={passwordStep ? "" : t(catalog, "auth.enroll.passkeyPreferred")} footer={null}>
- {error ? <><AuthAlert>{error}</AuthAlert><a className="btn wide authPrimary" href="/login">{t(catalog, "auth.login.backToSignIn")}</a></> : !token ? (bearer ? <div className="stack g16"><div className={passwordError ? "field bad authField" : "field authField"}><label className="label" htmlFor="verify-password">{t(catalog, "auth.password")}</label><input className="input" ref={passwordInput} id="verify-password" name="password" type="password" autoComplete="new-password" value={password} onChange={e => {
+    const entering = !error && !!bearer && !answered && !ready;
+    // One title and tile for all of them, and heights that differ by half a window: each is centred for itself.
+    const step = error ? 'error' : !bearer ? 'link' : entering ? 'password' : ready ? `set-up-${setUp}` : 'evidence';
+    // The form is busy while the password is sent and while the step after it is still being read.
+    const sending = submitting || !!token;
+    /** The screen of the step the person is at. `checking` is the lock-out card's line while it reads the account. */
+    const screen = (checking: ReactNode) => <AuthShell eyebrow={t(catalog, "auth.signUp.eyebrow")} say={say} icon="shield" title={t(catalog, "auth.enroll.securityTitle")} description={entering ? "" : t(catalog, "auth.enroll.passkeyPreferred")} arriving={arriving} step={step} footer={null}>
+ {/* The password step has no lede (30-auth.js ProtectPassword); the set-up that follows says what it offers. */}
+ {error ? <><AuthAlert>{error}</AuthAlert><a className="btn wide authPrimary" href="/login">{t(catalog, "auth.login.backToSignIn")}</a></> : null}
+ {entering ? <div className="stack g16"><div className={passwordError ? "field bad authField" : "field authField"}><label className="label" htmlFor="verify-password">{t(catalog, "auth.password")}</label><input className="input" ref={passwordInput} id="verify-password" name="password" type="password" autoComplete="new-password" value={password} onChange={e => {
                 setPassword(e.target.value);
                 setPasswordError(null);
             }} onKeyDown={e => {
@@ -95,9 +106,20 @@ export default function EnrollMfaPage() {
                     e.preventDefault();
                     void submitPassword();
                 }
-            }} disabled={submitting} aria-invalid={!!passwordError} aria-describedby={passwordError ? 'verify-password-error' : 'verify-password-hint'}/><p className="help" id="verify-password-hint">{t(catalog, "auth.signUp.passwordInvalid")}</p><InlineFieldMessage id="verify-password-error" message={passwordError}/></div><button type="button" className="btn wide authPrimary" disabled={submitting} onClick={() => void submitPassword()}>{t(catalog, "auth.continue")}</button></div> : <p className="t2" role="status">{t(catalog, "auth.enroll.verifyingEmail")}</p>) : ready ? <SecurityEnrollment catalog={catalog} authority={{ kind: 'pending', token }} onAuthenticated={() => {
-                setToken('');
-                setSecured(true);
-            }}/> : <OnboardingEvidence catalog={catalog} locale={locale} authority={{ kind: 'pending', token }} onReady={() => setReady(true)}/>}
+            }} disabled={sending} aria-invalid={!!passwordError} aria-describedby={passwordError ? 'verify-password-error' : 'verify-password-hint'}/><p className="help" id="verify-password-hint">{t(catalog, "auth.signUp.passwordInvalid")}</p><InlineFieldMessage id="verify-password-error" message={passwordError}/></div><button type="button" className="btn wide authPrimary" disabled={sending} onClick={() => void submitPassword()}>{t(catalog, "auth.continue")}</button></div> : null}
+ {!error && !bearer ? <p className="t2" role="status">{t(catalog, "auth.enroll.verifyingEmail")}</p> : null}
+ {!error && token && !ready ? <OnboardingEvidence catalog={catalog} locale={locale} authority={{ kind: 'pending', token }} held={!answered} onShown={() => {
+                setAnswered(true);
+                setPassword('');
+            }} onReady={() => {
+                setReady(true);
+                setPassword('');
+            }}/> : null}
+ {!error && token && ready ? <SecurityEnrollment catalog={catalog} authority={{ kind: 'pending', token }} onStep={setSetUp} onAuthenticated={() => setSecured(true)}/> : null}
+ {checking ? <div className="sr">{checking}</div> : null}
  </AuthShell>;
+    // The lock-out card names the screen's head at each of its steps (30-auth.js ProtectLockout, ProtectCodes). It is
+    // mounted around every step from the start and only switched on once the person is signed in, so one shell serves
+    // them all: until the card has something to ask (`head`), the set-up that signed them in stays on screen.
+    return <LockoutPrompt active={secured} catalog={catalog} onDone={() => window.location.assign(safeReturnPath(new URLSearchParams(window.location.search).get('next')))} frame={(head, body, focusTitle) => head === null ? screen(body) : <AuthShell eyebrow={t(catalog, "auth.signUp.eyebrow")} say={say} icon={head.icon} title={head.title} description={head.lede ?? ""} step={head.step} focusTitle={focusTitle} footer={null}>{body}<OnceShown then={() => setToken('')}/></AuthShell>}/>;
 }

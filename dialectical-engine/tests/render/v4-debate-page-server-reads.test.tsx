@@ -27,7 +27,10 @@ const mocks = vi.hoisted(() => ({
     readRunAnswer: vi.fn(),
     readAnswer: vi.fn(),
     readAnswerStory: vi.fn(),
-    readRunCalls: vi.fn()
+    readRunCalls: vi.fn(),
+    readRunVisibility: vi.fn(),
+    readInvestigation: vi.fn(),
+    readDigLinks: vi.fn()
   }
 }));
 
@@ -52,7 +55,10 @@ const STORY = { answer_id: "a-1", status: "READY" } as const;
 
 const TOTALS = { ais: 5, calls: 278, searches: 21, pages: 49, digs: 7, first_searches: 0 } as const;
 
-type PageProps = Readonly<{ serverChecks: unknown; initialLoad: unknown; phoneFirst: unknown; initialTotals: unknown }>;
+type PageProps = Readonly<{
+  serverChecks: unknown; initialLoad: unknown; phoneFirst: unknown; initialTotals: unknown;
+  firstReads: unknown; unfinished: unknown; arrives: unknown;
+}>;
 
 /** The props the page hands to the map's client component. */
 async function render(): Promise<PageProps> {
@@ -213,6 +219,117 @@ describe("the map page's server reads", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+/*
+ * The flicker pass (1 Jan 2027). The parts above the map that the browser used to read after the first paint (the owner's lines from the
+ * visibility read, the line about what the debate used, the report's line and "Some paths changed since your report" from the
+ * investigation read, the digs and their states) arrived one after another and pushed the map down four times under a person who had
+ * reloaded at the map. They are read here, with a finished debate only, and are extras as the totals are: none may hold or fail the page.
+ */
+describe("the map's other first reads", () => {
+  const VISIBILITY = { state: "PRIVATE", public_ref: null } as const;
+  const INVESTIGATION = { root_run_id: RUN_ID, state: "OPEN", versions: [] } as const;
+  const DIG = "d4000000-0000-4000-8000-000000000004";
+  const LINKS = { parent: null, children: [{ parent_run_id: RUN_ID, child_run_id: DIG, places: ["o:1"], mode: "QUICK", created_at: "2026-12-30T10:00:00.000Z" }] } as const;
+
+  beforeEach(() => {
+    mocks.client.readRunVisibility.mockResolvedValue(VISIBILITY);
+    mocks.client.readInvestigation.mockResolvedValue(INVESTIGATION);
+    mocks.client.readDigLinks.mockResolvedValue({ parent: null, children: [] });
+  });
+
+  it("asks for them only once the run read says the debate is finished, and hands them over with it", async () => {
+    const run = deferred<unknown>();
+    mocks.client.readRun.mockReturnValue(run.promise);
+    const page = render();
+    await flush();
+    expect(mocks.client.readRunVisibility).not.toHaveBeenCalled();
+    expect(mocks.client.readInvestigation).not.toHaveBeenCalled();
+    expect(mocks.client.readDigLinks).not.toHaveBeenCalled();
+    run.resolve({ state: "SETTLED", quota_share_basis_points: 290 });
+    const props = await page;
+    expect(mocks.client.readRunVisibility).toHaveBeenCalledWith(RUN_ID);
+    expect(mocks.client.readInvestigation).toHaveBeenCalledWith(RUN_ID);
+    expect(mocks.client.readDigLinks).toHaveBeenCalledWith(RUN_ID);
+    expect(props.firstReads).toEqual({
+      runId: RUN_ID, visibility: VISIBILITY, investigation: INVESTIGATION, digs: { records: { parent: null, children: [] }, views: {} },
+      share: { basisPoints: 290, ownWorkBasisPoints: null, expected: null, final: true }
+    });
+    expect(props.unfinished).toBe(false);
+    // The debate's run is read once, for the debate and for its share of the month.
+    expect(mocks.client.readRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads each recorded dig's own state, and leaves out a dig whose read fails", async () => {
+    const OTHER = "d5000000-0000-4000-8000-000000000005";
+    mocks.client.readDigLinks.mockResolvedValue({ parent: null, children: [...LINKS.children, { ...LINKS.children[0], child_run_id: OTHER }] });
+    mocks.client.readRun.mockImplementation(async (runId: string) => {
+      if (runId === OTHER) throw new Error("offline");
+      return runId === DIG ? { state: "RUNNING" } : { state: "SETTLED" };
+    });
+    const first = (await render()).firstReads as { digs: { views: Record<string, { state: string; link?: unknown }> } };
+    expect(Object.keys(first.digs.views)).toEqual([DIG]);
+    expect(first.digs.views[DIG]).toMatchObject({ state: "RUNNING" });
+    // The page builds the link it shows from its own map: none is handed over.
+    expect(first.digs.views[DIG]!.link).toBeUndefined();
+  });
+
+  it("asks for none of them for a debate that is not finished, and says that it is not", async () => {
+    mocks.client.readRun.mockResolvedValue({ state: "RUNNING" });
+    mocks.client.readRunAnswer.mockRejectedValue(new Error("NOT_FOUND"));
+    const running = await render();
+    expect(running.firstReads).toBeNull();
+    expect(running.unfinished).toBe(true);
+    expect(mocks.client.readRunVisibility).not.toHaveBeenCalled();
+    expect(mocks.client.readInvestigation).not.toHaveBeenCalled();
+    expect(mocks.client.readDigLinks).not.toHaveBeenCalled();
+    // A run that could not be read is not said to be unfinished: the page's outline stays the one it was.
+    mocks.client.readRun.mockRejectedValue(new Error("offline"));
+    expect((await render()).unfinished).toBe(false);
+  });
+
+  it("hands over what answered when one of them fails, and the debate all the same", async () => {
+    mocks.client.readInvestigation.mockRejectedValue(new Error("offline"));
+    mocks.client.readDigLinks.mockRejectedValue(new Error("offline"));
+    const props = await render();
+    expect(props.firstReads).toMatchObject({ runId: RUN_ID, visibility: VISIBILITY });
+    expect(props.firstReads).not.toHaveProperty("investigation");
+    expect(props.firstReads).not.toHaveProperty("digs");
+    expect(props.initialLoad).toMatchObject({ kind: "SERVED", runId: RUN_ID });
+  });
+
+  it("does not hold the page for one that is slow: it waits as long as for the totals, from the same start", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.client.readInvestigation.mockReturnValue(new Promise(() => {}));
+      const page = render();
+      await vi.advanceTimersByTimeAsync(399);
+      let done = false;
+      void page.then(() => { done = true; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(2);
+      const props = await page;
+      expect(props.firstReads).toMatchObject({ runId: RUN_ID, visibility: VISIBILITY });
+      expect(props.firstReads).not.toHaveProperty("investigation");
+      expect(props.initialLoad).toMatchObject({ kind: "SERVED", runId: RUN_ID });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // A reload is the browser asking for a fresh copy; a link, a typed address and Back never send that. The page then stands as it was
+  // left, without the entrance that made the whole content fade in again.
+  it("tells the page it does not arrive when the browser asked for the page again (Reload)", async () => {
+    expect((await render()).arrives).toBe(true);
+    mocks.headers = { "user-agent": "x", "cache-control": "max-age=0" };
+    expect((await render()).arrives).toBe(false);
+    mocks.headers = { "user-agent": "x", "cache-control": "no-cache" };
+    expect((await render()).arrives).toBe(false);
+    mocks.headers = { "user-agent": "x", "cache-control": "max-stale=0" };
+    expect((await render()).arrives).toBe(true);
   });
 });
 

@@ -1,5 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { MfaRecoveryFlow } from "@/components/MfaRecoveryFlow";
+import { LinkArrivalScript } from "@/components/auth/linkArrival";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
 import { publicTurnstileConfig } from "@/lib/turnstile";
@@ -10,5 +11,5 @@ export default async function RecoverAuthenticatorPage() {
   const [catalog, resetCatalog] = await Promise.all([loadNamespace(locale, "mfa-recovery"), loadNamespace(locale, "password-reset")]);
   // Public config only: the bot check on the request step, read per request with this page's script nonce.
   const turnstile = publicTurnstileConfig(process.env.TURNSTILE_SITE_KEY, (await headers()).get(NONCE_REQUEST_HEADER) ?? undefined, process.env.NODE_ENV === "production");
-  return <MfaRecoveryFlow locale={locale} catalog={catalog} resetCatalog={resetCatalog} turnstile={turnstile} />;
+  return <><LinkArrivalScript nonce={turnstile.nonce} held="__Host-debateai-mfa-recovery-csrf" /><MfaRecoveryFlow locale={locale} catalog={catalog} resetCatalog={resetCatalog} turnstile={turnstile} /></>;
 }

@@ -6,6 +6,8 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StaffAccessPanel } from "../../apps/ui/components/StaffAccessPanel.js";
 import { TeamTab } from "../../apps/ui/components/staff/TeamNav.js";
+import { countRead, FIRST_READS_LIMIT_MS } from "../../apps/ui/components/staff/staffReads.js";
+import { NAVIGATION_PENDING_LIMIT_MS, watchLinkPresses } from "../../apps/ui/lib/navigationPending.js";
 import { Tray } from "../../apps/ui/components/staff/StaffParts.js";
 import type { StaffApiClient } from "../../apps/ui/lib/staffApi.js";
 import enStaff from "../../apps/ui/messages/en/staff.json";
@@ -120,10 +122,74 @@ describe("the Team page before the key is verified", () => {
   });
 });
 
+/** A group that reads when access opens and hands its read to the page, as the page's own groups do; `answer` lets it answer. */
+function ReadingGroup({ id, answered }: { id: string; answered: Promise<void> }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const opened = (event: Event) => countRead(event, answered.then(() => setShown(true)));
+    window.addEventListener("debateai:staff-authority-changed", opened);
+    return () => window.removeEventListener("debateai:staff-authority-changed", opened);
+  }, [answered]);
+  return shown ? createElement(Group, { id, title: id }) : null;
+}
+
+describe("the Team page opens in one step", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("keeps the verify card, switched off, until the groups' first reads have answered; then lists every tab at once, the named one first", async () => {
+    history.replaceState(null, "", "/admin/team?tab=reading");
+    let answer = (): void => undefined;
+    const answered = new Promise<void>((resolve) => { answer = resolve; });
+    const host = await page(ALL, createElement(TeamTab, { id: "reading", label: "Reading" }, createElement(ReadingGroup, { id: "reading", answered })));
+    await verify(host);
+    expect(host.querySelector("[role=tablist]")).toBeNull();
+    const press = [...host.querySelectorAll("button")].find((node) => node.textContent?.includes(S["staff.elevate"]!))!;
+    expect(press.disabled).toBe(true);
+    // Every state of the list from here on: the first one is whole, and "Your access" is never shown on the way.
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => { const state = `${tabs(host).length} ${shown(host).join()}`; if (seen.at(-1) !== state) seen.push(state); });
+    watch.observe(host, { childList: true, subtree: true, attributes: true });
+    await act(async () => { answer(); await settle(); });
+    watch.disconnect();
+    expect(seen).toEqual(["6 reading"]);
+    expect(names(host).at(-1)).toBe("Reading");
+  });
+
+  it("a read that does not answer holds the page for a short while only", async () => {
+    vi.useFakeTimers();
+    const host = await page(ALL, createElement(TeamTab, { id: "reading", label: "Reading" }, createElement(ReadingGroup, { id: "reading", answered: new Promise<void>(() => undefined) })));
+    await verify(host);
+    expect(host.querySelector("[role=tablist]")).toBeNull();
+    await act(async () => { vi.advanceTimersByTime(FIRST_READS_LIMIT_MS); await settle(); });
+    expect(shown(host)).toEqual(["access"]);
+    expect(names(host)).not.toContain("Reading");
+  });
+});
+
+describe("a press on a tab", () => {
+  it("shows no sign that another page is on its way, and tells the router the new address", async () => {
+    const host = await page();
+    await verify(host);
+    const stop = watchLinkPresses();
+    const mark = vi.spyOn(window, "setTimeout");
+    const write = vi.spyOn(window.history, "replaceState");
+    await act(async () => { tab(host, "members").click(); await settle(); });
+    stop();
+    // The sign's own limit is the one timer of that length: it was never started.
+    expect(mark.mock.calls.some(([, delay]) => delay === NAVIGATION_PENDING_LIMIT_MS)).toBe(false);
+    // The router passes over a state that already carries its mark, so none is handed to it.
+    expect(write.mock.calls.map(([state]) => state)).toEqual([null]);
+    expect(location.search).toBe("?tab=members");
+  });
+});
+
 describe("the tabs' row on a phone", () => {
   it("each tab is the box its hidden count words are placed in, so they never widen the page beside the scrolling row", () => {
     const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/60-staff.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
     expect(/(^|\})\s*\.sf-tabs a\{[^}]*position:relative/u.test(css)).toBe(true);
+    // The same for a table's scroller (a step's longer words), and a tag longer than its card wraps in it.
+    expect(css).toContain(".sf-scope .tblWrap{position:relative}");
+    expect(/\.sf-scope \.sf-tags \.tag\{[^}]*white-space:normal/u.test(css)).toBe(true);
   });
 });
 

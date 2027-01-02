@@ -1,27 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from "react";
 import { SAVED_QUESTION_LIMITS, type AnswerContribution, type SavedQuestionSummary } from "@debateai/contract";
 import { AuthGate } from "@/components/AuthGate";
 import { Beam, CardGo, Mix, Note, Says, State, Tile, cx } from "@/components/ui/kit";
 import { BusyMark, PendingMark } from "@/components/ui/PendingMark";
-import { shelfStateText, useMapShelf } from "@/components/v4/V4MapShelf";
+import { shelfStateText, useMapShelf, type ShelfLoad } from "@/components/v4/V4MapShelf";
 import { V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
 import { V4OwnPageSession } from "@/components/v4/V4OwnPageSession";
 import { V4TitleFade } from "@/components/v4/V4TitleFade";
 import { howSureSentence } from "@/components/v4/V4TrustBar";
 import { V4Totals } from "@/components/v4/V4Totals";
-import { contractClient } from "@/lib/contractClient";
+import { contractClient, heldSessionCookie } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import { useGo } from "@/lib/navigationPending";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
-import { DELETED_NEWS_KEY, type DeletedNews } from "@/lib/v4/allMaps";
+import { ALL_MAPS_STEP, DELETED_NEWS_KEY, type AllMapsFirstScreen, type DeletedNews } from "@/lib/v4/allMaps";
+import { homeSessionMark } from "@/lib/v4/homeList";
+import { isKeptOff, mayBeKeptOff, type KeptOff } from "@/lib/v4/keptOffDigs";
 import { shelfCardHref, shelfDigHref, type ShelfDig, type ShelfMap, type ShelfPause, type ShelfState } from "@/lib/v4/mapShelf";
+import { drawnBefore, rememberDrawn } from "@/lib/v4/pageKept";
 import { pickUpHref } from "@/lib/v4/savedQuestion";
 import { refusalWhyKey } from "@/lib/v4/refusalWords";
 import { whenText } from "@/lib/v4/stateWords";
 import type { ReadingLevel, TrustCounts } from "@/lib/v4/types";
+import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
 import { useOwnSavedList } from "@/lib/v4/useOwnSavedList";
 import { useSavedDeletes } from "@/lib/v4/useSavedQuestion";
 import { calendarDay, privateCopyHref, usePrivateCopyList } from "@/lib/v4/privateCopy";
@@ -50,12 +54,36 @@ import type { PrivateCopyListEntry } from "@debateai/contract";
  * open; a dig made on someone else's public page is a card of its own, marked with that page's question, and opens that page at
  * the dig. Such a dig that its check or a review kept private is shown apart, after the list, with why; it opens its own short page
  * (V4DigApart).
+ *
+ * The flicker check (1 Jan 2027): the page's server reads the gates' checks and the lists with the session cookie
+ * (lib/v4/allMapsFirstScreen.ts), so the list is the page's first look, with no "One moment…" and no "Loading…" before it. The
+ * browser's own reads still run and take over as they answer. A drawing the router kept (Back, Forward) is not shown again
+ * until it has been read again (lib/v4/pageKept.ts, as the home page's list): the page then waits as the outline of its cards,
+ * as tall as the list was, so the browser finds the place the person had scrolled to, and the list comes back as far as the
+ * person had opened it. The same outline stands wherever the browser still has to ask (no server read, a failed one), from the
+ * session check to the list, and keeps the footer below the window.
  */
-
-/** This many more maps per "Show more". */
-const ALL_MAPS_STEP = 20;
 /** Digs shown under each card here (the newest); the rest are on the map itself. */
 const ALL_MAPS_DIGS_MAX = 5;
+
+/** The first look of a page the server draws, and of the browser's first drawing of it, says false; every later one true. */
+const neverChanges = (): (() => void) => () => undefined;
+function useOwnZoneKnown(): boolean {
+  return useSyncExternalStore(neverChanges, () => true, () => false);
+}
+
+const UNSEEN: CSSProperties = { visibility: "hidden" };
+
+/**
+ * Words with a clock time or a day in them. Only the browser knows the person's time zone, so in the page the server sends
+ * they keep their room and are not seen (the server's clock would say another hour), and the browser writes its own as it
+ * takes the page over: nothing moves, and no wrong hour is shown. A page drawn in the browser shows them at once.
+ */
+function InOwnZone({ children }: Readonly<{ children: string }>) {
+  const known = useOwnZoneKnown();
+  // Keyed, so the browser's words replace the server's; React leaves words alone that only differ from the server's.
+  return <span key={known ? "own" : "server"} style={known ? undefined : UNSEEN} suppressHydrationWarning>{children}</span>;
+}
 
 /** The state line's look (kit.state): working, waiting or paused, ready, didn't finish. */
 const STATE_KIND: Readonly<Record<ShelfState, "run" | "wait" | "done" | "bad">> = {
@@ -70,9 +98,13 @@ function StateLine({ state, startedAt, pause, catalog, locale }: Readonly<{
   state: ShelfState; startedAt: string | null; pause: ShelfPause | null; catalog: MessageCatalog; locale: string;
 }>) {
   const since = state === "WORKING" && startedAt !== null ? whenText(startedAt, locale) ?? "" : "";
+  const word = shelfStateText(state, null, catalog, locale, pause);
+  // "Paused until 1 December" names a day, "Started 14:00" an hour: both are the browser's to write (InOwnZone).
+  const dated = state === "PAUSED" && pause !== null && !pause.canContinue;
   return (
-    <State kind={STATE_KIND[state]} data-state={state} extra={since === "" ? undefined : t(catalog, "v4.wait.started", { time: since })}>
-      {shelfStateText(state, null, catalog, locale, pause)}
+    <State kind={STATE_KIND[state]} data-state={state}
+      extra={since === "" ? undefined : <InOwnZone>{t(catalog, "v4.wait.started", { time: since })}</InOwnZone>}>
+      {dated ? <InOwnZone>{word}</InOwnZone> : word}
     </State>
   );
 }
@@ -99,13 +131,6 @@ function barWords(bar: TrustCounts, catalog: MessageCatalog): string {
   return t(catalog, "v4.bar.label", { counts: howSureSentence(bar, catalog) });
 }
 
-/** A dig on a public debate that its check or a review kept private: its contribution, as its own page reads it. */
-type KeptOff = AnswerContribution & Readonly<{ state: "KEPT_PRIVATE" | "KEPT_PRIVATE_BY_REVIEW" }>;
-
-function isKeptOff(contribution: AnswerContribution | undefined): contribution is KeptOff {
-  return contribution?.state === "KEPT_PRIVATE" || contribution?.state === "KEPT_PRIVATE_BY_REVIEW";
-}
-
 /** Why a kept-off dig stayed private, in the words its card on the public page uses. */
 function keptOffLine(kept: KeptOff, catalog: MessageCatalog): string {
   if (kept.state === "KEPT_PRIVATE_BY_REVIEW") return t(catalog, "v4.public.digCard.keptByReview");
@@ -119,11 +144,6 @@ const STILL_OPEN: ReadonlySet<AnswerContribution["state"]> = new Set(["CHECKING"
 /** How many answers "My questions" reads at once to find the digs kept off a public page. */
 const KEPT_OFF_AT_ONCE = 3;
 
-/** A card whose dig may have been kept off its public page: a finished dig on someone else's public debate that is not on a page. */
-function mayBeKeptOff(map: ShelfMap): boolean {
-  return map.kind === "PUBLIC_DIG" && map.publicPage === null && map.state === "READY";
-}
-
 /**
  * The digs made on someone else's public debate that their check (or a review) kept private, so they are shown apart, each with why. Only
  * the cards shown are asked about, and only those that may be such a dig (mayBeKeptOff): each one's own answer is read once per visit, as
@@ -131,10 +151,14 @@ function mayBeKeptOff(map: ShelfMap): boolean {
  * answer says it was kept off its page, then moves to the part after the list (so no card above it moves); a read that fails leaves it.
  * The answer list's row does not say what became of such a dig, so its own answer is the one read that does. Leaving the page stops the
  * queue: no read starts after it. `listReadAt`: when the list was last read; a dig whose end was not known then, or could not be read, is
- * asked about again each time the list is.
+ * asked about again each time the list is. `served`: the digs the page's server already found kept off (lib/v4/allMapsFirstScreen.ts), so
+ * their cards stand after the list from the first look and none leaves the list under a reader; they are asked about here all the same.
+ * `found`: those this page had found when the person left it, for the way back to it, for the same reason; an answer that no longer says so
+ * puts the card back.
  */
-function useKeptOff(maps: readonly ShelfMap[], listReadAt: number): ReadonlyMap<string, KeptOff> {
-  const [kept, setKept] = useState<ReadonlyMap<string, KeptOff>>(new Map());
+function useKeptOff(maps: readonly ShelfMap[], listReadAt: number, served: Readonly<Record<string, KeptOff>> | null = null,
+  found: ReadonlyMap<string, KeptOff> | null = null): ReadonlyMap<string, KeptOff> {
+  const [kept, setKept] = useState<ReadonlyMap<string, KeptOff>>(() => found ?? new Map(Object.entries(served ?? {})));
   const asked = useRef<Set<string>>(new Set());
   const queue = useRef<string[]>([]);
   const running = useRef(0);
@@ -158,7 +182,9 @@ function useKeptOff(maps: readonly ShelfMap[], listReadAt: number): ReadonlyMap<
         void Promise.resolve().then(() => contractClient.readRunAnswer(runId)).then((answer) => {
           const contribution = answer.contribution;
           if (contribution !== undefined && STILL_OPEN.has(contribution.state)) open.current.add(runId);
-          if (live.current && isKeptOff(contribution)) setKept((now) => new Map([...now, [runId, contribution]]));
+          if (!live.current) return;
+          if (isKeptOff(contribution)) setKept((now) => new Map([...now, [runId, contribution]]));
+          else setKept((now) => (now.has(runId) ? new Map([...now].filter(([id]) => id !== runId)) : now));
         }, () => { open.current.add(runId); }).finally(() => {
           running.current -= 1;
           pump();
@@ -170,8 +196,10 @@ function useKeptOff(maps: readonly ShelfMap[], listReadAt: number): ReadonlyMap<
   return kept;
 }
 
-function QuestionCard({ map, lead, catalog, locale, kept = null }: Readonly<{
+function QuestionCard({ map, lead, catalog, locale, kept = null, added = false }: Readonly<{
   map: ShelfMap; lead: boolean; catalog: MessageCatalog; locale: string;
+  /** A card "Show more" brought: it rises at once (20-lists-report.css), where the first screen's later cards wait their turn. */
+  added?: boolean;
   /** A public dig its check or a review kept private: said under the debate it was made on. */
   kept?: KeptOff | null;
 }>) {
@@ -179,7 +207,8 @@ function QuestionCard({ map, lead, catalog, locale, kept = null }: Readonly<{
   const questionId = useId();
   const digOn = map.kind === "PUBLIC_DIG" && map.mainQuestion !== null ? t(catalog, "v4.maps.digOn", { question: map.mainQuestion }) : null;
   return (
-    <li className={cx("card", lead && "lead", "mq-card")} {...(map.kind === "PUBLIC_DIG" ? { "data-shelf-public-dig": "" } : {})}>
+    <li className={cx("card", lead && "lead", "mq-card")} {...(map.kind === "PUBLIC_DIG" ? { "data-shelf-public-dig": "" } : {})}
+      {...(added ? { "data-maps-added": "" } : {})}>
       {working ? <Beam /> : null}
       <div className="mq-head">
         {/* Art. 50(2), the owner's "Never mark the question": the person's own question is never marked as AI text. A public dig's
@@ -327,7 +356,7 @@ function NotStarted({ items, locale, catalog, onPickUp, pickingUp, onDelete }: R
           <li key={item.id} className="card tight mq-draft" data-saved-line="" data-saved-id={item.id}>
             <h3 className="q" id={`${ids}-q${at}`} dir="auto" title={item.question}><V4TitleFade text={item.question} lines={2} /></h3>
             <div className="mq-acts">
-              <span className="sm mut">{dayOf(item.saved_at, locale)}</span>
+              <span className="sm mut"><InOwnZone>{dayOf(item.saved_at, locale)}</InOwnZone></span>
               <span className="row g8 nowrap">
                 <button type="button" className="btn out sm" data-saved-pick-up="" aria-describedby={`${ids}-q${at}`} aria-busy={pickingUp === item.id ? "true" : undefined} onClick={() => onPickUp(item.id)}>
                   {t(catalog, "v4.saved.pickUp")}<BusyMark on={pickingUp === item.id} />
@@ -364,10 +393,122 @@ function DeletedLine({ news, catalog }: Readonly<{ news: DeletedNews; catalog: M
   );
 }
 
-function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ catalog: MessageCatalog; locale: string; deleted: DeletedNews | null;
-  privateCopyOn: boolean }>) {
-  const [want, setWant] = useState(ALL_MAPS_STEP);
-  const { load, busy, retry, readAt } = useMapShelf({ enabled: true, want, catalog });
+/** The widths of a waiting card's lines, as the library's outline of a list on its way draws them (components/LibraryLists.tsx). */
+const WAITING_LINES: readonly (readonly [height: number, width: string])[] = [[18, "82%"], [18, "54%"], [12, "64%"], [12, "30%"]];
+/** The outline's cards: enough to fill a phone's window and a desk's. */
+const WAITING_CARDS = 5;
+/** One of them with the gap under it, and what a page has above and below its list (px; 20-lists-report.css `.lb-wait`, app.css `.cards`, `.main`). */
+const WAITING_CARD_ROOM = 160;
+const AROUND_THE_LIST = 190;
+
+/** How many cards the outline has: on the way back to a list, as many as fill its height, so the place scrolled to is never an empty page. */
+function waitingCards(height: number | null): number {
+  return height === null ? WAITING_CARDS : Math.max(WAITING_CARDS, Math.floor((height - AROUND_THE_LIST) / WAITING_CARD_ROOM));
+}
+
+/**
+ * The list before it is known: the outline of its cards, standing still (the library's own outline, `.lb-wait`), in the list's
+ * column, so a card that arrives is as wide as its outline was. A screen reader hears `says` once, the words the plain
+ * waiting line said. `height`: how tall the page is held, on the way back to a list.
+ */
+function ListOutline({ says, height }: Readonly<{ says: string; height: number | null }>) {
+  return (
+    <div className="split mq-split">
+      <div className="lb-wait" data-maps-waiting="">
+        <p className="sr" role="status">{says}</p>
+        <ul className="cards" aria-hidden="true">
+          {Array.from({ length: waitingCards(height) }, (_, card) => (
+            <li key={card} className="card lb-card">
+              {WAITING_LINES.map(([height, width], line) => <span key={line} className="sk" style={{ height, width }} />)}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/** How tall each drawing of the page was when it was last seen, by the name its server gave it. Numbers alone: nothing of a list is held. */
+const heights = new Map<string, number>();
+
+/**
+ * How far each drawing's list was opened when the person left it ("Show more"), and which of its digs had been found kept off their public
+ * page, by the same name, so that the way back to it is the list they left: as long, and with no card leaving it a moment later. In this tab's
+ * memory alone, as the heights are, and only ever used for the session it was found in: another session's are dropped as the next list is kept.
+ */
+type LeftList = Readonly<{ session: string; want: number; keptOff: ReadonlyMap<string, KeptOff> }>;
+const leftLists = new Map<string, LeftList>();
+
+/** The session this browser holds, as a mark; null on the server, and when there is none to read: then nothing is kept. */
+function sessionHeld(): string | null {
+  return typeof document === "undefined" ? null : homeSessionMark(heldSessionCookie());
+}
+
+function leftListOf(drawing: string | null, session: string | null): LeftList | null {
+  const left = drawing === null ? undefined : leftLists.get(drawing);
+  return left !== undefined && left.session === session ? left : null;
+}
+
+function keepList(drawing: string, list: LeftList): void {
+  for (const [name, other] of leftLists) if (other.session !== list.session) leftLists.delete(name);
+  leftLists.set(drawing, list);
+}
+
+/** As tall as the list was before the person left it, while a drawing the router kept is read again; nothing otherwise. */
+function heldOpen(minHeight: number | null): CSSProperties | undefined {
+  return minHeight === null ? undefined : { minHeight: `${minHeight}px` };
+}
+
+/**
+ * The whole page while its gates still check in the browser (AuthGate's `checkingView`): the title, the sentence about a debate
+ * just deleted, and the list's outline, exactly as the page itself waits for its list, so the three waits are one look.
+ */
+function AllMapsWaiting({ catalog, says, deleted, minHeight }: Readonly<{
+  catalog: MessageCatalog; says: string; deleted: DeletedNews | null; minHeight: number | null;
+}>) {
+  return (
+    <div className="main mq-page mq-wait" data-rl-page="" aria-busy="true" style={heldOpen(minHeight)}>
+      <div className="pageHead"><h1 className="h-page">{t(catalog, "v4.maps.title")}</h1></div>
+      {deleted === null ? null : <DeletedLine news={deleted} catalog={catalog} />}
+      <ListOutline says={says} height={minHeight} />
+    </div>
+  );
+}
+
+/** How long the list waits for the private copies' read once its own is in (ms): they stand above it, and would push it down. */
+const COPIES_WAIT_MS = 600;
+
+type FirstLists = Pick<AllMapsFirstScreen, "shelf" | "keptOff" | "saved" | "copies">;
+
+function AllMapsView({ catalog, locale, deleted, privateCopyOn, first, drawing, kept: keptDrawing }: Readonly<{ catalog: MessageCatalog; locale: string;
+  deleted: DeletedNews | null; privateCopyOn: boolean;
+  /** The lists as the page's server read them, for this view's first life only: it takes them and empties the holder as it goes. */
+  first: RefObject<FirstLists | null>;
+  /** The name of the drawing on the page, under which its height is kept for a way back; null: none. */
+  drawing: string | null;
+  /** The router kept this drawing (Back, Forward) and the list was as tall as this: it waits that tall, and comes back with no entrance. */
+  kept: Readonly<{ height: number | null }> | null;
+}>) {
+  const [served] = useState(() => first.current);
+  useEffect(() => () => { first.current = null; }, [first]);
+  // Whose list this is, for as long as the view stands, and how that person left it if they come back to it.
+  const [session] = useState(sessionHeld);
+  const [left] = useState(() => leftListOf(drawing, session));
+  const [want, setWant] = useState(left?.want ?? ALL_MAPS_STEP);
+  const shelf = useMapShelf({ enabled: true, want, catalog });
+  // The server's read stands for the list until the read made here is in, and never after it.
+  const [servedShelf, setServedShelf] = useState(served?.shelf ?? null);
+  const ownShelfIn = shelf.load.status === "READ";
+  useEffect(() => {
+    if (ownShelfIn) setServedShelf(null);
+  }, [ownShelfIn]);
+  const standsIn = servedShelf !== null && !ownShelfIn;
+  const load: ShelfLoad = useMemo(
+    () => (servedShelf !== null && !ownShelfIn ? { status: "READ", read: servedShelf } : shelf.load), [servedShelf, ownShelfIn, shelf.load]
+  );
+  // The read that only confirms the server's list does not put "Show more" off; one the person asked for does.
+  const busy = shelf.busy && !(standsIn && want === ALL_MAPS_STEP);
+  const { retry, readAt } = shelf;
   const go = useGo();
   const keptOffId = useId();
   const [picked, setPicked] = useState<string | null>(null);
@@ -375,20 +516,26 @@ function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ cat
   const cardLinks = (): HTMLElement[] => [...(main.current?.querySelectorAll<HTMLElement>("[data-maps-list] .mq-card .cardLink") ?? [])];
   const maps = load.status === "READ" ? load.read.maps : [];
   // A dig on a public debate that was kept private is shown apart, after the list, with why.
-  const kept = useKeptOff(maps, readAt);
+  const kept = useKeptOff(maps, readAt, served?.keptOff ?? null, left?.keptOff ?? null);
+  useEffect(() => {
+    if (drawing !== null && session !== null) keepList(drawing, { session, want, keptOff: kept });
+  }, [drawing, session, want, kept]);
   const listed = useMemo(() => maps.filter((map) => !kept.has(map.runId) || !mayBeKeptOff(map)), [maps, kept]);
   const keptOff = useMemo(() => maps.filter((map) => kept.has(map.runId) && mayBeKeptOff(map)), [maps, kept]);
   // Keyboard audit 2026-11-12 (V4A-12): "Show more" is off while it reads (and goes when nothing more is left); once the
   // cards come, focus goes to the first new one, the thing asked for, unless the person has moved on meanwhile.
   const moreFrom = useRef<number | null>(null);
+  // Where the cards "Show more" brought begin in the list (as many as stood there at the first press): they rise at once.
+  const [addedFrom, setAddedFrom] = useState<number | null>(null);
   const shownCount = listed.length;
-  useEffect(() => {
+  // Before the browser paints them: a first new card that is outside the window is brought in with the cards, not a frame later.
+  useBrowserLayoutEffect(() => {
     const from = moreFrom.current;
     if (from === null || shownCount <= from) return;
     moreFrom.current = null;
     if (focusIsLost()) cardLinks()[from]?.focus();
   }, [shownCount]);
-  const { list: saved, gone: savedGone, back: savedBack } = useOwnSavedList(true);
+  const { list: saved, gone: savedGone, back: savedBack, answered: savedAnswered } = useOwnSavedList(true, served?.saved ?? null);
   const { waiting, deleteSaved, undoDelete, holdDelete } = useSavedDeletes({
     client: contractClient,
     onGone: savedGone,
@@ -408,11 +555,50 @@ function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ cat
     }} pickingUp={go.pending ? picked : null} onDelete={deleteSaved} />
   );
   // Read once here, in the view that stays mounted whether or not the list sits beside the tray, so the cards never blink or read twice.
-  const copies = usePrivateCopyList(privateCopyOn);
+  const ownCopies = usePrivateCopyList(privateCopyOn);
+  // As the list: the server's read of the copies stands until the read made here is in.
+  const [servedCopies, setServedCopies] = useState(privateCopyOn ? served?.copies ?? null : null);
+  const ownCopiesIn = ownCopies.read !== null;
+  useEffect(() => {
+    if (ownCopiesIn) setServedCopies(null);
+  }, [ownCopiesIn]);
+  const copies = useMemo(() => ({ read: ownCopies.read ?? servedCopies, retry: ownCopies.retry }), [ownCopies.read, ownCopies.retry, servedCopies]);
   // A person whose runs read so far are only digs of their private copies has copies, not nothing, even when the copies' own list is not here.
   const hasCopies = (copies.read?.kind === "READ" && copies.read.list.copies.length > 0) || (load.status === "READ" && load.read.copyDigs === true);
   // While the copies' read has not answered, the empty statement waits: a person with copies is never told, even briefly, they have nothing.
   const copiesAnswered = !privateCopyOn || copies.read !== null;
+  // The page's first wait, when the browser reads the list itself: the outline stands until the list is in, and a little longer for the
+  // private copies, which stand above it. So the tray of questions not started yet, one quick read, never paints under the title
+  // and is then thrown down by the list, and the copies never push a list that was already read. Only the first wait: a later
+  // "Try again" keeps the page and says "Loading…" in the list's place, as before.
+  const [copiesLate, setCopiesLate] = useState(false);
+  const listIn = load.status !== "LOADING";
+  useEffect(() => {
+    if (!listIn || copiesAnswered) return undefined;
+    const timer = setTimeout(() => setCopiesLate(true), COPIES_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [listIn, copiesAnswered]);
+  const ready = listIn && (copiesAnswered || copiesLate);
+  // With the server's list the page never waits: it opens on the list.
+  const [begun, setBegun] = useState(() => served !== null && served.shelf !== null);
+  useEffect(() => {
+    if (ready) setBegun(true);
+  }, [ready]);
+  const outlined = !begun && !ready;
+  // On the way back the page keeps the height it had until the questions not started yet are read too: on a phone they stand under the list,
+  // and a page shorter without them for a moment took a person at its foot up with it.
+  const held = outlined || (keptDrawing !== null && !savedAnswered);
+  // How tall the page is with its list, kept by the drawing's name for the way back to it (Back restores the scroll into that room).
+  useEffect(() => {
+    const page = main.current;
+    if (outlined || drawing === null || page === null || typeof ResizeObserver === "undefined") return undefined;
+    const watch = new ResizeObserver(() => {
+      // As the person leaves, the page is taken off before this watch is, and is told of once more, as no height at all: that one is not kept.
+      if (page.offsetHeight > 0) heights.set(drawing, page.offsetHeight);
+    });
+    watch.observe(page);
+    return () => watch.disconnect();
+  }, [outlined, drawing]);
   const list = (
     <div className="stack g24">
       <PrivateCopies copies={copies} catalog={catalog} locale={locale} />
@@ -434,8 +620,11 @@ function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ cat
         </div>
       ) : null}
       {listed.length > 0 ? (
-        <ul className="cards rise" data-maps-list="">
-          {listed.map((map, at) => <QuestionCard key={map.runId} map={map} lead={at === 0} catalog={catalog} locale={locale} />)}
+        // A list that comes back after Back takes its outline's place as it is: the entrance is for a page that opens.
+        <ul className={cx("cards", keptDrawing === null && "rise")} data-maps-list="">
+          {listed.map((map, at) => (
+            <QuestionCard key={map.runId} map={map} lead={at === 0} catalog={catalog} locale={locale} added={addedFrom !== null && at >= addedFrom} />
+          ))}
         </ul>
       ) : null}
       {keptOff.length > 0 ? (
@@ -449,6 +638,7 @@ function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ cat
       {load.status === "READ" && load.read.more ? (
         <button type="button" className="btn out" data-maps-more="" disabled={busy} aria-busy={busy} onClick={() => {
           moreFrom.current = shownCount;
+          setAddedFrom((from) => from ?? shownCount);
           setWant((value) => value + ALL_MAPS_STEP);
         }}>
           {t(catalog, "v4.maps.more")}
@@ -458,19 +648,32 @@ function AllMapsView({ catalog, locale, deleted, privateCopyOn }: Readonly<{ cat
   );
   return (
     // UI-4: the site layout already holds the page's one <main>. Keyboard audit 2026-11-12 (CHR1-4): the skip link comes here.
-    <div ref={main} className="main mq-page" id="page-content" tabIndex={-1} data-rl-page="">
+    <div ref={main} className={cx("main mq-page", outlined && "mq-wait")} id="page-content" tabIndex={-1} data-rl-page=""
+      aria-busy={outlined ? "true" : undefined} style={held ? heldOpen(keptDrawing?.height ?? null) : undefined}>
       <div className="pageHead"><h1 className="h-page">{t(catalog, "v4.maps.title")}</h1></div>
       {deleted === null ? null : <DeletedLine news={deleted} catalog={catalog} />}
       {/* 20-lists-report.js MyQuestions: the list keeps its column beside the tray's, also with no question waiting there; only
           a page with nothing at all (MyQuestionsEmpty) is one column. */}
-      {notStarted.length > 0 || maps.length > 0 ? <div className="split mq-split">{list}{tray}</div> : list}
+      {outlined ? <ListOutline says={t(catalog, "v4.common.loading")} height={keptDrawing?.height ?? null} />
+        : notStarted.length > 0 || maps.length > 0 ? <div className="split mq-split">{list}{tray}</div> : list}
       {/* Design Document v2 (18b): any Delete's shared Undo note (as on the ask page), after the block. */}
       <V4SavedDeleteNotes waiting={waiting} catalog={catalog} onUndo={undoDelete} onHold={holdDelete} />
     </div>
   );
 }
 
-export function V4AllMaps({ catalog, newDebateCatalog, locale, deleted = null, privateCopyOn = false }: Readonly<{
+/**
+ * The server's first screen when this drawing may be shown: the gates' checks answered, drawn for the session this browser
+ * holds, and never on this tab's screen before. A drawing the router kept is not shown again until it is read again
+ * (lib/v4/pageKept.ts). On the server nothing of the browser is known, and the drawing is its own.
+ */
+function shownFirst(screen: AllMapsFirstScreen | null): AllMapsFirstScreen | null {
+  if (screen === null || screen.checks === null) return null;
+  const held = typeof document === "undefined" ? screen.session : homeSessionMark(heldSessionCookie());
+  return held === screen.session && !drawnBefore(screen.name) ? screen : null;
+}
+
+export function V4AllMaps({ catalog, newDebateCatalog, locale, deleted = null, privateCopyOn = false, firstScreen = null }: Readonly<{
   catalog: MessageCatalog; newDebateCatalog: MessageCatalog; locale: string;
   /** A private debate the person just deleted from its page: the sentence that it is gone (or still being deleted). */
   deleted?: DeletedNews | null;
@@ -478,12 +681,31 @@ export function V4AllMaps({ catalog, newDebateCatalog, locale, deleted = null, p
   initialLevel?: ReadingLevel | null;
   /** The website's own switch for private copies: on, the person's private copies are read and shown at the top. Absent: nothing. */
   privateCopyOn?: boolean;
+  /** What the page's server read with the session cookie (lib/v4/allMapsFirstScreen.ts). Absent: everything is read in the browser. */
+  firstScreen?: AllMapsFirstScreen | null;
 }>) {
+  // Decided once, as the page opens on this drawing: what the browser reads later is its own.
+  const [shown] = useState(() => shownFirst(firstScreen));
+  const [kept] = useState(() => (firstScreen !== null && drawnBefore(firstScreen.name) ? { height: heights.get(firstScreen.name) ?? null } : null));
+  const first = useRef<FirstLists | null>(shown);
+  const drawing = firstScreen?.name ?? null;
+  useBrowserLayoutEffect(() => {
+    if (drawing !== null) rememberDrawn(drawing);
+  }, [drawing]);
   return (
-    <AuthGate catalog={newDebateCatalog}>{() => (
-      <V4OwnPageSession catalog={newDebateCatalog}>
-        <AllMapsView catalog={catalog} locale={locale} deleted={deleted} privateCopyOn={privateCopyOn} />
-      </V4OwnPageSession>
-    )}</AuthGate>
+    // The page's first element is this plain box, never the content's start itself. The router gives focus to the first element of a
+    // page it has just opened, when that element can take focus, and the browser then scrolls it to the window's top: drawn by the
+    // server, the content's start (which the skip link focuses) was that element, and a press on "My questions" scrolled the top bar away.
+    <div data-maps-page="">
+      <AuthGate catalog={newDebateCatalog} serverChecks={shown?.checks ?? undefined}
+        // A person who came with a session waits in the list's own shape; a stranger gets the gate's plain line, then the way to sign in.
+        checkingView={firstScreen?.cookie === true
+          ? <AllMapsWaiting catalog={catalog} says={t(newDebateCatalog, "newDebate.checkingSession")} deleted={deleted} minHeight={kept?.height ?? null} />
+          : undefined}>{() => (
+        <V4OwnPageSession catalog={newDebateCatalog}>
+          <AllMapsView catalog={catalog} locale={locale} deleted={deleted} privateCopyOn={privateCopyOn} first={first} drawing={drawing} kept={kept} />
+        </V4OwnPageSession>
+      )}</AuthGate>
+    </div>
   );
 }

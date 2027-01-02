@@ -4,6 +4,7 @@ import { ContractHttpError, FailedTaskEndReasonSchema, type FailedTaskEndReason,
   type FailedTasksPage } from "@debateai/contract";
 import { createFailedTasksClient, type FailedTasksClient } from "../../lib/failedTasksApi.js";
 import { holdsNoStaffSession } from "../../lib/contractClient.js";
+import { countRead } from "./staffReads.js";
 import { formatDate, t, type MessageCatalog } from "../../lib/i18n/translate.js";
 import type { LocaleCode } from "../../lib/i18n/locales.js";
 import staffEnglish from "../../messages/en/staff.json";
@@ -79,7 +80,7 @@ export function FailedTasksPanel({ client, doorClient, catalog = staffEnglish, l
   useEffect(() => {
     const authorityChanged = (event: Event) => {
       const capabilities = (event as CustomEvent<{ capabilities: string[] }>).detail.capabilities;
-      if (capabilities.length === 0) { reads.current++; setPage(null); } else void load();
+      if (capabilities.length === 0) { reads.current++; setPage(null); } else countRead(event, load());
     };
     window.addEventListener("debateai:staff-authority-changed", authorityChanged);
     if (!holdsNoStaffSession()) void load();

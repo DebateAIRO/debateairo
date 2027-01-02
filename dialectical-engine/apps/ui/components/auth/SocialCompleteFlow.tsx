@@ -2,7 +2,7 @@
 import {ContractHttpError} from "@debateai/contract";
 import {clearStoredSupportConversation} from "../support/conversation";
 import {announceSessionChange} from "../support/sessionChange";
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ContractClient, LocaleCode, CatalogLocaleCode, StepUpResponse, SocialStepUpStatusResponse, SocialLoginStatusResponse, AuthenticationResponse } from '@debateai/contract';
 import { declaredRegionFromPick, ITALY_APPROVAL_REQUIRED, ITALY_COUNTRY } from '@debateai/kernel';
@@ -15,16 +15,19 @@ import { safeSocialReturnPath } from '@/lib/returnPath';
 import { readPendingExport } from '@/lib/dataExportPending';
 import { goBackToPageLeft } from '@/lib/signInAgain';
 import { signInTripIsOff } from '@/lib/signInTrip';
-import { takeFragmentToken } from '@/lib/mfaEnrollment';
 import { createCodeAttempt } from '@/lib/authCodeAttempt';
 import { readSixDigitCode, sixDigitCodeToSend } from '@/lib/sixDigitCode';
 import { validateSignup, type SignupFieldErrors } from '@/lib/authFormValidation';
 import type { TurnstilePublicConfig } from '@/lib/turnstile';
 import { TurnstileChallenge } from './TurnstileChallenge';
 import { EmailPendingScreen } from './EmailPendingScreen';
-import { SecurityEnrollment } from './SecurityEnrollment';
+import { SecurityEnrollment, type SetUpStep } from './SecurityEnrollment';
 import { LockoutPrompt } from './LockoutPrompt';
+import { OnceShown } from './OnceShown';
 import { useStepFocus } from './timedStep';
+import { useHeldError } from './useHeldError';
+import { takeLinkToken, useLinkArrival } from './useLinkArrival';
+import { dropFragment } from '@/lib/spentFragment';
 import { PhoneField } from './PhoneField';
 import { InlineFieldMessage, useFormAnnouncer } from './InlineFieldMessage';
 import { ItalyApprovalBox, NO_SECTIONS } from './ItalyApprovalBox';
@@ -63,6 +66,8 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
     const flight = useRef(false);
     const dispatched = useRef(false);
     const [completing, setCompleting] = useState(false);
+    // Signed in: the screen that did it stays as it is, its controls off, until what follows takes its place.
+    const [held, setHeld] = useState(false);
     const sequence = useRef(0);
     const browser = useRef(createConsumerWebAuthnBrowser()).current;
     const attempt = useRef(createCodeAttempt());
@@ -83,7 +88,12 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
     const [errors, setErrors] = useState<SignupFieldErrors>({});
     // Set by a submit made with no region (or a US pick with no state); any region edit clears it (a11y repair, 2026-10-15).
     const [regionMissing, setRegionMissing] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    // The alert stays up while the next try runs (useHeldError.ts).
+    const alert = useHeldError();
+    const { error, say: setError } = alert;
+    // What the page is for comes from the address, and who it is for from the server's answer: until both are in, the
+    // shell stands alone (linkArrival.tsx).
+    const { arriving, arrived, waits } = useLinkArrival();
     const [busy, setBusy] = useState(true);
     const [code, setCode] = useState('');
     const [recoveryMode, setRecoveryMode] = useState(false);
@@ -110,6 +120,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
     // Set once this flow's own MFA set-up has signed the person in: the "don't get locked out" card comes first,
     // still under the set-up heading (the flow's kind is cleared by then).
     const [secured, setSecured] = useState(false);
+    const [setUp, setSetUp] = useState<SetUpStep>('ways');
     // Signed in (not a new account): the recovery-codes reminder checks the account, and shows only when it has no unused code.
     const [reminding, setReminding] = useState(false);
     const [privacyAccepted, setPrivacyAccepted] = useState(false);
@@ -180,7 +191,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
                 window.location.assign(returnPath);
         });
     };
-    useEffect(() => {
+    useLayoutEffect(() => {
         let initial = startup.current;
         if (!started.current) {
             started.current = true;
@@ -188,12 +199,13 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
             const mode = fragment.get('kind');
             const next = fragment.get('next');
             const validShape = fragment.getAll('kind').length === 1 && fragment.getAll('next').length <= 1;
-            const value = takeFragmentToken(window.location, window.history);
-            window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            const value = takeLinkToken();
+            dropFragment(window);
             setReturnPath(safeSocialReturnPath(next));
             if (!value || !validShape || !['signup', 'login', 'stepup'].includes(mode ?? '')) {
                 setError(t(catalog, "auth.enroll.invalidLink"));
                 setBusy(false);
+                arrived();
                 return;
             }
             initial = { token: value, kind: mode as 'signup' | 'login' | 'stepup' };
@@ -208,6 +220,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
         const owner = sequence.current;
         replaceAuthority(value, initialKind);
         setBusy(true);
+        waits();
         void (async () => {
             try {
                 if (initialKind === 'signup') {
@@ -242,11 +255,13 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
                 replaceAuthority('', null);
             }
             finally {
-                if (owner === sequence.current)
+                if (owner === sequence.current) {
                     setBusy(false);
+                    arrived();
+                }
             }
         })();
-    }, [client, catalog]);
+    }, [client, catalog, arrived, waits]);
     useEffect(() => () => {
         sequence.current++;
         authority.current = { token: '', kind: null };
@@ -256,7 +271,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
         browser.cancel();
     }, [browser]);
     useEffect(() => {
-        if (!flowExpiry || !token)
+        if (!flowExpiry || !token || held)
             return;
         const timer = setTimeout(() => {
             sequence.current++;
@@ -271,7 +286,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
             setError(t(catalog, 'auth.enroll.invalidLink'));
         }, Math.max(0, Date.parse(flowExpiry) - Date.now()));
         return () => clearTimeout(timer);
-    }, [flowExpiry, token, browser, catalog]);
+    }, [flowExpiry, token, held, browser, catalog]);
     /* The refusal that reveals the box also re-enables the form, so focus waits for that render; once per request. */
     useEffect(() => {
         if (italyFocusRequest.request === italyFocusHandled.current || busy)
@@ -281,19 +296,29 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
     }, [italyFocusRequest, busy]);
     // Keyboard audit 2026-11-12 (AUTH-4): the security set-up, and then the lock-out card, replace the form under a new
     // headline; focus lands on it. The other changes keep the card, whose first line says what happened (the site's guard).
-    const moved = useStepFocus(kind === 'enroll' ? 'enroll' : secured ? 'secured' : reminding ? 'reminding' : 'flow');
+    const moved = useStepFocus(kind === 'enroll' || secured ? 'enroll' : 'flow', undefined, arriving);
     function finish(result: AuthenticationResponse, sessionAlreadyAnnounced = false, enrolled = false) {
         if (result.status !== 'authenticated')
             return;
         if (!sessionAlreadyAnnounced) { clearStoredSupportConversation(); announceSessionChange(); }
         startup.current = null;
-        replaceAuthority('', null);
-        setCode('');
+        // The link's authority is spent. Only what is drawn stays, until the card or the next page is up (putAway): a new
+        // turn keeps the finished request from switching the controls back on.
+        sequence.current++;
+        authority.current = { token: '', kind: null };
+        setHeld(true);
+        setBusy(true);
+        setCompleting(true);
+        setError(null);
         // 2026-10-09: a used recovery code is never refilled, so there is no replacement code to show first.
         if (enrolled)
             setSecured(true);
         else
             setReminding(true);
+    }
+    function putAway() {
+        replaceAuthority('', null);
+        setCode('');
     }
     function finishStepUp(result: StepUpResponse) {
         window.dispatchEvent(new Event('debateai:staff-session-ended'));
@@ -341,7 +366,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
         }
         flight.current = true;
         setBusy(true);
-        setError(null);
+        const noted = alert.since();
         const owner = sequence.current;
         const ownedToken = token;
         const ownedKind = kind;
@@ -392,6 +417,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
         }
         finally {
             if (owner === sequence.current) {
+                alert.settle(noted);
                 setProof(null);
                 setReset(x => x + 1);
                 flight.current = false;
@@ -406,7 +432,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
             return;
         flight.current = true;
         setBusy(true);
-        setError(null);
+        const noted = alert.since();
         const owner = sequence.current;
         const ownedToken = token;
         const ownedKind = kind;
@@ -440,6 +466,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
         }
         finally {
             if (owner === sequence.current) {
+                alert.settle(noted);
                 flight.current = false;
                 dispatched.current = false;
                 setCompleting(false);
@@ -454,7 +481,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
             return;
         flight.current = true;
         setBusy(true);
-        setError(null);
+        const noted = alert.since();
         const owner = sequence.current;
         const ownedToken = token;
         const ownedKind = kind;
@@ -482,6 +509,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
         }
         finally {
             if (owner === sequence.current) {
+                alert.settle(noted);
                 flight.current = false;
                 dispatched.current = false;
                 setCompleting(false);
@@ -498,15 +526,12 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
        (as LogInSecondStep). A confirmed Settings action is a statement card instead (SocialCompleteConfirmed). */
     const head = stepUpResult ? null
         : kind === 'signup' ? { title: name ? t(catalog, "auth.social.welcome", { name }) : t(catalog, "auth.signUp.eyebrow"), icon: 'user' as const }
-        : kind === 'enroll' || secured ? { title: t(catalog, "auth.enroll.securityTitle"), lede: t(catalog, "auth.enroll.passkeyPreferred"), icon: 'shield' as const }
+        : kind === 'enroll' ? { title: t(catalog, "auth.enroll.securityTitle"), lede: t(catalog, "auth.enroll.passkeyPreferred"), icon: 'shield' as const }
         : { title: t(catalog, "auth.security.title"), icon: 'lock' as const };
     const say = kind === 'signup' || kind === 'enroll' || secured ? t(catalog, "auth.signUp.title") : t(catalog, "auth.login.welcomeBack");
-    if (secured)
-        return <LockoutPrompt catalog={catalog} client={client} onDone={navigateAuthenticated} frame={(card, body, focusTitle) => <AuthScreen say={say} head={card ?? head} focusTitle={focusTitle}>{body}</AuthScreen>}/>;
-    if (reminding)
-        return <LockoutPrompt moment="sign-in" catalog={catalog} client={client} onDone={navigateAuthenticated} frame={(card, body, focusTitle) => <AuthScreen say={say} head={card ?? { title: t(catalog, "auth.login.welcomeBack"), icon: 'key' as const }} focusTitle={focusTitle}>{body}</AuthScreen>}/>;
-    return <AuthScreen say={say} head={head} focusTitle={moved}>
- {error ? <AuthAlert>{error}</AuthAlert> : null}
+    /** The screen the person is at. `checking` is the card's line while it reads the account, for screen readers only. */
+    const screen = (checking: ReactNode) => <AuthScreen say={say} head={head} focusTitle={moved} arriving={arriving} step={kind === 'enroll' ? `set-up-${setUp}` : undefined}>
+ {error ? <AuthAlert round={alert.round}>{error}</AuthAlert> : null}
  {returnToQuestion && !stepUpResult ? <a className="btn wide authPrimary" href="/new">{t(catalog, 'auth.continue')}</a> : null}
  {token && kind === 'signup' ? <form className="au-form authForm" method="post" action="/social/complete" noValidate onSubmit={e => {
                 e.preventDefault();
@@ -546,7 +571,7 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
                     setProof(null);
                     setError(t(catalog, "auth.pending.proofUnavailable"));
                 }}/> : null}<button type="submit" className="btn wide authPrimary" disabled={busy}>{t(catalog, "auth.continue")}</button></div>{signupAnnouncer.region}</form> : null}
- {token && kind === 'enroll' ? <SecurityEnrollment catalog={catalog} client={client} authority={{ kind: 'pending', token }} accountLabel={email || undefined} onAuthenticated={result => finish(result, true, true)}/> : null}
+ {token && kind === 'enroll' ? <SecurityEnrollment catalog={catalog} client={client} authority={{ kind: 'pending', token }} accountLabel={email || undefined} onStep={setSetUp} onAuthenticated={result => finish(result, true, true)}/> : null}
 {/* The confirmation stands where the code was, so Tab goes on from it to Return. */}
  {stepUpResult ? <Statement icon="tick" kind="done" title={t(catalog, "auth.security.complete")} acts={<button type="button" className="btn wide authPrimary" onClick={() => {
                 const result = stepUpResult;
@@ -608,5 +633,10 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
                 setTermsAccepted(true);
                 setTermsOpen(false);
             }}/> : null}
+ {checking ? <div className="sr">{checking}</div> : null}
  </AuthScreen>;
+    // The lock-out card after a set-up, or the recovery-codes reminder after a sign-in. It is mounted around the screen
+    // from the start and only switched on then, so the screen that signed the person in stays until the card has
+    // something to ask, or until the page is left when it has nothing.
+    return <LockoutPrompt active={secured || reminding} moment={secured ? 'setup' : 'sign-in'} catalog={catalog} client={client} onDone={navigateAuthenticated} frame={(card, body, focusTitle) => card === null ? screen(body) : <AuthScreen say={say} head={card} step={card.step} focusTitle={focusTitle}>{body}<OnceShown then={putAway}/></AuthScreen>}/>;
 }

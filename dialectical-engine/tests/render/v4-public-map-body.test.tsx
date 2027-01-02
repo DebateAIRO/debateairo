@@ -50,6 +50,7 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
 
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
 import { V4AnswerCard } from "../../apps/ui/components/v4/V4AnswerCard.js";
+import { PublicFirstAddressContext } from "../../apps/ui/components/v4/V4PublicPage.js";
 import { resetDigUndo, DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import { ReadPageAgainContext, type PageRedraw, type ReadPageAgain } from "../../apps/ui/lib/v4/pageRedraw.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
@@ -240,6 +241,57 @@ describe("a visitor, signed out", () => {
     const next = new URLSearchParams(choice.querySelector("a")!.getAttribute("href")!.split("?")[1]).get("next")!;
     expect(next).toBe(`/public/debate/${PUBLIC_REF_HOMEWORK}?dig=f4100000-0000-4000-8000-0000000000c1&under=${PUBLIC_ADDED_PATH_UPDATE_REF}`);
     expect(panel().querySelector("[data-public-dig-open]")).toBeNull();
+  });
+});
+
+// Flicker check (1 Jan 2027): the server cannot read the window's width, and drew the desktop's tree for everyone; a phone and a laptop saw
+// it first, and then their own drawing took its place. The page now draws all three until the width is read, and the stylesheet shows one.
+describe("before the page has read the width", () => {
+  it("the server's drawing holds the outline, the folded tree and the whole tree; once the page runs, only the one that fits", async () => {
+    const drawn = document.createElement("div");
+    drawn.innerHTML = renderToStaticMarkup(overview(homework(), false));
+    const first = drawn.querySelector<HTMLElement>("[data-public-map]")!;
+    expect(first.hasAttribute("data-drawing")).toBe(false);
+    expect(first.querySelector(".pd-mapRoot.pd-mapFirst")).not.toBeNull();
+    expect(first.querySelector("[class*=m4DebLayout-]")).toBeNull();
+    expect([...first.querySelector(".mp-map")!.children].map((drawing) => (drawing.matches(".m4Out") ? "outline" : drawing.matches(".m4Map.m4MapFold") ? "fold" : drawing.matches(".m4Map") ? "wide" : "?")))
+      .toEqual(["outline", "fold", "wide"]);
+    // The panel's way back to the map is a phone's: drawn, and shown by the stylesheet on a phone only.
+    expect(drawn.querySelector("[data-public-to-map]")).not.toBeNull();
+
+    await mount(homework());
+    const map = host!.querySelector<HTMLElement>("[data-public-map]")!;
+    expect(map.getAttribute("data-drawing")).toBe("desktop");
+    expect(map.querySelector(".pd-mapFirst")).toBeNull();
+    expect(map.querySelector(".pd-mapRoot.m4DebLayout-desktop")).not.toBeNull();
+    expect(map.querySelectorAll(".mp-map > .m4Out")).toHaveLength(0);
+    expect(map.querySelectorAll(".mp-map > .m4Map")).toHaveLength(1);
+    expect(map.querySelector(".mp-map > .m4MapFold")).toBeNull();
+    expect(host!.querySelector("[data-public-to-map]")).toBeNull();
+  });
+
+  it("the stylesheet shows one drawing at each width, by the widths the page itself reads", () => {
+    const sheet = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/18-public-help.css"), "utf8");
+    const page = readFileSync(resolve(import.meta.dirname, "../../apps/ui/components/v4/V4PublicPage.tsx"), "utf8");
+    for (const width of ["767px", "1099px", "1439px"]) expect(page).toContain(`(max-width: ${width})`);
+    expect(sheet).toContain("@media not all and (max-width:1099px){.pd-mapFirst .mp-map > .m4Out{display:none}}");
+    expect(sheet).toContain("@media (max-width:1099px){.pd-mapFirst .mp-map > .m4Map{display:none}}");
+    expect(sheet).toContain("@media (max-width:1439px){.pd-mapFirst .mp-map > .m4Map:not(.m4MapFold){display:none}}");
+    expect(sheet).toContain("@media not all and (max-width:1439px){.pd-mapFirst .mp-map > .m4MapFold{display:none}}");
+    expect(sheet).toContain("@media not all and (max-width:767px){.pd-mapFirst p:has(> [data-public-to-map]){display:none}}");
+  });
+
+  it("the server's drawing is open at the place the address names, when the page hands it that address", () => {
+    const at = (address: string | null): string | null => {
+      const drawn = document.createElement("div");
+      drawn.innerHTML = renderToStaticMarkup(<PublicFirstAddressContext.Provider value={address}>{overview(homework(), false)}</PublicFirstAddressContext.Provider>);
+      return drawn.querySelector("[data-public-panel]")!.getAttribute("data-public-panel");
+    };
+    expect(at(null)).toBe(at(""));
+    expect(at("?at=path%3Ap-age")).not.toBe(at(null));
+    expect(at("?at=path%3Ap-age")).toBe("path");
+    // A place the debate does not have: the page's first place, as before.
+    expect(at("?at=path%3Anot-there")).toBe(at(null));
   });
 });
 

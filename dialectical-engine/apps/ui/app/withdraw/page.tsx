@@ -8,6 +8,7 @@ import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { COMPANY } from "@/lib/legal/pages";
+import { readSessionCookie } from "@/lib/serverApi";
 import { Facts, Tile } from "@/components/ui/kit";
 
 /** The model withdrawal form's lines, in order: the same lines the confirmation email attaches. */
@@ -48,9 +49,14 @@ function stepWithLabel(catalog: MessageCatalog, key: string, placeholder: string
  */
 export default async function WithdrawPage() {
   if (!(await billingIsOn())) notFound();
-  const requestedLocale = (await cookies()).get(LOCALE_COOKIE)?.value;
+  const cookieStore = await cookies();
+  const requestedLocale = cookieStore.get(LOCALE_COOKIE)?.value;
   const locale = isLocale(requestedLocale) ? requestedLocale : "en";
   const billingCatalog = await loadNamespace(locale, "billing");
+  const signIn = `/login?next=${encodeURIComponent("/settings")}`;
+  // Settings opened with no session only finds that out in the browser, two passing screens later, and then asks for the
+  // sign-in: a person who is signed out goes straight there, and on to Settings from it.
+  const settings = readSessionCookie(cookieStore) === null ? signIn : "/settings";
   const company = { merchantName: COMPANY.legalName, merchantAddress: COMPANY.registeredOffice, merchantEmail: COMPANY.emails.general };
   return (
     <>
@@ -78,8 +84,8 @@ export default async function WithdrawPage() {
               </ol>
               <p className="t2" data-withdraw-after-confirm>{t(billingCatalog, "billing.withdrawPage.afterConfirm")}</p>
               <div className="row g12">
-                <a className="btn" href={`/login?next=${encodeURIComponent("/settings")}`}>{t(billingCatalog, "billing.withdrawPage.signIn")}</a>
-                <a className="btn out" href="/settings">{t(billingCatalog, "billing.withdrawPage.settings")}</a>
+                <a className="btn" href={signIn}>{t(billingCatalog, "billing.withdrawPage.signIn")}</a>
+                <a className="btn out" href={settings}>{t(billingCatalog, "billing.withdrawPage.settings")}</a>
               </div>
             </section>
             <section className="panel wd-way" aria-labelledby="withdraw-by-email">

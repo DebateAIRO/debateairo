@@ -260,20 +260,28 @@ describe("T9-C3 mode control and document guard", () => {
       expect(button!.getAttribute("aria-pressed")).toBe("true");
       expect(button!.getAttribute("aria-label")).toBe("Switch to light mode");
       // The glyph is the whole visible control (owner, 9 Dec 2026): the sun while the page is dark, the moon while it is
-      // light; no theme name is rendered.
-      const sun = button!.innerHTML;
+      // light; no theme name is rendered. Flicker check, 1 Jan 2027: both glyphs are in the button and the stylesheet shows
+      // the one for the page's theme, which it knows before any script runs (picked by a script, a dark page showed the
+      // moon first and then the sun); the button's name and pressed state still follow the page's mode.
+      const marks = button!.innerHTML;
       expect(button!.textContent).toBe("");
-      expect(button!.querySelectorAll("svg[aria-hidden='true']")).toHaveLength(1);
-      expect(button!.querySelector("svg circle"), "the sun in the dark theme").not.toBeNull();
+      expect(button!.querySelectorAll("svg[aria-hidden='true']")).toHaveLength(2);
+      expect(button!.querySelector("svg.modeSun circle"), "the sun, shown in the dark theme").not.toBeNull();
+      expect(button!.querySelector("svg.modeMoon"), "the moon, shown in the light theme").not.toBeNull();
+      expect(button!.querySelector("svg.modeMoon circle")).toBeNull();
+      const shell = readFileSync(resolve(root, "apps/ui/app/design/shell.css"), "utf8");
+      expect(shell).toContain(".modeToggle .modeSun{display:none}");
+      expect(shell).toContain(':root[data-mode="chamber"] .modeToggle .modeSun{display:block}');
+      expect(shell).toContain(':root[data-mode="chamber"] .modeToggle .modeMoon{display:none}');
+      expect(shell).toContain(':root:not([data-mode="terracotta"]) .modeToggle .modeSun{display:block}');
+      expect(shell).toContain(':root:not([data-mode="terracotta"]) .modeToggle .modeMoon{display:none}');
 
       await act(async () => button!.click());
       expect(dom.window.document.documentElement.dataset.mode).toBe("terracotta");
       expect(dom.window.localStorage.getItem("debateai.mode")).toBe("terracotta");
       expect(button!.getAttribute("aria-pressed")).toBe("false");
       expect(button!.getAttribute("aria-label")).toBe("Switch to dark mode");
-      expect(button!.innerHTML, "the moon in the light theme").not.toBe(sun);
-      expect(button!.querySelector("svg circle"), "no sun in the light theme").toBeNull();
-      expect(button!.querySelectorAll("svg[aria-hidden='true']")).toHaveLength(1);
+      expect(button!.innerHTML, "the same two marks: the stylesheet shows the moon now").toBe(marks);
     } finally {
       await act(async () => reactRoot.unmount());
       dom.window.close();

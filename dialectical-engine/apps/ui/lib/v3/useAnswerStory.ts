@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { ContractHttpError, type AnswerStory, type ContractClient } from "@debateai/contract";
+import { ContractHttpError, type AnswerStory } from "@debateai/contract";
 import { contractClient } from "@/lib/contractClient";
+import { storyReadPassed, TERMINAL_READ_FAILURES, unreadableStory, type StoryReader } from "./answerStoryRead.js";
 
 /**
  * The owner page's story poll (spec 2026-09-26 §10). The first read is
@@ -15,40 +16,22 @@ export const STORY_POLLING = Object.freeze({
   readFailureLimit: 4
 });
 
-export type StoryReader = Pick<ContractClient, "readAnswerStory">;
-
-const TERMINAL_READ_FAILURES: ReadonlySet<string> = new Set(["NOT_FOUND", "SESSION_REQUIRED", "FORBIDDEN"]);
-
-/**
- * The one UNAVAILABLE reason that may pass (Task 10): the server could not read
- * the stored story, perhaps for a moment. It counts as a failed read.
- */
-const PASSING_UNAVAILABLE_REASON = "STORY_UNREADABLE";
+// One read's rules live in a plain module, so the page's server file can read the story too (lib/v3/answerStoryRead.ts).
+export { unreadableStory, type StoryReader };
 
 export function nextStoryPollDelay(previous: number | null): number {
   return previous === null ? STORY_POLLING.firstDelayMs : Math.min(STORY_POLLING.maxDelayMs, previous * 2);
 }
 
-/** What the panel shows when the story cannot be read at all: today's composed text. */
-export function unreadableStory(answerId: string, answerVersion: number, reason: string): AnswerStory {
-  return {
-    answer_id: answerId,
-    answer_version: answerVersion,
-    status: "UNAVAILABLE",
-    unavailable_reason: reason,
-    shape: null,
-    pack: null,
-    written_at: null,
-    storyteller: null,
-    checker: null,
-    rounds: null,
-    language: null,
-    reservation: null,
-    verdict_basis: null,
-    point_numbers: null,
-    story: null
-  };
-}
+type StoryOptions = Readonly<{
+  answerVersion?: number;
+  client?: StoryReader;
+  /**
+   * The story the page's server read beside the answer (lib/v3/answerStoryRead.ts readStoryForFirstLook). When it is
+   * this answer version's, it is the poll's first reply: the first render already has it, and no read is made for it.
+   */
+  initial?: AnswerStory | null;
+}>;
 
 /**
  * The story of `answerId`, kept fresh while it is written; null before the
@@ -61,14 +44,18 @@ export function unreadableStory(answerId: string, answerVersion: number, reason:
  * serve keeps the id and adds one to the version), drops the old story and
  * starts again at once, and a late reply for the old one never lands.
  */
-export function useAnswerStory(
-  answerId: string | null,
-  options: Readonly<{ answerVersion?: number; client?: StoryReader }> = {}
-): AnswerStory | null {
-  const [state, setState] = useState<Readonly<{ answerId: string; answerVersion: number; story: AnswerStory }> | null>(null);
+export function useAnswerStory(answerId: string | null, options: StoryOptions = {}): AnswerStory | null {
   // The version keys the story with the id, and labels a locally made UNAVAILABLE record.
   const answerVersion = options.answerVersion ?? 1;
   const client = options.client;
+  // The server's story counts only for the answer version it was read for, and never when it is the passing
+  // "could not read it" answer, which the poll tries again.
+  const initial = options.initial ?? null;
+  const seed = initial !== null && answerId !== null && initial.answer_id === answerId
+    && initial.answer_version === answerVersion && !storyReadPassed(initial) ? initial : null;
+  const [state, setState] = useState<Readonly<{ answerId: string; answerVersion: number; story: AnswerStory }> | null>(
+    () => (seed === null || answerId === null ? null : { answerId, answerVersion, story: seed })
+  );
   useEffect(() => {
     if (answerId === null) return;
     let active = true;
@@ -105,7 +92,7 @@ export function useAnswerStory(
         return;
       }
       if (!active) return;
-      if (story.status === "UNAVAILABLE" && story.unavailable_reason === PASSING_UNAVAILABLE_REASON) {
+      if (storyReadPassed(story)) {
         fail(story);
         return;
       }
@@ -113,11 +100,19 @@ export function useAnswerStory(
       settle(story);
       if (story.status === "WRITING") schedule();
     };
-    void poll();
+    if (seed === null) void poll();
+    else {
+      // The server's read was the first reply: keep it (the state may hold another answer's story by now), and go on
+      // from where a first reply goes on: a story still being written is read again after the first wait.
+      setState((current) => (current !== null && current.answerId === answerId && current.answerVersion === answerVersion
+        ? current : { answerId, answerVersion, story: seed }));
+      if (seed.status === "WRITING") schedule();
+    }
     return () => {
       active = false;
       if (timer !== null) clearTimeout(timer);
     };
+    // `seed` is read when the poll for an answer version starts; a new object for the same story starts nothing again.
   }, [answerId, answerVersion, client]);
   return state !== null && state.answerId === answerId && state.answerVersion === answerVersion ? state.story : null;
 }

@@ -2,7 +2,7 @@
 
 import type { CancelWaitingOutcome } from "@/lib/v4/cancelWaiting";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import {
   canDigFromLevel,
   LINKED_PUBLIC_CARDS_MAX,
@@ -35,7 +35,7 @@ import { V4Header } from "@/components/v4/V4Header";
 import { V4ContributionNote } from "@/components/v4/V4ContributionNote";
 import { V4LevelTrail } from "@/components/v4/V4LevelTrail";
 import { V4LeaveQuestion } from "@/components/v4/V4LeaveQuestion";
-import { V4LoadingOutline, V4LoadingPage, V4SignInAgain } from "@/components/v4/V4LoadingOutline";
+import { UNFINISHED_ROOM, V4LoadingOutline, V4LoadingPage, V4SignInAgain } from "@/components/v4/V4LoadingOutline";
 import { V4PicksClearedNote } from "@/components/v4/V4PicksClearedNote";
 import {
   digFor, digsUnder, firstCardQuestion, openCount, pathIdOf, pathTitle, resolveSelection, resolveSelectionNear, rootPanelOpen, selectionIdOf,
@@ -57,7 +57,9 @@ import { usePublicCopy } from "@/lib/v4/publicOwner";
 import { isLocale } from "@/lib/i18n/locales";
 import { questionLocale } from "@/lib/i18n/questionLocale";
 import publicEnglish from "@/messages/en/public.json";
-import { publicPageHref, useOwnerPublicChanges, usePublicStage } from "@/lib/v4/publicState";
+import { publicPageHref, publicStageOf, useOwnerPublicChanges, usePublicStage } from "@/lib/v4/publicState";
+import type { V4FirstReads } from "@/lib/v4/firstReads";
+import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
 import { typedPublicNotes } from "@/lib/v4/publicNotes";
 import type { V4ResearchedPress } from "@/components/v4/V4Sources";
 import { V4ChangedSince } from "@/components/v4/V4PathRewrite";
@@ -330,6 +332,23 @@ export type V4DebateClientProps = Readonly<{
    */
   initialTotals?: RunTotals | null;
   /**
+   * The map's other first reads as the page's server made them beside the debate (lib/v4/firstReads.ts: its visibility, what it used of
+   * the month, its report's versions, its digs); null or absent: none, and each part shows once the page has read it, as before. With
+   * them the parts above the map are in the first paint, so nothing arrives later and pushes the map down. Only for the debate
+   * `initialLoad` is of; the page's own reads take their place as they answer.
+   */
+  firstReads?: V4FirstReads | null;
+  /**
+   * The page's server found the debate and it is not finished (it waits, runs, is paused or did not finish). The outline drawn until
+   * the page's own first read answers is then the waiting page's (its steps, its question, one card), never a finished map's.
+   */
+  unfinished?: boolean;
+  /**
+   * False when the browser asked for the page again (Reload): the page then stands as it was left, without its entrance (the
+   * content's rise). Absent or true: it arrives, as before.
+   */
+  arrives?: boolean;
+  /**
    * How the page leaves a debate the owner just deleted here: it replaces itself with the given address (the person's list), so the
    * deleted debate is not one Back away. Absent: the browser's own replace (tests hand in their own).
    */
@@ -342,6 +361,27 @@ export type V4DebateClientProps = Readonly<{
   /** Where the page goes after a dig kept private started (the author's private copy). Absent: the browser goes there. */
   goTo?: (href: string) => void;
 }>;
+
+/**
+ * Notes where the window stands each time `when` changes (never as the page is first drawn), for the page to put it back once the
+ * parts drawn after this one have run their own effects. It draws nothing.
+ */
+function WindowNoted({ when, at }: Readonly<{ when: string; at: RefObject<number | null> }>) {
+  const known = useRef(when);
+  useEffect(() => {
+    if (known.current === when) return;
+    known.current = when;
+    at.current = window.scrollY;
+  }, [when, at]);
+  return null;
+}
+
+/**
+ * The debates whose finished map this tab has drawn already, kept in the page's memory only (a reload starts it empty). Coming back to
+ * one of them (Back, a link) draws it as it stood, without its entrance: the content's rise is for the first arrival, and played again
+ * on every return it reads as the page blinking.
+ */
+const mapsDrawnHere = new Set<string>();
 
 /** Replaces this page with another, leaving nothing of it in the tab's history. */
 function replacePage(href: string): void {
@@ -400,7 +440,7 @@ export function V4DebateClient(props: V4DebateClientProps) {
         <V4OwnDebateSession key={props.id} catalog={props.catalog}>
           {({ afresh, wordsKept }) => (
             <V4Debate {...props} publicCatalog={props.publicCatalog ?? publicEnglish} handOff={afresh ? null : handOff}
-              wordsKept={wordsKept} {...(afresh ? { initialLoad: null, initialTotals: null } : {})} />
+              wordsKept={wordsKept} {...(afresh ? { initialLoad: null, initialTotals: null, firstReads: null } : {})} />
           )}
         </V4OwnDebateSession>
       )}
@@ -419,11 +459,12 @@ function useHandOff(id: string): StartHandOff | null {
 
 /**
  * The server's guess on the server render and the first paint (a phone where the browser says it is one, else desktop); the
- * real width is read once mounted.
+ * real width is read once mounted, before the browser paints the page it has just taken over: a wrong guess (a phone held
+ * sideways, a narrow window) is then put right in that same paint, never drawn once more as guessed.
  */
 function useLayout(first: Layout): Layout {
   const [layout, setLayout] = useState<Layout>(first);
-  useEffect(() => {
+  useBrowserLayoutEffect(() => {
     const phone = window.matchMedia(PHONE_QUERY);
     const mid = window.matchMedia(MID_QUERY);
     const laptop = window.matchMedia(LAPTOP_QUERY);
@@ -435,6 +476,14 @@ function useLayout(first: Layout): Layout {
     };
   }, []);
   return layout;
+}
+
+/** The window's width never announces that it can be read: it can from the first drawing made in the browser. */
+const widthNeverChanges = (): (() => void) => () => undefined;
+
+/** False on the server and while the browser takes over the server's page, where the layout is still the server's guess. */
+function useWidthRead(): boolean {
+  return useSyncExternalStore(widthNeverChanges, () => true, () => false);
 }
 
 function isRunning(dig: DigView): boolean {
@@ -536,12 +585,18 @@ function V4Debate({
   initialLoad = null,
   phoneFirst = false,
   initialTotals = null,
+  firstReads = null,
+  unfinished = false,
+  arrives = true,
   leavePage = replacePage,
   privateCopyOn = false,
   goTo = goToPage,
   wordsKept
 }: V4DebateClientProps & Readonly<{ handOff: StartHandOff | null; wordsKept: ReturnType<typeof useWordsKept> }>) {
   const layout = useLayout(phoneFirst ? "phone" : "desktop");
+  const widthRead = useWidthRead();
+  /** Which of the server's two trees the page went on with once it read the width ("fold": the laptop's). */
+  const treeKept = useRef<"fold" | "wide" | null>(null);
   const [digMode, setDigMode] = useState<DigMode>("quick");
 
   // ── The debate: poll the run until it is served or failed ─────────────────────────────────────────────────────────
@@ -552,6 +607,12 @@ function V4Debate({
   // The server's read of a finished debate, when it handed one over, is the page's first read: the map starts from it.
   const startedServed = initialLoad?.kind === "SERVED" && initialLoad.runId === id ? initialLoad : null;
   const [load, setLoad] = useState<V4Load | null>(startedServed);
+  // The server's other first reads of that same debate (lib/v4/firstReads.ts): each stands in until the page's own read of it answers.
+  const first = startedServed !== null && firstReads !== null && firstReads.runId === startedServed.runId ? firstReads : null;
+  // The content's entrance (its rise) is for an arrival. A finished debate that is there from the first paint after a Reload, or that
+  // this tab has drawn before (Back, a link back to it), stands as it was left; a debate that finishes while the page is open, and one
+  // the page had to load first, still arrive.
+  const [entrance] = useState(() => startedServed === null || (arrives && !mapsDrawnHere.has(id)));
   const [loadProblem, setLoadProblem] = useState<LoadProblem | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   // V4 start step, Task 75c (owner answer Q15, 5 Nov): the level belongs to the question. The page shows the debate at the level it
@@ -796,7 +857,9 @@ function V4Debate({
   // A finished debate or dig tells its owner what share of their month it took (the run read's `quota_share_basis_points`,
   // carried for the owner alone), and with the figure stored at Start what its own work took beside what was expected
   // (lib/v4/money.ts runShareLines). Asked once the answer is served, and again while the run is still settling its last charges.
-  const [runShare, setRunShare] = useState<Readonly<{ runId: string; read: RunShareRead }> | null>(null);
+  // The server's read of it, when it handed one over, is in the first paint: the line then never arrives later above the lines under it.
+  const [runShare, setRunShare] = useState<Readonly<{ runId: string; read: RunShareRead }> | null>(
+    () => (first?.share === undefined ? null : { runId: first.runId, read: first.share }));
   useEffect(() => {
     if (servedRunId === null) return;
     let active = true;
@@ -954,8 +1017,9 @@ function V4Debate({
   // ── The dig records (N11): which debates were dug from this one, and the one it was dug from ─────────────────────
   // Read like the question list: at once, again while digs run (or slowly when all are final), once when the tab comes
   // back. A first read that keeps failing settles after 3 tries, and the page goes on with the digs found by text.
-  const [digRecords, setDigRecords] = useState<DigLinks | null>(null);
-  const [recordsSettled, setRecordsSettled] = useState(false);
+  // The server's read of them, when it handed one over, is the page's first: the digs are on the map from the first paint.
+  const [digRecords, setDigRecords] = useState<DigLinks | null>(first?.digs?.records ?? null);
+  const [recordsSettled, setRecordsSettled] = useState(first?.digs !== undefined);
   const recordsLoop = useRef<Readonly<{ kick: () => void; read: () => Promise<void> }> | null>(null);
   useEffect(() => {
     if (!hasLoad) return;
@@ -1167,7 +1231,10 @@ function V4Debate({
     rootRunId: servedRunId, rootAnswer: served?.answer ?? null, direct: links, index, visit: visitAll, catalog, reads: BELOW_READS
   });
 
-  const [statuses, setStatuses] = useState<ReadonlyMap<string, DigStatus>>(() => new Map());
+  // Each dig as the server read it (lib/v4/firstReads.ts): it shows in its own state from the first paint, never first as "Looking
+  // into it" and then as what it is. The dig loop below reads again only the ones that are not final.
+  const [statuses, setStatuses] = useState<ReadonlyMap<string, DigStatus>>(() => new Map(
+    Object.entries(first?.digs?.views ?? {}).map(([childRunId, view]) => [childRunId, { view, failures: 0, headlessTries: 0 }])));
   /** When the dig loop's reads last answered (the running dig's reduced-motion "Still working · checked 14:09"). */
   const [digsCheckedAt, setDigsCheckedAt] = useState<number | null>(null);
   const statusesRef = useRef(statuses);
@@ -1461,7 +1528,10 @@ function V4Debate({
   // A dig refused because this map of a public debate is out of date reads what it shows of that debate again (`readMapAgain` below).
   const [publicRound, setPublicRound] = useState(0);
   const [stageRound, setStageRound] = useState(0);
-  const stageRead = usePublicStage(stageRunId, `${String(answerVersion)}/${String(madePublic?.round ?? 0)}/${String(stageRound)}`);
+  const stageAsked = usePublicStage(stageRunId, `${String(answerVersion)}/${String(madePublic?.round ?? 0)}/${String(stageRound)}`);
+  // Until the page's own visibility read answers, the server's read of the same debate stands in for it (lib/v4/firstReads.ts), so the
+  // owner's lines under the answer are in the first paint and nothing under them moves when the read comes.
+  const stageRead = stageAsked !== undefined || first?.visibility === undefined || first.runId !== stageRunId ? stageAsked : publicStageOf(first.visibility);
   const publicStage = stageRead?.kind !== "PUBLIC" && madePublic !== null && madePublic.runId === stageRunId
     ? { kind: "PUBLIC" as const, publicRef: madePublic.publicRef }
     : stageRead ?? null;
@@ -1654,6 +1724,7 @@ function V4Debate({
     // Task 76l (owner, 5 Nov: no level is ever taken from the address on V4 pages): the links into the report carry none; the
     // report page reads the debate's own level from its loader.
     digsKey: linkKey, level: null, barJobRef, catalog, locale,
+    firstRead: first?.investigation ?? null,
     onReady: () => {
       reportReady.current();
       readAnswerAfterReport();
@@ -1733,6 +1804,33 @@ function V4Debate({
   useEffect(() => {
     if (scrollRequest > 0) headingRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [scrollRequest]);
+  // The card a person presses on the map stays under the pointer. Opening a path deals the map's cards again (the opened path shows
+  // all of its own, the others fold theirs behind "+N more": the card limit, V4MapTree planGroups), so the groups above the pressed
+  // card grow or shrink by hundreds of pixels in that one frame, and the card used to leave the pointer, often the screen. Its place
+  // in the window is noted as the press begins and, once the new map is laid out and before it is painted, the window is moved by as
+  // much as the card moved, so it is drawn where it was pressed.
+  const pressedRow = useRef<Readonly<{ row: HTMLElement; top: number }> | null>(null);
+  const notePressedRow = useCallback((event: ReactMouseEvent<HTMLElement>): void => {
+    const row = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-row]") : null;
+    if (row === null) {
+      pressedRow.current = null;
+      return;
+    }
+    const noted = { row, top: row.getBoundingClientRect().top };
+    pressedRow.current = noted;
+    // A press that opens nothing new draws nothing: its note goes when the press is over, so no later change is taken for it.
+    window.setTimeout(() => {
+      if (pressedRow.current === noted) pressedRow.current = null;
+    }, 0);
+  }, []);
+  useBrowserLayoutEffect(() => {
+    const noted = pressedRow.current;
+    pressedRow.current = null;
+    // Only where the map stands beside its panel (a computer): a phone and a tablet show the pressed question on a screen of its own.
+    if (noted === null || (layout !== "desktop" && layout !== "laptop") || !noted.row.isConnected || noted.row.getClientRects().length === 0) return;
+    const moved = noted.row.getBoundingClientRect().top - noted.top;
+    if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, left: 0, behavior: "instant" });
+  }, [shownSelection]);
   // V4B-M2: "Choose what to dig ›" on the map: once the path's panel is drawn, its choices come into view with focus.
   const [choicesRequest, setChoicesRequest] = useState(0);
   useEffect(() => {
@@ -1906,6 +2004,17 @@ function V4Debate({
     }
   });
   const { waitingDigs, queueDig, undoDig } = digQueue;
+  // When a dig's note stops counting (the Undo window ran out, Undo or Close was pressed) the note gives focus back to the button the
+  // dig was started from (V4MapUndoNote), and the browser scrolls a focused element into view: with that button off screen the whole
+  // page jumped, seconds after the last press. Focus still goes there; the window stays where the person left it. The place is noted
+  // before the note's own effect runs (WindowNoted is drawn before it) and put back right after it, in the same turn, before any paint.
+  const notesDone = waitingDigs.filter((entry) => entry.phase !== "COUNTING").map((entry) => entry.id).join("|");
+  const windowAt = useRef<number | null>(null);
+  useEffect(() => {
+    const was = windowAt.current;
+    windowAt.current = null;
+    if (was !== null && Math.abs(window.scrollY - was) >= 1) window.scrollTo({ top: was, left: window.scrollX, behavior: "instant" });
+  }, [notesDone]);
   const briefLeftBehind = useCallback((target: DigTarget, message: string, words: readonly DigTypedWords[]): void => {
     if (servedRunId === null) return;
     addRefusedDig({ parentRunId: servedRunId, runIds: aboveRunIds, message, typed: words, dig: { target, mode: sentDigMode, sendsAt: Date.now() } });
@@ -2501,6 +2610,10 @@ function V4Debate({
     return () => document.removeEventListener("focusin", note);
   }, []);
   const finished = map !== null;
+  // The finished map has been drawn in this tab: coming back to it draws it without its entrance (see `mapsDrawnHere`).
+  useEffect(() => {
+    if (finished) mapsDrawnHere.add(id);
+  }, [finished, id]);
   useEffect(() => {
     if (!finished || !focusInSteps.current) return;
     focusInSteps.current = false;
@@ -2544,11 +2657,11 @@ function V4Debate({
     // map-f6: the page's grey outline until there is something to show (12-map.js MapLoading). Task 76i (wait-f14): after
     // Start, never the outline: the question and its paths, each being looked into, until the first read answers.
     return (
-      <div className="mp-stage m4DebPage">
+      <div className="mp-stage m4DebPage" style={unfinished && handOff === null ? UNFINISHED_ROOM : undefined}>
         {heldHeader}
         {handOff !== null && load === null
           ? <HandOffMap handOff={handOff} catalog={catalog} locale={locale} />
-          : <div className="mp-main m4DebMain" id="page-content" tabIndex={-1} aria-busy="true"><V4LoadingOutline catalog={catalog} /></div>}
+          : <div className="mp-main m4DebMain" id="page-content" tabIndex={-1} aria-busy="true"><V4LoadingOutline unfinished={unfinished} catalog={catalog} /></div>}
       </div>
     );
   }
@@ -2593,7 +2706,7 @@ function V4Debate({
       />
     );
     return (
-      <div ref={stageRef} className="mp-stage m4DebPage" {...tabPrefix}>
+      <div ref={stageRef} className="mp-stage m4DebPage" style={load?.kind === "RUN" ? UNFINISHED_ROOM : undefined} {...tabPrefix}>
         {/* 12-map.js MapRunning: a debate with no paths yet draws the same threads behind its waiting card while the AIs work. */}
         {load?.kind === "RUN" && runIsRunning(load.run) ? <RunThreads stage={stageRef} /> : null}
         {ready.announcer}
@@ -3024,6 +3137,11 @@ function V4Debate({
   // open; with the question open the map takes the width. After the answer, today's layout.
   const panelShown = !runPhase || layout === "phone" || shownSelection !== "root";
   const mapPieces = layout !== "phone" && runRoot !== null ? { ...pieces, rootExtra: runRoot } : pieces;
+  // The server cannot measure the window, and a laptop's tree is folded where a wider window's is not, so a laptop was sent the wide tree
+  // and saw it fold once the page was live. A finished debate's page the server draws holds both trees and the stylesheet shows the one
+  // that fits (12-map.css, .m4MapFold beside .m4Map). Once the width is read, before the browser paints, the one on screen alone stays.
+  const twoTrees = !widthRead && layout === "desktop" && !runPhase;
+  if (!twoTrees && treeKept.current === null && (layout === "laptop" || layout === "desktop")) treeKept.current = layout === "laptop" ? "fold" : "wide";
   const pageClass = `mp-stage m4DebPage m4DebLayout-${layout}${hasTray ? " m4DebHasTray" : ""}${sheetOpen ? " m4DebSheetOpen" : ""}`
     + `${panelShown ? "" : " mp-noPanel m4DebNoPanel"}`;
   // The debate's head (V4DebateHead, the same head its public page draws): while the debate runs, the four steps, the question as it was
@@ -3050,7 +3168,10 @@ function V4Debate({
   // "Delete this debate" under the mark: the owner's own debate that is private right now, finished or still running (a Free debate waiting
   // for its check included), and is not a dig; whether it is offered is the visibility read's word (V4DeletePrivate), so anyone else's
   // debate and a public one show none.
-  const canDeletePrivate = !stagePending && publicStage?.kind !== "PUBLIC" && !isDigMap && !isDigPage && recordParent === null
+  // While the debate runs the line does not wait for the page's own visibility read: it holds its own room until its own read answers,
+  // so the row is there from the first paint (a debate still running is never public yet). It used to be added once the page's read
+  // had answered, a moment after the page arrived, and pushed everything under the question down by its height.
+  const canDeletePrivate = (runPhase || !stagePending) && publicStage?.kind !== "PUBLIC" && !isDigMap && !isDigPage && recordParent === null
     && (runPhase || (served !== null && served.answer.dig === undefined && served.answer.contribution === undefined));
   const deleteRunId = runPhase ? runId : servedRunId;
   // A dig of this debate, or one below it, still at work: deleting the debate stops it too, which the warning says.
@@ -3118,13 +3239,14 @@ function V4Debate({
     );
   }
   return (
-    <div ref={stageRef} className={pageClass} {...tabPrefix}>
+    <div ref={stageRef} className={pageClass} style={runPhase ? UNFINISHED_ROOM : undefined} {...tabPrefix}>
       {/* 12-map.js MapRunning: while the AIs look into it, the threads run behind the page and meet at the waiting card. */}
       {runPhase ? <RunThreads stage={stageRef} /> : null}
       {/* The tab title follows the page's heading (DocumentTitle): the person's own words, not the added lines. The heading is the
           head's title; while the phone map is open the head behind it is inert, so this one, outside the inert wrapper, holds the
           title. The tab's state word (data-tab-prefix) and the one live region sit outside it too. */}
       {sheetOpen ? <h1 className="sr">{ownWords(view.question)}</h1> : null}
+      <WindowNoted when={notesDone} at={windowAt} />
       {ready.announcer}
       {/* "Make public" led to a public debate: said here, by a region that stays while the mark changes under it. */}
       <p className="sr" role="status" data-made-public-said="">
@@ -3153,6 +3275,7 @@ function V4Debate({
               {...(runPhase ? { shownQuestion: firstCardQuestion(view) } : {})}
               lang={questionLocale(served?.language ?? served?.story?.language ?? null, isLocale(locale) ? locale : "en")}
               titleRef={headTitleRef}
+              titleWidth={layout === "phone" ? "phone" : "wide"}
               // The four steps while the debate is asked and runs; a finished debate's report is the button under its answer.
               steps={runPhase ? <V4Steps current="map" shape="line" hrefs={{ report: reportHref }} catalog={catalog} /> : null}
               byline={byline}
@@ -3186,7 +3309,7 @@ function V4Debate({
             catalog={catalog}
           />
         ) : null}
-        <div className={`mp-arrive${runPhase ? "" : " rise"} m4DebMain`} id="page-content" tabIndex={-1}>
+        <div className={`mp-arrive${runPhase || !entrance ? "" : " rise"} m4DebMain`} id="page-content" tabIndex={-1}>
           {reportHid !== null && reportHid === servedRunId && publicRef === null ? <V4ReportHidIt catalog={catalog} /> : null}
           <V4WordsKept typed={wordsKept.words} onClose={wordsKept.forget} catalog={catalog} />
           {parent !== null ? (
@@ -3272,7 +3395,7 @@ function V4Debate({
           {storyWait ? null : (
           <div className={`mp-cols m4DebGrid${panelShown ? "" : " mp-colsOne"}`}>
             {layout !== "phone" ? (
-              <section className={`mp-map${runPhase ? " mp-run" : ""} m4DebMapCol`} aria-label={t(catalog, "v4.debate.mapRegion")}>
+              <section className={`mp-map${runPhase ? " mp-run" : ""} m4DebMapCol`} aria-label={t(catalog, "v4.debate.mapRegion")} onClickCapture={notePressedRow}>
                 {/* The rounds and the one count, a line above the map (the steps are at the top of the page). */}
                 {/* A dig with a page of its own: no rounds line, as it links to a report the dig does not have. */}
                 {runPhase || apartShown ? null : rail("column")}
@@ -3282,7 +3405,10 @@ function V4Debate({
                 {/* 12-map.js MapRunning: while the AIs look into it the question is the page's title, so the tree draws no
                     question card, only the waiting card in its first column. */}
                 {layout === "mid" ? <V4Outline {...mapPieces} />
-                  : <V4MapTree {...mapPieces} fold={layout === "laptop"} {...(runPhase ? { questionCard: false } : {})} />}
+                  : [
+                    ...(twoTrees ? [<V4MapTree key="fold" {...mapPieces} fold />] : []),
+                    <V4MapTree key={treeKept.current ?? "wide"} {...mapPieces} fold={layout === "laptop"} {...(runPhase ? { questionCard: false } : {})} />
+                  ]}
               </section>
             ) : null}
             {panelShown ? (

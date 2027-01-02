@@ -14,21 +14,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * sign-in page WITH the way back (its path and query), so after signing in they land on the same question. The sign-in
  * page keeps only a path on this site (lib/returnPath.ts). While the session is checked, a page may show its own look
  * (the V4 map page's grey outline) instead of "Checking session…", through the legal check as well.
+ *
+ * Flicker check, 1 Jan 2027: the gate draws the legal gate from its first render and that gate holds the waiting view while
+ * the session is checked (one element through both checks), so the stand-in below does the same. And a signed-out visitor
+ * is sent on at once while the waiting view stays; the card with the link is only for a move that takes a second or more
+ * (drawn at once it flashed between the waiting line and the sign-in page), so the tests let that second pass.
  */
 const state = vi.hoisted(() => ({ replace: vi.fn(), validate: vi.fn() }));
 vi.mock("@/lib/api", () => ({ COOKIE_SESSION_MARKER: "cookie-session", validateSession: () => state.validate() }));
 vi.mock("@/lib/ageConfirmation", () => ({ ageConfirmationRequired: async () => false, ageConfirmationHref: (next: string) => next }));
-vi.mock("@/components/billing/LegalAcceptGate", () => ({
-  LegalAcceptGate: ({ children, checkingView }: { children: ReactNode; checkingView?: ReactNode }) => (
-    <div className="legalStandIn">{checkingView}{children}</div>
-  )
-}));
+vi.mock("@/components/billing/LegalAcceptGate", async () => {
+  const { GateWaiting } = await import("../../apps/ui/components/GateWaiting.js");
+  return {
+    LegalAcceptGate: ({ children, checkingView, sessionPending, catalog }: { children: ReactNode; checkingView?: ReactNode; sessionPending?: boolean; catalog?: Record<string, string> }) => (
+      <div className="legalStandIn">{sessionPending ? checkingView ?? <GateWaiting catalog={catalog} /> : <>{checkingView}{children}</>}</div>
+    )
+  };
+});
 
 import { AuthGate } from "../../apps/ui/components/AuthGate.js";
 
 let root: Root | null = null;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   state.replace.mockReset();
   state.validate.mockReset().mockRejectedValue(new Error("SESSION_REQUIRED"));
   const native = window;
@@ -55,6 +64,7 @@ afterEach(async () => {
   document.body.replaceChildren();
   window.history.replaceState(null, "", "/");
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 async function mountAt(address: string, node: ReactNode): Promise<HTMLElement> {
@@ -70,6 +80,9 @@ async function mountAt(address: string, node: ReactNode): Promise<HTMLElement> {
 }
 
 const signedOutAt = (address: string) => mountAt(address, <AuthGate>{() => <p>the page</p>}</AuthGate>);
+
+/** The move to the sign-in page has taken a second: the gate now says so, with its own link. */
+const aSecondLater = (): Promise<void> => act(async () => { vi.advanceTimersByTime(1_000); });
 
 /** The session read waits until the test settles it (map-f6: what shows while it is checked). */
 function heldSession(): (ok: boolean) => Promise<void> {
@@ -98,7 +111,13 @@ describe("AuthGate sends a signed-out visitor to sign in with the way back", () 
   ])("from %s to %s, by the redirect and by the link shown meanwhile", async (address, href) => {
     const host = await signedOutAt(address);
     expect(state.replace.mock.calls).toEqual([[href]]);
+    // The waiting line stays while the move is under way: no card flashes before the sign-in page.
+    expect(host.querySelector("a")).toBeNull();
+    expect(host.querySelector('[role="status"] svg.spin')).not.toBeNull();
+    await aSecondLater();
     expect(host.querySelector("a")?.getAttribute("href")).toBe(href);
+    // The card does not start the move a second time.
+    expect(state.replace.mock.calls).toEqual([[href]]);
     expect(host.textContent).not.toContain("the page");
   });
 
@@ -128,6 +147,7 @@ describe("AuthGate sends a signed-out visitor to sign in with the way back", () 
     const settle = heldSession();
     const page = await mountAt(DEBATE, <AuthGate catalog={{ "newDebate.continueToLogIn": "Continue to log in" }}>{() => <p>inside</p>}</AuthGate>);
     await settle(false);
+    await aSecondLater();
     const link = page.querySelector("a")!;
     expect(link.textContent).toBe("Continue to log in");
     expect(link.getAttribute("href")).toBe(`/login?next=${encodeURIComponent(DEBATE)}`);

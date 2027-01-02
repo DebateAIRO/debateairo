@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { ownWords } from "@/lib/v4/askText";
 import { Spot, Steps } from "@/components/ui/kit";
@@ -15,6 +16,12 @@ import { Spot, Steps } from "@/components/ui/kit";
 
 const STEP_KEYS = ["v4.rail.stepQuestion", "v4.rail.stepRead", "v4.rail.stepMap", "v4.rail.stepReport"] as const;
 
+/**
+ * An unfinished debate's page (its outline, then its waiting, paused or stopped page) is as tall as the window under the top bar: both are
+ * short, so the footer stood in the window under the outline and moved as the page took its place. Now it starts below the window and stays there.
+ */
+export const UNFINISHED_ROOM: CSSProperties = { minHeight: "100dvh" };
+
 /** A grey bar standing in for words not there yet (the design's `.sk`). */
 function Sk({ h, w }: Readonly<{ h: number; w: string }>) {
   return <div className="sk" style={{ height: `${h}px`, width: w }} />;
@@ -25,15 +32,43 @@ function Sk({ h, w }: Readonly<{ h: number; w: string }>) {
  * the answer's dark slab with grey lines, and three empty cards. The page draws it inside its column (`.mp-main`, busy); the
  * wrapper adds no box of its own, so each part is one of the column's rows.
  */
-export function V4LoadingOutline(props: Readonly<{ catalog: MessageCatalog }>) {
+export function V4LoadingOutline(props: Readonly<{
+  catalog: MessageCatalog;
+  /**
+   * The page's server found the debate and it is not finished (it waits, runs, is paused or did not finish): what comes next is the
+   * steps, the question and one card, so the outline is that (the steps, a grey line, one empty card where the waiting card stands),
+   * never a finished map's dark answer and three cards, which stood for a moment and then gave way to a much smaller page.
+   */
+  unfinished?: boolean;
+}>) {
   const { catalog } = props;
+  const head = (
+    <div className="stack g12" aria-hidden="true">
+      <Steps labels={STEP_KEYS.map((key) => t(catalog, key))} at={3} label={t(catalog, "v4.rail.label")} />
+      <Sk h={20} w="min(620px,80%)" />
+    </div>
+  );
+  if (props.unfinished === true) {
+    return (
+      <div className="mp-sLoad m4DebOutline">
+        <p className="sr" role="status">{t(catalog, "v4.common.loading")}</p>
+        {head}
+        <div className="mp-map mp-run" aria-hidden="true">
+          <div className="mp-tree">
+            <div className="mp-qcol">
+              <div className="mp-ghost m4DebOutlineCard" style={{ minHeight: "132px" }}>
+                <Sk h={14} w="40%" /><Sk h={18} w="86%" /><Sk h={8} w="100%" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="mp-sLoad m4DebOutline">
       <p className="sr" role="status">{t(catalog, "v4.common.loading")}</p>
-      <div className="stack g12" aria-hidden="true">
-        <Steps labels={STEP_KEYS.map((key) => t(catalog, key))} at={3} label={t(catalog, "v4.rail.label")} />
-        <Sk h={20} w="min(620px,80%)" />
-      </div>
+      {head}
       <div className="tray m4DebOutlineAnswer" aria-hidden="true">
         <div className="slab mp-ans" style={{ minHeight: "220px" }}>
           <div className="mp-ansL"><Sk h={14} w="140px" /><Sk h={34} w="94%" /><Sk h={34} w="62%" /><Sk h={14} w="80%" /></div>

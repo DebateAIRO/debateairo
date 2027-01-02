@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useTransition } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { useWaitNudge } from "@/lib/useWaitNudge";
 
 /*
  * Keyboard audit 2026-11-12: a retry that works swaps this note for the debate page, and Try again goes with it. Set by
@@ -24,6 +25,7 @@ export function takeRetried(): boolean {
 export function CouldNotLoadRetry({ catalog }: Readonly<{ catalog: MessageCatalog }>) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  useWaitNudge(pending);
   useEffect(() => { if (!pending) retrying = null; }, [pending]);
   useEffect(() => () => {
     setTimeout(() => { retrying = null; }, 0);

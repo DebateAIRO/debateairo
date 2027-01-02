@@ -5,6 +5,7 @@ import { useCallback, useRef, useState } from "react";
 import { contractClient, validateSession } from "@/lib/contractClient";
 import { RoomNotice } from "@/components/billing/RoomNotice";
 import { useAskRoom, waitingRoomOf, type AskRoomQuery } from "@/lib/billing/room";
+import { growField } from "@/lib/growField";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { classifyRequestFailure, requestFailureMessage } from "@/lib/v3/requestFailure";
 import { useSensitiveDataConsent } from "@/components/SensitiveDataConsent";
@@ -26,14 +27,6 @@ function askAddress(topic: string): string {
   const cut = topic.trim().slice(0, 4000);
   const last = cut.charCodeAt(cut.length - 1);
   return `/debates?topic=${encodeURIComponent(last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut)}`;
-}
-
-/* The claim field rests at one line and grows with what is typed. */
-function grow(field: HTMLTextAreaElement | null): void {
-  if (field === null) return;
-  field.style.height = "auto";
-  const border = field.offsetHeight - field.clientHeight;
-  field.style.height = `${field.scrollHeight + border}px`;
 }
 
 export function LibraryComposer({
@@ -64,7 +57,7 @@ export function LibraryComposer({
   const claimField = useRef<HTMLTextAreaElement | null>(null);
   const claimRef = useCallback((field: HTMLTextAreaElement | null) => {
     claimField.current = field;
-    grow(field);
+    growField(field);
   }, []);
   const consent = useSensitiveDataConsent({ catalog, locale, returnFocusRef: claimField });
   const crisis = useCrisisSupport({ catalog, locale, countryHint: crisisCountryHint, returnFocusRef: claimField });
@@ -143,7 +136,7 @@ export function LibraryComposer({
           value={topic}
           onChange={(event) => {
             setTopic(event.target.value);
-            grow(event.currentTarget);
+            growField(event.currentTarget);
           }}
           onKeyDown={(event) => {
             // An Enter that commits an IME candidate is the input method's, not a Start (keyboard audit 2026-11-12).

@@ -7,7 +7,6 @@ import { PendingMark } from "@/components/ui/PendingMark";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { pageFetch } from "@/lib/pageAccount";
 import type { ShareWho } from "@/lib/v4/publicState";
-import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
 
 /*
  * What a reader does with a report (UX review finding 40, 16 Dec 2026; the owner picked design B, "On the cover"): "Download PDF" under
@@ -51,14 +50,18 @@ export async function savePdf(href: string, fallbackName: string): Promise<boole
 }
 
 type PdfState = "IDLE" | "BUSY" | "SAVED" | "FAILED";
-type CopyNote = "COPIED" | "COPY_FAILED";
+/** AGAIN: a copy pressed while the last copy's line stands: the line is emptied and keeps its room until the new one is said. */
+type CopyNote = "COPIED" | "COPY_FAILED" | "AGAIN";
 /** How long the button says "PDF saved" before it offers the download again. */
 const SAVED_MS = 4_000;
 
 export type ReportActs = Readonly<{
   pdf: PdfState;
   save: () => void;
-  /** Question 35 A: what a copy said stays until the next press; a second copy clears it first, so it is read out again. */
+  /**
+   * Question 35 A: what a copy said stays until the next press; a second copy empties it first, so it is read out again. The emptied line
+   * keeps its room (AGAIN), so what stands under it does not jump up and back within one press.
+   */
   note: CopyNote | null;
   copy: (address: string) => void;
   print: () => void;
@@ -89,7 +92,7 @@ export function useReportActs(pdfHref: string | null, version: number | null): R
     if (alive.current) setPdf(saved ? "SAVED" : "FAILED");
   };
   const copy = async (address: string): Promise<void> => {
-    setNote(null);
+    setNote((was) => (was === null ? null : "AGAIN"));
     try {
       await navigator.clipboard.writeText(address);
       if (alive.current) setNote("COPIED");
@@ -134,23 +137,6 @@ export function ReportPdfKey({ acts, catalog }: Readonly<{ acts: ReportActs; cat
       ) : null}
     </div>
   );
-}
-
-/**
- * On a phone the versions stand under the cover, not above it, so the report and its download are the first screen (design B's phone).
- * False until the browser answers.
- */
-export function useReportPhone(): boolean {
-  const [phone, setPhone] = useState(false);
-  useBrowserLayoutEffect(() => {
-    if (typeof window.matchMedia !== "function") return undefined;
-    const query = window.matchMedia("(max-width: 759px)");
-    const read = () => setPhone(query.matches);
-    read();
-    query.addEventListener("change", read);
-    return () => query.removeEventListener("change", read);
-  }, []);
-  return phone;
 }
 
 /** A small menu: a button that opens a list below it; a press outside, Escape or focus leaving it closes it. */
@@ -286,7 +272,8 @@ export function ReportActsRow({ acts, pdf, readWho, ownPage = false, mapHref, pu
     void readWho().catch((): ShareWho => ({ kind: "UNKNOWN" })).then((read) => { if (reading.current === turn) setWho(read); });
   };
   const full = (address: string) => `${window.location.origin}${address}`;
-  const copied = acts.note === null ? null : t(catalog, acts.note === "COPIED" ? "v4.report.linkCopied" : "v4.report.copyFailed");
+  // A non-breaking space stands for the line a second copy emptied: it holds the line's height and says nothing.
+  const copied = acts.note === null ? null : acts.note === "AGAIN" ? "\u00a0" : t(catalog, acts.note === "COPIED" ? "v4.report.linkCopied" : "v4.report.copyFailed");
   // The button shows its own states; the line says them aloud only.
   const pdfSaid = { IDLE: null, BUSY: "v4.report.pdfMaking", SAVED: "v4.report.pdfSaved", FAILED: "v4.report.pdfFailed" }[acts.pdf];
   return (
@@ -326,7 +313,9 @@ export function ReportActsRow({ acts, pdf, readWho, ownPage = false, mapHref, pu
           </ReportMenu>
         ) : null}
       </div>
-      <div className="rp-shareNote sm t2" role="status" data-report-share-status="">
+      {/* With nothing to show (empty, or the PDF's state said aloud only) the line itself is out of the column's flow (.sr), so it opens
+          no gap under the buttons: the cover grew 12px at each press of Download PDF and shrank again (screen flicker check, 1 Jan 2027). */}
+      <div className={copied !== null ? "rp-shareNote sm t2" : "rp-shareNote sr"} role="status" data-report-share-status="">
         {copied !== null ? <span>{copied}</span> : pdfSaid === null ? null : <span className="sr">{t(catalog, pdfSaid)}</span>}
       </div>
     </div>

@@ -1165,4 +1165,31 @@ describe("consent modal semantics helper", () => {
     expect(keydownCalls(added)).toBe(1);
     expect(keydownCalls(removed)).toBe(1);
   });
+
+  it("gives focus back without moving the page, and scrolls only to a real control that is out of the window", async () => {
+    // Safari focuses `<main tabindex="-1">`, not the link that was pressed; a plain focus() on it put its top at the window's top.
+    function Harness({ open }: { open: boolean }): ReactNode {
+      return (
+        <>
+          <main tabIndex={-1}><a href="/cookies">opener</a></main>
+          <TestSurface open={open} name="card" onClose={vi.fn()} />
+        </>
+      );
+    }
+    for (const [selector, top, preventScroll] of [
+      ["main", 64, true], ["main", -3000, true], ["a", 200, true], ["a", -20, true], ["a", -400, false], ["a", 5000, false]
+    ] as const) {
+      await render(<Harness open={false} />);
+      const opener = container!.querySelector<HTMLElement>(selector)!;
+      opener.focus();
+      await render(<Harness open />);
+      expect(document.activeElement).not.toBe(opener);
+      opener.getBoundingClientRect = () => new DOMRect(0, top, 100, 40);
+      const focus = vi.spyOn(opener, "focus");
+      await render(<Harness open={false} />);
+      expect(focus.mock.calls, `${selector} at ${top}`).toEqual([[{ preventScroll }]]);
+      expect(document.activeElement).toBe(opener);
+      focus.mockRestore();
+    }
+  });
 });

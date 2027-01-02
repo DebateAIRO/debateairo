@@ -81,13 +81,17 @@ describe("the cookie bar's room at the foot of the window", () => {
     expect(room()).toBe("");
   });
 
-  it("is not kept while the storage card stands in for the bar, and comes back with the bar", () => {
+  // Flicker check, 1 Jan 2027: it was given back while the card stood over the page, so the footer, Help and the page's own
+  // bars moved down under the card's backdrop when it opened and up again when it closed. With nothing chosen yet the bar
+  // is coming back: its room, and a hidden mark in its place for the stylesheets, stay.
+  it("is kept while the storage card stands in for the bar with nothing chosen yet", () => {
     act(() => root!.render(<CookieConsent />));
     act(() => document.querySelector<HTMLButtonElement>(".consentBar .cc-barActs button.btn.out")!.click());
-    expect(document.querySelector(".consentBar")).toBeNull();
-    expect(room()).toBe("");
+    expect(document.querySelector(".consentBar.cc-bar")).toBeNull();
+    expect(document.querySelector(".consentBar")?.hasAttribute("hidden")).toBe(true);
+    expect(room()).toBe("180px");
     act(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-    expect(document.querySelector(".consentBar"), "closing the card with nothing stored brings the bar back").not.toBeNull();
+    expect(document.querySelector(".consentBar.cc-bar"), "closing the card with nothing stored brings the bar back").not.toBeNull();
     expect(room()).toBe("180px");
   });
 

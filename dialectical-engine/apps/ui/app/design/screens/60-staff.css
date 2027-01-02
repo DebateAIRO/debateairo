@@ -17,6 +17,13 @@
 .says.sf-one > .saysT{padding-top:0}
 .saysT .sf-status{display:flex;flex-direction:column;gap:6px;max-width:58ch}
 .saysT .sf-pick{margin-top:10px}
+/* the invitation's line while it is not known yet: the room of the words that ask to accept, which the page does not draw */
+.saysT .sf-room{display:grid}
+.sf-room::before{content:attr(data-room);visibility:hidden}
+.sf-room::before,.sf-room > *{grid-area:1/1}
+/* an address with no invitation in it (app/admin/invitation/page.tsx marks it before the paint): the room of the one sentence that comes */
+html[data-no-invitation] .sf-room::before{content:attr(data-room-none);font-size:1.125rem;font-weight:600;line-height:1.4}
+html[data-no-invitation] .sf-hold :is(.sf-pick,.saysA > button){display:none}
 @media (max-width:759px){.says.sf-one{align-items:flex-start}}
 /* a control that changes who may do what, or what the public sees: colour answers the hand, nothing lifts or springs */
 .btn.sf-plain{transition:background-color .2s var(--ease),border-color .2s var(--ease)}
@@ -29,6 +36,15 @@
 /* a fold may hold fields and buttons: room for their focus ring, which the fold's body would cut off */
 .sf-scope .foldB > *{margin-inline:-6px;padding-inline:6px}
 .sf-foldHint{font-weight:400}
+/* room kept for what a read will bring: laid out as it will be, not drawn */
+.sf-hold{visibility:hidden}
+/* a tag holds a whole category or permission: one longer than its card wraps in it instead of widening a phone's page */
+.sf-scope .sf-tags .tag{height:auto;min-height:26px;padding-block:4px;white-space:normal}
+/* a table's scroller is the box its visually hidden words are placed in, so they scroll with it instead of widening the page */
+.sf-scope .tblWrap{position:relative}
+/* a refresh switches its group's buttons off at once, but they are drawn spent only when it takes a while: a quick one does not blink */
+.sf-scope [data-rereading] .btn:disabled{animation:sf-spent .01s .3s backwards}
+@keyframes sf-spent{from{opacity:1}}
 .sf-ask p + p{margin-top:4px}
 .sf-ask .sf-askActs{margin-top:14px}
 /* on the tint the outlined button keeps an edge that can be seen */
@@ -153,8 +169,13 @@
 }
 
 /* ---- RV: /admin/reviews ---- */
+/* the page keeps one width, whether a request is open or not: the queue stands in its own column and the review opens beside
+   it, and a message on its own is as wide as a narrow page, so neither the heading nor the queue moves */
+.rv-one{max-width:720px}
+.rv-one + .rv-split{margin-top:16px}
 .rv-split{display:grid;grid-template-columns:360px minmax(0,1fr);gap:24px;align-items:start}
 .rv-list{display:flex;flex-direction:column;gap:8px}
+.rv-list .card.side > .grow{min-width:0}
 .rv-more{padding:8px 12px 6px}
 .rv-side{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:12px;align-items:center}
 .rv-bars{display:flex;flex-direction:column;gap:10px}
@@ -203,6 +224,10 @@
 @media (max-width:759px){.sf-tabs .sf-count{margin-left:0}}
 /* a long button name in a staff form wraps on a phone instead of running past the page's edge */
 @media (max-width:759px){.sf-form .btn{max-width:100%;height:auto;min-height:44px;padding-block:10px;white-space:normal;text-align:center}}
+/* the verify button too, only where its words are longer than its card: on a small phone, and in Romanian on any phone. In
+   English on a wider one they fit on one line, and a rule there would wrap them until the page's own font has loaded. */
+@media (max-width:381px){.sf-scope .panel > .btn:not(.sm){max-width:100%;height:auto;min-height:44px;padding-block:10px;white-space:normal;text-align:center}}
+@media (max-width:519px){.sf-scope .panel:lang(ro) > .btn:not(.sm){max-width:100%;height:auto;min-height:44px;padding-block:10px;white-space:normal;text-align:center}}
 /* a row of the Owner's failed steps: room above and below its line, so its buttons and outcome never touch the next row's title */
 .sf-step{padding:18px 0}
 .sf-step:first-child{padding-top:0}

@@ -11,6 +11,7 @@ import type { TurnstilePublicConfig } from '@/lib/turnstile';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import { botCheckRefusal, useBotCheck, withProof } from './BotCheck';
 import { useContinueFeedback } from './continueFeedback';
+import { useHeldError } from './useHeldError';
 import type { SentEmailCode } from './EmailCodeForm';
 import { useFormAnnouncer } from './InlineFieldMessage';
 
@@ -90,7 +91,9 @@ export function useSignInRun({ client, browser: provided }: { client: object; br
     const conditional = useRef<AbortController | null>(null);
     const conditionalOptions = useRef<Promise<unknown> | null>(null);
     const [busy, setBusy] = useState(false);
-    const [refusal, setRefusal] = useState<SignInRefusal | null>(null);
+    // The refusal stays up while the next press runs and goes with its answer (useHeldError.ts).
+    const held = useHeldError();
+    const setRefusal: (refusal: SignInRefusal | null) => void = held.say;
     // Continue fills while the answer is checked, and a wrong answer shakes what it is about (continueFeedback.ts).
     const feedback = useContinueFeedback();
     const codeField = useRef<HTMLInputElement>(null);
@@ -102,6 +105,9 @@ export function useSignInRun({ client, browser: provided }: { client: object; br
     }, [refocusCode]);
     function cancelConditional() {
         sequence.current++;
+        // A press still running is dropped (or has just signed the person in): the refusal it kept up goes with it.
+        if (flight.current)
+            held.settle(held.since());
         conditional.current?.abort();
         conditional.current = null;
         browser.cancel();
@@ -118,10 +124,15 @@ export function useSignInRun({ client, browser: provided }: { client: object; br
         }
         return owner === sequence.current;
     }
-    /** The press numbered `owner` is over; one that was dropped meanwhile leaves the screen to whatever replaced it. */
-    function release(owner: number) {
+    /**
+     * The press numbered `owner` is over; one that was dropped meanwhile leaves the screen to whatever replaced it.
+     * `noted` is what `noteRefusal` gave as the press began: a refusal from before it goes now, unless it was refused too.
+     */
+    function release(owner: number, noted?: number) {
         if (owner !== sequence.current)
             return;
+        if (noted !== undefined)
+            held.settle(noted);
         flight.current = false;
         dispatched.current = false;
         setCompleting(false);
@@ -138,7 +149,11 @@ export function useSignInRun({ client, browser: provided }: { client: object; br
     }, [browser, client]);
     return {
         browser, flight, dispatched, sequence, conditional, conditionalOptions, feedback, codeField,
-        completing, setCompleting, busy, setBusy, refusal, setRefusal,
+        completing, setCompleting, busy, setBusy, setRefusal,
+        refusal: held.error as SignInRefusal | null,
+        /** Changes with every refusal, so the same one is read out again. */
+        refusalRound: held.round,
+        noteRefusal: held.since,
         refocusCode: () => setRefocusCode(n => n + 1),
         cancelConditional, waitForConditionalPreparation, release, end
     };
@@ -215,7 +230,7 @@ export function usePasskeyStep(run: SignInRun, { client, finish, continuation = 
         const owner = sequence.current;
         flight.current = true;
         run.setBusy(true);
-        run.setRefusal(null);
+        const noted = run.noteRefusal();
         try {
             if (!await run.waitForConditionalPreparation(owner))
                 return;
@@ -246,7 +261,7 @@ export function usePasskeyStep(run: SignInRun, { client, finish, continuation = 
                     : 'passkey-not-here');
         }
         finally {
-            run.release(owner);
+            run.release(owner, noted);
         }
     }
     return { press };
@@ -299,7 +314,7 @@ export function usePasswordStep(run: SignInRun, { client, catalog, locale, turns
         }
         flight.current = true;
         run.setBusy(true);
-        run.setRefusal(null);
+        const noted = run.noteRefusal();
         feedback.start();
         const owner = sequence.current;
         let checked = false;
@@ -351,7 +366,7 @@ export function usePasswordStep(run: SignInRun, { client, catalog, locale, turns
             // starts over for the next try.
             if (checked)
                 botCheck.spent();
-            run.release(owner);
+            run.release(owner, noted);
         }
     }
     return {
@@ -443,7 +458,7 @@ export function useSecondStep(run: SignInRun, { client, catalog, address, finish
             return;
         flight.current = true;
         run.setBusy(true);
-        run.setRefusal(null);
+        const noted = run.noteRefusal();
         feedback.start();
         const owner = sequence.current;
         try {
@@ -477,7 +492,7 @@ export function useSecondStep(run: SignInRun, { client, catalog, address, finish
         }
         finally {
             feedback.stop();
-            run.release(owner);
+            run.release(owner, noted);
         }
     }
     /** The code form's own button (or Enter): six digits for the authenticator app, anything typed for a recovery code. */
@@ -518,6 +533,7 @@ export function useSecondStep(run: SignInRun, { client, catalog, address, finish
         cancelConditional();
         flight.current = false;
         run.setBusy(false);
+        run.setRefusal(null);
         setMethod(next);
         setCodeError(null);
         setCode('');
@@ -536,7 +552,7 @@ export function useSecondStep(run: SignInRun, { client, catalog, address, finish
         const again = emailOpen;
         flight.current = true;
         run.setBusy(true);
-        run.setRefusal(null);
+        const noted = run.noteRefusal();
         try {
             const sent = await client.sendEmailSignInCode(continuation.challenge_token);
             if (owner !== sequence.current)
@@ -558,7 +574,7 @@ export function useSecondStep(run: SignInRun, { client, catalog, address, finish
                 run.setRefusal(failure instanceof ContractHttpError && failure.status === 429 ? 'email-code-limit' : 'email-code-not-sent');
         }
         finally {
-            run.release(owner);
+            run.release(owner, noted);
         }
     }
     /** The choice "Email me a code": a code sent earlier in this sign-in, still in its time, is shown again as it was. */
@@ -585,7 +601,7 @@ export function useSecondStep(run: SignInRun, { client, catalog, address, finish
         const expiresAt = emailStep.expires_at;
         flight.current = true;
         run.setBusy(true);
-        run.setRefusal(null);
+        const noted = run.noteRefusal();
         feedback.start();
         try {
             dispatched.current = true;
@@ -620,7 +636,7 @@ export function useSecondStep(run: SignInRun, { client, catalog, address, finish
         }
         finally {
             feedback.stop();
-            run.release(owner);
+            run.release(owner, noted);
         }
     }
     // The code and the sign-in end together: once its time is over, the step says to start again.

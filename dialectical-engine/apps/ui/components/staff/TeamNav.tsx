@@ -16,6 +16,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { keepPress } from "@/lib/navigationPending";
 import { I } from "@/components/ui/kit";
 import { tm } from "./StaffParts";
 
@@ -70,9 +71,10 @@ function wantedInAddress(): string | null {
 /**
  * Which tabs there are (read from the page's `TeamTab`s that hold something) and which one is chosen. A tab named in the
  * address that has not drawn yet (its read is still on its way) is chosen as soon as it draws; until then, and when it
- * never does, the first tab shows.
+ * never does, the first tab shows. `active`: the key is verified and the tabs are on; the list is read again in that very
+ * step, before it is painted, so a group that drew together with it is in the list from the first.
  */
-export function useTeamTabs(column: RefObject<HTMLElement | null>): TeamTabsState {
+export function useTeamTabs(column: RefObject<HTMLElement | null>, active: boolean): TeamTabsState {
   const [listed, setListed] = useState<readonly Listed[]>([]);
   const [wanted, setWanted] = useState<string | null>(null);
   useEffect(() => {
@@ -81,7 +83,7 @@ export function useTeamTabs(column: RefObject<HTMLElement | null>): TeamTabsStat
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const host = column.current;
     if (host === null) return;
     const read = (): void => {
@@ -99,14 +101,15 @@ export function useTeamTabs(column: RefObject<HTMLElement | null>): TeamTabsStat
     const watch = new MutationObserver(read);
     watch.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-tab-count", "data-tab-count-label", "data-team-tab-label"] });
     return () => watch.disconnect();
-  }, [column]);
+  }, [column, active]);
   const select = useCallback((id: string) => {
     setWanted(id);
     const address = new URL(window.location.href);
     address.searchParams.set(PARAM, id);
     address.hash = "";
-    // Replaced, not added: Back leaves the page rather than walking back through the tabs.
-    window.history.replaceState(window.history.state, "", address);
+    // Replaced, not added: Back leaves the page rather than walking back through the tabs. No state is handed over: the router
+    // puts its own in, and learns the new address by it (it takes a state that is already its own for its own writing).
+    window.history.replaceState(null, "", address);
   }, []);
   const selected = listed.some((tab) => tab.id === wanted) ? wanted : listed[0]?.id ?? null;
   return { listed, selected, select };
@@ -148,6 +151,8 @@ export function TeamNav({ tabs, catalog, links }: { tabs: TeamTabsState; catalog
     // A press with a modifier opens the tab's address elsewhere, as a link does.
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    // The tab is on this page: nothing is on its way, so the top bar shows no sign for this press.
+    keepPress(event.nativeEvent);
     select(id);
   };
   // On a phone the tabs are a row that scrolls sideways: the chosen one is brought into the row's view (the row only, never

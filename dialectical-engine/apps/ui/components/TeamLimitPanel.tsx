@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ContractHttpError, type TeamLimitPage } from "@debateai/contract";
 import { createTeamLimitClient, dollarsToMicros, formatDollars, isPracticeRef, type TeamLimitClient, type TeamMember } from "../lib/teamLimitApi.js";
 import { holdsNoStaffSession } from "../lib/contractClient.js";
+import { countRead } from "./staff/staffReads.js";
 import { formatDate, t, type MessageCatalog } from "../lib/i18n/translate.js";
 import type { LocaleCode } from "../lib/i18n/locales.js";
 import staffEnglish from "../messages/en/staff.json";
@@ -92,7 +93,7 @@ export function TeamLimitPanel({ client, catalog = staffEnglish, locale = "en" }
     const authorityChanged = (event: Event) => {
       const capabilities = (event as CustomEvent<{ capabilities: string[] }>).detail.capabilities;
       if (capabilities.length === 0) hide();
-      else void load();
+      else countRead(event, load());
     };
     window.addEventListener("debateai:staff-authority-changed", authorityChanged);
     // Before the team sign-in this browser holds no team cookie, and the read could only be refused (401), which makes the

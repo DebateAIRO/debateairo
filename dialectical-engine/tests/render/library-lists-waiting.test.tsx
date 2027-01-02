@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { act, use, useState, type MouseEventHandler, type ReactNode } from "react";
+import { act, use, useContext, useState, type MouseEventHandler, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LibraryLists } from "../../apps/ui/components/LibraryLists.js";
+import { LibraryLists, LibraryWait } from "../../apps/ui/components/LibraryLists.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("next/link", () => ({
@@ -30,15 +30,29 @@ function List({ tab }: { tab: Tab }) {
   return <p data-list={tab}>list of {tab}</p>;
 }
 
+/** The public tab's own row over its list (the languages): a press on it draws the same tab's list again. */
+let again: (() => void) | undefined;
+function Languages() {
+  const wait = useContext(LibraryWait);
+  return <button type="button" data-tools="" onClick={() => wait?.(() => again?.())}>languages</button>;
+}
+
 function Page() {
   const [tab, setTab] = useState<Tab>("public");
+  const [drawn, setDrawn] = useState(0);
   moves.push = (href) => setTab(href === "/?tab=yours" ? "yours" : "public");
+  again = () => setDrawn((times) => times + 1);
   return (
     <LibraryLists tab={tab} label="Debate library" yoursLabel="Your debates" publicLabel="Public debates"
-      count={tab === "yours" ? "14 total" : "3 total"} loadingLabel="Loading…">
-      <List tab={tab} />
+      count={tab === "yours" ? "14 total" : "3 total"} loadingLabel="Loading…" tools={tab === "public" ? <Languages /> : null}>
+      {drawn > 0 && arrival !== undefined ? <Late /> : <List tab={tab} />}
     </LibraryLists>
   );
+}
+/** The public list drawn again, not there until the test lets it arrive. */
+function Late() {
+  if (arrival !== undefined) use(arrival);
+  return <p data-list="public">list of public, again</p>;
 }
 
 let root: Root | undefined;
@@ -77,6 +91,8 @@ describe("the library's tabs while a list is on its way", () => {
     expect(host.querySelector("[data-list]")).toBeNull();
     expect(host.querySelector("[data-library-count]")).toBeNull();
     expect(host.querySelector(".lb-bar .spin")).not.toBeNull();
+    // The public tab's own row goes with its cards: kept until the other list came, it held the outline one row too low.
+    expect(host.querySelector("[data-tools]")).toBeNull();
     const waiting = host.querySelector("[data-library-waiting]")!;
     expect(waiting.querySelector('[role="status"]')?.textContent).toBe("Loading…");
     expect(waiting.querySelector("ul")?.getAttribute("aria-hidden")).toBe("true");
@@ -89,6 +105,27 @@ describe("the library's tabs while a list is on its way", () => {
     expect(host.querySelector("[data-list]")?.textContent).toBe("list of yours");
     expect(host.querySelector("[data-library-count]")?.textContent).toBe("14 total");
     expect(tabOf("/?tab=yours").className).toBe("tab on");
+  });
+
+  it("keeps the tab's own row over the outline while that tab's list is drawn again", async () => {
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+    await act(async () => { root!.render(<Page />); });
+    expect(host.querySelector("[data-tools]")).not.toBeNull();
+    // The other tab was pressed last, and the browser's Back brought this one: the wait is still this tab's.
+    await act(async () => { tabOf("/?tab=yours").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })); });
+    expect(host.querySelector("[data-list]")?.textContent).toBe("list of yours");
+    await act(async () => { moves.push("/?tab=public"); });
+    expect(host.querySelector("[data-list]")?.textContent).toBe("list of public");
+    arrival = new Promise<void>((resolve) => { arrive = resolve; });
+    await act(async () => { host!.querySelector<HTMLButtonElement>("[data-tools]")!.click(); });
+    expect(host.querySelector("[data-library-waiting]")).not.toBeNull();
+    expect(host.querySelector("[data-tools]")).not.toBeNull();
+    expect(tabOf("/?tab=public").className).toBe("tab on");
+    await act(async () => { arrive!(); await arrival; });
+    expect(host.querySelector("[data-library-waiting]")).toBeNull();
+    expect(host.querySelector("[data-tools]")).not.toBeNull();
+    expect(host.querySelector("[data-list]")?.textContent).toBe("list of public, again");
   });
 
   it("leaves a press that opens a new tab or window to the browser", async () => {

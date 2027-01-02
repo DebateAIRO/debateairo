@@ -1,5 +1,5 @@
 import { cookies, headers } from "next/headers";
-import type { ContractClient, RunTotals } from "@debateai/contract";
+import type { ContractClient, RunProjection, RunTotals } from "@debateai/contract";
 import type { ServerSessionChecks } from "@/components/AuthGate";
 import { SupportWidget } from "@/components/support/SupportWidget";
 import { V4DebateClient } from "@/components/v4/V4DebateClient";
@@ -7,6 +7,7 @@ import { readCrisisCountryHint } from "@/lib/crisisLines";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { loadNamespace } from "@/lib/i18n/server";
 import { createServerContractClient, readSessionChecks, readSessionCookie, readTrustedClientIp, settled } from "@/lib/serverApi";
+import { readV4FirstReads, type V4FirstReads } from "@/lib/v4/firstReads";
 import { loadV4, type V4Load } from "@/lib/v4/load";
 import { parseReadingLevel } from "@/lib/v4/storage";
 import { selectionFromQuery } from "@/lib/v4/questionAddress";
@@ -33,7 +34,21 @@ function saysItIsAPhone(headerStore: Headers): boolean {
   return /Mobi/u.test(headerStore.get("user-agent") ?? "");
 }
 
-type FirstScreen = Readonly<{ checks: ServerSessionChecks | null; load: V4Load | null; totals: RunTotals | null }>;
+/**
+ * The browser asked for the page again (Reload): it says so by asking for a fresh copy (`Cache-Control: max-age=0`, or `no-cache` for a
+ * forced one), which a link, a typed address or Back never does. The page then stands as it was left, without its entrance.
+ */
+function isReload(headerStore: Headers): boolean {
+  return /(?:^|,)\s*(?:max-age=0|no-cache)\s*(?:,|$)/iu.test(headerStore.get("cache-control") ?? "");
+}
+
+type FirstScreen = Readonly<{
+  checks: ServerSessionChecks | null; load: V4Load | null; totals: RunTotals | null; firstReads: V4FirstReads | null;
+  /** The debate is there and not finished (it waits, runs, is paused or failed): the page's outline is then not a finished map's. */
+  unfinished: boolean;
+}>;
+
+const NOTHING_READ: FirstScreen = { checks: null, load: null, totals: null, firstReads: null, unfinished: false };
 
 /**
  * How long the page waits for the totals line's read (ms). The line is an extra: the debate itself is never held for it, and
@@ -57,25 +72,55 @@ async function readTotals(id: string, client: ContractClient): Promise<RunTotals
 }
 
 /**
+ * How long the page waits for the map's other first reads (lib/v4/firstReads.ts), counted as the totals' wait is, from the start of
+ * the page's reads (ms). They are extras as the totals line is: what has not answered by then is asked in the browser, as before.
+ */
+const FIRST_READS_WAIT_MS = TOTALS_WAIT_MS;
+
+/**
  * What the browser would otherwise ask first, one request after another: the page gates' checks (session, age, legal) and
  * the debate's first read (its run, its answer and the answer's story, as the map's own first read does). Read here with
  * the session cookie, side by side, the answer beside the run. Only a finished debate's read is handed over: a running one is followed by the page's
  * own polling, as before. Nothing here can fail the page: a failed read hands over nothing and the browser asks itself.
+ *
+ * With a finished debate go the reads whose answers used to add parts above the map after the first paint (its visibility, what it
+ * used, its report's versions, its digs: lib/v4/firstReads.ts), so the page the server sends has its final arrangement. They are
+ * asked only once the run read says the debate is finished (a running debate's page asks none of them here), and that run read is the
+ * debate's own, made once.
  */
 async function readFirstScreen(id: string, token: string | null, locale: string, headerStore: Headers): Promise<FirstScreen> {
-  if (token === null) return { checks: null, load: null, totals: null };
+  if (token === null) return NOTHING_READ;
   let client: ContractClient;
   try {
-    client = createServerContractClient(fetch, token, headerStore.get("user-agent") ?? undefined, readTrustedClientIp(headerStore));
+    const own = createServerContractClient(fetch, token, headerStore.get("user-agent") ?? undefined, readTrustedClientIp(headerStore));
+    // The debate's run is read once here, whoever asks for it (the debate's own read, and the first reads' share of the month).
+    const runReads = new Map<string, Promise<RunProjection>>();
+    client = {
+      ...own,
+      readRun: (runId) => {
+        const known = runReads.get(runId);
+        if (known !== undefined) return known;
+        const read = Promise.resolve().then(() => own.readRun(runId));
+        runReads.set(runId, read);
+        return read;
+      }
+    };
   } catch {
-    return { checks: null, load: null, totals: null };
+    return NOTHING_READ;
   }
-  const [checks, load, totals] = await Promise.all([
-    readSessionChecks(client, locale), settled(() => loadV4(id, client, { answerBeside: true })), readTotals(id, client)
+  const startedAt = Date.now();
+  const run = Promise.resolve().then(() => client.readRun(id)).then((read) => read, () => null);
+  const firstReads = run
+    .then((read) => (read !== null && read.state === "SETTLED"
+      ? readV4FirstReads(id, client, Math.max(0, FIRST_READS_WAIT_MS - (Date.now() - startedAt))) : null))
+    .then((read) => read, () => null);
+  const [checks, load, totals, first, runRead] = await Promise.all([
+    readSessionChecks(client, locale), settled(() => loadV4(id, client, { answerBeside: true })), readTotals(id, client), firstReads, run
   ]);
   const served = load.ok && load.value.kind === "SERVED" && load.value.runId === id ? load.value : null;
-  // The totals go only with a finished debate's read: while a debate runs its count still grows, and the page shows none.
-  return { checks, load: served, totals: served === null ? null : totals };
+  // The totals and the other first reads go only with a finished debate's read: while a debate runs its count still grows, and the page shows none.
+  return { checks, load: served, totals: served === null ? null : totals, firstReads: served === null ? null : first,
+    unfinished: served === null && runRead !== null && runRead.state !== "SETTLED" };
 }
 
 export default async function V4DebatePage({ params, searchParams }: {
@@ -118,6 +163,9 @@ export default async function V4DebatePage({ params, searchParams }: {
         initialLoad={firstScreen.load}
         phoneFirst={saysItIsAPhone(headerStore)}
         initialTotals={firstScreen.totals}
+        firstReads={firstScreen.firstReads}
+        unfinished={firstScreen.unfinished}
+        arrives={!isReload(headerStore)}
         privateCopyOn={privateCopyOnInWebsite()}
       />
       <SupportWidget />

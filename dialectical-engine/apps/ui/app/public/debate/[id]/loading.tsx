@@ -1,32 +1,18 @@
+import { SupportWidget } from "@/components/support/SupportWidget";
+import { PublicDebateOutline } from "./PublicDebateOutline";
+
 /**
- * public-f6 (owner screen review, 3 Nov): while the server reads the whole debate, a plain grey outline of the page shows at once: the title, the
- * answer and three path cards. No spinner, no words and no movement; the real page replaces it as soon as the debate arrives. The redesign: the
- * design's grey bars (.sk) in the page's own column, the answer's well and the paths' cards (the site's top bar is the layout's).
+ * public-f6 (owner screen review, 3 Nov): while the server reads the whole debate, a plain grey outline of the page shows at once. No
+ * spinner, no words and no movement; the real page replaces it as soon as the debate arrives. The outline is the page's own shape
+ * (PublicDebateOutline.tsx), so nothing jumps when it does (the site's top bar is the layout's).
+ * The Help button is drawn here too: each page draws its own, and without this one it went away with the page the reader came from and
+ * came back with the debate (flicker check, 1 Jan 2027).
  */
 export default function LoadingPublicDebate() {
   return (
-    <div className="main wide" aria-busy="true" data-public-loading>
-      <div className="pd-wrap" aria-hidden="true">
-        <div className="stack g12 pd-skHead">
-          <span className="sk pd-sk" style={{ height: 36, width: "54%" }} />
-          <span className="sk pd-sk" style={{ height: 14, width: "30%" }} />
-        </div>
-        <div className="tray pd-skAnswer">
-          <div className="panel lg stack g12">
-            <span className="sk pd-sk" style={{ height: 28, width: "70%" }} />
-            <span className="sk pd-sk" style={{ height: 28, width: "48%" }} />
-            <span className="sk pd-sk" style={{ height: 14, width: "62%" }} />
-          </div>
-        </div>
-        <div className="pd-paths">
-          {[64, 48, 56].map((width) => (
-            <div key={width} className="panel pd-skRow">
-              <span className="sk pd-sk" style={{ height: 18, width: `${width}%` }} />
-              <span className="sk pd-sk" style={{ height: 14, width: "18%" }} />
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
+    <>
+      <PublicDebateOutline />
+      <SupportWidget />
+    </>
   );
 }

@@ -712,6 +712,12 @@ describe("T9-C4 landing content", () => {
     expect(form?.getAttribute("method")).toBe("get");
     expect(unpriced?.closest("section")?.getAttribute("id")).toBe("pricing");
     expect(precedes(form, unpriced?.querySelector("[data-pricing-cards]"))).toBe(true);
+    // The select keeps the width of the words it asks with when a country is picked, so the row does not wrap anew and, on a phone,
+    // pull the plans up.
+    expect(form?.querySelector(".selWrap")?.getAttribute("data-room")).toBe(billingEnglish["billing.checkout.country"]);
+    const landingCss = readFileSync(resolve(process.cwd(), "apps/ui/app/design/screens/landing.css"), "utf8");
+    expect(landingCss).toContain(".de .selWrap[data-room]::before{content:attr(data-room);height:0;overflow:hidden;visibility:hidden;");
+    expect(landingCss).toContain(".de .selWrap[data-room] select{min-width:100%}");
     const paid = [...(unpriced?.querySelectorAll("[data-pricing-cards] .tile[data-plan]") ?? [])];
     expect(paid.length).toBe(3);
     for (const size of paid) expect(size.querySelector(".tAmt")).toBeNull();
@@ -728,6 +734,7 @@ describe("T9-C4 landing content", () => {
     expect(chosen?.querySelector('.tile[data-plan="PLUS"] .tAmt')?.textContent).toBe("€20 (+3.80 MwSt.)");
     expect(chosen?.querySelector('.tile[data-plan="PLUS"] .tTax')?.textContent).toBe("€23.80 in total, MwSt. included");
     expect(chosen?.querySelector("form[data-pricing-place]")?.getAttribute("action")).toBe("/#pricing");
+    expect(chosen?.querySelector(".selWrap")?.hasAttribute("data-room")).toBe(false);
     routeMocks.getBillingPlans.mockClear();
     routeMocks.getBillingPlans.mockResolvedValueOnce(GERMANY_PLANS);
     // An old link's postal code is not passed on.

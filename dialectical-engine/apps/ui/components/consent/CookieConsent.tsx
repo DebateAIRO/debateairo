@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   acknowledgementNow,
   readConsent,
@@ -16,7 +16,7 @@ import { useConsentCatalog } from "./useConsentCatalog";
 /**
  * The ONE consent state machine.
  *
- * It is the only reader and the only writer of `debateai.consent`: `CookieBar` and
+ * It is the only writer of `debateai.consent` and the only place that reads its value: `CookieBar` and
  * `CookiePreferencesCard` are presentational and prop-driven, so there is a single place
  * where the acknowledgement is written and a single place where the surface state lives.
  *
@@ -24,7 +24,9 @@ import { useConsentCatalog } from "./useConsentCatalog";
  * on the server and on the client alike, so a returning visitor never sees the bar flash and
  * the two markups cannot disagree. The mode guard in `apps/ui/app/layout.tsx` runs a blocking
  * pre-paint script because a wrong THEME flashes visibly; a notice that is briefly ABSENT is
- * invisible, so no second pre-paint script is added.
+ * invisible, so no second pre-paint script is added. What the notice LIFTS when it comes is visible (the one-line
+ * footer, the Help button), so that same script marks a visit with nothing stored (`data-notice-due`, presence only, never
+ * the value) and they are not drawn until the notice stands; the mark is taken off below, in the notice's own commit.
  *
  * **The discriminator is the STORED VALUE, never the entry point.** The card behaves
  * identically from every door, and closing it re-evaluates storage (SPEC-v2 R06's ACK) rather
@@ -65,11 +67,18 @@ export function CookieConsent() {
    * keyboard user tabs to (WCAG 2.4.11; keyboard audit 12 Nov 2026).
    */
   const barRef = useRef<HTMLElement | null>(null);
-  useConsentBarRoom(barRef, surface === "bar");
+  /** The card is open and nothing is chosen yet: the notice comes back when it closes, so its room is kept meanwhile. */
+  const owed = surface === "card" && readConsent() === null;
+  useConsentBarRoom(barRef, surface === "bar", owed);
 
   useEffect(() => {
     setSurface(readConsent() === null ? "bar" : "silent");
   }, []);
+
+  // In the layout phase of the commit that draws the notice (or finds none is owed), with its room already published.
+  useLayoutEffect(() => {
+    if (surface !== undefined) delete document.documentElement.dataset.noticeDue;
+  }, [surface]);
 
   /**
    * Opening the card, from any door. The opener is carried by the request only so the helper
@@ -123,6 +132,11 @@ export function CookieConsent() {
         {policyOpen && (
           <PrivacyPolicyModal open mode="read" onClose={(): void => setPolicyOpen(false)} />
         )}
+        {/* The card opened from the notice, with nothing chosen yet: a hidden mark keeps the notice's place. The stylesheets ask
+            for `.consentBar` to set the foot of the window (the run bar waits, the footer and Help stand above the notice, the
+            map's and the ask page's own bars step back), and all of that changed under the card's backdrop when the card opened
+            and changed back when it closed. Now nothing moves until the person has answered. */}
+        {owed ? <span hidden className="consentBar" data-consent-owed="" /> : null}
       </>
     );
   }

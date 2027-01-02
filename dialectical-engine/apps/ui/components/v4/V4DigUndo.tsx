@@ -22,6 +22,7 @@ import {
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
 import { notesOf } from "@/lib/v4/severalDigs";
 import type { DigTarget } from "@/lib/v4/types";
+import { focusInPlace } from "@/lib/v4/useFocusHandOff";
 import { V4DigsNote } from "./V4DigsNote";
 import { NOTE_GAP, unDot, V4MapUndoNote, V4MapUndoNotes } from "./V4MapUndoNote";
 import { V4OneCompanyNotice } from "./V4OneCompanyNotice";
@@ -189,8 +190,9 @@ export function V4DigNotes(props: V4DigNotesProps) {
       const oneCompany = result?.kind === "REFUSED" && result.oneCompany !== undefined;
       const typed = result?.kind === "REFUSED" ? result.typed ?? [] : [];
       // V4C-4, as Close: a press that takes the note's buttons away with focus on them gives focus back where the note's Undo would have.
+      // In place (focusInPlace): the note is pinned, the place it gives focus back to may be far up the page, and the page must not jump there.
       const focusBack = (): void => {
-        if ((document.activeElement?.closest(".m4Undo") ?? null) !== null) props.returnFocus?.()?.focus();
+        if ((document.activeElement?.closest(".m4Undo") ?? null) !== null) focusInPlace(props.returnFocus?.());
       };
       const doneLine = oneCompany
         ? <V4OneCompanyNotice kind="dig" onStart={() => { focusBack(); sendHeldDig(entry.id, "START"); }}
@@ -218,7 +220,7 @@ export function V4DigNotes(props: V4DigNotesProps) {
           onClose={() => {
             // V4C-4 (keyboard audit 2026-11-12): Close takes the note away with focus on it; on the map, focus goes back where
             // the note's Undo would have given it (else the site's focus guard keeps the place).
-            if ((document.activeElement?.closest(".m4Undo") ?? null) !== null) props.returnFocus?.()?.focus();
+            if ((document.activeElement?.closest(".m4Undo") ?? null) !== null) focusInPlace(props.returnFocus?.());
             dismissDig(entry.id);
           }}
           closeLabel={t(catalog, "v4.dig.close")}

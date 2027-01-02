@@ -24,7 +24,7 @@ import { unDot } from "./V4MapUndoNote";
 import { V4PendingMap } from "@/components/v4/V4PendingMapLazy";
 import { V4ReadSentence } from "@/components/v4/V4ReadSentence";
 import { V4StartBar, type StartBarState } from "@/components/v4/V4StartBar";
-import { V4StartImpact } from "@/components/v4/V4StartImpact";
+import { V4StartImpact, type ImpactHold } from "@/components/v4/V4StartImpact";
 import { V4AskQuestions, type SetAsideAnswer } from "@/components/v4/V4AskQuestions";
 import { V4StartCard } from "@/components/v4/V4StartCard";
 import { V4PathLinkPrompt } from "@/components/v4/V4PathPicker";
@@ -64,8 +64,8 @@ import { DIG_CANCELLED_SHOWN_MS } from "@/lib/v4/digUndo";
 import { foldTransform, type FoldRect } from "@/lib/v4/foldMove";
 import { buildV4PendingMap } from "@/lib/v4/mapModel";
 import {
-  limitLine, startOwnPercent, startPathsShare, startPathsShareLine, startShareLine, startsWaitLine, startTypicalShare, typicalShareLine,
-  usedUpLine, type MoneyLine
+  limitLine, sharePermilleText, startOwnPercent, startPathsShare, startPathsShareLine, startShareLine, startsWaitLine, startTypicalShare,
+  typicalShareLine, usedUpLine, type MoneyLine
 } from "@/lib/v4/money";
 import {
   PATH_PLAN_LIMITS, pathPlanEmptyJoined, pathPlanFromMenu, pathPlanFromPicks, pathPlanMembersKey, pathPlanOwnWords,
@@ -208,12 +208,29 @@ function useNarrow(): boolean {
   return narrow;
 }
 
+/** The question box's least height, in lines. */
+const BOX_LINES = 3;
+/** About how many characters a line of the question box holds at its widest (on a computer). */
+const BOX_LINE_CHARACTERS = 72;
+
 /**
- * ask-f19: the question box grows with the words, from 3 lines to about 8 (the CSS bounds), then scrolls inside; no
- * drag handle. The height follows the words' own height, borders included.
+ * The lines the words the page opens with need, for a browser where the stylesheet cannot make the box as tall as its words (no
+ * `field-sizing`): its first paint comes before any script, so the server's HTML says how tall to draw the box. Counted for the widest
+ * box, so on a narrower one the script below only ever adds to it. Where `field-sizing` works, `rows` counts for nothing.
+ */
+function boxRows(words: string): number {
+  return Math.max(BOX_LINES, words.split("\n").reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / BOX_LINE_CHARACTERS)), 0));
+}
+
+/**
+ * ask-f19: the question box grows with the words, from 3 lines up; no drag handle. The stylesheet does it where it can
+ * (`field-sizing` on .a4AskFieldGrow), from the first paint. Elsewhere the height set here follows the words' own height, borders
+ * included.
  */
 function growToWords(field: HTMLTextAreaElement | null): void {
-  if (field === null) return;
+  if (field === null || (typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content") === true)) return;
+  // The words are measured from the least height, never from the first paint's count of lines.
+  field.rows = BOX_LINES;
   field.style.height = "auto";
   const borders = field.offsetHeight - field.clientHeight;
   field.style.height = `${field.scrollHeight + Math.max(0, borders)}px`;
@@ -452,6 +469,14 @@ const PRESSED_AGAIN_WITHIN_MS = 20_000;
 /** Finding 22 (design C): no depth's room read yet. */
 const NO_DEPTH_ROOMS: Readonly<{ quick: AskRoom | null; thorough: AskRoom | null }> = Object.freeze({ quick: null, thorough: null });
 
+/** How long the plan may be read before Next and "Just answer it" say "Getting ready…" in place of their own words. */
+const GETTING_READY_AFTER_MS = 1000;
+/** Stand-ins for the room kept before the first read: three widths for the held meter's key, and a share of one digit and one decimal. */
+const HELD_WIDTHS: readonly number[] = Object.freeze([3, 5, 7]);
+const HELD_SHARE_PERMILLE = 12;
+/** How a held place is drawn: its room only, nothing seen and nothing read out. */
+const HELD = Object.freeze({ "aria-hidden": "true" as const, style: Object.freeze({ visibility: "hidden" as const }) });
+
 /** read-f3: a room read names the plan Free (an internal grant names none: its plan is null). */
 function roomIsFree(room: AskRoom): boolean {
   return room.plan_id === "FREE";
@@ -547,7 +572,8 @@ export function V4AskClient({
   initialQuestion,
   againRunId = null,
   pickUpId = null,
-  kept = null
+  kept = null,
+  sessionHint
 }: Readonly<{
   catalog: MessageCatalog;
   homeCatalog: MessageCatalog;
@@ -556,6 +582,13 @@ export function V4AskClient({
   locale: string;
   crisisCountryHint: string | null;
   initialQuestion: string;
+  /**
+   * What the server saw of the session as it drew the page: a session cookie of the right shape ("IN") or none ("OUT"), as the
+   * top bar is told (app/layout.tsx). It only picks which late parts the first paint keeps room for, so they land where they
+   * will stand (a stranger's lines at once; for a signed-in person the room of theirs). The page's own session read still decides
+   * everything a press does. Absent: the page holds what it always held until that read answers.
+   */
+  sessionHint?: "IN" | "OUT";
   /**
    * The level the address carried (`?level=`), or null. V4 start step, Task 75d (owner, 5 Nov): no longer read; the level choice
    * always starts on Plain words.
@@ -577,9 +610,12 @@ export function V4AskClient({
   // The question the page was opened with is its first person's: once they are gone, no page that starts afresh fills it in again, and the
   // address does not say it either.
   const [openedWith, setOpenedWith] = useState(initialQuestion);
+  // So is the server's word about the session: it was about the person the page was drawn for.
+  const [hint, setHint] = useState<"IN" | "OUT" | null>(sessionHint ?? null);
   useEffect(() => onTabForgotten(() => {
     setOpenedWith("");
     takeQuestionOffAddress("");
+    setHint(null);
   }), []);
   // ask-d1 D / ask-f16: the real page from the first frame, signed in or not; the session is learnt beside it (V4AskGate).
   // The accept screen reads newDebate.* keys, as on /new.
@@ -596,6 +632,7 @@ export function V4AskClient({
         initialQuestion={openedWith}
         session={session}
         sessionRefused={sessionRefused}
+        hint={hint}
         againRunId={againRunId}
         pickUpId={pickUpId}
         kept={kept}
@@ -614,6 +651,7 @@ function V4AskForm({
   initialQuestion,
   session,
   sessionRefused,
+  hint,
   againRunId,
   pickUpId,
   kept: keptAtOpen
@@ -629,6 +667,8 @@ function V4AskForm({
   session: V4Session;
   /** The API itself said there is no session (never true while the session read only failed). */
   sessionRefused: boolean;
+  /** What the server saw of the session as it drew the page (V4AskClient's `sessionHint`); null: not told. */
+  hint: "IN" | "OUT" | null;
   /** Owner review 3 Nov (wait-f11): the debate whose question fills the box (`?again=`); null: none. */
   againRunId: string | null;
   /** The saved question "My questions" handed over by the address (`?pickup=`); null: none. */
@@ -650,6 +690,8 @@ function V4AskForm({
   };
   const [step, setStep] = useState<Step>("ask");
   const [question, setQuestion] = useState(initialQuestion);
+  // The box's height before any script has run (a long question in the address). It stays as it was first drawn: growToWords takes over.
+  const [firstRows] = useState(() => boxRows(initialQuestion));
   const [goal, setGoal] = useState<V4Goal>(EMPTY_GOAL);
   const [mode, setMode] = useState<DigMode>("quick");
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -1278,6 +1320,13 @@ function V4AskForm({
   const publicNotice = ask.freePublicNotice === true
     ? <FreeNotice words={t(newDebateCatalog, "newDebate.freePublicNotice")} />
     : null;
+  // What the first paint may take from the server's word about the session, until the page's own read answers.
+  const expects = session === "CHECKING" ? hint : null;
+  // A visitor the server saw with no session is a stranger, whose step 1 shows the notice once their plan could not be read: it
+  // stands there from the first paint, so nothing under the box is pushed down when that read ends.
+  const stepOneNotice = publicNotice ?? (hint === "OUT" && session !== "IN" && ask.planState === "LOADING"
+    ? <FreeNotice words={t(newDebateCatalog, "newDebate.freePublicNotice")} />
+    : null);
 
   // Step 1's own lines. ask-f14 / read-f18: the one reason line under the box says why a step-1 button cannot be pressed
   // yet (an empty box, a few letters, a question too long to send), and both buttons are described by it, so screen
@@ -1313,12 +1362,37 @@ function V4AskForm({
   useEffect(() => {
     if (wantedTop > 0 && (meterTop === null || meterTop.free !== freePlan || meterTop.top !== wantedTop)) keepMeterTop({ free: freePlan, top: wantedTop });
   }, [wantedTop, freePlan, meterTop]);
+  // The share, the time line and the meter come from reads that answer one after the other (the plan; this choice under the plan's
+  // own settings; the other depth), and each one landing used to push what stands under it further down. Their room is kept for
+  // as long as the reads may still bring them (V4StartImpact's `hold`): for a signed-in person, and before the page's own session
+  // read answers for one the server saw signed in. Until the plan is known it is taken for one with How wide and both depths (the
+  // fuller meter), so a paying person's page stands still; a team grant's page has no meter to wait for. Nothing is kept once a
+  // read failed (the plan's, twice; or a later one, which leaves no room): the page then shows no share, and says none is coming.
+  const readsComing = session !== "IN" ? expects === "IN"
+    : ask.planState === "LOADING" || (ask.planState === "KNOWN" && ask.room !== null && !("funding" in ask.room));
+  // A read of the choice on screen that answered with no meter (a server that sends no usual share): no room is kept for one after it.
+  const shownRoomRead = (step === "ask" ? depthRooms.quick : depthRooms[mode]) !== null;
+  const shownMeterNone = (step === "ask" ? stepOneMeter : stepTwoMeter) === null;
+  const [bareRead, setBareRead] = useState(false);
+  useEffect(() => {
+    if (shownRoomRead) setBareRead(shownMeterNone);
+  }, [shownRoomRead, shownMeterNone]);
+  const impactHoldOf = (room: AskRoom | null, widths: readonly number[] | undefined, other: DigMode): ImpactHold | null => !readsComing ? null : {
+    lines: room === null && !bareRead,
+    marks: freePlan ? null : widths ?? HELD_WIDTHS,
+    ring: !freePlan && depthRooms[other] === null ? other : null
+  };
+  const heldShare = sharePermilleText(HELD_SHARE_PERMILLE, locale);
   const stepOneImpact = (
     <div className="stack g8 a4AskImpact">
       {/* keyed on what it says, so a new share fades in instead of being swapped */}
-      {startShare === null ? null : (
+      {startShare !== null ? (
         <div key={JSON.stringify(startShare)} className="ap-reveal"><V4MoneyLines lines={[startShare]} catalog={catalog} /></div>
-      )}
+      ) : readsComing && ask.room === null && ask.planState === "LOADING" ? (
+        // The share line's room before the first read: its own sentence with stand-in figures, unseen, so it wraps as the real one will.
+        <p className="sm t2 m4PanelHint m4MoneyLine a4ImpactHeld" aria-hidden="true"
+          data-text={t(catalog, "v4.share.typical.day", { month: heldShare, day: heldShare, high: heldShare })} />
+      ) : null}
       <V4StartImpact
         catalog={catalog}
         quotaCatalog={billingCatalog}
@@ -1327,6 +1401,7 @@ function V4AskForm({
         meter={stepOneMeter}
         ready={stepOneWidth === null ? null : readyLineOf(stepOneStep, stepOneWidth)}
         noEstimate={ask.room !== null && startShare === null && stepOnePercent === null}
+        hold={impactHoldOf(depthRooms.quick, stepOneStep?.widths.options, "thorough")}
       />
     </div>
   );
@@ -1341,10 +1416,15 @@ function V4AskForm({
   );
   // ask-d1 D: the seed of the map, for a first visit only (signed out, or an account with no debate yet).
   const firstVisit = session === "OUT" || (session === "IN" && shelf.load.status === "READ" && !shelf.load.read.anyRows);
+  // A visitor the server saw with no session is on a first visit: its seed and its promise line stand from the first paint.
+  const firstVisitShown = firstVisit || expects === "OUT";
   // ask-d1 A (in D): the promise line too is for first visits only; returning people never see it. Until the account
-  // says which (ask-f16), its place is held, then closed at once for a returning person.
-  const promise: "SHOW" | "HOLD" | "NONE" = firstVisit ? "SHOW"
-    : session === "CHECKING" || (session === "IN" && shelf.load.status === "LOADING") ? "HOLD" : "NONE";
+  // says which (ask-f16), its place is held, then closed at once for a returning person. A person the server saw signed in
+  // is most often a returning one, whose page has the Beta note there instead: that note's place is the one held for them
+  // (`betaHeld`), so the level choice under it does not jump when "My questions" is read.
+  const visitUnknown = session === "CHECKING" || (session === "IN" && shelf.load.status === "LOADING");
+  const betaHeld = visitUnknown && !firstVisitShown && hint === "IN";
+  const promise: "SHOW" | "HOLD" | "NONE" = firstVisitShown ? "SHOW" : visitUnknown && !betaHeld ? "HOLD" : "NONE";
   // ask-d1: sign-in sends the person back to this page, its address as it is (the one rule of lib/signInWayBack.ts, which
   // keeps only an allowed way back). No level rides it; the level choice starts on Plain words again on the way back, as on every
   // visit. Read from the address each time it is drawn (who is signed in is known only in the browser, never on the server): once
@@ -1385,7 +1465,18 @@ function V4AskForm({
   const helpFirst = crisisText;
   const nextGreyed = nextPress !== "IDLE" || (!helpFirst && (!longEnough || busy || sessionUnknown || stepOneHeld));
   const justGreyed = nextPress !== "IDLE" || (!helpFirst && (!longEnough || busy || quickTooLong || sessionUnknown || stepOneHeld));
-  const gettingReady = planLoading && !helpFirst;
+  // "Getting ready…" is for a plan read that takes long enough for the words to be read. Before that both buttons keep their
+  // own words, greyed, so an ordinary load does not swap the words on them a moment after they were drawn.
+  const [planSlow, setPlanSlow] = useState(false);
+  useEffect(() => {
+    if (!planLoading) {
+      setPlanSlow(false);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setPlanSlow(true), GETTING_READY_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [planLoading]);
+  const gettingReady = planLoading && planSlow && !helpFirst;
 
   /** ask-f3: crisis words get the help screen first, whatever their length; nothing else happens (no consent, no AI, no step). */
   // Its answer comes within the press when the check's script is here, and as a promise when it is still on its way.
@@ -2583,7 +2674,9 @@ function V4AskForm({
 
   // Task 76 (choose-f4, choose-f5): "Your paths are ready ↓" while the list landed out of sight (no IntersectionObserver, as in
   // jsdom: out of sight); the note brings row 1 into view and gives it focus, and the answered questions fold (read-d4 A).
-  const [firstRowSeen, setFirstRowSeen] = useState(false);
+  // Whether row 1 is in sight: null until the observer has said so for this landing. The note waits for its word (it used to
+  // show for a frame above the bar, and go, whenever the list landed in sight).
+  const [firstRowSeen, setFirstRowSeen] = useState<boolean | null>(null);
   useEffect(() => {
     if (!start.justLanded) return undefined;
     const row = stepTwo.current?.querySelector("[data-pick-row]") ?? null;
@@ -2593,7 +2686,10 @@ function V4AskForm({
     }
     const observer = new IntersectionObserver((entries) => setFirstRowSeen(entries.some((entry) => entry.isIntersecting)));
     observer.observe(row);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      setFirstRowSeen(null);
+    };
   }, [start.justLanded]);
   function goToFirstPath(): void {
     setAnswersFolded(true);
@@ -2914,7 +3010,7 @@ function V4AskForm({
   // the map). Step 2 is the step's head, then the two panels side by side in a tray, then the start bar.
   // The Beta note: on step 1, under the question box, as the design places it (10-ask.js Ask). A first visit draws none
   // (10-ask.js AskFirstVisit: the promise line and the Free notice only), so it shows once the account says it is a return.
-  const betaNote = <div data-quiet="1"><BetaNote className="a4BetaNote" /></div>;
+  const betaNote = <div data-quiet="1" {...(betaHeld ? HELD : {})}><BetaNote className="a4BetaNote" /></div>;
   return (
     <>
       {header}
@@ -2943,7 +3039,7 @@ function V4AskForm({
                   ref={questionField}
                   id={`${ids}-q`}
                   className="ak-ta q a4AskField a4AskFieldGrow"
-                  rows={3}
+                  rows={firstRows}
                   dir="auto"
                   value={question}
                   onChange={(event) => {
@@ -2968,12 +3064,12 @@ function V4AskForm({
                 <p
                   className="t2 a4AskPromise"
                   data-quiet="1"
-                  {...(promise === "HOLD" ? { "aria-hidden": "true" as const, style: { visibility: "hidden" as const } } : {})}
+                  {...(promise === "HOLD" ? HELD : {})}
                 >
                   {t(catalog, "v4.ask.promise")}
                 </p>
               )}
-              {publicNotice}
+              {stepOneNotice}
               {promise === "NONE" ? betaNote : null}
 
               {/* Task 75d (owner, 5 Nov, second round): the level choice is on every first screen, starting on Plain words. */}
@@ -3052,7 +3148,7 @@ function V4AskForm({
                 </>}
                 // r2-4: the grey quota line under Next, on every visit; signed out, the sign-in line. Task 76b (read-f3): a plan
                 // still unknown after the press's read says so here, under the buttons.
-                under={signedOut
+                under={signedOut || expects === "OUT"
                   ? <p id={`${ids}-signin`} className="sm mut a4AskSignInFirst">{t(catalog, "v4.ask.signInFirst")}</p>
                   : <>{planUnknownLine}<p className="sm mut a4AskQuotaNote a4AskUnderNext">{t(catalog, "v4.ask.readingUsesQuota")}</p></>}
                 above={<div className="ak-lines">{stepOneRoomLines}{refusalAlert}{oneCompanyAtStepOne}{undoneNote}</div>}
@@ -3063,11 +3159,13 @@ function V4AskForm({
                 seed of the map instead. Task 75d: no level rides the shelf's links. */}
             <aside className="ak-side">
               <V4MapShelf load={shelf.load} catalog={catalog} locale={locale} />
-              {listOffered ? (
+              {/* "Not started yet" stands under the shelf, so it waits for the shelf's read: drawn before it, it was pushed down
+                  (on a computer out of the window) a moment later, when "My questions" arrived above it. */}
+              {listOffered && shelf.load.status !== "LOADING" ? (
                 <V4NotStarted items={notStartedItems} locale={locale} catalog={catalog} onPickUp={(id) => void pickUp(id)} onDelete={deleteSaved} />
               ) : null}
               {deleteNotes}
-              {firstVisit ? <V4MapSeed question={question} catalog={catalog} /> : null}
+              {firstVisitShown ? <V4MapSeed question={question} catalog={catalog} /> : null}
             </aside>
           </div>
         </ThreadsHost>
@@ -3255,6 +3353,9 @@ function V4AskForm({
                 meter={stepTwoMeter}
                 ready={readyLineOf((depthRooms[mode] ?? sharesRoom)?.start_step, stepTwoPaths)}
                 noEstimate={sharesRoom !== null && stepTwoTypical === null && start.sharePercent === null}
+                // The bar keeps the room of a meter still being read (a level or a depth just pressed, lines that now ask for a thing).
+                // A phone's pinned bar draws no meter (it is in the drawer), so it keeps no room for one.
+                hold={narrow ? null : impactHoldOf(depthRooms[mode], startRoom.widths.options, mode === "quick" ? "thorough" : "quick")}
               />
             )}
             state={barShows}
@@ -3263,7 +3364,7 @@ function V4AskForm({
             carryOnOffered={carryOnOffered}
             carryOn={carryOn}
             onCarryOn={setCarryOn}
-            readyNote={start.justLanded && !firstRowSeen}
+            readyNote={start.justLanded && firstRowSeen === false}
             onReadyNote={goToFirstPath}
             publicNotice={publicNotice}
             above={<div className="ak-lines">{stepTwoAbove}</div>}

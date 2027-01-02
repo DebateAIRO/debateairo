@@ -224,9 +224,11 @@ describe("the thing the person asked for, on a public page", () => {
   ).replace(/«[^»]*»|:R[0-9a-zA-Z_]*:|:r[0-9a-zA-Z_]*:|_R_[0-9a-zA-Z_]*_/gu, "ID");
 
   it("a debate that judges, and any other with no such thing, is today's page, mark for mark", () => {
-    // TODAY: these two pages' digests from the code before the thing asked for was drawn here.
-    expect(createHash("sha256").update(markupOf(publicReadsDebate()), "utf8").digest("hex")).toBe("966d3a9ed1524d7efa70ceb7d4fde51bc36f180290afb2b28d94e5aa84ae120e");
-    expect(createHash("sha256").update(markupOf(PublicDebateSchema.parse(seedPublicDebates()[0])), "utf8").digest("hex")).toBe("1db9264a1e81e4321ef3fe2a0ed7743e66f0882ec709053ee0453cd6d922d8a2");
+    // TODAY: these two pages' digests from the code before the thing asked for was drawn here. Taken again on 1 Jan 2027 (flicker check):
+    // the server's drawing now holds the map's three drawings, and the stylesheet shows the one that fits the width; a path whose line is long carries its "Read it all" from there too,
+    // and on a laptop names the window widths at which the line fits without it (V4PathLineFold).
+    expect(createHash("sha256").update(markupOf(publicReadsDebate()), "utf8").digest("hex")).toBe("2312eafae0176c1132cd933d1a4797b030ce25a1099d9e563838fb2378de17d7");
+    expect(createHash("sha256").update(markupOf(PublicDebateSchema.parse(seedPublicDebates()[0])), "utf8").digest("hex")).toBe("61a570c001fe83d5b9d35c5a30c82ff0404f0cdab49ae4154786cc72e1bdabd3");
   });
 
   it("takes the answer's place: what was asked for, the thing, what could change it, why, what was set aside, the map, the story", async () => {

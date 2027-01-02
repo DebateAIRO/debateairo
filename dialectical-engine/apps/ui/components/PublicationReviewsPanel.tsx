@@ -48,10 +48,16 @@ export function PublicationReviewsPanel({ client, catalog = staffEnglish, public
   const [status, setStatus] = useState<string | null>(null);
   const [notElevated, setNotElevated] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Another request is being opened: the open review's buttons are off, but are drawn spent only when it takes a while.
+  const [opening, setOpening] = useState(false);
+  // The queue rises into place once, when it first arrives; coming back to it from a review finds it where it was.
+  const firstArrival = useRef(true);
   const [reasonVisible, setReasonVisible] = useState(false);
   const [reason, setReason] = useState("");
   const [requestError, setRequestError] = useState(false);
   const [detail, setDetail] = useState<{ kind: "verdict" } | { kind: "argument"; nodeId: string } | null>(null);
+  // Apart from what it holds: a closing fold keeps its title and its words while it folds.
+  const [detailOpen, setDetailOpen] = useState(false);
   // Keyboard audit 2026-11-12: every step here swaps a whole screen (queue, review, queue) or opens something away from
   // the pressed control (the reason box; Details and Read below the whole overview). `focusNext` names where focus goes
   // once the render that shows it is done: the new screen's heading, the reason box, the detail's heading, its opener.
@@ -73,6 +79,7 @@ export function PublicationReviewsPanel({ client, catalog = staffEnglish, public
     detailOpener.current = focused instanceof HTMLElement ? focused : null;
     focusNext.current = () => detailHeadingOf.current();
     setDetail(next);
+    setDetailOpen(true);
   };
 
   useEffect(() => {
@@ -94,17 +101,19 @@ export function PublicationReviewsPanel({ client, catalog = staffEnglish, public
   async function open(ref: string) {
     if (busy) return;
     const epoch = generation.current;
+    firstArrival.current = false;
     setBusy(true);
+    setOpening(true);
     setStatus(null);
     setRequestError(false);
-    setDetail(null);
+    setDetailOpen(false);
     setReasonVisible(false);
     setReason("");
     // The queue stays beside the open review: the review being read stays until the next one has come.
     let opened = false;
     try {
       const value = await api.publicationReview(ref);
-      if (generation.current === epoch) { setSnapshot(value); opened = true; }
+      if (generation.current === epoch) { setSnapshot(value); setDetail(null); opened = true; }
     } catch (failure) {
       if (generation.current === epoch) {
         setSnapshot(null);
@@ -115,7 +124,7 @@ export function PublicationReviewsPanel({ client, catalog = staffEnglish, public
       }
     } finally {
       // The review opens beside the queue, so the pressed card stays: focus goes to the review's question all the same.
-      if (generation.current === epoch) { focusNext.current = opened ? () => screenHeading.current : toScreenHeading; setBusy(false); }
+      if (generation.current === epoch) { focusNext.current = opened ? () => screenHeading.current : toScreenHeading; setBusy(false); setOpening(false); }
     }
   }
 
@@ -126,6 +135,7 @@ export function PublicationReviewsPanel({ client, catalog = staffEnglish, public
     setStatus(null);
     setRequestError(false);
     setDetail(null);
+    setDetailOpen(false);
     focusNext.current = toScreenHeading;
     router.replace("/admin/reviews");
   }
@@ -153,6 +163,7 @@ export function PublicationReviewsPanel({ client, catalog = staffEnglish, public
       if (generation.current !== epoch) return;
       setSnapshot(null);
       setDetail(null);
+      setDetailOpen(false);
       setReasonVisible(false);
       setReason("");
       setRequestError(false);
@@ -163,6 +174,7 @@ export function PublicationReviewsPanel({ client, catalog = staffEnglish, public
       if (generation.current !== epoch) return;
       setSnapshot(null);
       setDetail(null);
+      setDetailOpen(false);
       setReasonVisible(false);
       setReason("");
       setRequestError(true);
@@ -186,7 +198,7 @@ export function PublicationReviewsPanel({ client, catalog = staffEnglish, public
      owner. The whole card is the way in (the request opens beside the queue); the one that is open keeps its ink edge.
      With nothing open, the oldest request leads. */
   const queueTray = queue === null ? null : <section className="tray" aria-label={tm(catalog, "misc.staff.queue")}>
-    <ul className={cx("rv-list", snapshot === null && "rise")}>{entries.map((item, index) => {
+    <ul className="rv-list">{entries.map((item, index) => {
       const on = snapshot?.review_ref === item.review_ref;
       return <li key={item.review_ref} className={cx("card tight side", on && "on", snapshot === null && index === 0 && "lit lead")}>
         {/* The card's one button reads "Open" and when it was asked, so a screen reader hears what a press does. */}
@@ -199,64 +211,63 @@ export function PublicationReviewsPanel({ client, catalog = staffEnglish, public
     {queue.has_more ? <p className="rv-more" role="status"><Tag kind="ask">{t(catalog, "staff.reviews.moreWaiting")}</Tag></p> : null}
   </section>;
 
-  if (notElevated) return <div className="main narrow" aria-busy={busy}>
+  if (notElevated) return <div className="main" aria-busy={busy}>
     {pageHead}
-    <Says icon="lock" kind="tell" title={t(catalog, "staff.reviews.notElevated")} h="h-sec" tag="p" acts={<a className="btn" href="/admin/team">{t(catalog, "staff.title")}</a>} />
+    <div className="rv-one"><Says icon="lock" kind="tell" title={t(catalog, "staff.reviews.notElevated")} h="h-sec" tag="p" acts={<a className="btn" href="/admin/team">{t(catalog, "staff.title")}</a>} /></div>
   </div>;
 
-  if (snapshot !== null) {
-    const reasonLength = reason.trim().length;
-    /* The open review is what the screen is about and it asks the reviewer: the crest and the two lights on its panel, the
-       orange tile beside its question. Approve and Refuse stay still and ink. */
-    return <div className="main" aria-busy={busy}>
-      {pageHead}
-      <div className="rv-split">
-        {queueTray}
-        <section className="tray" aria-labelledby="rv-q"><div className="panel lit crest stack g24">
-          <Hd icon="globe" kind="ask" lead><div className="stack g12"><h2 className="q" id="rv-q" ref={screenHeading} tabIndex={-1}>{snapshot.question}</h2><div className="sf-tags">{categoryTags(snapshot.categories)}</div></div></Hd>
-          <PublicDebateOverview debate={snapshot as unknown as PublicDebate} catalog={publicCatalog} storyCatalog={publicCatalog} storyLocale={locale} composeCatalog={locale === "ro" ? composeRomanian : composeEnglish} viewingNote="NONE" onDetails={() => openDetail({ kind: "verdict" })} onRead={(nodeId) => openDetail({ kind: "argument", nodeId })} />
-          {/* "Details" (or one side's "Read") opens under the overview as a fold; its own heading closes it, and focus goes back to the door that opened it. */}
-          <div ref={detailWrap}><Fold head={t(publicCatalog, detail?.kind === "argument" ? "public.overview.read" : "public.overview.details")} open={detail !== null}
-            onToggle={(next) => { if (next) openDetail({ kind: "verdict" }); else { focusNext.current = () => detailOpener.current; setDetail(null); } }}>
-            {detail !== null ? <section aria-label={t(publicCatalog, detail.kind === "verdict" ? "public.overview.details" : "public.overview.read")} data-review-detail={detail.kind} className="stack g12">
-              {detail.kind === "verdict" ? <>
-                {/* EU AI Act Art. 50(2): the AIs' words are marked; the site's labels and the person's question are not. */}
-                {snapshot.answer.summary_segments.map((segment, index) => <p key={index} data-ai-generated="true">{segment.text}</p>)}
-                <p>{snapshot.answer.verdict === null ? t(publicCatalog, "public.overview.verdictUnavailable")
-                  : <>{`${t(publicCatalog, "public.honesty.verdict")}: `}<span data-ai-generated="true">{storyLabelWords(snapshot.answer.verdict, publicCatalog)}</span></>}</p>
-                {snapshot.answer.reversal_point ? <p data-ai-generated="true">{snapshot.answer.reversal_point}</p> : null}
-              </> : selectedNode !== null && selectedNode !== undefined ? <>
-                <p data-ai-generated={selectedNode.claim.trim() === snapshot.question.trim() ? undefined : "true"}>{selectedNode.claim}</p>
-                {selectedNode.review?.reasons.map((reason, index) => <p key={index} data-ai-generated="true">{reason}</p>)}
-              </> : null}
-            </section> : null}
-          </Fold></div>
-          {!reasonVisible ? <div className="row g8 rv-acts">
-            <Plain disabled={busy} onClick={() => { void decide("APPROVE"); }}>{t(catalog, "staff.reviews.approve")}</Plain>
-            <Plain cls="out" disabled={busy} onClick={() => { focusNext.current = () => reasonBox.current; setReasonVisible(true); }}>{t(catalog, "staff.reviews.refuse")}</Plain>
-            <Btn cls="quiet" disabled={busy} onClick={leave}>{t(catalog, "staff.reviews.back")}</Btn>
-          </div> : <div className="stack g12">
-            <Area ref={reasonBox} id="publication-review-reason" label={t(catalog, "staff.reviews.reasonLabel")} rows={4} maxLength={500} value={reason} onChange={event => setReason(event.currentTarget.value)} />
-            <p className="sm t2 num rv-count">{t(catalog, "staff.reviews.reasonCount", { count: reason.length })}</p>
-            <div className="row g8 rv-acts">
-              <Plain disabled={busy || reasonLength < 1 || reasonLength > 500} onClick={() => { void decide("REFUSE"); }}>{t(catalog, "staff.reviews.refuse")}</Plain>
-              <Btn cls="quiet" disabled={busy} onClick={leave}>{t(catalog, "staff.reviews.back")}</Btn>
-            </div>
-          </div>}
-        </div></section>
+  const reasonLength = reason.trim().length;
+  /* The open review is what the screen is about and it asks the reviewer: the crest and the two lights on its panel, the
+     orange tile beside its question. Approve and Refuse stay still and ink. */
+  const review = snapshot === null ? null : <section className="tray" aria-labelledby="rv-q" data-rereading={opening ? "true" : undefined}><div className="panel lit crest stack g24">
+    <Hd icon="globe" kind="ask" lead><div className="stack g12"><h2 className="q" id="rv-q" ref={screenHeading} tabIndex={-1}>{snapshot.question}</h2><div className="sf-tags">{categoryTags(snapshot.categories)}</div></div></Hd>
+    <PublicDebateOverview debate={snapshot as unknown as PublicDebate} catalog={publicCatalog} storyCatalog={publicCatalog} storyLocale={locale} composeCatalog={locale === "ro" ? composeRomanian : composeEnglish} viewingNote="NONE" onDetails={() => openDetail({ kind: "verdict" })} onRead={(nodeId) => openDetail({ kind: "argument", nodeId })} />
+    {/* "Details" (or one side's "Read") opens under the overview as a fold; its own heading closes it, and focus goes back to the door that opened it. */}
+    <div ref={detailWrap}><Fold head={t(publicCatalog, detail?.kind === "argument" ? "public.overview.read" : "public.overview.details")} open={detailOpen}
+      onToggle={(next) => { if (next) openDetail(detail ?? { kind: "verdict" }); else { focusNext.current = () => detailOpener.current; setDetailOpen(false); } }}>
+      {detail !== null ? <section aria-label={t(publicCatalog, detail.kind === "verdict" ? "public.overview.details" : "public.overview.read")} data-review-detail={detail.kind} className="stack g12">
+        {detail.kind === "verdict" ? <>
+          {/* EU AI Act Art. 50(2): the AIs' words are marked; the site's labels and the person's question are not. */}
+          {snapshot.answer.summary_segments.map((segment, index) => <p key={index} data-ai-generated="true">{segment.text}</p>)}
+          <p>{snapshot.answer.verdict === null ? t(publicCatalog, "public.overview.verdictUnavailable")
+            : <>{`${t(publicCatalog, "public.honesty.verdict")}: `}<span data-ai-generated="true">{storyLabelWords(snapshot.answer.verdict, publicCatalog)}</span></>}</p>
+          {snapshot.answer.reversal_point ? <p data-ai-generated="true">{snapshot.answer.reversal_point}</p> : null}
+        </> : selectedNode !== null && selectedNode !== undefined ? <>
+          <p data-ai-generated={selectedNode.claim.trim() === snapshot.question.trim() ? undefined : "true"}>{selectedNode.claim}</p>
+          {selectedNode.review?.reasons.map((reason, index) => <p key={index} data-ai-generated="true">{reason}</p>)}
+        </> : null}
+      </section> : null}
+    </Fold></div>
+    {!reasonVisible ? <div className="row g8 rv-acts">
+      <Plain disabled={busy} onClick={() => { void decide("APPROVE"); }}>{t(catalog, "staff.reviews.approve")}</Plain>
+      <Plain cls="out" disabled={busy} onClick={() => { focusNext.current = () => reasonBox.current; setReasonVisible(true); }}>{t(catalog, "staff.reviews.refuse")}</Plain>
+      <Btn cls="quiet" disabled={busy} onClick={leave}>{t(catalog, "staff.reviews.back")}</Btn>
+    </div> : <div className="stack g12">
+      <Area ref={reasonBox} id="publication-review-reason" label={t(catalog, "staff.reviews.reasonLabel")} rows={4} maxLength={500} value={reason} onChange={event => setReason(event.currentTarget.value)} />
+      <p className="sm t2 num rv-count">{t(catalog, "staff.reviews.reasonCount", { count: reason.length })}</p>
+      <div className="row g8 rv-acts">
+        <Plain disabled={busy || reasonLength < 1 || reasonLength > 500} onClick={() => { void decide("REFUSE"); }}>{t(catalog, "staff.reviews.refuse")}</Plain>
+        <Btn cls="quiet" disabled={busy} onClick={leave}>{t(catalog, "staff.reviews.back")}</Btn>
       </div>
-    </div>;
-  }
+    </div>}
+  </div></section>;
 
-  return <div className="main narrow" aria-busy={busy || queue === null}>
+  /* One page for the queue alone and for the queue beside the open review: the same width and the same queue, so opening a
+     request, deciding it or going back changes only what stands beside the queue. */
+  const queueShown = queue !== null && (snapshot !== null || !requestError && entries.length > 0);
+  return <div className="main" aria-busy={busy || queue === null}>
     {pageHead}
-    {requestError ? <Says icon="warn" kind="bad" h="h-sec" tag="p" title={status !== null ? <span role="status">{t(catalog, status)}</span> : null}
-      acts={<Btn cls="quiet" onClick={leave}>{t(catalog, "staff.reviews.back")}</Btn>} />
-      : queue !== null ? <div className="stack g16">
+    {snapshot !== null ? null : requestError ? <div className="rv-one"><Says icon="warn" kind="bad" h="h-sec" tag="p" title={status !== null ? <span role="status">{t(catalog, status)}</span> : null}
+      acts={<Btn cls="quiet" onClick={leave}>{t(catalog, "staff.reviews.back")}</Btn>} /></div>
+      : queue === null ? status !== null ? <div className="rv-one"><Says icon="warn" kind="bad" h="h-sec" tag="p" title={<span role="status">{t(catalog, status)}</span>}
+        acts={<a className="btn out" href="/admin/team">{t(catalog, "staff.teamLink")}</a>} /></div> : null
+      : status !== null || entries.length === 0 ? <div className="rv-one stack g16">
         {status !== null ? <div role="status"><Done title={t(catalog, status)} /></div> : null}
-        {entries.length === 0 ? <Says icon="tick" kind="done" title={t(catalog, "staff.reviews.empty")} h="h-sec" tag="p" cls="sf-one" /> : queueTray}
-      </div>
-      : status !== null ? <Says icon="warn" kind="bad" h="h-sec" tag="p" title={<span role="status">{t(catalog, status)}</span>}
-        acts={<a className="btn out" href="/admin/team">{t(catalog, "staff.teamLink")}</a>} /> : null}
+        {entries.length === 0 ? <Says icon="tick" kind="done" title={t(catalog, "staff.reviews.empty")} h="h-sec" tag="p" cls="sf-one" /> : null}
+      </div> : null}
+    {queueShown ? <div className={cx("rv-split", firstArrival.current && "rise")}>
+      {queueTray}
+      {review}
+    </div> : null}
   </div>;
 }

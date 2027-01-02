@@ -169,7 +169,10 @@ describe("the plans' quota ring and the gold that answers picking Max", () => {
     // getAnimations() would work out the page's styles on the spot, in the middle of the pick
     expect(planSizes).not.toContain("getAnimations(");
     // the one read after a change is the fallback for a press too old to trust; the change reads before it writes
-    const change = planSizes.slice(planSizes.indexOf('k.on(inp, "change"'));
+    // (the pick is one function now, called by the radio's change and by its click: tests/render/landing-motion-late.test.ts)
+    const change = planSizes.slice(planSizes.indexOf("const pick = () =>"));
+    expect(planSizes).toContain("const pick = () =>");
+    expect(change.indexOf("measure(null)")).toBeGreaterThan(-1);
     expect(change.indexOf("measure(null)")).toBeLessThan(change.indexOf("plans.dataset.plan = inp.value"));
   });
 
@@ -179,6 +182,25 @@ describe("the plans' quota ring and the gold that answers picking Max", () => {
     expect(still).toContain("transition:none");
     expect(rulesFor(landing, ".de .qrX .pv", "prefers-reduced-motion")[0]?.body).toContain("transition:none");
     expect(rulesFor(landing, ".de .tile-max:hover::after", "prefers-reduced-motion")[0]?.body).toContain("animation:none");
+  });
+
+  it("the thumb is seen sliding under the tiles, and the tile picked takes its ink as the thumb arrives", () => {
+    // Light look: the tiles' grey is a tint the thumb shows through (on the white slab it is the design's #F3F5F9, #EAEEF4 pointed
+    // at). A solid grey hid the thumb on its way: the dark ground left one tile at once and was wiped into the next from the side.
+    const light = rulesFor(landing, ".de .plans").find((rule) => rule.body.includes("--slab:"))?.body ?? "";
+    expect(light).toContain("--slab:#FFFFFF;");
+    expect(light).toContain("--slab-tile:rgba(55,88,155,.06);--slab-hover:rgba(45,85,145,.1);");
+    const onWhite = (r: number, g: number, b: number, a: number): number[] => [r, g, b].map((c) => Math.round(c * a + 255 * (1 - a)));
+    expect(onWhite(55, 88, 155, 0.06)).toEqual([0xF3, 0xF5, 0xF9]);
+    expect(onWhite(45, 85, 145, 0.1)).toEqual([0xEA, 0xEE, 0xF4]);
+    expect(landing).not.toMatch(/--slab-tile:#/u);
+    // The words of the tile picked wait for the thumb's way there; only with motion, and the tile left turns back at once.
+    const picked = '.de .plans[data-plan="plus"] .tile-plus';
+    expect(rulesFor(landing, picked, "prefers-reduced-motion: no-preference")[0]?.body)
+      .toBe("transition:color .2s var(--ease) .12s,background-color .2s var(--ease),transform .2s var(--ease)");
+    expect(landing).toContain(`${picked} :is(.tPer,.tTax),`);
+    expect(landing).toMatch(/\.tile-max :is\(\.tPer,\.tTax\)\{transition:color \.2s var\(--ease\) \.12s\}/u);
+    expect(rulesFor(landing, ".de .tile").some((rule) => rule.body.includes("transition:color .2s var(--ease),transform .2s var(--ease)"))).toBe(true);
   });
 
   it("Max glints as the Choose button does, with the same sweep", () => {
