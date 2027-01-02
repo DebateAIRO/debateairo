@@ -7,6 +7,7 @@ import en from "../../apps/ui/messages/en/legal.json";
 import ro from "../../apps/ui/messages/ro/legal.json";
 import { LegalProvidersBody } from "../../apps/ui/components/legal/LegalBodies.js";
 import {
+  AI_JOBS,
   AMAZON_BEDROCK_PROVIDER,
   ANTHROPIC_PREVIEW_PROVIDER,
   DEEPINFRA_PROVIDER,
@@ -15,7 +16,8 @@ import {
   NANOGPT_PROVIDER,
   OPENAI_PROVIDER,
   PERPLEXITY_PROVIDER,
-  SUPPORT_PROVIDER,
+  PROVIDER_KINDS,
+  legalRegister,
   providerRegister,
   type ProviderRegisterEntry
 } from "../../apps/ui/lib/legal/pages.js";
@@ -23,21 +25,20 @@ import {
 /**
  * Side-by-side spec §13, addition D24 (owner's answer to Q-L6, 2026-10-22: "I would list only the providers, not
  * necessarely the models used [...] these need to be done automatically, so if we add a new provider, the page would
- * also list that"). The Model providers page is built from the companies the API's declared targets reach
+ * also list that"). The Model providers page is built from the AI companies the API says the site may send text to
  * (`GET /v1/public/ai-providers`, read by `readAiProviderCompanies`), not from a build flag: each reviewed company it
  * names gets its checked row (Anthropic, then DeepInfra), an unknown host an unchecked row headed by its host name
- * (ruling R20), the support chat's model always last; no answer lists the whole reviewed catalogue. No row names a
+ * (ruling R20); no answer lists the whole reviewed catalogue. No row names a
  * model, in any of the 35 languages, and the hosted cloud rows (OpenAI, xAI, Google, the own-servers Qwen) never show.
  *
  * DeepInfra's and Perplexity's rows carry the facts their published terms give. No model DeepInfra forwards to a partner
  * company is seated any more (its preview row's `partnerServed` mark), so the Register has no row for such a company.
  */
 const MODEL_NAMES = ["GLM-5.3-Flash", "DeepSeek-V4.1-Flash", "MiMo-V2.6-Pro", "Qwen3.8-Flash", "Claude Haiku 5.5", "Gemini"] as const;
-/** The labels every row shows, in order: the Privacy Policy §5 facts without the old models line. */
+/** The labels every AI provider's row shows, in order: the Privacy Policy §5 facts without the jobs, which stand once above the list. */
 const FACT_LABEL_KEYS = [
   "legal.providers.colEntity",
   "legal.providers.colCountry",
-  "legal.providers.colPurpose",
   "legal.providers.colLocation",
   "legal.providers.colRetention",
   "legal.providers.colZeroRetention",
@@ -46,6 +47,8 @@ const FACT_LABEL_KEYS = [
   "legal.providers.colContact",
   "legal.providers.colChecked"
 ] as const;
+/** The web search provider's row also says what it receives, and why. */
+const SEARCH_LABEL_KEYS = [...FACT_LABEL_KEYS.slice(0, 2), "legal.providers.colPurpose", ...FACT_LABEL_KEYS.slice(2)] as const;
 const NEW_KEYS = [
   "legal.providers.ireland",
   "legal.providers.locationAnthropic",
@@ -71,25 +74,25 @@ const catalogOf = (locale: string) =>
 
 /** Every company list the page can be built from, and the rows each gives. */
 const CASES: ReadonlyArray<readonly [label: string, companies: readonly string[] | null, keys: readonly string[]]> = [
-  ["anthropic + deepinfra", ["anthropic", "deepinfra"], ["claude", "deepinfra", "perplexity", "support"]],
-  ["the answer's order does not matter", ["deepinfra", "anthropic"], ["claude", "deepinfra", "perplexity", "support"]],
-  ["deepinfra alone (the GLM-only set)", ["deepinfra"], ["deepinfra", "perplexity", "support"]],
-  ["anthropic alone", ["anthropic"], ["claude", "perplexity", "support"]],
+  ["anthropic + deepinfra", ["anthropic", "deepinfra"], ["claude", "deepinfra", "perplexity"]],
+  ["the answer's order does not matter", ["deepinfra", "anthropic"], ["claude", "deepinfra", "perplexity"]],
+  ["deepinfra alone (the GLM-only set)", ["deepinfra"], ["deepinfra", "perplexity"]],
+  ["anthropic alone", ["anthropic"], ["claude", "perplexity"]],
   // No answer lists every reviewed company but Amazon and NanoGPT, which the site uses for none of its models: Amazon
   // refuses OpenAI's models for our account, and the site calls GPT-6 Luna at OpenAI itself instead of through NanoGPT.
-  ["no answer", null, ["claude", "deepinfra", "openai", "perplexity", "support"]],
-  ["an empty answer", [], ["claude", "deepinfra", "openai", "perplexity", "support"]],
+  ["no answer", null, ["claude", "deepinfra", "openai", "perplexity"]],
+  ["an empty answer", [], ["claude", "deepinfra", "openai", "perplexity"]],
   // Named by the API, Amazon still gets its checked row, after DeepInfra's, whatever the answer's order.
-  ["amazon + anthropic + deepinfra", ["amazon", "anthropic", "deepinfra"], ["claude", "deepinfra", "amazon", "perplexity", "support"]],
-  ["deepinfra + amazon", ["deepinfra", "amazon"], ["deepinfra", "amazon", "perplexity", "support"]],
+  ["amazon + anthropic + deepinfra", ["amazon", "anthropic", "deepinfra"], ["claude", "deepinfra", "amazon", "perplexity"]],
+  ["deepinfra + amazon", ["deepinfra", "amazon"], ["deepinfra", "amazon", "perplexity"]],
   // NanoGPT serves the same model under its own id: its row comes after Amazon's, whatever the answer's order.
-  ["nanogpt + amazon + anthropic + deepinfra", ["nanogpt", "amazon", "anthropic", "deepinfra"], ["claude", "deepinfra", "amazon", "nanogpt", "perplexity", "support"]],
-  ["deepinfra + nanogpt", ["nanogpt", "deepinfra"], ["deepinfra", "nanogpt", "perplexity", "support"]],
+  ["nanogpt + amazon + anthropic + deepinfra", ["nanogpt", "amazon", "anthropic", "deepinfra"], ["claude", "deepinfra", "amazon", "nanogpt", "perplexity"]],
+  ["deepinfra + nanogpt", ["nanogpt", "deepinfra"], ["deepinfra", "nanogpt", "perplexity"]],
   // OpenAI's own row comes after NanoGPT's, whatever the answer's order.
-  ["openai + nanogpt + anthropic + deepinfra", ["openai", "nanogpt", "anthropic", "deepinfra"], ["claude", "deepinfra", "nanogpt", "openai", "perplexity", "support"]],
-  ["deepinfra + openai", ["openai", "deepinfra"], ["deepinfra", "openai", "perplexity", "support"]],
-  ["deepinfra + an unknown host", ["deepinfra", ACME], ["deepinfra", ACME, "perplexity", "support"]],
-  ["perplexity named by the API is still listed once", ["deepinfra", "perplexity"], ["deepinfra", "perplexity", "support"]]
+  ["openai + nanogpt + anthropic + deepinfra", ["openai", "nanogpt", "anthropic", "deepinfra"], ["claude", "deepinfra", "nanogpt", "openai", "perplexity"]],
+  ["deepinfra + openai", ["openai", "deepinfra"], ["deepinfra", "openai", "perplexity"]],
+  ["deepinfra + an unknown host", ["deepinfra", ACME], ["deepinfra", ACME, "perplexity"]],
+  ["perplexity named by the API is still listed once", ["deepinfra", "perplexity"], ["deepinfra", "perplexity"]]
 ];
 
 describe("the rows are the companies the API answers (addition D24)", () => {
@@ -98,11 +101,8 @@ describe("the rows are the companies the API answers (addition D24)", () => {
       const entries = providerRegister(companies);
       expect(keysOf(entries)).toEqual(keys);
       expect(Object.isFrozen(entries)).toBe(true);
-      // synthesis-flag S03 (REV-S03-p1 privacy N2): both checks call Claude Haiku on Anthropic, so without the Anthropic row
-      // the support chat's row (the same model and contract) also names the two checks; otherwise it is the plain row.
-      // Privacy 3.12: the two jobs before a debate starts that run on Claude Haiku as well.
-      if (keys.includes("claude")) expect(entries.at(-1)).toBe(SUPPORT_PROVIDER);
-      else expect(entries.at(-1)).toEqual({ ...SUPPORT_PROVIDER, purposes: ["synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "readPages", "support"] });
+      // The support chat's model has no row of its own: its company is an AI provider like the others.
+      expect(keysOf(entries)).not.toContain("support");
       if (keys.includes("claude")) expect(entries.find((entry) => entry.key === "claude")).toBe(ANTHROPIC_PREVIEW_PROVIDER);
       if (keys.includes("deepinfra")) expect(entries.find((entry) => entry.key === "deepinfra")).toBe(DEEPINFRA_PROVIDER);
       // No row for a partner of DeepInfra: no model DeepInfra forwards to one is seated.
@@ -112,7 +112,7 @@ describe("the rows are the companies the API answers (addition D24)", () => {
 
   it("unknown hosts come after the reviewed rows, sorted, once each", () => {
     expect(keysOf(providerRegister(["host:b.example", "deepinfra", "host:a.example", "host:b.example", "anthropic"])))
-      .toEqual(["claude", "deepinfra", "host:a.example", "host:b.example", "perplexity", "support"]);
+      .toEqual(["claude", "deepinfra", "host:a.example", "host:b.example", "perplexity"]);
   });
 
   it("the no-answer list leaves out exactly the companies whose every reviewed model is not served to us", () => {
@@ -135,7 +135,6 @@ describe("the rows are the companies the API answers (addition D24)", () => {
       const [row] = providerRegister([company]);
       expect(row?.key, company).not.toMatch(/^host:/u);
       expect(row?.checkedOn, company).not.toBeNull();
-      expect(row?.purposesConfirmed, company).toBe(true);
     }
   });
 
@@ -143,10 +142,9 @@ describe("the rows are the companies the API answers (addition D24)", () => {
     const row = providerRegister(["deepinfra", ACME]).find((entry) => entry.key === ACME);
     expect(row).toMatchObject({
       provider: "api.acme.example",
-      nameKey: null,
+      kind: "ai",
       entity: "[…]",
       homeCountryKey: "legal.providers.unconfirmed",
-      purposesConfirmed: false,
       locationKey: "legal.providers.unconfirmed",
       retentionKey: "legal.providers.unconfirmed",
       zeroRetention: "unconfirmed",
@@ -157,16 +155,14 @@ describe("the rows are the companies the API answers (addition D24)", () => {
       checkedOn: null
     });
     for (const catalog of [en, ro]) {
-      const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} entries={providerRegister(["deepinfra", ACME])} />);
+      const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} locale="en" entries={providerRegister(["deepinfra", ACME])} />);
       const section = html.slice(html.indexOf(`id="legal-provider-${ACME}"`), html.indexOf('id="legal-provider-perplexity"'));
-      expect(section).toContain(">api.acme.example</span></h2>");
+      expect(section).toContain(">api.acme.example</span></h3>");
       expect(section).toContain(escaped(catalog["legal.providers.notChecked"]));
-      expect(section).toContain(escaped(catalog["legal.providers.purposesUnconfirmed"]));
       // Every fact cell is bracketed: "[…]", "[to confirm]", the bracketed basis, "[not checked yet]".
       const cells = [...section.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gu)].map((match) => match[1]!);
       expect(cells).toHaveLength(FACT_LABEL_KEYS.length);
       for (const [index, cell] of cells.entries()) {
-        if (FACT_LABEL_KEYS[index] === "legal.providers.colPurpose") continue;
         expect(cell, FACT_LABEL_KEYS[index]).toContain("[");
       }
       // Ruling R35: the basis cell reads "[to confirm]", not the bracketed EU–US wording.
@@ -177,17 +173,17 @@ describe("the rows are the companies the API answers (addition D24)", () => {
   });
 
   it("LegalProvidersBody renders exactly the entries it is given, in order", () => {
-    for (const entries of [[SUPPORT_PROVIDER], [DEEPINFRA_PROVIDER, SUPPORT_PROVIDER], [SUPPORT_PROVIDER, ANTHROPIC_PREVIEW_PROVIDER], []]) {
-      const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} entries={entries} />);
-      expect([...html.matchAll(/id="legal-provider-([^"]+)"/gu)].map((match) => match[1])).toEqual(keysOf(entries));
+    for (const entries of [[PERPLEXITY_PROVIDER], [DEEPINFRA_PROVIDER, PERPLEXITY_PROVIDER], [DEEPINFRA_PROVIDER, ANTHROPIC_PREVIEW_PROVIDER], []]) {
+      const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} locale="en" entries={entries} />);
+      expect([...html.matchAll(/data-provider="([^"]+)"/gu)].map((match) => match[1])).toEqual(keysOf(entries));
       // The intro is set as the design's paragraphs: each one, whole, in the order the catalogue gives them.
       expect(html).toContain(en["legal.providers.intro"]!.split("\n\n").map((paragraph) => `<p>${escaped(paragraph)}</p>`).join(""));
     }
   });
 
   it("the intro promises an automatic, current list, not advance notice (owner 2026-10-23, supersedes ruling R21)", () => {
-    const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} entries={[DEEPINFRA_PROVIDER, SUPPORT_PROVIDER]} />);
-    expect(html).toContain("This list is kept up to date automatically. It always shows the companies we currently send data to.");
+    const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} locale="en" entries={[DEEPINFRA_PROVIDER, PERPLEXITY_PROVIDER]} />);
+    expect(html).toContain("This list is kept up to date automatically. It always shows the companies we may send your text to.");
     expect(html).not.toContain("We tell you before a new provider receives any data.");
   });
 });
@@ -198,18 +194,18 @@ describe("no row names a model, in any of the 35 languages (owner 2026-10-22: pr
     it(`${locale}: every case shows only the company facts, no model and no models line`, () => {
       const catalog = catalogOf(locale);
       for (const [label, companies, keys] of CASES) {
-        const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} entries={providerRegister(companies)} />);
+        const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} locale="en" entries={providerRegister(companies)} />);
         for (const name of MODEL_NAMES) expect(html, `${locale} ${label} ${name}`).not.toContain(name);
-        // Each row's labels are exactly the ten fact labels: the models line is gone.
-        const labels = [...html.matchAll(/<th scope="row"[^>]*>([\s\S]*?)<\/th>/gu)].map((match) => match[1]);
-        expect(labels, `${locale} ${label}`).toEqual(keys.flatMap(() => FACT_LABEL_KEYS.map((key) => escaped(catalog[key] ?? "missing"))));
+        // Each AI provider's labels are exactly the nine fact labels: no models line and no job.
+        const labels = [...html.slice(0, html.indexOf('id="legal-provider-changes"')).matchAll(/<th scope="row"[^>]*>([\s\S]*?)<\/th>/gu)].map((match) => match[1]);
+        expect(labels, `${locale} ${label}`).toEqual(keys.flatMap((row) => (row === "perplexity" ? SEARCH_LABEL_KEYS : FACT_LABEL_KEYS).map((key) => escaped(catalog[key] ?? "missing"))));
         expect(html.match(/class="lg-prov"/gu)?.length ?? 0, `${locale} ${label}`).toBe(keys.length);
       }
     });
   }
   it("English has no Models label at all", () => {
     for (const [, companies] of CASES) {
-      expect(renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} entries={providerRegister(companies)} />)).not.toMatch(/>Models</u);
+      expect(renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} locale="en" entries={providerRegister(companies)} />)).not.toMatch(/>Models</u);
     }
   });
 });
@@ -223,11 +219,9 @@ describe("the hosted site's cloud rows never show (owner, 10 October 2026; addit
       for (const catalog of [en, ro]) {
         // OpenAI's own reviewed row (key `openai`, the company the site calls GPT-6 Luna at) names OpenAI by right; the hosted
         // cloud row it is not (key `gpt`) never shows.
-        const rendered = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} entries={entries.filter((entry) => entry !== OPENAI_PROVIDER)} />);
-        // Amazon's row is headed "Amazon (OpenAI models)" and says that OpenAI, the maker of the model it serves, does not
-        // receive the text, and NanoGPT's row is headed "NanoGPT (OpenAI models)": the places the name may stand.
-        const html = rendered.split(escaped(catalog["legal.providers.retentionAmazon"]!)).join("").split(escaped(AMAZON_BEDROCK_PROVIDER.provider!)).join("")
-          .split(escaped(NANOGPT_PROVIDER.provider!)).join("");
+        const rendered = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} locale="en" entries={entries.filter((entry) => entry !== OPENAI_PROVIDER)} />);
+        // The dated list of changes names every company the list started with.
+        const html = rendered.slice(0, rendered.indexOf('id="legal-provider-changes"'));
         for (const key of ["gpt", "gemini", "grok", "qwen"]) expect(html, key).not.toContain(`id="legal-provider-${key}"`);
         for (const company of ["OpenAI", "OpenAI Ireland Limited", "X.AI LLC", "xAI", "Google"]) expect(html, company).not.toContain(company);
         expect(html).not.toContain(escaped(catalog["legal.providers.ownServers"]));
@@ -240,14 +234,12 @@ describe("the hosted site's cloud rows never show (owner, 10 October 2026; addit
 
   it("the reviewed Anthropic row keeps its checked facts in every language", () => {
     // S17 re-pin: the row's checked facts themselves (they were pinned before addition D24 removed the build flag), so
-    // they cannot drift unnoticed; the support chat's row repeats Anthropic's facts, so a page-wide match would not
-    // see a change to this row. Addition D24: no models line, so `models` is not one of them.
+    // they cannot drift unnoticed. Addition D24: no models line, so `models` is not one of them.
     expect(ANTHROPIC_PREVIEW_PROVIDER).toMatchObject({
       key: "claude",
       provider: "Anthropic",
       entity: "Anthropic Ireland, Limited",
       homeCountryKey: "legal.providers.ireland",
-      purposesConfirmed: true,
       locationKey: "legal.providers.locationAnthropic",
       retentionKey: "legal.providers.retentionAnthropic",
       zeroRetention: "no",
@@ -258,10 +250,10 @@ describe("the hosted site's cloud rows never show (owner, 10 October 2026; addit
     });
     for (const locale of ["en", "ro", "ja", "ko", "zh", "ga"]) {
       const catalog = catalogOf(locale);
-      const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} entries={providerRegister(["anthropic", "deepinfra"])} />);
+      const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} locale="en" entries={providerRegister(["anthropic", "deepinfra"])} />);
       expect(html.match(/id="legal-provider-deepinfra"/g), locale).toHaveLength(1);
       expect(html.match(/id="legal-provider-claude"/g), locale).toHaveLength(1);
-      // The Anthropic row's own section (it comes before DeepInfra's), not the support chat's row after it.
+      // The Anthropic row's own section (it comes before DeepInfra's).
       const section = html.slice(html.indexOf('id="legal-provider-claude"'), html.indexOf('id="legal-provider-deepinfra"'));
       expect(section.length, locale).toBeGreaterThan(0);
       expect(section, locale).toContain("Anthropic Ireland, Limited");
@@ -422,10 +414,10 @@ describe("the Register words still exist in all 35 languages", () => {
 });
 
 describe("Perplexity, the models' web search provider, is always listed (owner, 2026-10-27)", () => {
-  it("is the row just before the support chat's model in every case, exactly once", () => {
+  it("is the last row of the AI Provider Register in every case, exactly once", () => {
     for (const [label, companies] of CASES) {
       const entries = providerRegister(companies);
-      expect(entries.at(-2), label).toBe(PERPLEXITY_PROVIDER);
+      expect(entries.at(-1), label).toBe(PERPLEXITY_PROVIDER);
       expect(keysOf(entries).filter((key) => key === "perplexity"), label).toHaveLength(1);
     }
   });
@@ -438,8 +430,7 @@ describe("Perplexity, the models' web search provider, is always listed (owner, 
       provider: "Perplexity",
       entity: "Perplexity AI, Inc.",
       homeCountryKey: "legal.providers.unitedStates",
-      purposes: ["search"],
-      purposesConfirmed: true,
+      kind: "search",
       locationKey: "legal.providers.locationPerplexity",
       retentionKey: "legal.providers.retentionPerplexity",
       zeroRetention: "no",
@@ -449,14 +440,98 @@ describe("Perplexity, the models' web search provider, is always listed (owner, 
       checkedOn: "2026-11-17"
     });
     for (const catalog of [en, ro]) {
-      const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} entries={providerRegister(null)} />);
-      const section = html.slice(html.indexOf('id="legal-provider-perplexity"'), html.indexOf('id="legal-provider-support"'));
-      expect(section).toContain(">Perplexity</span></h2>");
+      const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} locale="en" entries={providerRegister(null)} />);
+      const section = html.slice(html.indexOf('id="legal-provider-perplexity"'), html.indexOf('id="legal-provider-changes"'));
+      expect(section).toContain(">Perplexity</span></h3>");
       expect(section).toContain(escaped(catalog["legal.providers.purpose.search"]));
       expect(section).toContain(escaped(catalog["legal.providers.retentionPerplexity"]));
       expect(section).toContain('href="mailto:legal-notices@perplexity.ai"');
       expect(section).toContain("2026-11-17");
       expect(section).not.toContain("[");
     }
+  });
+});
+
+describe("the AI jobs stand once, in the box above the list, and beside no company", () => {
+  const boxOf = (html: string) => html.slice(html.indexOf('class="lg-jobs"'), html.indexOf("data-provider-kind"));
+
+  it("each AI job has one line, and each line is one job's", () => {
+    expect(new Set(AI_JOBS).size).toBe(AI_JOBS.length);
+    for (const locale of locales) {
+      const catalog = catalogOf(locale);
+      const lines = AI_JOBS.map((job) => catalog[`legal.providers.purpose.${job}`]);
+      expect(lines.every((line) => (line ?? "").trim() !== ""), locale).toBe(true);
+      expect(new Set(lines).size, locale).toBe(AI_JOBS.length);
+    }
+  });
+
+  for (const [label, companies] of CASES) {
+    it(`${label}: every job once on the page, in the box, in every language`, () => {
+      for (const locale of locales) {
+        const catalog = catalogOf(locale);
+        const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} locale="en" entries={legalRegister(companies)} />);
+        const box = boxOf(html);
+        expect(box.match(/<li/gu), locale).toHaveLength(AI_JOBS.length);
+        const rest = html.replace(box, "");
+        for (const job of AI_JOBS) {
+          const line = escaped(catalog[`legal.providers.purpose.${job}`]!);
+          expect(box.split(`<li data-ai-job="${job}">${line}</li>`), `${locale} ${job}`).toHaveLength(2);
+          expect(rest, `${locale} ${job}`).not.toContain(line);
+        }
+      }
+    });
+  }
+
+  it("the entries carry no job, in the data either: only the web search and the payment provider have a job of their own", () => {
+    for (const entry of [...MODEL_PROVIDERS, ...legalRegister(null), ...legalRegister(["amazon", "nanogpt", "openai", ACME])]) {
+      expect(Object.keys(entry).filter((key) => /purpose|job/iu.test(key)), entry.key).toEqual([]);
+      expect(entry.kind, entry.key).toBe(entry.key === "perplexity" ? "search" : entry.key === "netopia" ? "payments" : "ai");
+    }
+  });
+
+  it("each kind of company stands under its title, in one order, and a kind with no company has no title", () => {
+    for (const catalog of [en, ro]) {
+      const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} locale="en" entries={legalRegister(null)} />);
+      expect([...html.matchAll(/data-provider-kind="([^"]+)"/gu)].map((match) => match[1])).toEqual([...PROVIDER_KINDS]);
+      const [ai, search, payments] = html.split("data-provider-kind=").slice(1);
+      const rows = (part: string | undefined) => [...(part ?? "").matchAll(/data-provider="([^"]+)"/gu)].map((match) => match[1]);
+      expect([rows(ai), rows(search), rows(payments)]).toEqual([["claude", "deepinfra", "openai"], ["perplexity"], ["netopia"]]);
+      for (const [part, key] of [[ai, "legal.providers.groupAi"], [search, "legal.providers.groupSearch"], [payments, "legal.providers.groupPayments"]] as const) {
+        expect(part!.slice(0, part!.indexOf("</h2>")), key).toContain(escaped(catalog[key]));
+      }
+      expect(renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} locale="en" entries={[PERPLEXITY_PROVIDER]} />).match(/data-provider-kind/gu)).toHaveLength(1);
+    }
+  });
+});
+
+describe("a company is named in its own entry only, and in the dated list of changes", () => {
+  // The entries the page draws. NanoGPT's and Amazon's are left out: the site asks neither (COMPANIES_NOT_SERVING_US), so nobody sees theirs.
+  const COMPANIES = legalRegister(null);
+
+  it.each(locales)("%s: the words around the entries name none, and no entry names another company or a model", (locale) => {
+    const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalogOf(locale)} locale="en" entries={COMPANIES} />);
+    const page = html.slice(0, html.indexOf('class="lg-changes"'));
+    const sections = page.split('class="lg-prov"');
+    expect(sections).toHaveLength(COMPANIES.length + 1);
+    const around = [sections[0]!, ...[...page.matchAll(/<h2[^>]*>[\s\S]*?<\/h2>/gu)].map(([title]) => title)].join(" ");
+    for (const { key, kind, provider } of COMPANIES) {
+      // The introduction says who handles the payments, so the payment provider may be named there.
+      if (kind !== "payments") expect(around, provider).not.toContain(provider);
+      for (const section of sections.slice(1)) {
+        if (!section.includes(`data-provider="${key}"`)) expect(section, provider).not.toContain(provider);
+      }
+    }
+    for (const model of [...MODEL_NAMES, "GPT", "Haiku"]) expect(page, model).not.toContain(model);
+  });
+});
+
+describe("the words of the box, the titles and the dated list are in every language", () => {
+  const LINES = Object.keys(en).filter((key) => /^legal\.providers\.(?:jobs|changes)\.|^legal\.providers\.group/u.test(key))
+    .concat(AI_JOBS.map((job) => `legal.providers.purpose.${job}`)) as Array<keyof typeof en>;
+
+  it.each(locales.filter((locale) => locale !== "en"))("%s: none of them still stands in English", (locale) => {
+    expect(LINES.length).toBeGreaterThan(AI_JOBS.length);
+    const catalog = catalogOf(locale);
+    expect(LINES.filter((key) => catalog[key] === en[key])).toEqual([]);
   });
 });

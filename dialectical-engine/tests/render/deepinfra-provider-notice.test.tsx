@@ -31,12 +31,9 @@ describe("the DeepInfra serving provider is disclosed when the API's targets rea
     expect(entry?.zeroRetention).toBe("yes");
     expect(entry?.training).toBe("no");
     expect(entry?.checkedOn).toBe("2026-11-17");
-    // Privacy 3.12: its models also write lists of what to look into before a debate starts. Privacy 1.6: two of them
-    // (DeepSeek and GLM) read the web pages a search found. One of them is the first backup of three checks.
-    expect(entry?.purposes).toEqual(["arguments", "judging", "story", "synthesisCheck", "publicationCheck", "questionCheck", "suggestPaths", "readPages"]);
-    expect(entry?.purposesConfirmed).toBe(true);
-    // The support chat's model stays last, after Perplexity.
-    expect(register.map((row) => row.key)).toEqual(["deepinfra", "perplexity", "support"]);
+    // An AI provider like the others: its entry names no job (they stand once above the list).
+    expect(entry?.kind).toBe("ai");
+    expect(register.map((row) => row.key)).toEqual(["deepinfra", "perplexity"]);
     // Its location and retention say nothing about another company.
     expect(en["legal.providers.locationDeepInfra"]).toBe("The United States only");
     expect(en["legal.providers.retentionDeepInfra"]).not.toMatch(/partner|own servers/u);
@@ -47,13 +44,13 @@ describe("the DeepInfra serving provider is disclosed when the API's targets rea
       expect(providerRegister(companies).map((row) => row.key).filter((key) => key.includes("partner"))).toEqual([]);
     }
     expect(Object.keys(en).filter((key) => /partner/iu.test(key))).toEqual([]);
-    const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} entries={providerRegister(["deepinfra"])} />);
+    const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} locale="en" entries={providerRegister(["deepinfra"])} />);
     expect(html).not.toMatch(/partner/iu);
   });
 
   for (const [locale, catalog] of [["English", en], ["Romanian", ro]] as const) {
     it(`renders the named provider in ${locale} using existing page styles and labels, and no model`, () => {
-      const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} entries={providerRegister(["deepinfra"])} />);
+      const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} locale="en" entries={providerRegister(["deepinfra"])} />);
       expect(html).toContain('id="legal-provider-deepinfra"');
       expect(html).toContain("Deep Infra Inc.");
       expect(html).toContain("policy@deepinfra.com");
@@ -66,17 +63,16 @@ describe("the DeepInfra serving provider is disclosed when the API's targets rea
 });
 
 describe("with no answer from the API, the page lists every reviewed company", () => {
-  it("lists DeepInfra, then OpenAI, just before Perplexity and the support chat's model, and no model", () => {
+  it("lists DeepInfra, then OpenAI, just before Perplexity, and no model", () => {
     for (const companies of [null, []]) {
       const register = providerRegister(companies);
-      expect(register.at(-1)?.key).toBe("support");
-      expect(register.at(-2)?.key).toBe("perplexity");
+      expect(register.at(-1)?.key).toBe("perplexity");
       // OpenAI's checked row follows DeepInfra's; the site uses Amazon and NanoGPT for none of its models, so neither is listed.
-      expect(register.at(-3)?.key).toBe("openai");
-      expect(register.at(-4)?.key).toBe("deepinfra");
+      expect(register.at(-2)?.key).toBe("openai");
+      expect(register.at(-3)?.key).toBe("deepinfra");
       expect(register.map((row) => row.key)).not.toContain("amazon");
       expect(register.map((row) => row.key)).not.toContain("nanogpt");
-      const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} entries={register} />);
+      const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} locale="en" entries={register} />);
       expect(html).toContain('id="legal-provider-deepinfra"');
       expect(html).toContain("Deep Infra Inc.");
       expect(html).toContain("policy@deepinfra.com");
@@ -90,7 +86,7 @@ describe("a company list without DeepInfra", () => {
     for (const companies of [["anthropic"], ["host:api.acme.example"]]) {
       expect(providerRegister(companies).map((row) => row.key)).not.toContain("deepinfra");
       expect(providerRegister(companies).map((row) => row.key)).not.toContain("deepinfra-partner");
-      expect(renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} entries={providerRegister(companies)} />)).not.toContain("Deep Infra Inc.");
+      expect(renderToStaticMarkup(<LegalProvidersBody legalCatalog={en} locale="en" entries={providerRegister(companies)} />)).not.toContain("Deep Infra Inc.");
     }
   });
 });
