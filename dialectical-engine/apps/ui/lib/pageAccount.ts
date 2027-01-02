@@ -7,7 +7,9 @@
  * A page is tied to the session it was opened with, by the readable session cookie beside the HttpOnly one: the API makes a new value for each
  * session. While that value stays, every request goes out at once. When it has changed, the server is asked once who is signed in
  * (GET /v1/session): the same account goes on, and any other is refused here, with the refusal an ended sign-in gets, so a press asks for the
- * page's own account again (lib/signInAgain.ts).
+ * page's own account again (lib/signInAgain.ts). When the session changes once more under that question, a request goes on only if the server
+ * named the page's own person for the session it was pressed with: who pressed is who was signed in then, not who is by the time the answer
+ * comes. An answer that names nobody says nothing of it, however often the server is asked.
  *
  * A page opened with nobody signed in belongs to the person who then signs in on this browser. Kept in this page's memory only, from one full
  * load to the next.
@@ -23,7 +25,7 @@ let anyones = false;
 /** The server was asked whose the page is and could not say: that its session is over by the next answer does not make it nobody's. */
 let notSaid = false;
 let heldNow: () => string | null = () => null;
-let asking: Readonly<{ cookie: string; answer: Promise<void> }> | null = null;
+let asking: Readonly<{ cookie: string; answer: Promise<string | null> }> | null = null;
 
 const SIGN_IN_PAGES = /^\/(?:login|sign-up|social|recover|recover-authenticator|reset-password|enroll-mfa|verify-email|verify-backup-email|verify-recovery-email)(?:\/|$)/u;
 /** What signs a person in or out, and the question who is signed in: these must reach the server whoever that is. */
@@ -67,6 +69,15 @@ export function pageOwnerIsOpen(): boolean {
   return page.account === null && page.cookie !== null && page.cookie === heldNow();
 }
 
+/**
+ * Whether the browser holds another session than the one the page was opened with, and the server never said whose that one was. Nothing can
+ * tell the page's person from whoever signed in since, also not that person themself, so nothing leaves this page any more (`mayGo`).
+ */
+export function pageCannotBeTold(): boolean {
+  const cookie = heldNow();
+  return !anyones && page.account === null && page.cookie !== null && cookie !== null && cookie !== page.cookie;
+}
+
 /** Whether a request may go with this cookie; null: the server must say first who that is. */
 function mayGo(cookie: string | null): boolean | null {
   if (cookie === null) return true;
@@ -103,12 +114,16 @@ export function sessionNotSaid(cookie: string | null): void {
   if (cookie !== null && cookie === page.cookie && page.account === null) notSaid = true;
 }
 
-/** An answer to "who is signed in", asked while the browser held `cookie`. */
-export async function noteSessionAnswer(cookie: string | null, response: Response): Promise<void> {
-  if (cookie === null || response.status === 401) return;
+/** An answer to "who is signed in", asked while the browser held `cookie`. Answers whom it named; null: nobody, or it could not be read. */
+export async function noteSessionAnswer(cookie: string | null, response: Response): Promise<string | null> {
+  if (cookie === null || response.status === 401) return null;
   const said = response.ok ? await response.clone().json().catch(() => null) as { asker_id?: unknown } | null : null;
-  if (typeof said?.asker_id !== "string") sessionNotSaid(cookie);
-  else if (heldNow() === cookie) sessionNamed(cookie, said.asker_id);
+  if (typeof said?.asker_id !== "string") {
+    sessionNotSaid(cookie);
+    return null;
+  }
+  if (heldNow() === cookie) sessionNamed(cookie, said.asker_id);
+  return said.asker_id;
 }
 
 /** The person read that somebody is signed in, on a page whose own account cannot be known any more, and goes on with it: it is theirs now. */
@@ -143,13 +158,22 @@ function refusedHere(): Response {
   return new Response(JSON.stringify({ error: "SESSION_REQUIRED" }), { status: 401, headers: { "content-type": "application/json" } });
 }
 
-/** One question to the server at a time for one cookie, however many requests wait for its answer. */
-function askWho(cookie: string, readSession: () => Promise<Response>): Promise<void> {
+/**
+ * Nobody can say any more who asked for this, and somebody else may be here by now. It is not the refusal of an ended sign-in, nor one that the
+ * contract client answers with the browser's newer security code, nor a lost connection: each of those is sent once more by itself, and would
+ * go out as whoever is here. To the page it is a request that was not accepted.
+ */
+function refusedForGood(): Response {
+  return new Response(JSON.stringify({ error: "SESSION_CHANGED_MEANWHILE" }), { status: 403, headers: { "content-type": "application/json" } });
+}
+
+/** One question to the server at a time for one cookie, however many requests wait for its answer. Answers whom the server named. */
+function askWho(cookie: string, readSession: () => Promise<Response>): Promise<string | null> {
   if (asking?.cookie === cookie) return asking.answer;
   const answer = (async () => {
     const said = await readSession();
     if (said.status !== 401 && !said.ok) throw new TypeError("Failed to fetch");
-    await noteSessionAnswer(cookie, said);
+    return noteSessionAnswer(cookie, said);
   })();
   const mine = { cookie, answer };
   asking = mine;
@@ -164,18 +188,29 @@ function askWho(cookie: string, readSession: () => Promise<Response>): Promise<v
  */
 export function sendAsThisPage(path: string, readSession: () => Promise<Response>, send: () => Promise<Response>): Promise<Response> {
   if (typeof document === "undefined" || SAYS_WHO.test(path)) return send();
-  const now = mayGo(heldNow());
+  const pressedWith = heldNow();
+  const now = mayGo(pressedWith);
   // Once the cookie has changed, a page whose person was never named could not tell them from anyone else: it learns who they are before.
   const nameFirst = now === true && RENEWS_THE_SESSION.test(path) && pageOwnerIsOpen();
   if (now !== null && !nameFirst) return now ? send() : Promise.resolve(refusedHere());
   return (async () => {
-    if (nameFirst) await askWho(heldNow()!, readSession).catch(() => undefined);
+    // Whether the server has named the page's own person for the session this was pressed with.
+    let theirs = false;
+    const ask = async (cookie: string): Promise<void> => {
+      const named = await askWho(cookie, readSession);
+      if (cookie === pressedWith && named !== null && named === page.account) theirs = true;
+    };
+    if (nameFirst) await ask(heldNow()!).catch(() => undefined);
     // Asked again when the cookie changed while the answer was on its way.
     for (let tries = 0; tries < 3; tries += 1) {
       const cookie = heldNow();
       const may = mayGo(cookie);
       if (may !== null) return may ? send() : refusedHere();
-      await askWho(cookie!, readSession);
+      await ask(cookie!);
+      const held = heldNow();
+      // Another session came while the server was asked about the one this was pressed with. It goes on only as the page's own person's: an
+      // answer about that first session still tells whose it was. With no session left it goes as nobody's, as it would have.
+      if (!theirs && held !== null && held !== pressedWith) return refusedForGood();
     }
     return mayGo(heldNow()) === true ? send() : refusedHere();
   })();

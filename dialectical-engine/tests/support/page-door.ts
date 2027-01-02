@@ -1,9 +1,9 @@
 import { heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
-import { pageLoaded, sendAsThisPage, sessionNamed } from "../../apps/ui/lib/pageAccount.js";
+import { pageLoaded, sendAsThisPage, sessionNamed, sessionNotSaid } from "../../apps/ui/lib/pageAccount.js";
 
 /*
  * Every request of an open page goes through one door that knows whose the page is (apps/ui/lib/pageAccount.ts). A test that stands in for the
- * contract client tells that door what the real client would: that a page was loaded, and whom each session read named.
+ * contract client tells that door what the real client would: that a page was loaded, and what came of each session read.
  */
 
 /** A page was loaded, with the session the browser holds now. */
@@ -14,7 +14,11 @@ export function loadedAt(path: string): void {
 /** The stand-in's session read, heard by the door as the client's is. */
 export async function namesWho(read: () => Promise<unknown>): Promise<unknown> {
   const cookie = heldSessionCookie();
-  const session = await read() as { asker_id?: unknown } | null;
+  const session = await read().catch((failure: unknown) => {
+    if ((failure as { status?: number } | null)?.status !== 401) sessionNotSaid(cookie);
+    else if (heldSessionCookie() === cookie) sessionNamed(cookie, null);
+    throw failure;
+  }) as { asker_id?: unknown } | null;
   if (typeof session?.asker_id === "string" && heldSessionCookie() === cookie) sessionNamed(cookie, session.asker_id);
   return session;
 }
