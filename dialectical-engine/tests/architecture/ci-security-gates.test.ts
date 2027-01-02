@@ -33,6 +33,65 @@ function declaredNodeFloor(): string {
   return match![1]!;
 }
 
+/**
+ * The dependency audit must be able to stop a pull request. One line in the workflow is enough to take that away, and every command stays as it
+ * was: `continue-on-error: true` or `if: false` under the step, an `env:` that makes pnpm look at less, a step before it that writes such a
+ * variable. So the job that runs the audit, and the last job that reads its result, are held here word for word.
+ *
+ * To change one of the two jobs on purpose (a newer action, a new Node version, another step), change its text here in the same commit. The
+ * audit stays the whole of its step, with nothing under it.
+ */
+const HELD_JOBS: Record<string, string> = {
+  "verify-static": `  verify-static:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: dialectical-engine } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with: { version: 11.20.0 }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 26.8.2, cache: pnpm, cache-dependency-path: dialectical-engine/pnpm-lock.yaml }
+      - run: node tools/source-map-hotfix.mjs install # pnpm install --frozen-lockfile
+      - run: node tools/source-map-hotfix.mjs generate # pnpm run generate:contract
+      - run: node tools/source-map-hotfix.mjs typecheck # pnpm run typecheck
+      - run: node tools/source-map-hotfix.mjs audit # pnpm audit --audit-level=moderate
+`,
+  verify: `  verify:
+    needs: [verify-static, verify-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: The static checks and all four test parts passed
+        env:
+          STATIC_CHECKS: \${{ needs.verify-static.result }}
+          TEST_PARTS: \${{ needs.verify-tests.result }}
+        run: |
+          echo "verify-static: $STATIC_CHECKS, verify-tests: $TEST_PARTS"
+          [ "$STATIC_CHECKS" = "success" ] && [ "$TEST_PARTS" = "success" ]
+`
+};
+const CHANGE_BOTH = "the job in .github/workflows/security.yml and HELD_JOBS in this file must say the same; change both, and leave nothing under the audit step";
+/**
+ * The job `name` of a workflow: from its name to the next node that is indented as little. A comment may sit at any column and ends nothing, so
+ * only the comments after the job's last line, which belong to the next job, are left out.
+ */
+function jobText(workflow: string, name: string): string {
+  const lines = workflow.split("\n");
+  const start = lines.indexOf(`  ${name}:`);
+  if (start === -1) return "";
+  const length = lines.slice(start + 1).findIndex((line) => /^ {0,2}[^\s#]/.test(line));
+  const job = lines.slice(start, length === -1 ? lines.length : start + 1 + length);
+  return `${job.slice(0, job.findLastIndex((line) => /^\s*[^\s#]/.test(line)) + 1).join("\n")}\n`;
+}
+/** What in this workflow could keep the audit from stopping a pull request. */
+function auditWeakenings(workflow: string): string[] {
+  const top = workflow.split(/\r\n?|\n/u).filter((line) => /^[^\s#]/.test(line)).map((line) => line.replace(/:.*$/, ""));
+  return [
+    ...Object.entries(HELD_JOBS).filter(([name, text]) => jobText(workflow, name) !== text).map(([name]) => name),
+    ...(top.join() === "name,on,permissions,concurrency,jobs" ? [] : ["top of the file"])
+  ];
+}
+
 describe("CI security gates (F-03)", () => {
   it("ships the workflow, dependabot and gitleaks config", () => {
     for (const p of [".github/workflows/security.yml", ".github/dependabot.yml", ".gitleaks.toml"]) expect(existsSync(resolve(gitRoot, p)), p).toBe(true);
@@ -199,6 +258,35 @@ describe("CI security gates (F-03)", () => {
       expect(executableGateCommands(changed)).not.toContain("pnpm audit --audit-level=moderate");
     }
     expect(() => executableGateCommands(wf.replace("mjs audit", "mjs audit extra"))).toThrow("CI_WRAPPER_COMMAND_INVALID");
+  });
+  it("holds the job that runs the dependency audit, and the job that reads its result, word for word", () => {
+    const wf = read(".github/workflows/security.yml");
+    for (const [name, text] of Object.entries(HELD_JOBS)) expect(jobText(wf, name), CHANGE_BOTH).toBe(text);
+    expect(HELD_JOBS["verify-static"]!.endsWith("\n      - run: node tools/source-map-hotfix.mjs audit # pnpm audit --audit-level=moderate\n")).toBe(true);
+    expect(auditWeakenings(wf), "nothing but name, on, permissions, concurrency and jobs at the top of the file: an env or defaults there reaches the audit").toEqual([]);
+  });
+  const AUDIT_STEP = "      - run: node tools/source-map-hotfix.mjs audit # pnpm audit --audit-level=moderate\n";
+  const STATIC_JOB = "  verify-static:\n";
+  const RESULT_STEP = "      - name: The static checks and all four test parts passed\n";
+  it.each([
+    ["verify-static", "a failed audit that does not count", AUDIT_STEP, `${AUDIT_STEP}        continue-on-error: true\n`],
+    ["verify-static", "an audit that never runs", AUDIT_STEP, `${AUDIT_STEP}        if: false\n`],
+    ["verify-static", "a variable on the step", AUDIT_STEP, `${AUDIT_STEP}        env: { pnpm_config_only: production }\n`],
+    ["verify-static", "a comment between the step and a line under it", AUDIT_STEP, `${AUDIT_STEP}\n        # why\n        continue-on-error: true\n`],
+    ["verify-static", "a comment at the start of the line between them", AUDIT_STEP, `${AUDIT_STEP}# why\n        continue-on-error: true\n`],
+    ["verify-static", "a variable on the job", STATIC_JOB, `${STATIC_JOB}    env: { NODE_OPTIONS: --require ./x.cjs }\n`],
+    ["verify-static", "a job that never runs", STATIC_JOB, `${STATIC_JOB}    if: false\n`],
+    ["verify-static", "a job whose failure does not count", STATIC_JOB, `${STATIC_JOB}    continue-on-error: true\n`],
+    ["verify-static", "a step that writes a variable for the steps after it", AUDIT_STEP, `      - run: echo pnpm_config_only=production >> "$GITHUB_ENV"\n${AUDIT_STEP}`],
+    ["verify-static", "another folder for the audit", AUDIT_STEP, `${AUDIT_STEP}        working-directory: elsewhere\n`],
+    ["verify-static", "no job of that name", STATIC_JOB, "  another-name:\n"],
+    ["verify", "a last job that passes whatever the audit said", RESULT_STEP, `${RESULT_STEP}        continue-on-error: true\n`],
+    ["top of the file", "a variable for every job", "jobs:\n", "env: { pnpm_config_only: production }\njobs:\n"],
+    ["top of the file", "a variable for every job, at the end", "jobs:\n", "jobs:\n  nothing: {}\nenv:\n  pnpm_config_registry: https://elsewhere.invalid/\n"]
+  ])("notices in %s: %s", (place, _what, from, to) => {
+    const wf = read(".github/workflows/security.yml");
+    expect(wf.split(from)).toHaveLength(2);
+    expect(auditWeakenings(wf.replace(from, () => to))).toContain(place);
   });
   it("runs the recorded known-red gate, not a raw vitest sweep (B31)", () => {
     const wf = read(".github/workflows/security.yml");
