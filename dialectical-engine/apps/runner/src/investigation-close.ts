@@ -21,6 +21,7 @@ import { engineContractHash } from "./engine-contracts.js";
 import { investigationReportGuard, wordsWithSourceNumbers, type Dossier, type DossierInput } from "./investigation-dossier.js";
 import { fitDossierToTokenLine } from "./token-line.js";
 import type { PathRewriteRoles } from "./path-rewrite.js";
+import { claimLost, type ProgramClaim } from "./program-claim.js";
 import { checkedStepSeatsOf } from "./final-step-backups.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { trySubjectOf } from "./dig-retry.js";
@@ -252,6 +253,14 @@ export type InvestigationCloseSettings = Readonly<{
    * run its calls were charged to. Absent, or no version held for that run (local mode, tests): the record notes none (NULL).
    */
   settingsVersionOf?: (runId: string) => number | undefined;
+  /**
+   * Which of two runner programs writes a version (program-claim.ts `ProgramClaim`); `RUNNING` below keeps apart what one program does. The
+   * other one leaves the version, and its next pass finds it written, or, when the program at work on it died, writes it, the calls already
+   * answered free. Absent (tests, one program alone): this one writes.
+   */
+  claim?: ProgramClaim;
+  /** Whether the version was stored since this program listed it: asked under the claim, before a first write's calls. Absent: not asked. */
+  written?: (closing: UnreportedClosing) => Promise<boolean>;
   /** Decision 13: a report on a public debate: its report id is the row's own (the investigation id names it) and its calls are charged on their own sites. */
   publicReport?: Readonly<{ callSiteOf: (site: ReportSite, round: number) => string }>;
   /** The closing's one random source (F5); absent: 32 fresh random bytes per closing. Tests pass a fixed one. */
@@ -262,7 +271,7 @@ export type InvestigationCloseSettings = Readonly<{
 }>;
 
 export type InvestigationCloseOutcome = "WAITING" | "RECORDED" | "ALREADY" | "NO_CLOSING" | "RUNNING_HERE" | "NOT_RECORDED" | "UNMAPPED"
-  | "DELAYED" | "ENDED";
+  | "DELAYED" | "ENDED" | "LEFT";
 
 export const INVESTIGATION_CLOSE_DEFAULTS = Object.freeze({ giveUpWaitingMs: 6 * 60 * 60_000, everyMs: 60_000, limit: 20 });
 /** The money refusal the story loop reads as its envelope speaking: the step keeps its last checked draft. */
@@ -301,7 +310,7 @@ export function closingRandomBytes(seed: Buffer): (size: number) => Buffer {
   };
 }
 
-/** The closings this process is writing, so the sweep and the poke never write one twice at once (paid twice). */
+/** The closings this process is writing, so the sweep and the poke never write one twice at once (paid twice); two processes: `claim`. */
 const RUNNING = new Set<string>();
 
 type Log = (event: string, detail: Record<string, unknown>) => void;
@@ -316,9 +325,16 @@ function safeLog(settings: InvestigationCloseSettings): Log {
 }
 
 /**
- * One closing: waits, or writes and stores its version. Never rejects.
+ * One closing: waits, or writes and stores its version, under this program's claim on it. LEFT: another copy is at work on it, or no
+ * connection was free for the claim, and a later pass looks again. Never rejects.
  */
 export async function closeInvestigation(settings: InvestigationCloseSettings, closing: UnreportedClosing): Promise<InvestigationCloseOutcome> {
+  if (settings.claim === undefined) return closeHeld(settings, closing, () => true);
+  return await settings.claim(`report:${reportIdOf(settings, closing)}`, (mine) => closeHeld(settings, closing, mine)) ?? "LEFT";
+}
+
+/** `closeInvestigation` for a closing this program holds, for as long as `mine` says so. */
+async function closeHeld(settings: InvestigationCloseSettings, closing: UnreportedClosing, mine: () => boolean): Promise<InvestigationCloseOutcome> {
   const log = safeLog(settings);
   const key = `${closing.investigationId.toLowerCase()}:${String(closing.reportVersion)}`;
   if (RUNNING.has(key)) return "RUNNING_HERE";
@@ -357,10 +373,17 @@ export async function closeInvestigation(settings: InvestigationCloseSettings, c
       log("INVESTIGATION_REPORT_LATE_WAITING", { investigationId: closing.investigationId, reportVersion: closing.reportVersion });
       return "DELAYED";
     }
+    const firstWrite = !retry && !storeNow;
+    // Another program may have stored it between this one's list and its claim.
+    if (firstWrite && await settings.written?.(closing) === true) return "ALREADY";
+    // A late try is its taker's alone for two hours (0242's take), whatever happens to the claim.
+    const holds = firstWrite ? mine : () => true;
     const composed: Composed = storeNow
       ? { record: failedRecord(closing, reportId, late?.lastFailureCode ?? "INVESTIGATION_REPORT_UNEXPECTED_ERROR",
         Object.freeze({ dossier: null, failureCode: null }), await spentOf(settings, closing.rootRunId, log), null), payer: null }
-      : await composeRecord(settings, closing, log, retry);
+      : await composeRecord(settings, closing, log, holds, retry);
+    // Another program may be writing it from here on: what was answered is in the record for it, and a version cut short is never stored.
+    if (!holds()) throw claimLost();
     const { record, payer } = composed;
     const told = composed.endGame ?? null;
     // Who pays (late-work.ts `lateSiteShareOf`): every try's calls at a step an earlier try already paid for are the site's, handed over
@@ -473,7 +496,7 @@ async function spentOf(settings: InvestigationCloseSettings, rootRunId: string, 
 /** `endGame`: the one the written answer was told of (kept beside the version); absent or null: none. */
 type Composed = Readonly<{ record: InvestigationReportRecord; payer: InvestigationReportPayer | null; endGame?: EndGame | null }>;
 
-async function composeRecord(settings: InvestigationCloseSettings, closing: UnreportedClosing, log: Log, retry = false): Promise<Composed> {
+async function composeRecord(settings: InvestigationCloseSettings, closing: UnreportedClosing, log: Log, holds: () => boolean, retry: boolean): Promise<Composed> {
   const reportId = reportIdOf(settings, closing);
   const root = closing.rootRunId;
   const nothing: Built = Object.freeze({ dossier: null, failureCode: null });
@@ -525,6 +548,8 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   // public report): a report try that timed out is booked as the run's STORY_UNANSWERED and never reaches it, so there is no
   // unanswered total to add here.
   const admitted = async (callSiteKey: string, projected: number): Promise<void> => {
+    // Before every send, a repair of a reply included: nothing is asked for a version another program may be writing.
+    if (!holds()) throw claimLost();
     const spent = await spentOf(settings, root, log);
     const decision = reserve < 1 ? null
       : decideRealSpendEnvelope({ spentMicros: spent, unansweredMicros: 0, inFlightMicros: 0, projectedMicros: projected,

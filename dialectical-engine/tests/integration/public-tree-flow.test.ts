@@ -58,6 +58,7 @@ import { PUBLIC_SETTLED, endGameAnswer, endGameReply, publicEndGame, textsOfEndG
 import { judgeCallValue } from "../../apps/api/src/publication-check/verdict.js";
 import { createSynthesisPublishGate } from "../../apps/api/src/synthesis-check/publish-gate.js";
 import { createSynthesisAnswerAccess } from "../../apps/api/src/synthesis-check/hold.js";
+import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
 import { postgresInvestigationCloseSources } from "../../apps/runner/src/investigation-close-sources.js";
 import { postgresWebStepRunReaders } from "../../apps/runner/src/web-step.js";
 import { briefSourceOfPublic, digBriefMaterialOf } from "../../apps/api/src/dig-brief-material.js";
@@ -247,7 +248,9 @@ type Script = Readonly<{ refuseWhen?: (packet: PromptPacket) => boolean; failChe
    */
   rewriteCheckOverLine?: () => boolean;
   /** While it says so, the rewrite's checker objects every round: the rewrite is kept with a checker's reservation. */
-  rewriteCheckObjects?: () => boolean }>;
+  rewriteCheckObjects?: () => boolean;
+  /** What a call waits for, once it is sent, before its answer comes. */
+  answersAfter?: (packet: PromptPacket) => Promise<void> | undefined }>;
 const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
 /** The plain line the one check proposes by default in place of a refused dig's line: shorter, no number, nothing new. */
 const PROPOSED_LINE = "Partly: what the pier does for the town.";
@@ -271,7 +274,7 @@ function digCheckReply(packet: PromptPacket, script: Script): unknown {
 }
 
 const debugLog = (event: string, detail: Record<string, unknown>): void => { if (process.env.PUBLIC_TREE_DEBUG === "1") console.error(event, JSON.stringify(detail)); };
-function vendors(script: Script = {}) {
+function vendors(script: Script = {}, pool: typeof runner = runner) {
   const sent: PromptPacket[] = [];
   /** Each dig check call in the order sent: the member asked (by its name here) and the kind of text the call read. */
   const checkedBy: Array<Readonly<{ by: string; part: string }>> = [];
@@ -288,6 +291,7 @@ function vendors(script: Script = {}) {
     fetchImplementation: async (_url, init) => {
       const packet = { messages: (JSON.parse(String(init?.body)) as { messages: PromptPacket["messages"] }).messages };
       sent.push(packet);
+      await script.answersAfter?.(packet);
       const contract = contractOf(packet);
       if (contract === "public.dig-check.v1") checkedBy.push({ by: name, part: fieldsOf(packet).get("part") ?? "" });
       const content = contract === "public.dig-check.v1" ? (script.failCheck === true || script.failPart?.(fieldsOf(packet).get("part") ?? "") === true
@@ -324,7 +328,7 @@ function vendors(script: Script = {}) {
   const targets = [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL },
     ...(script.offerReader === true ? [{ providerRef: "ref-luna", model: DIG_CHECK_OFFER_READER_MODEL }] : [])];
   // Task 57p (0169): every piece notes the settings version of the run its calls were charged to; here one made-up version for every run.
-  const composed = composePathRewrite({ pool: runner, members, log: debugLog, targets,
+  const composed = composePathRewrite({ pool, members, log: debugLog, targets,
     settingsVersionOf: () => PIECE_VERSION })!;
   // Task 56h: each report's carrier is handed to the runner's version map before its calls (main.ts: the run's own stamped version).
   const mapped: string[] = [];
@@ -531,8 +535,8 @@ async function searchesSent(owner: StoryEncryptedOwner, runId: string, count: nu
 
 /** A dig as the asks route starts it, joined with its copy and its picks, then settled, and its after-settle branch run. */
 async function dig(digger: StoryEncryptedOwner, target: Readonly<{ ref: string; position: string; parentRunId?: string }>, world: ReturnType<typeof vendors>, picks: readonly string[] = ["My own view: tourists keep it full."],
-  startDecision?: PublicDigStartDecision): Promise<string> {
-  const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
+  startDecision?: PublicDigStartDecision, made?: string): Promise<string> {
+  const run = made ?? await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
   const parent = target.parentRunId ?? (await new PostgresPublicTreeRepository(api).readDigParent(target.ref, null))!.parent_run_id;
   const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", positionRef: target.position, parentRunId: parent, publicationRef: target.ref, places: [`path:${target.position}`], mode: "quick",
     picks: picks.map((text) => ({ kind: "OWN_VIEW" as const, suggestion_id: null, place: `path:${target.position}`, text })) };
@@ -2488,6 +2492,28 @@ describe("digs after the author leaves (decision 22)", () => {
   });
 });
 
+/** A visitor's site: POST /v1/asks starts their dig (each start answers the next of `runs`), POST .../report presses, GET reads the page. */
+function visitorSite(who: StoryEncryptedOwner, runs: string[] = [], ownReportCarrier?: NonNullable<ApiOptions["publicTree"]>["ownReportCarrier"]) {
+  const base = testHttpIdentity(randomUUID());
+  const identity = { ...base, authenticated: { ...base.authenticated, userId: who.userId, ownerRef: who.ownerRef,
+    session: { ...base.authenticated.session, session_id: who.sessionId, asker_id: `owner:${who.ownerRef}` } } };
+  const app = { submit: async () => ({ run_ref: runs.shift()!, status: "QUEUED" }), withContentLease: <T>(_id: string, use: () => Promise<T>) => use() } as unknown as ApiOptions["application"];
+  const http = buildApi({ application: app, sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never,
+    questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
+    publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), ownPage: new PostgresOwnPageReader(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
+      readPublicPageForDig: (ref) => application().readPublicPageForDig(ref),
+      ...(ownReportCarrier === undefined ? {} : { ownReportCarrier }) } });
+  return { http, identity };
+}
+async function visitorPress(writer: StoryEncryptedOwner, ref: string, ownReportCarrier?: Parameters<typeof visitorSite>[2]) {
+  const { http, identity } = visitorSite(writer, [], ownReportCarrier);
+  try {
+    return await http.inject({ method: "POST", url: `/v1/public/debates/${ref}/report`, headers: testSessionHeaders(identity, true), payload: {} });
+  } finally {
+    await http.close();
+  }
+}
+
 describe("a public debate whose owner leaves stays open to everyone's digs and report (Task 56f)", () => {
   // The owner's 7 Nov answer: "of course if the owner leaves/suspended then it's not finished, but that doesn't mean someone else couldn't continue
   // this debate. the site never does anything for this situation". The carry-on stops as Task 56e built it; nothing runs on the site's behalf; the page
@@ -2520,19 +2546,6 @@ describe("a public debate whose owner leaves stays open to everyone's digs and r
     }
     return counts;
   }
-  /** A visitor's site: POST /v1/asks starts their dig (each start answers the next of `runs`), POST .../report presses, GET reads the page. */
-  function visitorSite(who: StoryEncryptedOwner, runs: string[] = [], ownReportCarrier?: NonNullable<ApiOptions["publicTree"]>["ownReportCarrier"]) {
-    const base = testHttpIdentity(randomUUID());
-    const identity = { ...base, authenticated: { ...base.authenticated, userId: who.userId, ownerRef: who.ownerRef,
-      session: { ...base.authenticated.session, session_id: who.sessionId, asker_id: `owner:${who.ownerRef}` } } };
-    const app = { submit: async () => ({ run_ref: runs.shift()!, status: "QUEUED" }), withContentLease: <T>(_id: string, use: () => Promise<T>) => use() } as unknown as ApiOptions["application"];
-    const http = buildApi({ application: app, sessions: testSessionApplication([identity]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never,
-      questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
-      publicTree: { pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api), ownPage: new PostgresOwnPageReader(api), readPublicDebate: (ref) => application().readPublicDebate(ref),
-        readPublicPageForDig: (ref) => application().readPublicPageForDig(ref),
-        ...(ownReportCarrier === undefined ? {} : { ownReportCarrier }) } });
-    return { http, identity };
-  }
   /** A visitor's dig as the asks route admits it and joins it to the public tree, then run and settled as `dig` runs one. */
   async function visitorDig(digger: StoryEncryptedOwner, debate: Readonly<{ ref: string; root: string; position: string }>, world: ReturnType<typeof vendors>): Promise<string> {
     const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
@@ -2557,14 +2570,6 @@ describe("a public debate whose owner leaves stays open to everyone's digs and r
       return member === undefined ? null : { provider: member.provider, providerRef: member.providerRef }; }, backups: world.members }, { workItemId }), run);
     expect(await runDigPathRewrite(world.composed.settings, snapshot)).toBe(true);
     return run;
-  }
-  async function visitorPress(writer: StoryEncryptedOwner, ref: string, ownReportCarrier?: Parameters<typeof visitorSite>[2]) {
-    const { http, identity } = visitorSite(writer, [], ownReportCarrier);
-    try {
-      return await http.inject({ method: "POST", url: `/v1/public/debates/${ref}/report`, headers: testSessionHeaders(identity, true), payload: {} });
-    } finally {
-      await http.close();
-    }
   }
   async function strangerRead(ref: string) {
     const { http } = visitorSite(await account());
@@ -7196,6 +7201,39 @@ describe("another attempt at a dig's last step (0196)", () => {
   });
 });
 
+describe("the public sweep reaches every dig, however many wait for their next try", () => {
+  it("climbs that wait take no place of the pass: the one behind them is written on this pass", async () => {
+    const debate = await publishedDebate(await account());
+    for (let digger = 0; digger < 3; digger += 1) await dig(await account(), debate, vendors());
+    await pageSweep();
+    const owed = await new PostgresPublicTreeRunnerRepository(runner).readClimbsOwed(500);
+    expect(owed.length).toBeGreaterThan(2);
+    const last = owed.at(-1)!;
+    const { composed } = vendors();
+    for (const waits of owed.slice(0, -1)) composed.publicTree.delays!.failed(waits, Date.now());
+    await sweepPublicTree({ ...composed.publicTree, staleMs: 0, limit: owed.length - 1 });
+    expect(await spentOf(last, "ANSWER_UPDATE")).toBeGreaterThan(0);
+    await settleAll(vendors());
+  });
+
+  it("digs whose check waits take no place of the pass: the one behind them is checked on this pass", async () => {
+    const runs: string[] = [];
+    // Each on a debate of its own: two on one path would wait for each other.
+    for (let digger = 0; digger < 3; digger += 1) runs.push(await dig(await account(), await publishedDebate(await account()), vendors({ failCheck: true })));
+    const read = () => new PostgresPublicTreeRunnerRepository(runner).readDigsUnsettled(new Date(), 500);
+    const waiting = await read();
+    expect(waiting.length).toBeGreaterThan(2);
+    // As many as the pass has places wait before the last of them.
+    const last = waiting.at(-1)!.dig_run_id;
+    expect(runs).toContain(last);
+    const { composed } = vendors();
+    for (const open of waiting.slice(0, -1)) composed.publicTree.delays!.failed(open.dig_run_id, Date.now());
+    await sweepPublicTree({ ...composed.publicTree, staleMs: 0, limit: waiting.length - 1 });
+    expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(last)).toMatchObject({ outcome: "ALLOWED" });
+    for (let pass = 0; pass < 3; pass += 1) await settleAll(vendors());
+  });
+});
+
 /*
  * Migration 0250: the one check proposes a version, and its owner's version is checked again. Each round is the product's own code end
  * to end: the runner's check and rewrite, the person's read and their version through the API's own functions on the request login,
@@ -7887,6 +7925,289 @@ describe("two digs of one press on two cards under the main question, finishing 
     } finally {
       await secondPool.end();
     }
+  });
+});
+
+describe("two runner programs beside each other (the old release and the new one during an update) sweep one public dig", () => {
+  /** The other program: a second copy of the runner's modules on a pool of its own, so nothing one keeps in memory helps the other. */
+  async function otherProgram() {
+    vi.resetModules();
+    const db = await import("@debateai/db");
+    const { composePathRewrite: composeOther } = await import("../../apps/runner/src/path-rewrite-composition.js");
+    const { composePublicReport: reportOther, sweepPublicTree: sweepOther } = await import("../../apps/runner/src/public-contribution.js");
+    expect(sweepOther).not.toBe(sweepPublicTree);
+    const pool = db.createPool(logins!.url("RUNNER_DATABASE_URL"));
+    db.configureContentEncryption(pool, new ContentCipher(runKeys));
+    const world = vendors();
+    const targets = [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL }];
+    const { publicTree } = composeOther({ pool, members: world.members, log: debugLog, targets, settingsVersionOf: () => PIECE_VERSION })!;
+    const reports = reportOther({ pool, members: world.members, reserveMicros: { paid: 440_000, free: 88_000 }, log: debugLog, priceOf: () => null, targets,
+      settingsVersionOf: () => PIECE_VERSION })!;
+    return { sent: world.sent, sweep: () => sweepOther({ ...publicTree, reports, staleMs: 0 }), close: () => pool.end() };
+  }
+
+  it("one of them writes its answer update, and the digger's run holds the calls once", async () => {
+    const [ana, dan, eve] = [await account(), await account(), await account()];
+    const answerCalls = async (run: string) => (await database.pool.query<{ call_site_key: string }>(
+      "SELECT call_site_key FROM ledger.ledger_entry WHERE run_id=$1 AND action_kind='MODEL_CALL' AND call_site_key LIKE 'ANSWER\\_UPDATE:%' ORDER BY sequence", [run])).rows.map((row) => row.call_site_key);
+    const alone = vendors();
+    const first = await dig(dan, await publishedDebate(ana), alone);
+    await settleAll(alone);
+    const calls = await answerCalls(first);
+    expect(calls.length).toBeGreaterThan(0);
+
+    const debate = await publishedDebate(ana);
+    let letGo!: () => void;
+    const answered = new Promise<void>((resolve) => { letGo = resolve; });
+    let asked!: () => void;
+    const inTheCall = new Promise<void>((resolve) => { asked = resolve; });
+    const run = await dig(eve, debate, vendors());
+    await pageSweep();
+    const old = vendors({ answersAfter: (packet) => {
+      if (!contractOf(packet).startsWith("answer-update.")) return undefined;
+      asked();
+      return answered;
+    } });
+    const fresh = await otherProgram();
+    const working = sweepPublicTree({ ...old.composed.publicTree, staleMs: 0 });
+    await inTheCall;
+    await fresh.sweep().finally(() => { letGo(); });
+    await working;
+    await fresh.close();
+    expect([fresh.sent.length, await answerCalls(run)]).toEqual([0, calls]);
+    expect(await spentOf(run, "ANSWER_UPDATE")).toBe(await spentOf(first, "ANSWER_UPDATE"));
+    await pageSweep();
+    expect((await page(debate.ref)).contributions).toHaveLength(1);
+  });
+
+  /** The dig's calls by call site, in the order of their names. */
+  const callsOf = async (run: string) => (await database.pool.query<{ call_site_key: string }>(
+    "SELECT call_site_key FROM ledger.ledger_entry WHERE run_id=$1 AND action_kind='MODEL_CALL' ORDER BY call_site_key", [run])).rows.map((row) => row.call_site_key);
+  /** What a person's month holds, by the reader the month's wall asks. */
+  const monthOf = (who: StoryEncryptedOwner) => new PostgresModelSpendStore(runner).readOwnerSpentMicros(who.ownerRef, new Date(Date.now() - 3_600_000), new Date(Date.now() + 3_600_000));
+  const onTheMonth = (who: StoryEncryptedOwner, run: string) => database.pool.query(`INSERT INTO billing.run_charge_scope
+    (run_id,owner_ref,plan_id,entitlement_event_id,admitted_at,funding_kind) VALUES ($1,$2,'PLUS',$3,now(),'SUBSCRIPTION')`, [run, who.ownerRef, randomUUID()]);
+  const outcomeOf = async (run: string) => (await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))?.outcome;
+  /** A world whose first call to the rewrite's writer waits for `letGo`. */
+  function heldAtItsWriter(heldAt = isRewriteWriter) {
+    let letGo!: () => void;
+    const answered = new Promise<void>((resolve) => { letGo = resolve; });
+    let asked!: () => void;
+    const inTheCall = new Promise<void>((resolve) => { asked = resolve; });
+    return { letGo, inTheCall, world: vendors({ answersAfter: (packet) => {
+      if (!heldAt(packet)) return undefined;
+      asked();
+      return answered;
+    } }) };
+  }
+  /** What one dig buys from its debate's end to its check, and what the digger's month holds for it. */
+  async function oneDigAlone() {
+    const digger = await account();
+    const run = await dig(digger, await publishedDebate(await account()), vendors());
+    await onTheMonth(digger, run);
+    expect(await outcomeOf(run)).toBe("ALLOWED");
+    return { calls: await callsOf(run), month: await monthOf(digger) };
+  }
+
+  it("the dig's own copy, at work since its debate ended, is left alone by the other program's sweep: the digger's month holds the calls once", async () => {
+    const alone = await oneDigAlone();
+    expect(alone.month).toBeGreaterThan(0);
+    const { letGo, inTheCall, world: old } = heldAtItsWriter();
+    const [ana, digger] = [await account(), await account()];
+    const working = dig(digger, await publishedDebate(ana), old);
+    await inTheCall;
+    // The list counts from the dig's Start, so a dig whose debate ran longer than that is on it the moment the debate ends.
+    const fresh = await otherProgram();
+    await fresh.sweep().finally(() => { letGo(); });
+    const run = await working;
+    await fresh.close();
+    await onTheMonth(digger, run);
+    expect({ calls: await callsOf(run), month: await monthOf(digger) }).toEqual(alone);
+    expect(await monthOf(ana)).toBe(0);
+    expect(await outcomeOf(run)).toBe("ALLOWED");
+    await settleAll(vendors());
+  });
+
+  it("the other program holds the dig when its debate ends: its own copy stores what the rewrite reads and buys nothing, and the sweep's next pass finishes it", async () => {
+    const alone = await oneDigAlone();
+    const claims = await runner.connect();
+    let run: string;
+    const old = vendors();
+    try {
+      const digger = await account();
+      const debate = await publishedDebate(await account());
+      run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
+      await claims.query("SELECT pg_advisory_lock(hashtextextended($1,0))", [`debateai:swept-dig:v1:${run.toLowerCase()}`]);
+      await dig(digger, debate, old, undefined, undefined, run);
+      expect([old.sent.length, await callsOf(run), await outcomeOf(run)]).toEqual([0, [], null]);
+    } finally {
+      await claims.query("SELECT pg_advisory_unlock_all()");
+      claims.release(true);
+    }
+    const fresh = await otherProgram();
+    await fresh.sweep();
+    await fresh.close();
+    // The same pass goes on to the main answer, as it does for any dig whose check passed.
+    expect({ outcome: await outcomeOf(run), calls: (await callsOf(run)).filter((key) => !key.startsWith("ANSWER_UPDATE:")) }).toEqual({ outcome: "ALLOWED", calls: alone.calls });
+    await settleAll(vendors());
+  });
+
+  it("no connection is free for the claim: the dig's own copy goes on without one", async () => {
+    const alone = await oneDigAlone();
+    const busy = createPool(logins!.url("RUNNER_DATABASE_URL"));
+    configureContentEncryption(busy, new ContentCipher(runKeys));
+    // More callers waiting than the pool has connections.
+    Object.defineProperty(busy, "waitingCount", { get: () => 1_000 });
+    const { programClaimOn } = await import("../../apps/runner/src/program-claim.js");
+    expect([await programClaimOn(busy)("a dig", async () => "worked"), await programClaimOn(busy, undefined, "GO_ON")("a dig", async () => "worked")]).toEqual([null, "worked"]);
+    const run = await dig(await account(), await publishedDebate(await account()), vendors({}, busy));
+    expect({ outcome: await outcomeOf(run), calls: await callsOf(run) }).toEqual({ outcome: "ALLOWED", calls: alone.calls });
+    await busy.end();
+    await settleAll(vendors());
+  });
+
+  /** Ends the connection that holds the claim on `run`, as the database does when a program is gone; how many there were. */
+  async function breakTheClaim(run: string): Promise<number> {
+    const held = async () => (await database.pool.query<{ pid: number }>(`SELECT pid FROM pg_locks WHERE locktype='advisory' AND granted AND objsubid=1
+      AND (classid::bigint << 32 | objid::bigint)=hashtextextended($1,0)`, [`debateai:swept-dig:v1:${run.toLowerCase()}`])).rows.map((row) => row.pid);
+    const pids = await held();
+    for (const pid of pids) await database.pool.query("SELECT pg_terminate_backend($1)", [pid]);
+    // The database lets go of the lock a moment after it is told to end the connection, and the program hears of it a moment after that.
+    for (let tries = 0; tries < 200 && (await held()).length > 0; tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    return pids.length;
+  }
+
+  it("the claim of the dig's own copy breaks while its writer is asked: nothing more is asked by it, and the other program's sweep finishes from the record", async () => {
+    const alone = await oneDigAlone();
+    const { letGo, inTheCall, world: old } = heldAtItsWriter();
+    const digger = await account();
+    const debate = await publishedDebate(await account());
+    const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
+    const working = dig(digger, debate, old, undefined, undefined, run);
+    await inTheCall;
+    expect(await breakTheClaim(run)).toBe(1);
+    letGo();
+    await working;
+    // The writer it was in the middle of is in the record; nothing was asked after it and nothing is decided.
+    const byItself = { sent: old.sent.length, calls: await callsOf(run), outcome: await outcomeOf(run) };
+    const fresh = await otherProgram();
+    await fresh.sweep();
+    await fresh.close();
+    await onTheMonth(digger, run);
+    expect({ byItself, calls: (await callsOf(run)).filter((key) => !key.startsWith("ANSWER_UPDATE:")), outcome: await outcomeOf(run) }).toEqual({
+      byItself: { sent: 1, calls: ["PATH_CLIMB:WRITER:1"], outcome: null }, calls: alone.calls, outcome: "ALLOWED" });
+    await settleAll(vendors());
+  });
+
+  it("the claim breaks while the rewrite's checker is asked: the rewrite is not stored by the program that lost the dig, and the other one stores it from the record", async () => {
+    const { letGo, inTheCall, world: old } = heldAtItsWriter((packet) => contractOf(packet) === "path-rewrite.checker.v4");
+    const digger = await account();
+    const debate = await publishedDebate(await account());
+    const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
+    const working = dig(digger, debate, old, undefined, undefined, run);
+    await inTheCall;
+    expect(await breakTheClaim(run)).toBe(1);
+    letGo();
+    await working;
+    const stored = async () => (await database.pool.query<{ outcome: string }>("SELECT outcome FROM identity.path_update WHERE run_id=$1", [run])).rows.map((row) => row.outcome);
+    expect(await stored()).toEqual([]);
+    const fresh = await otherProgram();
+    await fresh.sweep();
+    await fresh.close();
+    expect([await stored(), await outcomeOf(run)]).toEqual([["READY"], "ALLOWED"]);
+    await settleAll(vendors());
+  });
+
+  it("the claim breaks while a sweep has the check asked: the check is not ended for it, though its time to give up has come, and the other program's sweep ends it", async () => {
+    const run = await dig(await account(), await publishedDebate(await account()), vendors({ failCheck: true }));
+    expect(await outcomeOf(run)).toBeNull();
+    let letGo!: () => void;
+    const answered = new Promise<void>((resolve) => { letGo = resolve; });
+    let asked!: () => void;
+    const inTheCall = new Promise<void>((resolve) => { asked = resolve; });
+    const old = vendors({ answersAfter: (packet) => {
+      if (contractOf(packet) !== "public.dig-check.v1") return undefined;
+      asked();
+      return answered;
+    } });
+    const working = sweepPublicTree({ ...old.composed.publicTree, staleMs: 0, giveUpMs: 0 });
+    await inTheCall;
+    expect(await breakTheClaim(run)).toBe(1);
+    const sent = old.sent.length;
+    letGo();
+    await working;
+    expect([old.sent.length, await outcomeOf(run)]).toEqual([sent, null]);
+    const fresh = await otherProgram();
+    await fresh.sweep();
+    await fresh.close();
+    expect(await outcomeOf(run)).toBe("ALLOWED");
+    await settleAll(vendors());
+  });
+
+  it("the claim breaks while the dig's check is asked, whose reply cannot be read: its repair is not asked", async () => {
+    let letGo!: () => void;
+    const answered = new Promise<void>((resolve) => { letGo = resolve; });
+    let asked!: () => void;
+    const inTheCall = new Promise<void>((resolve) => { asked = resolve; });
+    const old = vendors({ failCheck: true, answersAfter: (packet) => {
+      if (contractOf(packet) !== "public.dig-check.v1") return undefined;
+      asked();
+      return answered;
+    } });
+    const digger = await account();
+    const debate = await publishedDebate(await account());
+    const run = await createEncryptedStoryRun(database.pool, digger, "Would winter ridership fill it?");
+    const working = dig(digger, debate, old, undefined, undefined, run);
+    await inTheCall;
+    expect(await breakTheClaim(run)).toBe(1);
+    const before = old.sent.map(contractOf);
+    letGo();
+    await working;
+    expect([old.sent.map(contractOf), await outcomeOf(run)]).toEqual([before, null]);
+    await settleAll(vendors());
+  });
+
+  it("a report being written: the other program leaves it to the one at work on it; its writer is charged for its calls once, and the author for nothing", async () => {
+    const pressed = async () => {
+      const [ana, fay] = [await account(), await account()];
+      const debate = await publishedDebate(ana);
+      expect((await visitorPress(fay, debate.ref, reportRunPort())).statusCode).toBe(202);
+      // The author is still there, so their debate's run carries the calls; what is paid for them is the writer's.
+      await onTheMonth(ana, debate.root);
+      const report = (await database.pool.query<{ report_id: string; carrier_run_id: string }>("SELECT report_id, carrier_run_id FROM identity.public_report WHERE writer_ref=$1", [fay.ownerRef])).rows[0]!;
+      return { ana, fay, carrier: report.carrier_run_id, reportId: report.report_id };
+    };
+    const boughtFor = async (who: Awaited<ReturnType<typeof pressed>>) => ({ calls: await callsOf(who.carrier), spent: await spentOf(who.carrier, "PUBLIC_REPORT"),
+      writer: await monthOf(who.fay), author: await monthOf(who.ana) });
+    const alone = await pressed();
+    const only = vendors();
+    await sweepPublicTree({ ...only.composed.publicTree, reports: only.reports, staleMs: 0 });
+    const once = await boughtFor(alone);
+    expect(once.calls.length).toBeGreaterThan(0);
+
+    const both = await pressed();
+    let letGo!: () => void;
+    const answered = new Promise<void>((resolve) => { letGo = resolve; });
+    let asked!: () => void;
+    const inTheCall = new Promise<void>((resolve) => { asked = resolve; });
+    const old = vendors({ answersAfter: (packet) => {
+      if (!contractOf(packet).startsWith("report.")) return undefined;
+      asked();
+      return answered;
+    } });
+    const fresh = await otherProgram();
+    const working = sweepPublicTree({ ...old.composed.publicTree, reports: old.reports, staleMs: 0 });
+    await inTheCall;
+    await fresh.sweep().finally(() => { letGo(); });
+    await working;
+    // As this one's list gave it before the other stored it: read again under the claim, and nothing of it is asked, its failed story
+    // included, though another release counts a step's tries from none again.
+    const late = vendors();
+    expect(await closeInvestigation({ ...late.reports!.settings, contractHash: "c".repeat(64) }, { investigationId: both.reportId, reportVersion: 1, rootRunId: both.carrier, closedAt: new Date().toISOString() })).toBe("ALREADY");
+    expect(late.sent).toEqual([]);
+    await fresh.close();
+    expect(await boughtFor(both)).toEqual(once);
   });
 });
 

@@ -23,7 +23,7 @@ import {
   basisOf, contentOf, lineageRecord, owedSuggestionsOf, pathLineFrontOf, sourcedPointIdsOf, type PathLineBase, type PathRewriteContent, type PathRewriteDig,
   type PathRewriteInFlight, type PathRewriteRoles, type StepLease
 } from "./path-rewrite.js";
-import type { OwedSuggestions } from "./dig-suggestions-step.js";
+import { DIG_SUGGESTIONS_ASKS, type OwedSuggestions } from "./dig-suggestions-step.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { checkedStepSeatsOf } from "./final-step-backups.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, thrownMainAnswerCode, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
@@ -75,6 +75,8 @@ import type { DebateWebPacks } from "./web-packs.js";
 
 export type PathClimbText = Readonly<{ line: string; summary: string | null; fate: StoryFate }>;
 
+export { leaseWhile, writtenWhile, type ProgramClaim } from "./program-claim.js";
+import { leaseWhile, requestUnder, writtenWhile, type ProgramClaim } from "./program-claim.js";
 export { DIG_RESULT_RETRY, delayedDigs, failureIsDelayed, retriableOnOurSide, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 
 export { levelReallyChanged, pathReallyChanged, resultOfRewrite } from "./path-change.js";
@@ -210,6 +212,8 @@ export type TreeUpdatePorts = Readonly<{
    * Absent (a private dig): attempt 1, the roles as configured.
    */
   attemptOf?: (digRunId: string) => Promise<DigStepAttempt>;
+  /** Which of two runner programs works on a dig the sweep takes (`ProgramClaim`). Absent (tests, one program alone): this one. */
+  claim?: ProgramClaim;
   /**
    * V4 start step, Task 55e: `runId` as a first-level path of its first debate (a private dig under that debate's main question, both
    * path debates, each of the dig's paths with its answer so far), `pathRef` the dig's own path that changed (null: the dig's first).
@@ -351,6 +355,11 @@ export async function advanceTree(settings: TreeUpdateSettings, digRunId: string
     log("PATH_CLIMB_NOT_RECORDED", { runId: digRunId, code: codeOf(error) });
     return "LEFT";
   }
+}
+
+/** The tree under a claim: once it is lost no level and no main answer is stored from what was cut short. */
+export function treeWhile(tree: TreeUpdateSettings, mine: () => boolean): TreeUpdateSettings {
+  return Object.freeze({ ...tree, ports: { ...tree.ports, tree: writtenWhile(tree.ports.tree, mine, ["record", "recordMainAnswer"]) } });
 }
 
 /**
@@ -839,7 +848,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     const checker = resumed.checker ?? seats.checker;
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls, undefined, ports.failedLevelTriesStay);
-      return level.lease(() => gateway.call(request));
+      return level.lease(() => gateway.call(requestUnder(level.lease, request)));
     };
     const question = level.dig.question;
     const written = await writePathRewrite({
@@ -1102,7 +1111,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     const checker = resumed.checker ?? seats.checker;
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls);
-      return update.lease(() => gateway.call(request));
+      return update.lease(() => gateway.call(requestUnder(update.lease, request)));
     };
     // The added path as the material holds it now (its answer so far), measured against the card's words for the result word.
     const addedPath = told ?? read.input.first.paths.find((path) => path.ref === update.positionRef);
@@ -1196,6 +1205,25 @@ async function spentOf(ports: TreeUpdatePorts, runId: string): Promise<number> {
 /* ----------------------------------------------------------------- the sweep */
 
 /**
+ * One pass of such a sweep (path-rewrite-sweep.ts, public-contribution.ts) over its list, read anew on each pass, oldest first: it goes on
+ * behind the digs that had their turn in this round (`reached`, the process's memory between passes), so the ones no try gets past never
+ * keep the digs behind them from theirs. `take` answers whether the dig took one of the pass's `share` of places: one that only waits
+ * for its next try takes none. The round ends with the pass that finds nobody left.
+ */
+export async function passOfRound<T>(listed: readonly T[], idOf: (item: T) => string, reached: Set<string>, share: number,
+  take: (item: T) => Promise<boolean>): Promise<void> {
+  let places = 0;
+  for (const item of listed) {
+    const key = idOf(item).toLowerCase();
+    if (reached.has(key)) continue;
+    if (places >= share) return;
+    reached.add(key);
+    if (await take(item)) places += 1;
+  }
+  reached.clear();
+}
+
+/**
  * THE TREE'S SWEEP. A runner that stops between a dig's row and the top of its climb leaves nothing saying a level is owed, so every few
  * minutes, and once at boot, it goes over the digs whose rewrite or climb called an AI lately and has stood still since (`list`), and runs
  * `advanceTree` for each: the rows already there are walked, free, and it goes on at the first one missing. A dig it finished in this process
@@ -1211,14 +1239,30 @@ async function spentOf(ports: TreeUpdatePorts, runId: string): Promise<number> {
  * would no longer hold by then is asked no more.
  * A dig whose climb or main answer is delayed (a failure on our side, kept for a later try) is listed again while its calls stand still,
  * and is tried once its wait in `delays` has passed; a try within the give-up that fails again leaves it listed, never finished.
+ *
+ * NO DIG WAITS FOR EVER, however many there are. One pass walks at most `limit` digs, and the passes after it go on where it stopped (a
+ * round, `TreeSweepRound`): every dig that stood still when the round began has its turn before any has a second one, so newer ones never
+ * push an older one back. A dig that needs no walk now (finished here, or its wait not over) takes no place of the pass. While everything
+ * fits in one pass, each pass is a round of its own.
+ * NOR DOES A ROUND MAKE A DIG WAIT that has something to do now. Many digs are walked again in every round though nothing is owed them (a
+ * dig on a public debate, one whose rewrite failed), so a round may be long. Before the round goes on, each pass takes the digs that go
+ * first: those that stood still long enough only since the pass before it, a failed set of suggestions whose next ask is due, and a dig
+ * left in the middle, once it has stood still again. They take at most half of the pass while the round has digs left, so the round always
+ * moves on. A process's first pass counts as new every dig that stopped within the time a failed set of suggestions may be asked again
+ * (`DIG_SUGGESTIONS_ASKS.heldForMs`): that time does not wait for a round.
+ * Each dig is walked only under this program's claim on it (`ProgramClaim`), taken for that one dig and given back after it.
  */
 export type TreeSweepSettings = Readonly<{
   tree: TreeUpdateSettings;
-  /** Each dig whose rewrite or climb called an AI between the two times (and, Task 55e, each added path still owed its version). */
+  /**
+   * The first `limit` digs whose rewrite or climb called an AI between the two times (and, Task 55e, each added path still owed its
+   * version), those not marked settled first, the one that stood still longest first; a larger `limit` lists the same ones and more after.
+   */
   list: (since: Date, before: Date, limit: number) => Promise<readonly string[]>;
   staleMs?: number;
   /** How far back it looks (longer than any stop of the runner a person would not notice). */
   windowMs?: number;
+  /** How many digs one pass walks, at most. */
   limit?: number;
   /**
    * V4 start step, Task 57l: before a dig's climb or main-answer update, the dig (whose run every call names) is mapped to the settings
@@ -1245,17 +1289,30 @@ export const TREE_SWEEP_DEFAULTS = Object.freeze({ staleMs: 20 * 60_000, windowM
 export type TreeSweepPass = Readonly<{ listed: number; advanced: number; skipped: number }>;
 
 /**
- * One pass. `finished` and `waiting` (each dig waiting for a suggestions ask, and when it is due) are the process's memory between
- * passes (`startTreeSweep`).
+ * A round of passes: the time its list is read at (null: none open), and the digs that had their turn in it. Beside it the digs that go
+ * first (`first`: the time each may be taken from, and until when it is kept), and up to when the digs that newly stood still were looked
+ * for (`newUntil`; null: no pass yet).
+ */
+export type TreeSweepRound = { at: number | null; readonly reached: Set<string>; newUntil: number | null;
+  readonly first: Map<string, Readonly<{ from: number; until: number }>> };
+export const newTreeSweepRound = (): TreeSweepRound => ({ at: null, reached: new Set(), newUntil: null, first: new Map() });
+
+/**
+ * One pass. `finished`, `waiting` (each dig waiting for a suggestions ask, and when it is due) and `round` are the process's memory
+ * between passes (`startTreeSweep`).
  */
 export async function sweepTreeUpdates(settings: TreeSweepSettings, finished: Set<string> = new Set(),
-  waiting: Map<string, number> = new Map()): Promise<TreeSweepPass> {
+  waiting: Map<string, number> = new Map(), round: TreeSweepRound = newTreeSweepRound()): Promise<TreeSweepPass> {
   const log = safeLog(settings.tree);
   const now = (settings.now ?? (() => new Date()))().getTime();
-  let listed: readonly string[];
+  const limit = settings.limit ?? TREE_SWEEP_DEFAULTS.limit;
+  const staleMs = settings.staleMs ?? TREE_SWEEP_DEFAULTS.staleMs;
+  const windowMs = settings.windowMs ?? TREE_SWEEP_DEFAULTS.windowMs;
+  // Both ends of the list stay where the round began: none that stopped since comes in, and none grows too old while it waits its turn.
+  const at = round.at ?? now;
+  let newly: readonly string[];
   try {
-    listed = await settings.list(new Date(now - (settings.windowMs ?? TREE_SWEEP_DEFAULTS.windowMs)),
-      new Date(now - (settings.staleMs ?? TREE_SWEEP_DEFAULTS.staleMs)), settings.limit ?? TREE_SWEEP_DEFAULTS.limit);
+    newly = await settings.list(new Date(round.newUntil ?? now - DIG_SUGGESTIONS_ASKS.heldForMs), new Date(now - staleMs), limit);
   } catch (error) {
     log("TREE_SWEEP_UNREAD", { code: codeOf(error) });
     return Object.freeze({ listed: 0, advanced: 0, skipped: 0 });
@@ -1264,23 +1321,46 @@ export async function sweepTreeUpdates(settings: TreeSweepSettings, finished: Se
   let digsAskedAgain = 0;
   let advanced = 0;
   let skipped = 0;
-  for (const digRunId of listed) {
+  let walked = 0;
+  round.newUntil = now - staleMs;
+  const goesFirst = (digRunId: string, from: number, until = round.first.get(digRunId.toLowerCase())?.until ?? now + windowMs): void => {
+    round.first.set(digRunId.toLowerCase(), Object.freeze({ from, until }));
+  };
+  for (const digRunId of newly) if (!finished.has(digRunId.toLowerCase())) goesFirst(digRunId, now);
+  for (const [key, askAt] of waiting) if (askAt <= now) goesFirst(key, now);
+  /** The dig's turn on this pass, unless it needs none now or somebody here is at work on it. */
+  const take = async (digRunId: string): Promise<void> => {
     const key = digRunId.toLowerCase();
-    if (finished.has(key)) continue;
+    round.reached.add(key);
     // A dig that only waits for a suggestions ask: nothing is read, opened or marked for it before that ask is due.
     const askAt = waiting.get(key);
-    if (askAt !== undefined && askAt > now) { skipped += 1; continue; }
+    if (askAt !== undefined && askAt > now) {
+      round.first.delete(key);
+      skipped += 1;
+      return;
+    }
     // A delayed dig waits its turn: each try after a failed one comes after a growing wait.
-    if (settings.tree.delays?.due(digRunId, now) === false) { skipped += 1; continue; }
+    if (settings.tree.delays?.due(digRunId, now) === false) { skipped += 1; return; }
     const release = settings.tree.inFlight === undefined ? () => undefined : settings.tree.inFlight.begin(digRunId);
-    if (release === null) { skipped += 1; continue; }
-    try {
+    if (release === null) {
+      if (round.first.has(key)) goesFirst(key, now + 1);
+      skipped += 1;
+      return;
+    }
+    walked += 1;
+    // Left in the middle it goes first again, up to the end it had the first time: one that is left every time is not kept for ever.
+    const until = round.first.get(key)?.until;
+    round.first.delete(key);
+    const goesFirstAgain = (from: number): void => goesFirst(key, from, until);
+    /** The dig's whole turn; true once it had it. */
+    const turn = async (tree: TreeUpdateSettings, lease: StepLease): Promise<true> => {
       try {
         await settings.mapRun?.(digRunId);
       } catch (error) {
         log("TREE_SWEEP_UNMAPPED", { runId: digRunId, code: codeOf(error) });
+        goesFirstAgain(now + 1);
         skipped += 1;
-        continue;
+        return true;
       }
       const askAgain = digsAskedAgain < asksPerPass;
       if (askAt !== undefined) {
@@ -1294,34 +1374,76 @@ export async function sweepTreeUpdates(settings: TreeSweepSettings, finished: Se
           // to a whole walk on the next pass, which writes it.
           waiting.delete(key);
           try {
-            await settings.tree.ports.tree.markDigSettled(digRunId);
+            await tree.ports.tree.markDigSettled(digRunId);
             finished.add(key);
           } catch (error) {
             log("PATH_CLIMB_NOT_RECORDED", { runId: digRunId, code: codeOf(error) });
+            goesFirstAgain(now + 1);
           }
         }
         advanced += 1;
-        continue;
+        return true;
       }
       const owed = settings.owed === undefined ? undefined : settings.owed(digRunId, askAgain).catch(() => undefined);
       let outcome: TreeAdvance;
       let left: OwedSuggestions | null = null;
       try {
-        outcome = await advanceTree(settings.tree, digRunId, BARE_STEP, owed);
+        outcome = await advanceTree(tree, digRunId, lease, owed);
       } finally {
         left = owedSuggestionsOf(await owed);
       }
       if ((left?.askedAgain ?? 0) > 0) digsAskedAgain += 1;
-      if (outcome === "LEFT") { skipped += 1; continue; }
+      if (outcome === "LEFT") {
+        goesFirstAgain((settings.now ?? (() => new Date()))().getTime() + staleMs);
+        skipped += 1;
+        return true;
+      }
       // A failed set of suggestions to ask again later: the dig waits for it (advanceTree left it unmarked). No finished rewrite yet
       // (NOTHING): its own sweep writes it, and this one looks again.
       if (outcome !== "NOTHING" && typeof left?.nextAskAt === "number") waiting.set(key, left.nextAskAt);
       else if (outcome !== "NOTHING") finished.add(key);
       advanced += 1;
+      return true;
+    };
+    try {
+      const { ports } = settings.tree;
+      const had = ports.claim === undefined ? await turn(settings.tree, BARE_STEP)
+        : await ports.claim(digRunId, (mine) => turn(treeWhile(settings.tree, mine), leaseWhile(mine)));
+      if (had === null) {
+        goesFirstAgain(now + 1);
+        skipped += 1;
+      }
     } finally {
       release();
     }
+  };
+  const takeFirst = async (share: number): Promise<void> => {
+    for (const [key, { from, until }] of [...round.first]) {
+      if (walked >= share) return;
+      if (until < now) round.first.delete(key);
+      else if (from <= now && settings.tree.delays?.due(key, now) !== false) await take(key);
+    }
+  };
+  await takeFirst(Math.ceil(limit / 2));
+  // The digs this pass passes over come on top of its share, and one more, which tells whether any are left after it.
+  const most = limit + finished.size + waiting.size + round.reached.size + 1;
+  let listed: readonly string[];
+  try {
+    listed = await settings.list(new Date(at - windowMs), new Date(at - staleMs), most);
+  } catch (error) {
+    log("TREE_SWEEP_UNREAD", { code: codeOf(error) });
+    return Object.freeze({ listed: 0, advanced, skipped });
   }
+  let allReached = listed.length < most;
+  for (const digRunId of listed) {
+    if (finished.has(digRunId.toLowerCase()) || round.reached.has(digRunId.toLowerCase())) continue;
+    if (walked >= limit) { allReached = false; break; }
+    await take(digRunId);
+  }
+  // The round needed less than its half: what is left of the pass is theirs.
+  await takeFirst(limit);
+  round.at = allReached ? null : at;
+  if (allReached) round.reached.clear();
   return Object.freeze({ listed: listed.length, advanced, skipped });
 }
 
@@ -1331,10 +1453,11 @@ export function startTreeSweep(settings: TreeSweepSettings & Readonly<{ everyMs?
   let busy = false;
   const finished = new Set<string>();
   const waiting = new Map<string, number>();
+  const round = newTreeSweepRound();
   const pass = (): void => {
     if (busy || settings.paused?.() === true) return;
     busy = true;
-    running = sweepTreeUpdates(settings, finished, waiting).catch(() => undefined).finally(() => { busy = false; });
+    running = sweepTreeUpdates(settings, finished, waiting, round).catch(() => undefined).finally(() => { busy = false; });
   };
   pass();
   const timer = setInterval(pass, settings.everyMs ?? TREE_SWEEP_DEFAULTS.everyMs);

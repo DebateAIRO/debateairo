@@ -577,6 +577,7 @@ function publicWorld(runner: ReturnType<typeof freshRunner>, digs: readonly Publ
   const logged: Array<{ event: string; detail: Record<string, unknown> }> = [];
   const touched: string[] = [];
   const pool = {
+    totalCount: 0, idleCount: 0, waitingCount: 0, options: { max: 1 },
     query: async (sql: string, params: readonly unknown[]) => {
       if (sql.includes("read_public_digs_unsettled")) return { rows: [{ waiting: digs }] };
       if (sql.includes("read_public_climbs_owed")) return { rows: [{ owed: climbs }] };
@@ -589,7 +590,12 @@ function publicWorld(runner: ReturnType<typeof freshRunner>, digs: readonly Publ
         return { rows: [{ contribution: null }] };
       }
       throw new Error(`test: ${sql} is not read here`);
-    }
+    },
+    // The sweep's claim on each dig (program-claim.ts `ProgramClaim`): no other program is here, so it always gets it.
+    connect: async () => ({ on: () => undefined, removeListener: () => undefined, release: () => undefined, query: async ({ text: sql }: Readonly<{ text: string }>) => {
+      if (/^SELECT pg_(?:try_advisory_lock|advisory_unlock)\(/u.test(sql)) return { rows: [{ yes: true }] };
+      throw new Error(`test: ${sql} is not asked on the claim's connection`);
+    } })
   };
   const settings = { pool: pool as never, roles: { resolveProvider: () => null, backupCandidates: [], backupMakers: [] } as never,
     writerRoleRef: "ref-haiku", checkerRoleRef: "ref-glm", now: () => new Date(AT), mapRun: runner.mapRun,

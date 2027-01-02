@@ -638,6 +638,21 @@ describe("late, not lost: a report's closing", () => {
     expect(late.calls.filter((call) => call.startsWith("end:"))).toEqual([]);
   });
 
+  it("a late try whose program loses its claim in the middle is written all the same, as nobody else takes it for two hours; a first write stops there and stores nothing", async () => {
+    const written = async (late: ReturnType<typeof lateReports>) => {
+      const store = memoryReports();
+      const vendors = team();
+      // Lost once the answer's writer is asked.
+      const settings = { ...settingsOver({ store, vendors }), lateWork: late.ports,
+        claim: <T>(_what: string, work: (mine: () => boolean) => Promise<T>) => work(() => vendors.haiku.requests.length === 0) };
+      return [await closeInvestigation(settings, closingOf()), store.records.map((record) => record.outcome), vendors.glm.requests.length > 0, late.rows.get(reportId)?.state];
+    };
+    expect(await written(lateReports())).toEqual(["NOT_RECORDED", [], false, undefined]);
+    const late = lateReports();
+    late.rows.set(reportId, { state: "RETRYING", code: "INVESTIGATION_REPORT_CHECK_UNAVAILABLE", step: "answer:0.story:0.ladder:0" });
+    expect(await written(late)).toEqual(["RECORDED", ["READY"], true, "FINISHED"]);
+  });
+
   it("a debate in other hands stores the ordinary FAILED version and ends the item; a paused account waits with nothing asked", async () => {
     const store = memoryReports();
     const late = lateReports();

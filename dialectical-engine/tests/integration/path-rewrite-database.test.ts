@@ -182,9 +182,10 @@ describe("W3-7 the path rewrite on the database", () => {
     const { parent, position } = await parentDebate();
     const { dig, workItemId } = await settledDig(parent, position);
     const first = vendors();
-    const killed = composed(first.members);
+    // A dead program holds no claim.
+    const { claim: _gone, ...killed } = composed(first.members).settings;
     let writerAnswered = false;
-    void runDigPathRewrite(killed.settings, snapshotOf(dig, workItemId, first.members, {
+    void runDigPathRewrite(killed, snapshotOf(dig, workItemId, first.members, {
       stepLease: <T>(use: () => Promise<T>) => (writerAnswered ? new Promise<T>(() => undefined) : use().then((value) => {
         if (first.sent.haiku.length > 0) writerAnswered = true;
         return value;
