@@ -50,6 +50,10 @@ const seal = (pool: Pool, runId: string, carrier: typeof PATH_UPDATE_CARRIER | t
  * debate has no main-answer version triggered by it yet (0164's PATH_ADDED): an update a runner left undone before its first call. Read
  * through the runtime's own definers (0138's climb and versions, 0159's path ids), so a first debate, a dig under a path and an R22 dig
  * are never listed by it.
+ * The digs not marked settled come first (0153's `dig_is_settled`), the one that stood still longest first, so a finished dig never takes the
+ * place of one that stopped. The marked ones are listed after them, not left out: a mark also stands on a dig that is still owed something,
+ * when its suggestions could not be read or its copy stopped while they were asked, when the text of its rewrite did not open, and when its
+ * rewrite failed and a later attempt wrote it.
  */
 export async function readRecentTreeDigs(pool: Pool, since: Date, before: Date, limit: number): Promise<readonly string[]> {
   const rows = (await pool.query<{ run_id: string }>(
@@ -75,7 +79,7 @@ export async function readRecentTreeDigs(pool: Pool, since: Date, before: Date, 
             WHERE version->>'trigger_kind' = 'PATH_ADDED' AND (version->>'trigger_id')::uuid = argued.run_id))
      SELECT listed.run_id::text AS run_id FROM (SELECT * FROM climbed UNION ALL SELECT * FROM added) AS listed
       GROUP BY listed.run_id
-      ORDER BY max(listed.last_at), listed.run_id
+      ORDER BY identity.dig_is_settled(listed.run_id), max(listed.last_at), listed.run_id
       LIMIT $3`, [since, before, limit])).rows;
   return Object.freeze(rows.map((row) => row.run_id));
 }

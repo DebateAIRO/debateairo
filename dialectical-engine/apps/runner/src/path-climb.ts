@@ -1211,14 +1211,23 @@ async function spentOf(ports: TreeUpdatePorts, runId: string): Promise<number> {
  * would no longer hold by then is asked no more.
  * A dig whose climb or main answer is delayed (a failure on our side, kept for a later try) is listed again while its calls stand still,
  * and is tried once its wait in `delays` has passed; a try within the give-up that fails again leaves it listed, never finished.
+ *
+ * NO DIG WAITS FOR EVER, however many there are. One pass walks at most `limit` digs, and the passes after it go on where it stopped (a
+ * round, `TreeSweepRound`): every dig that stood still when the round began has its turn before any has a second one, and a dig that
+ * stopped since waits for the next round, so newer ones never push an older one back. A dig that needs no walk now (finished here, or its
+ * wait not over) takes no place of the pass. While everything fits in one pass, each pass is a round of its own.
  */
 export type TreeSweepSettings = Readonly<{
   tree: TreeUpdateSettings;
-  /** Each dig whose rewrite or climb called an AI between the two times (and, Task 55e, each added path still owed its version). */
+  /**
+   * The first `limit` digs whose rewrite or climb called an AI between the two times (and, Task 55e, each added path still owed its
+   * version), those not marked settled first, the one that stood still longest first; a larger `limit` lists the same ones and more after.
+   */
   list: (since: Date, before: Date, limit: number) => Promise<readonly string[]>;
   staleMs?: number;
   /** How far back it looks (longer than any stop of the runner a person would not notice). */
   windowMs?: number;
+  /** How many digs one pass walks, at most. */
   limit?: number;
   /**
    * V4 start step, Task 57l: before a dig's climb or main-answer update, the dig (whose run every call names) is mapped to the settings
@@ -1244,18 +1253,27 @@ export const TREE_SWEEP_DEFAULTS = Object.freeze({ staleMs: 20 * 60_000, windowM
 
 export type TreeSweepPass = Readonly<{ listed: number; advanced: number; skipped: number }>;
 
+/** A round of passes: the time its list is read at (null: none open), and the digs that had their turn in it. */
+export type TreeSweepRound = { at: number | null; readonly reached: Set<string> };
+export const newTreeSweepRound = (): TreeSweepRound => ({ at: null, reached: new Set() });
+
 /**
- * One pass. `finished` and `waiting` (each dig waiting for a suggestions ask, and when it is due) are the process's memory between
- * passes (`startTreeSweep`).
+ * One pass. `finished`, `waiting` (each dig waiting for a suggestions ask, and when it is due) and `round` are the process's memory
+ * between passes (`startTreeSweep`).
  */
 export async function sweepTreeUpdates(settings: TreeSweepSettings, finished: Set<string> = new Set(),
-  waiting: Map<string, number> = new Map()): Promise<TreeSweepPass> {
+  waiting: Map<string, number> = new Map(), round: TreeSweepRound = newTreeSweepRound()): Promise<TreeSweepPass> {
   const log = safeLog(settings.tree);
   const now = (settings.now ?? (() => new Date()))().getTime();
+  const limit = settings.limit ?? TREE_SWEEP_DEFAULTS.limit;
+  // Both ends of the list stay where the round began: none that stopped since comes in, and none grows too old while it waits its turn.
+  const at = round.at ?? now;
+  // The digs this pass passes over come on top of its share, and one more, which tells whether any are left after it.
+  const most = limit + finished.size + waiting.size + round.reached.size + 1;
   let listed: readonly string[];
   try {
-    listed = await settings.list(new Date(now - (settings.windowMs ?? TREE_SWEEP_DEFAULTS.windowMs)),
-      new Date(now - (settings.staleMs ?? TREE_SWEEP_DEFAULTS.staleMs)), settings.limit ?? TREE_SWEEP_DEFAULTS.limit);
+    listed = await settings.list(new Date(at - (settings.windowMs ?? TREE_SWEEP_DEFAULTS.windowMs)),
+      new Date(at - (settings.staleMs ?? TREE_SWEEP_DEFAULTS.staleMs)), most);
   } catch (error) {
     log("TREE_SWEEP_UNREAD", { code: codeOf(error) });
     return Object.freeze({ listed: 0, advanced: 0, skipped: 0 });
@@ -1264,9 +1282,13 @@ export async function sweepTreeUpdates(settings: TreeSweepSettings, finished: Se
   let digsAskedAgain = 0;
   let advanced = 0;
   let skipped = 0;
+  let walked = 0;
+  let allReached = listed.length < most;
   for (const digRunId of listed) {
     const key = digRunId.toLowerCase();
-    if (finished.has(key)) continue;
+    if (finished.has(key) || round.reached.has(key)) continue;
+    if (walked >= limit) { allReached = false; break; }
+    round.reached.add(key);
     // A dig that only waits for a suggestions ask: nothing is read, opened or marked for it before that ask is due.
     const askAt = waiting.get(key);
     if (askAt !== undefined && askAt > now) { skipped += 1; continue; }
@@ -1274,6 +1296,7 @@ export async function sweepTreeUpdates(settings: TreeSweepSettings, finished: Se
     if (settings.tree.delays?.due(digRunId, now) === false) { skipped += 1; continue; }
     const release = settings.tree.inFlight === undefined ? () => undefined : settings.tree.inFlight.begin(digRunId);
     if (release === null) { skipped += 1; continue; }
+    walked += 1;
     try {
       try {
         await settings.mapRun?.(digRunId);
@@ -1322,6 +1345,8 @@ export async function sweepTreeUpdates(settings: TreeSweepSettings, finished: Se
       release();
     }
   }
+  round.at = allReached ? null : at;
+  if (allReached) round.reached.clear();
   return Object.freeze({ listed: listed.length, advanced, skipped });
 }
 
@@ -1331,10 +1356,11 @@ export function startTreeSweep(settings: TreeSweepSettings & Readonly<{ everyMs?
   let busy = false;
   const finished = new Set<string>();
   const waiting = new Map<string, number>();
+  const round = newTreeSweepRound();
   const pass = (): void => {
     if (busy || settings.paused?.() === true) return;
     busy = true;
-    running = sweepTreeUpdates(settings, finished, waiting).catch(() => undefined).finally(() => { busy = false; });
+    running = sweepTreeUpdates(settings, finished, waiting, round).catch(() => undefined).finally(() => { busy = false; });
   };
   pass();
   const timer = setInterval(pass, settings.everyMs ?? TREE_SWEEP_DEFAULTS.everyMs);
